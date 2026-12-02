@@ -51,7 +51,8 @@ const {
   getStatusVariant,
   getSourceLabel
 } = useLeads()
-const { employees, fetchEmployees } = useEmployees()
+const { fetchAllEmployees } = useEmployees()
+const employees = ref<Awaited<ReturnType<typeof fetchAllEmployees>>>([])
 
 const lead = ref<Awaited<ReturnType<typeof getLead>> | null>(null)
 const isLoading = ref(true)
@@ -90,7 +91,7 @@ const loadLead = async () => {
 }
 
 onMounted(async () => {
-  await Promise.all([loadLead(), fetchEmployees()])
+  await Promise.all([loadLead(), fetchAllEmployees().then(rows => { employees.value = rows })])
 })
 
 // Update status

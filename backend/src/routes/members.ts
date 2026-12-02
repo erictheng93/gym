@@ -1,3 +1,5 @@
+import { invalidateAuthChecks } from '../services/auth-cache.js';
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -6,7 +8,7 @@ import { eq, and, or, ilike, sql, desc, asc, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranchIds, getTenantBranches } from '../utils/tenant-cache.js';
-import { generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
+import { exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -127,6 +129,16 @@ const querySchema = z.object({
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 
+function memberFilter(branchIds: string[], branchId?: string, status?: string, search?: string) {
+  const pattern = `%${search}%`;
+  return and(
+    branchId ? eq(members.branchId, branchId) : inArray(members.branchId, branchIds),
+    status ? eq(members.status, status.toUpperCase() as typeof MEMBER_STATUS[number]) : undefined,
+    search ? or(ilike(members.fullName, pattern), ilike(members.memberCode, pattern),
+      ilike(members.phone, pattern), ilike(members.email, pattern)) : undefined,
+  );
+}
+
 app.get('/', zValidator('query', querySchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const { page, limit, search, branchId, status, sortBy, sortOrder } = c.req.valid('query');
@@ -142,26 +154,7 @@ app.get('/', zValidator('query', querySchema), async (c) => {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit, totalPages: 0 } });
   }
 
-  let baseCondition = branchId
-    ? eq(members.branchId, branchId)
-    : (branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds));
-
-  if (status) {
-    // Case-insensitive status comparison using index-friendly uppercase normalization
-    baseCondition = and(baseCondition, eq(members.status, status.toUpperCase() as typeof MEMBER_STATUS[number]))!;
-  }
-
-  if (search) {
-    baseCondition = and(
-      baseCondition,
-      or(
-        ilike(members.fullName, `%${search}%`),
-        ilike(members.memberCode, `%${search}%`),
-        ilike(members.phone, `%${search}%`),
-        ilike(members.email, `%${search}%`)
-      )
-    )!;
-  }
+  const baseCondition = memberFilter(branchIds, branchId, status, search);
 
   const sortColumn = {
     fullName: members.fullName,
@@ -181,7 +174,7 @@ app.get('/', zValidator('query', querySchema), async (c) => {
       .select(MEMBER_RETURNING)
       .from(members)
       .where(baseCondition)
-      .orderBy(orderBy)
+      .orderBy(orderBy, members.id)
       .limit(limit)
       .offset(offset),
   ]);
@@ -205,8 +198,10 @@ app.get('/', zValidator('query', querySchema), async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/export', async (c) => {
+  const ids = exportIds.safeParse(c.req.query('ids'));
+  if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
   const tenantId = c.get('tenantId')!;
-  const { branchId, status, format = 'csv' } = c.req.query();
+  const { branchId, status, search, format = 'csv' } = c.req.query();
 
   const tenantBranches = await getTenantBranches(tenantId);
   const branchIds = tenantBranches.map(b => b.id);
@@ -222,13 +217,8 @@ app.get('/export', async (c) => {
     });
   }
 
-  let baseCondition = branchId
-    ? eq(members.branchId, branchId)
-    : (branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds));
-
-  if (status) {
-    baseCondition = and(baseCondition, eq(members.status, status.toUpperCase() as typeof MEMBER_STATUS[number]))!;
-  }
+  const baseCondition = and(memberFilter(branchIds, branchId, status, search),
+    ids.data ? inArray(members.id, ids.data) : undefined);
 
   const result = await db
     .select(MEMBER_EXPORT_SELECT)
@@ -251,7 +241,7 @@ app.get('/export', async (c) => {
     };
   }
 
-  const filename = `會員列表_${new Date().toISOString().slice(0, 10)}`;
+  const filename = `會員列表_${localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const exportResult = await generateExcel(membersColumns, exportData, '會員列表');
@@ -331,7 +321,7 @@ app.post('/', zValidator('json', createMemberSchema), async (c) => {
   const [newMember] = await db.insert(members).values({
     ...data,
     memberCode,
-    joinDate: data.joinDate || new Date().toISOString().slice(0, 10),
+    joinDate: data.joinDate || localToday(),
     tenantId,
   }).returning(MEMBER_RETURNING);
 
@@ -366,6 +356,7 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
     return c.json({ success: false, error: '會員不存在' }, 404);
   }
 
+  if (data.status !== undefined) await invalidateAuthChecks();
   return c.json({ success: true, data: updatedMember });
 });
 
@@ -389,6 +380,7 @@ app.delete('/:id', async (c) => {
     return c.json({ success: false, error: '會員不存在' }, 404);
   }
 
+  await invalidateAuthChecks();
   return c.json({ success: true, message: '會員已封存' });
 });
 

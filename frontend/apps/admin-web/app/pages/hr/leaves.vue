@@ -41,6 +41,7 @@ const statusOptions = [
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * 休假管理頁面
  *
@@ -154,9 +155,9 @@ const getBalance = (type: string) => {
   const balance = leaveBalancesMap.value.get(type)
   if (!balance) return { total: 0, used: 0, remaining: 0 }
   return {
-    total: balance.total_days,
+    total: balance.total_days + balance.carried_over_days,
     used: balance.used_days,
-    remaining: balance.total_days - balance.used_days - balance.pending_days
+    remaining: balance.total_days + balance.carried_over_days - balance.used_days - balance.pending_days
   }
 }
 
@@ -646,7 +647,7 @@ const getActionLabel = (action: string) => {
             </div>
             <div class="summary-content">
               <span class="summary-label">年度總額</span>
-              <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + b.total_days, 0) }} 天</span>
+              <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + b.total_days + b.carried_over_days, 0) }} 天</span>
             </div>
           </div>
 
@@ -684,7 +685,7 @@ const getActionLabel = (action: string) => {
             <div class="summary-content">
               <span class="summary-label">剩餘可用</span>
               <span class="summary-value">
-                {{ leaveBalances.reduce((sum, b) => sum + (b.total_days - b.used_days - b.pending_days), 0) }} 天
+                {{ leaveBalances.reduce((sum, b) => sum + (b.total_days + b.carried_over_days - b.used_days - b.pending_days), 0) }} 天
               </span>
             </div>
           </div>
@@ -735,14 +736,14 @@ const getActionLabel = (action: string) => {
                     v-model="applyForm.startDate"
                     type="date"
                     class="input"
-                    :min="new Date().toISOString().slice(0, 10)"
+                    :min="toLocalDateString()"
                   />
                   <span class="date-to">至</span>
                   <input
                     v-model="applyForm.endDate"
                     type="date"
                     class="input"
-                    :min="applyForm.startDate || new Date().toISOString().slice(0, 10)"
+                    :min="applyForm.startDate || toLocalDateString()"
                   />
                 </div>
               </div>

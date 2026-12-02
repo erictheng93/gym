@@ -234,6 +234,22 @@ curl https://api.gym-nexus.com/health
 
 ## Frontend Deployment
 
+For member social login, set the API's `MEMBER_APP_URL` to the public member
+app origin and include that origin in `CORS_ORIGIN`. Register
+`<MEMBER_APP_URL>/auth/callback/google`, `/auth/callback/line`, and
+`/auth/callback/apple` under the corresponding provider. Deploy the member
+app's Pages worker with the static assets so it can receive Apple's form POST.
+A login can return to another tab at the same app origin in the originating
+browser. A separate browser or profile prompts the member to start a fresh
+login. The verifier is sent to the API in the callback body and expires with
+the ten-minute authorization state.
+
+To exercise the production Pages worker, build the member app and run
+`bun e2e/member-app/oauth-production.mjs` from `frontend/` with `DATABASE_URL`
+pointing to a migrated test database. This starts a local Pages worker and
+uses Chromium, the Hono OAuth handlers, and simulated Google, LINE and Apple
+authorization responses.
+
 ### Cloudflare Pages (Recommended)
 
 1. Connect GitHub repository to Cloudflare Pages
@@ -247,7 +263,7 @@ Root directory: /
 
 # Member App
 Build command: cd frontend && bun install && bun run build:member
-Build output directory: frontend/apps/member-app/.output/public
+Build output directory: frontend/apps/member-app/dist
 
 # Coach App
 Build command: cd frontend && bun install && bun run build:coach
@@ -282,12 +298,12 @@ bun run build:coach
 
 ### Upgrading from an older version (in order)
 
-Run these steps, in this order, on any database deployed before the changes
-listed. Take the backup (see "Backup Before Migration" below) first. All commands
+Run these steps on an existing Hono database. Legacy Directus layouts use columns such as `members.date_created` instead of `members.created_at`. These layouts require a separate data conversion: retain a backup, create a fresh Hono database, map and import the legacy records there, and verify IDs, tenant ownership, row counts and balances before switching connections. The preflight below also guards `db:push`. Applying individual historical SQL files does not convert a Directus database. Take the backup (see "Backup Before Migration" below) first. All commands
 run from `backend/` against the target `DATABASE_URL`.
 
 ```bash
 cd backend
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f src/db/check-hono-layout.sql
 
 # 1. Backfill tenant_id on legacy rows (#109/#116). Must run BEFORE db:push,
 #    which adds NOT NULL to members/contracts/payments.tenant_id.
@@ -301,6 +317,13 @@ bun run db:backfill-tenant                # apply (no-op if nothing is NULL)
 psql "$DATABASE_URL" -c "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_check_ins_member_time ON check_ins (member_id, check_in_time);"
 #    If it was interrupted it leaves an INVALID index: DROP INDEX CONCURRENTLY
 #    idx_check_ins_member_time; and run it again.
+
+# Apply the HR tables and build the booking and search indexes online.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0004_hr_requests.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0005_booking_and_search_indexes.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0006_booking_operations.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0007_cron_job_slots.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0008_shared_hr_columns.sql
 
 # 3. Apply the schema. One db:push covers every schema change since the old version:
 #    - members/contracts/payments.tenant_id NOT NULL      (#116)
@@ -323,7 +346,7 @@ psql "$DATABASE_URL" -c "SELECT column_name, data_type, character_maximum_length
 psql "$DATABASE_URL" -c "SELECT count(*) AS payments_without_status_or_tenant FROM payments WHERE status IS NULL OR tenant_id IS NULL;"   # expect 0
 psql "$DATABASE_URL" -c "SELECT numeric_precision, numeric_scale FROM information_schema.columns WHERE table_name = 'performance_reviews' AND column_name = 'overall_score';"   # expect 5, 2
 psql "$DATABASE_URL" -c "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'bookings' AND column_name IN ('override_reason', 'override_by');"   # expect 2 rows (text, uuid)
-psql "$DATABASE_URL" -c "SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_check_ins_member%';"   # expect only idx_check_ins_member_time, indisvalid = t
+psql "$DATABASE_URL" -c "SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_check_ins_member%';"   # expect idx_check_ins_member_time and idx_check_ins_member_branch_time, both valid
 psql "$DATABASE_URL" -c "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'contracts' AND column_name = 'transferred_from_contract_id';"   # expect 1 row (uuid)
 psql "$DATABASE_URL" -c "SELECT count(*) FROM revenue_targets;"   # table exists (0 rows on a fresh upgrade)
 ```
@@ -331,13 +354,11 @@ psql "$DATABASE_URL" -c "SELECT count(*) FROM revenue_targets;"   # table exists
 The first query must list `status` (varchar 20), `receipt_no` (varchar 100) and
 `tenant_id`, and the bookings query must return both override columns. If `db:push` fails on NULL `tenant_id`, you skipped step 1.
 
-For a fresh database, only `bun run db:push` is needed. For other schema changes
-use the Drizzle tooling:
+The supported Hono upgrade procedure uses the explicit SQL files above and `bun run db:push`. The historical journal lists only 0000. Files 0000 and 0003 describe an earlier schema and have already been superseded on installations running the current Hono schema.
 
-```bash
-bun run db:generate   # generate a migration from schema changes
-bun run db:migrate    # apply generated migrations
-```
+Booking idempotency responses are retained for seven days. The hourly cleanup removes expired records.
+
+On an empty database, `bun run db:push` creates the complete schema. Compose initializes a fresh volume with the equivalent generated SQL. After changing `backend/src/db/schema.ts`, regenerate it from `backend/` with `bun run --silent db:bootstrap-sql > ../drizzle/schema/init.sql`. CI compares that snapshot with the schema on every build.
 
 ### Performance score column widened
 
@@ -562,3 +583,23 @@ docker compose exec database psql -U gym_nexus -c "SELECT count(*) FROM pg_stat_
 - **DevOps Lead**: [Contact Info]
 - **On-call Engineer**: [Contact Info]
 - **Escalation**: [Contact Info]
+
+
+### HR leave and makeup requests
+
+Follow the Hono upgrade procedure above, applying SQL files 0004 through 0008 to the gym database before running `bun run db:push` from `backend/`. Fresh Compose volumes use the verified Hono schema snapshot.
+
+If the standalone HR service is deployed, point `DATABASE_URL` at its **separate HR database** and run `bun run migrate:up` from `hr-service/` before restarting that service. Migration `002_checked_leave_balance.sql` adds the allocation record and checked balance updates. Migration `003_balance_checks_and_sync_order.sql` enforces the balances in PostgreSQL and tracks source employee update times. Migration `004_deferred_supervisor.sql` preserves a pending supervisor assignment until its source employee arrives. Migration `005_no_self_supervision.sql` clears existing self-supervisor links and prevents them from being stored again. Migration `006_pending_supervisor_clears_assignment.sql` removes the previous supervisor’s approval access while the replacement is pending.
+
+Both Hono 0004 and HR 003 enforce the balance constraint on new inserts and updates immediately. Historical rows can be reconciled after deployment. In the Hono database, list the affected records with the query below. In the standalone HR database substitute `carry_over_days` for `carried_over_days`. Reconcile each row against its approved and pending requests, then run the validation command separately in each database.
+
+```sql
+SELECT * FROM leave_balances
+WHERE total_days IS NULL OR carried_over_days IS NULL OR used_days IS NULL OR pending_days IS NULL
+   OR least(total_days, carried_over_days, used_days, pending_days) < 0
+   OR used_days + pending_days > total_days + carried_over_days;
+
+ALTER TABLE leave_balances VALIDATE CONSTRAINT leave_balances_valid_amounts;
+```
+
+New requests record the days reserved in each calendar year. Existing requests retain their historical start-year accounting when approved, rejected or cancelled.

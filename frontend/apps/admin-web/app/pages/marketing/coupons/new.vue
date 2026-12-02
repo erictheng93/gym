@@ -13,6 +13,7 @@ const formatPrice = (price?: number | null) => {
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * 新增優惠券頁面
  */
@@ -40,7 +41,7 @@ const initialData: CouponFormInput = {
   usageLimit: null,
   usageLimitPerMember: 1,
   applicablePlans: null,
-  validFrom: new Date().toISOString().slice(0, 10),
+  validFrom: toLocalDateString(),
   validUntil: ''
 }
 
@@ -71,7 +72,7 @@ onMounted(async () => {
   // Set default end date to 30 days from now
   const endDate = new Date()
   endDate.setDate(endDate.getDate() + 30)
-  form.validUntil = endDate.toISOString().slice(0, 10)
+  form.validUntil = toLocalDateString(endDate)
 })
 
 // Form submission

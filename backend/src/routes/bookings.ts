@@ -1,12 +1,13 @@
+import { runIdempotent } from '../services/idempotency.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { db, bookings, classSessions, classes, members, contracts, BOOKING_STATUS } from '../db/index.js';
+import { db, bookings, classSessions, classes, members, BOOKING_STATUS } from '../db/index.js';
 import { eq, and, sql, desc, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
-import { createBooking, cancelBooking, findBookableContract } from '../services/booking.js';
+import { createBooking, cancelBooking, markBookingAttendance } from '../services/booking.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -80,22 +81,6 @@ const BOOKING_DETAIL_JOIN_SELECT = {
     phone: members.phone,
     email: members.email,
     status: members.status,
-  },
-};
-
-const BOOKING_ATTEND_SELECT = {
-  booking: {
-    id: bookings.id,
-    bookingStatus: bookings.bookingStatus,
-    contractId: bookings.contractId,
-  },
-  session: {
-    branchId: classSessions.branchId,
-    sessionDate: classSessions.sessionDate,
-  },
-  class: {
-    requiresCount: classes.requiresCount,
-    countDeduction: classes.countDeduction,
   },
 };
 
@@ -244,32 +229,17 @@ app.post('/', zValidator('json', createBookingSchema), async (c) => {
     return c.json({ success: false, error: '權限不足：僅主管以上可建立例外預約' }, 403);
   }
 
-  // Normal bookings need a contract valid today (it is attached to the booking);
-  // an explicit manager+ override books without one.
-  let contractId: string | null = null;
-  if (!data.override) {
-    const contract = await findBookableContract({ tenantId, memberId: data.memberId, contractId: data.contractId });
-    if (!contract) {
-      return c.json({
-        success: false,
-        error: data.contractId ? '此合約無法用於預約' : '沒有有效合約，無法預約課程',
-        code: 'NO_VALID_CONTRACT',
-      }, 400);
-    }
-    contractId = contract.id;
-  }
-
   const result = await createBooking({
     tenantId,
     branchIds: await getTenantBranchIds(tenantId),
     sessionId: data.sessionId,
     memberId: data.memberId,
-    contractId,
+    contractId: data.contractId,
     override: data.override ? { reason: data.override.reason, approvedBy: user.id } : undefined,
   });
 
   if (!result.ok) {
-    return c.json({ success: false, error: result.error }, result.status);
+    return c.json({ success: false, error: result.error, code: result.code }, result.status);
   }
 
   return c.json({ success: true, data: result.booking, message: result.message }, 201);
@@ -279,65 +249,42 @@ app.post('/:id/cancel', zValidator('json', cancelBookingSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const result = await cancelBooking({
-    branchIds: await getTenantBranchIds(tenantId),
-    bookingId: c.req.param('id'),
-    reason: data.reason,
+  const branchIds = await getTenantBranchIds(tenantId);
+  return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, data, async tx => {
+    const result = await cancelBooking(tx, {
+      branchIds,
+      bookingId: c.req.param('id'),
+      reason: data.reason,
+    });
+
+    if (!result.ok) {
+      return c.json({ success: false, error: result.error }, result.status);
+    }
+
+    return c.json({ success: true, message: result.message });
   });
-
-  if (!result.ok) {
-    return c.json({ success: false, error: result.error }, result.status);
-  }
-
-  return c.json({ success: true, message: result.message });
 });
 
 app.post('/:id/attend', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
+  // Older clients send an empty POST to sign in.
+  const raw = await c.req.text();
+  let body: unknown = {};
+  if (raw) {
+    try { body = JSON.parse(raw); }
+    catch { return c.json({ success: false, error: '點名資料格式錯誤' }, 400); }
+  }
+  const parsed = z.object({ attended: z.boolean().default(true) }).strict().safeParse(body);
+  if (!parsed.success) return c.json({ success: false, error: '點名資料格式錯誤' }, 400);
+  const { attended } = parsed.data;
   const branchIds = await getTenantBranchIds(tenantId);
-  return db.transaction(async (tx) => {
-    const [booking] = await tx
-      .select(BOOKING_ATTEND_SELECT)
-      .from(bookings)
-      .innerJoin(classSessions, eq(bookings.sessionId, classSessions.id))
-      .innerJoin(classes, eq(classSessions.classId, classes.id))
-      .where(and(eq(bookings.id, id), inArray(classSessions.branchId, branchIds)))
-      .for('no key update', { of: bookings });
-
-    if (!booking) {
-      return c.json({ success: false, error: '預約不存在' }, 404);
-    }
-    if (booking.booking.bookingStatus !== 'CONFIRMED') {
-      return c.json({ success: false, error: '只有已確認的預約才能簽到' }, 400);
-    }
-    if (booking.session.sessionDate !== new Date().toISOString().slice(0, 10)) {
-      return c.json({ success: false, error: '只能在課程當天簽到' }, 400);
-    }
-
-    const now = new Date();
-    let remainingCounts = null;
-    if (booking.class.requiresCount && booking.booking.contractId) {
-      const [contract] = await tx.select({ remainingCounts: contracts.remainingCounts })
-        .from(contracts).where(eq(contracts.id, booking.booking.contractId)).for('no key update');
-      if (contract?.remainingCounts != null) {
-        const deduction = booking.class.countDeduction || 1;
-        if (contract.remainingCounts < deduction) {
-          return c.json({ success: false, error: '剩餘次數不足' }, 400);
-        }
-        remainingCounts = contract.remainingCounts - deduction;
-        await tx.update(contracts).set({ remainingCounts, updatedAt: now })
-          .where(eq(contracts.id, booking.booking.contractId));
-      }
-    }
-    await tx.update(bookings).set({
-      bookingStatus: 'ATTENDED',
-      attendedAt: now,
-      countDeducted: remainingCounts !== null,
-      updatedAt: now,
-    }).where(eq(bookings.id, id));
-    return c.json({ success: true, data: { remainingCounts }, message: '簽到成功！' });
+  return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, attended ? null : { attended }, async tx => {
+    const result = await markBookingAttendance(tx, id, { attended, branchIds, employeeId: c.get('user')?.employeeId });
+    if (!result.ok) return c.json({ success: false, error: result.error }, result.status);
+    const { remainingCounts } = result;
+    return c.json({ success: true, data: { remainingCounts }, message: attended ? '簽到成功！' : '已標記未出席' });
   });
 });
 

@@ -29,5 +29,6 @@ export interface SyncResult {
 export interface OfflineSyncConfig {
   dbName: string
   stateKeyPrefix: string
+  getFetch?: () => ReturnType<typeof import('../utils/sessionFetch').createSessionFetch>
   getAuthHeaders: () => Record<string, string>
 }

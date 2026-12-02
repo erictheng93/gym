@@ -150,6 +150,7 @@ afterAll(async () => {
 
 const ENDPOINTS = [
   '/api/admin/dashboard/kpis',
+  '/api/admin/dashboard/live',
   '/api/admin/dashboard/contract-alerts',
   '/api/admin/dashboard/revenue-targets',
   '/api/admin/dashboard/export?type=kpis&format=json',
@@ -180,6 +181,11 @@ describe('access', () => {
     expect(k.revenue.today).toBe(1500);
     expect(k.revenue.by_branch).toHaveLength(2);
   });
+});
+
+it('scopes live counters to the requested tenant branch', async () => {
+  expect(await getJson(`/api/admin/dashboard/live?branch_id=${W2}`)).toMatchObject({ today_checkins: 1, today_revenue: 500 });
+  expect(await getJson(`/api/admin/dashboard/live?branch_id=${X1}`)).toMatchObject({ today_checkins: 0, today_revenue: 0 });
 });
 
 describe('GET /api/admin/dashboard/kpis', () => {

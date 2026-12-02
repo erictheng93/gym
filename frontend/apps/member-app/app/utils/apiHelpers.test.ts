@@ -58,6 +58,11 @@ describe('apiHelpers', () => {
       expect(extractErrorMessage(error, 'fallback')).toBe('Data message')
     })
 
+    it('reads the Hono response body on a FetchError', () => {
+      const error = Object.assign(new Error('HTTP 409'), { data: { error: '名額已滿' } })
+      expect(extractErrorMessage(error, 'fallback')).toBe('名額已滿')
+    })
+
     it('should return fallback for empty Error object', () => {
       const error = new Error('')
       expect(extractErrorMessage(error, 'fallback')).toBe('fallback')

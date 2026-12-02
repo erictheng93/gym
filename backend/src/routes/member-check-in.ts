@@ -1,3 +1,5 @@
+import { localToday, timestampInDays } from '../utils/report-dates.js';
+import { reservedClassCounts } from '../services/booking.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -149,115 +151,133 @@ app.post(
       }, 400);
     }
 
-    // Date ranges for contract and check-in checks
-    const today = new Date().toISOString().slice(0, 10);
-    const contractConditions = [
-      eq(contracts.memberId, memberInfo.id),
-      eq(contracts.status, 'ACTIVE'),
-      lte(contracts.startDate, today),
-      gte(contracts.endDate, today),
-    ];
-
-    // If specific contract provided in QR, use it
-    if (qrPayload.c) {
-      contractConditions.push(eq(contracts.id, qrPayload.c));
-    }
-
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
-
-    // Concurrently verify member status, branch, active contract, and today's check-in in 1 round trip
-    const [
-      [member],
-      [branch],
-      [contractResult],
-      [existingCheckIn],
-    ] = await Promise.all([
-      db
+    return db.transaction(async tx => {
+      const [member] = await tx
         .select(MEMBER_CHECKIN_VERIFY_SELECT)
         .from(members)
         .where(eq(members.id, memberInfo.id))
-        .limit(1),
-      db
-        .select(BRANCH_CHECKIN_VERIFY_SELECT)
-        .from(branches)
-        .where(eq(branches.id, branchId))
-        .limit(1),
-      db
+        .limit(1).for('no key update');
+      // Date ranges for contract and check-in checks
+      const checkInTime = new Date();
+      const today = localToday(checkInTime);
+      const contractConditions = [
+        eq(contracts.memberId, memberInfo.id),
+        eq(contracts.tenantId, memberInfo.tenantId),
+        eq(contracts.status, 'ACTIVE'),
+        lte(contracts.startDate, today),
+        gte(contracts.endDate, today),
+      ];
+
+      // If specific contract provided in QR, use it
+      if (qrPayload.c) {
+        contractConditions.push(eq(contracts.id, qrPayload.c));
+      }
+      const [branch] = await tx.select(BRANCH_CHECKIN_VERIFY_SELECT).from(branches)
+        .where(and(eq(branches.id, branchId), eq(branches.tenantId, memberInfo.tenantId))).limit(1);
+      const [contractResult] = await tx
         .select(CONTRACT_PLAN_CHECKIN_SELECT)
         .from(contracts)
         .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
         .where(and(...contractConditions))
         .orderBy(desc(contracts.endDate))
-        .limit(1),
-      db
+        .limit(1).for('no key update', { of: contracts });
+      const [existingCheckIn] = await tx
         .select(CHECK_IN_EXISTING_SELECT)
         .from(checkIns)
         .where(and(
           eq(checkIns.memberId, memberInfo.id),
           eq(checkIns.branchId, branchId),
-          gte(checkIns.checkInTime, todayStart),
-          lte(checkIns.checkInTime, todayEnd),
+          timestampInDays(checkIns.checkInTime, today, today),
         ))
-        .limit(1),
-    ]);
+        .limit(1);
 
-    if (!member || member.status !== 'ACTIVE') {
-      return c.json({
-        success: false,
-        error: '會員狀態無效',
-        code: 'MEMBER_INACTIVE',
-        memberStatus: member?.status,
-      }, 403);
-    }
-
-    if (!branch) {
-      return c.json({
-        success: false,
-        error: '分店不存在',
-        code: 'BRANCH_NOT_FOUND',
-      }, 404);
-    }
-
-    const activeContract = contractResult?.contract;
-    const activePlan = contractResult?.plan;
-
-    if (!activeContract) {
-      return c.json({
-        success: false,
-        error: '無有效合約',
-        code: 'NO_ACTIVE_CONTRACT',
-      }, 400);
-    }
-
-    // For COUNT_BASED contracts, check remaining counts
-    if (activePlan?.planType === 'COUNT_BASED') {
-      const remainingCounts = activeContract.remainingCounts ?? 0;
-      if (remainingCounts <= 0) {
+      if (!member || member.status !== 'ACTIVE') {
         return c.json({
           success: false,
-          error: '剩餘次數不足',
-          code: 'NO_REMAINING_COUNTS',
-          contract: {
-            id: activeContract.id,
-            contractNo: activeContract.contractNo,
-            remainingCounts: 0,
-          },
+          error: '會員狀態無效',
+          code: 'MEMBER_INACTIVE',
+          memberStatus: member?.status,
+        }, 403);
+      }
+
+      if (!branch) {
+        return c.json({
+          success: false,
+          error: '分店不存在',
+          code: 'BRANCH_NOT_FOUND',
+        }, 404);
+      }
+
+      const activeContract = contractResult?.contract;
+      const activePlan = contractResult?.plan;
+
+      if (!activeContract) {
+        return c.json({
+          success: false,
+          error: '無有效合約',
+          code: 'NO_ACTIVE_CONTRACT',
         }, 400);
       }
-    }
 
-    if (existingCheckIn) {
+      if (existingCheckIn) {
+        return c.json({
+          success: true,
+          data: {
+            alreadyCheckedIn: true,
+            message: '今日已入場',
+            checkIn: {
+              id: existingCheckIn.id,
+              checkInTime: existingCheckIn.checkInTime,
+            },
+            member: {
+              id: member.id,
+              memberCode: member.memberCode,
+              fullName: member.fullName,
+            },
+            branch: {
+              id: branch.id,
+              name: branch.name,
+            },
+          },
+        });
+      }
+
+      // For COUNT_BASED contracts, check remaining counts
+      if (activePlan?.planType === 'COUNT_BASED') {
+        const remainingCounts = activeContract.remainingCounts ?? 0;
+        if (remainingCounts <= await reservedClassCounts(tx, activeContract.id)) {
+          return c.json({
+            success: false,
+            error: '剩餘次數不足',
+            code: 'NO_REMAINING_COUNTS',
+            contract: {
+              id: activeContract.id,
+              contractNo: activeContract.contractNo,
+              remainingCounts,
+            },
+          }, 400);
+        }
+      }
+
+      let newRemainingCounts: number | null = null;
+      if (activePlan?.planType === 'COUNT_BASED') {
+        newRemainingCounts = activeContract.remainingCounts! - 1;
+        await tx.update(contracts).set({ remainingCounts: newRemainingCounts, updatedAt: new Date() })
+          .where(eq(contracts.id, activeContract.id));
+      }
+      const [newCheckIn] = await tx.insert(checkIns).values({
+        memberId: member.id, branchId, contractId: activeContract.id, checkInType: 'ENTRY',
+        checkInMethod: 'QR_CODE', checkInTime,
+      }).returning(CHECK_IN_INSERT_RETURNING);
+
       return c.json({
         success: true,
         data: {
-          alreadyCheckedIn: true,
-          message: '今日已入場',
+          alreadyCheckedIn: false,
+          message: '入場成功',
           checkIn: {
-            id: existingCheckIn.id,
-            checkInTime: existingCheckIn.checkInTime,
+            id: newCheckIn.id,
+            checkInTime: newCheckIn.checkInTime,
           },
           member: {
             id: member.id,
@@ -268,63 +288,16 @@ app.post(
             id: branch.id,
             name: branch.name,
           },
-        },
-      });
-    }
-
-    // Calculate new remaining counts for COUNT_BASED contracts
-    let newRemainingCounts: number | null = null;
-    const isCountBased = activePlan?.planType === 'COUNT_BASED';
-    if (isCountBased) {
-      const remainingCounts = activeContract.remainingCounts ?? 0;
-      newRemainingCounts = Math.max(0, remainingCounts - 1);
-    }
-
-    // Concurrently create check-in and deduct count if applicable
-    const [[newCheckIn]] = await Promise.all([
-      db.insert(checkIns).values({
-        memberId: member.id,
-        branchId,
-        contractId: activeContract.id,
-        checkInType: 'ENTRY',
-        checkInMethod: 'QR_CODE',
-        checkInTime: new Date(),
-      }).returning(CHECK_IN_INSERT_RETURNING),
-      isCountBased
-        ? db.update(contracts).set({
+          contract: {
+            id: activeContract.id,
+            contractNo: activeContract.contractNo,
+            planType: activePlan?.planType,
             remainingCounts: newRemainingCounts,
-            updatedAt: new Date(),
-          }).where(eq(contracts.id, activeContract.id))
-        : Promise.resolve([]),
-    ]);
-
-    return c.json({
-      success: true,
-      data: {
-        alreadyCheckedIn: false,
-        message: '入場成功',
-        checkIn: {
-          id: newCheckIn.id,
-          checkInTime: newCheckIn.checkInTime,
+            endDate: activeContract.endDate,
+          },
         },
-        member: {
-          id: member.id,
-          memberCode: member.memberCode,
-          fullName: member.fullName,
-        },
-        branch: {
-          id: branch.id,
-          name: branch.name,
-        },
-        contract: {
-          id: activeContract.id,
-          contractNo: activeContract.contractNo,
-          planType: activePlan?.planType,
-          remainingCounts: newRemainingCounts,
-          endDate: activeContract.endDate,
-        },
-      },
-    }, 201);
+      }, 201);
+    });
   }
 );
 
@@ -434,12 +407,11 @@ app.get('/today', async (c) => {
   const memberInfo = c.get('member')!;
   const branchId = c.req.query('branchId');
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  const today = localToday();
 
   const conditions = [
     eq(checkIns.memberId, memberInfo.id),
-    gte(checkIns.checkInTime, todayStart),
+    timestampInDays(checkIns.checkInTime, today, today),
   ];
 
   if (branchId) {
@@ -478,9 +450,7 @@ app.get('/stats', async (c) => {
   const memberInfo = c.get('member')!;
 
   // This month
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
+  const monthStart = new Date(`${localToday().slice(0, 7)}-01T00:00:00+08:00`);
 
   // Last 30 days
   const thirtyDaysAgo = new Date();

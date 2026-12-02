@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { createCoachTestFixtures, cleanupCoachTestFixtures, TEST_COACH_EMPLOYEE_ID, TEST_MEMBER_ID } from './helpers.js';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Hono } from 'hono';
 import { memberAuthMiddleware, requireMember, getMemberFromToken, type MemberVariables } from '../src/middleware/member-auth.js';
 import { coachAuthMiddleware, requireCoach, getCoachFromToken, type CoachVariables } from '../src/middleware/coach-auth.js';
@@ -11,9 +12,12 @@ import { generateCoachTokens } from '../src/services/coach-jwt.js';
 // Member Auth Middleware Tests
 // =============================================================================
 
+beforeAll(createCoachTestFixtures);
+afterAll(cleanupCoachTestFixtures);
+
 describe('Member Auth Middleware', () => {
   const mockMember = {
-    id: 'member-001',
+    id: TEST_MEMBER_ID,
     memberCode: 'M001',
     branchId: 'branch-001',
     tenantId: 'tenant-001',
@@ -111,17 +115,17 @@ describe('Member Auth Middleware', () => {
   });
 
   describe('getMemberFromToken', () => {
-    it('should return null for undefined token', () => {
-      expect(getMemberFromToken(undefined)).toBeNull();
+    it('should return null for undefined token', async () => {
+      expect(await getMemberFromToken(undefined)).toBeNull();
     });
 
-    it('should return null for invalid token', () => {
-      expect(getMemberFromToken('invalid')).toBeNull();
+    it('should return null for invalid token', async () => {
+      expect(await getMemberFromToken('invalid')).toBeNull();
     });
 
-    it('should return member info for valid token', () => {
+    it('should return member info for valid token', async () => {
       const tokens = generateMemberTokens(mockMember);
-      const result = getMemberFromToken(tokens.accessToken);
+      const result = await getMemberFromToken(tokens.accessToken);
 
       expect(result).not.toBeNull();
       expect(result!.id).toBe(mockMember.id);
@@ -135,7 +139,7 @@ describe('Member Auth Middleware', () => {
 
 describe('Coach Auth Middleware', () => {
   const mockCoach = {
-    id: 'employee-001',
+    id: TEST_COACH_EMPLOYEE_ID,
     employeeCode: 'EMP001',
     branchId: 'branch-001',
     tenantId: 'tenant-001',
@@ -217,17 +221,17 @@ describe('Coach Auth Middleware', () => {
   });
 
   describe('getCoachFromToken', () => {
-    it('should return null for undefined token', () => {
-      expect(getCoachFromToken(undefined)).toBeNull();
+    it('should return null for undefined token', async () => {
+      expect(await getCoachFromToken(undefined)).toBeNull();
     });
 
-    it('should return null for invalid token', () => {
-      expect(getCoachFromToken('invalid')).toBeNull();
+    it('should return null for invalid token', async () => {
+      expect(await getCoachFromToken('invalid')).toBeNull();
     });
 
-    it('should return coach info for valid token', () => {
+    it('should return coach info for valid token', async () => {
       const tokens = generateCoachTokens(mockCoach);
-      const result = getCoachFromToken(tokens.accessToken);
+      const result = await getCoachFromToken(tokens.accessToken);
 
       expect(result).not.toBeNull();
       expect(result!.id).toBe(mockCoach.id);

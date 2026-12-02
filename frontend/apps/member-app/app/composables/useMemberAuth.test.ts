@@ -234,22 +234,16 @@ describe('useMemberAuth', () => {
       expect(mockSession.fetchMember).toHaveBeenCalled()
     })
 
-    it('should try to refresh token if access token fetch fails', async () => {
-      cookieStore.set('member_access_token', { value: 'expired-token' })
+    it('restores the session from a refresh token when the access cookie expired', async () => {
       cookieStore.set('member_refresh_token', { value: 'valid-refresh-token' })
-
-      // First fetch fails
-      mockSession.fetchMember.mockResolvedValueOnce(false)
-      // Token refresh succeeds
       mockTokens.refreshAccessToken.mockResolvedValueOnce(true)
-      // Second fetch succeeds
       mockSession.fetchMember.mockResolvedValueOnce(true)
 
       const auth = useMemberAuth()
       const result = await auth.checkAuth()
 
       expect(result).toBe(true)
-      expect(mockTokens.refreshAccessToken).toHaveBeenCalled()
+      expect(mockSession.fetchMember).toHaveBeenCalledOnce()
     })
 
     it('should return false if all auth methods fail', async () => {

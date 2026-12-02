@@ -1,12 +1,14 @@
+import { updateDeviceSession } from '../services/device-sessions.js';
+import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { verify, hash } from '@node-rs/argon2';
 import { db, employees, branches, users, jobTitles } from '../db/index.js';
-import { eq, or } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 import { rateLimiter, limitMax, coachAuthMiddleware, requireCoach, getClientIp } from '../middleware/index.js';
 import type { CoachVariables } from '../middleware/index.js';
-import { coachJwtService } from '../services/coach-jwt.js';
+import { coachJwtService, isCoachJobTitle } from '../services/coach-jwt.js';
 
 // =============================================================================
 // COACH AUTH ROUTES
@@ -74,6 +76,7 @@ const COACH_LOGIN_EMPLOYEE_SELECT = {
 };
 
 const COACH_USER_AUTH_SELECT = {
+  tokenVersion: users.tokenVersion,
   id: users.id,
   passwordHash: users.passwordHash,
   isActive: users.isActive,
@@ -96,6 +99,8 @@ const COACH_BRANCH_SELECT = {
 };
 
 const COACH_REFRESH_EMPLOYEE_SELECT = {
+  tokenVersion: users.tokenVersion,
+  activeUser: users.isActive,
   id: employees.id,
   employeeCode: employees.employeeCode,
   fullName: employees.fullName,
@@ -232,12 +237,16 @@ app.post(
     ]);
 
     // Generate tokens
+    if (!jobTitle || !isCoachJobTitle(jobTitle.code)) {
+      return c.json({ success: false, message: '此帳號沒有教練權限', code: 'COACH_REQUIRED' }, 403);
+    }
     const tokens = coachJwtService.generateTokens({
+      tokenVersion: user.tokenVersion,
       id: employee.id,
       employeeCode: employee.employeeCode,
       branchId: employee.branchId,
       tenantId: employee.tenantId || branch?.tenantId || '',
-      jobTitle: jobTitle?.code || 'COACH',
+      jobTitle: jobTitle.code,
     });
 
     // Update last login
@@ -293,10 +302,11 @@ app.post(
     const [employee] = await db
       .select(COACH_REFRESH_EMPLOYEE_SELECT)
       .from(employees)
+      .innerJoin(users, eq(users.id, employees.userId))
       .where(eq(employees.id, tokenData.employeeId))
       .limit(1);
 
-    if (!employee || employee.status !== 'ACTIVE') {
+    if (!employee || !employee.activeUser || employee.status !== 'ACTIVE') {
       return c.json({
         success: false,
         message: '帳號已停用',
@@ -304,6 +314,9 @@ app.post(
       }, 403);
     }
 
+    if (tokenData.tokenVersion !== employee.tokenVersion) {
+      return c.json({ success: false, message: '請重新登入', code: 'INVALID_TOKEN' }, 401);
+    }
     // Get job title
     const [jobTitle] = await db
       .select(COACH_JOB_TITLE_CODE_SELECT)
@@ -312,12 +325,20 @@ app.post(
       .limit(1);
 
     // Generate new tokens
+    if (!jobTitle || !isCoachJobTitle(jobTitle.code)) {
+      return c.json({ success: false, message: '此帳號沒有教練權限', code: 'COACH_REQUIRED' }, 403);
+    }
+    if (!await updateDeviceSession('coach', tokenData.sessionId, tokenData.jti)) {
+      return c.json({ success: false, message: '請重新登入', code: 'INVALID_TOKEN' }, 401);
+    }
     const tokens = coachJwtService.generateTokens({
+      sessionId: tokenData.sessionId,
+      tokenVersion: employee.tokenVersion,
       id: employee.id,
       employeeCode: employee.employeeCode,
       branchId: employee.branchId,
       tenantId: employee.tenantId || '',
-      jobTitle: jobTitle?.code || 'COACH',
+      jobTitle: jobTitle.code,
     });
 
     return c.json({
@@ -385,17 +406,21 @@ app.post(
     // Hash and update new password
     const newPasswordHash = await hash(new_password, ARGON2_OPTIONS);
 
-    await db
+    const [updated] = await db
       .update(users)
       .set({
+        tokenVersion: sql`${users.tokenVersion} + 1`,
         passwordHash: newPasswordHash,
         updatedAt: new Date(),
       })
-      .where(eq(users.id, user.id));
+      .where(eq(users.id, user.id)).returning({ tokenVersion: users.tokenVersion });
+    await invalidateAuthChecks();
+    const pair = coachJwtService.generateTokens({ ...coach, sessionId: undefined, tokenVersion: updated.tokenVersion });
 
     return c.json({
       success: true,
       message: '密碼變更成功',
+      access_token: pair.accessToken, refresh_token: pair.refreshToken,
     });
   }
 );
@@ -457,5 +482,18 @@ app.get(
     });
   }
 );
+
+app.post('/logout', coachAuthMiddleware, async (c) => {
+  const coach = c.get('coach');
+  const body = await c.req.json().catch(() => ({}));
+  const refresh = typeof body?.refresh_token === 'string' ? coachJwtService.verifyRefreshToken(body.refresh_token) : null;
+  if (coach && refresh && (coach.id !== refresh.employeeId || coach.sessionId !== refresh.sessionId)) {
+    return c.json({ success: false, message: '登入資訊不符' }, 401);
+  }
+  const sid = coach?.sessionId ?? refresh?.sessionId;
+  if (!sid) return c.json({ success: false, message: '請重新登入', code: 'UNAUTHORIZED' }, 401);
+  await updateDeviceSession('coach', sid);
+  return c.json({ success: true });
+});
 
 export default app;

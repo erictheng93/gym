@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { db, members, branches, memberSocialAccounts } from '../db/index.js';
-import { eq, and, sql } from 'drizzle-orm';
+import { db, members, branches, tenants, memberOauthStates, memberSocialAccounts } from '../db/index.js';
+import { eq, and, gt, isNull, lte, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 import { memberJwtService } from '../services/member-jwt.js';
@@ -27,6 +28,7 @@ const SOCIAL_ACCOUNT_MEMBER_SELECT = {
 
 const MEMBER_OAUTH_DETAIL_SELECT = {
   id: members.id,
+  tokenVersion: members.tokenVersion,
   memberCode: members.memberCode,
   fullName: members.fullName,
   branchId: members.branchId,
@@ -92,7 +94,7 @@ interface OAuthConfig {
 }
 
 function getOAuthConfig(provider: OAuthProvider): OAuthConfig | null {
-  const baseRedirectUri = process.env.MEMBER_APP_URL || 'http://localhost:3000';
+  const baseRedirectUri = (process.env.MEMBER_APP_URL || 'http://localhost:3002').replace(/\/$/, '');
 
   switch (provider) {
     case 'google':
@@ -144,6 +146,7 @@ const providerParamSchema = z.object({
 const callbackSchema = z.object({
   code: z.string().min(1, '請提供授權碼'),
   state: z.string().optional(),
+  browserVerifier: z.string().max(64).optional(),
   // Apple specific
   id_token: z.string().optional(),
   user: z.string().optional(), // Apple returns user info as JSON string on first auth
@@ -169,6 +172,7 @@ interface OAuthTokens {
 interface OAuthUserInfo {
   id: string;
   email?: string;
+  emailVerified?: boolean;
   name?: string;
   picture?: string;
 }
@@ -234,6 +238,7 @@ async function getUserInfo(provider: OAuthProvider, accessToken: string, idToken
       return {
         id: payload.sub,
         email: payload.email,
+        emailVerified: payload.email_verified === true || payload.email_verified === 'true',
         name: undefined, // Apple only sends name on first auth
       };
     }
@@ -255,6 +260,7 @@ async function getUserInfo(provider: OAuthProvider, accessToken: string, idToken
       return {
         id: data.id as string,
         email: data.email as string | undefined,
+        emailVerified: data.verified_email === true || data.email_verified === true,
         name: data.name as string | undefined,
         picture: data.picture as string | undefined,
       };
@@ -282,54 +288,35 @@ function generateState(): string {
   return Array.from(array, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// State storage (in production, use Redis or database)
 const STATE_TTL_MS = 10 * 60 * 1000;
-interface OAuthState {
-  createdAt: number;
-  redirect?: string;
-  purpose: 'login' | 'link';
-  provider: OAuthProvider;
-  /** link purpose only: the member the state was issued to */
-  memberId?: string;
-}
-const stateStore = new Map<string, OAuthState>();
 
-/**
- * Single-use state check. The entry is removed whether or not it matches, so a
- * state can never be replayed. It must be unexpired, issued for this purpose
- * and provider and, for linking, to this very member (prevents account-linking
- * CSRF with an attacker's code and an attacker-supplied state).
- */
-function consumeState(
+function loginStateKey(state: string, verifier: string) {
+  return createHash('sha256').update(`member-oauth-login:${state}:${verifier}`).digest('hex');
+}
+
+async function consumeState(
   state: string | undefined,
-  expected: { purpose: 'login' | 'link'; provider: OAuthProvider; memberId?: string },
-): boolean {
-  if (!state) return false;
-  const stored = stateStore.get(state);
-  if (!stored) return false;
-  stateStore.delete(state);
-  return Date.now() - stored.createdAt <= STATE_TTL_MS
-    && stored.purpose === expected.purpose
-    && stored.provider === expected.provider
-    && stored.memberId === expected.memberId;
-}
-
-// Clean up old states periodically
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, value] of stateStore.entries()) {
-    if (now - value.createdAt > STATE_TTL_MS) {
-      stateStore.delete(key);
-    }
+  expected: { purpose: 'login' | 'link'; provider: OAuthProvider; memberId?: string; browserVerifier?: string },
+) {
+  if (!state || !/^[a-f0-9]{32}$/.test(state)) return null;
+  let key = state;
+  if (expected.purpose === 'login') {
+    if (!expected.browserVerifier || !/^[a-f0-9]{32}$/.test(expected.browserVerifier)) return null;
+    key = loginStateKey(state, expected.browserVerifier);
   }
-}, 60 * 1000);
+  const [stored] = await db.delete(memberOauthStates).where(and(
+    eq(memberOauthStates.state, key), eq(memberOauthStates.purpose, expected.purpose),
+    eq(memberOauthStates.provider, expected.provider), gt(memberOauthStates.expiresAt, new Date(Date.now())),
+    expected.memberId ? eq(memberOauthStates.memberId, expected.memberId) : isNull(memberOauthStates.memberId),
+  )).returning();
+  return stored;
+}
 
 // -----------------------------------------------------------------------------
 // GET /api/member/oauth/:provider/init - Start OAuth flow
 // -----------------------------------------------------------------------------
 
-function buildInitResponse(c: Context, provider: OAuthProvider, purpose: 'login' | 'link', memberId?: string) {
-  const redirect = c.req.query('redirect');
+async function buildInitResponse(c: Context, provider: OAuthProvider, purpose: 'login' | 'link', member?: { id: string; tenantId: string }) {
   const config = getOAuthConfig(provider);
 
   if (!config || !config.clientId) {
@@ -341,8 +328,22 @@ function buildInitResponse(c: Context, provider: OAuthProvider, purpose: 'login'
   }
 
   // Generate and store state
+  if (c.req.query('redirect') && c.req.query('redirect') !== config.redirectUri) {
+    return c.json({ success: false, error: '授權回呼網址與會員 App 不符，請聯絡管理員', code: 'REDIRECT_MISMATCH' }, 400);
+  }
   const state = generateState();
-  stateStore.set(state, { createdAt: Date.now(), redirect, purpose, provider, memberId });
+  const browserVerifier = purpose === 'login' ? generateState() : undefined;
+  let tenantId = member?.tenantId;
+  const slug = c.req.query('tenantSlug');
+  if (slug && !member) {
+    const [tenant] = await db.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, slug)).limit(1);
+    if (!tenant) return c.json({ success: false, error: '找不到此健身房', code: 'TENANT_NOT_FOUND' }, 404);
+    tenantId = tenant.id;
+  }
+  await db.delete(memberOauthStates).where(lte(memberOauthStates.expiresAt, new Date()));
+  await db.insert(memberOauthStates).values({
+    state: browserVerifier ? loginStateKey(state, browserVerifier) : state, purpose, provider, memberId: member?.id, tenantId, expiresAt: new Date(Date.now() + STATE_TTL_MS),
+  });
 
   // Build authorization URL
   const params = new URLSearchParams({
@@ -360,9 +361,11 @@ function buildInitResponse(c: Context, provider: OAuthProvider, purpose: 'login'
     params.set('response_mode', 'form_post');
   }
 
+  c.header('Cache-Control', 'no-store');
   return c.json({
     success: true,
     data: {
+      browserVerifier,
       authUrl: `${config.authUrl}?${params.toString()}`,
       state,
     },
@@ -371,6 +374,7 @@ function buildInitResponse(c: Context, provider: OAuthProvider, purpose: 'login'
 
 app.get(
   '/:provider/init',
+  rateLimiter({ windowMs: 60_000, max: limitMax(20) }),
   zValidator('param', providerParamSchema),
   (c) => buildInitResponse(c, c.req.valid('param').provider, 'login'),
 );
@@ -382,10 +386,11 @@ app.get(
 
 app.get(
   '/:provider/link-init',
+  rateLimiter({ windowMs: 60_000, max: limitMax(20) }),
   memberAuthMiddleware,
   requireMember,
   zValidator('param', providerParamSchema),
-  (c) => buildInitResponse(c, c.req.valid('param').provider, 'link', c.get('member')!.id),
+  (c) => buildInitResponse(c, c.req.valid('param').provider, 'link', c.get('member')!),
 );
 
 // -----------------------------------------------------------------------------
@@ -402,10 +407,11 @@ app.post(
   zValidator('json', callbackSchema),
   async (c) => {
     const { provider } = c.req.valid('param');
-    const { code, state, user: appleUser } = c.req.valid('json');
+    const { code, state, browserVerifier, user: appleUser } = c.req.valid('json');
 
     // Verify state (required, single-use, issued by /init for this provider)
-    if (!consumeState(state, { purpose: 'login', provider })) {
+    const loginState = await consumeState(state, { purpose: 'login', provider, browserVerifier });
+    if (!loginState) {
       return c.json({
         success: false,
         error: '授權狀態無效或已過期',
@@ -435,7 +441,7 @@ app.post(
         userInfo.name = appleUserData.name
           ? `${appleUserData.name.firstName || ''} ${appleUserData.name.lastName || ''}`.trim()
           : undefined;
-        userInfo.email = appleUserData.email || userInfo.email;
+
       } catch {
         // Ignore parse errors
       }
@@ -460,19 +466,6 @@ app.post(
       .limit(1);
 
     if (existingSocial) {
-      // Update tokens
-      await db
-        .update(memberSocialAccounts)
-        .set({
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
-          tokenExpiresAt: tokens.expiresIn
-            ? new Date(Date.now() + tokens.expiresIn * 1000)
-            : null,
-          updatedAt: new Date(),
-        })
-        .where(eq(memberSocialAccounts.id, existingSocial.id));
-
       // Get member
       const [member] = await db
         .select(MEMBER_OAUTH_DETAIL_SELECT)
@@ -488,6 +481,9 @@ app.post(
         }, 404);
       }
 
+      if (loginState.tenantId && loginState.tenantId !== member.tenantId) {
+        return c.json({ success: false, error: '此社群帳號未連結這間健身房的會員', code: 'WRONG_TENANT' }, 403);
+      }
       if (member.status === 'BANNED') {
         return c.json({
           success: false,
@@ -495,6 +491,19 @@ app.post(
           code: 'MEMBER_BANNED',
         }, 403);
       }
+
+      // Update tokens
+      await db
+        .update(memberSocialAccounts)
+        .set({
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          tokenExpiresAt: tokens.expiresIn
+            ? new Date(Date.now() + tokens.expiresIn * 1000)
+            : null,
+          updatedAt: new Date(),
+        })
+        .where(eq(memberSocialAccounts.id, existingSocial.id));
 
       // Get branch for tenantId
       const [branch] = await db
@@ -506,6 +515,7 @@ app.post(
       // Generate tokens
       const memberTokens = memberJwtService.generateTokens({
         id: member.id,
+        tokenVersion: member.tokenVersion,
         memberCode: member.memberCode,
         branchId: member.branchId,
         tenantId: member.tenantId || branch?.tenantId || '',
@@ -529,72 +539,15 @@ app.post(
       });
     }
 
-    // Try to find member by email
+    // Member email is staff-entered and has no ownership verification. A matching
+    // provider email can direct the user to explicit linking, never authenticate them.
     if (userInfo.email) {
-      const [memberByEmail] = await db
-        .select(MEMBER_OAUTH_DETAIL_SELECT)
-        .from(members)
-        .where(eq(sql`lower(${members.email})`, userInfo.email.trim().toLowerCase()))
-        .limit(1);
-
-      if (memberByEmail) {
-        // Link social account to existing member
-        await db.insert(memberSocialAccounts).values({
-          memberId: memberByEmail.id,
-          provider,
-          providerUserId: userInfo.id,
-          email: userInfo.email,
-          displayName: userInfo.name,
-          avatarUrl: userInfo.picture,
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
-          tokenExpiresAt: tokens.expiresIn
-            ? new Date(Date.now() + tokens.expiresIn * 1000)
-            : null,
-          rawProfile: userInfo as unknown as Record<string, unknown>,
-        });
-
-        if (memberByEmail.status === 'BANNED') {
-          return c.json({
-            success: false,
-            error: '帳號已停權',
-            code: 'MEMBER_BANNED',
-          }, 403);
-        }
-
-        // Get branch for tenantId
-        const [branch] = await db
-          .select(BRANCH_OAUTH_SELECT)
-          .from(branches)
-          .where(eq(branches.id, memberByEmail.branchId))
-          .limit(1);
-
-        // Generate tokens
-        const memberTokens = memberJwtService.generateTokens({
-          id: memberByEmail.id,
-          memberCode: memberByEmail.memberCode,
-          branchId: memberByEmail.branchId,
-          tenantId: memberByEmail.tenantId || branch?.tenantId || '',
-        });
-
-        return c.json({
-          success: true,
-          data: {
-            isNewMember: false,
-            isNewLink: true,
-            accessToken: memberTokens.accessToken,
-            refreshToken: memberTokens.refreshToken,
-            expiresIn: memberTokens.expiresIn,
-            member: {
-              id: memberByEmail.id,
-              memberCode: memberByEmail.memberCode,
-              fullName: memberByEmail.fullName,
-              status: memberByEmail.status,
-            },
-            branch: branch ? { name: branch.name } : null,
-          },
-        });
-      }
+      const [existing] = await db.select({ id: members.id }).from(members)
+        .where(and(
+          eq(sql`lower(${members.email})`, userInfo.email.trim().toLowerCase()),
+          loginState.tenantId ? eq(members.tenantId, loginState.tenantId) : undefined,
+        )).limit(1);
+      if (existing) return c.json({ success: false, error: '請先登入會員帳號再連結社群帳號', code: 'LOGIN_TO_LINK' }, 409);
     }
 
     // No existing member found - return social info for registration
@@ -637,7 +590,7 @@ app.post(
     const { provider, code, state } = c.req.valid('json');
 
     // The state must have been issued to this member by /link-init for this provider
-    if (!consumeState(state, { purpose: 'link', provider, memberId: memberInfo.id })) {
+    if (!await consumeState(state, { purpose: 'link', provider, memberId: memberInfo.id })) {
       return c.json({
         success: false,
         error: '授權狀態無效或已過期',
@@ -714,7 +667,7 @@ app.post(
     }
 
     // Link social account
-    await db.insert(memberSocialAccounts).values({
+    const linked = await db.insert(memberSocialAccounts).values({
       memberId: memberInfo.id,
       provider,
       providerUserId: userInfo.id,
@@ -727,7 +680,8 @@ app.post(
         ? new Date(Date.now() + tokens.expiresIn * 1000)
         : null,
       rawProfile: userInfo as unknown as Record<string, unknown>,
-    });
+    }).onConflictDoNothing().returning({ id: memberSocialAccounts.id });
+    if (!linked.length) return c.json({ success: false, error: '社群帳號連結已變更，請重試', code: 'LINK_CONFLICT' }, 409);
 
     return c.json({
       success: true,

@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS "member_social_accounts" (
 -- Class Reviews Table
 CREATE TABLE IF NOT EXISTS "class_reviews" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  "booking_id" uuid NOT NULL REFERENCES "class_bookings"("id") ON DELETE CASCADE,
+  "booking_id" uuid NOT NULL REFERENCES "bookings"("id") ON DELETE CASCADE,
   "member_id" uuid NOT NULL REFERENCES "members"("id") ON DELETE CASCADE,
   "class_id" uuid NOT NULL REFERENCES "classes"("id") ON DELETE CASCADE,
   "coach_id" uuid REFERENCES "employees"("id") ON DELETE SET NULL,
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS "class_reviews" (
   "responded_by" uuid REFERENCES "employees"("id") ON DELETE SET NULL,
   "responded_at" timestamp,
   "is_visible" boolean DEFAULT true NOT NULL,
-  "tenant_id" uuid NOT NULL REFERENCES "branches"("id") ON DELETE CASCADE,
+  "tenant_id" uuid NOT NULL REFERENCES "tenants"("id") ON DELETE CASCADE,
   "created_at" timestamp DEFAULT now() NOT NULL,
   "updated_at" timestamp DEFAULT now() NOT NULL,
   CONSTRAINT "class_reviews_booking_unique" UNIQUE("booking_id")
@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS "workout_logs" (
   "heart_rate_avg" integer,
   "notes" text,
   "related_class_id" uuid REFERENCES "classes"("id") ON DELETE SET NULL,
-  "tenant_id" uuid NOT NULL REFERENCES "branches"("id") ON DELETE CASCADE,
+  "tenant_id" uuid NOT NULL REFERENCES "tenants"("id") ON DELETE CASCADE,
   "created_at" timestamp DEFAULT now() NOT NULL,
   "updated_at" timestamp DEFAULT now() NOT NULL
 );
@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS "member_goals" (
   "status" goal_status DEFAULT 'ACTIVE' NOT NULL,
   "milestones" jsonb DEFAULT '[]'::jsonb,
   "completed_at" timestamp,
-  "tenant_id" uuid NOT NULL REFERENCES "branches"("id") ON DELETE CASCADE,
+  "tenant_id" uuid NOT NULL REFERENCES "tenants"("id") ON DELETE CASCADE,
   "created_at" timestamp DEFAULT now() NOT NULL,
   "updated_at" timestamp DEFAULT now() NOT NULL
 );
@@ -157,7 +157,7 @@ CREATE TABLE IF NOT EXISTS "body_measurements" (
   "thigh" decimal(5,1),
   "arm" decimal(4,1),
   "notes" text,
-  "tenant_id" uuid NOT NULL REFERENCES "branches"("id") ON DELETE CASCADE,
+  "tenant_id" uuid NOT NULL REFERENCES "tenants"("id") ON DELETE CASCADE,
   "created_at" timestamp DEFAULT now() NOT NULL
 );
 
@@ -178,7 +178,7 @@ CREATE TABLE IF NOT EXISTS "issue_reports" (
   "resolved_at" timestamp,
   "member_satisfaction" integer CHECK (member_satisfaction >= 1 AND member_satisfaction <= 5),
   "member_feedback" text,
-  "tenant_id" uuid NOT NULL REFERENCES "branches"("id") ON DELETE CASCADE,
+  "tenant_id" uuid NOT NULL REFERENCES "tenants"("id") ON DELETE CASCADE,
   "created_at" timestamp DEFAULT now() NOT NULL,
   "updated_at" timestamp DEFAULT now() NOT NULL
 );

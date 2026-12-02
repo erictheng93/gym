@@ -23,6 +23,7 @@ vi.stubGlobal('definePageMeta', vi.fn())
 const mockCreateContract = vi.fn()
 const mockSignContract = vi.fn()
 const mockFetchMembers = vi.fn()
+const mockGetMember = vi.fn()
 const mockFetchPlans = vi.fn()
 const mockFetchBranches = vi.fn()
 const mockMembers = ref<Partial<ApiMember>[]>([])
@@ -31,7 +32,7 @@ const mockBranches = ref<Partial<Branch>[]>([])
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 
 vi.stubGlobal('useContracts', () => ({ createContract: mockCreateContract, signContract: mockSignContract }))
-vi.stubGlobal('useMembers', () => ({ members: mockMembers, fetchMembers: mockFetchMembers }))
+vi.stubGlobal('useMembers', () => ({ fetchMemberOptions: mockFetchMembers, getMember: mockGetMember }))
 vi.stubGlobal('usePlans', () => ({ plans: mockPlans, fetchPlans: mockFetchPlans }))
 vi.stubGlobal('useBranches', () => ({ branches: mockBranches, fetchBranches: mockFetchBranches }))
 vi.stubGlobal('useToast', () => toast)
@@ -96,7 +97,7 @@ describe('contracts/new.vue', () => {
       { id: 'branch-1', name: '總店' },
       { id: 'branch-2', name: '分店A' }
     ]
-    mockFetchMembers.mockResolvedValue(undefined)
+    mockFetchMembers.mockResolvedValue(mockMembers.value)
     mockFetchPlans.mockResolvedValue(undefined)
     mockFetchBranches.mockResolvedValue(undefined)
     mockSignContract.mockResolvedValue({ id: 'contract-1', digitalSignature: 'file-1' })
@@ -114,7 +115,7 @@ describe('contracts/new.vue', () => {
 
       await flushPromises()
 
-      expect(mockFetchMembers).toHaveBeenCalledWith({ limit: 100 })
+      expect(mockFetchMembers).toHaveBeenCalledOnce()
       // only plans that can still be sold
       expect(mockFetchPlans).toHaveBeenCalledWith({ activeOnly: true })
       expect(mockFetchBranches).toHaveBeenCalled()
@@ -130,7 +131,10 @@ describe('contracts/new.vue', () => {
 
     it('pre-selects the member from the ?member= query', async () => {
       mockRoute.query = { member: 'member-2' }
+      mockFetchMembers.mockResolvedValueOnce([mockMembers.value[0]])
+      mockGetMember.mockResolvedValueOnce(mockMembers.value[1])
       const wrapper = await mountPage()
+      expect(mockGetMember).toHaveBeenCalledWith('member-2')
       expect((selects(wrapper).member.element as HTMLSelectElement).value).toBe('member-2')
     })
   })

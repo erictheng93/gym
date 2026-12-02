@@ -1,8 +1,6 @@
 <script lang="ts">
 import { MESSAGES } from '~/constants'
 
-const exportDateFormatter = new Intl.DateTimeFormat('zh-TW')
-
 const BATCH_STATUS_LABELS: Record<string, string> = {
   ACTIVE: '有效',
   SUSPENDED: '暫停',
@@ -26,6 +24,7 @@ const statusOptions = [
 </script>
 
 <script setup lang="ts">
+import { exportList } from '~/utils/export-list'
 /**
  * 會員管理頁面
  *
@@ -164,31 +163,19 @@ const handleBatchDelete = async () => {
   await loadMembers()
 }
 
-const handleExportSelected = () => {
-  const selectedSet = new Set(selectedIds.value)
-  const selectedMembers = members.value.filter(m => selectedSet.has(m.id))
-  const headers = ['會員編號', '姓名', '電話', 'Email', '狀態', '加入日期']
-  const rows = selectedMembers.map(m => [
-    m.memberCode,
-    m.fullName,
-    m.phone || '',
-    m.email || '',
-    m.status,
-    m.joinDate ? exportDateFormatter.format(new Date(m.joinDate)) : ''
-  ])
-
-  const csv = [headers, ...rows].map(row => row.join(',')).join('\n')
-  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `members_export_${new Date().toISOString().slice(0, 10)}.csv`
-  link.click()
-
-  toast.success(`成功匯出 ${selectedMembers.length} 位會員資料`)
+const exportBaseUrl = useRuntimeConfig().public.apiBaseUrl || 'http://localhost:8056'
+const handleExport = async (selected = false) => {
+  try {
+    await exportList(exportBaseUrl, 'members', {
+      search: search.value, branchId: selectedBranch.value, status: selectedStatus.value,
+      ids: selected ? selectedIds.value.join(',') : ''
+    })
+  } catch {
+    toast.error('匯出失敗')
+  }
 }
 
-// Clear selection when page changes
-watch(currentPage, () => {
+watch([currentPage, search, selectedBranch, selectedStatus], () => {
   selectedIds.value = []
 })
 
@@ -248,6 +235,7 @@ const getBranchName = (branchId: string | null | undefined) => {
           </option>
         </select>
       </template>
+      <button type="button" class="btn btn-secondary" @click="handleExport()">匯出全部篩選結果</button>
     </FilterBar>
 
     <!-- Stats -->
@@ -268,7 +256,7 @@ const getBranchName = (branchId: string | null | undefined) => {
           </button>
         </div>
         <div class="batch-actions">
-          <button type="button" class="batch-btn" @click="handleExportSelected">
+          <button type="button" class="batch-btn" @click="handleExport(true)">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />

@@ -29,7 +29,7 @@ function resolveJwtSecret(): string {
 
 const JWT_SECRET = resolveJwtSecret();
 const ACCESS_TOKEN_EXPIRY = 60 * 60; // 1 hour in seconds
-const REFRESH_TOKEN_EXPIRY = 7 * 24 * 60 * 60; // 7 days in seconds
+export const REFRESH_TOKEN_EXPIRY = 7 * 24 * 60 * 60; // 7 days in seconds
 
 export interface MemberTokenPayload {
   type: 'member';
@@ -118,6 +118,8 @@ function verifyJwt<T extends Record<string, unknown>>(token: string): T | null {
 // =============================================================================
 
 export interface MemberInfo {
+  tokenVersion?: number;
+  sessionId?: string;
   id: string;
   memberCode: string;
   branchId: string;
@@ -136,9 +138,12 @@ export interface TokenPair {
 export function generateMemberTokens(member: MemberInfo): TokenPair {
   const now = Math.floor(Date.now() / 1000);
 
+  const sessionId = member.sessionId ?? randomBytes(16).toString('hex');
   const accessPayload = {
     type: 'member' as const,
     sub: member.id,
+    sid: sessionId,
+    tokenVersion: member.tokenVersion ?? 0,
     memberCode: member.memberCode,
     branchId: member.branchId,
     tenantId: member.tenantId,
@@ -149,6 +154,8 @@ export function generateMemberTokens(member: MemberInfo): TokenPair {
   const refreshPayload = {
     type: 'member_refresh' as const,
     sub: member.id,
+    sid: sessionId,
+    tokenVersion: member.tokenVersion ?? 0,
     jti: randomBytes(16).toString('hex'),
     iat: now,
     exp: now + REFRESH_TOKEN_EXPIRY,
@@ -173,6 +180,8 @@ export function verifyMemberAccessToken(token: string): MemberInfo | null {
 
   return {
     id: payload.sub as string,
+    sessionId: payload.sid as string | undefined,
+    tokenVersion: (payload.tokenVersion as number) ?? 0,
     memberCode: payload.memberCode as string,
     branchId: payload.branchId as string,
     tenantId: payload.tenantId as string,
@@ -182,7 +191,7 @@ export function verifyMemberAccessToken(token: string): MemberInfo | null {
 /**
  * Verify a refresh token and return member ID
  */
-export function verifyMemberRefreshToken(token: string): { memberId: string; jti: string } | null {
+export function verifyMemberRefreshToken(token: string): { memberId: string; jti: string; tokenVersion: number; sessionId: string } | null {
   const payload = verifyJwt<Record<string, unknown>>(token);
 
   if (!payload || payload.type !== 'member_refresh') {
@@ -191,6 +200,8 @@ export function verifyMemberRefreshToken(token: string): { memberId: string; jti
 
   return {
     memberId: payload.sub as string,
+    sessionId: (payload.sid ?? payload.jti) as string,
+    tokenVersion: (payload.tokenVersion as number) ?? 0,
     jti: payload.jti as string,
   };
 }

@@ -51,6 +51,16 @@ describe('Member Workout Routes', () => {
     await createTestFixtures();
   });
 
+  it('returns one persisted workout for concurrent retries with the same key', async () => {
+    const options = { method: 'POST', headers: { 'Idempotency-Key': 'offline-test' }, body: JSON.stringify({ date: '2026-01-01' }) };
+    const responses = await Promise.all([memberRequest('/api/member/workouts', options), memberRequest('/api/member/workouts', options)]);
+    expect(responses.map(r => r.status)).toEqual([201, 201]);
+    const [a, b] = await Promise.all(responses.map(r => r.json()));
+    expect(a.data.id).toBe(b.data.id);
+    expect(a.data.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    await db.delete(workoutLogs).where(eq(workoutLogs.id, a.data.id));
+  });
+
   afterAll(async () => {
     await db.delete(workoutLogs).where(eq(workoutLogs.memberId, TEST_MEMBER_ID));
     await db.delete(workoutLogs).where(eq(workoutLogs.memberId, TEST_MEMBER_B_ID));

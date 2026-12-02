@@ -73,7 +73,7 @@ interface EmployeeListResponse {
 
 const inFlightEmployeesMap = new Map<string, Promise<void>>()
 const inFlightSingleEmployeeMap = new Map<string, Promise<ApiEmployee | null>>()
-let inFlightAllEmployeesPromise: Promise<Employee[]> | null = null
+let inFlightAllEmployeesPromise: Promise<ApiEmployee[]> | null = null
 
 export const useEmployees = () => {
   const { apiFetch } = useFetch()
@@ -193,8 +193,6 @@ export const useEmployees = () => {
   }
 
   // 取得所有在職員工（用於下拉選單）
-  // Typed as the legacy snake_case Employee only so the other pages that still read full_name /
-  // employee_code keep compiling; the rows really are ApiEmployee (camelCase), see the note in the report.
   const fetchAllEmployees = async () => {
     if (inFlightAllEmployeesPromise) {
       return inFlightAllEmployeesPromise
@@ -204,7 +202,7 @@ export const useEmployees = () => {
       try {
         // no `page` param: the backend returns the full list
         const { data } = await apiFetch<ApiEmployee[]>('/employees', { params: { status: 'ACTIVE' } })
-        return (data || []) as unknown as Employee[]
+        return data || []
       } catch (error) {
         handleError(error, {
           context: 'useEmployees.fetchAllEmployees',

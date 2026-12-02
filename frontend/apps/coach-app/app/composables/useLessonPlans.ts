@@ -29,6 +29,7 @@ interface LessonPlanResponse {
 }
 
 export const useLessonPlans = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader } = useCoachAuth()
@@ -54,7 +55,7 @@ export const useLessonPlans = () => {
     const dedupKey = `coach:lesson-plans:${JSON.stringify(params || {})}`
     try {
       await deduplicateRequest(dedupKey, async () => {
-        const response = await $fetch<LessonPlansResponse>(`${apiUrl}/api/coach/lesson-plans`, {
+        const response = await sessionFetch<LessonPlansResponse>(`${apiUrl}/api/coach/lesson-plans`, {
           headers: getAuthHeader(),
           query: params,
         })
@@ -86,7 +87,7 @@ export const useLessonPlans = () => {
     const dedupKey = `coach:lesson-plan-templates:${JSON.stringify(params || {})}`
     try {
       await deduplicateRequest(dedupKey, async () => {
-        const response = await $fetch<TemplatesResponse>(`${apiUrl}/api/coach/lesson-plans/templates`, {
+        const response = await sessionFetch<TemplatesResponse>(`${apiUrl}/api/coach/lesson-plans/templates`, {
           headers: getAuthHeader(),
           query: params,
         })
@@ -110,7 +111,7 @@ export const useLessonPlans = () => {
   const getPlan = async (id: string): Promise<LessonPlan | null> => {
     return deduplicateRequest(`coach:lesson-plan:${id}`, async () => {
       try {
-        const response = await $fetch<LessonPlanResponse>(
+        const response = await sessionFetch<LessonPlanResponse>(
           `${apiUrl}/api/coach/lesson-plans/${id}`,
           {
             headers: getAuthHeader(),
@@ -142,7 +143,7 @@ export const useLessonPlans = () => {
     session_id?: string
   }): Promise<{ success: boolean; message?: string; data?: { id: string } }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
         data: { id: string; title: string }
@@ -179,7 +180,7 @@ export const useLessonPlans = () => {
     }>
   ): Promise<{ success: boolean; message?: string }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/lesson-plans/${id}`, {
@@ -200,7 +201,7 @@ export const useLessonPlans = () => {
    */
   const deletePlan = async (id: string): Promise<{ success: boolean; message?: string }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/lesson-plans/${id}`, {
@@ -226,7 +227,7 @@ export const useLessonPlans = () => {
     }
   ): Promise<{ success: boolean; message?: string; data?: { id: string } }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
         data: { id: string; title: string }

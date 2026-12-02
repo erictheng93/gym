@@ -1,3 +1,4 @@
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * useCampaigns - 行銷活動管理 composable
  *
@@ -71,7 +72,7 @@ const inFlightCampaignsMap = new Map<string, Promise<void>>()
 const inFlightSingleCampaignMap = new Map<string, Promise<ApiCampaign | null>>()
 
 /** Same day boundary the backend uses for activeOnly (UTC date) */
-const todayIso = () => new Date().toISOString().slice(0, 10)
+const todayIso = () => toLocalDateString()
 
 export const getCampaignState = (
   campaign: Pick<ApiCampaign, 'isActive' | 'startDate' | 'endDate'>,

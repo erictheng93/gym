@@ -15,6 +15,17 @@ test.describe('BI 報表', () => {
     await expect(page.getByRole('heading', { name: '匯出報表' })).toBeVisible()
   })
 
+  test('戰情室的到期合約連結會開啟清單', async ({ page }) => {
+    await page.route('**/api/reports/contract-expiry?**', route => route.fulfill({
+      json: { success: true, data: [{
+        id: 'expiring-contract', contractNo: 'C20260001', member: { fullName: '測試會員' }, endDate: '2026-12-08'
+      }] }
+    }))
+    await goto(page, '/reports?tab=contract-expiry')
+    const row = page.getByRole('region', { name: '即將到期合約' }).getByRole('link', { name: /C20260001/ })
+    await expect(row).toHaveAttribute('href', '/contracts/expiring-contract')
+  })
+
   test('營運報表期間切換會改變選取狀態', async ({ page }) => {
     await goto(page, '/reports')
     const tabs = page.locator('.period-tabs button')
@@ -24,6 +35,33 @@ test.describe('BI 報表', () => {
     await last.click()
     await expect(last).toHaveClass(/active/)
     await expect(tabs.first()).not.toHaveClass(/active/)
+  })
+
+  test('較慢的舊報表不會覆蓋新期間的數字', async ({ page }) => {
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    let oldRequests = 0
+    let finished = 0
+    await page.route('**/api/reports/revenue?**', async route => {
+      const old = oldRequests < 2
+      oldRequests++
+      if (old) await held
+      await route.fulfill({ json: { success: true, data: { total: old ? 123 : 456 } } })
+      if (old) finished++
+    })
+    try {
+      await goto(page, '/reports')
+      await expect.poll(() => oldRequests).toBe(2)
+      await page.locator('.period-tabs button').first().click()
+      const revenue = page.locator('.metric-value').first()
+      await expect(revenue).toContainText('456')
+      release()
+      await expect.poll(() => finished).toBe(2)
+      await page.waitForLoadState('networkidle')
+      await expect(revenue).toContainText('456')
+    } finally {
+      release()
+    }
   })
 
   test('會員分析顯示統計卡與分佈圖', async ({ page }) => {

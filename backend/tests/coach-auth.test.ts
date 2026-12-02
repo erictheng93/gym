@@ -9,6 +9,8 @@ import {
   createCoachTestFixtures,
   cleanupCoachTestFixtures,
   getCoachToken,
+  TEST_USER_EMAIL,
+  TEST_USER_PASSWORD,
   TEST_COACH_EMAIL,
   TEST_COACH_PASSWORD,
   TEST_COACH_EMPLOYEE_ID,
@@ -98,6 +100,12 @@ describe('Coach Auth API', () => {
         headers: { [COACH_TOKEN_HEADER]: data.access_token },
       });
       expect(me.status).toBe(200);
+    });
+
+    it('denies coach access to an active employee in a non-coaching role', async () => {
+      const response = await login({ email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD });
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe('COACH_REQUIRED');
     });
 
     it('logs in with employee_code and password', async () => {
@@ -351,6 +359,10 @@ describe('Coach Auth API', () => {
         const data = await response.json();
         expect(data.success).toBe(true);
         expect(data.message).toBe('密碼變更成功');
+        const me = (access: string) => app.request('/api/coach/auth/me', { headers: { [COACH_TOKEN_HEADER]: access } });
+        expect((await me(token)).status).toBe(401);
+        expect((await me(data.access_token)).status).toBe(200);
+        expect((await postJson('/api/coach/auth/refresh', { refresh_token: data.refresh_token })).status).toBe(200);
 
         expect((await login({ email: TEST_COACH_EMAIL, password: newPassword })).status).toBe(200);
         expect((await login({ email: TEST_COACH_EMAIL, password: TEST_COACH_PASSWORD })).status).toBe(401);
@@ -410,4 +422,25 @@ describe('Coach Auth API', () => {
       ).toBe(401);
     });
   });
+  it('revokes the coach device family after concurrent refresh reuse', async () => {
+    const here = await (await login({ email: TEST_COACH_EMAIL, password: TEST_COACH_PASSWORD })).json();
+    const rotate = (refresh_token: string) => postJson('/api/coach/auth/refresh', { refresh_token });
+    const replies = await Promise.all([rotate(here.refresh_token), rotate(here.refresh_token)]);
+    expect(replies.map(r => r.status).sort()).toEqual([200, 401]);
+    const winner = await replies.find(r => r.status === 200)!.json();
+    expect((await app.request('/api/coach/auth/me', { headers: { [COACH_TOKEN_HEADER]: winner.access_token } })).status).toBe(401);
+    expect((await rotate(winner.refresh_token)).status).toBe(401);
+  });
+
+  it('revokes access and refresh tokens on logout', async () => {
+    const pair = await (await login({ email: TEST_COACH_EMAIL, password: TEST_COACH_PASSWORD })).json();
+    const headers = { [COACH_TOKEN_HEADER]: pair.access_token };
+    const peer = await (await login({ email: TEST_COACH_EMAIL, password: TEST_COACH_PASSWORD })).json();
+    expect((await postJson('/api/coach/auth/logout', {}, headers)).status).toBe(200);
+    expect((await app.request('/api/coach/auth/me', { headers })).status).toBe(401);
+    expect((await postJson('/api/coach/auth/refresh', { refresh_token: pair.refresh_token })).status).toBe(401);
+    expect((await app.request('/api/coach/auth/me', { headers: { [COACH_TOKEN_HEADER]: peer.access_token } })).status).toBe(200);
+    expect((await postJson('/api/coach/auth/refresh', { refresh_token: peer.refresh_token })).status).toBe(200);
+  });
+
 });

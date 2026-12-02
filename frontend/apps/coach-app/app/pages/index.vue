@@ -100,16 +100,11 @@
             <div class="class-details">
               <div class="member-info">
                 <div class="member-avatar">
-                  <span>{{ getInitials(classItem.member.full_name) }}</span>
+                  <span>{{ getInitials(classItem.class_name) }}</span>
                 </div>
                 <div class="member-details">
-                  <h4 class="member-name">{{ classItem.member.full_name }}</h4>
-                  <p class="plan-info">
-                    {{ classItem.contract.plan_name }}
-                    <span v-if="classItem.contract.plan_type === 'COUNT_BASED'" class="remaining-count">
-                      剩餘 {{ classItem.contract.remaining_counts }} 堂
-                    </span>
-                  </p>
+                  <h4 class="member-name">{{ classItem.class_name }}</h4>
+                  <p class="plan-info">{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</p>
                 </div>
               </div>
             </div>
@@ -217,35 +212,34 @@ const timeFormatter = new Intl.DateTimeFormat('zh-TW', {
 })
 
 const COACH_CLASS_STATUS_CLASSES: Record<string, string> = {
-  BOOKED: 'status-booked',
+  SCHEDULED: 'status-booked',
   COMPLETED: 'status-completed',
-  MEMBER_CANCELLED: 'status-cancelled',
-  COACH_CANCELLED: 'status-cancelled',
-  NO_SHOW: 'status-no-show',
+  CANCELLED: 'status-cancelled',
 }
 
 const COACH_CLASS_STATUS_TEXTS: Record<string, string> = {
-  BOOKED: '已預約',
+  SCHEDULED: '待上課',
   COMPLETED: '已完成',
-  MEMBER_CANCELLED: '學員取消',
-  COACH_CANCELLED: '教練取消',
-  NO_SHOW: '未到',
+  CANCELLED: '已取消',
 }
 </script>
 
 <script setup lang="ts">
-import type { ClassBooking } from '~/types/coach'
+import { useSessionFetch } from '../composables/useSessionFetch'
+import { toLocalDateString } from '@gym-nexus/shared/utils'
+import type { CoachSession } from '~/types/coach'
 
 definePageMeta({
   middleware: 'auth',
 })
 
+const sessionFetch = useSessionFetch()
 const router = useRouter()
 const config = useRuntimeConfig()
 const { displayName, branchName, studentCount, todayClassCount, getAuthHeader } = useCoachAuth()
 
 const loading = ref(true)
-const todayClasses = ref<ClassBooking[]>([])
+const todayClasses = ref<CoachSession[]>([])
 
 // Greeting based on time
 const greeting = computed(() => {
@@ -273,10 +267,10 @@ const formatDate = (date: Date) => {
 const fetchTodayClasses = async () => {
   loading.value = true
   try {
-    const today = new Date().toISOString().slice(0, 10)
-    const response = await $fetch<{
+    const today = toLocalDateString()
+    const response = await sessionFetch<{
       success: boolean
-      data: ClassBooking[]
+      data: CoachSession[]
     }>(`${config.public.apiBaseUrl}/api/coach/classes`, {
       headers: getAuthHeader(),
       query: { date: today, limit: 10 },

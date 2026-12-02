@@ -4,7 +4,7 @@ import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import { db, teachingMaterials } from '../src/db/index.js';
 import {
-  createCoachTestFixtures,
+  createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
   getCoachToken,
   TEST_MATERIAL_ID,
@@ -59,7 +59,7 @@ describe('Coach Teaching Materials API', () => {
   let createdMaterialId: string;
 
   beforeAll(async () => {
-    await createCoachTestFixtures();
+    await createCoachIsolationFixtures();
 
     // A material that belongs to another tenant, with values unique to it
     await db.insert(teachingMaterials).values({

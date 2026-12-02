@@ -1,8 +1,6 @@
 <script lang="ts">
 import { MESSAGES, PAGES, STATUS } from '~/constants'
 
-// Cached Intl formatter for exports
-const exportDateFormatter = new Intl.DateTimeFormat('zh-TW')
 
 // Status options
 const statusOptions = [
@@ -28,6 +26,7 @@ const columns = [
 </script>
 
 <script setup lang="ts">
+import { exportList } from '~/utils/export-list'
 /**
  * 合約管理頁面
  *
@@ -107,30 +106,16 @@ const handleRowClick = (contract: ContractView) => {
   navigateTo(`/contracts/${contract.id}`)
 }
 
-const handleExportSelected = () => {
-  // Export selected contracts to CSV
-  const selectedSet = new Set(selectedIds.value)
-  const selectedContracts = contracts.value.filter(c => selectedSet.has(c.id))
-  const headers = ['合約編號', '會員', '方案', '開始日期', '結束日期', '金額', '付款狀態', '合約狀態']
-  const rows = selectedContracts.map(c => [
-    c.contractNo,
-    c.member?.fullName || '',
-    c.plan?.name || '',
-    c.startDate ? exportDateFormatter.format(new Date(c.startDate)) : '',
-    c.endDate ? exportDateFormatter.format(new Date(c.endDate)) : '',
-    c.totalAmount,
-    getPaymentStatusBadge(c.paymentStatus).label,
-    getContractStatusBadge(c.status).label
-  ])
-
-  const csv = [headers, ...rows].map(row => row.join(',')).join('\n')
-  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `contracts_export_${new Date().toISOString().slice(0, 10)}.csv`
-  link.click()
-
-  toast.success(`成功匯出 ${selectedContracts.length} 份合約資料`)
+const exportBaseUrl = useRuntimeConfig().public.apiBaseUrl || 'http://localhost:8056'
+const handleExport = async (selected = false) => {
+  try {
+    await exportList(exportBaseUrl, 'contracts', {
+      search: search.value, branchId: selectedBranch.value, status: selectedStatus.value,
+      ids: selected ? selectedIds.value.join(',') : ''
+    })
+  } catch {
+    toast.error('匯出失敗')
+  }
 }
 </script>
 
@@ -172,6 +157,7 @@ const handleExportSelected = () => {
           </option>
         </select>
       </template>
+      <button type="button" class="btn btn-secondary" @click="handleExport()">匯出全部篩選結果</button>
     </FilterBar>
 
     <!-- Data Table -->
@@ -201,7 +187,7 @@ const handleExportSelected = () => {
             </button>
           </div>
           <div class="batch-actions">
-            <button type="button" class="btn btn-secondary btn-small" @click="handleExportSelected">
+            <button type="button" class="btn btn-secondary btn-small" @click="handleExport(true)">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="7 10 12 15 17 10" />

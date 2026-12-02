@@ -1,3 +1,5 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * useMeasurements composable
  * Handles body measurement tracking with offline caching
@@ -134,7 +136,7 @@ export function toMeasurementBody(data: {
   raw_data?: Record<string, unknown>
 }): Record<string, unknown> {
   const body: Record<string, unknown> = {
-    date: data.date || new Date().toISOString().slice(0, 10),
+    date: data.date || toLocalDateString(),
     weight: data.weight,
     bodyFat: data.body_fat,
     muscleMass: data.muscle_mass,
@@ -149,6 +151,7 @@ export function toMeasurementBody(data: {
 }
 
 export const useMeasurements = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
@@ -196,7 +199,7 @@ export const useMeasurements = () => {
         params.append('limit', String(limit))
         params.append('page', String(Math.floor((options?.offset ?? 0) / limit) + 1))
 
-        const response = await $fetch<MeasurementsResponse>(`${apiUrl}/api/member/measurements?${params}`, {
+        const response = await sessionFetch<MeasurementsResponse>(`${apiUrl}/api/member/measurements?${params}`, {
           headers: getAuthHeader(),
         })
 
@@ -207,7 +210,8 @@ export const useMeasurements = () => {
         measurements.value = list
         await setCache(cacheKey, list, CACHE_TTL)
         return list
-      } catch {
+      } catch (error) {
+        if (!isRetryableError(error)) return []
         // Try cached data on network error
         const cached = await getCache<Measurement[]>(cacheKey)
         if (cached) {
@@ -231,7 +235,7 @@ export const useMeasurements = () => {
     const dedupKey = `measurement-latest:${member.value.id}`
     return deduplicateRequest(dedupKey, async () => {
       try {
-        const response = await $fetch<MeasurementResponse>(
+        const response = await sessionFetch<MeasurementResponse>(
           `${apiUrl}/api/member/measurements/latest`,
           { headers: getAuthHeader() }
         )
@@ -255,7 +259,7 @@ export const useMeasurements = () => {
     const dedupKey = `measurement-stats:${member.value.id}:${period}`
     return deduplicateRequest(dedupKey, async () => {
       try {
-        const response = await $fetch<StatsResponse>(
+        const response = await sessionFetch<StatsResponse>(
           `${apiUrl}/api/member/measurements/stats?period=${period}`,
           { headers: getAuthHeader() }
         )
@@ -286,7 +290,7 @@ export const useMeasurements = () => {
     }
 
     try {
-      const response = await $fetch<MeasurementResponse>(`${apiUrl}/api/member/measurements`, {
+      const response = await sessionFetch<MeasurementResponse>(`${apiUrl}/api/member/measurements`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: toMeasurementBody(data),
@@ -318,7 +322,7 @@ export const useMeasurements = () => {
     }
 
     try {
-      const response = await $fetch<MeasurementResult>(`${apiUrl}/api/member/measurements/${id}`, {
+      const response = await sessionFetch<MeasurementResult>(`${apiUrl}/api/member/measurements/${id}`, {
         method: 'DELETE',
         headers: getAuthHeader(),
       })

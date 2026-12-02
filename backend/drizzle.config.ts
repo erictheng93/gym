@@ -10,5 +10,5 @@ export default defineConfig({
     url: process.env.DATABASE_URL || 'postgresql://gym_nexus:gym_nexus_dev@localhost:15432/gym_nexus',
   },
   verbose: true,
-  strict: true,
+  strict: false,
 });

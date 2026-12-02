@@ -1,3 +1,4 @@
+import { attendanceDay } from '@gym-nexus/hr-business-logic'
 /**
  * Shift Repository
  */
@@ -35,7 +36,7 @@ export class ShiftRepository implements IShiftRepository {
   }
 
   async findCurrentByEmployeeId(employeeId: string): Promise<IShiftSchedule | null> {
-    const today = new Date().toISOString().split('T')[0]
+    const today = attendanceDay()
 
     const result = await query<DbShiftSchedule>(
       `SELECT s.* FROM shift_schedules s

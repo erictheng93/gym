@@ -1,3 +1,4 @@
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -365,12 +366,12 @@ app.get('/export', async (c) => {
       memberCode: r.member?.memberCode || '',
       amount: parseFloat(r.payment.amount || '0'),
       paymentMethod: translatePaymentMethod(r.payment.paymentMethod),
-      paymentDate: r.payment.paymentDate?.toISOString().slice(0, 10) || '',
+      paymentDate: r.payment.paymentDate ? localToday(r.payment.paymentDate) : '',
       type: translatePaymentType(r.payment.type),
     };
   }
 
-  const filename = `付款記錄_${new Date().toISOString().slice(0, 10)}`;
+  const filename = `付款記錄_${localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const exportResult = await generateExcel(paymentsColumns, exportData, '付款記錄');

@@ -2753,7 +2753,10 @@ mod tests {
             .bind(session_uuid).fetch_one(&pool).await.unwrap();
         assert_eq!(current_count, 0);
 
-        let generate = || app.clone().oneshot(
+        // Node schedules can inherit the capacity from their class.
+        sqlx::query("update class_schedules set max_capacity = null where id = $1")
+            .bind(schedule_id).execute(&pool).await.unwrap();
+        let generate = |end_date: &str| app.clone().oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/api/admin/classes/generate-sessions")
@@ -2762,11 +2765,12 @@ mod tests {
                 .body(Body::from(json!({
                     "branch_id": branch_id,
                     "start_date": "2026-02-02",
-                    "end_date": "2026-02-02"
+                    "end_date": end_date
                 }).to_string()))
                 .unwrap(),
         );
-        let (first, second) = tokio::join!(generate(), generate());
+        assert_eq!(generate("2028-01-01").await.unwrap().status(), StatusCode::BAD_REQUEST);
+        let (first, second) = tokio::join!(generate("2026-02-02"), generate("2026-02-02"));
         let mut created = Vec::new();
         for response in [first.unwrap(), second.unwrap()] {
             assert_eq!(response.status(), StatusCode::OK);
@@ -2777,8 +2781,9 @@ mod tests {
         created.sort_unstable();
         assert_eq!(created, [0, 1]);
 
-        let generated_session_id: Uuid = sqlx::query_scalar("select id from class_sessions where schedule_id = $1 and session_date = '2026-02-02'::date")
+        let (generated_session_id, generated_capacity): (Uuid, i32) = sqlx::query_as("select id, max_capacity from class_sessions where schedule_id = $1 and session_date = '2026-02-02'::date")
             .bind(schedule_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(generated_capacity, 5);
         sqlx::query("update class_sessions set max_capacity = 1 where id = $1")
             .bind(generated_session_id).execute(&pool).await.unwrap();
         let book = |member_id: Uuid, contract_id: Uuid| app.clone().oneshot(

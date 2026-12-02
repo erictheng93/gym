@@ -1,3 +1,4 @@
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -157,7 +158,7 @@ app.get('/', async (c) => {
   }
 
   if (activeOnly) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday();
     conditions.push(eq(coupons.isActive, true));
     conditions.push(lte(coupons.validFrom, today));
     conditions.push(gte(coupons.validUntil, today));
@@ -203,7 +204,7 @@ app.post('/validate', zValidator('json', validateCouponSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const { code, memberId, purchaseAmount } = c.req.valid('json');
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   const [coupon] = await db
     .select(COUPON_SELECT)
@@ -349,7 +350,7 @@ app.post('/:id/use', zValidator('json', useCouponSchema), async (c) => {
       return { ok: false, status: 404, error: '優惠碼不存在' };
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday();
     if (!coupon.isActive || coupon.validFrom > today || coupon.validUntil < today) {
       return { ok: false, status: 400, error: '無效的優惠碼或已過期' };
     }

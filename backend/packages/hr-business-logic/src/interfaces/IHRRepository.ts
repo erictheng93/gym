@@ -56,6 +56,8 @@ export interface IShiftRepository {
  * 休假申請數據存取接口
  */
 export interface ILeaveRequestRepository {
+  findByEmployeeId(employeeId: string): Promise<ILeaveRequest[]>
+
   /**
    * 根據 ID 獲取休假申請
    */

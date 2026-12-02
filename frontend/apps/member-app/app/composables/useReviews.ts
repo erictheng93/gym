@@ -1,3 +1,4 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useReviews composable
  * Handles class review CRUD operations
@@ -71,8 +72,10 @@ interface ClassReviewsResponse {
 }
 
 export const useReviews = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
+  const { queueSubmitReview } = useOfflineSync()
   const { getAuthHeader } = useMemberAuth()
 
   const myReviews = useState<Review[]>('my_reviews', () => [])
@@ -84,7 +87,7 @@ export const useReviews = () => {
   const checkEligibility = async (bookingId: string): Promise<ReviewEligibility> => {
     return deduplicateRequest(`member:review:eligibility:${bookingId}`, async () => {
       try {
-        const response = await $fetch<{ success: boolean; data: ReviewEligibility }>(
+        const response = await sessionFetch<{ success: boolean; data: ReviewEligibility }>(
           `${apiUrl}/api/member/reviews/eligibility/${bookingId}`,
           { headers: getAuthHeader() }
         )
@@ -103,19 +106,23 @@ export const useReviews = () => {
    * Submit a new review
    */
   const submitReview = async (payload: SubmitReviewPayload): Promise<ReviewResult> => {
+    const key = crypto.randomUUID()
     isLoading.value = true
     try {
-      const response = await $fetch<ReviewResult>(`${apiUrl}/api/member/reviews`, {
+      const response = await sessionFetch<ReviewResult & { data: { review: { id: string } } }>(`${apiUrl}/api/member/reviews`, {
         method: 'POST',
-        headers: getAuthHeader(),
-        body: payload,
+        headers: { ...getAuthHeader(), 'Idempotency-Key': key },
+        body: { bookingId: payload.booking_id, rating: payload.rating, comment: payload.comment },
       })
-      return response
+      return { success: response.success, message: response.message, review_id: response.data.review.id }
     } catch (error: unknown) {
-      return {
-        success: false,
-        message: extractErrorMessage(error, '評價提交失敗'),
+      if (isRetryableError(error)) {
+        try {
+          await queueSubmitReview(payload, key)
+          return { success: true, message: '評價已排入待同步清單' }
+        } catch { /* Report the original error if queuing failed. */ }
       }
+      return { success: false, message: extractErrorMessage(error, '評價提交失敗') }
     } finally {
       isLoading.value = false
     }
@@ -131,7 +138,7 @@ export const useReviews = () => {
   ): Promise<ReviewResult> => {
     isLoading.value = true
     try {
-      const response = await $fetch<ReviewResult>(`${apiUrl}/api/member/reviews/${reviewId}`, {
+      const response = await sessionFetch<ReviewResult>(`${apiUrl}/api/member/reviews/${reviewId}`, {
         method: 'PUT',
         headers: getAuthHeader(),
         body: { rating, comment },
@@ -153,7 +160,7 @@ export const useReviews = () => {
   const deleteReview = async (reviewId: string): Promise<ReviewResult> => {
     isLoading.value = true
     try {
-      const response = await $fetch<ReviewResult>(`${apiUrl}/api/member/reviews/${reviewId}`, {
+      const response = await sessionFetch<ReviewResult>(`${apiUrl}/api/member/reviews/${reviewId}`, {
         method: 'DELETE',
         headers: getAuthHeader(),
       })
@@ -190,7 +197,7 @@ export const useReviews = () => {
         const queryString = params.toString()
         const url = `${apiUrl}/api/member/reviews/class/${classId}${queryString ? '?' + queryString : ''}`
 
-        const response = await $fetch<ClassReviewsResponse>(url)
+        const response = await sessionFetch<ClassReviewsResponse>(url)
 
         return response.success ? response.data : null
       } catch {
@@ -213,7 +220,7 @@ export const useReviews = () => {
         const queryString = params.toString()
         const url = `${apiUrl}/api/member/reviews/my${queryString ? '?' + queryString : ''}`
 
-        const response = await $fetch<{ success: boolean; data: Review[] }>(
+        const response = await sessionFetch<{ success: boolean; data: Review[] }>(
           url,
           { headers: getAuthHeader() }
         )

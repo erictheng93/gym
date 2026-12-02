@@ -371,6 +371,21 @@ adminDashboardRoutes.use('*', requireAuth);
 adminDashboardRoutes.use('*', requireTenant);
 adminDashboardRoutes.use('*', requireWarRoomRole);
 
+adminDashboardRoutes.get('/live', async (c) => {
+  const branchList = await scopeBranches(c);
+  const today = localToday();
+  const [[checkins], [income]] = await Promise.all([
+    db.select({ total: count() }).from(checkIns).where(and(
+      inBranches(checkIns.branchId, branchList), timestampInDays(checkIns.checkInTime, today, today))),
+    db.select({ total: sql<string>`sum(${payments.amount})` }).from(payments).where(and(
+      completedIncome(branchList), timestampInDays(payments.paymentDate, today, today))),
+  ]);
+  return c.json({
+    timestamp: new Date().toISOString(), today_checkins: num(checkins?.total),
+    today_revenue: money(income?.total), recent_checkins: [],
+  });
+});
+
 adminDashboardRoutes.get('/kpis', async (c) => {
   const period = (c.req.query('period') || 'today') as PeriodType;
   if (!PERIOD_TYPES.includes(period)) {

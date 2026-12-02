@@ -55,6 +55,48 @@ test.describe('Member Login', () => {
   })
 
   test.describe('Social Login', () => {
+    for (const provider of ['google', 'line', 'apple']) {
+      test(`returns from ${provider} to the initiating tab with its private verifier`, async ({ page, baseURL }) => {
+        const origin = new URL(baseURL!).origin
+        const state = 'a'.repeat(32)
+        const browserVerifier = 'b'.repeat(32)
+        const authorize = `https://provider.example.test/authorize?state=${state}`
+        const path = `/auth/callback/${provider}`
+        const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type' }
+        await page.route(`**/api/member/oauth/${provider}/init?**`, route => route.fulfill({
+          headers, json: { success: true, data: { authUrl: authorize, state, browserVerifier } },
+        }))
+        await page.route('https://provider.example.test/**', route => route.fulfill({ contentType: 'text/html', body: '<p>Provider</p>' }))
+        await page.route(`**/api/member/oauth/${provider}/callback`, route => route.fulfill({
+          headers, json: { success: true, data: { needsRegistration: true } },
+        }))
+        await goto(page, '/login')
+        await page.locator(`.social-btn-${provider}`).click()
+        await expect(page).toHaveURL(authorize)
+        const posted = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith(`/api/member/oauth/${provider}/callback`))
+        if (provider === 'apple') {
+          await page.evaluate(({ callback, state }) => {
+            const form = document.createElement('form')
+            form.action = callback
+            form.method = 'POST'
+            for (const [name, value] of Object.entries({ code: 'issued', state, user: '{"name":{"firstName":"Ada"}}' })) {
+              const input = document.createElement('input')
+              Object.assign(input, { type: 'hidden', name, value })
+              form.append(input)
+            }
+            document.body.append(form)
+            form.submit()
+          }, { callback: origin + path, state })
+        } else {
+          await page.goto(`${origin}${path}?state=${state}&code=issued`)
+        }
+        expect((await posted).postDataJSON()).toMatchObject({
+          code: 'issued', state, browserVerifier, ...(provider === 'apple' && { user: '{"name":{"firstName":"Ada"}}' }),
+        })
+        await expect(page.getByTestId('needs-binding')).toBeVisible()
+        expect(await page.evaluate(() => sessionStorage.getItem('oauth_verifier'))).toBeNull()
+      })
+    }
     test('should display social login buttons', async ({ page }) => {
       await goto(page, '/login')
 

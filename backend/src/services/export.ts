@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { localToday } from '../utils/report-dates.js';
 // =============================================================================
 // EXPORT SERVICE
 // =============================================================================
@@ -6,6 +8,9 @@
 // -----------------------------------------------------------------------------
 // Types
 // -----------------------------------------------------------------------------
+
+// An absent selection exports the complete filtered list.
+export const exportIds = z.string().transform(value => value.split(',')).pipe(z.array(z.uuid()).max(100)).optional();
 
 export interface ExportColumn {
   header: string;    // Display name (e.g., Chinese label)
@@ -169,7 +174,7 @@ function formatCellValue(value: unknown): string | number | null {
     return '';
   }
   if (value instanceof Date) {
-    return value.toISOString().slice(0, 10);
+    return localToday(value);
   }
   if (typeof value === 'object') {
     return JSON.stringify(value);

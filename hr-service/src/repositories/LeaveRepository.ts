@@ -24,7 +24,8 @@ function mapRequestToEntity(db: DbLeaveRequest): ILeaveRequest {
     leaveType: db.leave_type as LeaveType,
     startDate: db.start_date,
     endDate: db.end_date,
-    daysRequested: db.days_requested,
+    daysRequested: Number(db.days_requested),
+    balanceAllocations: db.balance_allocations,
     reason: db.reason,
     leaveStatus: db.leave_status,
     isHalfDay: db.is_half_day,
@@ -69,7 +70,7 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
 
   async findById(id: string): Promise<ILeaveRequest | null> {
     const result = await this.db.query<DbLeaveRequest>(
-      `SELECT * FROM leave_requests WHERE id = $1
+      `SELECT *, start_date::text, end_date::text FROM leave_requests WHERE id = $1
        ${this.db === pool ? '' : 'FOR NO KEY UPDATE'}`,
       [id]
     )
@@ -82,9 +83,9 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
       `INSERT INTO leave_requests (
         id, employee_id, leave_type, start_date, end_date,
         days_requested, reason, leave_status, is_half_day,
-        half_day_type, submitted_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-      RETURNING *`,
+        half_day_type, submitted_at, balance_allocations
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)
+      RETURNING *, start_date::text, end_date::text`,
       [
         id,
         data.employeeId,
@@ -96,7 +97,8 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
         data.leaveStatus || 'PENDING',
         data.isHalfDay || false,
         data.halfDayType,
-        data.submittedAt || new Date().toISOString()
+        data.submittedAt || new Date().toISOString(),
+        JSON.stringify(data.balanceAllocations)
       ]
     )
     return mapRequestToEntity(result.rows[0]!)
@@ -127,14 +129,14 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
     values.push(id)
 
     const result = await this.db.query<DbLeaveRequest>(
-      `UPDATE leave_requests SET ${fields.join(', ')} WHERE id = $${paramIndex} RETURNING *`,
+      `UPDATE leave_requests SET ${fields.join(', ')} WHERE id = $${paramIndex} RETURNING *, start_date::text, end_date::text`,
       values
     )
     return mapRequestToEntity(result.rows[0]!)
   }
 
   async findByEmployeeId(employeeId: string, status?: string): Promise<ILeaveRequest[]> {
-    let sql = 'SELECT * FROM leave_requests WHERE employee_id = $1'
+    let sql = 'SELECT *, start_date::text, end_date::text FROM leave_requests WHERE employee_id = $1'
     const params: unknown[] = [employeeId]
 
     if (status) {
@@ -150,7 +152,7 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
 
   async findPendingByApprover(approverId: string): Promise<ILeaveRequest[]> {
     const result = await this.db.query<DbLeaveRequest>(
-      `SELECT lr.* FROM leave_requests lr
+      `SELECT lr.*, lr.start_date::text, lr.end_date::text FROM leave_requests lr
        INNER JOIN employee_refs e ON lr.employee_id = e.id
        WHERE e.supervisor_id = $1
        AND lr.leave_status = 'PENDING'
@@ -228,21 +230,12 @@ export class LeaveBalanceRepository implements ILeaveBalanceRepository {
     pendingDelta: number,
     usedDelta: number
   ): Promise<{ success: boolean; newPending: number; newUsed: number }> {
-    const { rows } = await this.db.query<{ pending_days: number; used_days: number }>(
-      `UPDATE leave_balances
-       SET pending_days = GREATEST(0, pending_days + $4),
-           used_days = GREATEST(0, used_days + $5),
-           updated_at = NOW()
-       WHERE employee_id = $1 AND leave_type = $2 AND year = $3
-       RETURNING pending_days::float8, used_days::float8`,
+    const { rows } = await this.db.query<{ success: boolean; newPending: number; newUsed: number }>(
+      `SELECT success, new_pending::float8 AS "newPending", new_used::float8 AS "newUsed"
+       FROM update_leave_balance($1, $2, $3, $4, $5)`,
       [employeeId, leaveType, year, pendingDelta, usedDelta]
     )
-    const balance = rows[0]
-    return {
-      success: !!balance,
-      newPending: balance?.pending_days ?? 0,
-      newUsed: balance?.used_days ?? 0
-    }
+    return rows[0]!
   }
 }
 

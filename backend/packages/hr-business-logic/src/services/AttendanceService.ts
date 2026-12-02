@@ -1,3 +1,4 @@
+import { attendanceDay } from '../calculations/workHours.js'
 /**
  * 考勤服務
  * 處理考勤相關的業務邏輯
@@ -79,7 +80,7 @@ export class AttendanceService {
     const lateResult = checkLateWithShift(checkIn, shift)
 
     // 建立考勤記錄
-    const attendanceDate = checkIn.toISOString().split('T')[0] as string
+    const attendanceDate = attendanceDay(checkIn)
 
     const attendance = await this.attendanceRepo.create({
       employeeId,

@@ -1,5 +1,6 @@
+import { localToday, addDays, addMonths } from '../utils/report-dates.js';
 import { db, tenants, subscriptions, invoices, usageRecords, branches, members, employees, contracts } from '../db/index.js';
-import { eq, and, lte, sql, count } from 'drizzle-orm';
+import { eq, and, lte, inArray, count } from 'drizzle-orm';
 
 const CRON_DUE_SUBSCRIPTIONS_SELECT = {
   id: subscriptions.id,
@@ -43,8 +44,7 @@ export async function runBillingTasks() {
 }
 
 async function generateMonthlyInvoices() {
-  const today = new Date();
-  const todayStr = today.toISOString().slice(0, 10);
+  const todayStr = localToday();
 
   const dueSubs = await db
     .select(CRON_DUE_SUBSCRIPTIONS_SELECT)
@@ -70,45 +70,38 @@ async function generateMonthlyInvoices() {
         ? Number(sub.yearlyPrice || 0)
         : Number(sub.monthlyPrice || 0);
 
-      const periodStart = new Date(sub.currentPeriodEnd);
-      const periodEnd = new Date(periodStart);
+      const periodStart = sub.currentPeriodEnd;
+      const periodEnd = addMonths(periodStart, sub.billingCycle === 'yearly' ? 12 : 1);
+      const invoiceNumber = `INV-${sub.id.replace(/-/g, '')}-${periodStart}`;
 
-      if (sub.billingCycle === 'yearly') {
-        periodEnd.setFullYear(periodEnd.getFullYear() + 1);
-      } else {
-        periodEnd.setMonth(periodEnd.getMonth() + 1);
-      }
+      await db.transaction(async tx => {
+        await tx.insert(invoices).values({
+          tenantId: sub.tenantId,
+          subscriptionId: sub.id,
+          invoiceNumber,
+          amountSubtotal: String(amount),
+          amountTax: '0',
+          amountTotal: String(amount),
+          currency: 'TWD',
+          status: 'open',
+          dueDate: addDays(todayStr, 7),
+          periodStart,
+          periodEnd,
+          lineItems: [
+            {
+              description: `${tenant.name} - ${sub.planType} Plan (${sub.billingCycle})`,
+              amount,
+              quantity: 1,
+            },
+          ],
+        });
 
-      const year = today.getFullYear();
-      const month = String(today.getMonth() + 1).padStart(2, '0');
-      const invoiceNumber = `INV-${year}${month}-${sub.tenantId.substring(0, 8)}-${Date.now()}`;
-
-      await db.insert(invoices).values({
-        tenantId: sub.tenantId,
-        subscriptionId: sub.id,
-        invoiceNumber,
-        amountSubtotal: String(amount),
-        amountTax: '0',
-        amountTotal: String(amount),
-        currency: 'TWD',
-        status: 'open',
-        dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-        periodStart: periodStart.toISOString().slice(0, 10),
-        periodEnd: periodEnd.toISOString().slice(0, 10),
-        lineItems: [
-          {
-            description: `${tenant.name} - ${sub.planType} Plan (${sub.billingCycle})`,
-            amount,
-            quantity: 1,
-          },
-        ],
+        await tx.update(subscriptions).set({
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+          updatedAt: new Date(),
+        }).where(eq(subscriptions.id, sub.id));
       });
-
-      await db.update(subscriptions).set({
-        currentPeriodStart: periodStart.toISOString().slice(0, 10),
-        currentPeriodEnd: periodEnd.toISOString().slice(0, 10),
-        updatedAt: new Date(),
-      }).where(eq(subscriptions.id, sub.id));
 
       console.log(`[Billing] Generated invoice for tenant ${tenant.name}`);
     } catch (error) {
@@ -118,7 +111,7 @@ async function generateMonthlyInvoices() {
 }
 
 async function updateUsageRecords() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   const allTenants = await db
     .select(CRON_TENANT_ID_SELECT)
@@ -147,19 +140,19 @@ async function updateUsageRecords() {
         const [mc] = await db
           .select(CRON_COUNT_SELECT)
           .from(members)
-          .where(sql`${members.branchId} = ANY(${branchIds}) AND ${members.status} = 'ACTIVE'`);
+          .where(and(inArray(members.branchId, branchIds), eq(members.status, 'ACTIVE')));
         memberCount = Number(mc?.count || 0);
 
         const [ec] = await db
           .select(CRON_COUNT_SELECT)
           .from(employees)
-          .where(sql`${employees.branchId} = ANY(${branchIds}) AND ${employees.status} = 'ACTIVE'`);
+          .where(and(inArray(employees.branchId, branchIds), eq(employees.status, 'ACTIVE')));
         employeeCount = Number(ec?.count || 0);
 
         const [cc] = await db
           .select(CRON_COUNT_SELECT)
           .from(contracts)
-          .where(sql`${contracts.branchId} = ANY(${branchIds}) AND ${contracts.status} = 'ACTIVE'`);
+          .where(and(inArray(contracts.branchId, branchIds), eq(contracts.status, 'ACTIVE')));
         contractCount = Number(cc?.count || 0);
       }
 

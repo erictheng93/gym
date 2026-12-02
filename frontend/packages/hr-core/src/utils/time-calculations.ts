@@ -210,7 +210,7 @@ export function determineAttendanceStatus(
  * 取得今日日期 (YYYY-MM-DD)
  */
 export function getTodayDate(): string {
-  return new Date().toISOString().split('T')[0] as string
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })
 }
 
 /**
@@ -222,8 +222,8 @@ export function getMonthDateRange(
   year: number,
   month: number
 ): { startDate: string; endDate: string } {
-  const startDate = new Date(year, month - 1, 1).toISOString().split('T')[0] as string
-  const endDate = new Date(year, month, 0).toISOString().split('T')[0] as string
+  const startDate = new Date(Date.UTC(year, month - 1, 1)).toISOString().split('T')[0] as string
+  const endDate = new Date(Date.UTC(year, month, 0)).toISOString().split('T')[0] as string
   return { startDate, endDate }
 }
 

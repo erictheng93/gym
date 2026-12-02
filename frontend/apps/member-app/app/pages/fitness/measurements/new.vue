@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * New Measurement Page
  * Record a new body measurement
@@ -14,7 +15,7 @@ const { createMeasurement } = useMeasurements()
 
 // Form state
 const form = reactive({
-  date: new Date().toISOString().slice(0, 10),
+  date: toLocalDateString(),
   weight: null as number | null,
   body_fat: null as number | null,
   muscle_mass: null as number | null,
@@ -77,7 +78,7 @@ const handleSubmit = async () => {
           v-model="form.date"
           type="date"
           class="form-input"
-          :max="new Date().toISOString().slice(0, 10)"
+          :max="toLocalDateString()"
         >
       </div>
 

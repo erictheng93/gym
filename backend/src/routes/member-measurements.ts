@@ -1,3 +1,4 @@
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -245,7 +246,7 @@ app.get('/progress', async (c) => {
   // Get all measurements within period
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - parseInt(period));
-  const startDateStr = startDate.toISOString().slice(0, 10);
+  const startDateStr = localToday(startDate);
 
   const metricKey = metric as keyof typeof MEASUREMENT_PROGRESS_METRIC_SELECT;
   const metricColumn = bodyMeasurements[metricKey];
@@ -339,7 +340,7 @@ app.get(
 
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - period);
-    const startDateStr = startDate.toISOString().slice(0, 10);
+    const startDateStr = localToday(startDate);
 
     const rows = await db
       .select(MEASUREMENT_PROGRESS_LATEST_SELECT)

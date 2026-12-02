@@ -19,9 +19,9 @@
  * console.log(coach.value?.full_name)
  */
 
-let checkAuthPromise: Promise<boolean> | null = null
-
 export const useCoachAuth = () => {
+  let checkAuthPromise: Promise<boolean> | null = null
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
 
@@ -40,7 +40,7 @@ export const useCoachAuth = () => {
 
     try {
       const isEmail = identifier.includes('@')
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
         coach: {
@@ -82,8 +82,10 @@ export const useCoachAuth = () => {
     checkAuthPromise = null
     // Before clearTokens: pending requests still need this coach's token to flush
     await useOfflineSync().resetForLogout()
+    await sessionFetch(`${apiUrl}/api/coach/auth/logout`, { method: 'POST', timeout: 5000, headers: tokens.getAuthHeader(), body: { refresh_token: tokens.refreshToken.value } }).catch(() => undefined)
     tokens.clearTokens()
     session.clearSession()
+    clearNuxtState()
   }
 
   /**
@@ -105,21 +107,8 @@ export const useCoachAuth = () => {
       session.setAuthChecking(true)
 
       try {
-        // Try with access token
-        if (tokens.hasAccessToken.value) {
-          const success = await session.fetchCoach()
-          if (success) return true
-        }
-
-        // Try refreshing token
-        if (tokens.hasRefreshToken.value) {
-          const refreshed = await tokens.refreshAccessToken()
-          if (refreshed) {
-            const success = await session.fetchCoach()
-            if (success) return true
-          }
-        }
-
+        if (tokens.hasAccessToken.value) return await session.fetchCoach()
+        if (tokens.hasRefreshToken.value && await tokens.refreshAccessToken()) return await session.fetchCoach()
         return false
       } finally {
         // Always clear auth checking state when done
@@ -139,9 +128,11 @@ export const useCoachAuth = () => {
     message?: string
   }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
+        access_token?: string
+        refresh_token?: string
       }>(`${apiUrl}/api/coach/auth/change-password`, {
         method: 'POST',
         headers: tokens.getAuthHeader(),
@@ -151,6 +142,7 @@ export const useCoachAuth = () => {
         },
       })
 
+      if (response.success && response.access_token && response.refresh_token) tokens.setTokens(response.access_token, response.refresh_token)
       return { success: response.success, message: response.message }
     } catch (error: unknown) {
       const message = (error as { data?: { message?: string } })?.data?.message || '修改密碼失敗'

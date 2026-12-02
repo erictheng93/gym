@@ -1,3 +1,5 @@
+import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useWorkouts composable
  * Handles workout logging with offline caching
@@ -116,6 +118,7 @@ export function toWorkoutStats(s: ApiWorkoutStats): WorkoutStats {
 }
 
 export const useWorkouts = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
@@ -165,7 +168,7 @@ export const useWorkouts = () => {
         params.append('limit', String(limit))
         params.append('page', String(Math.floor((options?.offset ?? 0) / limit) + 1))
 
-        const response = await $fetch<WorkoutsResponse>(`${apiUrl}/api/member/workouts?${params}`, {
+        const response = await sessionFetch<WorkoutsResponse>(`${apiUrl}/api/member/workouts?${params}`, {
           headers: getAuthHeader(),
         })
 
@@ -175,7 +178,8 @@ export const useWorkouts = () => {
         totalWorkouts.value = response.data.pagination.total
         await setCache(cacheKey, list, CACHE_TTL)
         return list
-      } catch {
+      } catch (error) {
+        if (!isRetryableError(error)) return []
         // Try cached data on network error
         const cached = await getCache<Workout[]>(cacheKey)
         if (cached) {
@@ -199,7 +203,7 @@ export const useWorkouts = () => {
     const dedupKey = `workout:${member.value.id}:${id}`
     return deduplicateRequest(dedupKey, async () => {
       try {
-        const response = await $fetch<WorkoutResponse>(
+        const response = await sessionFetch<WorkoutResponse>(
           `${apiUrl}/api/member/workouts/${id}`,
           { headers: getAuthHeader() }
         )
@@ -220,7 +224,7 @@ export const useWorkouts = () => {
     const dedupKey = `workout-stats:${member.value.id}:${period}`
     return deduplicateRequest(dedupKey, async () => {
       try {
-        const response = await $fetch<StatsResponse>(
+        const response = await sessionFetch<StatsResponse>(
           `${apiUrl}/api/member/workouts/stats?period=${period}`,
           { headers: getAuthHeader() }
         )
@@ -247,7 +251,7 @@ export const useWorkouts = () => {
   }): Workout => ({
     id: `pending-${queueId}`,
     member_id: member.value!.id,
-    date: data.date || new Date().toISOString().slice(0, 10)!,
+    date: data.date || toLocalDateString(),
     duration: data.duration ?? null,
     calories: data.calories ?? null,
     exercises: data.exercises ?? null,
@@ -269,10 +273,11 @@ export const useWorkouts = () => {
       return { success: false, message: '請先登入' }
     }
 
+    const key = crypto.randomUUID()
     // If offline, queue the request
     if (!isOnline.value) {
       try {
-        const queueId = await queueCreate(data as Record<string, unknown>)
+        const queueId = await queueCreate(data as Record<string, unknown>, key)
         const optimistic = createOptimisticWorkout(queueId, data)
         workouts.value.unshift(optimistic)
         totalWorkouts.value++
@@ -283,9 +288,9 @@ export const useWorkouts = () => {
     }
 
     try {
-      const response = await $fetch<WorkoutResponse>(`${apiUrl}/api/member/workouts`, {
+      const response = await sessionFetch<WorkoutResponse>(`${apiUrl}/api/member/workouts`, {
         method: 'POST',
-        headers: getAuthHeader(),
+        headers: { ...getAuthHeader(), 'Idempotency-Key': key },
         body: data,
       })
 
@@ -297,9 +302,10 @@ export const useWorkouts = () => {
 
       return { success: response.success, message: response.message ?? '', data: created }
     } catch (error: unknown) {
+      if (!isRetryableError(error)) return { success: false, message: extractErrorMessage(error, '記錄運動失敗') }
       // Network error fallback: queue the request
       try {
-        const queueId = await queueCreate(data as Record<string, unknown>)
+        const queueId = await queueCreate(data as Record<string, unknown>, key)
         const optimistic = createOptimisticWorkout(queueId, data)
         workouts.value.unshift(optimistic)
         totalWorkouts.value++
@@ -349,7 +355,7 @@ export const useWorkouts = () => {
     }
 
     try {
-      const response = await $fetch<WorkoutResponse>(`${apiUrl}/api/member/workouts/${id}`, {
+      const response = await sessionFetch<WorkoutResponse>(`${apiUrl}/api/member/workouts/${id}`, {
         method: 'PUT',
         headers: getAuthHeader(),
         body: data,
@@ -365,6 +371,7 @@ export const useWorkouts = () => {
 
       return { success: response.success, message: response.message ?? '', data: updated }
     } catch (error: unknown) {
+      if (!isRetryableError(error)) return { success: false, message: extractErrorMessage(error, '更新運動記錄失敗') }
       // Network error fallback: queue the request
       try {
         await queueUpdate(id, data as Record<string, unknown>)
@@ -404,7 +411,7 @@ export const useWorkouts = () => {
     }
 
     try {
-      const response = await $fetch<WorkoutResult>(`${apiUrl}/api/member/workouts/${id}`, {
+      const response = await sessionFetch<WorkoutResult>(`${apiUrl}/api/member/workouts/${id}`, {
         method: 'DELETE',
         headers: getAuthHeader(),
       })
@@ -415,6 +422,7 @@ export const useWorkouts = () => {
 
       return response
     } catch (error: unknown) {
+      if (!isRetryableError(error)) return { success: false, message: extractErrorMessage(error, '刪除運動記錄失敗') }
       // Network error fallback: queue the request
       try {
         await queueDelete(id)
@@ -461,7 +469,7 @@ export const useWorkouts = () => {
    * Check if member has workout today
    */
   const hasWorkoutToday = computed(() => {
-    const today = new Date().toISOString().slice(0, 10)
+    const today = toLocalDateString()
     return workouts.value.some(w => w.date === today)
   })
 

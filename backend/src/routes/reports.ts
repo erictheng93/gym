@@ -1,3 +1,4 @@
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { db, members, contracts, payments, branches, checkIns, classSessions, employees, jobTitles, bookings, classReviews, coachMemberAssignments, coachNotes, lessonPlans, classes } from '../db/index.js';
 import { eq, and, sql, gte, lte, count, inArray, avg, or, isNotNull } from 'drizzle-orm';
@@ -231,9 +232,9 @@ app.get('/revenue', async (c) => {
   const startDate = c.req.query('startDate') || c.req.query('start_date') || (() => {
     const d = new Date();
     d.setMonth(d.getMonth() - 1);
-    return d.toISOString().slice(0, 10);
+    return localToday(d);
   })();
-  const endDate = c.req.query('endDate') || c.req.query('end_date') || new Date().toISOString().slice(0, 10);
+  const endDate = c.req.query('endDate') || c.req.query('end_date') || localToday();
   const dayRange = paymentDayRange(startDate, endDate);
   if (!dayRange) {
     return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
@@ -381,8 +382,8 @@ app.get('/contract-expiry', async (c) => {
   const conditions = [
     branchCondition,
     eq(contracts.status, 'ACTIVE'),
-    gte(contracts.endDate, today.toISOString().slice(0, 10)),
-    lte(contracts.endDate, futureDate.toISOString().slice(0, 10)),
+    gte(contracts.endDate, localToday(today)),
+    lte(contracts.endDate, localToday(futureDate)),
   ];
 
   const expiringContracts = await db
@@ -490,9 +491,9 @@ app.get('/revenue/export', async (c) => {
   const startDate = c.req.query('startDate') || c.req.query('start_date') || (() => {
     const d = new Date();
     d.setMonth(d.getMonth() - 1);
-    return d.toISOString().slice(0, 10);
+    return localToday(d);
   })();
-  const endDate = c.req.query('endDate') || c.req.query('end_date') || new Date().toISOString().slice(0, 10);
+  const endDate = c.req.query('endDate') || c.req.query('end_date') || localToday();
   const format = c.req.query('format') || 'csv';
   const dayRange = paymentDayRange(startDate, endDate);
   if (!dayRange) {
@@ -607,7 +608,7 @@ app.get('/member-growth/export', async (c) => {
     count: Number(m.count),
   }));
 
-  const filename = `會員成長報表_${new Date().toISOString().slice(0, 10)}`;
+  const filename = `會員成長報表_${localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const result = await generateExcel(memberGrowthColumns, exportData, '會員成長報表');
@@ -667,8 +668,8 @@ app.get('/contract-expiry/export', async (c) => {
   const conditions = [
     branchCondition,
     eq(contracts.status, 'ACTIVE'),
-    gte(contracts.endDate, today.toISOString().slice(0, 10)),
-    lte(contracts.endDate, futureDate.toISOString().slice(0, 10)),
+    gte(contracts.endDate, localToday(today)),
+    lte(contracts.endDate, localToday(futureDate)),
   ];
 
   const expiringContracts = await db
@@ -692,7 +693,7 @@ app.get('/contract-expiry/export', async (c) => {
     status: translateStatus(c.contract.status),
   }));
 
-  const filename = `合約到期提醒_${new Date().toISOString().slice(0, 10)}`;
+  const filename = `合約到期提醒_${localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const result = await generateExcel(contractExpiryColumns, exportData, '合約到期提醒');
@@ -766,7 +767,7 @@ app.get('/member-activity/export', async (c) => {
     count: Number(d.count),
   }));
 
-  const filename = `會員活躍度報表_${new Date().toISOString().slice(0, 10)}`;
+  const filename = `會員活躍度報表_${localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const result = await generateExcel(memberActivityColumns, exportData, '會員活躍度報表');
@@ -853,8 +854,8 @@ app.get('/branch-performance', async (c) => {
     return c.json({
       success: true,
       period: {
-        current: { start: currentStart.toISOString().slice(0, 10), end: currentEnd.toISOString().slice(0, 10) },
-        previous: { start: previousStart.toISOString().slice(0, 10), end: previousEnd.toISOString().slice(0, 10) },
+        current: { start: localToday(currentStart), end: localToday(currentEnd) },
+        previous: { start: localToday(previousStart), end: localToday(previousEnd) },
       },
       summary: {
         total_revenue: 0,
@@ -1078,8 +1079,8 @@ app.get('/branch-performance', async (c) => {
   return c.json({
     success: true,
     period: {
-      current: { start: currentStart.toISOString().slice(0, 10), end: currentEnd.toISOString().slice(0, 10) },
-      previous: { start: previousStart.toISOString().slice(0, 10), end: previousEnd.toISOString().slice(0, 10) },
+      current: { start: localToday(currentStart), end: localToday(currentEnd) },
+      previous: { start: localToday(previousStart), end: localToday(previousEnd) },
     },
     summary: {
       total_revenue: totalRevenue,
@@ -1228,7 +1229,7 @@ app.get('/branch-performance/export', async (c) => {
     })
     .sort((a, b) => b.revenue - a.revenue);
 
-  const filename = `分店業績報表_${new Date().toISOString().slice(0, 10)}`;
+  const filename = `分店業績報表_${localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const result = await generateExcel(branchPerformanceColumns, exportData, '分店業績報表');
@@ -1296,7 +1297,7 @@ app.get('/coach-performance', async (c) => {
   if (branchIds.length === 0) {
     return c.json({
       success: true,
-      period: { start_date: startDate.toISOString().slice(0, 10), end_date: endDate.toISOString().slice(0, 10) },
+      period: { start_date: localToday(startDate), end_date: localToday(endDate) },
       summary: {
         total_coaches: 0,
         total_classes_taught: 0,
@@ -1330,7 +1331,7 @@ app.get('/coach-performance', async (c) => {
   if (coachIdList.length === 0) {
     return c.json({
       success: true,
-      period: { start_date: startDate.toISOString().slice(0, 10), end_date: endDate.toISOString().slice(0, 10) },
+      period: { start_date: localToday(startDate), end_date: localToday(endDate) },
       summary: {
         total_coaches: 0,
         total_classes_taught: 0,
@@ -1358,8 +1359,8 @@ app.get('/coach-performance', async (c) => {
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
       eq(classSessions.sessionStatus, 'COMPLETED'),
-      gte(classSessions.sessionDate, startDate.toISOString().slice(0, 10)),
-      lte(classSessions.sessionDate, endDate.toISOString().slice(0, 10))
+      gte(classSessions.sessionDate, localToday(startDate)),
+      lte(classSessions.sessionDate, localToday(endDate))
     ))
     .groupBy(classSessions.instructorId),
 
@@ -1394,8 +1395,8 @@ app.get('/coach-performance', async (c) => {
     .where(and(
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
-      gte(classSessions.sessionDate, startDate.toISOString().slice(0, 10)),
-      lte(classSessions.sessionDate, endDate.toISOString().slice(0, 10))
+      gte(classSessions.sessionDate, localToday(startDate)),
+      lte(classSessions.sessionDate, localToday(endDate))
     ))
     .groupBy(classSessions.instructorId),
 
@@ -1427,8 +1428,8 @@ app.get('/coach-performance', async (c) => {
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
       eq(classSessions.sessionStatus, 'COMPLETED'),
-      gte(classSessions.sessionDate, startDate.toISOString().slice(0, 10)),
-      lte(classSessions.sessionDate, endDate.toISOString().slice(0, 10))
+      gte(classSessions.sessionDate, localToday(startDate)),
+      lte(classSessions.sessionDate, localToday(endDate))
     ))
     .groupBy(classSessions.instructorId, classes.category),
   ]);
@@ -1526,7 +1527,7 @@ app.get('/coach-performance', async (c) => {
 
   return c.json({
     success: true,
-    period: { start_date: startDate.toISOString().slice(0, 10), end_date: endDate.toISOString().slice(0, 10) },
+    period: { start_date: localToday(startDate), end_date: localToday(endDate) },
     summary: {
       total_coaches: totalCoaches,
       total_classes_taught: totalClasses,
@@ -1637,8 +1638,8 @@ app.get('/coach-performance/export', async (c) => {
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
       eq(classSessions.sessionStatus, 'COMPLETED'),
-      gte(classSessions.sessionDate, startDate.toISOString().slice(0, 10)),
-      lte(classSessions.sessionDate, endDate.toISOString().slice(0, 10))
+      gte(classSessions.sessionDate, localToday(startDate)),
+      lte(classSessions.sessionDate, localToday(endDate))
     ))
     .groupBy(classSessions.instructorId),
 
@@ -1670,8 +1671,8 @@ app.get('/coach-performance/export', async (c) => {
     .where(and(
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
-      gte(classSessions.sessionDate, startDate.toISOString().slice(0, 10)),
-      lte(classSessions.sessionDate, endDate.toISOString().slice(0, 10))
+      gte(classSessions.sessionDate, localToday(startDate)),
+      lte(classSessions.sessionDate, localToday(endDate))
     ))
     .groupBy(classSessions.instructorId),
   ]);
@@ -1707,7 +1708,7 @@ app.get('/coach-performance/export', async (c) => {
     };
   }).filter(c => c.classesTaught > 0 || c.totalStudents > 0);
 
-  const filename = `教練績效報表_${new Date().toISOString().slice(0, 10)}`;
+  const filename = `教練績效報表_${localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const result = await generateExcel(coachPerformanceColumns, exportData, '教練績效報表');

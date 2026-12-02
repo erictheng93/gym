@@ -51,11 +51,6 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
   // Handle string error
   if (typeof error === 'string') return error
 
-  // Handle Error object
-  if (error instanceof Error) {
-    return error.message || fallback
-  }
-
   // Handle $fetch error with data property
   if (typeof error === 'object' && error !== null) {
     const err = error as Record<string, unknown>
@@ -63,6 +58,7 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
     // Check data.message (common in API responses)
     if ('data' in err && typeof err.data === 'object' && err.data !== null) {
       const data = err.data as Record<string, unknown>
+      if (typeof data.error === 'string' && data.error) return data.error
       if ('message' in data && typeof data.message === 'string') {
         return data.message
       }
@@ -70,7 +66,7 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
 
     // Check direct message property
     if ('message' in err && typeof err.message === 'string') {
-      return err.message
+      return err.message || fallback
     }
 
     // Check statusMessage (Nuxt error format)

@@ -139,6 +139,7 @@ describe('useBookings', () => {
         attended_at: null,
         class_name: '瑜珈',
         session_date: '2025-12-01',
+        session_status: 'SCHEDULED',
         start_time: '10:00',
         end_time: '11:00',
         instructor_name: undefined,
@@ -163,6 +164,22 @@ describe('useBookings', () => {
         'http://localhost:8056/api/member/bookings?status=WAITLIST',
         expect.any(Object)
       )
+    })
+
+    it('moves a class to past at its Taiwan end time, including on the same day', async () => {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-02T11:00:00+08:00'))
+      try {
+        const ended = ab({ id: 'finished', bookingStatus: 'CONFIRMED', sessionDate: '2026-12-02' })
+        const running = ab({ id: 'running', bookingStatus: 'CONFIRMED', sessionDate: '2026-12-02' })
+        running.session.endTime = '11:30:00'
+        mockFetch.mockResolvedValueOnce({ success: true, data: { bookings: [ended, running] } })
+        const { fetchMyBookings, upcomingBookings, pastBookings } = useBookings()
+        await fetchMyBookings()
+        expect(upcomingBookings.value.map(b => b.id)).toEqual(['running'])
+        expect(pastBookings.value.map(b => b.id)).toEqual(['finished'])
+      } finally {
+        vi.restoreAllMocks()
+      }
     })
 
     it('should split bookings into upcoming and past', async () => {

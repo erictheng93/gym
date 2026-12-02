@@ -40,16 +40,19 @@ async function runMigration(filename: string): Promise<void> {
 
   console.log(`Running migration: ${filename}`)
 
-  await pool.query('BEGIN')
+  const client = await pool.connect()
   try {
-    await pool.query(sql)
-    await pool.query('INSERT INTO _migrations (name) VALUES ($1)', [filename])
-    await pool.query('COMMIT')
+    await client.query('BEGIN')
+    await client.query(sql)
+    await client.query('INSERT INTO _migrations (name) VALUES ($1)', [filename])
+    await client.query('COMMIT')
     console.log(`  ✓ Migration completed: ${filename}`)
   } catch (error) {
-    await pool.query('ROLLBACK')
+    await client.query('ROLLBACK')
     console.error(`  ✗ Migration failed: ${filename}`)
     throw error
+  } finally {
+    client.release()
   }
 }
 

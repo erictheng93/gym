@@ -1,3 +1,5 @@
+import { updateDeviceSession } from '../services/device-sessions.js';
+import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -76,6 +78,7 @@ const CREDENTIALS_RESET_SELECT = {
 const MEMBER_LOGIN_SELECT = {
   member: {
     id: members.id,
+    tokenVersion: members.tokenVersion,
     memberCode: members.memberCode,
     email: members.email,
     fullName: members.fullName,
@@ -351,6 +354,7 @@ app.post(
     // Generate tokens
     const tokens = memberJwtService.generateTokens({
       id: member.id,
+      tokenVersion: member.tokenVersion,
       memberCode: member.memberCode,
       branchId: member.branchId,
       tenantId: member.tenantId || branch?.tenantId || '',
@@ -434,12 +438,16 @@ app.post(
     // Hash and store password
     const passwordHash = await hash(password, ARGON2_OPTIONS);
 
-    await db.insert(memberCredentials).values({
-      memberId: member.id,
-      passwordHash,
-      lastPasswordChangeAt: new Date(),
+    await db.transaction(async (tx) => {
+      await tx.insert(memberCredentials).values({
+        memberId: member.id,
+        passwordHash,
+        lastPasswordChangeAt: new Date(),
+      });
+      await tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, member.id));
     });
 
+    await invalidateAuthChecks();
     return c.json({
       success: true,
       message: '密碼設定成功',
@@ -489,18 +497,23 @@ app.post(
     // Hash and update password
     const newPasswordHash = await hash(newPassword, ARGON2_OPTIONS);
 
-    await db
-      .update(memberCredentials)
-      .set({
-        passwordHash: newPasswordHash,
-        lastPasswordChangeAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(memberCredentials.id, credentials.id));
+    const [updated] = await db.transaction(async (tx) => {
+      await tx
+        .update(memberCredentials)
+        .set({
+          passwordHash: newPasswordHash,
+          lastPasswordChangeAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(memberCredentials.id, credentials.id));
+      return tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, member.id)).returning({ tokenVersion: members.tokenVersion });
+    });
 
+    await invalidateAuthChecks();
     return c.json({
       success: true,
       message: '密碼變更成功',
+      data: memberJwtService.generateTokens({ ...member, sessionId: undefined, tokenVersion: updated.tokenVersion }),
     });
   }
 );
@@ -649,24 +662,39 @@ app.post(
     // Hash and update password
     const passwordHash = await hash(password, ARGON2_OPTIONS);
 
-    await db
-      .update(memberCredentials)
-      .set({
-        passwordHash,
-        passwordResetTokenHash: null,
-        passwordResetExpiresAt: null,
-        failedAttempts: 0,
-        lockedUntil: null,
-        lastPasswordChangeAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(memberCredentials.id, credentials.id));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(memberCredentials)
+        .set({
+          passwordHash,
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+          failedAttempts: 0,
+          lockedUntil: null,
+          lastPasswordChangeAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(memberCredentials.id, credentials.id));
+      await tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, tokenData.memberId));
+    });
 
+    await invalidateAuthChecks();
     return c.json({
       success: true,
       message: '密碼已重設成功',
     });
   }
 );
+
+app.post('/logout', memberAuthMiddleware, async (c) => {
+  const member = c.get('member');
+  const body = await c.req.json().catch(() => ({}));
+  const refresh = typeof body?.refreshToken === 'string' ? memberJwtService.verifyRefreshToken(body.refreshToken) : null;
+  if (member && refresh && (member.id !== refresh.memberId || member.sessionId !== refresh.sessionId)) return c.json({ success: false, error: '登入資訊不符' }, 401);
+  const id = member?.sessionId || refresh?.sessionId;
+  if (!id) return c.json({ success: false, error: '請重新登入', code: 'UNAUTHORIZED' }, 401);
+  await updateDeviceSession('member', id);
+  return c.json({ success: true });
+});
 
 export default app;

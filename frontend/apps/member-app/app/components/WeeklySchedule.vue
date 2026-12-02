@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 import type { ClassSession } from '~/composables/useClasses'
 
 const props = defineProps<{
@@ -28,7 +29,7 @@ const weekDates = computed(() => {
   for (let i = 0; i < 7; i++) {
     const date = new Date(today)
     date.setDate(today.getDate() + i)
-    const dateStr = date.toISOString().slice(0, 10) ?? ''
+    const dateStr = toLocalDateString(date) ?? ''
     dates.push({
       date: dateStr,
       dayOfWeek: date.getDay(),

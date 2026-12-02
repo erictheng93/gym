@@ -61,6 +61,8 @@ vi.stubGlobal('window', {
 })
 
 vi.stubGlobal('document', {
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
   createElement: vi.fn().mockReturnValue({
     href: '',
     download: '',
@@ -273,6 +275,18 @@ describe('useDashboard', () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(2)
       expect(kpis.value?.generated_at).toBe('new')
+    })
+
+    it('ignores failures from a superseded filter', async () => {
+      let reject!: (error: Error) => void
+      mockFetch.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+      mockFetch.mockResolvedValueOnce(createMockResponse(mockKPIsResponse))
+      const { fetchKPIs } = useDashboard()
+      const old = fetchKPIs('week')
+      await fetchKPIs('today')
+      reject(new Error('timeout'))
+      await old
+      expect(mockHandleError).not.toHaveBeenCalled()
     })
 
     it('應該成功獲取 Dashboard KPIs', async () => {
@@ -739,6 +753,19 @@ describe('useDashboard', () => {
       await vi.advanceTimersByTimeAsync(90_000)
       expect(liveMetrics.value).toBeNull()
       expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('recovers after repeated HTTP failures without claiming stale metrics are live', async () => {
+      mockFetch.mockResolvedValue(createMockResponse({}, false, 503))
+      const { startLiveUpdates, stopLiveUpdates, liveStatus } = useDashboard()
+      startLiveUpdates()
+      await vi.advanceTimersByTimeAsync(1_080_000)
+      expect(mockFetch.mock.calls.length).toBeGreaterThan(5)
+      expect(liveStatus.value).toBe('retrying')
+      mockFetch.mockResolvedValue(createMockResponse({ today_checkins: 2, today_revenue: 20 }))
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(liveStatus.value).toBe('live')
+      stopLiveUpdates()
     })
 
     it('應該立即執行一次 fetchKPIs', async () => {

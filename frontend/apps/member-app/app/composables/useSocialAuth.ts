@@ -37,6 +37,7 @@ export interface SocialAuthResult {
     avatarUrl?: string
   }
   error?: string
+  restartLogin?: boolean
 }
 
 // 可用的社群登入提供者
@@ -64,7 +65,37 @@ export const SOCIAL_PROVIDERS: SocialProvider[] = [
   },
 ]
 
+// A provider can return to another tab. Keep a separate, origin-bound proof for
+// each pending login, with the same ten-minute validity as the API state.
+const proofPrefix = 'gym.oauth.login.'
+const proofTTL = 10 * 60_000
+
+function rememberProof(provider: string, state: string, verifier: string) {
+  try {
+    const now = Date.now()
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(proofPrefix) && Number(key.slice(proofPrefix.length).split('.')[0]) <= now) localStorage.removeItem(key)
+    }
+    localStorage.setItem(`${proofPrefix}${now + proofTTL}.${provider}.${state}`, verifier)
+  } catch { /* The initiating tab still has its sessionStorage copy. */ }
+}
+
+function takeProof(provider: string, state: string) {
+  if (!/^[a-f0-9]{32}$/.test(state)) return null
+  try {
+    const suffix = `.${provider}.${state}`
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(proofPrefix) || !key.endsWith(suffix)) continue
+      const verifier = localStorage.getItem(key)
+      localStorage.removeItem(key)
+      if (Number(key.slice(proofPrefix.length).split('.')[0]) > Date.now()) return verifier
+    }
+  } catch { /* Shared storage can be disabled in private browsing. */ }
+  return null
+}
+
 export const useSocialAuth = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiBaseUrl = config.public.apiBaseUrl as string
 
@@ -133,31 +164,27 @@ export const useSocialAuth = () => {
 
       // 從 backend-v2 獲取 OAuth 授權 URL
       // 綁定流程使用綁定會員的 state (link-init 需要會員登入)
+      const query = new URLSearchParams({ redirect: redirectUrl })
+      if (config.public.tenantSlug) query.set('tenantSlug', String(config.public.tenantSlug))
       const headers: Record<string, string> = { Accept: 'application/json' }
       if (intent === 'link') {
         const memberToken = useAuthTokens().accessToken.value
         if (!memberToken) throw new Error('請先登入會員後再綁定社群帳號')
         headers['X-Member-Token'] = memberToken
       }
-      const response = await fetch(
-        `${apiBaseUrl}/api/member/oauth/${providerId}/${intent === 'link' ? 'link-init' : 'init'}?redirect=${encodeURIComponent(redirectUrl)}`,
+      const result = await sessionFetch<{ success: boolean; error?: string; data?: { authUrl: string; state: string; browserVerifier?: string } }>(
+        `${apiBaseUrl}/api/member/oauth/${providerId}/${intent === 'link' ? 'link-init' : 'init'}?${query}`,
         {
           method: 'GET',
           headers,
         },
       )
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || `${providerId} 登入尚未設定`)
-      }
-
-      const result = await response.json()
-
       if (!result.success || !result.data?.authUrl) {
         throw new Error(result.error || '無法取得授權 URL')
       }
 
+      if (intent === 'login' && !result.data.browserVerifier) throw new Error('授權狀態無效，請重新登入')
       // 儲存 state 用於 callback 驗證
       oauthState.value = result.data.state
 
@@ -165,6 +192,11 @@ export const useSocialAuth = () => {
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('oauth_state', result.data.state)
         sessionStorage.setItem('oauth_provider', providerId)
+        if (intent === 'login') {
+          sessionStorage.setItem('oauth_verifier', result.data.browserVerifier!)
+          rememberProof(providerId, result.data.state, result.data.browserVerifier!)
+        }
+        else sessionStorage.removeItem('oauth_verifier')
         // 綁定流程：callback 頁面看到 link 意圖時呼叫 /link 而非登入
         if (intent === 'link') sessionStorage.setItem('oauth_intent', 'link')
         else sessionStorage.removeItem('oauth_intent')
@@ -174,7 +206,7 @@ export const useSocialAuth = () => {
       window.location.href = result.data.authUrl
     }
     catch (err) {
-      const message = err instanceof Error ? err.message : '登入失敗，請重試'
+      const message = (err as { data?: { error?: string } })?.data?.error || (err instanceof Error ? err.message : '登入失敗，請重試')
       error.value = message
       loadingProvider.value = null
     }
@@ -203,11 +235,18 @@ export const useSocialAuth = () => {
         ? sessionStorage.getItem('oauth_state')
         : null
 
-      // 驗證 state (如果有提供)
-      if (!state || !storedState || state !== storedState) {
-        throw new Error('授權狀態無效，請重新登入')
+      const sameTab = !!state && state === storedState && sessionStorage.getItem('oauth_provider') === providerId
+      const sharedProof = state && takeProof(providerId, state)
+      const browserVerifier = sharedProof || (sameTab && sessionStorage.getItem('oauth_verifier'))
+      if (!browserVerifier) {
+        error.value = '授權狀態無效，請重新登入'
+        return { success: false, error: error.value, restartLogin: true }
       }
-
+      if (sameTab) {
+        sessionStorage.removeItem('oauth_state')
+        sessionStorage.removeItem('oauth_provider')
+        sessionStorage.removeItem('oauth_verifier')
+      }
       // 呼叫 backend-v2 處理 OAuth callback
       const response = await fetch(`${apiBaseUrl}/api/member/oauth/${providerId}/callback`, {
         method: 'POST',
@@ -217,7 +256,8 @@ export const useSocialAuth = () => {
         },
         body: JSON.stringify({
           code,
-          state: state || storedState,
+          state,
+          browserVerifier,
           user: appleUser, // Apple 登入時的用戶資訊
         }),
       })
@@ -226,12 +266,6 @@ export const useSocialAuth = () => {
 
       if (!response.ok || !result.success) {
         throw new Error(result.error || '登入失敗')
-      }
-
-      // 清除 sessionStorage
-      if (typeof window !== 'undefined') {
-        sessionStorage.removeItem('oauth_state')
-        sessionStorage.removeItem('oauth_provider')
       }
 
       // 返回結果
@@ -248,7 +282,7 @@ export const useSocialAuth = () => {
       }
     }
     catch (err) {
-      const message = err instanceof Error ? err.message : '登入失敗，請重試'
+      const message = (err as { data?: { error?: string } })?.data?.error || (err instanceof Error ? err.message : '登入失敗，請重試')
       error.value = message
       return { success: false, error: message }
     }
@@ -286,7 +320,7 @@ export const useSocialAuth = () => {
         throw new Error('授權狀態無效，請重新綁定')
       }
 
-      const response = await fetch(`${apiBaseUrl}/api/member/oauth/link`, {
+      const result = await sessionFetch<{ success: boolean; error?: string }>(`${apiBaseUrl}/api/member/oauth/link`, {
         method: 'POST',
         headers: {
           Accept: 'application/json',
@@ -300,16 +334,14 @@ export const useSocialAuth = () => {
         }),
       })
 
-      const result = await response.json()
-
-      if (!response.ok || !result.success) {
+      if (!result.success) {
         throw new Error(result.error || '連結失敗')
       }
 
       return { success: true }
     }
     catch (err) {
-      const message = err instanceof Error ? err.message : '連結失敗，請重試'
+      const message = (err as { data?: { error?: string } })?.data?.error || (err instanceof Error ? err.message : '連結失敗，請重試')
       error.value = message
       return { success: false, error: message }
     }
@@ -331,7 +363,7 @@ export const useSocialAuth = () => {
     loadingProvider.value = providerId
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/member/oauth/${providerId}`, {
+      const result = await sessionFetch<{ success: boolean; error?: string }>(`${apiBaseUrl}/api/member/oauth/${providerId}`, {
         method: 'DELETE',
         headers: {
           Accept: 'application/json',
@@ -339,16 +371,14 @@ export const useSocialAuth = () => {
         },
       })
 
-      const result = await response.json()
-
-      if (!response.ok || !result.success) {
+      if (!result.success) {
         throw new Error(result.error || '取消連結失敗')
       }
 
       return { success: true }
     }
     catch (err) {
-      const message = err instanceof Error ? err.message : '取消連結失敗，請重試'
+      const message = (err as { data?: { error?: string } })?.data?.error || (err instanceof Error ? err.message : '取消連結失敗，請重試')
       error.value = message
       return { success: false, error: message }
     }

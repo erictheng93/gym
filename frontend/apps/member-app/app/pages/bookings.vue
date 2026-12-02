@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ClassSession } from '~/composables/useClasses'
-import type { Booking } from '~/composables/useBookings'
+import { bookingEndTime, type Booking } from '~/composables/useBookings'
 import type { ReviewEligibility } from '~/composables/useReviews'
 import { formatDateWithDay } from '@gym-nexus/shared'
 
@@ -14,6 +14,7 @@ const {
   upcomingBookings,
   pastBookings,
   fetchMyBookings,
+  refreshBookingTimes,
   bookSession,
   cancelBooking,
   hasBookedSession,
@@ -30,6 +31,13 @@ const bookingToCancel = ref<Booking | null>(null)
 const isProcessing = ref(false)
 const error = ref('')
 const successMessage = ref('')
+let endTimer: ReturnType<typeof setTimeout> | undefined
+watch(upcomingBookings, rows => {
+  clearTimeout(endTimer)
+  if (!import.meta.client || !rows.length) return
+  const next = Math.min(...rows.map(bookingEndTime))
+  if (Number.isFinite(next)) endTimer = setTimeout(refreshBookingTimes, Math.min(Math.max(0, next - Date.now()), 2_147_483_647))
+})
 let successTimer: ReturnType<typeof setTimeout> | null = null
 
 const setSuccessMessage = (msg: string) => {
@@ -44,6 +52,8 @@ const setSuccessMessage = (msg: string) => {
 }
 
 onBeforeUnmount(() => {
+  clearTimeout(endTimer)
+  document.removeEventListener('visibilitychange', refreshBookingTimes)
   if (successTimer) {
     clearTimeout(successTimer)
     successTimer = null
@@ -57,6 +67,8 @@ const reviewEligibility = ref<ReviewEligibility | null>(null)
 
 // Fetch data on mount
 onMounted(async () => {
+  refreshBookingTimes()
+  document.addEventListener('visibilitychange', refreshBookingTimes)
   const branchId = member.value?.branch_id || undefined
   await Promise.all([
     fetchUpcomingSessions({

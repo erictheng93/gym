@@ -358,62 +358,16 @@ export const useAttendance = () => {
       const today = getTodayDate()
 
       try {
-        // Parallelize fetching employees, attendances, and leave requests
-        const employeeFilter: Record<string, unknown> = { employment_status: 'ACTIVE' }
-        if (branchId) employeeFilter.branch_id = branchId
-
-        const attendanceFilter: Record<string, unknown> = { attendance_date: today }
-        if (branchId) attendanceFilter.branch_id = branchId
-
-        const [employeesResult, attendanceResult, leaveResult] = await Promise.all([
-          readItems<Employee>('employees', {
-            filter: employeeFilter,
-            limit: 1000
-          }),
-          readItems<Attendance>('attendances', {
-            filter: attendanceFilter,
-            limit: 1000
-          }),
-          readItems<{ id: string }>('leave_requests', {
-            filter: {
-              leave_status: 'APPROVED',
-              start_date_lte: today,
-              end_date_gte: today
-            },
-            limit: 1000
-          }),
-        ])
-
-        const totalEmployees = employeesResult.total
-        const attendances = attendanceResult.data
-        const onLeave = leaveResult.total
-
-        const checkedIn = attendances.filter(a => a.check_in).length
-        const checkedOut = attendances.filter(a => a.check_out).length
-        const late = attendances.filter(a => a.attendance_status === 'LATE').length
-        const notCheckedIn = totalEmployees - checkedIn - onLeave
-
-        const summary: TodayAttendanceSummary = {
-          totalEmployees,
-          checkedIn,
-          notCheckedIn: Math.max(0, notCheckedIn),
-          checkedOut,
-          late,
-          onLeave
-        }
-
+        const result = await apiFetch<TodayAttendanceSummary>('/hr/attendance-summary', {
+          params: { date: today, branch_id: branchId }
+        })
+        if (!result.data) throw new Error('缺少出勤摘要')
+        const summary = result.data
         todayAttendanceSummary.value = summary
         return summary
       } catch (error) {
         console.error('Failed to fetch today attendance summary:', error)
-        return {
-          totalEmployees: 0,
-          checkedIn: 0,
-          notCheckedIn: 0,
-          checkedOut: 0,
-          late: 0,
-          onLeave: 0
-        }
+        throw error
       } finally {
         inFlightTodaySummaryMap.delete(key)
       }

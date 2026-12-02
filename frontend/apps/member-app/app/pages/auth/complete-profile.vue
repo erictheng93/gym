@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * 完成資料頁面
  *
@@ -48,7 +49,7 @@ const cleanPhone = computed(() => form.phone.replace(/[-\s]/g, ''))
 const maxBirthday = computed(() => {
   const date = new Date()
   date.setFullYear(date.getFullYear() - 16)
-  return date.toISOString().slice(0, 10)
+  return toLocalDateString(date)
 })
 
 const socialDisplayName = (): string => {

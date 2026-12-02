@@ -51,6 +51,7 @@ const statusOptions = [
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * 補打卡申請頁面
  */
@@ -168,7 +169,7 @@ const formatTime = (timeStr: string | null) => {
 const maxDate = computed(() => {
   const yesterday = new Date()
   yesterday.setDate(yesterday.getDate() - 1)
-  return yesterday.toISOString().slice(0, 10)
+  return toLocalDateString(yesterday)
 })
 
 // 提交申請

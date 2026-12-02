@@ -1,8 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../src/app.js';
+import { eq } from 'drizzle-orm';
+import { db, users } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
+  TEST_USER_ID,
   TEST_USER_EMAIL,
   TEST_USER_PASSWORD,
   TEST_TENANT_ID,
@@ -114,6 +117,22 @@ describe('Auth API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       expect(data.data.user.email).toBe(TEST_USER_EMAIL);
+    });
+
+    it('identifies a disabled account that still presents an existing session', async () => {
+      const response = await app.request('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD }),
+      });
+      const { data } = await response.json();
+      await db.update(users).set({ isActive: false }).where(eq(users.id, TEST_USER_ID));
+      try {
+        const denied = await app.request('/api/auth/me', { headers: { Authorization: `Bearer ${data.token}` } });
+        expect(denied.status).toBe(403);
+        expect((await denied.json()).code).toBe('ACCOUNT_DISABLED');
+      } finally {
+        await db.update(users).set({ isActive: true }).where(eq(users.id, TEST_USER_ID));
+      }
     });
 
     it('should reject request without token', async () => {

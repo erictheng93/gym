@@ -1,3 +1,4 @@
+import { attendanceDay } from '@gym-nexus/hr-business-logic'
 /**
  * Attendance Controller
  */
@@ -92,7 +93,7 @@ export class AttendanceController {
         data: attendances,
         meta: {
           total: attendances.length,
-          date: new Date().toISOString().split('T')[0]
+          date: attendanceDay()
         }
       })
     } catch (error) {

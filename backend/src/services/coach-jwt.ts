@@ -122,7 +122,13 @@ function verifyJwt<T extends Record<string, unknown>>(token: string): T | null {
 // PUBLIC API
 // =============================================================================
 
+export function isCoachJobTitle(code: string): boolean {
+  return code === 'COACH' || code === 'SRCOACH';
+}
+
 export interface CoachInfo {
+  sessionId?: string;
+  tokenVersion?: number;
   id: string;
   employeeCode: string;
   branchId: string;
@@ -142,9 +148,12 @@ export interface CoachTokenPair {
 export function generateCoachTokens(coach: CoachInfo): CoachTokenPair {
   const now = Math.floor(Date.now() / 1000);
 
+  const sessionId = coach.sessionId ?? randomBytes(16).toString('hex');
   const accessPayload = {
+    sid: sessionId,
     type: 'coach' as const,
     sub: coach.id,
+    tokenVersion: coach.tokenVersion ?? 0,
     employeeCode: coach.employeeCode,
     branchId: coach.branchId,
     tenantId: coach.tenantId,
@@ -155,7 +164,9 @@ export function generateCoachTokens(coach: CoachInfo): CoachTokenPair {
 
   const refreshPayload = {
     type: 'coach_refresh' as const,
+    sid: sessionId,
     sub: coach.id,
+    tokenVersion: coach.tokenVersion ?? 0,
     jti: randomBytes(16).toString('hex'),
     iat: now,
     exp: now + REFRESH_TOKEN_EXPIRY,
@@ -180,6 +191,8 @@ export function verifyCoachAccessToken(token: string): CoachInfo | null {
 
   return {
     id: payload.sub as string,
+    sessionId: payload.sid as string | undefined,
+    tokenVersion: (payload.tokenVersion as number) ?? 0,
     employeeCode: payload.employeeCode as string,
     branchId: payload.branchId as string,
     tenantId: payload.tenantId as string,
@@ -190,7 +203,7 @@ export function verifyCoachAccessToken(token: string): CoachInfo | null {
 /**
  * Verify a refresh token and return employee ID
  */
-export function verifyCoachRefreshToken(token: string): { employeeId: string; jti: string } | null {
+export function verifyCoachRefreshToken(token: string): { employeeId: string; jti: string; tokenVersion: number; sessionId: string } | null {
   const payload = verifyJwt<Record<string, unknown>>(token);
 
   if (!payload || payload.type !== 'coach_refresh') {
@@ -199,6 +212,8 @@ export function verifyCoachRefreshToken(token: string): { employeeId: string; jt
 
   return {
     employeeId: payload.sub as string,
+    sessionId: (payload.sid ?? payload.jti) as string,
+    tokenVersion: (payload.tokenVersion as number) ?? 0,
     jti: payload.jti as string,
   };
 }

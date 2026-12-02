@@ -1,5 +1,6 @@
-import { db, contracts, members, branches, notifications } from '../db/index.js';
-import { eq, and, inArray } from 'drizzle-orm';
+import { db, contracts, contractLogs, members, branches, notifications } from '../db/index.js';
+import { eq, and, sql, inArray, notExists } from 'drizzle-orm';
+import { addDays, localToday } from '../utils/report-dates.js';
 import { emailService } from '../services/email.js';
 
 const CRON_EXPIRING_CONTRACT_JOIN_SELECT = {
@@ -29,20 +30,39 @@ export async function runContractExpiryCheck() {
   console.log('[ContractExpiry] Starting contract expiry check...');
 
   try {
-    await checkExpiringContracts(7);
-    await checkExpiringContracts(3);
-    await checkExpiringContracts(1);
+    const today = localToday();
+    await db.transaction(async tx => {
+      const affectedMembers = await tx.execute<{ member_id: string }>(sql`
+        WITH expired AS (
+          UPDATE ${contracts} SET status = 'EXPIRED', updated_at = now()
+          WHERE status = 'ACTIVE' AND end_date < ${today}::date
+          RETURNING id, member_id, tenant_id, branch_id, end_date
+        ), logged AS (
+          INSERT INTO ${contractLogs} (contract_id, tenant_id, branch_id, end_date, log_type, reason)
+          SELECT id, tenant_id, branch_id, end_date, 'EXPIRE', '合約到期' FROM expired
+        )
+        SELECT DISTINCT member_id FROM expired ORDER BY member_id
+      `);
+      // Lock members before checking their other contracts, including concurrent renewals.
+      for (let offset = 0; offset < affectedMembers.length; offset += 1000) {
+        const ids = affectedMembers.slice(offset, offset + 1000).map(row => row.member_id);
+        await tx.select({ id: members.id }).from(members).where(inArray(members.id, ids)).orderBy(members.id).for('update');
+        await tx.update(members).set({ status: 'EXPIRED', updatedAt: new Date() }).where(and(
+          inArray(members.id, ids), eq(members.status, 'ACTIVE'),
+          notExists(tx.select({ id: contracts.id }).from(contracts)
+            .where(and(eq(contracts.memberId, members.id), inArray(contracts.status, ['ACTIVE', 'PAUSED']))))
+        ));
+      }
+    })
+    for (const days of [7, 3, 1]) await checkExpiringContracts(today, days);
     console.log('[ContractExpiry] Contract expiry check completed');
   } catch (error) {
     console.error('[ContractExpiry] Error running contract expiry check:', error);
   }
 }
 
-async function checkExpiringContracts(daysAhead: number) {
-  const today = new Date();
-  const targetDate = new Date();
-  targetDate.setDate(today.getDate() + daysAhead);
-  const targetDateStr = targetDate.toISOString().slice(0, 10);
+async function checkExpiringContracts(today: string, daysAhead: number) {
+  const targetDateStr = addDays(today, daysAhead);
 
   const expiringContracts = await db
     .select(CRON_EXPIRING_CONTRACT_JOIN_SELECT)

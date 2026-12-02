@@ -23,6 +23,12 @@ vi.mock('#imports', () => ({
 // Mock fetch globally
 const mockFetch = vi.fn()
 global.fetch = mockFetch
+vi.stubGlobal('useSessionFetch', () => async (...args: unknown[]) => {
+  const response = await mockFetch(...args)
+  const data = await response.json()
+  if (!response.ok) throw Object.assign(new Error(data.error), { data })
+  return data
+})
 
 // Mock window.location
 const mockLocation = {
@@ -157,6 +163,7 @@ describe('useSocialAuth', () => {
           data: {
             authUrl: mockAuthUrl,
             state: mockState,
+            browserVerifier: 'separate-proof',
           },
         }),
       })
@@ -174,6 +181,7 @@ describe('useSocialAuth', () => {
       )
 
       expect(mockLocation.href).toBe(mockAuthUrl)
+      expect(mockSessionStorage['oauth_verifier']).toBe('separate-proof')
       expect(window.sessionStorage.setItem).toHaveBeenCalledWith('oauth_state', mockState)
       expect(window.sessionStorage.setItem).toHaveBeenCalledWith('oauth_provider', 'google')
     })
@@ -199,6 +207,19 @@ describe('useSocialAuth', () => {
   })
 
   describe('handleCallback', () => {
+    beforeEach(() => {
+      mockSessionStorage['oauth_verifier'] = 'separate-proof'
+      mockSessionStorage['oauth_provider'] = 'google'
+    })
+
+    it('refuses a copied callback when this tab lacks the private browser verifier', async () => {
+      mockSessionStorage['oauth_state'] = 'valid-state'
+      delete mockSessionStorage['oauth_verifier']
+      const { useSocialAuth } = await import('./useSocialAuth')
+      expect((await useSocialAuth().handleCallback('google', 'code', 'valid-state')).success).toBe(false)
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
     it('should exchange code for tokens on existing member', async () => {
       // Set stored state
       mockSessionStorage['oauth_state'] = 'stored_state'
@@ -237,6 +258,7 @@ describe('useSocialAuth', () => {
           body: JSON.stringify({
             code: 'auth_code_123',
             state: 'stored_state',
+            browserVerifier: 'separate-proof',
             user: undefined,
           }),
         }),

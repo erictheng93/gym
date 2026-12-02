@@ -211,7 +211,7 @@ gunzip -c /backups/database/gym_nexus_YYYYMMDD.dump.gz | \
     -c
 
 # 4. Run any pending migrations
-cd backend && pnpm db:migrate
+# Follow the Hono upgrade steps in deployment-runbook.md#database-migrations.
 
 # 5. Verify restoration
 docker compose exec database psql -U gym_nexus -d gym_nexus \
@@ -282,7 +282,7 @@ gunzip -c latest.dump.gz | docker compose exec -T database \
   pg_restore -U gym_nexus -d gym_nexus -c
 
 # 8. Run migrations to ensure schema is current
-pnpm db:migrate
+# Follow deployment-runbook.md#database-migrations against the restored database.
 
 # 9. Restore uploads
 rclone sync r2:gym-nexus-uploads ./uploads

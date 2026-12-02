@@ -28,7 +28,7 @@ const columns = [
  */
 import { PAGINATION } from '~/constants'
 import { getBookingStatusBadge, formatDate } from '@gym-nexus/shared'
-import { toLocalDateString } from '~/utils/date'
+import { taipeiDate } from '@gym-nexus/shared/utils'
 import type { ApiBooking, BookingStatus, BookingStats } from '~/composables/useClassBookings'
 
 definePageMeta({
@@ -46,22 +46,6 @@ const pageSize = PAGINATION.DEFAULT_PAGE_SIZE
 const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageSize)))
 
 const stats = ref<BookingStats>({ confirmed: 0, waitlist: 0, attended: 0, noShow: 0, cancelled: 0 })
-
-const formatDateLabel = (date: Date) => {
-  const weekday = ['日', '一', '二', '三', '四', '五', '六'][date.getDay()]
-  return `${date.getMonth() + 1}/${date.getDate()} (${weekday})`
-}
-
-// Today and the next 7 days (local dates)
-const dateOptions = computed(() => {
-  const options = [{ value: '', label: '全部日期' }]
-  for (let i = 0; i <= 7; i++) {
-    const date = new Date()
-    date.setDate(date.getDate() + i)
-    options.push({ value: toLocalDateString(date), label: i === 0 ? '今日' : formatDateLabel(date) })
-  }
-  return options
-})
 
 const loadBookings = async () => {
   const date = selectedDate.value || undefined
@@ -103,19 +87,29 @@ const handleCancelBooking = async (booking: ApiBooking) => {
   }
 }
 
-const handleAttendClass = async (booking: ApiBooking) => {
+const canMarkAttendance = (booking: ApiBooking) => {
+  const session = booking.session
+  const today = taipeiDate.format(new Date())
+  if (!session || session.sessionDate > today || !['SCHEDULED', 'COMPLETED'].includes(session.sessionStatus ?? '')) return false
+  return session.sessionDate === today && session.sessionStatus === 'SCHEDULED'
+    || booking.bookingStatus === 'ATTENDED' || booking.bookingStatus === 'NO_SHOW'
+}
+
+const handleAttendClass = async (booking: ApiBooking, attended: boolean) => {
   const confirmed = await confirm({
-    title: PAGES.CLASS_BOOKINGS.ATTEND,
-    message: PAGES.CLASS_BOOKINGS.CONFIRM_ATTEND,
-    confirmText: '確定簽到',
+    title: attended ? PAGES.CLASS_BOOKINGS.ATTEND : '標記未出席',
+    message: attended ? PAGES.CLASS_BOOKINGS.CONFIRM_ATTEND : (booking.countDeducted
+      ? '確定更正為未出席？系統會退回這筆預約原先扣除的堂數。' : '確定將這筆預約標記為未出席？'),
+    confirmText: attended ? '確定簽到' : '確定未出席',
     confirmVariant: 'primary'
   })
   if (!confirmed) return
 
-  const result = await attendClass(booking.id)
+  const result = await attendClass(booking.id, attended)
   if (result.ok) {
     const remaining = result.data.remainingCounts
-    toast.success(remaining === null ? PAGES.CLASS_BOOKINGS.ATTEND_SUCCESS : `${PAGES.CLASS_BOOKINGS.ATTEND_SUCCESS}，剩餘 ${remaining} 堂`)
+    const message = attended ? PAGES.CLASS_BOOKINGS.ATTEND_SUCCESS : '已標記未出席'
+    toast.success(remaining === null ? message : `${message}，剩餘 ${remaining} 堂`)
     await loadBookings()
   } else {
     toast.error(result.error)
@@ -167,11 +161,7 @@ const viewMember = (memberId: string | undefined) => {
     <!-- Filters -->
     <FilterBar>
       <template #filters>
-        <select v-model="selectedDate" class="input filter-select">
-          <option v-for="opt in dateOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
+        <input v-model="selectedDate" type="date" class="input filter-select" aria-label="課程日期">
         <select v-model="selectedStatus" class="input filter-select">
           <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
             {{ opt.label }}
@@ -228,11 +218,11 @@ const viewMember = (memberId: string | undefined) => {
       <template #actions="{ row }">
         <div class="actions-row">
           <button
-            v-if="row.bookingStatus === 'CONFIRMED'"
+            v-if="canMarkAttendance(row) && ['CONFIRMED', 'NO_SHOW'].includes(row.bookingStatus ?? '')"
             type="button"
             class="action-btn action-btn-success"
             title="簽到"
-            @click="handleAttendClass(row)"
+            @click="handleAttendClass(row, true)"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
@@ -240,13 +230,12 @@ const viewMember = (memberId: string | undefined) => {
             </svg>
           </button>
 
-          <!-- No backend endpoint for NO_SHOW yet -->
           <button
-            v-if="row.bookingStatus === 'CONFIRMED'"
+            v-if="canMarkAttendance(row) && ['CONFIRMED', 'ATTENDED'].includes(row.bookingStatus ?? '')"
             type="button"
             class="action-btn"
-            title="標記未出席（尚未開放）"
-            disabled
+            title="標記未出席"
+            @click="handleAttendClass(row, false)"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10" />

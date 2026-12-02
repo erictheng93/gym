@@ -1,0 +1,261 @@
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { zValidator } from '@hono/zod-validator';
+import { sql } from 'drizzle-orm';
+import type { User } from 'lucia';
+import { z } from 'zod';
+import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
+import { requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
+import { attendanceTiming } from '../services/attendance-timing.js';
+import { localToday } from '../utils/report-dates.js';
+
+const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const uuid = z.string().uuid();
+const idParam = z.object({ id: uuid });
+const listQuery = z.object({
+  employee_id: uuid.optional(),
+  reviewable: z.enum(['true', 'false']).optional(),
+  leave_status: z.enum(LEAVE_STATUS).optional(),
+  request_status: z.enum(LEAVE_STATUS).optional(),
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().min(1).max(1000).default(20),
+});
+const leaveBody = z.object({
+  employee_id: uuid, leave_type: z.enum(LEAVE_TYPE), start_date: z.iso.date(), end_date: z.iso.date(),
+  reason: z.string().max(2000).nullish(), is_half_day: z.boolean().default(false), half_day_type: z.enum(['AM', 'PM']).nullish(),
+}).refine(v => v.start_date >= localToday() && v.end_date >= v.start_date
+  && (!v.is_half_day || (v.start_date === v.end_date && !!v.half_day_type)), '請確認請假日期與時段');
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/).nullish();
+const makeupBody = z.object({
+  employee_id: uuid, branch_id: uuid, target_date: z.iso.date(), makeup_type: z.enum(['CHECK_IN', 'CHECK_OUT', 'BOTH']),
+  requested_check_in: time, requested_check_out: time, reason: z.string().trim().min(1).max(2000),
+}).refine(v => v.target_date < localToday() && (v.makeup_type === 'CHECK_OUT' || !!v.requested_check_in)
+  && (v.makeup_type === 'CHECK_IN' || !!v.requested_check_out)
+  && (v.makeup_type !== 'BOTH' || v.requested_check_out! > v.requested_check_in!), '請確認補打卡時間');
+
+const kinds = {
+  leave: { requests: 'leave_requests', log: 'leave_approval_logs', fk: 'leave_request_id', status: 'leave_status' },
+  makeup: { requests: 'makeup_requests', log: 'makeup_approval_logs', fk: 'makeup_request_id', status: 'request_status' },
+} as const;
+type Kind = keyof typeof kinds;
+
+function canReview(user: User) {
+  return sql`(e.id IS DISTINCT FROM ${user.employeeId}::uuid AND
+    (${['admin', 'super_admin'].includes(user.role)} OR e.supervisor_id = ${user.employeeId}))`;
+}
+function visible(user: User) {
+  return sql`(e.id = ${user.employeeId} OR ${canReview(user)})`;
+}
+function reject(status: 400 | 403 | 404 | 409, message: string): never {
+  throw new HTTPException(status, { message });
+}
+app.onError((error, c) => {
+  if (error instanceof HTTPException) return c.json({ success: false, error: error.message }, error.status);
+  throw error;
+});
+
+async function lockApplicant(tx: Tx, applicant: string, user: User, tenant: string) {
+  if (user.employeeId !== applicant) reject(403, '只能為自己提交申請');
+  const [employee] = await tx.execute<{ branch_id: string }>(sql`
+    SELECT e.branch_id FROM employees e JOIN branches b ON b.id=e.branch_id
+    WHERE e.id=${applicant} AND b.tenant_id=${tenant} FOR NO KEY UPDATE OF e`);
+  if (!employee) reject(404, '找不到員工');
+  return employee;
+}
+
+async function logAction(tx: Tx, kind: Kind, id: string, actor: string, action: string, status: string, notes?: string | null) {
+  const { log, fk } = kinds[kind];
+  await tx.execute(sql`INSERT INTO ${sql.identifier(log)}
+    (${sql.identifier(fk)}, action_by, action, previous_status, new_status, notes)
+    VALUES (${id}, ${actor}, ${action}, ${action === 'SUBMIT' ? null : 'PENDING'}, ${status}, ${notes ?? null})`);
+}
+
+async function adjustBalance(tx: Tx, employee: string, type: string, year: number, pending: number, used: number, required = false) {
+  const [balance] = await tx.execute(sql`SELECT id FROM leave_balances WHERE
+    employee_id=${employee} AND leave_type=${type} AND year=${year} FOR UPDATE`);
+  if (!balance) {
+    if (required || type === 'ANNUAL') reject(409, '找不到請假餘額');
+    return false;
+  }
+  const rows = await tx.execute(sql`UPDATE leave_balances SET pending_days=pending_days+${pending}, used_days=used_days+${used}
+    WHERE id=${balance.id} AND pending_days+${pending}>=0 AND used_days+${used}>=0
+      AND pending_days+${pending}+used_days+${used}<=total_days+carried_over_days RETURNING id`);
+  if (!rows.length) reject(409, '休假餘額不足或與紀錄不符');
+  return true;
+}
+
+app.post('/leave_requests', requireAuth, requireTenant, zValidator('json', leaveBody), async c => {
+  const input = c.req.valid('json');
+  const days = input.is_half_day ? 0.5 : (Date.parse(input.end_date) - Date.parse(input.start_date)) / 86400000 + 1;
+  if (days > 9999.99) reject(400, '請假天數超出可記錄範圍');
+  const row = await db.transaction(async tx => {
+    await lockApplicant(tx, input.employee_id, c.get('user')!, c.get('tenantId')!);
+    const overlap = await tx.execute(sql`SELECT id FROM leave_requests WHERE employee_id=${input.employee_id}
+      AND leave_status IN ('PENDING','APPROVED') AND (start_date AT TIME ZONE 'Asia/Taipei')::date<=${input.end_date}::date
+      AND (end_date AT TIME ZONE 'Asia/Taipei')::date>=${input.start_date}::date
+      AND (NOT ${input.is_half_day} OR NOT coalesce(is_half_day,false) OR half_day_type IS NULL OR half_day_type=${input.half_day_type ?? null}) LIMIT 1`);
+    if (overlap.length) reject(409, '請假時段重疊');
+    const allocations: { year: number; days: number }[] = [];
+    for (let start = input.start_date; start <= input.end_date;) {
+      const year = Number(start.slice(0, 4));
+      const lastDay = `${year}-12-31`;
+      const end = input.end_date < lastDay ? input.end_date : lastDay;
+      const portion = input.is_half_day ? 0.5 : (Date.parse(end) - Date.parse(start)) / 86400000 + 1;
+      if (await adjustBalance(tx, input.employee_id, input.leave_type, year, portion, 0)) {
+        allocations.push({ year, days: portion });
+      }
+      if (end === input.end_date) break;
+      start = `${year + 1}-01-01`;
+    }
+    const [request] = await tx.execute<{id: string}>(sql`INSERT INTO leave_requests
+      (employee_id,leave_type,start_date,end_date,reason,days_requested,is_half_day,half_day_type,leave_status,submitted_at,balance_allocations)
+      VALUES (${input.employee_id},${input.leave_type},${input.start_date}::date::timestamp AT TIME ZONE 'Asia/Taipei',
+      ${input.end_date}::date::timestamp AT TIME ZONE 'Asia/Taipei',${input.reason ?? null},${days},${input.is_half_day},
+      ${input.is_half_day ? input.half_day_type : null},'PENDING',now(),${JSON.stringify(allocations)}::jsonb) RETURNING *`);
+    await logAction(tx, 'leave', request!.id, input.employee_id, 'SUBMIT', 'PENDING');
+    return request;
+  });
+  return c.json({ success: true, data: row }, 201);
+});
+
+app.post('/makeup_requests', requireAuth, requireTenant, zValidator('json', makeupBody), async c => {
+  const input = c.req.valid('json');
+  const row = await db.transaction(async tx => {
+    const employee = await lockApplicant(tx, input.employee_id, c.get('user')!, c.get('tenantId')!);
+    if (input.branch_id !== employee.branch_id) reject(400, '分店與員工不符');
+    const [request] = await tx.execute<{id: string}>(sql`INSERT INTO makeup_requests
+      (employee_id,branch_id,target_date,makeup_type,requested_check_in,requested_check_out,reason,submitted_at)
+      VALUES (${input.employee_id},${input.branch_id},${input.target_date},${input.makeup_type},
+      ${input.makeup_type === 'CHECK_OUT' ? null : input.requested_check_in},
+      ${input.makeup_type === 'CHECK_IN' ? null : input.requested_check_out},${input.reason},now()) RETURNING *`);
+    await logAction(tx, 'makeup', request!.id, input.employee_id, 'SUBMIT', 'PENDING');
+    return request;
+  });
+  return c.json({ success: true, data: row }, 201);
+});
+
+type HRRequest = {
+  id: string; employee_id: string; leave_type: string; days: number; year: number; state: string; reviewable: boolean;
+  balance_allocations: { year: number; days: number }[] | null;
+  target_day: string; branch_id: string; requested_check_in: string | null; requested_check_out: string | null;
+};
+
+async function applyMakeup(tx: Tx, request: HRRequest) {
+  const [existing] = await tx.execute<{id: string; check_in: string | null; check_out: string | null}>(sql`
+    SELECT id, check_in, check_out FROM attendances WHERE employee_id=${request.employee_id}
+    AND (coalesce(check_in,check_out) AT TIME ZONE 'Asia/Taipei')::date=${request.target_day}::date
+    ORDER BY check_in DESC NULLS LAST LIMIT 1 FOR UPDATE`);
+  const checkIn = request.requested_check_in ? `${request.target_day}T${request.requested_check_in}+08:00` : existing?.check_in ?? null;
+  const checkOut = request.requested_check_out ? `${request.target_day}T${request.requested_check_out}+08:00` : existing?.check_out ?? null;
+  const hours = checkIn && checkOut ? (Date.parse(checkOut) - Date.parse(checkIn)) / 3600000 : null;
+  if (hours !== null && hours < 0) reject(409, '下班時間早於上班時間');
+  if (existing) {
+    await tx.execute(sql`UPDATE attendances SET check_in=${checkIn},check_out=${checkOut},work_hours=${hours} WHERE id=${existing.id}`);
+  } else {
+    await tx.execute(sql`INSERT INTO attendances(employee_id,branch_id,check_in,check_out,work_hours)
+      VALUES(${request.employee_id},${request.branch_id},${checkIn},${checkOut},${hours})`);
+  }
+}
+
+for (const kind of ['leave', 'makeup'] as const) {
+  const spec = kinds[kind];
+  const path = '/' + spec.requests;
+  const table = sql.identifier(spec.requests);
+  const status = sql.identifier(spec.status);
+  const joins = sql`FROM ${table} r JOIN employees e ON e.id=r.employee_id JOIN branches b ON b.id=e.branch_id`;
+  app.get(path, requireAuth, requireTenant, zValidator('query', listQuery), async c => {
+    const query = c.req.valid('query');
+    const user = c.get('user')!;
+    const conditions = [sql`b.tenant_id=${c.get('tenantId')}`, query.reviewable === 'true' ? canReview(user) : visible(user)];
+    if (query.employee_id) conditions.push(sql`e.id=${query.employee_id}`);
+    if (query[spec.status]) conditions.push(sql`r.${status}=${query[spec.status]}`);
+    const filter = sql.join(conditions, sql` AND `);
+    const fields = kind === 'leave' ? sql`, r.days_requested::float8 AS days_requested,
+      (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_date, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_date` : sql``;
+    const [rows, totals] = await Promise.all([
+      db.execute(sql`SELECT r.*, r.submitted_at AS date_created, json_build_object('id',e.id,'full_name',e.full_name) AS employee ${fields}
+        ${joins} WHERE ${filter} ORDER BY r.submitted_at DESC NULLS LAST,r.id LIMIT ${query.limit} OFFSET ${(query.page-1)*query.limit}`),
+      db.execute(sql`SELECT count(*)::int AS total ${joins} WHERE ${filter}`),
+    ]);
+    return c.json({ success: true, data: rows, pagination: { total: totals[0]!.total } });
+  });
+
+  app.patch(path + '/:id', requireAuth, requireTenant, zValidator('param', idParam),
+    zValidator('json', z.object({ action: z.enum(['APPROVE','REJECT','CANCEL']), notes: z.string().max(2000).optional() })), async c => {
+      const { id } = c.req.valid('param');
+      const { action, notes } = c.req.valid('json');
+      const user = c.get('user')!;
+      if (!user.employeeId) reject(403, '帳號未連結員工');
+      const actor = user.employeeId;
+      const row = await db.transaction(async tx => {
+        const fields = kind === 'leave'
+          ? sql`r.leave_type, r.balance_allocations, coalesce(r.days_requested,(r.end_date AT TIME ZONE 'Asia/Taipei')::date-(r.start_date AT TIME ZONE 'Asia/Taipei')::date+1)::float8 AS days,
+              extract(year from r.start_date AT TIME ZONE 'Asia/Taipei')::int AS year`
+          : sql`r.branch_id,r.target_date::text AS target_day,r.requested_check_in,r.requested_check_out`;
+        const [request] = await tx.execute<HRRequest>(sql`SELECT r.id,r.employee_id,r.${status} AS state,${canReview(user)} AS reviewable,${fields}
+          ${joins} WHERE r.id=${id} AND b.tenant_id=${c.get('tenantId')} AND ${visible(user)} FOR NO KEY UPDATE OF e,r`);
+        if (!request) reject(404, '找不到申請');
+        if (action === 'CANCEL' ? request.employee_id !== actor : !request.reviewable) reject(403, '權限不足');
+        if (request.state !== 'PENDING') reject(409, '申請已處理');
+        const next = action === 'APPROVE' ? 'APPROVED' : action === 'CANCEL' ? 'CANCELLED' : 'REJECTED';
+        if (kind === 'leave') {
+          const allocations = request.balance_allocations ?? [{ year: request.year, days: request.days }];
+          for (const { year, days } of allocations) {
+            await adjustBalance(tx, request.employee_id, request.leave_type, year, -days, action === 'APPROVE' ? days : 0, request.balance_allocations !== null);
+          }
+        } else if (action === 'APPROVE') {
+          await applyMakeup(tx, request);
+        }
+        const reviewFields = action === 'CANCEL' ? sql`` : sql`, approver_id=${actor}, approved_at=now(), approval_notes=${notes ?? null}`;
+        const [updated] = await tx.execute(sql`UPDATE ${table} SET ${status}=${next} ${reviewFields} WHERE id=${id} RETURNING *`);
+        await logAction(tx, kind, id, actor, action, next, notes);
+        return updated;
+      });
+      return c.json({ success: true, data: row });
+    });
+
+  app.get('/' + spec.log, requireAuth, requireTenant, async c => {
+    const id = uuid.safeParse(c.req.query(spec.fk));
+    if (!id.success) reject(400, '申請編號錯誤');
+    const rows = await db.execute(sql`SELECT l.*,l.created_at AS date_created,json_build_object('id',a.id,'full_name',a.full_name) AS actor
+      ${joins} JOIN ${sql.identifier(spec.log)} l ON l.${sql.identifier(spec.fk)}=r.id JOIN employees a ON a.id=l.action_by
+      WHERE r.id=${id.data} AND b.tenant_id=${c.get('tenantId')} AND ${visible(c.get('user')!)} ORDER BY l.created_at,l.id`);
+    return c.json({ success: true, data: rows, pagination: { total: rows.length } });
+  });
+}
+
+app.get('/leave_balances', requireAuth, requireTenant, zValidator('query', z.object({ employee_id: uuid, year: z.coerce.number().int() })), async c => {
+  const query = c.req.valid('query');
+  const rows = await db.execute(sql`SELECT lb.*,lb.total_days::float8 AS total_days,lb.used_days::float8 AS used_days,
+    lb.pending_days::float8 AS pending_days,lb.carried_over_days::float8 AS carried_over_days FROM leave_balances lb
+    JOIN employees e ON e.id=lb.employee_id JOIN branches b ON b.id=e.branch_id WHERE e.id=${query.employee_id}
+    AND lb.year=${query.year} AND b.tenant_id=${c.get('tenantId')} AND ${visible(c.get('user')!)}`);
+  return c.json({ success: true, data: rows, pagination: { total: rows.length } });
+});
+
+app.get('/hr/attendance-summary', requireAuth, requireTenant, zValidator('query', z.object({ date: z.iso.date(), branch_id: uuid.optional() })), async c => {
+  const { date, branch_id } = c.req.valid('query');
+  const [row] = await db.execute(sql`WITH employee_days AS (
+    SELECT e.id, a.first_in, a.checked_out, timing.late, EXISTS (
+      SELECT 1 FROM leave_requests r WHERE r.employee_id=e.id AND r.leave_status='APPROVED'
+      AND (r.start_date AT TIME ZONE 'Asia/Taipei')::date<=${date}::date
+      AND (r.end_date AT TIME ZONE 'Asia/Taipei')::date>=${date}::date
+    ) AS on_leave FROM employees e JOIN branches b ON b.id=e.branch_id
+    LEFT JOIN LATERAL (
+      SELECT min(check_in) AS first_in,bool_or(check_out IS NOT NULL) AS checked_out
+      FROM attendances WHERE employee_id=e.id AND
+        (coalesce(check_in,check_out) AT TIME ZONE 'Asia/Taipei')::date=${date}::date
+    ) a ON true
+    LEFT JOIN LATERAL (${attendanceTiming(sql`e.id`, sql`e.branch_id`, sql`${date}::date`, sql`a.first_in`, sql`NULL::timestamptz`)}) timing ON true
+    WHERE b.tenant_id=${c.get('tenantId')} AND e.status='ACTIVE'
+      ${branch_id ? sql`AND b.id=${branch_id}` : sql``}
+  ) SELECT count(*)::int AS "totalEmployees", count(first_in)::int AS "checkedIn",
+    count(*) FILTER (WHERE first_in IS NULL AND NOT on_leave)::int AS "notCheckedIn",
+    count(*) FILTER (WHERE checked_out)::int AS "checkedOut",
+    count(*) FILTER (WHERE late > 0)::int AS late,
+    count(*) FILTER (WHERE on_leave)::int AS "onLeave" FROM employee_days`);
+  return c.json({ success: true, data: row });
+});
+
+export default app;

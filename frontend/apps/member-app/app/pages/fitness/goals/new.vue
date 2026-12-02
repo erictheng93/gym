@@ -17,6 +17,7 @@ const EMPTY_UNITS: string[] = []
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * New Goal Page
  * Create a new fitness goal
@@ -175,7 +176,7 @@ const handleSubmit = async () => {
           v-model="form.target_date"
           type="date"
           class="form-input"
-          :min="new Date().toISOString().slice(0, 10)"
+          :min="toLocalDateString()"
         >
       </div>
 

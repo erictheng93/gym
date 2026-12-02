@@ -114,3 +114,7 @@ export function formatMinutesToTime(totalMinutes: number): string {
   const minutes = totalMinutes % 60
   return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`
 }
+
+export function attendanceDay(date = new Date()): string {
+  return date.toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })
+}

@@ -1,5 +1,6 @@
+import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { db, checkIns, contracts, members } from '../src/db/index.js';
+import { db, checkIns, contracts, members, bookings } from '../src/db/index.js';
 import { eq, inArray } from 'drizzle-orm';
 import {
   createTestFixtures,
@@ -12,6 +13,7 @@ import {
   TEST_TENANT_ID,
   TEST_PLAN_ID,
   TEST_COUNT_PLAN_ID,
+  TEST_SESSION_ID,
 } from './helpers.js';
 
 describe('Check-ins API', () => {
@@ -231,6 +233,36 @@ describe('Check-ins API', () => {
       expect(repeat.status).toBe(200);
       expect((await repeat.json()).data.alreadyCheckedIn).toBe(true);
       expect(await remainingCounts(contract.id)).toBe(9);
+    });
+
+    it('records a concurrent member QR and front-desk check-in exactly once', async () => {
+      const { member, contract } = await memberWithContract({ remainingCounts: 1 });
+      const token = generateMemberTokens({ id: member.id, memberCode: member.memberCode,
+        branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID }).accessToken;
+      const qr = () => memberAuthRequest('/api/member/check-in/qr', { method: 'POST', token,
+        body: JSON.stringify({ branchId: TEST_BRANCH_ID, qrPayload: { m: member.memberCode, t: Date.now() } }) });
+      const responses = await Promise.all([qr(), checkIn(member.id), qr()]);
+      expect(responses.map(r => r.status).sort()).toEqual([200, 200, 201]);
+      expect(await db.select().from(checkIns).where(eq(checkIns.memberId, member.id))).toHaveLength(1);
+      expect(await remainingCounts(contract.id)).toBe(0);
+    });
+
+    it('allows either an entry or a booking to claim the last credit', async () => {
+      const { member, contract } = await memberWithContract({ remainingCounts: 1 });
+      try {
+        const [booking, entry] = await Promise.all([
+          authRequest('/api/bookings', { method: 'POST', token: authToken,
+            body: JSON.stringify({ memberId: member.id, contractId: contract.id, sessionId: TEST_SESSION_ID }) }),
+          checkIn(member.id),
+        ]);
+        expect([booking.status, entry.status].sort()).toEqual([201, 400]);
+        const storedBookings = await db.select().from(bookings).where(eq(bookings.memberId, member.id));
+        const entries = await db.select().from(checkIns).where(eq(checkIns.memberId, member.id));
+        expect(storedBookings.length + entries.length).toBe(1);
+        expect(await remainingCounts(contract.id)).toBe(storedBookings.length);
+      } finally {
+        await db.delete(bookings).where(eq(bookings.memberId, member.id));
+      }
     });
 
     it('returns the sessions left after the deduction and records the check-in method', async () => {

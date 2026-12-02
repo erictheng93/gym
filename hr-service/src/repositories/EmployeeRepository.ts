@@ -64,31 +64,35 @@ export class EmployeeRepository implements IEmployeeRepository {
 
   async upsertFromMainSystem(data: {
     externalId: string
+    sourceUpdatedAt: Date | string
     fullName: string
     employeeCode?: string
     branchId?: string
-    supervisorId?: string
+    supervisorId?: string | null
     employmentStatus: 'ACTIVE' | 'INACTIVE' | 'TERMINATED'
     employmentType: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT'
   }) {
-    const result = await this.db.query<DbEmployeeRef & { sync_version: string }>(
+    const result = await this.db.query<DbEmployeeRef>(
       `INSERT INTO employee_refs (
         external_id, full_name, employee_code, branch_id,
-        supervisor_id, employment_status, employment_type
+        pending_supervisor_external_id, employment_status, employment_type, source_updated_at
       ) VALUES (
         $1, $2, $3, $4,
-        (SELECT id FROM employee_refs WHERE external_id = $5),
-        $6, $7
+        $5, $6, $7, $8
       )
       ON CONFLICT (external_id) DO UPDATE SET
         full_name = EXCLUDED.full_name,
         employee_code = EXCLUDED.employee_code,
         branch_id = EXCLUDED.branch_id,
-        supervisor_id = EXCLUDED.supervisor_id,
+        supervisor_id = CASE WHEN $9 THEN NULL ELSE employee_refs.supervisor_id END,
+        pending_supervisor_external_id = CASE WHEN $9 THEN EXCLUDED.pending_supervisor_external_id
+          ELSE employee_refs.pending_supervisor_external_id END,
         employment_status = EXCLUDED.employment_status,
         employment_type = EXCLUDED.employment_type,
-        synced_at = EXCLUDED.synced_at
-      RETURNING *, xmin::text AS sync_version`,
+        synced_at = EXCLUDED.synced_at,
+        source_updated_at = EXCLUDED.source_updated_at
+      WHERE employee_refs.source_updated_at IS NULL OR employee_refs.source_updated_at < EXCLUDED.source_updated_at
+      RETURNING *`,
       [
         data.externalId,
         data.fullName,
@@ -96,20 +100,21 @@ export class EmployeeRepository implements IEmployeeRepository {
         data.branchId,
         data.supervisorId,
         data.employmentStatus,
-        data.employmentType
+        data.employmentType,
+        data.sourceUpdatedAt,
+        data.supervisorId !== undefined
       ]
     )
-    return result.rows[0]!
-  }
-
-  async resolveBatchSupervisor(employeeId: string, version: string, supervisorExternalId: string) {
-    // A later sync may already have cleared or changed this employee's supervisor.
+    // Either party can arrive last. A replay also completes a previously interrupted link.
     await this.db.query(
-      `UPDATE employee_refs AS employee SET supervisor_id = supervisor.id
-       FROM employee_refs AS supervisor
-       WHERE employee.id = $1 AND employee.xmin::text = $2 AND supervisor.external_id = $3`,
-      [employeeId, version, supervisorExternalId]
+      `UPDATE employee_refs employee SET supervisor_id = supervisor.id, pending_supervisor_external_id = NULL
+       FROM employee_refs supervisor
+       WHERE employee.pending_supervisor_external_id = supervisor.external_id
+         AND employee.id <> supervisor.id
+         AND (employee.external_id = $1 OR supervisor.external_id = $1)`, [data.externalId]
     )
+    const current = await this.db.query<DbEmployeeRef>('SELECT * FROM employee_refs WHERE external_id = $1', [data.externalId])
+    return { ...current.rows[0]!, applied: result.rows.length > 0 }
   }
 
   async getSyncStatus() {

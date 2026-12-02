@@ -37,6 +37,10 @@ describe('useAuthTokens', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     cookieStore.clear()
+    vi.stubGlobal('navigator', { locks: { request: (_name: string, run: () => unknown) => run() } })
+    vi.spyOn(document, 'cookie', 'get').mockImplementation(() => Array.from(cookieStore)
+      .filter(([, cookie]) => cookie.value)
+      .map(([name, cookie]) => name + '=' + cookie.value).join('; '))
   })
 
   describe('hasAccessToken', () => {

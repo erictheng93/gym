@@ -1,12 +1,13 @@
+import { runIdempotent } from '../services/idempotency.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { db, bookings, classSessions, classes, employees, classReviews, BOOKING_STATUS } from '../db/index.js';
-import { eq, and, gte, inArray, desc } from 'drizzle-orm';
+import { eq, and, sql, inArray, desc } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
-import { createBooking, cancelBooking, findBookableContract } from '../services/booking.js';
+import { createBooking, cancelBooking } from '../services/booking.js';
 
 // =============================================================================
 // MEMBER BOOKINGS ROUTES
@@ -71,7 +72,6 @@ const BOOKING_LIST_SELECT = {
 app.get('/', zValidator('query', listQuerySchema), async (c) => {
   const memberInfo = c.get('member')!;
   const { status, upcoming, limit } = c.req.valid('query');
-  const today = new Date().toISOString().slice(0, 10);
 
   const branchIds = await getTenantBranchIds(memberInfo.tenantId);
   if (branchIds.length === 0) {
@@ -83,7 +83,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
     inArray(classSessions.branchId, branchIds),
   ];
   if (status) conditions.push(eq(bookings.bookingStatus, status));
-  if (upcoming === 'true') conditions.push(gte(classSessions.sessionDate, today));
+  if (upcoming === 'true') conditions.push(eq(classSessions.sessionStatus, 'SCHEDULED'), sql`(${classSessions.sessionDate} + ${classSessions.endTime}) > (now() AT TIME ZONE 'Asia/Taipei')`);
 
   const rows = await db
     .select(BOOKING_LIST_SELECT)
@@ -115,27 +115,16 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
 app.post('/', zValidator('json', createSchema), async (c) => {
   const memberInfo = c.get('member')!;
   const { sessionId, contractId } = c.req.valid('json');
-  // A contract the member can book with: their own, in their tenant, ACTIVE and valid today.
-  const contract = await findBookableContract({ tenantId: memberInfo.tenantId, memberId: memberInfo.id, contractId });
-
-  if (!contract) {
-    return c.json({
-      success: false,
-      error: contractId ? '此合約無法用於預約' : '沒有有效合約，無法預約課程',
-      code: 'NO_VALID_CONTRACT',
-    }, 400);
-  }
-
   const result = await createBooking({
     tenantId: memberInfo.tenantId,
     branchIds: await getTenantBranchIds(memberInfo.tenantId),
     sessionId,
     memberId: memberInfo.id,
-    contractId: contract.id,
+    contractId,
   });
 
   if (!result.ok) {
-    return c.json({ success: false, error: result.error }, result.status);
+    return c.json({ success: false, error: result.error, code: result.code }, result.status);
   }
 
   const { memberId: _memberId, ...booking } = result.booking;
@@ -154,17 +143,20 @@ app.delete('/:id', async (c) => {
     return c.json({ success: false, error: '預約不存在' }, 404);
   }
 
-  const result = await cancelBooking({
-    branchIds: await getTenantBranchIds(memberInfo.tenantId),
-    bookingId,
-    memberId: memberInfo.id,
+  const branchIds = await getTenantBranchIds(memberInfo.tenantId);
+  return runIdempotent(c, 'member:' + memberInfo.id, null, async tx => {
+    const result = await cancelBooking(tx, {
+      branchIds,
+      bookingId,
+      memberId: memberInfo.id,
+    });
+
+    if (!result.ok) {
+      return c.json({ success: false, error: result.error }, result.status);
+    }
+
+    return c.json({ success: true, message: result.message });
   });
-
-  if (!result.ok) {
-    return c.json({ success: false, error: result.error }, result.status);
-  }
-
-  return c.json({ success: true, message: result.message });
 });
 
 export default app;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 import { MESSAGES } from '~/constants'
 import type { ShiftSchedule, EmployeeShift, Employee } from '~/types/schema'
 import { useShiftSchedules } from '~/composables/hr'
@@ -198,7 +199,7 @@ const toggleDay = (day: string) => {
 // Employee Assignment Functions
 const openAssignModal = async (schedule: ShiftSchedule) => {
   assigningSchedule.value = schedule
-  assignEffectiveDate.value = new Date().toISOString().slice(0, 10)!
+  assignEffectiveDate.value = toLocalDateString()
   selectedEmployees.value = []
   isLoadingEmployees.value = true
   showAssignModal.value = true

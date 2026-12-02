@@ -142,6 +142,15 @@ describe('useCoachClasses', () => {
       expect(total.value).toBe(2)
     })
 
+    it('appends additional pages and resets the list when filters change', async () => {
+      const { classes, fetchClasses } = useCoachClasses()
+      for (const offset of [0, 1, 0]) {
+        mockFetch.mockResolvedValueOnce({ success: true, data: [mockClasses[offset]], meta: { total: 2 } })
+        await fetchClasses({ offset, limit: 1 })
+        expect(classes.value).toEqual(mockClasses.slice(0, offset + 1))
+      }
+    })
+
     it('should support filtering by date', async () => {
       mockFetch.mockResolvedValueOnce({
         success: true,

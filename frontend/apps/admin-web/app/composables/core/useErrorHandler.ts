@@ -3,7 +3,6 @@
  * 統一處理應用程式中的各種錯誤類型
  */
 
-import * as Sentry from '@sentry/vue'
 import { MESSAGES } from '~/constants'
 
 // 錯誤類型定義
@@ -128,6 +127,7 @@ function parseError(error: unknown, context?: string): AppError {
  * 全局錯誤處理 Composable
  */
 export function useErrorHandler() {
+  const app = tryUseNuxtApp()
   const toast = useToast()
 
   /**
@@ -174,7 +174,7 @@ export function useErrorHandler() {
     // Report to Sentry (skip auth errors which are expected during session checks)
     if (!import.meta.dev && appError.type !== 'auth') {
       try {
-        Sentry.captureException(error, {
+        (app?.$sentry as typeof import('@sentry/vue') | undefined)?.captureException(error, {
           tags: {
             errorType: appError.type,
             context: context || 'unknown',

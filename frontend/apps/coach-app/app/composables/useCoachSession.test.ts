@@ -8,6 +8,7 @@
  * - Derived computed properties
  * - fetchCoach / clearSession / updateCoachData
  */
+import { createSessionFetch } from '@shared/utils/sessionFetch'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mock state store
@@ -67,6 +68,12 @@ vi.stubGlobal('$fetch', mockFetch)
 
 // Mock useCoachTokens
 const mockRefreshAccessToken = vi.fn()
+const mockExpire = vi.fn().mockResolvedValue(undefined)
+vi.stubGlobal('useSessionFetch', () => createSessionFetch('X-Coach-Token', {
+  accessToken: cookieStore.get('coach_access_token') || { value: null },
+  refreshToken: { value: 'refresh' },
+  refreshAccessToken: mockRefreshAccessToken,
+}, mockExpire))
 vi.stubGlobal('useCoachTokens', () => ({
   accessToken: cookieStore.get('coach_access_token') || { value: null },
   refreshAccessToken: mockRefreshAccessToken,
@@ -248,7 +255,7 @@ describe('useCoachSession', () => {
     it('should try refresh token on fetch error', async () => {
       cookieStore.set('coach_access_token', { value: 'expired-token' })
 
-      mockFetch.mockRejectedValueOnce(new Error('401 Unauthorized'))
+      mockFetch.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { statusCode: 401 }))
       mockRefreshAccessToken.mockResolvedValueOnce(true)
 
       // After refresh, the second fetchCoach call should succeed
@@ -268,7 +275,7 @@ describe('useCoachSession', () => {
     it('should return false if refresh also fails', async () => {
       cookieStore.set('coach_access_token', { value: 'expired-token' })
 
-      mockFetch.mockRejectedValueOnce(new Error('401'))
+      mockFetch.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { statusCode: 401 }))
       mockRefreshAccessToken.mockResolvedValueOnce(false)
 
       const { fetchCoach, coach } = useCoachSession()
@@ -282,18 +289,18 @@ describe('useCoachSession', () => {
       cookieStore.set('coach_access_token', { value: 'expired-token' })
 
       // First call fails
-      mockFetch.mockRejectedValueOnce(new Error('401'))
+      mockFetch.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { statusCode: 401 }))
       // Refresh succeeds
       mockRefreshAccessToken.mockResolvedValueOnce(true)
       // But second fetch also fails
-      mockFetch.mockRejectedValueOnce(new Error('401'))
+      mockFetch.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { statusCode: 401 }))
       // Should NOT try to refresh again
 
       const { fetchCoach } = useCoachSession()
       const result = await fetchCoach()
 
       expect(result).toBe(false)
-      // refreshAccessToken should only be called once (from the first retry)
+      expect(mockExpire).toHaveBeenCalledOnce()
       expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1)
     })
   })

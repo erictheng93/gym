@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * New Workout Page
  * Record a new workout
@@ -15,7 +16,7 @@ const { createWorkout } = useWorkouts()
 
 // Form state
 const form = reactive({
-  date: new Date().toISOString().slice(0, 10),
+  date: toLocalDateString(),
   duration: null as number | null,
   calories: null as number | null,
   notes: '',
@@ -103,7 +104,7 @@ const handleSubmit = async () => {
           v-model="form.date"
           type="date"
           class="form-input"
-          :max="new Date().toISOString().slice(0, 10)"
+          :max="toLocalDateString()"
         >
       </div>
 

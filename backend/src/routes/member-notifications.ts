@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { db, notifications, pushSubscriptions, members, memberSocialAccounts } from '../db/index.js';
-import { eq, and, desc, sql } from 'drizzle-orm';
+import { eq, and, desc, sql, or, isNull } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 
@@ -53,6 +53,12 @@ const NOTIFICATION_HISTORY_SELECT = {
   referenceType: notifications.referenceType,
   referenceId: notifications.referenceId,
 };
+
+// Older personal notifications were stored without a tenant.
+const memberInbox = (member: { id: string; tenantId: string }) => and(
+  eq(notifications.targetMemberId, member.id),
+  or(eq(notifications.tenantId, member.tenantId), isNull(notifications.tenantId)),
+)!;
 
 const NOTIFICATION_ID_RETURNING = {
   id: notifications.id,
@@ -346,7 +352,7 @@ app.get(
     const offset = (page - 1) * limit;
 
     // Build where conditions
-    const conditions = [eq(notifications.targetMemberId, memberInfo.id)];
+    const conditions = [memberInbox(memberInfo)];
 
     if (unreadOnly === 'true') {
       conditions.push(eq(notifications.isRead, false));
@@ -411,7 +417,7 @@ app.get('/unread-count', async (c) => {
     .select(COUNT_SELECT)
     .from(notifications)
     .where(and(
-      eq(notifications.targetMemberId, memberInfo.id),
+      memberInbox(memberInfo),
       eq(notifications.isRead, false),
     ));
 
@@ -442,7 +448,7 @@ app.post('/:id/read', async (c) => {
     })
     .where(and(
       eq(notifications.id, notificationId),
-      eq(notifications.targetMemberId, memberInfo.id),
+      memberInbox(memberInfo),
     ))
     .returning(NOTIFICATION_ID_RETURNING);
 
@@ -476,7 +482,7 @@ app.post('/read-all', async (c) => {
       updatedAt: new Date(),
     })
     .where(and(
-      eq(notifications.targetMemberId, memberInfo.id),
+      memberInbox(memberInfo),
       eq(notifications.isRead, false),
     ));
 

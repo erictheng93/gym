@@ -8,7 +8,7 @@ import { ref, computed } from 'vue'
 
 export const QR_REFRESH_MS = 25_000
 
-export type CheckInQrStatus = 'idle' | 'loading' | 'ready' | 'offline' | 'error'
+export type CheckInQrStatus = 'idle' | 'loading' | 'ready' | 'expired' | 'offline' | 'error'
 
 interface QrTokenResponse {
   success: boolean
@@ -16,6 +16,7 @@ interface QrTokenResponse {
 }
 
 export const useCheckInQr = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader } = useMemberAuth()
@@ -26,10 +27,13 @@ export const useCheckInQr = () => {
   const isOffline = computed(() => status.value === 'offline')
 
   let timer: ReturnType<typeof setInterval> | null = null
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined
+  let generation = 0
   let started = false
   let inFlight: Promise<void> | null = null
 
   const clear = (next: CheckInQrStatus) => {
+    clearTimeout(expiryTimer)
     token.value = ''
     expiresAt.value = null
     status.value = next
@@ -41,23 +45,31 @@ export const useCheckInQr = () => {
       clear('offline')
       return Promise.resolve()
     }
-    if (!token.value) status.value = 'loading'
+    if (expiresAt.value && expiresAt.value.getTime() <= Date.now()) clear('expired')
+    if (!token.value && status.value !== 'expired') status.value = 'loading'
 
+    const request = generation
     inFlight = (async () => {
       try {
-        const response = await $fetch<QrTokenResponse>(`${apiUrl}/api/member/check-in/qr-token`, {
-          headers: getAuthHeader()
+        const response = await sessionFetch<QrTokenResponse>(`${apiUrl}/api/member/check-in/qr-token`, {
+          headers: getAuthHeader(), timeout: 15_000
         })
+        if (request !== generation) return
+        const remaining = Date.parse(response.data.expiresAt) - Date.now()
+        if (!(remaining > 0)) return clear('expired')
+        clearTimeout(expiryTimer)
+        expiryTimer = setTimeout(() => clear('expired'), remaining)
         token.value = response.data.token
         expiresAt.value = new Date(response.data.expiresAt)
         status.value = 'ready'
       } catch (error) {
+        if (request !== generation) return
         // No HTTP response at all means the network is down; a stale token must not stay on screen
         const hasResponse = Boolean((error as { response?: unknown; statusCode?: number })?.response
           || (error as { statusCode?: number })?.statusCode)
         clear(hasResponse ? 'error' : 'offline')
       } finally {
-        inFlight = null
+        if (request === generation) inFlight = null
       }
     })()
     return inFlight
@@ -82,7 +94,12 @@ export const useCheckInQr = () => {
     }
   }
   const onOnline = () => { void refresh() }
-  const onOffline = () => clear('offline')
+  const invalidate = (next: CheckInQrStatus) => {
+    generation++
+    inFlight = null
+    clear(next)
+  }
+  const onOffline = () => invalidate('offline')
 
   const start = () => {
     if (started) return
@@ -100,6 +117,7 @@ export const useCheckInQr = () => {
 
   const stop = () => {
     started = false
+    invalidate('idle')
     stopTimer()
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange)
     if (typeof window !== 'undefined') {

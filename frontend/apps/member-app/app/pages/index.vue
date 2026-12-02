@@ -26,12 +26,14 @@ watch(qrToken, async (value) => {
     return
   }
   try {
-    qrCodeDataUrl.value = await QRCode.toDataURL(value, {
+    const image = await QRCode.toDataURL(value, {
       width: 280,
       margin: 2,
       color: { dark: '#000000', light: '#ffffff' }
     })
+    if (qrToken.value === value) qrCodeDataUrl.value = image
   } catch (error) {
+    if (qrToken.value !== value) return
     console.error('QR Code generation failed:', error)
     qrCodeDataUrl.value = ''
     toast.error('無法產生入場 QR Code')
@@ -169,7 +171,7 @@ const contractStatusText = computed(() => {
       <div class="qr-card">
         <div class="qr-container">
           <img
-            v-if="qrCodeDataUrl"
+            v-if="qrStatus === 'ready' && qrCodeDataUrl"
             :src="qrCodeDataUrl"
             alt="入場 QR Code，會員編號 {{ member?.member_code }}"
             class="qr-image"
@@ -181,6 +183,7 @@ const contractStatusText = computed(() => {
             aria-live="polite"
           >
             <p v-if="qrStatus === 'offline'" class="qr-unavailable">請連線後顯示入場碼</p>
+            <p v-else-if="qrStatus === 'expired'" class="qr-unavailable">入場碼已過期，請重新整理</p>
             <p v-else-if="qrStatus === 'error'" class="qr-unavailable">暫時無法取得入場碼，請稍後重試</p>
             <div v-else class="qr-loading-spinner" />
           </div>

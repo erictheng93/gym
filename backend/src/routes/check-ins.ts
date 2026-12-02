@@ -1,9 +1,11 @@
+import { localToday, timestampInDays } from '../utils/report-dates.js';
+import { reservedClassCounts } from '../services/booking.js';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { db, checkIns, members, contracts, branches, employees, membershipPlans } from '../db/index.js';
-import { eq, and, sql, desc, gte, lte, gt, inArray } from 'drizzle-orm';
+import { eq, and, sql, desc, gte, lte, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
@@ -84,7 +86,7 @@ const CHECK_IN_TODAY_STATS_SELECT = {
 };
 
 const CHECK_IN_HOURLY_STATS_SELECT = {
-  hour: sql<number>`extract(hour from ${checkIns.checkInTime})`,
+  hour: sql<number>`extract(hour from ${checkIns.checkInTime} at time zone 'Asia/Taipei')`,
   count: sql<number>`count(*)`,
 };
 
@@ -292,22 +294,17 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
     checkInMethod: qr ? ('QR_CODE' as const) : body.checkInMethod,
   };
 
-  // Calculate today bounds
-  const today = new Date().toISOString().slice(0, 10);
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date();
-  todayEnd.setHours(23, 59, 59, 999);
-
-  // Concurrently verify tenant branch, member exists, check active contract, and check if already checked in
-  const [tenantBranchIds, [member], [activeContractResult], [existingCheckIn]] = await Promise.all([
-    getTenantBranchIds(tenantId),
-    db
+  const tenantBranchIds = await getTenantBranchIds(tenantId);
+  return db.transaction(async tx => {
+    const [member] = await tx
       .select(CHECK_IN_MEMBER_SELECT)
       .from(members)
       .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId)))
-      .limit(1),
-    db
+      .limit(1).for('no key update');
+    // Calculate today bounds
+    const checkInTime = new Date();
+    const today = localToday(checkInTime);
+    const [activeContractResult] = await tx
       .select(CHECK_IN_ACTIVE_CONTRACT_SELECT)
       .from(contracts)
       .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
@@ -323,125 +320,107 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
         )
       )
       .orderBy(desc(contracts.endDate))
-      .limit(1),
-    db
+      .limit(1).for('no key update', { of: contracts });
+    const [existingCheckIn] = await tx
       .select(CHECK_IN_EXISTING_SELECT)
       .from(checkIns)
       .where(
         and(
           eq(checkIns.memberId, data.memberId),
           eq(checkIns.branchId, data.branchId),
-          gte(checkIns.checkInTime, todayStart),
-          lte(checkIns.checkInTime, todayEnd)
+          timestampInDays(checkIns.checkInTime, today, today)
         )
       )
-      .limit(1),
-  ]);
+      .limit(1);
 
-  if (!tenantBranchIds.includes(data.branchId)) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
-  }
-
-  if (!member) {
-    return c.json({ success: false, error: '會員不存在' }, 404);
-  }
-
-  const activeContract = activeContractResult?.contract;
-  const activePlan = activeContractResult?.plan;
-
-  if (!activeContract) {
-    if (data.contractId) {
-      const [ownContract] = await db
-        .select({ id: contracts.id })
-        .from(contracts)
-        .where(and(
-          eq(contracts.id, data.contractId),
-          eq(contracts.memberId, data.memberId),
-          eq(contracts.tenantId, tenantId),
-        ))
-        .limit(1);
-      if (!ownContract) {
-        return c.json({ success: false, error: '合約不存在' }, 404);
-      }
+    if (!tenantBranchIds.includes(data.branchId)) {
+      return c.json({ success: false, error: '無效的分店' }, 400);
     }
-    return c.json({
-      success: false,
-      error: '會員無有效合約',
-      data: { member, hasActiveContract: false },
-    }, 400);
-  }
 
-  // The contract the entry was (or would be) recorded against, so the front desk can tell the
-  // member what is left without a second lookup
-  const contractSummary = (remainingCounts: number | null) => ({
-    id: activeContract.id,
-    contractNo: activeContract.contractNo,
-    planName: activePlan?.name ?? null,
-    planType: activePlan?.planType ?? null,
-    remainingCounts,
-    countDeducted: false,
-  });
+    if (!member) {
+      return c.json({ success: false, error: '會員不存在' }, 404);
+    }
 
-  if (existingCheckIn) {
+    const activeContract = activeContractResult?.contract;
+    const activePlan = activeContractResult?.plan;
+
+    if (!activeContract) {
+      if (data.contractId) {
+        const [ownContract] = await tx
+          .select({ id: contracts.id })
+          .from(contracts)
+          .where(and(
+            eq(contracts.id, data.contractId),
+            eq(contracts.memberId, data.memberId),
+            eq(contracts.tenantId, tenantId),
+          ))
+          .limit(1);
+        if (!ownContract) {
+          return c.json({ success: false, error: '合約不存在' }, 404);
+        }
+      }
+      return c.json({
+        success: false,
+        error: '會員無有效合約',
+        data: { member, hasActiveContract: false },
+      }, 400);
+    }
+
+    // The contract the entry was (or would be) recorded against, so the front desk can tell the
+    // member what is left without a second lookup
+    const contractSummary = (remainingCounts: number | null) => ({
+      id: activeContract.id,
+      contractNo: activeContract.contractNo,
+      planName: activePlan?.name ?? null,
+      planType: activePlan?.planType ?? null,
+      remainingCounts,
+      countDeducted: false,
+    });
+
+    if (existingCheckIn) {
+      return c.json({
+        success: true,
+        message: '會員今日已入場',
+        data: {
+          ...existingCheckIn,
+          member,
+          contract: contractSummary(activeContract.remainingCounts),
+          alreadyCheckedIn: true,
+        },
+      });
+    }
+
+    // Same rule as the member QR check-in: a class package with no sessions left does not admit
+    if (activePlan?.planType === 'COUNT_BASED' && (activeContract.remainingCounts ?? 0) <= await reservedClassCounts(tx, activeContract.id)) {
+      return c.json({
+        success: false,
+        error: '剩餘次數不足',
+        data: { member, hasActiveContract: true, remainingCounts: activeContract.remainingCounts },
+      }, 400);
+    }
+
+    let contract = contractSummary(activeContract.remainingCounts);
+    if (activePlan?.planType === 'COUNT_BASED') {
+      const remainingCounts = activeContract.remainingCounts! - 1;
+      await tx.update(contracts).set({ remainingCounts, updatedAt: new Date() }).where(eq(contracts.id, activeContract.id));
+      contract = { ...contractSummary(remainingCounts), countDeducted: true };
+    }
+    const [newCheckIn] = await tx.insert(checkIns).values({
+      memberId: data.memberId, branchId: data.branchId, contractId: activeContract.id,
+      checkInType: data.checkInType, checkInMethod: data.checkInMethod, checkInTime,
+      processedById: user.employeeId, notes: data.notes,
+    }).returning(CHECK_IN_RETURNING);
+
     return c.json({
       success: true,
-      message: '會員今日已入場',
+      message: '入場成功',
       data: {
-        ...existingCheckIn,
+        ...newCheckIn,
         member,
-        contract: contractSummary(activeContract.remainingCounts),
-        alreadyCheckedIn: true,
+        contract,
       },
-    });
-  }
-
-  // Same rule as the member QR check-in: a class package with no sessions left does not admit
-  if (activePlan?.planType === 'COUNT_BASED' && (activeContract.remainingCounts ?? 0) <= 0) {
-    return c.json({
-      success: false,
-      error: '剩餘次數不足',
-      data: { member, hasActiveContract: true, remainingCounts: 0 },
-    }, 400);
-  }
-
-  const { entry: newCheckIn, contract } = await db.transaction(async (tx) => {
-    const [entry] = await tx.insert(checkIns).values({
-      memberId: data.memberId,
-      branchId: data.branchId,
-      contractId: activeContract.id,
-      checkInType: data.checkInType,
-      checkInMethod: data.checkInMethod,
-      checkInTime: new Date(),
-      processedById: user.employeeId,
-      notes: data.notes,
-    }).returning(CHECK_IN_RETURNING);
-    if (activePlan?.planType === 'COUNT_BASED') {
-      const [deducted] = await tx.update(contracts)
-        .set({
-          remainingCounts: sql`GREATEST(0, ${contracts.remainingCounts} - 1)`,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(contracts.id, activeContract.id), gt(contracts.remainingCounts, 0)))
-        .returning({ remainingCounts: contracts.remainingCounts });
-      return {
-        entry,
-        contract: deducted
-          ? { ...contractSummary(deducted.remainingCounts), countDeducted: true }
-          : contractSummary(activeContract.remainingCounts),
-      };
-    }
-    return { entry, contract: contractSummary(activeContract.remainingCounts) };
+    }, 201);
   });
-
-  return c.json({
-    success: true,
-    message: '入場成功',
-    data: {
-      ...newCheckIn,
-      member,
-      contract,
-    },
-  }, 201);
 }
 
 // Get check-in by ID
@@ -501,8 +480,7 @@ app.get('/stats/today', async (c) => {
     });
   }
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  const today = localToday();
 
   const branchCondition = branchId
     ? eq(checkIns.branchId, branchId)
@@ -510,7 +488,7 @@ app.get('/stats/today', async (c) => {
 
   const whereCondition = and(
     branchCondition,
-    gte(checkIns.checkInTime, todayStart)
+    timestampInDays(checkIns.checkInTime, today, today)
   );
 
   const [[stats], hourlyStats] = await Promise.all([
@@ -524,8 +502,8 @@ app.get('/stats/today', async (c) => {
       .select(CHECK_IN_HOURLY_STATS_SELECT)
       .from(checkIns)
       .where(whereCondition)
-      .groupBy(sql`extract(hour from ${checkIns.checkInTime})`)
-      .orderBy(sql`extract(hour from ${checkIns.checkInTime})`),
+      .groupBy(sql`extract(hour from ${checkIns.checkInTime} at time zone 'Asia/Taipei')`)
+      .orderBy(sql`extract(hour from ${checkIns.checkInTime} at time zone 'Asia/Taipei')`),
   ]);
 
   return c.json({

@@ -6,4 +6,4 @@
 export { AttendanceService } from './AttendanceService.js'
 export type { IAttendanceServiceConfig } from './AttendanceService.js'
 
-export { LeaveApprovalService } from './LeaveApprovalService.js'
+export { LeaveApprovalService, LeaveConflictError } from './LeaveApprovalService.js'

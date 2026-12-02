@@ -43,6 +43,8 @@ const loadDashboardData = async () => {
       fetchTodayAttendanceSummary(selectedBranch.value || undefined),
       currentEmployee.value?.id ? fetchPendingApprovals(currentEmployee.value.id) : Promise.resolve()
     ])
+  } catch {
+    useToast().error('無法載入出勤摘要，請稍後重試')
   } finally {
     isLoading.value = false
   }

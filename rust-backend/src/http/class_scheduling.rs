@@ -65,9 +65,8 @@ pub struct CreateScheduleRequest {
     #[serde(alias = "end_time")]
     end_time: NaiveTime,
     room: Option<String>,
-    #[serde(rename = "maxCapacity", default = "default_capacity")]
-    #[serde(alias = "max_capacity")]
-    max_capacity: i32,
+    #[serde(rename = "maxCapacity", alias = "max_capacity")]
+    max_capacity: Option<i32>,
     #[serde(rename = "isRecurring", default = "default_true")]
     #[serde(alias = "is_recurring")]
     is_recurring: bool,
@@ -396,10 +395,6 @@ struct AttendContext {
     remaining_counts: Option<i32>,
 }
 
-fn default_capacity() -> i32 {
-    20
-}
-
 fn default_true() -> bool {
     true
 }
@@ -487,7 +482,9 @@ pub async fn create_schedule(
 ) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
     validate_times(payload.start_time, payload.end_time)?;
-    validate_positive("maxCapacity", payload.max_capacity)?;
+    if let Some(capacity) = payload.max_capacity {
+        validate_positive("maxCapacity", capacity)?;
+    }
     ensure_class_scope(&state.db, tenant_id, payload.class_id).await?;
     ensure_branch_scope(&state.db, tenant_id, payload.branch_id).await?;
     ensure_employee_scope(&state.db, tenant_id, payload.instructor_id).await?;
@@ -1049,6 +1046,9 @@ pub async fn generate_sessions(
     if payload.end_date < payload.start_date {
         return Err(AppError::Validation("end_date must be on or after start_date".into()));
     }
+    if (payload.end_date - payload.start_date).num_days() >= 366 {
+        return Err(AppError::Validation("date range must be at most 366 days".into()));
+    }
     let mut tx = state.db.begin().await?;
     // Serialize overlapping generators for this branch, including on the MVP schema.
     sqlx::query("select id from branches where id = $1 and tenant_id = $2 for no key update")
@@ -1062,8 +1062,9 @@ pub async fn generate_sessions(
         insert into class_sessions (schedule_id, class_id, branch_id, instructor_id,
             session_date, start_time, end_time, room, max_capacity)
         select s.id, s.class_id, s.branch_id, s.instructor_id, d.day::date,
-            s.start_time, s.end_time, s.room, coalesce(s.max_capacity, 20)
+            s.start_time, s.end_time, s.room, coalesce(s.max_capacity, classes.max_capacity, 20)
         from class_schedules s
+        join classes on classes.id = s.class_id
         join generate_series($2::date::timestamp, $3::date::timestamp, interval '1 day') d(day)
           on extract(dow from d.day) = s.day_of_week
         where s.branch_id = $1 and upper(coalesce(s.status, 'ACTIVE')) = 'ACTIVE'
@@ -1423,7 +1424,7 @@ pub(super) async fn adjust_session_counts(
 
 pub(super) fn booking_counts(status: Option<&str>) -> (i32, i32) {
     match status {
-        Some("CONFIRMED" | "ATTENDED") | None => (1, 0),
+        Some("CONFIRMED" | "ATTENDED" | "NO_SHOW") | None => (1, 0),
         Some("WAITLIST" | "WAITLISTED") => (0, 1),
         _ => (0, 0),
     }

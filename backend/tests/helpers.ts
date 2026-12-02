@@ -1,4 +1,4 @@
-import { db, users, employees, branches, tenants, members, contracts, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
+import { db, users, employees, branches, tenants, members, contracts, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
 import { hash } from '@node-rs/argon2';
 import { eq, and, or } from 'drizzle-orm';
 import app from '../src/app.js';
@@ -325,6 +325,7 @@ export async function cleanupTestFixtures() {
   await db.delete(lessonPlans).where(eq(lessonPlans.tenantId, TEST_TENANT_ID));
   await db.delete(teachingMaterials).where(eq(teachingMaterials.tenantId, TEST_TENANT_ID));
   await db.delete(coachMemberAssignments).where(eq(coachMemberAssignments.tenantId, TEST_TENANT_ID));
+  await db.delete(notifications).where(or(eq(notifications.tenantId, TEST_TENANT_ID), eq(notifications.tenantId, TEST_TENANT_B_ID)));
   // Delete contract logs for test tenant
   await db.delete(contractLogs).where(eq(contractLogs.tenantId, TEST_TENANT_ID));
   // Delete all check-ins for the test branch (including ones created during tests)
@@ -363,6 +364,7 @@ export async function cleanupTestFixtures() {
   await db.delete(members).where(eq(members.tenantId, TEST_TENANT_B_ID));
   await db.delete(membershipPlans).where(eq(membershipPlans.tenantId, TEST_TENANT_B_ID));
   await db.delete(employees).where(eq(employees.tenantId, TEST_TENANT_B_ID));
+  await db.delete(users).where(eq(users.tenantId, TEST_TENANT_B_ID));
   await db.delete(jobTitles).where(eq(jobTitles.tenantId, TEST_TENANT_B_ID));
   await db.delete(branches).where(eq(branches.tenantId, TEST_TENANT_B_ID));
   await db.delete(tenants).where(eq(tenants.id, TEST_TENANT_B_ID));
@@ -640,6 +642,16 @@ export async function createCoachTestFixtures() {
  * Clean up coach-specific test fixtures, then base fixtures.
  * Deletes in reverse dependency order.
  */
+export async function createCoachIsolationFixtures() {
+  await createCoachTestFixtures();
+  // Both other identities make authenticated coach requests in the isolation suites.
+  await db.update(jobTitles).set({ code: 'COACH' }).where(or(eq(jobTitles.id, TEST_JOB_TITLE_ID), eq(jobTitles.id, TEST_JOB_TITLE_B_ID)));
+  const [user] = await db.insert(users).values({
+    email: 'other-coach@gym-nexus.test', role: 'staff', tenantId: TEST_TENANT_B_ID, isActive: true,
+  }).returning({ id: users.id });
+  await db.update(employees).set({ userId: user.id }).where(eq(employees.id, TEST_EMPLOYEE_B_ID));
+}
+
 export async function cleanupCoachTestFixtures() {
   // Delete coach-specific data first (reverse dependency order)
   await db.delete(coachNotes).where(eq(coachNotes.coachId, TEST_COACH_EMPLOYEE_ID));

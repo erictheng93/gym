@@ -8,6 +8,7 @@ it.skipIf(!process.env.HR_TEST_DATABASE_URL)('concurrent syncs keep one employee
   const repo = new EmployeeRepository()
   const employee = {
     externalId: randomUUID(),
+    sourceUpdatedAt: new Date(Date.now() - 1000),
     fullName: 'Sync test',
     employmentStatus: 'ACTIVE',
     employmentType: 'FULL_TIME'
@@ -22,8 +23,10 @@ it.skipIf(!process.env.HR_TEST_DATABASE_URL)('concurrent syncs keep one employee
       return result.value.id
     })
     expect(new Set(ids).size).toBe(1)
-    const updated = await repo.upsertFromMainSystem({ ...employee, fullName: 'Updated' })
+    const updated = await repo.upsertFromMainSystem({ ...employee, sourceUpdatedAt: new Date(), fullName: 'Updated' })
     expect(updated).toMatchObject({ id: ids[0], full_name: 'Updated' })
+    const stale = await repo.upsertFromMainSystem(employee)
+    expect(stale).toMatchObject({ id: ids[0], full_name: 'Updated', applied: false })
     const summary = await repo.getSyncStatus()
     expect(summary.totalEmployees).toBeGreaterThanOrEqual(1)
     expect(summary.lastSyncAt!.getTime()).toBeGreaterThanOrEqual(updated.synced_at.getTime())

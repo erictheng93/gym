@@ -444,7 +444,7 @@ describe('useWorkouts', () => {
         'http://localhost:8056/api/member/workouts',
         expect.objectContaining({
           method: 'POST',
-          headers: { 'X-Member-Token': 'test-token' },
+          headers: { 'X-Member-Token': 'test-token', 'Idempotency-Key': expect.any(String) },
           body: expect.objectContaining({ duration: 60, calories: 300 }),
         })
       )
@@ -473,7 +473,7 @@ describe('useWorkouts', () => {
       expect(workouts.value).toHaveLength(1)
       expect(totalWorkouts.value).toBe(1)
       expect(mockQueueCreateWorkout).toHaveBeenCalledWith(
-        { duration: 60, calories: 300 },
+        { duration: 60, calories: 300 }, expect.any(String),
       )
       expect(mockFetch).not.toHaveBeenCalled()
     })
@@ -487,7 +487,7 @@ describe('useWorkouts', () => {
       expect(result.success).toBe(true)
       expect(result.message).toBe('網路異常，已排入待同步')
       expect(workouts.value).toHaveLength(1)
-      expect(mockQueueCreateWorkout).toHaveBeenCalled()
+      expect(mockQueueCreateWorkout).toHaveBeenCalledWith({ duration: 60 }, mockFetch.mock.calls[0]![1].headers['Idempotency-Key'])
     })
   })
 

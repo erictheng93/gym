@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { localToday, periodWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -58,13 +60,9 @@ const ID_PARAM = ':id{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 
 const STATS_PERIODS = ['week', 'month', 'year'] as const;
 
-/** First day (YYYY-MM-DD, UTC) of the current calendar week (Mon), month or year. */
+/** First day (YYYY-MM-DD, Asia/Taipei) of the current calendar week (Mon), month or year. */
 export function periodStartDate(period: typeof STATS_PERIODS[number], now = new Date()): string {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  if (period === 'week') d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-  if (period === 'month') d.setUTCDate(1);
-  if (period === 'year') d.setUTCMonth(0, 1);
-  return d.toISOString().slice(0, 10);
+  return periodWindow(period, localToday(now)).start;
 }
 
 // Apply auth middleware
@@ -180,14 +178,31 @@ app.post(
     const memberInfo = c.get('member')!;
     const data = c.req.valid('json');
 
-    const [workout] = await db.insert(workoutLogs).values({
+    const key = c.req.header('Idempotency-Key');
+    if (key !== undefined && (key.length > 128 || !key.trim())) {
+      return c.json({ success: false, error: '無效的 Idempotency-Key' }, 400);
+    }
+    // Scope the stable primary key to this member, including older offline queue IDs.
+    let id: string | undefined;
+    if (key) {
+      const digest = createHash('sha256').update(memberInfo.id + '/' + key).digest().subarray(0, 16);
+      digest[6] = (digest[6] & 0x0f) | 0x80; // UUIDv8, application-defined hash
+      digest[8] = (digest[8] & 0x3f) | 0x80;
+      id = digest.toString('hex');
+    }
+    const [created] = await db.insert(workoutLogs).values({
+      id,
       memberId: memberInfo.id,
       date: data.date,
       duration: data.duration,
       calories: data.calories,
       exercises: data.exercises,
       notes: data.notes,
-    }).returning(WORKOUT_LOG_SELECT);
+    }).onConflictDoNothing({ target: workoutLogs.id }).returning(WORKOUT_LOG_SELECT);
+
+    const workout = created ?? (id && (await db.select(WORKOUT_LOG_SELECT).from(workoutLogs)
+      .where(and(eq(workoutLogs.id, id), eq(workoutLogs.memberId, memberInfo.id))).limit(1))[0]);
+    if (!workout) return c.json({ success: false, error: '運動紀錄已變更' }, 409);
 
     const workoutData = {
       id: workout.id,
@@ -397,7 +412,7 @@ app.get('/stats/summary', async (c) => {
 
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - parseInt(period));
-  const startDateStr = startDate.toISOString().slice(0, 10);
+  const startDateStr = localToday(startDate);
 
   // Concurrently get stats for period and recent workouts for streak
   const [[stats], recentWorkouts] = await Promise.all([

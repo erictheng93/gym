@@ -185,7 +185,7 @@ describe('useAuth', () => {
       expect(currentEmployee.value).toBeNull()
     })
 
-    it('應該在取得失敗時清除狀態', async () => {
+    it('暫時連線失敗時保留已登入的使用者', async () => {
       mockGlobalFetch.mockRejectedValueOnce(new Error('Failed'))
 
       const { fetchUser, user, currentEmployee } = useAuth()
@@ -194,13 +194,33 @@ describe('useAuth', () => {
 
       await fetchUser()
 
-      expect(user.value).toBeNull()
-      expect(currentEmployee.value).toBeNull()
+      expect(user.value).toEqual(apiUser)
+      expect(currentEmployee.value).toEqual(expectedEmployee)
       expect(mockHandleError).toHaveBeenCalled()
     })
   })
 
   describe('checkAuth', () => {
+    it.each([new TypeError('offline'), ...[400, 403, 404, 503].map(status => Object.assign(new Error('unavailable'), { status }))])('preserves a cached session through a transient /me failure', async error => {
+      saveSession({ ...apiUser }, expectedEmployee)
+      mockGlobalFetch.mockRejectedValueOnce(error)
+      const { checkAuth, user } = useAuth()
+      expect(await checkAuth()).toBe(true)
+      expect(user.value).toEqual(apiUser)
+      expect(loadSession()?.user).toEqual(apiUser)
+      expect(mockGlobalFetch).toHaveBeenCalledOnce()
+    })
+
+    it('clears the cached disabled account without refreshing', async () => {
+      saveSession({ ...apiUser }, expectedEmployee)
+      mockGlobalFetch.mockResolvedValueOnce(new Response(JSON.stringify({ success: false, code: 'ACCOUNT_DISABLED' }), { status: 403 }))
+      const { checkAuth, user } = useAuth()
+      expect(await checkAuth()).toBe(false)
+      expect(user.value).toBeNull()
+      expect(loadSession()).toBeNull()
+      expect(mockGlobalFetch).toHaveBeenCalledOnce()
+    })
+
     it('應該在伺服器驗證失敗且沒有快取 session 時返回 false', async () => {
       mockGlobalFetch.mockRejectedValue(new Error('Not authenticated'))
 
@@ -259,7 +279,7 @@ describe('useAuth', () => {
     it('應該在伺服器驗證失敗但有快取 session 時嘗試 refresh 並恢復登入', async () => {
       saveSession({ ...apiUser }, null)
       mockGlobalFetch
-        .mockRejectedValueOnce(new Error('401'))
+        .mockRejectedValueOnce(Object.assign(new Error('401'), { status: 401 }))
         .mockResolvedValueOnce(mockFetchResponse({ success: true }))
         .mockResolvedValueOnce(mockFetchResponse({
           success: true,
@@ -277,8 +297,8 @@ describe('useAuth', () => {
     it('應該在 refresh 失敗時清除快取 session 並返回 false', async () => {
       saveSession({ ...apiUser }, null)
       mockGlobalFetch
-        .mockRejectedValueOnce(new Error('401'))
-        .mockRejectedValueOnce(new Error('refresh failed'))
+        .mockRejectedValueOnce(Object.assign(new Error('401'), { status: 401 }))
+        .mockRejectedValueOnce(Object.assign(new Error('refresh failed'), { status: 401 }))
 
       const { checkAuth, user } = useAuth()
       const result = await checkAuth()

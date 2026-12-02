@@ -1,3 +1,4 @@
+import { localToday, addDays, periodWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import {
   db,
@@ -46,16 +47,9 @@ app.get('/', async (c) => {
   const coach = c.get('coach')!;
 
   // Date calculations for classes
-  const today = new Date().toISOString().slice(0, 10);
-  const now = new Date();
-  const dayOfWeek = now.getDay();
-  const monday = new Date(now);
-  monday.setDate(now.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-
-  const mondayStr = monday.toISOString().slice(0, 10);
-  const sundayStr = sunday.toISOString().slice(0, 10);
+  const today = localToday();
+  const mondayStr = periodWindow('week', today).start;
+  const sundayStr = addDays(mondayStr, 6);
 
   // Fetch full employee info with joined branch/jobTitle and statistics concurrently in a single round trip
   const [

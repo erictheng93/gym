@@ -1,3 +1,4 @@
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * Dashboard API Composable
  * 提供戰情室 Dashboard 資料查詢與即時更新功能
@@ -224,7 +225,7 @@ export const useDashboard = () => {
         if (isCurrent()) kpis.value = data
         return data
       } catch (error) {
-        handleError(error, {
+        if (isCurrent()) handleError(error, {
           context: 'useDashboard.fetchKPIs',
           customMessage: MESSAGES.ERRORS.DASHBOARD_LOAD_FAILED
         })
@@ -256,7 +257,7 @@ export const useDashboard = () => {
         if (isCurrent()) contractAlerts.value = data
         return data
       } catch (error) {
-        handleError(error, {
+        if (isCurrent()) handleError(error, {
           context: 'useDashboard.fetchContractAlerts',
           customMessage: MESSAGES.ERRORS.REPORT_FETCH_FAILED
         })
@@ -289,7 +290,7 @@ export const useDashboard = () => {
         if (isCurrent()) revenueTargets.value = targets
         return targets
       } catch (error) {
-        handleError(error, {
+        if (isCurrent()) handleError(error, {
           context: 'useDashboard.fetchRevenueTargets',
           customMessage: MESSAGES.ERRORS.REPORT_FETCH_FAILED
         })
@@ -331,46 +332,66 @@ export const useDashboard = () => {
     }
   }
 
-  let liveRequest: AbortController | undefined
-  let pollTimer: ReturnType<typeof setTimeout> | undefined
+  const liveStatus = ref<'off' | 'connecting' | 'live' | 'retrying' | 'paused' | 'unauthorized'>('off')
+  let stopPolling: (() => void) | undefined
 
   const stopLiveUpdates = () => {
-    liveRequest?.abort()
-    clearTimeout(pollTimer)
+    stopPolling?.()
+    stopPolling = undefined
+    liveStatus.value = 'off'
   }
 
   const startLiveUpdates = (branchId?: string) => {
     stopLiveUpdates()
-    liveRequest = new AbortController()
-    const { signal } = liveRequest
-    const params = new URLSearchParams({ period: 'today' })
+    liveMetrics.value = null
+    const params = new URLSearchParams()
     if (branchId) params.set('branch_id', branchId)
-    let failures = 0
+    let request: AbortController | undefined
+    let timer: ReturnType<typeof setTimeout>
+    let delay = 30_000
 
     const poll = async () => {
-      try {
-        const response = await authFetch(`${baseURL}/api/admin/dashboard/kpis?${params}`, { signal })
-        if (signal.aborted || response.status === 401) return
-        if (response.ok) {
-          const data: DashboardKPIs = await response.json()
-          if (signal.aborted) return
-          liveMetrics.value = {
-            timestamp: new Date().toISOString(),
-            today_checkins: data.operations?.today_checkins || 0,
-            today_revenue: data.revenue?.today || 0,
-            recent_checkins: []
-          }
-          failures = 0
-        }
-      } catch (error) {
-        if (signal.aborted) return
-        console.error('[Dashboard] Live update poll error:', error)
-        if (++failures >= 5) return
+      if (document.hidden) {
+        liveStatus.value = 'paused'
+        return
       }
-      if (!signal.aborted) pollTimer = setTimeout(poll, 30_000)
+      request = new AbortController()
+      const { signal } = request
+      try {
+        const response = await authFetch(`${baseURL}/api/admin/dashboard/live?${params}`, { signal })
+        if (signal.aborted) return
+        if (response.status === 401 || response.status === 403) {
+          stopLiveUpdates()
+          liveStatus.value = 'unauthorized'
+          return
+        }
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const data: LiveMetrics = await response.json()
+        if (signal.aborted) return
+        liveMetrics.value = data
+        liveStatus.value = 'live'
+        delay = 30_000
+      } catch {
+        if (signal.aborted) return
+        liveStatus.value = 'retrying'
+        delay = Math.min(delay * 2, 300_000)
+      }
+      timer = setTimeout(poll, delay)
     }
 
-    void poll()
+    const refresh = () => {
+      request?.abort()
+      clearTimeout(timer)
+      liveStatus.value = 'connecting'
+      void poll()
+    }
+    stopPolling = () => {
+      document.removeEventListener('visibilitychange', refresh)
+      request?.abort()
+      clearTimeout(timer)
+    }
+    document.addEventListener('visibilitychange', refresh)
+    refresh()
   }
 
   /**
@@ -410,7 +431,7 @@ export const useDashboard = () => {
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `${type}-${new Date().toISOString().slice(0, 10)}.${format}`
+      a.download = `${type}-${toLocalDateString()}.${format}`
       document.body.appendChild(a)
       a.click()
       window.URL.revokeObjectURL(url)
@@ -436,6 +457,7 @@ export const useDashboard = () => {
     isLoading,
     kpis,
     liveMetrics,
+    liveStatus,
     contractAlerts,
     revenueTargets,
 

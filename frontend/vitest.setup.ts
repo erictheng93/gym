@@ -5,6 +5,7 @@
 
 import { vi, beforeEach } from 'vitest'
 import * as Vue from 'vue'
+import { Storage } from 'happy-dom'
 
 // Mock useErrorHandler module - MUST be before other imports
 export const mockHandleError = vi.fn()
@@ -80,7 +81,10 @@ Object.assign(globalThis, {
 })
 
 // 创建全局状态存储
+if (!globalThis.localStorage) vi.stubGlobal('localStorage', new Storage())
 const globalStateStore = new Map<string, any>()
+vi.stubGlobal('useSessionFetch', () => async (...args: Parameters<typeof $fetch>) => $fetch(...args))
+vi.stubGlobal('clearNuxtState', () => globalStateStore.clear())
 
 // Mock Nuxt's useState
 export const mockUseState = <T>(key: string, init?: () => T): { value: T } => {

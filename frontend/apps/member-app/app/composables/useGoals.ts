@@ -1,3 +1,4 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useGoals composable
  * Handles fitness goal management with offline caching
@@ -37,6 +38,7 @@ interface GoalsResponse {
 }
 
 export const useGoals = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
@@ -80,7 +82,7 @@ export const useGoals = () => {
         if (options?.limit) params.append('limit', String(options.limit))
         if (options?.offset) params.append('offset', String(options.offset))
 
-        const response = await $fetch<GoalsResponse>(`${apiUrl}/api/member/goals?${params}`, {
+        const response = await sessionFetch<GoalsResponse>(`${apiUrl}/api/member/goals?${params}`, {
           headers: getAuthHeader(),
         })
 
@@ -89,7 +91,8 @@ export const useGoals = () => {
           await setCache(cacheKey, response.data, CACHE_TTL)
         }
         return response.data
-      } catch {
+      } catch (error) {
+        if (!isRetryableError(error)) return []
         // Try cached data on network error
         const cached = await getCache<Goal[]>(cacheKey)
         if (cached) {
@@ -112,7 +115,7 @@ export const useGoals = () => {
 
     return deduplicateRequest(`member:goal:${id}`, async () => {
       try {
-        const response = await $fetch<{ success: boolean; data: Goal }>(`${apiUrl}/api/member/goals/${id}`, {
+        const response = await sessionFetch<{ success: boolean; data: Goal }>(`${apiUrl}/api/member/goals/${id}`, {
           headers: getAuthHeader(),
         })
 
@@ -139,7 +142,7 @@ export const useGoals = () => {
     }
 
     try {
-      const response = await $fetch<GoalResult>(`${apiUrl}/api/member/goals`, {
+      const response = await sessionFetch<GoalResult>(`${apiUrl}/api/member/goals`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: data,
@@ -176,7 +179,7 @@ export const useGoals = () => {
     }
 
     try {
-      const response = await $fetch<GoalResult>(`${apiUrl}/api/member/goals/${id}`, {
+      const response = await sessionFetch<GoalResult>(`${apiUrl}/api/member/goals/${id}`, {
         method: 'PUT',
         headers: getAuthHeader(),
         body: data,
@@ -207,7 +210,7 @@ export const useGoals = () => {
     }
 
     try {
-      const response = await $fetch<GoalResult>(`${apiUrl}/api/member/goals/${id}`, {
+      const response = await sessionFetch<GoalResult>(`${apiUrl}/api/member/goals/${id}`, {
         method: 'DELETE',
         headers: getAuthHeader(),
       })

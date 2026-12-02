@@ -9,6 +9,7 @@ const localIsoDate = (date: Date) => {
 </script>
 
 <script setup lang="ts">
+import { useMemberPicker } from '~/composables/useMemberPicker'
 import { MESSAGES, PAGES, LABELS } from '~/constants'
 import type { PaymentMethod, PaymentType } from '~/types/schema'
 import type { PayableContract } from '~/composables/usePayments'
@@ -21,7 +22,6 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { createPayment, fetchMemberContracts } = usePayments()
-const { members, fetchMembers } = useMembers()
 const { branches, fetchBranches } = useBranches()
 
 const isLoading = ref(true)
@@ -56,12 +56,15 @@ type MemberOption = { id: string; fullName?: string; full_name?: string; memberC
 const memberName = (m?: MemberOption) => m?.fullName ?? m?.full_name ?? ''
 const memberCode = (m?: MemberOption) => m?.memberCode ?? m?.member_code ?? ''
 
+const { members, query: memberQuery, loadOptions } = useMemberPicker(() => form.memberId)
 const selectedMember = computed(() => (members.value as MemberOption[]).find(m => m.id === form.memberId))
 const selectedContract = computed(() => memberContracts.value.find(c => c.id === form.contractId))
 const remainingAmount = (c: PayableContract) => Math.max(c.totalAmount - c.paidAmount, 0)
 
 const loadMemberContracts = async (memberId: string) => {
-  memberContracts.value = memberId ? await fetchMemberContracts(memberId) : []
+  const rows = memberId ? await fetchMemberContracts(memberId) : []
+  if (form.memberId !== memberId) return
+  memberContracts.value = rows
   // keep a preset contract (?contract=) only when it belongs to this member
   if (!memberContracts.value.some(c => c.id === form.contractId)) {
     form.contractId = memberContracts.value.length === 1 ? memberContracts.value[0]!.id : ''
@@ -84,7 +87,7 @@ watch(() => form.contractId, () => {
 onMounted(async () => {
   isLoading.value = true
   await Promise.all([
-    fetchMembers({ limit: 100 }),
+    loadOptions(),
     fetchBranches(),
     form.memberId ? loadMemberContracts(form.memberId) : Promise.resolve()
   ])
@@ -224,6 +227,7 @@ const formatCurrency = (amount: number) => {
           <div class="form-grid">
             <div class="input-group required full-width">
               <label class="input-label">{{ PAGES.PAYMENTS.SELECT_MEMBER }}</label>
+              <input v-model="memberQuery" type="search" class="input" aria-label="搜尋會員" placeholder="搜尋姓名、會員編號或電話" />
               <select v-model="form.memberId" class="input" :class="{ 'input-error': errors.memberId }">
                 <option value="">{{ PAGES.PAYMENTS.SELECT_MEMBER_PLACEHOLDER }}</option>
                 <option v-for="member in members" :key="member.id" :value="member.id">

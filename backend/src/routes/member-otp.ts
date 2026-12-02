@@ -1,3 +1,4 @@
+import { updateDeviceSession } from '../services/device-sessions.js';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -40,6 +41,7 @@ const app = new Hono<{ Variables: OtpVariables }>();
 
 const LOGIN_MEMBER_SELECT = {
   id: members.id,
+  tokenVersion: members.tokenVersion,
   memberCode: members.memberCode,
   branchId: members.branchId,
   tenantId: members.tenantId,
@@ -58,6 +60,7 @@ const LOGIN_MEMBER_LOOKUP_LIMIT = 10;
 
 const OTP_REFRESH_MEMBER_JOIN_SELECT = {
   id: members.id,
+  tokenVersion: members.tokenVersion,
   memberCode: members.memberCode,
   branchId: members.branchId,
   tenantId: members.tenantId,
@@ -382,6 +385,7 @@ app.post(
     // Generate tokens
     const tokens = memberJwtService.generateTokens({
       id: member.id,
+      tokenVersion: member.tokenVersion,
       memberCode: member.memberCode,
       branchId: member.branchId,
       tenantId: member.tenantId,
@@ -442,14 +446,11 @@ app.post(
       .where(eq(members.id, tokenData.memberId))
       .limit(1);
 
-    if (!member) {
-      return c.json({
-        success: false,
-        error: '會員不存在',
-        code: 'MEMBER_NOT_FOUND',
-      }, 404);
-    }
+    if (!member) return c.json({ success: false, error: '會員不存在', code: 'MEMBER_NOT_FOUND' }, 404);
 
+    if (member.tokenVersion !== tokenData.tokenVersion) {
+      return c.json({ success: false, error: '請重新登入', code: 'INVALID_REFRESH_TOKEN' }, 401);
+    }
     if (member.status === 'BANNED') {
       return c.json({
         success: false,
@@ -458,9 +459,14 @@ app.post(
       }, 403);
     }
 
+    if (!await updateDeviceSession('member', tokenData.sessionId, tokenData.jti)) {
+      return c.json({ success: false, error: '請重新登入', code: 'INVALID_REFRESH_TOKEN' }, 401);
+    }
     // Generate new tokens
     const tokens = memberJwtService.generateTokens({
       id: member.id,
+      sessionId: tokenData.sessionId,
+      tokenVersion: member.tokenVersion,
       memberCode: member.memberCode,
       branchId: member.branchId,
       tenantId: member.tenantId || member.branchTenantId || '',

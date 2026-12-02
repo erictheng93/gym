@@ -1,3 +1,4 @@
+import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -118,6 +119,7 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
     return c.json({ success: false, error: '職稱不存在' }, 404);
   }
 
+  if (data.code !== undefined) await invalidateAuthChecks();
   return c.json({
     success: true,
     data: updated,
@@ -138,6 +140,7 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
     return c.json({ success: false, error: '職稱不存在' }, 404);
   }
 
+  await invalidateAuthChecks();
   return c.json({ success: true, message: '職稱已刪除' });
 });
 

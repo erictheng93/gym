@@ -14,6 +14,7 @@ import {
   real,
   index,
   uniqueIndex,
+  check,
 } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
@@ -39,7 +40,7 @@ export const PAYMENT_TYPE = ['INCOME', 'REFUND'] as const;
 export const PAYMENT_RECORD_STATUS = ['PENDING', 'COMPLETED', 'FAILED'] as const;
 export const LEAVE_TYPE = ['ANNUAL', 'SICK', 'PERSONAL', 'MATERNITY', 'BEREAVEMENT', 'OTHER'] as const;
 export const LEAVE_STATUS = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
-export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'RENEWAL'] as const;
+export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'CLASS_REFUND', 'EXPIRE', 'RENEWAL'] as const;
 export const TENANT_STATUS = ['trial', 'active', 'suspended', 'cancelled'] as const;
 export const TENANT_PLAN = ['starter', 'professional', 'enterprise', 'custom'] as const;
 export const BILLING_CYCLE = ['monthly', 'yearly'] as const;
@@ -58,6 +59,7 @@ export const AUDIT_SEVERITY = ['debug', 'info', 'warning', 'error', 'critical'] 
 // =============================================================================
 
 export const users = pgTable('users', {
+  tokenVersion: integer('token_version').notNull().default(0),
   id: uuid('id').primaryKey().defaultRandom(),
   email: varchar('email', { length: 255 }).unique().notNull(),
   passwordHash: varchar('password_hash', { length: 255 }),
@@ -142,13 +144,14 @@ export const jobTitles = pgTable('job_titles', {
   description: text('description'),
   level: integer('level').default(0),
   sort: integer('sort'),
-  permissionsConfig: jsonb('permissions_config').notNull().default('{}'),
+  permissionsConfig: jsonb('permissions_config').notNull().default({}),
   tenantId: uuid('tenant_id').references(() => tenants.id),
 }, (table) => [
   index('idx_job_titles_tenant').on(table.tenantId),
 ]);
 
 export const employees = pgTable('employees', {
+  supervisorId: uuid('supervisor_id').references((): AnyPgColumn => employees.id),
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').references(() => users.id),
   branchId: uuid('branch_id').notNull().references(() => branches.id),
@@ -195,6 +198,7 @@ export const membershipPlans = pgTable('membership_plans', {
 ]);
 
 export const members = pgTable('members', {
+  tokenVersion: integer('token_version').notNull().default(0),
   id: uuid('id').primaryKey().defaultRandom(),
   memberCode: varchar('member_code', { length: 20 }).notNull().unique(),
   fullName: varchar('full_name', { length: 100 }).notNull(),
@@ -218,6 +222,10 @@ export const members = pgTable('members', {
   updatedAt: timestamp('updated_at', { withTimezone: true }),
   tenantId: uuid('tenant_id').notNull(),
 }, (table) => [
+  index('idx_members_fullname_trgm').using('gin', table.fullName.op('gin_trgm_ops')),
+  index('idx_members_membercode_trgm').using('gin', table.memberCode.op('gin_trgm_ops')),
+  index('idx_members_phone_trgm').using('gin', table.phone.op('gin_trgm_ops')),
+  index('idx_members_email_trgm').using('gin', table.email.op('gin_trgm_ops')),
   index('idx_members_branch').on(table.branchId),
   index('idx_members_status').on(table.status),
   index('idx_members_tenant').on(table.tenantId),
@@ -250,6 +258,9 @@ export const contracts = pgTable('contracts', {
   updatedAt: timestamp('updated_at', { withTimezone: true }),
   tenantId: uuid('tenant_id').notNull(),
 }, (table) => [
+  index('idx_contracts_contractno_trgm').using('gin', table.contractNo.op('gin_trgm_ops')),
+  index('idx_contracts_status_end').on(table.status, table.endDate),
+  index('idx_contracts_member_status_end').on(table.memberId, table.status, table.endDate),
   index('idx_contracts_member').on(table.memberId),
   index('idx_contracts_branch').on(table.branchId),
   index('idx_contracts_status').on(table.status),
@@ -329,10 +340,77 @@ export const leaveRequests = pgTable('leave_requests', {
   endDate: timestamp('end_date', { withTimezone: true }).notNull(),
   leaveStatus: varchar('leave_status', { length: 20 }).default('PENDING').$type<typeof LEAVE_STATUS[number]>(),
   approverId: uuid('approver_id').references(() => employees.id),
+  balanceAllocations: jsonb('balance_allocations').$type<{ year: number; days: number }[]>(),
+  daysRequested: decimal('days_requested', { precision: 6, scale: 2 }),
+  isHalfDay: boolean('is_half_day').default(false),
+  halfDayType: varchar('half_day_type', { length: 2 }),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).defaultNow(),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  approvalNotes: text('approval_notes'),
   reason: text('reason'),
 }, (table) => [
   index('idx_leave_requests_employee').on(table.employeeId),
 ]);
+
+export const leaveBalances = pgTable('leave_balances', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  status: varchar('status').default('ACTIVE'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  employeeId: uuid('employee_id').notNull().references(() => employees.id),
+  year: integer('year').notNull(),
+  leaveType: varchar('leave_type').notNull(),
+  totalDays: decimal('total_days').notNull().default('0'),
+  usedDays: decimal('used_days').notNull().default('0'),
+  pendingDays: decimal('pending_days').notNull().default('0'),
+  carriedOverDays: decimal('carried_over_days').notNull().default('0'),
+}, table => [
+  uniqueIndex('leave_balances_employee_year_type').on(table.employeeId, table.year, table.leaveType),
+  check('leave_balances_valid_amounts', sql`${table.totalDays} >= 0 AND ${table.carriedOverDays} >= 0
+    AND ${table.pendingDays} >= 0 AND ${table.usedDays} >= 0
+    AND ${table.pendingDays} + ${table.usedDays} <= ${table.totalDays} + ${table.carriedOverDays}`),
+]);
+
+export const makeupRequests = pgTable('makeup_requests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  status: varchar('status').default('ACTIVE'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+  documentUrl: varchar('document_url'),
+  employeeId: uuid('employee_id').notNull().references(() => employees.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  targetDate: date('target_date').notNull(),
+  makeupType: varchar('makeup_type').notNull(),
+  requestedCheckIn: time('requested_check_in'),
+  requestedCheckOut: time('requested_check_out'),
+  reason: text('reason').notNull(),
+  requestStatus: varchar('request_status').notNull().default('PENDING'),
+  approverId: uuid('approver_id').references(() => employees.id),
+  approvalNotes: text('approval_notes'),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).defaultNow(),
+});
+
+const approvalLogFields = () => ({
+  id: uuid('id').primaryKey().defaultRandom(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  actionBy: uuid('action_by').notNull().references(() => employees.id),
+  action: varchar('action').notNull(),
+  previousStatus: varchar('previous_status'),
+  newStatus: varchar('new_status').notNull(),
+  notes: text('notes'),
+});
+
+export const leaveApprovalLogs = pgTable('leave_approval_logs', {
+  ...approvalLogFields(),
+  requestId: uuid('leave_request_id').notNull().references(() => leaveRequests.id),
+});
+
+export const makeupApprovalLogs = pgTable('makeup_approval_logs', {
+  ...approvalLogFields(),
+  requestId: uuid('makeup_request_id').notNull().references(() => makeupRequests.id),
+});
 
 // =============================================================================
 // CLASS BOOKING SYSTEM
@@ -406,6 +484,19 @@ export const classSessions = pgTable('class_sessions', {
   uniqueIndex('uq_session').on(table.classId, table.branchId, table.sessionDate, table.startTime),
 ]);
 
+export const cronJobSlots = pgTable('cron_job_slots', {
+  name: varchar('name').primaryKey(),
+  lastSlot: varchar('last_slot', { length: 16 }).notNull(),
+});
+
+export const idempotencyRequests = pgTable('idempotency_requests', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  fingerprint: varchar('fingerprint', { length: 64 }).notNull(),
+  status: integer('status').notNull(),
+  responseBody: text('response_body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index('idx_idempotency_requests_created_at').on(table.createdAt)]);
+
 export const bookings = pgTable('bookings', {
   id: uuid('id').primaryKey().defaultRandom(),
   status: varchar('status', { length: 20 }).default('active'),
@@ -421,10 +512,12 @@ export const bookings = pgTable('bookings', {
   cancelReason: text('cancel_reason'),
   attendedAt: timestamp('attended_at', { withTimezone: true }),
   countDeducted: boolean('count_deducted').default(false),
+  deductedCounts: integer('deducted_counts'),
   // Set only when a manager+ booked the member without a valid contract (trial / make-up class).
   overrideReason: text('override_reason'),
   overrideBy: uuid('override_by').references(() => users.id, { onDelete: 'set null' }),
 }, (table) => [
+  index('idx_bookings_contract_status').on(table.contractId, table.bookingStatus),
   index('idx_bookings_member').on(table.memberId, table.bookingStatus),
   index('idx_bookings_session').on(table.sessionId, table.bookingStatus),
   uniqueIndex('uq_member_session').on(table.sessionId, table.memberId),
@@ -454,6 +547,7 @@ export const checkIns = pgTable('check_ins', {
 }, (table) => [
   // (member, time) serves check-in validation (member + today's range) and also
   // member-only lookups via its leading column, so no separate member_id index (#13)
+  index('idx_check_ins_member_branch_time').on(table.memberId, table.branchId, table.checkInTime),
   index('idx_check_ins_member_time').on(table.memberId, table.checkInTime),
   index('idx_check_ins_branch_id').on(table.branchId),
   index('idx_check_ins_time').on(table.checkInTime),
@@ -675,6 +769,7 @@ export const subscriptions = pgTable('subscriptions', {
   yearlyPrice: decimal('yearly_price', { precision: 10, scale: 2 }),
   metadata: jsonb('metadata').default({}),
 }, (table) => [
+  index('idx_subscriptions_status_period_end').on(table.status, table.currentPeriodEnd),
   index('idx_subscriptions_tenant').on(table.tenantId),
   index('idx_subscriptions_status').on(table.status),
 ]);
@@ -986,6 +1081,25 @@ export const memberCredentials = pgTable('member_credentials', {
 
 export const SOCIAL_PROVIDER = ['google', 'line', 'apple'] as const;
 
+export const memberOauthStates = pgTable('member_oauth_states', {
+  state: varchar('state', { length: 64 }).primaryKey(),
+  purpose: varchar('purpose', { length: 8 }).notNull(),
+  provider: varchar('provider', { length: 20 }).notNull(),
+  memberId: uuid('member_id'),
+  tenantId: uuid('tenant_id'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, table => [index('idx_member_oauth_states_expiry').on(table.expiresAt)]);
+
+export const appSpentRefreshTokens = pgTable('app_spent_refresh_tokens', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, table => [index('idx_app_spent_refresh_tokens_expiry').on(table.expiresAt)]);
+
+export const memberRevokedSessions = pgTable('member_revoked_sessions', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, table => [index('idx_member_revoked_sessions_expiry').on(table.expiresAt)]);
+
 export const memberSocialAccounts = pgTable('member_social_accounts', {
   id: uuid('id').primaryKey().defaultRandom(),
   memberId: uuid('member_id').notNull().references(() => members.id, { onDelete: 'cascade' }),
@@ -1161,12 +1275,6 @@ export const issueReports = pgTable('issue_reports', {
   index('idx_issue_reports_branch').on(table.branchId),
   index('idx_issue_reports_status').on(table.status),
 ]);
-
-// =============================================================================
-// MEMBER CHECK-INS TABLE (alias for routes compatibility)
-// =============================================================================
-
-export const memberCheckIns = checkIns;
 
 // =============================================================================
 // COACH APP TABLES

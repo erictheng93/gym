@@ -36,6 +36,15 @@ describe('POST /api/leads/:id/convert', () => {
     await cleanupTestFixtures();
   });
 
+  it('exports selected leads and preserves the stage and source labels', async () => {
+    const res = await authRequest(`/api/leads/export?ids=${LEAD_ID}`, { token });
+    const csv = await res.text();
+    expect(res.headers.get('content-type')).toContain('text/csv');
+    expect(csv).toContain('Prospect A');
+    expect(csv).toContain('體驗中');
+    expect(csv).not.toContain('Prospect B');
+  });
+
   it('moves the pipeline stage (`status`) to CONVERTED and links the new member', async () => {
     const res = await convert(LEAD_ID);
     expect(res.status).toBe(200);

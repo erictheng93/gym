@@ -1,3 +1,4 @@
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * useCoupons - 優惠券管理 composable
  *
@@ -100,7 +101,7 @@ const inFlightCouponsMap = new Map<string, Promise<void>>()
 const inFlightSingleCouponMap = new Map<string, Promise<ApiCoupon | null>>()
 
 /** Same day boundary the backend uses (UTC date) */
-const todayIso = () => new Date().toISOString().slice(0, 10)
+const todayIso = () => toLocalDateString()
 
 export const getCouponState = (
   coupon: Pick<ApiCoupon, 'isActive' | 'validFrom' | 'validUntil'>,

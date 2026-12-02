@@ -177,9 +177,7 @@ without Mitake credentials (env or per-branch) production answers
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `APPLE_CLIENT_ID` | If using Apple | Client ID |
-| `APPLE_TEAM_ID` | If using Apple | Team ID |
-| `APPLE_KEY_ID` | If using Apple | Key ID |
-| `APPLE_PRIVATE_KEY` | If using Apple | Private key |
+| `APPLE_CLIENT_SECRET` | If using Apple | Signed Apple client-secret JWT for the token endpoint |
 
 ### CORS
 
@@ -198,7 +196,7 @@ CORS_ORIGIN=https://admin.gym-nexus.com,https://member.gym-nexus.com,https://coa
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `MEMBER_APP_URL` | No | Member app URL (for email links) |
+| `MEMBER_APP_URL` | In production | Public member app origin for OAuth callbacks and email links |
 | `ADMIN_APP_URL` | No | Admin app URL |
 | `COACH_APP_URL` | No | Coach app URL |
 

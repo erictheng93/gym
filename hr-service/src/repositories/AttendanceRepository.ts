@@ -1,3 +1,4 @@
+import { attendanceDay } from '@gym-nexus/hr-business-logic'
 /**
  * Attendance Repository
  */
@@ -38,7 +39,7 @@ export class AttendanceRepository implements IAttendanceRepository {
   }
 
   async findTodayByEmployeeId(employeeId: string): Promise<IAttendanceRecord | null> {
-    const today = new Date().toISOString().split('T')[0]
+    const today = attendanceDay()
     const result = await query<DbAttendance>(
       `SELECT * FROM attendances
        WHERE employee_id = $1
@@ -143,7 +144,7 @@ export class AttendanceRepository implements IAttendanceRepository {
   }
 
   async findTodayByBranch(branchId?: string): Promise<IAttendanceRecord[]> {
-    const today = new Date().toISOString().split('T')[0]
+    const today = attendanceDay()
 
     let sql = `SELECT * FROM attendances WHERE attendance_date = $1`
     const params: unknown[] = [today]

@@ -1,5 +1,6 @@
+import { localToday, addDays, timestampInDays } from '../utils/report-dates.js';
 import { db, tenants, branches, members, contracts, payments, usageRecords } from '../db/index.js';
-import { eq, and, gte, lt, sql, sum, count } from 'drizzle-orm';
+import { eq, and, sum, count } from 'drizzle-orm';
 
 const ANALYTICS_TENANTS_SELECT = {
   id: tenants.id,
@@ -28,9 +29,7 @@ export async function runAnalyticsTasks() {
 }
 
 async function generateDailySnapshot() {
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().slice(0, 10);
+  const yesterdayStr = addDays(localToday(), -1);
 
   const allTenants = await db
     .select(ANALYTICS_TENANTS_SELECT)
@@ -53,10 +52,7 @@ async function generateDailySnapshot() {
         and(
           eq(payments.type, 'INCOME'),
           eq(payments.status, 'COMPLETED'),
-          // Half-open [day, day+1) range, sargable. date -> timestamptz casts at
-          // midnight in the DB session time zone, the same zone DATE() used.
-          gte(payments.paymentDate, sql`${yesterdayStr}::date`),
-          lt(payments.paymentDate, sql`(${yesterdayStr}::date + 1)`)
+          timestampInDays(payments.paymentDate, yesterdayStr, yesterdayStr)
         )
       )
       .groupBy(branches.tenantId),

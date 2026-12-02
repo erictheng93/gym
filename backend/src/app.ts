@@ -14,6 +14,7 @@ import membersRoutes from './routes/members.js';
 import contractsRoutes from './routes/contracts.js';
 import contractLogsRoutes from './routes/contract-logs.js';
 import branchesRoutes from './routes/branches.js';
+import hrRequests from './routes/hr-requests.js';
 import employeesRoutes from './routes/employees.js';
 import jobTitlesRoutes from './routes/job-titles.js';
 import membershipPlansRoutes from './routes/membership-plans.js';
@@ -85,6 +86,10 @@ import brandingRoutes from './routes/branding.js';
 
 type Variables = AuthVariables & TenantVariables;
 
+if (process.env.NODE_ENV === 'production' && !process.env.MEMBER_APP_URL?.trim()) {
+  throw new Error('MEMBER_APP_URL must be set in production');
+}
+
 const app = new Hono<{ Variables: Variables }>();
 
 // Parse CORS origins from environment variable or use defaults
@@ -141,6 +146,7 @@ app.use('*', cors({
     'X-Coach-Token',
     'X-CSRF-Token',
     'X-Request-Id',
+    'Idempotency-Key',
     'X-API-Key',
     'X-Webhook-Signature',
     'X-Webhook-Timestamp',
@@ -216,6 +222,7 @@ app.route('/api/users', usersRoutes);
 app.route('/api/admin/tenants', adminTenantsRoutes);
 
 // HR routes
+app.route('/api', hrRequests);
 app.route('/api/payroll', hrPayrollRoutes);
 app.route('/api/performance', hrPerformanceRoutes);
 app.route('/api/attendances', attendancesRoutes);

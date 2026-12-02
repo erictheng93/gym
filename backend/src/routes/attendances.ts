@@ -1,3 +1,5 @@
+import { attendanceTiming } from '../services/attendance-timing.js';
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -33,6 +35,11 @@ const ATTENDANCE_SELECT = {
   employeeCode: employees.employeeCode,
   branchName: branches.name,
   jobTitleName: jobTitles.name,
+  timing: sql<{late: number; early: number} | null>`(SELECT row_to_json(t) FROM (${attendanceTiming(
+    attendances.employeeId, employees.branchId,
+    sql`(coalesce(${attendances.checkIn}, ${attendances.checkOut}) AT TIME ZONE 'Asia/Taipei')::date`,
+    attendances.checkIn, attendances.checkOut,
+  )}) t)`,
 };
 
 const ATTENDANCE_ID_SELECT = { id: attendances.id };
@@ -40,6 +47,7 @@ const EMPLOYEE_BRANCH_SELECT = { id: employees.id, branchId: employees.branchId 
 const ATTENDANCE_COUNT_SELECT = { count: sql<number>`count(*)` };
 
 type AttendanceRow = {
+  timing: { late: number; early: number } | null;
   id: string;
   employeeId: string;
   checkIn: Date | null;
@@ -56,29 +64,16 @@ type AttendanceRow = {
 
 function formatAttendance(r: AttendanceRow) {
   const checkInDate = r.checkIn ? new Date(r.checkIn) : null;
-  const checkOutDate = r.checkOut ? new Date(r.checkOut) : null;
-
-  // Late minutes against the standard 9:00 start
-  let lateMinutes = 0;
-  if (checkInDate) {
-    const actualMinutes = checkInDate.getHours() * 60 + checkInDate.getMinutes();
-    lateMinutes = Math.max(0, actualMinutes - 9 * 60);
-  }
-
-  // Early-leave minutes against the standard 18:00 end
-  let earlyLeaveMinutes = 0;
-  if (checkOutDate) {
-    const actualMinutes = checkOutDate.getHours() * 60 + checkOutDate.getMinutes();
-    earlyLeaveMinutes = Math.max(0, 18 * 60 - actualMinutes);
-  }
+  const lateMinutes = r.timing?.late ?? 0;
+  const earlyLeaveMinutes = r.timing?.early ?? 0;
 
   let attendanceStatus = 'PRESENT';
   if (lateMinutes > 0) attendanceStatus = 'LATE';
   else if (earlyLeaveMinutes > 0) attendanceStatus = 'EARLY_LEAVE';
 
   const attendanceDateStr = checkInDate
-    ? checkInDate.toISOString().slice(0, 10)
-    : new Date().toISOString().slice(0, 10);
+    ? localToday(checkInDate)
+    : localToday(r.checkOut ?? new Date());
 
   return {
     id: r.id,
@@ -158,19 +153,19 @@ app.get('/', async (c) => {
 
   // Handle date filtering - attendance_date filters by the date part of check_in
   if (attendance_date) {
-    const startOfDay = new Date(`${attendance_date}T00:00:00.000Z`);
-    const endOfDay = new Date(`${attendance_date}T23:59:59.999Z`);
+    const startOfDay = new Date(`${attendance_date}T00:00:00.000+08:00`);
+    const endOfDay = new Date(`${attendance_date}T23:59:59.999+08:00`);
     conditions.push(gte(attendances.checkIn, startOfDay));
     conditions.push(lte(attendances.checkIn, endOfDay));
   }
 
   if (attendance_date_gte) {
-    const startDate = new Date(`${attendance_date_gte}T00:00:00.000Z`);
+    const startDate = new Date(`${attendance_date_gte}T00:00:00.000+08:00`);
     conditions.push(gte(attendances.checkIn, startDate));
   }
 
   if (attendance_date_lte) {
-    const endDate = new Date(`${attendance_date_lte}T23:59:59.999Z`);
+    const endDate = new Date(`${attendance_date_lte}T23:59:59.999+08:00`);
     conditions.push(lte(attendances.checkIn, endDate));
   }
 

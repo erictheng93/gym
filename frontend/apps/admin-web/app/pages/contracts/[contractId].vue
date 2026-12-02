@@ -34,6 +34,8 @@ const PAYMENT_RECORD_BADGE_MAP: Record<string, { label: string; class: string }>
 const PAYMENT_METHOD_LABEL_MAP: Record<string, string> = LABELS.PAYMENT_METHOD
 
 const LOG_TYPE_LABEL_MAP: Record<string, string> = {
+  EXPIRE: '到期',
+  CLASS_REFUND: '退回堂數',
   PAUSE: LABELS.LOG_TYPE.PAUSE,
   RESUME: LABELS.LOG_TYPE.RESUME,
   EXTEND: LABELS.LOG_TYPE.EXTENSION,
@@ -46,6 +48,7 @@ const LOG_TYPE_LABEL_MAP: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 import type { PaymentMethod } from '~/types/schema'
 import type { ContractDetail } from '~/composables/useContracts'
 import type { ApiMember } from '~/composables/useMembers'
@@ -87,7 +90,7 @@ const showSignModal = ref(false)
 const isProcessing = ref(false)
 
 const pauseForm = reactive({
-  startDate: new Date().toISOString().slice(0, 10),
+  startDate: toLocalDateString(),
   endDate: '',
   reason: ''
 })
@@ -352,7 +355,7 @@ const handleTransfer = async () => {
 
 // 續約：預覽起始日（以後端為準）＝舊合約到期日隔天；已到期則為今天
 const renewStartDate = computed(() => {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = toLocalDateString()
   const end = contract.value?.endDate
   if (!end || status.value === 'EXPIRED' || end < today) return today
   const next = new Date(`${end}T00:00:00Z`)

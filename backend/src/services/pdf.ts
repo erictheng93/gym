@@ -1,3 +1,4 @@
+import { localToday } from '../utils/report-dates.js';
 // Note: Run `pnpm add puppeteer` to install PDF generation dependencies
 import { db, contracts, members, membershipPlans, branches, payments } from '../db/index.js';
 import { and, eq } from 'drizzle-orm';
@@ -454,7 +455,7 @@ export async function generateInvoicePdf(paymentId: string, tenantId: string): P
       memberCode: member?.memberCode || '',
       amount: parseFloat(payment.amount),
       paymentMethod: formatPaymentMethod(payment.paymentMethod),
-      paymentDate: payment.paymentDate.toISOString().slice(0, 10),
+      paymentDate: localToday(payment.paymentDate),
       description: payment.notes || '健身房費用',
       branchName: branch?.name || 'Unknown Branch',
       branchAddress: branch?.address || undefined,

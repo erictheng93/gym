@@ -16,15 +16,19 @@ const employeeRepo = new EmployeeRepository()
 const employeeSyncSchema = z.object({
   id: z.string().uuid(),
   fullName: z.string(),
+  sourceUpdatedAt: z.iso.datetime({ offset: true }).optional(),
   employeeCode: z.string().optional(),
   branchId: z.string().uuid().optional(),
-  supervisorId: z.string().uuid().optional(),
+  supervisorId: z.string().uuid().nullish(),
   employmentStatus: z.enum(['ACTIVE', 'INACTIVE', 'TERMINATED']),
   employmentType: z.enum(['FULL_TIME', 'PART_TIME', 'CONTRACT'])
+}).refine(employee => employee.supervisorId?.toLowerCase() !== employee.id.toLowerCase(), {
+  path: ['supervisorId'],
+  message: 'An employee cannot supervise themselves'
 })
 
 const batchSyncSchema = z.object({
-  employees: z.array(employeeSyncSchema)
+  employees: z.array(employeeSyncSchema).max(100)
 })
 
 /**
@@ -65,10 +69,11 @@ function verifyWebhookSignature(req: Request, res: Response, next: NextFunction)
  */
 router.post('/employee', verifyWebhookSignature, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { id, ...employeeData } = employeeSyncSchema.parse(req.body)
+    const { id, sourceUpdatedAt, ...employeeData } = employeeSyncSchema.parse(req.body)
 
     const employee = await employeeRepo.upsertFromMainSystem({
       externalId: id,
+      sourceUpdatedAt: sourceUpdatedAt ?? new Date(Number(req.headers['x-webhook-timestamp'])).toISOString(),
       ...employeeData
     })
 
@@ -77,6 +82,7 @@ router.post('/employee', verifyWebhookSignature, async (req: Request, res: Respo
       data: {
         id: employee.id,
         externalId: employee.external_id,
+        applied: employee.applied,
         syncedAt: employee.synced_at
       }
     })
@@ -92,32 +98,21 @@ router.post('/employees', verifyWebhookSignature, async (req: Request, res: Resp
   try {
     const { employees } = batchSyncSchema.parse(req.body)
 
-    const batchIds = new Set(employees.map(employee => employee.id.toLowerCase()))
-    const writes = await Promise.allSettled(employees.map(({ id, ...data }) =>
-      employeeRepo.upsertFromMainSystem({ externalId: id, ...data })
+    const writes = await Promise.allSettled(employees.map(({ id, sourceUpdatedAt, ...data }) =>
+      employeeRepo.upsertFromMainSystem({ externalId: id,
+        sourceUpdatedAt: sourceUpdatedAt ?? new Date(Number(req.headers['x-webhook-timestamp'])).toISOString(),
+        ...data })
     ))
-    const results = await Promise.all(employees.map(async ({ id, supervisorId }, i) => {
-      try {
-        const write = writes[i]!
-        if (write.status === 'rejected') throw write.reason
-        const employee = write.value
-        if (!employee.supervisor_id && supervisorId && batchIds.has(supervisorId.toLowerCase())) {
-          await employeeRepo.resolveBatchSupervisor(employee.id, employee.sync_version, supervisorId)
-        }
-        return { success: true, externalId: id, id: employee.id }
-      } catch (error) {
-        return {
-          success: false,
-          externalId: id,
-          error: error instanceof Error ? error.message : 'Unknown error'
-        }
-      }
-    }))
+    const results = writes.map((write, i) => {
+      const externalId = employees[i]!.id
+      if (write.status === 'rejected') return { success: false, externalId, error: 'Employee sync failed' }
+      return { success: true, externalId, id: write.value.id, applied: write.value.applied }
+    })
 
     const successCount = results.filter(r => r.success).length
 
-    res.json({
-      success: true,
+    res.status(successCount === results.length ? 200 : successCount ? 207 : 500).json({
+      success: successCount === results.length,
       meta: {
         total: employees.length,
         synced: successCount,

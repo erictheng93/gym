@@ -210,8 +210,9 @@ describe('Member Reviews API', () => {
 
   describe('POST /api/member/reviews', () => {
     it('should create a review owned by the member and tenant', async () => {
-      const response = await review('/api/member/reviews', memberToken, {
-        method: 'POST',
+      const key = crypto.randomUUID();
+      const send = () => review('/api/member/reviews', memberToken, {
+        method: 'POST', headers: { 'Idempotency-Key': key },
         body: JSON.stringify({
           bookingId: attendedBookingId,
           rating: 5,
@@ -219,9 +220,11 @@ describe('Member Reviews API', () => {
         }),
       });
 
-      expect(response.status).toBe(201);
+      const [response, replay] = await Promise.all([send(), send()]);
+      expect([response.status, replay.status]).toEqual([201, 201]);
 
       const data = await response.json();
+      expect(await replay.json()).toEqual(data);
       expect(data.success).toBe(true);
       expect(data.data.review.rating).toBe(5);
       expect(data.data.review.comment).toBe('Great class!');

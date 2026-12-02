@@ -57,6 +57,9 @@ const handleSubmit = async () => {
     if (result.success && result.review_id) {
       toastSuccess('感謝您的評價！')
       emit('submitted', result.review_id)
+    } else if (result.success) {
+      toastSuccess(result.message)
+      emit('close')
     } else {
       toastError(result.message)
     }

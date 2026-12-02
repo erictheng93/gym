@@ -4,6 +4,13 @@
  */
 import type { QueuedRequest, CacheEntry, SyncResult, OfflineSyncConfig } from '../types/offline-sync'
 
+interface SyncFailure { id: string; operation: string; message: string }
+const FAILURE_PREFIX = 'sync-failure:'
+const failureRange = () => IDBKeyRange.bound(FAILURE_PREFIX, FAILURE_PREFIX + '\uffff')
+const operationLabels: Record<string, string> = {
+  attendance: '點名', cancel_class: '取消課程', workout: '運動紀錄', booking: '預約', review: '課程評價',
+}
+
 const DB_VERSION = 1
 const STORES = {
   cache: 'cache',
@@ -31,16 +38,19 @@ const getPath = (url: string): string => {
   }
 }
 
-const getErrorStatus = (error: unknown): number | undefined => {
+export const getErrorStatus = (error: unknown): number | undefined => {
   const e = error as { statusCode?: number; status?: number; response?: { status?: number } } | null
   return e?.statusCode ?? e?.status ?? e?.response?.status
 }
 
 // Network failures (no status), timeouts, rate limits and 5xx are transient; other 4xx are not
-const isRetryableError = (error: unknown): boolean => {
+export const isRetryableError = (error: unknown): boolean => {
   const status = getErrorStatus(error)
   return status === undefined || status === 408 || status === 429 || status >= 500
 }
+
+const referencesTempId = (request: QueuedRequest, id: string) =>
+  request.url.includes(id) || (JSON.stringify(request.body)?.includes(id) ?? false)
 
 // Returns a copy with tempId replaced by serverId in url/body, or null if not referenced
 const replaceTempId = (
@@ -50,11 +60,18 @@ const replaceTempId = (
 ): QueuedRequest | null => {
   const bodyJson = request.body === undefined ? undefined : JSON.stringify(request.body)
   if (!request.url.includes(tempId) && !bodyJson?.includes(tempId)) return null
+  const replace = (value: string) => value.split(`pending-${tempId}`).join(serverId).split(tempId).join(serverId)
   return {
     ...request,
-    url: request.url.split(tempId).join(serverId),
-    body: bodyJson === undefined ? undefined : JSON.parse(bodyJson.split(tempId).join(serverId)),
+    url: replace(request.url),
+    body: bodyJson === undefined ? undefined : JSON.parse(replace(bodyJson)),
   }
+}
+
+// A cached optimistic item can be edited after its create has already left the queue.
+const hasUnresolvedTempId = (request: QueuedRequest) => {
+  const localId = /^(?:pending-)?\d{13}-[a-z0-9]{1,9}$/
+  return getPath(request.url).split('/').some(segment => localId.test(segment))
 }
 
 const extractServerId = (response: unknown): string | undefined => {
@@ -113,11 +130,13 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
   const { dbName, stateKeyPrefix, getAuthHeaders } = config
 
   return () => {
+    const sessionFetch: ReturnType<NonNullable<OfflineSyncConfig['getFetch']>> = config.getFetch?.() ?? ((url, options) => $fetch(url, options))
     const isOnline = useState<boolean>(`${stateKeyPrefix}online`, () =>
       typeof navigator !== 'undefined' ? navigator.onLine : true
     )
     const pendingCount = useState<number>(`${stateKeyPrefix}pending_count`, () => 0)
     const isSyncing = useState<boolean>(`${stateKeyPrefix}syncing`, () => false)
+    const failures = useState<SyncFailure[]>(`${stateKeyPrefix}failures`, () => [])
     const lastSyncAt = useState<number | null>(`${stateKeyPrefix}last`, () => null)
 
     // ---- Listeners ----
@@ -138,6 +157,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
 
       updateOnlineStatus()
       loadPendingCount()
+      loadFailures().catch(() => {})
       pruneExpiredCache().catch(() => {})
     }
 
@@ -156,10 +176,69 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
       }
     }
 
+    const loadFailures = async () => {
+      const db = await initDB(dbName)
+      const store = db.transaction(STORES.cache, 'readonly').objectStore(STORES.cache)
+      const entries = await new Promise<CacheEntry<SyncFailure>[]>((resolve, reject) => {
+        const read = store.getAll(failureRange())
+        read.onsuccess = () => resolve(read.result)
+        read.onerror = () => reject(read.error)
+      })
+      failures.value = entries.filter(entry => entry.expiresAt >= Date.now()).map(entry => entry.data)
+    }
+
+    const dismissFailures = async () => {
+      const db = await initDB(dbName)
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORES.cache, 'readwrite')
+        tx.objectStore(STORES.cache).delete(failureRange())
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error)
+      })
+      failures.value = []
+    }
+
+    // The failure notice and removal from the replay queue commit together.
+    const recordFailure = async (request: QueuedRequest, message: string) => {
+      const db = await initDB(dbName)
+      const rejected = new Map<string, SyncFailure>()
+      const now = Date.now()
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([STORES.cache, STORES.queue], 'readwrite')
+        const queue = tx.objectStore(STORES.queue)
+        const rejectItem = (item: QueuedRequest, reason: string) => {
+          const failure = { id: item.id, operation: item.description || operationLabels[item.type] || '離線操作', message: reason }
+          rejected.set(item.id, failure)
+          queue.delete(item.id)
+          tx.objectStore(STORES.cache).put({
+            key: FAILURE_PREFIX + item.id, data: failure, timestamp: now, expiresAt: now + 30 * 86400000,
+          })
+        }
+        rejectItem(request, message)
+        if (request.method === 'POST') {
+          const read = queue.index('timestamp').getAll()
+          read.onsuccess = () => {
+            // Parents are enqueued before their temporary ids can be referenced.
+            for (const item of read.result as QueuedRequest[]) {
+              if ([...rejected.keys()].some(id => referencesTempId(item, id))) {
+                rejectItem(item, '前置操作失敗，請重新建立後再操作')
+              }
+            }
+          }
+        }
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error)
+      })
+      pendingCount.value = Math.max(0, pendingCount.value - rejected.size)
+      failures.value = [...(failures.value ?? []), ...rejected.values()]
+      return rejected
+    }
+
     // ---- Queue Operations ----
 
     const queueRequest = async (
-      request: Omit<QueuedRequest, 'id' | 'timestamp' | 'retryCount'>
+      request: Omit<QueuedRequest, 'id' | 'timestamp' | 'retryCount'>,
+      uniqueForOptimisticId = false
     ): Promise<string> => {
       const db = await initDB(dbName)
       const queuedRequest: QueuedRequest = {
@@ -172,13 +251,21 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORES.queue, 'readwrite')
         const store = tx.objectStore(STORES.queue)
-        const addRequest = store.add(queuedRequest)
-
-        addRequest.onsuccess = () => {
-          pendingCount.value++
-          resolve(queuedRequest.id)
+        let existing: QueuedRequest | undefined
+        if (uniqueForOptimisticId && request.optimisticId) {
+          const read = store.index('type').getAll(request.type)
+          read.onsuccess = () => {
+            existing = (read.result as QueuedRequest[]).find(item => item.optimisticId === request.optimisticId)
+            if (!existing) store.add(queuedRequest)
+          }
+        } else {
+          store.add(queuedRequest)
         }
-        addRequest.onerror = () => reject(addRequest.error)
+        tx.oncomplete = () => {
+          if (!existing) pendingCount.value++
+          resolve(existing?.id ?? queuedRequest.id)
+        }
+        tx.onabort = () => reject(tx.error)
       })
     }
 
@@ -211,12 +298,12 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     }
 
     const clearQueue = async (): Promise<void> => {
+      activeSyncs.get(dbName)?.controller.abort()
       try {
         const db = await initDB(dbName)
-        return new Promise((resolve, reject) => {
+        await new Promise<void>((resolve, reject) => {
           const tx = db.transaction(STORES.queue, 'readwrite')
           const store = tx.objectStore(STORES.queue)
-          activeSyncs.get(dbName)?.controller.abort()
           activeSyncs.delete(dbName)
           isSyncing.value = false
           store.clear()
@@ -236,19 +323,22 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
 
     const executeRequest = async (
       request: QueuedRequest, signal: AbortSignal
-    ): Promise<{ ok: true; data: unknown } | { ok: false; retryable: boolean }> => {
+    ): Promise<{ ok: true; data: unknown } | { ok: false; retryable: boolean; status?: number; message: string }> => {
       try {
         // Get fresh auth headers at sync time (fixes stale token issue)
         const freshHeaders = getAuthHeaders()
-        const data = await $fetch(request.url, {
+        const data = await sessionFetch(request.url, {
           method: request.method,
-          headers: freshHeaders,
+          headers: { ...freshHeaders, 'Idempotency-Key': request.headers?.['Idempotency-Key'] ?? request.id },
           signal,
           body: request.body as Record<string, unknown> | undefined,
         })
         return { ok: true, data }
       } catch (error) {
-        return { ok: false, retryable: isRetryableError(error) }
+        const data = (error as { data?: { error?: unknown; message?: unknown } })?.data
+        const detail = data?.error ?? data?.message
+        return { ok: false, retryable: isRetryableError(error), status: getErrorStatus(error),
+          message: typeof detail === 'string' ? detail.slice(0, 240) : '伺服器拒絕請求，請檢查後重新操作' }
       }
     }
 
@@ -306,25 +396,39 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
           const blockedPaths = new Set<string>() // paths with a retryable failure this run
           const blockedTempIds = new Set<string>() // queue ids of failed creates
 
+          const terminalIds = new Set<string>()
+          const rejectChain = async (request: QueuedRequest, reason: string) => {
+            for (const [id, failure] of await recordFailure(request, reason)) {
+              terminalIds.add(id)
+              result.failed++
+              result.errors.push({ id, error: failure.message })
+            }
+          }
+
           // The timestamp index already returns requests oldest first.
           for (const [index, request] of pending.entries()) {
             signal.throwIfAborted()
+            if (terminalIds.has(request.id)) continue
             if (request.retryCount >= request.maxRetries) {
-              await removeFromQueue(request.id)
-              result.failed++
-              result.errors.push({ id: request.id, error: '已達最大重試次數' })
+              await rejectChain(request, '已達最大重試次數，請重新操作')
               continue
             }
             const path = getPath(request.url)
             const isBlocked = blockedPaths.has(path)
-              || [...blockedTempIds].some(id => request.url.includes(id))
+              || [...blockedTempIds].some(id => referencesTempId(request, id))
 
             // A transient failure earlier in this run: hold back later mutations on the
             // same resource (left untouched in the queue, retried on the next sync)
             if (isBlocked) {
               blockedPaths.add(path)
+              blockedTempIds.add(request.id)
               result.failed++
               result.errors.push({ id: request.id, error: '前置請求失敗，已暫緩同步' })
+              continue
+            }
+
+            if (hasUnresolvedTempId(request)) {
+              await rejectChain(request, '找不到前置操作建立的資料，請重新操作')
               continue
             }
 
@@ -349,15 +453,19 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
                 await commitSynced(request.id, dependents)
                 result.synced++
               } else {
-                await updateRetryCount(request)
                 if (outcome.retryable) {
+                  if (outcome.status !== undefined) await updateRetryCount(request)
                   blockedPaths.add(path)
                   blockedTempIds.add(request.id)
+                  result.failed++
+                  result.errors.push({ id: request.id, error: '同步失敗，將稍後重試' })
+                } else {
+                  await rejectChain(request, outcome.message)
                 }
-                result.failed++
-                result.errors.push({ id: request.id, error: '同步失敗，將稍後重試' })
               }
             } catch {
+              blockedPaths.add(path)
+              blockedTempIds.add(request.id)
               result.failed++
               result.errors.push({ id: request.id, error: '同步過程發生錯誤' })
             }
@@ -400,7 +508,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     const getCache = async <T>(key: string): Promise<T | null> => {
       try {
         const db = await initDB(dbName)
-        return new Promise((resolve, reject) => {
+        return await new Promise((resolve, reject) => {
           const tx = db.transaction(STORES.cache, 'readonly')
           const store = tx.objectStore(STORES.cache)
           const request = store.get(key)
@@ -430,7 +538,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
           expiresAt: Date.now() + ttlMs,
         }
 
-        return new Promise((resolve, reject) => {
+        return await new Promise((resolve, reject) => {
           const tx = db.transaction(STORES.cache, 'readwrite')
           const store = tx.objectStore(STORES.cache)
           const request = store.put(entry)
@@ -446,7 +554,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     const deleteCache = async (key: string): Promise<void> => {
       try {
         const db = await initDB(dbName)
-        return new Promise((resolve, reject) => {
+        return await new Promise((resolve, reject) => {
           const tx = db.transaction(STORES.cache, 'readwrite')
           const store = tx.objectStore(STORES.cache)
           const request = store.delete(key)
@@ -462,7 +570,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     const clearCache = async (): Promise<void> => {
       try {
         const db = await initDB(dbName)
-        return new Promise((resolve, reject) => {
+        return await new Promise((resolve, reject) => {
           const tx = db.transaction(STORES.cache, 'readwrite')
           const store = tx.objectStore(STORES.cache)
           const request = store.clear()
@@ -521,6 +629,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
         ])
       }
       await Promise.all([clearCache(), clearQueue()])
+      failures.value = []
     }
 
     /** Text for the logout confirmation when unsent items would be lost; null when nothing is pending. */
@@ -539,6 +648,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     const syncStatusLabel = computed(() => {
       if (isSyncing.value) return '同步中...'
       if (!isOnline.value) return '離線模式'
+      if (failures.value?.length) return `${failures.value.length} 項操作同步失敗`
       if (hasPendingRequests.value) return `${pendingCount.value} 項待同步`
       return '已同步'
     })
@@ -550,6 +660,8 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
       lastSyncAt,
       hasPendingRequests,
       syncStatusLabel,
+      failures,
+      dismissFailures,
       setupListeners,
       queueRequest,
       removeFromQueue,

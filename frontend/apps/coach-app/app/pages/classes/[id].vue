@@ -43,72 +43,31 @@
               <span class="info-value">{{ classData.duration_minutes }} 分鐘</span>
             </div>
           </div>
-          <div class="info-row">
-            <span class="info-icon">📍</span>
-            <div class="info-detail">
-              <span class="info-label">場館</span>
-              <span class="info-value">{{ classData.branch_name }}</span>
-            </div>
-          </div>
-          <div class="info-row">
-            <span class="info-icon">📝</span>
-            <div class="info-detail">
-              <span class="info-label">預約方式</span>
-              <span class="info-value">{{ getBookedByText(classData.booked_by) }}</span>
-            </div>
+          <div v-if="classData.room" class="info-row">
+            <span class="info-label">教室</span>
+            <span class="info-value">{{ classData.room }}</span>
           </div>
         </div>
       </div>
 
-      <!-- Member Card -->
       <div class="member-card">
-        <h2 class="card-section-title">學員資訊</h2>
-        <div class="member-profile">
-          <div class="member-avatar-ring">
-            <div class="member-avatar">
-              {{ classData.member.full_name.charAt(0) }}
-            </div>
-          </div>
+        <h2 class="card-section-title">學員點名</h2>
+        <p v-if="!classData.bookings.length">尚無學員預約</p>
+        <div v-for="booking in classData.bookings" :key="booking.id" class="member-profile">
           <div class="member-info">
-            <p class="member-name">{{ classData.member.full_name }}</p>
-            <p class="member-code">{{ classData.member.member_code }}</p>
+            <p class="member-name">{{ booking.member_name }}</p>
+            <p class="member-code">{{ booking.member_code }} · {{ getStatusText(booking.booking_status) }}</p>
+            <a v-if="booking.member_phone" :href="`tel:${booking.member_phone}`">{{ booking.member_phone }}</a>
+            <a v-if="booking.member_email" :href="`mailto:${booking.member_email}`">{{ booking.member_email }}</a>
+            <p v-if="booking.record?.coach_notes">教練筆記 {{ booking.record.coach_notes }}</p>
+            <p v-if="booking.record?.next_plan">下次計畫 {{ booking.record.next_plan }}</p>
           </div>
+          <template v-if="classData.status === 'SCHEDULED' && classData.scheduled_at.slice(0, 10) <= taipeiDate.format(new Date()) && ['CONFIRMED', 'ATTENDED', 'NO_SHOW'].includes(booking.booking_status)">
+            <span v-if="pendingAttendance.has(booking.id)">點名待同步</span>
+            <button v-if="booking.booking_status !== 'ATTENDED'" :disabled="submitting || pendingAttendance.has(booking.id)" class="action-btn attended" @click="openAttendance(booking.id, 'attended')">已出席</button>
+            <button v-if="booking.booking_status !== 'NO_SHOW'" :disabled="submitting || pendingAttendance.has(booking.id)" class="action-btn no-show" @click="openAttendance(booking.id, 'no_show')">未到</button>
+          </template>
         </div>
-        <div class="member-actions">
-          <a v-if="classData.member.phone" :href="`tel:${classData.member.phone}`" class="member-action-btn call">
-            <svg class="action-btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-            </svg>
-            <span>撥打電話</span>
-          </a>
-          <a v-if="classData.member.email" :href="`mailto:${classData.member.email}`" class="member-action-btn email">
-            <svg class="action-btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-            </svg>
-            <span>發送郵件</span>
-          </a>
-        </div>
-      </div>
-
-      <!-- Contract Card -->
-      <div class="contract-card">
-        <h2 class="card-section-title">合約資訊</h2>
-        <div class="contract-content">
-          <div class="contract-main">
-            <p class="contract-plan">{{ classData.contract.plan_name }}</p>
-            <p class="contract-no">{{ classData.contract.contract_no }}</p>
-          </div>
-          <div v-if="classData.contract.plan_type === 'COUNT_BASED'" class="contract-count">
-            <span class="count-number">{{ classData.contract.remaining_counts }}</span>
-            <span class="count-label">剩餘堂數</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Notes Card -->
-      <div v-if="classData.notes" class="notes-card">
-        <h2 class="card-section-title">備註</h2>
-        <p class="notes-text">{{ classData.notes }}</p>
       </div>
 
       <!-- Lesson Plan Card -->
@@ -127,37 +86,11 @@
           </ul>
         </div>
       </div>
-
-      <!-- Class Record Card (if completed) -->
-      <div v-if="classData.record" class="record-card">
-        <h2 class="card-section-title">課程記錄</h2>
-        <div v-if="classData.record.coach_notes" class="record-section">
-          <p class="record-label">教練筆記</p>
-          <p class="record-text">{{ classData.record.coach_notes }}</p>
-        </div>
-        <div v-if="classData.record.next_plan" class="record-section">
-          <p class="record-label">下次計畫</p>
-          <p class="record-text">{{ classData.record.next_plan }}</p>
-        </div>
-      </div>
     </div>
 
-    <!-- Bottom Actions (BOOKED status only) -->
     <Transition name="slide-up">
-      <div v-if="classData?.status === 'BOOKED'" class="bottom-actions">
+      <div v-if="classData?.status === 'SCHEDULED'" class="bottom-actions">
         <div class="actions-container">
-          <button class="action-btn attended" @click="showAttendanceModal = true; attendanceType = 'attended'">
-            <svg class="btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-            </svg>
-            已出席
-          </button>
-          <button class="action-btn no-show" @click="showAttendanceModal = true; attendanceType = 'no_show'">
-            <svg class="btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-            未到
-          </button>
           <button class="action-btn cancel" @click="showCancelModal = true">
             <svg class="btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -255,7 +188,7 @@ const classDateTimeFormatter = new Intl.DateTimeFormat('zh-TW', {
 })
 
 const STATUS_BANNER_CLASSES: Record<string, string> = {
-  BOOKED: 'blue',
+  SCHEDULED: 'blue',
   COMPLETED: 'green',
   MEMBER_CANCELLED: 'gray',
   COACH_CANCELLED: 'gray',
@@ -263,7 +196,7 @@ const STATUS_BANNER_CLASSES: Record<string, string> = {
 }
 
 const STATUS_ICONS: Record<string, string> = {
-  BOOKED: '📅',
+  SCHEDULED: '📅',
   COMPLETED: '✅',
   MEMBER_CANCELLED: '🚫',
   COACH_CANCELLED: '🚫',
@@ -271,21 +204,22 @@ const STATUS_ICONS: Record<string, string> = {
 }
 
 const STATUS_TEXTS: Record<string, string> = {
-  BOOKED: '已預約',
+  SCHEDULED: '待上課',
+  CONFIRMED: '已預約',
+  ATTENDED: '已出席',
+  WAITLIST: '候補',
+  CANCELLED: '已取消',
   COMPLETED: '已完成',
   MEMBER_CANCELLED: '學員取消',
   COACH_CANCELLED: '教練取消',
   NO_SHOW: '未到',
 }
 
-const BOOKED_BY_TEXTS: Record<string, string> = {
-  MEMBER: '學員預約',
-  COACH: '教練預約',
-  RECEPTION: '櫃台預約',
-}
 </script>
 
 <script setup lang="ts">
+import { taipeiDate } from '@gym-nexus/shared/utils'
+
 definePageMeta({
   middleware: 'auth',
 })
@@ -294,6 +228,23 @@ const route = useRoute()
 const router = useRouter()
 const { success, error: showError } = useToast()
 const { getClass, markAttendance, cancelClass } = useCoachClasses()
+
+const { pendingCount, getPendingRequests, isSyncing } = useOfflineSync()
+const pendingAttendance = ref(new Set<string>())
+let readVersion = 0
+const readPending = async () => {
+  const version = ++readVersion
+  const rows = await getPendingRequests().catch(() => [])
+  if (version === readVersion) {
+    pendingAttendance.value = new Set(rows.flatMap(row => row.type === 'attendance' && row.optimisticId ? [row.optimisticId] : []))
+  }
+}
+watch([pendingCount, isSyncing], async ([, syncing], [, wasSyncing]) => {
+  await readPending()
+  if (wasSyncing && !syncing) {
+    classData.value = await getClass(route.params.id as string)
+  }
+})
 
 const loading = ref(true)
 const classData = ref<Awaited<ReturnType<typeof getClass>>>(null)
@@ -325,21 +276,28 @@ const getStatusText = (status: string) => {
   return STATUS_TEXTS[status] || status
 }
 
-const getBookedByText = (bookedBy: string) => {
-  return BOOKED_BY_TEXTS[bookedBy] || bookedBy
+const selectedBookingId = ref('')
+const openAttendance = (id: string, type: 'attended' | 'no_show') => {
+  if (pendingAttendance.value.has(id) || submitting.value) return
+  selectedBookingId.value = id
+  attendanceType.value = type
+  attendanceNotes.value = ''
+  showAttendanceModal.value = true
 }
 
 const handleAttendance = async () => {
+  if (submitting.value || pendingAttendance.value.has(selectedBookingId.value)) return
   submitting.value = true
-  const result = await markAttendance(route.params.id as string, {
+  const result = await markAttendance(selectedBookingId.value, {
     attended: attendanceType.value === 'attended',
     notes: attendanceNotes.value || undefined,
   })
 
   if (result.success) {
-    success(attendanceType.value === 'attended' ? '已標記出席' : '已標記未到')
+    success(result.message || '點名已儲存')
     showAttendanceModal.value = false
-    classData.value = await getClass(route.params.id as string)
+    if (result.queued) pendingAttendance.value.add(selectedBookingId.value)
+    else classData.value = await getClass(route.params.id as string)
   } else {
     showError(result.message || '操作失敗')
   }
@@ -351,7 +309,7 @@ const handleCancel = async () => {
   const result = await cancelClass(route.params.id as string, cancelReason.value)
 
   if (result.success) {
-    success('課程已取消')
+    success(result.message || '課程已取消')
     showCancelModal.value = false
     classData.value = await getClass(route.params.id as string)
   } else {
@@ -362,7 +320,8 @@ const handleCancel = async () => {
 
 onMounted(async () => {
   loading.value = true
-  classData.value = await getClass(route.params.id as string)
+  const [detail] = await Promise.all([getClass(route.params.id as string), readPending()])
+  classData.value = detail
   loading.value = false
 })
 </script>
@@ -820,7 +779,7 @@ onMounted(async () => {
 .sheet-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 210;
   background: rgba(0, 0, 0, 0.4);
   display: flex;
   align-items: flex-end;

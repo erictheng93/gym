@@ -10,9 +10,10 @@ import {
   contracts,
   contractLogs,
   classRecords,
+  users, employees, jobTitles, classes,
 } from '../src/db/index.js';
 import {
-  createCoachTestFixtures,
+  createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
   getCoachToken,
   TEST_COACH_SESSION_ID,
@@ -25,8 +26,10 @@ import {
   TEST_BRANCH_ID,
   TEST_BRANCH_B_ID,
   TEST_EMPLOYEE_B_ID,
+  TEST_JOB_TITLE_B_ID,
   TEST_MEMBER_ID,
   TEST_COUNT_PLAN_ID,
+  TEST_CONTRACT_ID,
 } from './helpers.js';
 
 // =============================================================================
@@ -55,7 +58,7 @@ async function makeCoachRequest(path: string, options: RequestInit = {}) {
   return app.request(path, { ...options, headers });
 }
 
-/** Request as a coach of ANOTHER tenant (token only; these routes do not need a matching DB row). */
+/** Request as a coach of ANOTHER tenant. */
 function otherTenantCoachRequest(path: string, options: RequestInit = {}) {
   const { accessToken } = generateCoachTokens({
     id: TEST_EMPLOYEE_B_ID,
@@ -126,8 +129,14 @@ describe('Coach Profile, Schedule & Classes API', () => {
     return booking;
   }
 
+  let otherUserId: string;
   beforeAll(async () => {
-    await createCoachTestFixtures();
+    await createCoachIsolationFixtures();
+    const [user] = await db.insert(users).values({ email: 'coach@other-gym.test', passwordHash: 'unused',
+      role: 'staff', tenantId: TEST_TENANT_B_ID }).returning();
+    otherUserId = user.id;
+    await db.update(jobTitles).set({ code: 'SRCOACH' }).where(eq(jobTitles.id, TEST_JOB_TITLE_B_ID));
+    await db.update(employees).set({ userId: user.id }).where(eq(employees.id, TEST_EMPLOYEE_B_ID));
   });
 
   afterAll(async () => {
@@ -139,6 +148,8 @@ describe('Coach Profile, Schedule & Classes API', () => {
     for (const contractId of createdContractIds) {
       await db.delete(contractLogs).where(eq(contractLogs.contractId, contractId));
     }
+    await db.update(employees).set({ userId: null }).where(eq(employees.id, TEST_EMPLOYEE_B_ID));
+    await db.delete(users).where(eq(users.id, otherUserId));
     await cleanupCoachTestFixtures();
   });
 
@@ -410,7 +421,41 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(detailBooking.record.coach_notes).toBe('狀況良好');
     });
 
-    it('deducts one COUNT_BASED class exactly once and logs it', async () => {
+    it('refuses attendance on cancelled bookings and cancelled sessions without consuming credits', async () => {
+      const member = await createMember();
+      const contract = await createCountContract(member.id, 'C-CLS-CANCEL');
+      const booking = await createBooking({ sessionId: TEST_COACH_SESSION_ID, memberId: member.id, contractId: contract.id });
+      const attend = () => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended: true }),
+      });
+      await db.update(bookings).set({ bookingStatus: 'CANCELLED' }).where(eq(bookings.id, booking.id));
+      expect((await attend()).status).toBe(400);
+      await db.update(bookings).set({ bookingStatus: 'CONFIRMED' }).where(eq(bookings.id, booking.id));
+      await db.update(classSessions).set({ sessionStatus: 'CANCELLED' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+      try {
+        expect((await attend()).status).toBe(400);
+        const [stored] = await db.select().from(contracts).where(eq(contracts.id, contract.id));
+        expect(stored.remainingCounts).toBe(5);
+      } finally {
+        await db.update(classSessions).set({ sessionStatus: 'SCHEDULED' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+      }
+    });
+
+    it('cannot spend the credits on the original contract after a transfer', async () => {
+      const member = await createMember();
+      const contract = await createCountContract(member.id, 'C-CLS-TRANSFER');
+      const booking = await createBooking({ sessionId: TEST_COACH_SESSION_ID, memberId: member.id, contractId: contract.id });
+      await db.update(contracts).set({ status: 'TRANSFERRED' }).where(eq(contracts.id, contract.id));
+      const response = await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended: true }),
+      });
+      expect(response.status).toBe(400);
+      const [stored] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
+      expect(stored.bookingStatus).toBe('CONFIRMED');
+    });
+
+    it('deducts the configured class cost exactly once and logs it', async () => {
+      await db.update(classes).set({ countDeduction: 2 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
       const member = await createMember();
       const contract = await createCountContract(member.id, 'C-CLS-COUNT-1');
       const booking = await createBooking({
@@ -419,8 +464,9 @@ describe('Coach Profile, Schedule & Classes API', () => {
         contractId: contract.id,
       });
 
+      const key = crypto.randomUUID();
       const attend = () => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
-        method: 'POST',
+        method: 'POST', headers: { 'Idempotency-Key': key },
         body: JSON.stringify({ attended: true }),
       });
 
@@ -428,17 +474,105 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(concurrent.map(response => response.status)).toEqual([200, 200]);
 
       const [afterFirst] = await db.select().from(contracts).where(eq(contracts.id, contract.id));
-      expect(afterFirst.remainingCounts).toBe(4);
+      expect(afterFirst.remainingCounts).toBe(3);
       const [bookingRow] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
       expect(bookingRow.countDeducted).toBe(true);
       const logs = await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id));
       expect(logs).toHaveLength(1);
-      expect(logs[0].logType).toBe('CLASS_USED');
+      expect(logs[0]).toMatchObject({ logType: 'CLASS_USED', daysAffected: 2 });
 
       // Marking the same booking again must not deduct a second class
       expect((await attend()).status).toBe(200);
       const [afterSecond] = await db.select().from(contracts).where(eq(contracts.id, contract.id));
-      expect(afterSecond.remainingCounts).toBe(4);
+      expect(afterSecond.remainingCounts).toBe(3);
+
+      await db.update(classes).set({ countDeduction: 4 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
+      const correction = () => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended: false }),
+      });
+      expect((await Promise.all([correction(), correction()])).map(r => r.status)).toEqual([200, 200]);
+      expect((await attend()).status).toBe(200); // Old request replays without reverting the later correction.
+      expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(5);
+      const [corrected] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
+      expect(corrected).toMatchObject({ bookingStatus: 'NO_SHOW', countDeducted: false, deductedCounts: 0, attendedAt: null });
+      expect((await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id)))
+        .map(log => [log.logType, log.daysAffected]).sort()).toEqual([['CLASS_REFUND', 2], ['CLASS_USED', 2]]);
+      expect((await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, { method: 'POST',
+        headers: { 'Idempotency-Key': key }, body: JSON.stringify({ attended: false }) })).status).toBe(409);
+      await db.update(classes).set({ countDeduction: 1 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
+    });
+
+    it('restores precisely the charged balance on a direct ATTENDED to NO_SHOW correction', async () => {
+      const member = await createMember();
+      const contract = await createCountContract(member.id, 'C-CLS-DIRECT');
+      const booking = await createBooking({ sessionId: TEST_COACH_SESSION_ID, memberId: member.id, contractId: contract.id });
+      const mark = (attended: boolean) => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended }),
+      });
+      expect((await mark(true)).status).toBe(200);
+      expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(4);
+      expect((await mark(false)).status).toBe(200);
+      expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(5);
+      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0])
+        .toMatchObject({ bookingStatus: 'NO_SHOW', attendedAt: null, countDeducted: false, deductedCounts: 0 });
+      expect((await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id)))
+        .map(row => [row.logType, row.daysAffected]).sort()).toEqual([['CLASS_REFUND', 1], ['CLASS_USED', 1]]);
+    });
+
+    it('refunds a legacy deduction only when the log explicitly identifies the booking', async () => {
+      const member = await createMember();
+      const contract = await createCountContract(member.id, 'C-CLS-LEGACY');
+      const booking = await createBooking({ sessionId: TEST_COACH_SESSION_ID, memberId: member.id, contractId: contract.id });
+      await db.update(bookings).set({ bookingStatus: 'ATTENDED', countDeducted: true, deductedCounts: null })
+        .where(eq(bookings.id, booking.id));
+      const correct = () => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended: false }),
+      });
+      await db.update(bookings).set({ bookingStatus: 'NO_SHOW' }).where(eq(bookings.id, booking.id));
+      const restoreAttendance = await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended: true }),
+      });
+      expect(restoreAttendance.status).toBe(200);
+      expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(5);
+      const missing = await correct();
+      expect(missing.status).toBe(409);
+      expect((await missing.json()).error).toContain('原始扣堂紀錄');
+      await db.insert(contractLogs).values({
+        contractId: contract.id, logType: 'CLASS_USED', daysAffected: 3, reason: `課程點名 - ${booking.id}`,
+      });
+      expect((await correct()).status).toBe(200);
+      expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(8);
+    });
+
+    it('corrects an unlimited legacy attendance without crediting a nonexistent balance', async () => {
+      const [session] = await db.insert(classSessions).values({ classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID,
+        instructorId: TEST_COACH_EMPLOYEE_ID, sessionDate: todayStr, startTime: '08:10', endTime: '09:10', maxCapacity: 2 }).returning();
+      const booking = await createBooking({ sessionId: session.id, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID });
+      await db.update(bookings).set({ bookingStatus: 'ATTENDED', countDeducted: true }).where(eq(bookings.id, booking.id));
+      const mark = (attended: boolean) => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended }),
+      });
+      expect((await mark(false)).status).toBe(200);
+      expect((await mark(true)).status).toBe(200);
+      expect((await mark(false)).status).toBe(200);
+      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0])
+        .toMatchObject({ bookingStatus: 'NO_SHOW', deductedCounts: 0, countDeducted: false });
+      expect((await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID)))[0].remainingCounts).toBeNull();
+      expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, TEST_CONTRACT_ID))).toHaveLength(0);
+    });
+
+    it('rejects both attendance states for a future session', async () => {
+      const [session] = await db.insert(classSessions).values({ classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID,
+        instructorId: TEST_COACH_EMPLOYEE_ID, sessionDate: '2099-12-25', startTime: '10:00', endTime: '11:00', maxCapacity: 2 }).returning();
+      const booking = await createBooking({ sessionId: session.id, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID });
+      for (const attended of [true, false]) {
+        const res = await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+          method: 'POST', body: JSON.stringify({ attended }),
+        });
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toContain('未來');
+      }
+      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus).toBe('CONFIRMED');
     });
 
     it('does not deduct a class when the member is marked NO_SHOW', async () => {
@@ -528,24 +662,30 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(row.sessionStatus).toBe('SCHEDULED');
     });
 
-    it('cancels the session and its CONFIRMED bookings only', async () => {
+    it('cancels confirmed and waiting bookings and clears both counters', async () => {
       const member = await createMember();
       const confirmed = await createBooking({
         sessionId: TEST_COACH_SESSION_ID,
         memberId: member.id,
       });
 
+      const waitingMember = await createMember();
+      const waiting = await createBooking({ sessionId: TEST_COACH_SESSION_ID, memberId: waitingMember.id });
+      await db.update(bookings).set({ bookingStatus: 'WAITLIST', waitlistPosition: 1 }).where(eq(bookings.id, waiting.id));
+      await db.update(classSessions).set({ waitlistCount: 1 }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+      const key = crypto.randomUUID();
       const cancel = () => makeCoachRequest(`/api/coach/classes/${TEST_COACH_SESSION_ID}/cancel`, {
-        method: 'POST',
+        method: 'POST', headers: { 'Idempotency-Key': key },
         body: JSON.stringify({ reason: 'Personal emergency' }),
       });
 
       const responses = await Promise.all([cancel(), cancel()]);
-      expect(responses.map(response => response.status).sort()).toEqual([200, 400]);
+      expect(responses.map(response => response.status).sort()).toEqual([200, 200]);
       expect((await responses.find(response => response.ok)!.json()).success).toBe(true);
 
       const [session] = await db.select().from(classSessions).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
-      expect(session.sessionStatus).toBe('CANCELLED');
+      expect(session).toMatchObject({ sessionStatus: 'CANCELLED', currentCount: 0, waitlistCount: 0 });
+      expect((await db.select().from(bookings).where(eq(bookings.id, waiting.id)))[0]).toMatchObject({ bookingStatus: 'CANCELLED', waitlistPosition: null });
       expect(session.cancelledReason).toBe('Personal emergency');
       expect(session.cancelledAt).not.toBeNull();
 

@@ -147,6 +147,7 @@ export function toNotificationHistory(n: ApiNotification): NotificationHistory {
 }
 
 export const useNotificationPreferences = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, isAuthenticated } = useMemberAuth()
@@ -181,7 +182,7 @@ export const useNotificationPreferences = () => {
       error.value = null
 
       try {
-        const response = await $fetch<PreferencesResponse>(`${apiUrl}/api/member/notifications/preferences`, {
+        const response = await sessionFetch<PreferencesResponse>(`${apiUrl}/api/member/notifications/preferences`, {
           headers: getAuthHeader(),
         })
 
@@ -210,7 +211,7 @@ export const useNotificationPreferences = () => {
     error.value = null
 
     try {
-      const response = await $fetch<PreferencesResponse & { message: string }>(`${apiUrl}/api/member/notifications/preferences`, {
+      const response = await sessionFetch<PreferencesResponse & { message: string }>(`${apiUrl}/api/member/notifications/preferences`, {
         method: 'PUT',
         headers: {
           ...getAuthHeader(),
@@ -248,7 +249,7 @@ export const useNotificationPreferences = () => {
 
     return deduplicateRequest('notification:channels', async () => {
       try {
-        const response = await $fetch<ChannelsResponse>(`${apiUrl}/api/member/notifications/channels`, {
+        const response = await sessionFetch<ChannelsResponse>(`${apiUrl}/api/member/notifications/channels`, {
           headers: getAuthHeader(),
         })
 
@@ -283,7 +284,7 @@ export const useNotificationPreferences = () => {
     return deduplicateRequest(dedupKey, async () => {
       try {
         const page = Math.floor(offset / limit) + 1
-        const response = await $fetch<HistoryResponse>(
+        const response = await sessionFetch<HistoryResponse>(
           `${apiUrl}/api/member/notifications/history?limit=${limit}&page=${page}`,
           {
             headers: getAuthHeader(),
@@ -329,7 +330,7 @@ export const useNotificationPreferences = () => {
     }
 
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         data?: { sent: number }
         error?: string
