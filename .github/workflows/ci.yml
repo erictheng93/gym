@@ -49,14 +49,17 @@ jobs:
           psql "$upgrade_url" -v ON_ERROR_STOP=1 -f ../drizzle/0000_brown_raza.sql -f ../drizzle/migrations/0003_member_app_phase8.sql >/dev/null
           if psql "$upgrade_url" -v ON_ERROR_STOP=1 -f src/db/check-hono-layout.sql 2>/tmp/preflight.log; then exit 1; fi
           grep -F 'Legacy Directus database layout' /tmp/preflight.log
+          # The social account fixture uses the 0003 column names that 0004 renames.
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
+          WITH member AS (INSERT INTO members(full_name) VALUES ('Migration Fixture') RETURNING id)
+          INSERT INTO member_social_accounts(member_id, provider, provider_user_id, name, raw_data)
+          SELECT id, 'GOOGLE', 'migration-test', 'Original profile', '{"version":1}' FROM member;
+          SQL
           psql "$upgrade_url" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0004_hr_requests.sql >/dev/null
           psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
           ALTER TABLE leave_balances DROP CONSTRAINT leave_balances_valid_amounts;
           WITH emp AS (INSERT INTO employees(full_name) VALUES ('Legacy balance fixture') RETURNING id)
           INSERT INTO leave_balances(employee_id, year, leave_type, total_days) SELECT id, 2026, 'ANNUAL', -1 FROM emp;
-          WITH member AS (INSERT INTO members(full_name) VALUES ('Migration Fixture') RETURNING id)
-          INSERT INTO member_social_accounts(member_id, provider, provider_user_id, name, raw_data)
-          SELECT id, 'GOOGLE', 'migration-test', 'Original profile', '{"version":1}' FROM member;
           SQL
           for pass in 1 2; do
             for migration in ../drizzle/migrations/000[45678]_*.sql; do
