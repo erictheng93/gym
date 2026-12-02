@@ -4,14 +4,15 @@
 
 import { Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
-import { LeaveApprovalService } from '@gym-nexus/hr-business-logic'
+import { withTransaction } from '../config/database.js'
+import { LeaveApprovalService, LeaveConflictError } from '@gym-nexus/hr-business-logic'
 import {
   LeaveRequestRepository,
   LeaveBalanceRepository,
   LeaveApprovalLogRepository,
   EmployeeRepository
 } from '../repositories/index.js'
-import { NotFoundError, ForbiddenError, ValidationError } from '../middleware/index.js'
+import { ConflictError, NotFoundError, ForbiddenError, ValidationError } from '../middleware/index.js'
 
 // Validation schemas
 const applyLeaveSchema = z.object({
@@ -20,8 +21,8 @@ const applyLeaveSchema = z.object({
     'ANNUAL', 'SICK', 'PERSONAL', 'MATERNITY', 'PATERNITY',
     'BEREAVEMENT', 'MARRIAGE', 'COMPENSATORY', 'UNPAID', 'OTHER'
   ]),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  startDate: z.iso.date(),
+  endDate: z.iso.date(),
   reason: z.string().optional(),
   isHalfDay: z.boolean().optional(),
   halfDayType: z.enum(['MORNING', 'AFTERNOON']).optional()
@@ -36,14 +37,20 @@ const reviewLeaveSchema = z.object({
 const leaveRequestRepo = new LeaveRequestRepository()
 const balanceRepo = new LeaveBalanceRepository()
 const approvalLogRepo = new LeaveApprovalLogRepository()
-const employeeRepo = new EmployeeRepository()
-
-const leaveService = new LeaveApprovalService(
-  leaveRequestRepo,
-  balanceRepo,
-  approvalLogRepo,
-  employeeRepo
-)
+function withLeaveService<T>(action: (service: LeaveApprovalService) => Promise<T>, applicant?: string) {
+  return withTransaction(async client => {
+    if (applicant) {
+      // Serialize overlapping applications across leave types, including those without balances.
+      await client.query('SELECT id FROM employee_refs WHERE id = $1 FOR NO KEY UPDATE', [applicant])
+    }
+    return action(new LeaveApprovalService(
+      new LeaveRequestRepository(client),
+      new LeaveBalanceRepository(client),
+      new LeaveApprovalLogRepository(client),
+      new EmployeeRepository(client)
+    ))
+  })
+}
 
 export class LeaveController {
   /**
@@ -52,16 +59,11 @@ export class LeaveController {
   static async applyLeave(req: Request, res: Response, next: NextFunction) {
     try {
       const data = applyLeaveSchema.parse(req.body)
+      if (!req.user || (!req.user.isAdmin && req.user.employeeId !== data.employeeId)) {
+        throw new ForbiddenError('You can only apply for your own leave')
+      }
 
-      const { leaveRequest, validation } = await leaveService.applyLeave({
-        employeeId: data.employeeId,
-        leaveType: data.leaveType,
-        startDate: data.startDate,
-        endDate: data.endDate,
-        reason: data.reason,
-        isHalfDay: data.isHalfDay,
-        halfDayType: data.halfDayType
-      })
+      const { leaveRequest, validation } = await withLeaveService(service => service.applyLeave(data), data.employeeId)
 
       res.status(201).json({
         data: leaveRequest,
@@ -71,7 +73,7 @@ export class LeaveController {
         }
       })
     } catch (error) {
-      next(error)
+      next(error instanceof LeaveConflictError ? new ConflictError(error.message) : error)
     }
   }
 
@@ -83,16 +85,16 @@ export class LeaveController {
       const { id } = req.params
       const data = reviewLeaveSchema.parse(req.body)
 
-      if (!req.user?.employeeId) {
+      const approverId = req.user?.employeeId
+      if (!approverId) {
         throw new ForbiddenError('Approver ID is required')
       }
 
-      const { leaveRequest, approvalLog } = await leaveService.reviewLeave({
+      const { leaveRequest, approvalLog } = await withLeaveService(service => service.reviewLeave({
         leaveRequestId: id,
-        approverId: req.user.employeeId,
-        action: data.action,
-        notes: data.notes
-      })
+        approverId,
+        ...data
+      }))
 
       res.json({
         data: leaveRequest,
@@ -101,7 +103,7 @@ export class LeaveController {
         }
       })
     } catch (error) {
-      next(error)
+      next(error instanceof LeaveConflictError ? new ConflictError(error.message) : error)
     }
   }
 
@@ -112,15 +114,16 @@ export class LeaveController {
     try {
       const { id } = req.params
 
-      if (!req.user?.employeeId) {
+      const employeeId = req.user?.employeeId
+      if (!employeeId) {
         throw new ForbiddenError('Employee ID is required')
       }
 
-      const leaveRequest = await leaveService.cancelLeave(id, req.user.employeeId)
+      const leaveRequest = await withLeaveService(service => service.cancelLeave(id, employeeId))
 
       res.json({ data: leaveRequest })
     } catch (error) {
-      next(error)
+      next(error instanceof LeaveConflictError ? new ConflictError(error.message) : error)
     }
   }
 

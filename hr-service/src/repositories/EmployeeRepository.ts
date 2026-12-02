@@ -2,8 +2,8 @@
  * Employee Repository
  */
 
-import { v4 as uuidv4 } from 'uuid'
-import { query } from '../config/database.js'
+import type pg from 'pg'
+import { pool } from '../config/database.js'
 import type { DbEmployeeRef } from '../types/database.js'
 import type { IEmployeeRepository } from '@gym-nexus/hr-business-logic'
 
@@ -15,8 +15,10 @@ interface EmployeeInfo {
 }
 
 export class EmployeeRepository implements IEmployeeRepository {
+  constructor(private readonly db: pg.Pool | pg.PoolClient = pool) {}
+
   async findById(id: string): Promise<EmployeeInfo | null> {
-    const result = await query<DbEmployeeRef>(
+    const result = await this.db.query<DbEmployeeRef>(
       'SELECT * FROM employee_refs WHERE id = $1',
       [id]
     )
@@ -37,7 +39,7 @@ export class EmployeeRepository implements IEmployeeRepository {
   }
 
   async findByExternalId(externalId: string): Promise<EmployeeInfo | null> {
-    const result = await query<DbEmployeeRef>(
+    const result = await this.db.query<DbEmployeeRef>(
       'SELECT * FROM employee_refs WHERE external_id = $1',
       [externalId]
     )
@@ -62,94 +64,64 @@ export class EmployeeRepository implements IEmployeeRepository {
 
   async upsertFromMainSystem(data: {
     externalId: string
+    sourceUpdatedAt: Date | string
     fullName: string
     employeeCode?: string
     branchId?: string
-    supervisorId?: string
+    supervisorId?: string | null
     employmentStatus: 'ACTIVE' | 'INACTIVE' | 'TERMINATED'
     employmentType: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT'
-  }): Promise<DbEmployeeRef> {
-    // First, try to find existing employee by external_id
-    const existing = await query<DbEmployeeRef>(
-      'SELECT * FROM employee_refs WHERE external_id = $1',
-      [data.externalId]
-    )
-
-    if (existing.rows[0]) {
-      // Update existing
-      const result = await query<DbEmployeeRef>(
-        `UPDATE employee_refs SET
-          full_name = $2,
-          employee_code = $3,
-          branch_id = $4,
-          supervisor_id = (
-            SELECT id FROM employee_refs WHERE external_id = $5
-          ),
-          employment_status = $6,
-          employment_type = $7,
-          synced_at = NOW()
-        WHERE external_id = $1
-        RETURNING *`,
-        [
-          data.externalId,
-          data.fullName,
-          data.employeeCode,
-          data.branchId,
-          data.supervisorId,
-          data.employmentStatus,
-          data.employmentType
-        ]
-      )
-      return result.rows[0]!
-    }
-
-    // Create new
-    const id = uuidv4()
-    const result = await query<DbEmployeeRef>(
+  }) {
+    const result = await this.db.query<DbEmployeeRef>(
       `INSERT INTO employee_refs (
-        id, external_id, full_name, employee_code, branch_id,
-        supervisor_id, employment_status, employment_type
+        external_id, full_name, employee_code, branch_id,
+        pending_supervisor_external_id, employment_status, employment_type, source_updated_at
       ) VALUES (
-        $1, $2, $3, $4, $5,
-        (SELECT id FROM employee_refs WHERE external_id = $6),
-        $7, $8
+        $1, $2, $3, $4,
+        $5, $6, $7, $8
       )
+      ON CONFLICT (external_id) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
+        employee_code = EXCLUDED.employee_code,
+        branch_id = EXCLUDED.branch_id,
+        supervisor_id = CASE WHEN $9 THEN NULL ELSE employee_refs.supervisor_id END,
+        pending_supervisor_external_id = CASE WHEN $9 THEN EXCLUDED.pending_supervisor_external_id
+          ELSE employee_refs.pending_supervisor_external_id END,
+        employment_status = EXCLUDED.employment_status,
+        employment_type = EXCLUDED.employment_type,
+        synced_at = EXCLUDED.synced_at,
+        source_updated_at = EXCLUDED.source_updated_at
+      WHERE employee_refs.source_updated_at IS NULL OR employee_refs.source_updated_at < EXCLUDED.source_updated_at
       RETURNING *`,
       [
-        id,
         data.externalId,
         data.fullName,
         data.employeeCode,
         data.branchId,
         data.supervisorId,
         data.employmentStatus,
-        data.employmentType
+        data.employmentType,
+        data.sourceUpdatedAt,
+        data.supervisorId !== undefined
       ]
     )
-    return result.rows[0]!
+    // Either party can arrive last. A replay also completes a previously interrupted link.
+    await this.db.query(
+      `UPDATE employee_refs employee SET supervisor_id = supervisor.id, pending_supervisor_external_id = NULL
+       FROM employee_refs supervisor
+       WHERE employee.pending_supervisor_external_id = supervisor.external_id
+         AND employee.id <> supervisor.id
+         AND (employee.external_id = $1 OR supervisor.external_id = $1)`, [data.externalId]
+    )
+    const current = await this.db.query<DbEmployeeRef>('SELECT * FROM employee_refs WHERE external_id = $1', [data.externalId])
+    return { ...current.rows[0]!, applied: result.rows.length > 0 }
   }
 
-  async findAll(options?: {
-    branchId?: string
-    status?: string
-  }): Promise<DbEmployeeRef[]> {
-    let sql = 'SELECT * FROM employee_refs WHERE 1=1'
-    const params: unknown[] = []
-    let paramIndex = 1
-
-    if (options?.branchId) {
-      sql += ` AND branch_id = $${paramIndex++}`
-      params.push(options.branchId)
-    }
-
-    if (options?.status) {
-      sql += ` AND employment_status = $${paramIndex++}`
-      params.push(options.status)
-    }
-
-    sql += ' ORDER BY full_name'
-
-    const result = await query<DbEmployeeRef>(sql, params)
-    return result.rows
+  async getSyncStatus() {
+    const { rows } = await this.db.query<{ totalEmployees: string; lastSyncAt: Date | null }>(
+      'SELECT COUNT(*) AS "totalEmployees", MAX(synced_at) AS "lastSyncAt" FROM employee_refs'
+    )
+    const { totalEmployees, lastSyncAt } = rows[0]!
+    return { totalEmployees: Number(totalEmployees), lastSyncAt }
   }
 }

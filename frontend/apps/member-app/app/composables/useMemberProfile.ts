@@ -68,6 +68,7 @@ export function toProfileUpdateBody(updates: MemberProfileUpdate): Record<string
 }
 
 export const useMemberProfile = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader } = useMemberAuth()
@@ -79,7 +80,7 @@ export const useMemberProfile = () => {
   const fetchProfile = async (): Promise<MemberProfile | null> => {
     isLoading.value = true
     try {
-      const response = await $fetch<MemberMeResponse>(`${apiUrl}/api/member/me`, {
+      const response = await sessionFetch<MemberMeResponse>(`${apiUrl}/api/member/me`, {
         headers: getAuthHeader(),
       })
       profile.value = response.success && response.data?.member ? toMemberProfile(response.data) : null
@@ -93,7 +94,7 @@ export const useMemberProfile = () => {
   const updateProfile = async (updates: MemberProfileUpdate) => {
     const body = toProfileUpdateBody(updates)
     if (Object.keys(body).length === 0) return
-    await $fetch(`${apiUrl}/api/member/me`, {
+    await sessionFetch(`${apiUrl}/api/member/me`, {
       method: 'PUT',
       headers: getAuthHeader(),
       body,

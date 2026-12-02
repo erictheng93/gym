@@ -1,3 +1,4 @@
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -91,7 +92,7 @@ app.get('/', async (c) => {
   }
 
   if (activeOnly) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday();
     conditions.push(eq(campaigns.isActive, true));
     conditions.push(lte(campaigns.startDate, today));
     conditions.push(gte(campaigns.endDate, today));
@@ -259,7 +260,7 @@ app.delete('/:id', requireRole('admin'), async (c) => {
 app.get('/active/list', async (c) => {
   const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   const conditions = [
     eq(campaigns.tenantId, tenantId),

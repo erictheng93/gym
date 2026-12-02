@@ -133,6 +133,15 @@ export const useMembers = () => {
     return promise
   }
 
+  const fetchMemberOptions = async (search = '') => {
+    try {
+      return (await listMembers({ page: 1, limit: 20, search: search.trim() })).rows
+    } catch (error) {
+      handleError(error, { context: 'useMembers.fetchMemberOptions', customMessage: MESSAGES.ERRORS.MEMBER_FETCH_FAILED })
+      return []
+    }
+  }
+
   /** Server-side search (name, code, phone, email) that leaves the shared list state alone */
   const searchMembers = async (search: string, limit = 5): Promise<ApiMember[]> => {
     const query = search.trim()
@@ -248,6 +257,7 @@ export const useMembers = () => {
     isLoading,
     totalCount,
     fetchMembers,
+    fetchMemberOptions,
     searchMembers,
     findMemberByCode,
     getMember,

@@ -1,0 +1,72 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { computed, onMounted, ref, watch } from 'vue'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { MESSAGES } from '~/constants'
+import MakeupPage from './makeup.vue'
+
+const fixture = { id: 'request', employee: { full_name: '員工' }, makeup_type: 'CHECK_IN',
+  request_status: 'PENDING', target_date: '2026-03-10', requested_check_in: '08:00' }
+const actions = {
+  reviewMakeup: vi.fn(), cancelMakeup: vi.fn(), fetchMakeupRequests: vi.fn(), fetchPendingMakeupApprovals: vi.fn(),
+  makeupRequests: ref([fixture]), pendingMakeupApprovals: ref([fixture]), makeupTotalCount: ref(1), isMakeupLoading: ref(false)
+}
+vi.mock('~/composables/hr', () => ({ useMakeupRequests: () => actions }))
+const toast = { success: vi.fn(), error: vi.fn() }
+const confirm = vi.fn()
+beforeEach(() => {
+  vi.clearAllMocks()
+  for (const [key, value] of Object.entries({ computed, ref, onMounted, watch })) vi.stubGlobal(key, value)
+  vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('useAuth', () => ({ currentEmployee: ref({ id: 'actor' }), checkAuth: vi.fn() }))
+  vi.stubGlobal('useToast', () => toast)
+  vi.stubGlobal('useConfirm', () => ({ confirm }))
+})
+const mountPage = () => mount(MakeupPage, { global: { stubs: {
+  PageContainer: { template: '<div><slot /></div>' }, teleport: true, NuxtLink: true, AppBadge: true,
+  EmptyState: true, LoadingState: true, DataPagination: true
+} } })
+
+it.each([['APPROVE', '.btn-success'], ['REJECT', '.btn-error-outline']])('keeps notes after a failed %s and retries from the same dialog', async (action, selector) => {
+  const wrapper = mountPage()
+  await flushPromises()
+  await wrapper.findAll('button.tab')[1]!.trigger('click')
+  await wrapper.get('.approval-actions ' + selector).trigger('click')
+  await wrapper.get('textarea').setValue('已確認')
+  actions.reviewMakeup.mockRejectedValueOnce(new Error('Conflict')).mockResolvedValueOnce(fixture)
+  await wrapper.get('.modal-footer button:last-child').trigger('click')
+  await flushPromises()
+  expect(toast.error).toHaveBeenCalledWith(MESSAGES.ERRORS.MAKEUP_REVIEW_FAILED)
+  expect(toast.success).not.toHaveBeenCalled()
+  expect(wrapper.get('textarea').element.value).toBe('已確認')
+  await wrapper.get('.modal-footer button:last-child').trigger('click')
+  await flushPromises()
+  expect(actions.reviewMakeup).toHaveBeenLastCalledWith('request', 'actor', action, '已確認')
+  expect(wrapper.find('textarea').exists()).toBe(false)
+  expect(actions.fetchPendingMakeupApprovals).toHaveBeenCalledTimes(2)
+  wrapper.unmount()
+})
+
+it('dismisses a review without submitting and lets the applicant decline, fail, and retry cancellation', async () => {
+  const wrapper = mountPage()
+  await flushPromises()
+  await wrapper.findAll('button.tab')[1]!.trigger('click')
+  await wrapper.get('.approval-actions .btn-success').trigger('click')
+  await wrapper.get('.modal-footer .btn-ghost').trigger('click')
+  expect(actions.reviewMakeup).not.toHaveBeenCalled()
+  await wrapper.findAll('button.tab')[0]!.trigger('click')
+  const cancel = wrapper.get('[title="取消申請"]')
+  confirm.mockResolvedValueOnce(false).mockResolvedValue(true)
+  await cancel.trigger('click')
+  await flushPromises()
+  expect(actions.cancelMakeup).not.toHaveBeenCalled()
+  actions.cancelMakeup.mockRejectedValueOnce(new Error('已處理')).mockResolvedValueOnce(fixture)
+  await cancel.trigger('click')
+  await flushPromises()
+  expect(toast.error).toHaveBeenCalledWith('已處理')
+  expect(toast.success).not.toHaveBeenCalled()
+  await cancel.trigger('click')
+  await flushPromises()
+  expect(actions.cancelMakeup).toHaveBeenLastCalledWith('request', 'actor')
+  expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.MAKEUP_CANCELLED)
+  wrapper.unmount()
+})

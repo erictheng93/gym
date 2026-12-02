@@ -523,107 +523,16 @@ describe('useAttendance', () => {
   })
 
   describe('fetchTodayAttendanceSummary', () => {
-    it('應該扣除請假人數計算尚未打卡人數，且不會小於 0', async () => {
-      const respond = (employees: number, attendances: object[], onLeave: number) => {
-        mockFetchInstance.readItems.mockImplementation(async (collection: string) => {
-          if (collection === 'employees') return { data: [], total: employees }
-          if (collection === 'attendances') return { data: attendances, total: attendances.length }
-          return { data: [], total: onLeave }
-        })
-      }
-
-      const { fetchTodayAttendanceSummary } = useAttendance()
-
-      respond(10, [{ check_in: '09:00' }, { check_in: '09:05', check_out: '18:00' }], 3)
-      expect(await fetchTodayAttendanceSummary()).toEqual({
-        totalEmployees: 10,
-        checkedIn: 2,
-        notCheckedIn: 5,
-        checkedOut: 1,
-        late: 0,
-        onLeave: 3
-      })
-
-      // More check-ins + leave than employees must clamp to 0
-      respond(2, [{ check_in: '09:00' }, { check_in: '09:05' }], 1)
-      expect((await fetchTodayAttendanceSummary('branch-x')).notCheckedIn).toBe(0)
-    })
-
-    it('應該返回今日考勤概況', async () => {
-      // Mock employees
-      mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: [{ id: 'emp-1' }, { id: 'emp-2' }, { id: 'emp-3' }],
-        total: 3
-      })
-
-      // Mock attendances
-      mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: [
-          { id: 'att-1', check_in: '09:00', check_out: null, attendance_status: 'PRESENT' },
-          { id: 'att-2', check_in: '09:30', check_out: '18:00', attendance_status: 'LATE' }
-        ],
-        total: 2
-      })
-
-      // Mock leave requests
-      mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: [],
-        total: 0
-      })
-
+    it('取得指定分店的出勤摘要並保留最後一次成功結果', async () => {
+      const summary = { totalEmployees: 5, checkedIn: 3, checkedOut: 1, notCheckedIn: 1, late: 1, onLeave: 1 }
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ data: summary }).mockRejectedValueOnce(new Error('離線'))
       const { fetchTodayAttendanceSummary, todayAttendanceSummary } = useAttendance()
-
-      const result = await fetchTodayAttendanceSummary()
-
-      expect(result).toEqual({
-        totalEmployees: 3,
-        checkedIn: 2,
-        notCheckedIn: 1,
-        checkedOut: 1,
-        late: 1,
-        onLeave: 0
+      expect(await fetchTodayAttendanceSummary('branch-1')).toEqual(summary)
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/hr/attendance-summary', {
+        params: { date: expect.any(String), branch_id: 'branch-1' }
       })
-      expect(todayAttendanceSummary.value).toEqual(result)
-    })
-
-    it('應該支援分店過濾', async () => {
-      mockFetchInstance.readItems
-        .mockResolvedValueOnce({ data: [], total: 0 })
-        .mockResolvedValueOnce({ data: [], total: 0 })
-        .mockResolvedValueOnce({ data: [], total: 0 })
-
-      const { fetchTodayAttendanceSummary } = useAttendance()
-
-      await fetchTodayAttendanceSummary('branch-1')
-
-      expect(mockFetchInstance.readItems).toHaveBeenCalledWith(
-        'employees',
-        expect.objectContaining({
-          filter: expect.objectContaining({
-            branch_id: 'branch-1'
-          })
-        })
-      )
-    })
-
-    it('應該在錯誤時返回零值', async () => {
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-      mockFetchInstance.readItems.mockRejectedValueOnce(new Error('Error'))
-
-      const { fetchTodayAttendanceSummary } = useAttendance()
-
-      const result = await fetchTodayAttendanceSummary()
-
-      expect(result).toEqual({
-        totalEmployees: 0,
-        checkedIn: 0,
-        notCheckedIn: 0,
-        checkedOut: 0,
-        late: 0,
-        onLeave: 0
-      })
-
-      consoleErrorSpy.mockRestore()
+      await expect(fetchTodayAttendanceSummary('branch-1')).rejects.toThrow('離線')
+      expect(todayAttendanceSummary.value).toEqual(summary)
     })
   })
 

@@ -1,3 +1,7 @@
+import { isDeviceActive } from '../services/device-sessions.js';
+import { validAccount } from '../services/auth-cache.js';
+import { db, members } from '../db/index.js';
+import { eq } from 'drizzle-orm';
 import { MiddlewareHandler } from 'hono';
 import { verifyMemberAccessToken } from '../services/member-jwt.js';
 import type { MemberInfo } from '../services/member-jwt.js';
@@ -24,7 +28,7 @@ export const memberAuthMiddleware: MiddlewareHandler = async (c, next) => {
     return next();
   }
 
-  const member = verifyMemberAccessToken(token);
+  const member = await getMemberFromToken(token, c.req.method === 'GET' || c.req.method === 'HEAD');
   c.set('member', member);
   return next();
 };
@@ -50,7 +54,14 @@ export const requireMember: MiddlewareHandler = async (c, next) => {
  * Extract member ID from token without full middleware chain
  * Useful for optional auth endpoints
  */
-export function getMemberFromToken(token: string | undefined): MemberInfo | null {
+export async function getMemberFromToken(token: string | undefined, allowCache = false): Promise<MemberInfo | null> {
   if (!token) return null;
-  return verifyMemberAccessToken(token);
+  const info = verifyMemberAccessToken(token);
+  if (!info || !await isDeviceActive('member', info.sessionId)) return null;
+  const valid = await validAccount(`member:${info.id}:${info.tokenVersion}`, allowCache, async () => {
+    const [row] = await db.select({ version: members.tokenVersion, status: members.status })
+      .from(members).where(eq(members.id, info.id)).limit(1);
+    return !!row && row.version === info.tokenVersion && row.status !== 'BANNED';
+  });
+  return valid ? info : null;
 }

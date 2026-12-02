@@ -2,6 +2,30 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { generateCsv, type ExportColumn } from '../src/services/export.js';
 import { generateOtp } from '../src/services/otp.js';
 
+it('requires MEMBER_APP_URL before the production API listens', async () => {
+  const serve = vi.fn();
+  vi.doMock('@hono/node-server', () => ({ serve }));
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('ENABLE_CRON', 'false');
+  vi.stubEnv('MEMBER_JWT_SECRET', 'm'.repeat(40));
+  vi.stubEnv('COACH_JWT_SECRET', 'c'.repeat(40));
+  vi.stubEnv('CHECKIN_QR_SECRET', 'q'.repeat(40));
+  try {
+    vi.stubEnv('MEMBER_APP_URL', '  ');
+    vi.resetModules();
+    await expect(import('../src/app.js')).rejects.toThrow('MEMBER_APP_URL');
+    expect(serve).not.toHaveBeenCalled();
+    vi.stubEnv('MEMBER_APP_URL', 'https://members.example.test');
+    vi.resetModules();
+    await import('../src/app.js');
+    expect(serve).toHaveBeenCalledOnce();
+  } finally {
+    vi.doUnmock('@hono/node-server');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});
+
 // Regression tests for security issues #7 (OTP), #9 (JWT secrets), #10 (CSV injection)
 
 describe('CSV formula injection (#10)', () => {

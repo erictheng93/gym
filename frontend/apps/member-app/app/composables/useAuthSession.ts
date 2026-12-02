@@ -1,3 +1,4 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useAuthSession - Member Session State Composable
  *
@@ -69,12 +70,24 @@ export function toCurrentMember(data: MemberMeResponse['data']): CurrentMember {
   }
 }
 
-let inFlightFetchMemberPromise: Promise<boolean> | null = null
+function profileCacheKey(token: string | null | undefined) {
+  if (!token) return null
+  try {
+    const { sub, exp, tokenVersion = 0 } = JSON.parse(atob(token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
+    if (typeof sub !== 'string' || !(exp > Date.now() / 1000)) return null
+    return `member:profile:${sub}:${tokenVersion}`
+  } catch {
+    return null
+  }
+}
 
 export const useAuthSession = () => {
+  let inFlightFetchMemberPromise: Promise<boolean> | null = null
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
-  const { refreshAccessToken, accessToken } = useAuthTokens()
+  const sessionFetch = useSessionFetch()
+  const { accessToken, refreshToken } = useAuthTokens()
+  const { getCache, setCache, deleteCache } = useOfflineSync()
 
   const member = useState<CurrentMember | null>('current_member', () => null)
   const isAuthenticated = computed(() => !!member.value)
@@ -100,55 +113,51 @@ export const useAuthSession = () => {
   /**
    * Fetch current member profile
    * @param token - Optional token to use instead of reading from cookie
-   * @param retryCount - Internal retry counter
    */
-  const fetchMember = async (token?: string, retryCount = 0): Promise<boolean> => {
+  const fetchMember = async (token?: string): Promise<boolean> => {
     const authToken = token || accessToken.value
-    if (!authToken) {
+    const cacheKey = profileCacheKey(token || refreshToken?.value || authToken)
+    if (!authToken && !refreshToken?.value) {
       member.value = null
       return false
     }
 
     // Reuse in-flight promise when using default ambient token without retry
-    if (!token && retryCount === 0 && inFlightFetchMemberPromise) {
+    if (!token && inFlightFetchMemberPromise) {
       return inFlightFetchMemberPromise
     }
 
     const promise = (async (): Promise<boolean> => {
       try {
-        const response = await $fetch<MemberMeResponse>(`${apiUrl}/api/member/me`, {
-          headers: {
-            'X-Member-Token': authToken,
-          },
+        const response = await sessionFetch<MemberMeResponse>(`${apiUrl}/api/member/me`, {
+          headers: authToken ? { 'X-Member-Token': authToken } : {},
         })
 
         if (response.success && response.data?.member) {
-          member.value = toCurrentMember(response.data)
+          const profile = toCurrentMember(response.data)
+          member.value = profile
+          if (cacheKey) await setCache(cacheKey, profile, 24 * 60 * 60 * 1000)
           return true
         } else {
           member.value = null
           return false
         }
-      } catch {
-        // Try to refresh token (only once to prevent infinite loop)
-        if (retryCount < 1) {
-          const refreshed = await refreshAccessToken()
-          if (refreshed) {
-            // Retry fetching member with the new token
-            return await fetchMember(undefined, retryCount + 1)
-          }
+      } catch (error) {
+        if (cacheKey && isRetryableError(error)) {
+          member.value = await getCache<CurrentMember>(cacheKey)
+          return !!member.value
         }
-
+        if (cacheKey) await deleteCache(cacheKey)
         member.value = null
         return false
       } finally {
-        if (!token && retryCount === 0) {
+        if (!token) {
           inFlightFetchMemberPromise = null
         }
       }
     })()
 
-    if (!token && retryCount === 0) {
+    if (!token) {
       inFlightFetchMemberPromise = promise
     }
 

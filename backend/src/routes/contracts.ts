@@ -1,3 +1,4 @@
+import { addDays, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
-import { generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
+import { exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
 import { recalculateContractPayment, toCents } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
@@ -200,7 +201,7 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 
   if (plan.planType === 'TIME_BASED' && plan.durationMonths) {
     const start = new Date(startDate);
-    start.setMonth(start.getMonth() + plan.durationMonths);
+    start.setUTCMonth(start.getUTCMonth() + plan.durationMonths);
     endDate = start.toISOString().slice(0, 10);
   } else if (plan.planType === 'COUNT_BASED' && plan.classCounts) {
     remainingCounts = plan.classCounts;
@@ -209,36 +210,49 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
   // Default endDate to 1 year from start if not provided (for count-based plans)
   if (!endDate) {
     const start = new Date(startDate);
-    start.setFullYear(start.getFullYear() + 1);
+    start.setUTCFullYear(start.getUTCFullYear() + 1);
     endDate = start.toISOString().slice(0, 10);
   }
 
   return { endDate, remainingCounts };
 }
 
-/** Contract number from the tenant's current contract count (same scheme as POST /) */
-function formatContractNo(contractCount: number) {
-  return `C${new Date().getFullYear()}${String(contractCount + 1).padStart(6, '0')}`;
-}
-
-async function nextContractNo(tx: DbTransaction, branchIds: string[]) {
-  const [countResult] = await tx
-    .select(COUNT_SELECT)
-    .from(contracts)
-    .where(branchIds.length === 1 ? eq(contracts.branchId, branchIds[0]) : inArray(contracts.branchId, branchIds));
-  return formatContractNo(Number(countResult?.count || 0));
-}
-
-/** YYYY-MM-DD plus n days, in UTC (date-only strings parse as UTC midnight) */
-function addUtcDays(date: string, days: number) {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
+async function nextContractNo(tx: DbTransaction) {
+  const prefix = `C${localToday().slice(0, 4)}`;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${prefix}), hashtext('contract_no'))`);
+  const [row] = await tx.select({
+    next: sql<string>`(coalesce(max(substring(${contracts.contractNo} from 6)::numeric), 0) + 1)::text`,
+  }).from(contracts).where(sql`${contracts.contractNo} ~ ${`^${prefix}[0-9]+$`}`);
+  return prefix + row!.next.padStart(6, '0');
 }
 
 /** Whole days from a to b (end-exclusive), both YYYY-MM-DD, in UTC */
 function utcDaysBetween(a: string, b: string) {
   return Math.round((Date.parse(b) - Date.parse(a)) / (1000 * 60 * 60 * 24));
+}
+
+function listConditions(branchIds: string[], branchId?: string, status?: string, search?: string) {
+  const branchCondition = branchIds.length === 1
+    ? eq(contracts.branchId, branchIds[0])
+    : inArray(contracts.branchId, branchIds);
+
+  // Build where conditions (every filter narrows within the tenant's branches)
+  const conditions: SQL[] = [branchCondition];
+  if (status) {
+    // Case-insensitive status comparison using index-friendly uppercase normalization
+    // ponytail: upper+lower covers legacy lowercase rows without lower() defeating the index
+    conditions.push(inArray(contracts.status, [status.toUpperCase(), status.toLowerCase()] as typeof CONTRACT_STATUS[number][]));
+  }
+  if (branchId) conditions.push(eq(contracts.branchId, branchId));
+  if (search) {
+    const pattern = `%${search}%`;
+    conditions.push(or(
+      ilike(contracts.contractNo, pattern),
+      ilike(members.fullName, pattern),
+      ilike(members.memberCode, pattern),
+    )!);
+  }
+  return conditions;
 }
 
 app.get('/', async (c) => {
@@ -265,27 +279,8 @@ app.get('/', async (c) => {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit }, pagination: { total: 0, page, limit, totalPages: 0 } });
   }
 
-  const branchCondition = branchIds.length === 1
-    ? eq(contracts.branchId, branchIds[0])
-    : inArray(contracts.branchId, branchIds);
-
-  // Build where conditions (every filter narrows within the tenant's branches)
-  const conditions: SQL[] = [branchCondition];
-  if (status) {
-    // Case-insensitive status comparison using index-friendly uppercase normalization
-    // ponytail: upper+lower covers legacy lowercase rows without lower() defeating the index
-    conditions.push(inArray(contracts.status, [status.toUpperCase(), status.toLowerCase()] as typeof CONTRACT_STATUS[number][]));
-  }
+  const conditions = listConditions(branchIds, branchId, status, search);
   if (memberId) conditions.push(eq(contracts.memberId, memberId));
-  if (branchId) conditions.push(eq(contracts.branchId, branchId));
-  if (search) {
-    const pattern = `%${search}%`;
-    conditions.push(or(
-      ilike(contracts.contractNo, pattern),
-      ilike(members.fullName, pattern),
-      ilike(members.memberCode, pattern),
-    )!);
-  }
 
   // Determine sort order
   const orderFn = sortOrder === 'asc' ? asc(contracts.createdAt) : desc(contracts.createdAt);
@@ -323,8 +318,10 @@ app.get('/', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/export', async (c) => {
+  const ids = exportIds.safeParse(c.req.query('ids'));
+  if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
   const tenantId = c.get('tenantId')!;
-  const { status, format = 'csv' } = c.req.query();
+  const { status, branchId, search, format = 'csv' } = c.req.query();
 
   const branchIds = await getTenantBranchIds(tenantId);
 
@@ -338,16 +335,9 @@ app.get('/export', async (c) => {
     });
   }
 
-  const branchCondition = branchIds.length === 1
-    ? eq(contracts.branchId, branchIds[0])
-    : inArray(contracts.branchId, branchIds);
-
-  const conditions = [branchCondition];
-  if (status) {
-    // Case-insensitive status comparison using index-friendly uppercase normalization
-    // ponytail: upper+lower covers legacy lowercase rows without lower() defeating the index
-    conditions.push(inArray(contracts.status, [status.toUpperCase(), status.toLowerCase()] as typeof CONTRACT_STATUS[number][]));
-  }
+  if (branchId && !UUID_SCHEMA.safeParse(branchId).success) return c.json({ success: false, error: 'branchId 格式錯誤' }, 400);
+  const conditions = listConditions(branchIds, branchId, status, search);
+  if (ids.data) conditions.push(inArray(contracts.id, ids.data));
 
   const result = await db
     .select(CONTRACT_EXPORT_JOIN_SELECT)
@@ -373,7 +363,7 @@ app.get('/export', async (c) => {
     };
   }
 
-  const filename = `合約列表_${new Date().toISOString().slice(0, 10)}`;
+  const filename = `合約列表_${localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const exportResult = await generateExcel(contractsColumns, exportData, '合約列表');
@@ -458,7 +448,7 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
-  const [[member], [plan], [countResult]] = await Promise.all([
+  const [[member], [plan]] = await Promise.all([
     db
       .select(MEMBER_ID_SELECT)
       .from(members)
@@ -469,10 +459,6 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
       .from(membershipPlans)
       .where(and(eq(membershipPlans.id, data.planId), eq(membershipPlans.tenantId, tenantId)))
       .limit(1),
-    db
-      .select(COUNT_SELECT)
-      .from(contracts)
-      .where(branchIds.length === 1 ? eq(contracts.branchId, branchIds[0]) : inArray(contracts.branchId, branchIds)),
   ]);
 
   if (!member) {
@@ -483,14 +469,13 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
     return c.json({ success: false, error: '會籍方案不存在' }, 404);
   }
 
-  const contractNo = formatContractNo(Number(countResult?.count || 0));
   const { endDate, remainingCounts } = computeContractTerm(plan, data.startDate, data.endDate);
 
-  const [newContract] = await db.insert(contracts).values({
-    contractNo,
+  const [newContract] = await db.transaction(async tx => tx.insert(contracts).values({
+    contractNo: await nextContractNo(tx),
     memberId: data.memberId,
     planId: data.planId,
-    signDate: new Date().toISOString().slice(0, 10),
+    signDate: localToday(),
     startDate: data.startDate,
     endDate,
     originalEndDate: endDate,
@@ -502,7 +487,7 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
     branchId: data.branchId,
     notes: data.notes,
     tenantId,
-  }).returning(CONTRACT_RETURNING);
+  }).returning(CONTRACT_RETURNING));
 
   return c.json({ success: true, data: newContract }, 201);
 });
@@ -615,12 +600,7 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
     (Date.parse(data.endDate) - Date.parse(data.startDate)) / (1000 * 60 * 60 * 24)
   );
 
-  let newEndDate = contract.endDate;
-  if (contract.endDate) {
-    const currentEnd = new Date(contract.endDate);
-    currentEnd.setUTCDate(currentEnd.getUTCDate() + daysAffected);
-    newEndDate = currentEnd.toISOString().slice(0, 10);
-  }
+  const newEndDate = contract.endDate ? addDays(contract.endDate, daysAffected) : contract.endDate;
 
   // One transaction, and only an ACTIVE contract moves: a concurrent second pause
   // finds no row and can't extend endDate twice or leave an orphan log.
@@ -686,7 +666,7 @@ app.post('/:id/resume', async (c) => {
   }
 
   const branchIds = await getTenantBranchIds(tenantId);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   // One transaction behind the row lock: a concurrent second resume waits, then
   // finds the contract ACTIVE and writes nothing.
@@ -712,7 +692,7 @@ app.post('/:id/resume', async (c) => {
     if (pauseLog?.startDate && pauseLog.endDate) {
       const plannedDays = pauseLog.daysAffected ?? utcDaysBetween(pauseLog.startDate, pauseLog.endDate);
       actualDays = Math.min(Math.max(utcDaysBetween(pauseLog.startDate, today), 0), plannedDays);
-      newEndDate = addUtcDays(contract.endDate, actualDays - plannedDays);
+      newEndDate = addDays(contract.endDate, actualDays - plannedDays);
       reason = actualDays < plannedDays
         ? `提前恢復：實際暫停 ${actualDays} 天（原預計 ${plannedDays} 天），到期日 ${contract.endDate} → ${newEndDate}`
         : `恢復合約：暫停 ${actualDays} 天`;
@@ -837,7 +817,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
 
   const branchIds = await getTenantBranchIds(tenantId);
   const reason = data.reason || '合約終止';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
     const contract = await lockContract(tx, id, tenantId, branchIds);
@@ -944,10 +924,7 @@ app.post('/:id/extend', zValidator('json', extendContractSchema), async (c) => {
       return { ok: false, status: 400, error: '只有有效或暫停中的合約可以延期' } satisfies TxFailure;
     }
 
-    // Date-only strings parse as UTC midnight; stay in UTC so the server TZ can't shift days.
-    const newEnd = new Date(`${contract.endDate}T00:00:00Z`);
-    newEnd.setUTCDate(newEnd.getUTCDate() + data.days);
-    const newEndDate = newEnd.toISOString().slice(0, 10);
+    const newEndDate = addDays(contract.endDate, data.days);
 
     const [updated] = await tx
       .update(contracts)
@@ -1029,7 +1006,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
   }
 
   const branchIds = await getTenantBranchIds(tenantId);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
     const original = await lockContract(tx, id, tenantId, branchIds);
@@ -1077,7 +1054,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       .where(eq(contracts.id, id))
       .returning(CONTRACT_RETURNING);
 
-    const contractNo = await nextContractNo(tx, branchIds);
+    const contractNo = await nextContractNo(tx);
     const [created] = await tx.insert(contracts).values({
       contractNo,
       memberId: recipient.id,
@@ -1186,7 +1163,7 @@ app.post('/:id/renew', async (c) => {
   }
 
   const branchIds = await getTenantBranchIds(tenantId);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
     const old = await lockContract(tx, id, tenantId, branchIds);
@@ -1207,7 +1184,7 @@ app.post('/:id/renew', async (c) => {
     }
 
     const expired = old.status === 'EXPIRED' || old.endDate < today;
-    const startDate = expired ? today : addUtcDays(old.endDate, 1);
+    const startDate = expired ? today : addDays(old.endDate, 1);
 
     const [existingDraft] = await tx
       .select(CONTRACT_BRANCH_CHECK_SELECT)
@@ -1225,7 +1202,7 @@ app.post('/:id/renew', async (c) => {
     }
 
     const { endDate, remainingCounts } = computeContractTerm(plan, startDate);
-    const contractNo = await nextContractNo(tx, branchIds);
+    const contractNo = await nextContractNo(tx);
 
     const [created] = await tx.insert(contracts).values({
       contractNo,

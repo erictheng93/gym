@@ -38,6 +38,13 @@ export default defineNuxtConfig({
   extends: ['../../packages/ui'],
 
   modules: ['@vite-pwa/nuxt'],
+  hooks: {
+    'build:manifest'(manifest) {
+      for (const chunk of Object.values(manifest)) {
+        if (chunk.file.includes('sentry-vendor.')) chunk.prefetch = false
+      }
+    }
+  },
 
   // Vite aliases for proper path resolution
   alias: {
@@ -161,6 +168,8 @@ export default defineNuxtConfig({
       ]
     },
     workbox: {
+      importScripts: ['/push-events.js'],
+      globIgnores: ['**/sentry-vendor.*.js'],
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
       runtimeCaching: [
         {
@@ -211,6 +220,7 @@ export default defineNuxtConfig({
 
   // Security headers
   routeRules: {
+    '/': { ssr: false, prerender: true },
     '/**': {
       headers: {
         'X-Frame-Options': 'DENY',
@@ -268,7 +278,14 @@ export default defineNuxtConfig({
   // Vite configuration with chunk splitting
   vite: {
     $client: {
-      build: { rollupOptions: { output: { manualChunks } } },
+      build: {
+        rollupOptions: {
+          output: {
+            manualChunks,
+            chunkFileNames: chunk => chunk.name === 'sentry-vendor' ? '_nuxt/sentry-vendor.[hash].js' : '_nuxt/[hash].js',
+          },
+        },
+      },
     },
     server: {
       fs: {

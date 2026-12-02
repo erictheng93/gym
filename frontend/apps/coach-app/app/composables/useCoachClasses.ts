@@ -1,3 +1,4 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useCoachClasses - Coach Classes Management Composable
  *
@@ -5,12 +6,12 @@
  * Supports offline caching and attendance queue for unreliable network conditions.
  */
 
-import type { ClassBooking } from '../types/coach'
+import type { CoachSession } from '../types/coach'
 import { deduplicateRequest } from '../utils/debounce'
 
 interface ClassesResponse {
   success: boolean
-  data: ClassBooking[]
+  data: CoachSession[]
   meta: {
     total: number
     limit: number
@@ -20,19 +21,13 @@ interface ClassesResponse {
 
 interface ClassDetailResponse {
   success: boolean
-  data: ClassBooking & {
-    cancelled_at?: string
-    cancel_reason?: string
-    record?: {
+  data: Omit<CoachSession, 'bookings'> & {
+    bookings: (CoachSession['bookings'][number] & {
       id: string
-      class_date: string
-      warmup_content?: string
-      main_content?: Record<string, unknown>
-      cooldown_content?: string
-      member_condition?: string
-      coach_notes?: string
-      next_plan?: string
-    }
+      member_phone?: string
+      member_email?: string
+      record?: { coach_notes?: string; next_plan?: string }
+    })[]
     lesson_plan?: {
       id: string
       title: string
@@ -47,7 +42,7 @@ interface ClassDetailResponse {
 interface ScheduleResponse {
   success: boolean
   data: {
-    bookings: ClassBooking[]
+    bookings: CoachSession[]
     availability: Array<{
       day_of_week: number
       start_time: string
@@ -60,7 +55,7 @@ interface ScheduleResponse {
 const CACHE_KEYS = {
   classes: 'coach:classes',
   classDetail: 'coach:class',
-  schedule: 'coach:schedule',
+  schedule: 'coach:schedule:v2',
 } as const
 
 const CACHE_TTL = {
@@ -69,14 +64,21 @@ const CACHE_TTL = {
   schedule: 15 * 60 * 1000,   // 15 min
 } as const
 
+function actionError(error: unknown, fallback: string) {
+  const data = (error as { data?: { message?: string; error?: string } })?.data
+  return { success: false, message: data?.message || data?.error || fallback }
+}
+
 export const useCoachClasses = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader } = useCoachAuth()
   const { isOnline, getCache, setCache, queueMarkAttendance, queueCancelClass } = useOfflineSync()
 
-  const classes = ref<ClassBooking[]>([])
-  const schedule = ref<{ classes: ClassBooking[]; availability: Array<{ day_of_week: number; start_time: string; end_time: string; is_available: boolean }> } | null>(null)
+  const classes = ref<CoachSession[]>([])
+  let latestListRequest = 0
+  const schedule = ref<{ classes: CoachSession[]; availability: Array<{ day_of_week: number; start_time: string; end_time: string; is_available: boolean }> } | null>(null)
   const loading = ref(false)
   const total = ref(0)
   const isOfflineData = ref(false)
@@ -90,52 +92,43 @@ export const useCoachClasses = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
-    const dedupKey = `coach:fetchClasses:${JSON.stringify(params || {})}`
-    loading.value = true
-    isOfflineData.value = false
+    const request = ++latestListRequest
+    const offset = params?.offset ?? 0
     const cacheKey = `${CACHE_KEYS.classes}:${JSON.stringify(params || {})}`
-
+    loading.value = true
     try {
-      if (!isOnline.value) {
-        const cached = await getCache<ClassesResponse>(cacheKey)
-        if (cached) {
-          classes.value = cached.data
-          total.value = cached.meta.total
-          isOfflineData.value = true
-          return
+      let response: ClassesResponse | null = null
+      let fromCache = false
+      try {
+        if (isOnline.value) {
+          response = await deduplicateRequest(cacheKey, () => sessionFetch<ClassesResponse>(`${apiUrl}/api/coach/classes`, {
+            headers: getAuthHeader(), query: params,
+          }))
+          if (response.success) await setCache(cacheKey, response, CACHE_TTL.classes)
         }
-        // No cache available
+      } catch (error) {
+        if (!isRetryableError(error)) throw error
+      }
+      if (!response) {
+        response = await getCache<ClassesResponse>(cacheKey)
+        fromCache = true
+      }
+      if (request !== latestListRequest) return
+      if (response?.success) {
+        classes.value = offset ? [...classes.value.slice(0, offset), ...response.data] : response.data
+        total.value = response.meta.total
+        isOfflineData.value = fromCache
+      } else if (!offset) {
         classes.value = []
         total.value = 0
-        return
-      }
-
-      // Online: fetch + cache
-      const response = await deduplicateRequest(dedupKey, () =>
-        $fetch<ClassesResponse>(`${apiUrl}/api/coach/classes`, {
-          headers: getAuthHeader(),
-          query: params,
-        })
-      )
-
-      if (response.success) {
-        classes.value = response.data
-        total.value = response.meta.total
-        await setCache(cacheKey, response, CACHE_TTL.classes)
       }
     } catch {
-      // Network error: fallback to cache
-      const cached = await getCache<ClassesResponse>(cacheKey)
-      if (cached) {
-        classes.value = cached.data
-        total.value = cached.meta.total
-        isOfflineData.value = true
-      } else {
+      if (request === latestListRequest && !offset) {
         classes.value = []
         total.value = 0
       }
     } finally {
-      loading.value = false
+      if (request === latestListRequest) loading.value = false
     }
   }
 
@@ -151,7 +144,7 @@ export const useCoachClasses = () => {
           return await getCache<ClassDetailResponse['data']>(cacheKey)
         }
 
-        const response = await $fetch<ClassDetailResponse>(
+        const response = await sessionFetch<ClassDetailResponse>(
           `${apiUrl}/api/coach/classes/${id}`,
           {
             headers: getAuthHeader(),
@@ -163,7 +156,8 @@ export const useCoachClasses = () => {
           return response.data
         }
         return null
-      } catch {
+      } catch (error) {
+        if (!isRetryableError(error)) return null
         // Network error: fallback to cache
         return await getCache<ClassDetailResponse['data']>(cacheKey)
       }
@@ -195,7 +189,7 @@ export const useCoachClasses = () => {
       }
 
       const response = await deduplicateRequest(`coach:schedule:${JSON.stringify(params || {})}`, () =>
-        $fetch<ScheduleResponse>(
+        sessionFetch<ScheduleResponse>(
           `${apiUrl}/api/coach/schedule`,
           {
             headers: getAuthHeader(),
@@ -213,8 +207,8 @@ export const useCoachClasses = () => {
         return response.data
       }
       return null
-    } catch {
-      // Network error: fallback to cache
+    } catch (error) {
+      if (!isRetryableError(error)) return null
       const cached = await getCache<ScheduleResponse['data']>(cacheKey)
       if (cached) {
         schedule.value = {
@@ -235,7 +229,7 @@ export const useCoachClasses = () => {
    * Mark attendance with offline queue fallback
    */
   const markAttendance = async (
-    classId: string,
+    bookingId: string,
     data: {
       attended: boolean
       notes?: string
@@ -248,15 +242,16 @@ export const useCoachClasses = () => {
         next_plan?: string
       }
     }
-  ): Promise<{ success: boolean; message?: string; status?: string }> => {
+  ): Promise<{ success: boolean; message?: string; status?: string; queued?: boolean }> => {
+    const key = crypto.randomUUID()
     // Offline: queue directly
     if (!isOnline.value) {
       try {
-        await queueMarkAttendance(classId, data)
+        await queueMarkAttendance(bookingId, data, key)
         return {
           success: true,
           message: '點名已排入待同步清單，將在連線後自動處理',
-          status: data.attended ? 'ATTENDED' : 'NO_SHOW',
+          queued: true,
         }
       } catch {
         return { success: false, message: '無法排入待同步清單' }
@@ -265,29 +260,29 @@ export const useCoachClasses = () => {
 
     // Online: try direct API call
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
         status: string
-      }>(`${apiUrl}/api/coach/classes/${classId}/attendance`, {
+      }>(`${apiUrl}/api/coach/classes/${bookingId}/attendance`, {
         method: 'POST',
-        headers: getAuthHeader(),
+        headers: { ...getAuthHeader(), 'Idempotency-Key': key },
         body: data,
       })
 
       return response
     } catch (error: unknown) {
+      if (!isRetryableError(error)) return actionError(error, '點名失敗')
       // Network error while online: queue as fallback
       try {
-        await queueMarkAttendance(classId, data)
+        await queueMarkAttendance(bookingId, data, key)
         return {
           success: true,
           message: '網路異常，點名已排入待同步清單',
-          status: data.attended ? 'ATTENDED' : 'NO_SHOW',
+          queued: true,
         }
       } catch {
-        const message = (error as { data?: { message?: string } })?.data?.message || '點名失敗'
-        return { success: false, message }
+        return actionError(error, '點名失敗')
       }
     }
   }
@@ -299,10 +294,11 @@ export const useCoachClasses = () => {
     classId: string,
     reason: string
   ): Promise<{ success: boolean; message?: string }> => {
+    const key = crypto.randomUUID()
     // Offline: queue directly
     if (!isOnline.value) {
       try {
-        await queueCancelClass(classId, reason)
+        await queueCancelClass(classId, reason, key)
         return {
           success: true,
           message: '取消請求已排入待同步清單，將在連線後自動處理',
@@ -314,27 +310,27 @@ export const useCoachClasses = () => {
 
     // Online: try direct API call
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/classes/${classId}/cancel`, {
         method: 'POST',
-        headers: getAuthHeader(),
+        headers: { ...getAuthHeader(), 'Idempotency-Key': key },
         body: { reason },
       })
 
       return response
     } catch (error: unknown) {
+      if (!isRetryableError(error)) return actionError(error, '取消課程失敗')
       // Network error while online: queue as fallback
       try {
-        await queueCancelClass(classId, reason)
+        await queueCancelClass(classId, reason, key)
         return {
           success: true,
           message: '網路異常，取消請求已排入待同步清單',
         }
       } catch {
-        const message = (error as { data?: { message?: string } })?.data?.message || '取消課程失敗'
-        return { success: false, message }
+        return actionError(error, '取消課程失敗')
       }
     }
   }

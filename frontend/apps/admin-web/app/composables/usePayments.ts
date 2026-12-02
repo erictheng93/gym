@@ -1,3 +1,4 @@
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 import { useFetch } from '~/composables/core/useFetch'
 import type { Payment, PaymentMethod, PaymentRecordStatus, PaymentType } from '~/types/schema'
 import { MESSAGES, PAGES } from '~/constants'
@@ -274,7 +275,7 @@ export const usePayments = () => {
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `付款記錄_${new Date().toISOString().slice(0, 10)}.${format}`
+      link.download = `付款記錄_${toLocalDateString()}.${format}`
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)

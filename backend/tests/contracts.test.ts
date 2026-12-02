@@ -1,8 +1,9 @@
 import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { lucia } from '../src/auth/lucia.js';
 import app from '../src/app.js';
-import { db, contracts, contractLogs } from '../src/db/index.js';
+import { db, contracts, contractLogs, users } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -16,6 +17,8 @@ import {
   TEST_CONTRACT_B_ID,
   TEST_MEMBER_B_ID,
   TEST_PLAN_B_ID,
+  TEST_BRANCH_B_ID,
+  TEST_TENANT_B_ID,
 } from './helpers.js';
 
 // Activation requires a stored signature (POST /:id/signature); these tests are not
@@ -101,6 +104,32 @@ describe('Contracts API', () => {
   });
 
   describe('POST /api/contracts', () => {
+    it('issues distinct numbers to simultaneous contract creations', async () => {
+      const body = JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID,
+        branchId: TEST_BRANCH_ID, startDate: '2027-01-01', totalAmount: 1000 });
+      const create = () => authRequest('/api/contracts', { method: 'POST', token: authToken, body });
+      const results = await Promise.all([create(), create(), create()]);
+      expect(results.map(r => r.status)).toEqual([201, 201, 201]);
+      const created = await Promise.all(results.map(r => r.json()));
+      expect(new Set(created.map(c => c.data.contractNo)).size).toBe(3);
+    });
+
+    it('allocates globally unique contract numbers across tenants creating simultaneously', async () => {
+      const [admin] = await db.insert(users).values({ email: 'numbering-b@gym.test',
+        role: 'admin', tenantId: TEST_TENANT_B_ID }).returning();
+      const other = await lucia.createSession(admin.id, {});
+      const create = (token: string, branchId: string, memberId: string, planId: string) => app.request('/api/contracts', {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ branchId, memberId, planId, startDate: '2027-01-01', totalAmount: 1000 }),
+      });
+      const results = await Promise.all([create(authToken, TEST_BRANCH_ID, TEST_MEMBER_ID, TEST_PLAN_ID),
+        create(other.id, TEST_BRANCH_B_ID, TEST_MEMBER_B_ID, TEST_PLAN_B_ID)]);
+      expect(results.map(r => r.status)).toEqual([201, 201]);
+      const [first, second] = await Promise.all(results.map(r => r.json()));
+      expect(first.data.contractNo).not.toBe(second.data.contractNo);
+      expect(second.data.branchId).toBe(TEST_BRANCH_B_ID);
+    });
+
     it('should create a new contract', async () => {
       const today = new Date();
       const endDate = new Date(today);

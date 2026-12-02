@@ -1,3 +1,4 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useClasses composable
  * Handles fetching class sessions for the member booking page
@@ -147,6 +148,7 @@ const DIFFICULTY_LABELS: Record<string, string> = {
 }
 
 export const useClasses = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader } = useMemberAuth()
@@ -190,7 +192,7 @@ export const useClasses = () => {
         if (options?.endDate) params.append('endDate', options.endDate)
         if (options?.limit) params.append('limit', String(options.limit))
 
-        const response = await $fetch<SessionsResponse>(`${apiUrl}/api/member/classes/sessions?${params}`, {
+        const response = await sessionFetch<SessionsResponse>(`${apiUrl}/api/member/classes/sessions?${params}`, {
           headers: getAuthHeader(),
         })
 
@@ -199,7 +201,8 @@ export const useClasses = () => {
         upcomingSessions.value = sessions
         await setCache(cacheKey, sessions, CACHE_TTL)
         return sessions
-      } catch {
+      } catch (error) {
+        if (!isRetryableError(error)) return []
         // Network error fallback to cache
         const cached = await getCache<ClassSession[]>(cacheKey)
         if (cached) {
@@ -220,7 +223,7 @@ export const useClasses = () => {
   const getSession = async (sessionId: string): Promise<ClassSession | null> => {
     return deduplicateRequest(`member:session:${sessionId}`, async () => {
       try {
-        const response = await $fetch<{ success: boolean; data: { session: ApiClassSession } }>(
+        const response = await sessionFetch<{ success: boolean; data: { session: ApiClassSession } }>(
           `${apiUrl}/api/member/classes/sessions/${sessionId}`,
           { headers: getAuthHeader() }
         )

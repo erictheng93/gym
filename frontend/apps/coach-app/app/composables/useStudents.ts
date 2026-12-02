@@ -72,6 +72,7 @@ interface NotesResponse {
 }
 
 export const useStudents = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader } = useCoachAuth()
@@ -94,7 +95,7 @@ export const useStudents = () => {
     const dedupKey = `coach:students:${JSON.stringify(params || {})}`
     try {
       const response = await deduplicateRequest(dedupKey, () =>
-        $fetch<StudentsResponse>(`${apiUrl}/api/coach/students`, {
+        sessionFetch<StudentsResponse>(`${apiUrl}/api/coach/students`, {
           headers: getAuthHeader(),
           query: params,
         })
@@ -119,7 +120,7 @@ export const useStudents = () => {
   const getStudent = async (id: string): Promise<StudentDetailResponse['data'] | null> => {
     return deduplicateRequest(`coach:student:${id}`, async () => {
       try {
-        const response = await $fetch<StudentDetailResponse>(
+        const response = await sessionFetch<StudentDetailResponse>(
           `${apiUrl}/api/coach/students/${id}`,
           {
             headers: getAuthHeader(),
@@ -148,7 +149,7 @@ export const useStudents = () => {
     const dedupKey = `coach:student-notes:${studentId}:${JSON.stringify(params || {})}`
     return deduplicateRequest(dedupKey, async () => {
       try {
-        const response = await $fetch<NotesResponse>(
+        const response = await sessionFetch<NotesResponse>(
           `${apiUrl}/api/coach/students/${studentId}/notes`,
           {
             headers: getAuthHeader(),
@@ -176,7 +177,7 @@ export const useStudents = () => {
     }
   ): Promise<{ success: boolean; message?: string; data?: StudentNote }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
         data: StudentNote
@@ -206,7 +207,7 @@ export const useStudents = () => {
     }
   ): Promise<{ success: boolean; message?: string }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/students/${studentId}/notes/${noteId}`, {
@@ -230,7 +231,7 @@ export const useStudents = () => {
     noteId: string
   ): Promise<{ success: boolean; message?: string }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/students/${studentId}/notes/${noteId}`, {

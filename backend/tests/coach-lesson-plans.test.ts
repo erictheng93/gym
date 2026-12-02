@@ -4,7 +4,7 @@ import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import { db, lessonPlans } from '../src/db/index.js';
 import {
-  createCoachTestFixtures,
+  createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
   getCoachToken,
   TEST_LESSON_PLAN_ID,
@@ -77,7 +77,7 @@ const otherTenantCoach = { id: TEST_EMPLOYEE_B_ID, tenantId: TEST_TENANT_B_ID, b
 
 describe('Coach Lesson Plans API', () => {
   beforeAll(async () => {
-    await createCoachTestFixtures();
+    await createCoachIsolationFixtures();
 
     await db.insert(lessonPlans).values([
       {

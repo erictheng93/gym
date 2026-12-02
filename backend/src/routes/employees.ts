@@ -1,3 +1,5 @@
+import { invalidateAuthChecks } from '../services/auth-cache.js';
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -246,7 +248,7 @@ app.post('/', requireRole('super_admin', 'admin', 'manager'), zValidator('json',
   const [newEmployee] = await db.insert(employees).values({
     ...data,
     employeeCode,
-    hireDate: data.hireDate || new Date().toISOString().slice(0, 10),
+    hireDate: data.hireDate || localToday(),
     basicSalary: data.basicSalary ? String(data.basicSalary) : null,
     tenantId,
   }).returning(EMPLOYEE_RETURNING);
@@ -309,6 +311,7 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
     return c.json({ success: false, error: '員工不存在' }, 404);
   }
 
+  if (data.status !== undefined || data.jobTitleId !== undefined) await invalidateAuthChecks();
   return c.json({ success: true, data: updatedEmployee });
 });
 
@@ -342,6 +345,7 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
     }).where(eq(users.id, resignedEmployee.userId));
   }
 
+  await invalidateAuthChecks();
   return c.json({ success: true, message: '員工已封存' });
 });
 

@@ -1,3 +1,4 @@
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * API 工具函數
  *
@@ -206,7 +207,7 @@ export function buildDateRangeFilter(
  */
 export function getTodayRange(): { start: string; end: string } {
   const today = new Date()
-  const dateStr = today.toISOString().slice(0, 10)!
+  const dateStr = toLocalDateString(today)
   return { start: dateStr, end: dateStr }
 }
 
@@ -224,8 +225,8 @@ export function getThisWeekRange(): { start: string; end: string } {
   endOfWeek.setDate(startOfWeek.getDate() + 6)
 
   return {
-    start: startOfWeek.toISOString().slice(0, 10)!,
-    end: endOfWeek.toISOString().slice(0, 10)!
+    start: toLocalDateString(startOfWeek),
+    end: toLocalDateString(endOfWeek)
   }
 }
 
@@ -239,8 +240,8 @@ export function getThisMonthRange(): { start: string; end: string } {
   const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0)
 
   return {
-    start: startOfMonth.toISOString().slice(0, 10)!,
-    end: endOfMonth.toISOString().slice(0, 10)!
+    start: toLocalDateString(startOfMonth),
+    end: toLocalDateString(endOfMonth)
   }
 }
 

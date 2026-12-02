@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, tenants, branches, members, memberSocialAccounts, otpTokens } from '../src/db/index.js';
 
@@ -13,6 +13,9 @@ const T = id();
 const B = id();
 const M = id();
 const MOTHER = id();
+const T2 = id();
+const B2 = id();
+const M2 = id();
 const suffix = T.slice(0, 8);
 const EMAIL = `case.${suffix}@test.test`; // stored lowercase
 const MIXED = `Case.${suffix}@TEST.Test`;
@@ -24,7 +27,10 @@ const post = (path: string, body: unknown) =>
 beforeAll(async () => {
   await db.insert(tenants).values({ id: T, name: 'Case Gym', slug: `case-${suffix}`, email: `c-${suffix}@test.test` });
   await db.insert(branches).values({ id: B, name: 'Case 店', code: 'CS', tenantId: T });
+  await db.insert(tenants).values({ id: T2, name: 'Case Gym 2', slug: `case2-${suffix}`, email: `c2-${suffix}@test.test` });
+  await db.insert(branches).values({ id: B2, name: 'Other', code: 'CS2', tenantId: T2 });
   await db.insert(members).values([
+    { id: M2, fullName: '同信箱', phone: '0922200033', email: EMAIL, memberCode: `CS3${suffix}`, branchId: B2, tenantId: T2, status: 'BANNED', joinDate: '2026-01-01' },
     { id: M, fullName: '大小寫', phone: '0922200001', email: EMAIL, memberCode: `CS1${suffix}`, branchId: B, tenantId: T, status: 'ACTIVE', joinDate: '2026-01-01' },
     { id: MOTHER, fullName: '另一位', phone: '0922200002', email: OTHER_EMAIL, memberCode: `CS2${suffix}`, branchId: B, tenantId: T, status: 'ACTIVE', joinDate: '2026-01-01' },
   ]);
@@ -32,10 +38,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db.delete(otpTokens).where(inArray(otpTokens.identifier, [EMAIL, MIXED, MIXED.toLowerCase()]));
-  await db.delete(memberSocialAccounts).where(inArray(memberSocialAccounts.memberId, [M, MOTHER]));
-  await db.delete(members).where(inArray(members.id, [M, MOTHER]));
-  await db.delete(branches).where(inArray(branches.id, [B]));
-  await db.delete(tenants).where(inArray(tenants.id, [T]));
+  await db.delete(memberSocialAccounts).where(inArray(memberSocialAccounts.memberId, [M, MOTHER, M2]));
+  await db.delete(members).where(inArray(members.id, [M, MOTHER, M2]));
+  await db.delete(branches).where(inArray(branches.id, [B, B2]));
+  await db.delete(tenants).where(inArray(tenants.id, [T, T2]));
 });
 
 describe('OTP login with a mixed-case email', () => {
@@ -70,25 +76,41 @@ describe('OAuth email matching', () => {
     process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
   });
 
-  const initState = async () =>
-    (await (await app.request('/api/member/oauth/google/init')).json()).data.state as string;
+  const initState = async (tenantSlug = `case-${suffix}`) =>
+    (await (await app.request(`/api/member/oauth/google/init?tenantSlug=${tenantSlug}`)).json()).data as { state: string; browserVerifier: string };
 
-  const mockGoogle = (email: string, userId: string) =>
+  const mockGoogle = (email: string, userId: string, verified = true) =>
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('token')) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }), { status: 200 });
-      return new Response(JSON.stringify({ id: userId, email, name: 'G User' }), { status: 200 });
+      return new Response(JSON.stringify({ id: userId, email, verified_email: verified, name: 'G User' }), { status: 200 });
     });
 
-  it('links a social account by email regardless of case', async () => {
+  it.each([
+    ['with a verified provider but unverified local email', `case-${suffix}`, true, 409, 'LOGIN_TO_LINK'],
+    ['without a gym', '', true, 409, 'LOGIN_TO_LINK'],
+    ['without provider verification', `case-${suffix}`, false, 409, 'LOGIN_TO_LINK'],
+    ['for a banned account at another gym', `case2-${suffix}`, true, 409, 'LOGIN_TO_LINK'],
+  ] as const)('refuses to link by email %s', async (_, slug, verified, status, code) => {
+    const userId = id();
+    const spy = mockGoogle(MIXED, userId, verified);
+    try {
+      const res = await post('/api/member/oauth/google/callback', { code: 'abc', ...await initState(slug) });
+      expect(res.status).toBe(status);
+      expect((await res.json()).code).toBe(code);
+      expect(await db.select().from(memberSocialAccounts).where(eq(memberSocialAccounts.providerUserId, userId))).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('rejects a linked account when logging into another gym', async () => {
+    await db.insert(memberSocialAccounts).values({ memberId: M, provider: 'google', providerUserId });
     const spy = mockGoogle(MIXED, providerUserId);
     try {
-      const res = await post('/api/member/oauth/google/callback', { code: 'abc', state: await initState() });
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.data.isNewMember).toBe(false);
-      expect(body.data.isNewLink).toBe(true);
-      expect(body.data.member.id).toBe(M);
+      const res = await post('/api/member/oauth/google/callback', { code: 'abc', ...await initState(`case2-${suffix}`) });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('WRONG_TENANT');
     } finally {
       spy.mockRestore();
     }
@@ -97,7 +119,7 @@ describe('OAuth email matching', () => {
   it('reports needsRegistration for an unknown email (no member created)', async () => {
     const spy = mockGoogle(`Nobody.${suffix}@Test.Test`, `g2-${suffix}`);
     try {
-      const body = await (await post('/api/member/oauth/google/callback', { code: 'abc', state: await initState() })).json();
+      const body = await (await post('/api/member/oauth/google/callback', { code: 'abc', ...await initState() })).json();
       expect(body.data.needsRegistration).toBe(true);
       expect(body.data.member).toBeUndefined();
     } finally {

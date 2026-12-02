@@ -565,11 +565,13 @@ describe('Member Auth Routes', () => {
       });
       expect(first.status).toBe(200);
 
-      expect((await login({ email: member.email, password: 'FreshPass1' })).status).toBe(200);
+      const fresh = await login({ email: member.email, password: 'FreshPass1' });
+      expect(fresh.status).toBe(200);
+      const freshToken = (await fresh.json()).data.accessToken;
 
       const second = await app.request('/api/member/auth/set-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', [MEMBER_TOKEN_HEADER]: token },
+        headers: { 'Content-Type': 'application/json', [MEMBER_TOKEN_HEADER]: freshToken },
         body,
       });
       expect(second.status).toBe(400);
@@ -592,8 +594,60 @@ describe('Member Auth Routes', () => {
       }
     });
 
+    const refreshDevice = (refreshToken: string) => app.request('/api/member/otp/refresh', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }),
+    });
+    const device = async () => (await (await login({ email: 'member@test.test', password: TEST_MEMBER_PASSWORD })).json()).data;
+    const hasPassword = (token: string) => app.request('/api/member/auth/has-password', { headers: { [MEMBER_TOKEN_HEADER]: token } });
+
+    it('logout revokes the refresh family on this device only', async () => {
+      const here = await device();
+      const peer = await device();
+      const rotated = (await (await refreshDevice(here.refreshToken)).json()).data;
+      expect((await hasPassword(here.accessToken)).status).toBe(200);
+      const res = await app.request('/api/member/auth/logout', {
+        method: 'POST', headers: { [MEMBER_TOKEN_HEADER]: here.accessToken },
+      });
+      expect(res.status).toBe(200);
+      expect((await hasPassword(here.accessToken)).status).toBe(401);
+      expect((await hasPassword(rotated.accessToken)).status).toBe(401);
+      expect((await hasPassword(peer.accessToken)).status).toBe(200);
+      expect((await refreshDevice(here.refreshToken)).status).toBe(401);
+      expect((await refreshDevice(rotated.refreshToken)).status).toBe(401);
+      expect((await refreshDevice(peer.refreshToken)).status).toBe(200);
+    });
+
+    it('upgrades a signed pre-sid refresh and refuses its replay', async () => {
+      const modern = await device();
+      const secret = process.env.MEMBER_JWT_SECRET || process.env.JWT_SECRET || 'dev-secret-change-in-production';
+      const legacy = (token: string) => {
+        const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+        delete claims.sid;
+        return forgeJwt(secret, claims);
+      };
+      expect((await hasPassword(legacy(modern.accessToken))).status).toBe(401);
+      const oldRefresh = legacy(modern.refreshToken);
+      const rotated = await refreshDevice(oldRefresh);
+      expect(rotated.status).toBe(200);
+      const pair = (await rotated.json()).data;
+      expect((await hasPassword(pair.accessToken)).status).toBe(200);
+      expect((await refreshDevice(oldRefresh)).status).toBe(401);
+      expect((await hasPassword(pair.accessToken)).status).toBe(401);
+    });
+
+    it('atomically consumes the refresh JWT and rejects its family on reuse', async () => {
+      const here = await device();
+      const responses = await Promise.all([refreshDevice(here.refreshToken), refreshDevice(here.refreshToken)]);
+      expect(responses.map(r => r.status).sort()).toEqual([200, 401]);
+      const winner = (await responses.find(r => r.status === 200)!.json()).data;
+      expect((await hasPassword(winner.accessToken)).status).toBe(401);
+      expect((await refreshDevice(winner.refreshToken)).status).toBe(401);
+    });
+
     it('POST /change-password changes the password: new one works, old one does not', async () => {
+      const peer = await device();
       const token = getMemberAccessToken();
+      expect((await hasPassword(token)).status).toBe(200);
       try {
         const res = await app.request('/api/member/auth/change-password', {
           method: 'POST',
@@ -606,6 +660,11 @@ describe('Member Auth Routes', () => {
         });
         expect(res.status).toBe(200);
 
+        const current = (await res.json()).data;
+        expect((await hasPassword(current.accessToken)).status).toBe(200);
+        expect((await refreshDevice(current.refreshToken)).status).toBe(200);
+        expect((await hasPassword(token)).status).toBe(401);
+        expect((await refreshDevice(peer.refreshToken)).status).toBe(401);
         expect((await login({ email: 'member@test.test', password: 'ChangedPass1' })).status).toBe(200);
         expect((await login({ email: 'member@test.test', password: TEST_MEMBER_PASSWORD })).status).toBe(401);
       } finally {

@@ -1,3 +1,4 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useIssues composable
  * Handles issue reporting with offline caching
@@ -65,6 +66,7 @@ interface IssuesResponse {
 }
 
 export const useIssues = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
@@ -109,7 +111,7 @@ export const useIssues = () => {
         if (options?.limit) params.append('limit', String(options.limit))
         if (options?.offset) params.append('offset', String(options.offset))
 
-        const response = await $fetch<IssuesResponse>(`${apiUrl}/api/member/issues?${params}`, {
+        const response = await sessionFetch<IssuesResponse>(`${apiUrl}/api/member/issues?${params}`, {
           headers: getAuthHeader(),
         })
 
@@ -118,7 +120,8 @@ export const useIssues = () => {
           await setCache(cacheKey, response.data, CACHE_TTL)
         }
         return response.data
-      } catch {
+      } catch (error) {
+        if (!isRetryableError(error)) return []
         // Try cached data on network error
         const cached = await getCache<Issue[]>(cacheKey)
         if (cached) {
@@ -141,7 +144,7 @@ export const useIssues = () => {
 
     return deduplicateRequest(`member:issue:${id}`, async () => {
       try {
-        const response = await $fetch<{ success: boolean; data: Issue }>(
+        const response = await sessionFetch<{ success: boolean; data: Issue }>(
           `${apiUrl}/api/member/issues/${id}`,
           { headers: getAuthHeader() }
         )
@@ -174,7 +177,7 @@ export const useIssues = () => {
     }
 
     try {
-      const response = await $fetch<IssueResult>(`${apiUrl}/api/member/issues`, {
+      const response = await sessionFetch<IssueResult>(`${apiUrl}/api/member/issues`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: { ...data, branchId },
@@ -209,7 +212,7 @@ export const useIssues = () => {
     }
 
     try {
-      const response = await $fetch<IssueResult>(`${apiUrl}/api/member/issues/${id}`, {
+      const response = await sessionFetch<IssueResult>(`${apiUrl}/api/member/issues/${id}`, {
         method: 'PUT',
         headers: getAuthHeader(),
         body: data,

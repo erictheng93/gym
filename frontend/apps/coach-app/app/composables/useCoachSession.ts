@@ -1,3 +1,4 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useCoachSession - Coach Session State Composable
  *
@@ -14,7 +15,8 @@ interface CoachProfileResponse {
 export const useCoachSession = () => {
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
-  const { refreshAccessToken, accessToken } = useCoachTokens()
+  const sessionFetch = useSessionFetch()
+  const { accessToken } = useCoachTokens()
   const { getCache, setCache } = useOfflineSync()
 
   const PROFILE_CACHE_KEY = 'coach:profile'
@@ -49,9 +51,8 @@ export const useCoachSession = () => {
   /**
    * Fetch current coach profile
    * @param token - Optional token to use instead of reading from cookie
-   * @param retryCount - Internal retry counter
    */
-  const fetchCoach = async (token?: string, retryCount = 0): Promise<boolean> => {
+  const fetchCoach = async (token?: string): Promise<boolean> => {
     const authToken = token || accessToken.value
     if (!authToken) {
       coach.value = null
@@ -59,7 +60,7 @@ export const useCoachSession = () => {
     }
 
     try {
-      const response = await $fetch<CoachProfileResponse>(`${apiUrl}/api/coach/me`, {
+      const response = await sessionFetch<CoachProfileResponse>(`${apiUrl}/api/coach/me`, {
         headers: {
           'X-Coach-Token': authToken,
         },
@@ -74,15 +75,11 @@ export const useCoachSession = () => {
         coach.value = null
         return false
       }
-    } catch {
-      // Try to refresh token (only once to prevent infinite loop)
-      if (retryCount < 1) {
-        const refreshed = await refreshAccessToken()
-        if (refreshed) {
-          return await fetchCoach(undefined, retryCount + 1)
-        }
+    } catch (error) {
+      if (!isRetryableError(error)) {
+        coach.value = null
+        return false
       }
-
       // Fallback to cached profile (prevents offline redirect to login)
       const cached = await getCache<Coach>(PROFILE_CACHE_KEY)
       if (cached) {

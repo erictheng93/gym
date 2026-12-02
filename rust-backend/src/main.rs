@@ -2753,7 +2753,10 @@ mod tests {
             .bind(session_uuid).fetch_one(&pool).await.unwrap();
         assert_eq!(current_count, 0);
 
-        let generate_response = app.clone().oneshot(
+        // Node schedules can inherit the capacity from their class.
+        sqlx::query("update class_schedules set max_capacity = null where id = $1")
+            .bind(schedule_id).execute(&pool).await.unwrap();
+        let generate = |end_date: &str| app.clone().oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/api/admin/classes/generate-sessions")
@@ -2762,18 +2765,28 @@ mod tests {
                 .body(Body::from(json!({
                     "branch_id": branch_id,
                     "start_date": "2026-02-02",
-                    "end_date": "2026-02-02"
+                    "end_date": end_date
                 }).to_string()))
                 .unwrap(),
-        ).await.unwrap();
-        assert_eq!(generate_response.status(), StatusCode::OK);
-        let generate_body = to_bytes(generate_response.into_body(), usize::MAX).await.unwrap();
-        let generate_json: Value = serde_json::from_slice(&generate_body).unwrap();
-        assert_eq!(generate_json["created"], 1);
+        );
+        assert_eq!(generate("2028-01-01").await.unwrap().status(), StatusCode::BAD_REQUEST);
+        let (first, second) = tokio::join!(generate("2026-02-02"), generate("2026-02-02"));
+        let mut created = Vec::new();
+        for response in [first.unwrap(), second.unwrap()] {
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let json: Value = serde_json::from_slice(&body).unwrap();
+            created.push(json["created"].as_u64().unwrap());
+        }
+        created.sort_unstable();
+        assert_eq!(created, [0, 1]);
 
-        let generated_session_id: Uuid = sqlx::query_scalar("select id from class_sessions where schedule_id = $1 and session_date = '2026-02-02'::date")
+        let (generated_session_id, generated_capacity): (Uuid, i32) = sqlx::query_as("select id, max_capacity from class_sessions where schedule_id = $1 and session_date = '2026-02-02'::date")
             .bind(schedule_id).fetch_one(&pool).await.unwrap();
-        let admin_book_response = app.clone().oneshot(
+        assert_eq!(generated_capacity, 5);
+        sqlx::query("update class_sessions set max_capacity = 1 where id = $1")
+            .bind(generated_session_id).execute(&pool).await.unwrap();
+        let book = |member_id: Uuid, contract_id: Uuid| app.clone().oneshot(
             Request::builder()
                 .method("POST")
                 .uri("/api/admin/classes/book")
@@ -2785,12 +2798,22 @@ mod tests {
                     "contract_id": contract_id
                 }).to_string()))
                 .unwrap(),
-        ).await.unwrap();
-        assert_eq!(admin_book_response.status(), StatusCode::OK);
-        let admin_book_body = to_bytes(admin_book_response.into_body(), usize::MAX).await.unwrap();
-        let admin_book_json: Value = serde_json::from_slice(&admin_book_body).unwrap();
-        let admin_booking_id = admin_book_json["booking_id"].as_str().unwrap().to_string();
-        assert_eq!(admin_book_json["booking_status"], "CONFIRMED");
+        );
+        let (first, second) = tokio::join!(book(member_id, contract_id), book(waitlist_member_id, waitlist_contract_id));
+        let mut reservations = Vec::new();
+        for response in [first.unwrap(), second.unwrap()] {
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            reservations.push(serde_json::from_slice::<Value>(&body).unwrap());
+        }
+        reservations.sort_by_key(|booking| booking["waitlist_position"].as_i64());
+        assert_eq!(reservations[0]["booking_status"], "CONFIRMED");
+        assert_eq!(reservations[1]["booking_status"], "WAITLIST");
+        assert_eq!(reservations[1]["waitlist_position"], 1);
+        let admin_booking_id = reservations[0]["booking_id"].as_str().unwrap().to_string();
+        let counts: (i32, i32) = sqlx::query_as("select current_count, waitlist_count from class_sessions where id = $1")
+            .bind(generated_session_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(counts, (1, 1));
 
         let attend_response = app.clone().oneshot(
             Request::builder()
@@ -2816,6 +2839,9 @@ mod tests {
                 .unwrap(),
         ).await.unwrap();
         assert_eq!(admin_cancel_response.status(), StatusCode::OK);
+
+        sqlx::query("update contracts set remaining_counts = 5 where id = $1")
+            .bind(waitlist_contract_id).execute(&pool).await.unwrap();
 
         let promotion_session_id = Uuid::new_v4();
         let confirmed_booking_id = Uuid::new_v4();
@@ -2874,34 +2900,51 @@ mod tests {
             .unwrap();
         assert_eq!(promotion_counts, (1, 0));
 
-        let legacy_attend_response = app.clone().oneshot(
+        let attend = || app.clone().oneshot(
             Request::builder()
                 .method("POST")
                 .uri(format!("/api/bookings/{waitlist_booking_id}/attend"))
                 .header("authorization", format!("Bearer {token}"))
                 .body(Body::empty())
                 .unwrap(),
-        ).await.unwrap();
-        assert_eq!(legacy_attend_response.status(), StatusCode::OK);
-        let legacy_attend_body = to_bytes(legacy_attend_response.into_body(), usize::MAX).await.unwrap();
-        let legacy_attend_json: Value = serde_json::from_slice(&legacy_attend_body).unwrap();
-        assert_eq!(legacy_attend_json["remaining_counts"], 4);
-
-        let duplicate_attend_response = app.clone().oneshot(
-            Request::builder()
-                .method("POST")
-                .uri(format!("/api/bookings/{waitlist_booking_id}/attend"))
-                .header("authorization", format!("Bearer {token}"))
-                .body(Body::empty())
-                .unwrap(),
-        ).await.unwrap();
-        assert_eq!(duplicate_attend_response.status(), StatusCode::BAD_REQUEST);
+        );
+        let (first, second) = tokio::join!(attend(), attend());
+        let mut responses = [first.unwrap(), second.unwrap()];
+        responses.sort_by_key(|response| response.status());
+        let [success, duplicate] = responses;
+        assert_eq!(success.status(), StatusCode::OK);
+        assert_eq!(duplicate.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(success.into_body(), usize::MAX).await.unwrap();
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["remaining_counts"], 4);
+        let remaining: i32 = sqlx::query_scalar("select remaining_counts from contracts where id = $1")
+            .bind(waitlist_contract_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(remaining, 4);
 
         let booking_uuid = Uuid::parse_str(&booking_id).unwrap();
-        let admin_booking_uuid = Uuid::parse_str(&admin_booking_id).unwrap();
-        sqlx::query("delete from bookings where id = $1").bind(waitlist_booking_id).execute(&pool).await.unwrap();
         sqlx::query("delete from bookings where id = $1").bind(confirmed_booking_id).execute(&pool).await.unwrap();
-        sqlx::query("delete from bookings where id = $1").bind(admin_booking_uuid).execute(&pool).await.unwrap();
+        let transfer = |booking: Uuid, session: Uuid| app.clone().oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/bookings/{booking}"))
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "sessionId": session }).to_string()))
+                .unwrap(),
+        );
+        let (outbound, inbound) = tokio::join!(
+            transfer(waitlist_booking_id, session_uuid),
+            transfer(booking_uuid, promotion_session_id),
+        );
+        assert_eq!(outbound.unwrap().status(), StatusCode::OK);
+        assert_eq!(inbound.unwrap().status(), StatusCode::OK);
+        let counts: (i32, i32) = sqlx::query_as(
+            "select a.current_count, b.current_count from class_sessions a, class_sessions b where a.id = $1 and b.id = $2",
+        ).bind(session_uuid).bind(promotion_session_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(counts, (1, 0));
+
+        sqlx::query("delete from bookings where id = $1").bind(waitlist_booking_id).execute(&pool).await.unwrap();
+        sqlx::query("delete from bookings where session_id = $1").bind(generated_session_id).execute(&pool).await.unwrap();
         sqlx::query("delete from bookings where id = $1").bind(booking_uuid).execute(&pool).await.unwrap();
         sqlx::query("delete from class_sessions where id = $1").bind(promotion_session_id).execute(&pool).await.unwrap();
         sqlx::query("delete from class_sessions where id = $1").bind(generated_session_id).execute(&pool).await.unwrap();
@@ -3243,6 +3286,7 @@ mod tests {
         let full_session_id = Uuid::new_v4();
         let booking_id = Uuid::new_v4();
         let suffix = member_id.simple().to_string();
+        let phone = format!("09{:08}", member_id.as_u128() % 100_000_000);
         let email = format!("rust-member-{suffix}@example.com");
         let password = "Passw0rd!";
         let password_hash = hash(password, 4).unwrap();
@@ -3256,8 +3300,8 @@ mod tests {
             .bind(branch_id).bind(format!("Rust Member Branch {suffix}"))
             .bind(format!("RMB{}", &suffix[..8])).bind(tenant_id)
             .execute(&pool).await.unwrap();
-        sqlx::query("insert into members (id, member_code, full_name, phone, email, branch_id, status, join_date, tenant_id) values ($1, $2, 'Rust Member App User', '0912345678', $3, $4, 'ACTIVE', current_date, $5)")
-            .bind(member_id).bind(format!("RMM{}", &suffix[..8])).bind(&email).bind(branch_id).bind(tenant_id)
+        sqlx::query("insert into members (id, member_code, full_name, phone, email, branch_id, status, join_date, tenant_id) values ($1, $2, 'Rust Member App User', $6, $3, $4, 'ACTIVE', current_date, $5)")
+            .bind(member_id).bind(format!("RMM{}", &suffix[..8])).bind(&email).bind(branch_id).bind(tenant_id).bind(&phone)
             .execute(&pool).await.unwrap();
         sqlx::query("insert into member_credentials (id, member_id, password_hash) values ($1, $2, $3)")
             .bind(credential_id).bind(member_id).bind(password_hash)
@@ -3357,13 +3401,13 @@ mod tests {
         let otp_send_response = app.clone().oneshot(
             Request::builder().method("POST").uri("/api/member/otp/send")
                 .header("content-type", "application/json")
-                .body(Body::from(json!({"identifier": "0912345678", "type": "phone"}).to_string())).unwrap()
+                .body(Body::from(json!({"identifier": phone, "type": "phone"}).to_string())).unwrap()
         ).await.unwrap();
         assert_eq!(otp_send_response.status(), StatusCode::OK);
         let otp_verify_response = app.clone().oneshot(
             Request::builder().method("POST").uri("/api/member/otp/verify")
                 .header("content-type", "application/json")
-                .body(Body::from(json!({"identifier": "0912345678", "type": "phone", "code": "123456"}).to_string())).unwrap()
+                .body(Body::from(json!({"identifier": phone, "type": "phone", "code": "123456"}).to_string())).unwrap()
         ).await.unwrap();
         assert_eq!(otp_verify_response.status(), StatusCode::OK);
         let otp_verify_body = to_bytes(otp_verify_response.into_body(), usize::MAX).await.unwrap();
@@ -3379,15 +3423,18 @@ mod tests {
         let otp_send_only_response = app.clone().oneshot(
             Request::builder().method("POST").uri("/api/member/otp/send")
                 .header("content-type", "application/json")
-                .body(Body::from(json!({"identifier": "0912345678", "type": "phone"}).to_string())).unwrap()
+                .body(Body::from(json!({"identifier": phone, "type": "phone"}).to_string())).unwrap()
         ).await.unwrap();
         assert_eq!(otp_send_only_response.status(), StatusCode::OK);
-        let otp_verify_only_response = app.clone().oneshot(
+        let verify_only = || app.clone().oneshot(
             Request::builder().method("POST").uri("/api/member/otp/verify-only")
                 .header("content-type", "application/json")
-                .body(Body::from(json!({"identifier": "0912345678", "type": "phone", "code": "123456"}).to_string())).unwrap()
-        ).await.unwrap();
-        assert_eq!(otp_verify_only_response.status(), StatusCode::OK);
+                .body(Body::from(json!({"identifier": phone, "type": "phone", "code": "123456"}).to_string())).unwrap()
+        );
+        let (first, second) = tokio::join!(verify_only(), verify_only());
+        let mut statuses = [first.unwrap().status(), second.unwrap().status()];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::UNAUTHORIZED]);
 
         let forgot_response = app.clone().oneshot(
             Request::builder().method("POST").uri("/api/member/auth/forgot-password")
@@ -3419,7 +3466,7 @@ mod tests {
                 .header("content-type", "application/json")
                 .body(Body::from(json!({
                     "full_name": "Rust Member Completed",
-                    "phone": "0912345678",
+                    "phone": phone,
                     "gender": "OTHER",
                     "birthday": "1990-01-01",
                     "branch_id": branch_id,
@@ -5793,7 +5840,8 @@ mod tests {
         let roi_response = app.clone().oneshot(Request::builder().uri("/api/campaigns/roi-report").header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(roi_response.status(), StatusCode::OK);
 
-        let coupon_response = app.clone().oneshot(Request::builder().method("POST").uri("/api/coupons").header("authorization", format!("Bearer {token}")).header("content-type", "application/json").body(Body::from(json!({"code":format!("CP{}", &suffix[..8]),"name":"Rust Coupon","discount_type":"FIXED_AMOUNT","discount_value":100,"min_purchase":500,"usage_limit":10,"usage_per_member":1,"start_date":"2026-06-01","end_date":"2026-12-31"}).to_string())).unwrap()).await.unwrap();
+        let today = chrono::Utc::now().date_naive();
+        let coupon_response = app.clone().oneshot(Request::builder().method("POST").uri("/api/coupons").header("authorization", format!("Bearer {token}")).header("content-type", "application/json").body(Body::from(json!({"code":format!("CP{}", &suffix[..8]),"name":"Rust Coupon","discount_type":"FIXED_AMOUNT","discount_value":100,"min_purchase":500,"usage_limit":10,"usage_per_member":1,"start_date":today - chrono::Duration::days(1),"end_date":today + chrono::Duration::days(1)}).to_string())).unwrap()).await.unwrap();
         assert_eq!(coupon_response.status(), StatusCode::CREATED);
         let coupon_json: Value = serde_json::from_slice(&to_bytes(coupon_response.into_body(), usize::MAX).await.unwrap()).unwrap();
         let coupon_id = coupon_json["data"]["id"].as_str().unwrap().to_string();
@@ -5802,8 +5850,11 @@ mod tests {
         assert_eq!(validate_response.status(), StatusCode::OK);
         let validate_json: Value = serde_json::from_slice(&to_bytes(validate_response.into_body(), usize::MAX).await.unwrap()).unwrap();
         assert_eq!(validate_json["data"]["valid"], true);
-        let apply_response = app.clone().oneshot(Request::builder().method("POST").uri("/api/coupons/apply").header("authorization", format!("Bearer {token}")).header("content-type", "application/json").body(Body::from(json!({"coupon_id":coupon_id,"member_id":member_id,"discount_amount":100}).to_string())).unwrap()).await.unwrap();
-        assert_eq!(apply_response.status(), StatusCode::CREATED);
+        let apply = || app.clone().oneshot(Request::builder().method("POST").uri("/api/coupons/apply").header("authorization", format!("Bearer {token}")).header("content-type", "application/json").body(Body::from(json!({"coupon_id":coupon_id,"member_id":member_id,"discount_amount":100}).to_string())).unwrap());
+        let (first, second) = tokio::join!(apply(), apply());
+        let mut statuses = [first.unwrap().status(), second.unwrap().status()];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::CREATED, StatusCode::BAD_REQUEST]);
 
         let calculate_response = app.clone().oneshot(Request::builder().method("POST").uri("/api/segmentation/calculate").header("authorization", format!("Bearer {token}")).header("content-type", "application/json").body(Body::from(json!({"branch_id":branch_id}).to_string())).unwrap()).await.unwrap();
         assert_eq!(calculate_response.status(), StatusCode::OK);

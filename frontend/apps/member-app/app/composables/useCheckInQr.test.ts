@@ -44,7 +44,7 @@ describe('useCheckInQr', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(mockFetch).toHaveBeenCalledWith('http://localhost:8056/api/member/check-in/qr-token', {
-      headers: { 'X-Member-Token': 'member-jwt' }
+      headers: { 'X-Member-Token': 'member-jwt' }, timeout: 15_000
     })
     expect(qr.token.value).toBe('payload1.sig1')
     expect(qr.status.value).toBe('ready')
@@ -64,6 +64,17 @@ describe('useCheckInQr', () => {
 
     await vi.advanceTimersByTimeAsync(QR_REFRESH_MS)
     expect(mockFetch).toHaveBeenCalledTimes(3)
+    qr.stop()
+  })
+
+  it('removes an expired token while the next request is still pending', async () => {
+    const qr = useCheckInQr()
+    qr.start()
+    await vi.advanceTimersByTimeAsync(0)
+    mockFetch.mockImplementationOnce(() => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(qr.status.value).toBe('expired')
+    expect(qr.token.value).toBe('')
     qr.stop()
   })
 

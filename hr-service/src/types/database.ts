@@ -44,6 +44,7 @@ export interface DbLeaveRequest {
   start_date: string
   end_date: string
   days_requested: number
+  balance_allocations: { year: number; days: number }[] | null
   reason: string | null
   leave_status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
   is_half_day: boolean

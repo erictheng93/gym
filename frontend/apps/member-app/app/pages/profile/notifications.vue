@@ -338,7 +338,7 @@ const getStatusLabel = (status: string) => {
             </button>
             <NuxtLink
               v-else
-              to="/profile/linked-accounts"
+              to="/profile/security"
               class="btn-link"
             >
               前往綁定

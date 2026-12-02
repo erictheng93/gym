@@ -6,6 +6,7 @@
 import type { PushNotificationPreferences } from '../types/notification'
 
 export const usePushNotifications = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, isAuthenticated } = useMemberAuth()
@@ -38,7 +39,7 @@ export const usePushNotifications = () => {
    */
   const getVapidKey = async (): Promise<string | null> => {
     try {
-      const response = await $fetch<{ success: boolean; publicKey: string }>(
+      const response = await sessionFetch<{ success: boolean; publicKey: string }>(
         `${apiUrl}/api/member/push/vapid-public-key`
       )
       return response.success ? response.publicKey : null
@@ -103,7 +104,7 @@ export const usePushNotifications = () => {
       const p256dh = arrayBufferToBase64(pushSubscription.getKey('p256dh'))
       const auth = arrayBufferToBase64(pushSubscription.getKey('auth'))
 
-      const response = await $fetch<{ success: boolean; subscription_id: string }>(
+      const response = await sessionFetch<{ success: boolean; subscription_id: string }>(
         `${apiUrl}/api/member/push/subscribe`,
         {
           method: 'POST',
@@ -149,7 +150,7 @@ export const usePushNotifications = () => {
       await subscription.value.unsubscribe()
 
       // Notify server
-      await $fetch(`${apiUrl}/api/member/push/unsubscribe`, {
+      await sessionFetch(`${apiUrl}/api/member/push/unsubscribe`, {
         method: 'DELETE',
         body: {
           endpoint: subscription.value.endpoint,
@@ -177,7 +178,7 @@ export const usePushNotifications = () => {
     }
 
     try {
-      const response = await $fetch<{ success: boolean }>(
+      const response = await sessionFetch<{ success: boolean }>(
         `${apiUrl}/api/member/push/preferences`,
         {
           method: 'PATCH',

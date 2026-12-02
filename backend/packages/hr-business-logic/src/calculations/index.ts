@@ -7,6 +7,7 @@
 export {
   DEFAULT_BREAK_MINUTES,
   DEFAULT_STANDARD_HOURS,
+  attendanceDay,
   calculateWorkHours,
   calculateOvertimeHours,
   calculateWorkHoursWithShift,

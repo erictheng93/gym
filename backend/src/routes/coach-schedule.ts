@@ -1,3 +1,4 @@
+import { localToday, addDays, periodWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import {
   db,
@@ -86,17 +87,9 @@ app.get('/', async (c) => {
   const { start_date, end_date } = c.req.query();
 
   // Default to current week if no dates provided
-  const today = new Date();
-  const dayOfWeek = today.getDay();
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
-
-  const startDate = start_date || monday.toISOString().slice(0, 10);
-  const endDate = end_date || (() => {
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    return sunday.toISOString().slice(0, 10);
-  })();
+  const monday = periodWindow('week', localToday()).start;
+  const startDate = start_date || monday;
+  const endDate = end_date || addDays(monday, 6);
 
   // Concurrently fetch sessions in date range and recurring schedule (availability)
   const [sessionsData, availability] = await Promise.all([
@@ -189,6 +182,7 @@ app.get('/', async (c) => {
       full_name: bookingsBySession[session.id][0].member_name,
       member_code: bookingsBySession[session.id][0].member_code,
     } : null,
+    bookings: bookingsBySession[session.id] || [],
     all_members: bookingsBySession[session.id] || [],
   }));
 
@@ -224,7 +218,7 @@ app.get('/', async (c) => {
 
 app.get('/today', async (c) => {
   const coach = c.get('coach')!;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   // Get today's sessions
   const sessionsData = await db

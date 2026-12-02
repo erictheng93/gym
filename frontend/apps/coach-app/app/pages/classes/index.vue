@@ -78,38 +78,17 @@
           <!-- Content -->
           <div class="class-content">
             <div class="class-header">
-              <h3 class="member-name">{{ classItem.member.full_name }}</h3>
+              <h3 class="member-name">{{ classItem.class_name }}</h3>
               <span class="status-badge" :class="getStatusBadgeClass(classItem.status)">
                 {{ getStatusText(classItem.status) }}
               </span>
             </div>
-            <p class="plan-info">{{ classItem.contract.plan_name }}</p>
-            <p v-if="classItem.contract.plan_type === 'COUNT_BASED'" class="remaining-info">
-              剩餘 {{ classItem.contract.remaining_counts }} 堂
-            </p>
+            <p class="plan-info">{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</p>
           </div>
 
           <!-- Actions / Chevron -->
           <div class="class-actions">
-            <template v-if="classItem.status === 'BOOKED'">
-              <button
-                class="action-button success"
-                @click.stop="handleAttendance(classItem.id, true)"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <path d="M5 13l4 4L19 7" />
-                </svg>
-              </button>
-              <button
-                class="action-button danger"
-                @click.stop="handleAttendance(classItem.id, false)"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <path d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </template>
-            <svg v-else class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M9 18l6-6-6-6" />
             </svg>
           </div>
@@ -119,7 +98,7 @@
 
     <!-- Load More -->
     <div v-if="classes.length > 0 && classes.length < total" class="load-more">
-      <button class="load-more-button" @click="loadMore">
+      <button class="load-more-button" :disabled="loading" @click="loadMore">
         <span>載入更多</span>
         <span class="load-more-count">{{ classes.length }} / {{ total }}</span>
       </button>
@@ -141,47 +120,46 @@ const timeFormatter = new Intl.DateTimeFormat('zh-TW', {
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部', dot: null },
-  { value: 'BOOKED', label: '待上課', dot: 'booked' },
+  { value: 'SCHEDULED', label: '待上課', dot: 'booked' },
   { value: 'COMPLETED', label: '已完成', dot: 'completed' },
-  { value: 'NO_SHOW', label: '未到', dot: 'no-show' },
-  { value: 'MEMBER_CANCELLED', label: '已取消', dot: 'cancelled' },
+  { value: 'CANCELLED', label: '已取消', dot: 'cancelled' },
 ]
 
 const TIME_BLOCK_CLASSES: Record<string, string> = {
-  BOOKED: 'time-booked',
+  SCHEDULED: 'time-booked',
   COMPLETED: 'time-completed',
-  MEMBER_CANCELLED: 'time-cancelled',
+  CANCELLED: 'time-cancelled',
   COACH_CANCELLED: 'time-cancelled',
   NO_SHOW: 'time-no-show',
 }
 
 const STATUS_BADGE_CLASSES: Record<string, string> = {
-  BOOKED: 'badge-blue',
+  SCHEDULED: 'badge-blue',
   COMPLETED: 'badge-green',
-  MEMBER_CANCELLED: 'badge-gray',
+  CANCELLED: 'badge-gray',
   COACH_CANCELLED: 'badge-gray',
   NO_SHOW: 'badge-red',
 }
 
 const STATUS_TEXTS: Record<string, string> = {
-  BOOKED: '待上課',
+  SCHEDULED: '待上課',
   COMPLETED: '已完成',
-  MEMBER_CANCELLED: '學員取消',
+  CANCELLED: '已取消',
   COACH_CANCELLED: '教練取消',
   NO_SHOW: '未到',
 }
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 definePageMeta({
   middleware: 'auth',
 })
 
 const router = useRouter()
-const { success, error: showError } = useToast()
-const { classes, loading, total, fetchClasses, markAttendance } = useCoachClasses()
+const { classes, loading, total, fetchClasses } = useCoachClasses()
 
-const selectedDate = ref(new Date().toISOString().slice(0, 10))
+const selectedDate = ref(toLocalDateString())
 const selectedStatus = ref('')
 const offset = ref(0)
 const limit = 20
@@ -196,7 +174,7 @@ const weekDays = computed(() => {
   for (let i = -3; i <= 3; i++) {
     const date = new Date(today)
     date.setDate(today.getDate() + i)
-    const dateStr = date.toISOString().slice(0, 10) ?? ''
+    const dateStr = toLocalDateString(date) ?? ''
 
     days.push({
       date: dateStr,
@@ -214,7 +192,7 @@ const statusOptions = STATUS_OPTIONS
 const getDateLabel = () => {
   if (!selectedDate.value) return ''
   const date = new Date(selectedDate.value)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = toLocalDateString()
 
   if (selectedDate.value === today) {
     return '今日課程'
@@ -245,7 +223,7 @@ const loadClasses = async () => {
 }
 
 const loadMore = async () => {
-  offset.value += limit
+  offset.value = classes.value.length
   await fetchClasses({
     date: selectedDate.value || undefined,
     status: selectedStatus.value || undefined,
@@ -272,17 +250,6 @@ const getStatusText = (status: string) => {
 
 const goToClass = (id: string) => {
   router.push(`/classes/${id}`)
-}
-
-const handleAttendance = async (classId: string, attended: boolean) => {
-  const result = await markAttendance(classId, { attended })
-
-  if (result.success) {
-    success(attended ? '已標記出席' : '已標記未到')
-    await loadClasses()
-  } else {
-    showError(result.message || '操作失敗')
-  }
 }
 
 onMounted(() => {

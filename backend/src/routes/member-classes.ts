@@ -1,3 +1,4 @@
+import { addDays, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -60,12 +61,6 @@ const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-function addDays(dateStr: string, days: number) {
-  const d = new Date(`${dateStr}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 function sessionsQuery() {
   return db
     .select(SESSION_SELECT)
@@ -94,7 +89,7 @@ function formatSession(row: SessionRow) {
 app.get('/sessions', zValidator('query', listQuerySchema), async (c) => {
   const memberInfo = c.get('member')!;
   const { branchId, limit } = c.req.valid('query');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const startDate = c.req.valid('query').startDate ?? today;
   const endDate = c.req.valid('query').endDate ?? addDays(startDate, 13);
 

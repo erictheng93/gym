@@ -126,6 +126,8 @@ describe('POST /api/member/oauth/:provider/callback state', () => {
       body: JSON.stringify({ code: 'abc', ...body }),
     });
 
+  const init = async (provider: string) => (await (await app.request(`/api/member/oauth/${provider}/init`)).json()).data;
+
   it('requires a state', async () => {
     const spy = mockProvider(`g-cb-${suffix}`);
     expect((await callback({})).status).toBe(400);
@@ -142,14 +144,28 @@ describe('POST /api/member/oauth/:provider/callback state', () => {
 
   it('does not accept a state issued for another provider', async () => {
     mockProvider(`g-cb3-${suffix}`);
-    const state = (await (await app.request('/api/member/oauth/line/init')).json()).data.state;
-    expect((await callback({ state })).status).toBe(400);
+    const { state, browserVerifier } = await init('line');
+    expect((await callback({ state, browserVerifier })).status).toBe(400);
   });
 
-  it('accepts a login state exactly once', async () => {
-    mockProvider(`g-cb4-${suffix}`);
-    const state = (await (await app.request('/api/member/oauth/google/init')).json()).data.state;
-    expect((await callback({ state })).status).toBe(200);
-    expect((await callback({ state })).status).toBe(400);
+  it('accepts only the initiating browser and consumes once even under concurrent callbacks', async () => {
+    const provider = mockProvider(`g-cb4-${suffix}`);
+    const original = await init('google');
+    const other = await init('google');
+    expect(original.browserVerifier).toMatch(/^[a-f0-9]{32}$/);
+    expect(original.authUrl).not.toContain(original.browserVerifier);
+    expect(original.browserVerifier).not.toBe(other.browserVerifier);
+    expect((await callback({ state: original.state })).status).toBe(400);
+    expect((await callback({ state: original.state, browserVerifier: other.browserVerifier })).status).toBe(400);
+    expect(provider).not.toHaveBeenCalled();
+    const results = await Promise.all([callback(original), callback(original)]);
+    expect(results.map(result => result.status).sort()).toEqual([200, 400]);
+    expect(provider).toHaveBeenCalledTimes(2); // token exchange and user info for the winner
+  });
+
+  it('refuses to initiate a redirect that would lose the originating browser storage', async () => {
+    const res = await app.request('/api/member/oauth/google/init?redirect=https://other.example/auth/callback/google');
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('REDIRECT_MISMATCH');
   });
 });

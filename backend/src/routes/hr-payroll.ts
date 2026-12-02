@@ -1,3 +1,5 @@
+import { invalidateAuthChecks } from '../services/auth-cache.js';
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -611,7 +613,7 @@ app.get('/export', async (c) => {
     status: translateStatus(r.status),
   }));
 
-  const filename = `薪資記錄_${period || new Date().toISOString().slice(0, 10)}`;
+  const filename = `薪資記錄_${period || localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
     const result = await generateExcel(payrollColumns, exportData, '薪資記錄');
@@ -755,7 +757,7 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
     .returning(PROMOTION_RECORD_RETURNING);
 
   // Update employee if changes are effective today or earlier
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   if (data.effective_date <= today) {
     const updates: Record<string, unknown> = { updatedAt: new Date() };
     if (data.to_job_title_id) updates.jobTitleId = data.to_job_title_id;
@@ -763,6 +765,7 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
     if (data.new_base_salary) updates.basicSalary = data.new_base_salary.toString();
 
     await db.update(employees).set(updates).where(eq(employees.id, data.employee_id));
+    if (data.to_job_title_id) await invalidateAuthChecks();
   }
 
   return c.json({ success: true, data: record });

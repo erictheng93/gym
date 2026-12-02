@@ -8,6 +8,7 @@ const PERIOD_OPTIONS = [
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * War Room Dashboard
  * 總部戰情室儀表板
@@ -23,6 +24,7 @@ const {
   isLoading,
   kpis,
   liveMetrics,
+  liveStatus,
   contractAlerts,
   revenueTargets,
   fetchKPIs,
@@ -44,7 +46,7 @@ const heatmapData = ref<number[][] | undefined>(undefined)
 // 權限檢查 - 是否為 HQ
 const isHeadquarter = computed(() => {
   // 管理員或總部用戶
-  return user.value?.role === 'admin' ||
+  return user.value?.role === 'super_admin' || user.value?.role === 'admin' ||
          user.value?.role === 'manager'
 })
 
@@ -74,7 +76,9 @@ const loadData = async () => {
 }
 
 // 載入熱力圖數據
+let heatmapRequest = 0
 const loadHeatmapData = async (branchId?: string) => {
+  const request = ++heatmapRequest
   try {
     const config = useRuntimeConfig()
     const baseURL = config.public.apiBaseUrl || 'http://localhost:8056'
@@ -92,7 +96,7 @@ const loadHeatmapData = async (branchId?: string) => {
 
     if (response.ok) {
       const data = await response.json()
-      heatmapData.value = data.data?.heatmap || undefined
+      if (request === heatmapRequest) heatmapData.value = data.data?.heatmap || undefined
     }
   } catch (error) {
     console.error('Failed to load heatmap data:', error)
@@ -153,7 +157,7 @@ const exportData = async (type: 'kpis' | 'revenue' | 'contracts' | 'checkins', f
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `${type}-${new Date().toISOString().slice(0, 10)}.${format}`
+      a.download = `${type}-${toLocalDateString()}.${format}`
       document.body.appendChild(a)
       a.click()
       window.URL.revokeObjectURL(url)
@@ -179,7 +183,8 @@ const periodToDays = (period: string): number => {
 }
 
 // Watch for filter changes
-watch([selectedPeriod, selectedBranch], () => {
+watch([selectedPeriod, selectedBranch], ([, branch], [, previousBranch]) => {
+  if (branch !== previousBranch && showLiveUpdates.value) startLiveUpdates(branch || undefined)
   loadData()
 })
 
@@ -230,11 +235,11 @@ onUnmounted(() => {
 
         <!-- Live Toggle -->
         <button
-          :class="['live-toggle', { active: showLiveUpdates }]"
+          :class="['live-toggle', { active: liveStatus === 'live' }]"
           @click="toggleLiveUpdates"
         >
           <span class="live-dot" />
-          LIVE
+          {{ { off: '開啟即時更新', connecting: '連線中', live: '即時', retrying: '連線中斷・重試中', paused: '暫停更新', unauthorized: '已停止更新' }[liveStatus] }}
         </button>
 
         <!-- Export Menu -->
@@ -270,7 +275,7 @@ onUnmounted(() => {
       <LazyDashboardKpiGrid
         :kpis="kpis"
         :loading="isLoading"
-        :show-live="showLiveUpdates"
+        :show-live="liveStatus === 'live'"
       />
     </section>
 

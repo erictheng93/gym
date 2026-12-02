@@ -63,6 +63,7 @@ export function getPaymentStatusDisplay(
 const PAGE_SIZE = 20
 
 export const usePayments = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
@@ -78,7 +79,7 @@ export const usePayments = () => {
 
     isLoading.value = true
     try {
-      const response = await $fetch<PaymentsResponse>(`${apiUrl}/api/member/payments`, {
+      const response = await sessionFetch<PaymentsResponse>(`${apiUrl}/api/member/payments`, {
         headers: getAuthHeader(),
         query: { page: nextPage, limit: PAGE_SIZE }
       })

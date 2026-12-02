@@ -1,3 +1,4 @@
+import { addDays, localToday } from '../src/utils/report-dates.js';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
@@ -137,9 +138,7 @@ describe('Analytics cron day range', () => {
     // lower bound inclusive (00:00 included), upper bound exclusive (next-day 00:00 excluded)
     expect(text).toMatch(/"payment_date" >= \$\d+::date/);
     expect(text).toMatch(/"payment_date" < \(\$\d+::date \+ 1\)/);
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const day = yesterday.toISOString().slice(0, 10);
+    const day = addDays(localToday(), -1);
     expect(params.filter((p) => p === day)).toHaveLength(2);
 
     expect(state.inserts[0]).toMatchObject({

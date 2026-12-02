@@ -131,7 +131,7 @@ pub struct CouponRow {
     min_purchase: f64,
     max_discount: Option<f64>,
     usage_limit: Option<i32>,
-    usage_per_member: i32,
+    usage_per_member: Option<i32>,
     used_count: i32,
     applicable_plans: Option<Value>,
     start_date: NaiveDate,
@@ -435,7 +435,7 @@ pub async fn create_coupon(auth: AuthContext, State(state): State<AppState>, Jso
 pub async fn update_coupon(auth: AuthContext, State(state): State<AppState>, Path(id): Path<Uuid>, Json(payload): Json<Value>) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
     fetch_coupon(&state, tenant_id, id).await?;
-    sqlx::query("update coupons set code = coalesce($3, code), name = coalesce($4, name), discount_type = coalesce($5, discount_type), discount_value = coalesce($6, discount_value), min_purchase = coalesce($7, min_purchase), max_discount = case when $8 then $9 else max_discount end, usage_limit = case when $10 then $11 else usage_limit end, usage_per_member = coalesce($12, usage_per_member), applicable_plans = case when $13 then $14 else applicable_plans end, start_date = coalesce($15, start_date), end_date = coalesce($16, end_date), status = coalesce($17, status), updated_at = now() where id = $1 and tenant_id = $2")
+    sqlx::query("update coupons set code = coalesce($3, code), name = coalesce($4, name), discount_type = coalesce($5, discount_type), discount_value = coalesce($6, discount_value), min_purchase = coalesce($7, min_purchase), max_discount = case when $8 then $9 else max_discount end, usage_limit = case when $10 then $11 else usage_limit end, usage_limit_per_member = coalesce($12, usage_limit_per_member), applicable_plans = case when $13 then $14 else applicable_plans end, start_date = coalesce($15, start_date), end_date = coalesce($16, end_date), status = coalesce($17, status), updated_at = now() where id = $1 and tenant_id = $2")
         .bind(id).bind(tenant_id).bind(text(&payload, "code")).bind(text(&payload, "name")).bind(text(&payload, "discount_type"))
         .bind(f64_value(&payload, "discount_value")).bind(f64_value(&payload, "min_purchase")).bind(payload.get("max_discount").is_some()).bind(f64_value(&payload, "max_discount"))
         .bind(payload.get("usage_limit").is_some()).bind(i32_value(&payload, "usage_limit")).bind(i32_value(&payload, "usage_per_member"))
@@ -452,13 +452,26 @@ pub async fn delete_coupon(auth: AuthContext, State(state): State<AppState>, Pat
     Ok((StatusCode::OK, Json(json!({ "success": true }))))
 }
 
+async fn member_has_coupon_uses(
+    connection: impl sqlx::PgExecutor<'_>,
+    coupon: &CouponRow,
+    member_id: Uuid,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar("select $3::int is null or count(*) < $3::int from coupon_usages where coupon_id = $1 and member_id = $2")
+        .bind(coupon.id).bind(member_id).bind(coupon.usage_per_member)
+        .fetch_one(connection).await?)
+}
+
 pub async fn validate_coupon(auth: AuthContext, State(state): State<AppState>, Json(payload): Json<Value>) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
     let code = text(&payload, "code").ok_or_else(|| AppError::Validation("code is required".into()))?;
     let amount = f64_value(&payload, "amount").unwrap_or(0.0);
     let coupon = sqlx::query_as::<_, CouponRow>(COUPON_SELECT_ONE_BY_CODE).bind(tenant_id).bind(code.trim()).fetch_optional(&state.db).await?;
     let Some(coupon) = coupon else { return Ok((StatusCode::OK, Json(ApiResponse { success: true, data: json!({ "valid": false, "reason": "COUPON_NOT_FOUND" }) }))); };
-    let valid = coupon.status == "ACTIVE" && coupon.is_valid && amount >= coupon.min_purchase && coupon.usage_limit.map(|limit| coupon.used_count < limit).unwrap_or(true);
+    let valid = coupon.is_valid && amount >= coupon.min_purchase && match uuid_value(&payload, "member_id") {
+        Some(member_id) => member_has_coupon_uses(&state.db, &coupon, member_id).await?,
+        None => true,
+    };
     let discount = if !valid { 0.0 } else if coupon.discount_type == "PERCENTAGE" { (amount * coupon.discount_value / 100.0).min(coupon.max_discount.unwrap_or(amount)) } else { coupon.discount_value.min(amount) };
     Ok((StatusCode::OK, Json(ApiResponse { success: true, data: json!({ "valid": valid, "reason": if valid { serde_json::Value::Null } else { json!("COUPON_NOT_VALID") }, "coupon_id": coupon.id, "coupon_code": coupon.code, "coupon_name": coupon.name, "discount_type": coupon.discount_type, "discount_value": coupon.discount_value, "discount_amount": discount, "original_amount": amount, "final_amount": (amount - discount).max(0.0) }) })))
 }
@@ -491,10 +504,31 @@ pub async fn apply_coupon(auth: AuthContext, State(state): State<AppState>, Json
     let tenant_id = require_tenant(&auth)?;
     let coupon_id = uuid_value(&payload, "coupon_id").ok_or_else(|| AppError::Validation("coupon_id is required".into()))?;
     let member_id = uuid_value(&payload, "member_id").ok_or_else(|| AppError::Validation("member_id is required".into()))?;
-    fetch_coupon(&state, tenant_id, coupon_id).await?;
-    let usage = sqlx::query_as::<_, CouponUsageRow>("insert into coupon_usages (tenant_id, coupon_id, member_id, contract_id, discount_amount, used_by) values ($1,$2,$3,$4,$5,$6) returning id, coupon_id, member_id, contract_id, discount_amount::float8 as discount_amount, used_at, used_by, (select full_name from members where id = $3) as member_name, (select member_code from members where id = $3) as member_code, (select contract_no from contracts where id = $4) as contract_no, (select full_name from employees where id = $6) as used_by_name")
-        .bind(tenant_id).bind(coupon_id).bind(member_id).bind(uuid_value(&payload, "contract_id")).bind(f64_value(&payload, "discount_amount").unwrap_or(0.0)).bind(uuid_value(&payload, "used_by").or(auth.user.employee_id)).fetch_one(&state.db).await?;
-    sqlx::query("update coupons set used_count = used_count + 1, updated_at = now() where id = $1 and tenant_id = $2").bind(coupon_id).bind(tenant_id).execute(&state.db).await?;
+    let mut tx = state.db.begin().await?;
+    let sql = format!("{COUPON_SELECT_ONE} for no key update of c");
+    let coupon = sqlx::query_as::<_, CouponRow>(&sql).bind(tenant_id).bind(coupon_id)
+        .fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
+    if !coupon.is_valid || !member_has_coupon_uses(&mut *tx, &coupon, member_id).await? {
+        return Err(AppError::Validation("coupon is no longer available".into()));
+    }
+    let usage = sqlx::query_as::<_, CouponUsageRow>(
+        "insert into coupon_usages (tenant_id, coupon_id, member_id, contract_id, discount_amount, used_by)
+         select $1, $2, m.id, $4, $5, $6 from members m
+         where m.id = $3 and m.tenant_id = $1
+           and ($4::uuid is null or exists (select 1 from contracts where id = $4 and tenant_id = $1 and member_id = m.id))
+           and ($6::uuid is null or exists (select 1 from employees where id = $6 and tenant_id = $1))
+         returning id, coupon_id, member_id, contract_id, discount_amount::float8 as discount_amount, used_at, used_by,
+             (select full_name from members where id = $3) as member_name,
+             (select member_code from members where id = $3) as member_code,
+             (select contract_no from contracts where id = $4) as contract_no,
+             (select full_name from employees where id = $6) as used_by_name",
+    )
+    .bind(tenant_id).bind(coupon_id).bind(member_id)
+    .bind(uuid_value(&payload, "contract_id")).bind(f64_value(&payload, "discount_amount").unwrap_or(0.0))
+    .bind(uuid_value(&payload, "used_by").or(auth.user.employee_id))
+    .fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
+    sqlx::query("update coupons set used_count = used_count + 1, updated_at = now() where id = $1 and tenant_id = $2").bind(coupon_id).bind(tenant_id).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(ApiResponse { success: true, data: usage })))
 }
 
@@ -567,9 +601,9 @@ const LEAD_SELECT_ONE: &str = "select l.id, coalesce(l.name, l.full_name) as nam
 const LEAD_COUNT: &str = "select count(*) from leads l where l.tenant_id = $1 and ($2::text is null or l.status = $2) and ($3::text is null or l.source = $3) and ($4::uuid is null or l.assigned_to = $4) and ($5::uuid is null or l.branch_id = $5) and ($6::text is null or l.name ilike '%' || $6 || '%' or l.phone ilike '%' || $6 || '%' or l.email ilike '%' || $6 || '%')";
 const CAMPAIGN_SELECT_LIST: &str = "select c.id, c.name, c.type as campaign_type, c.description, c.start_date, c.end_date, c.target_audience, c.budget::float8 as budget, c.actual_cost::float8 as actual_cost, c.status, c.metrics, c.created_by, c.created_at, e.full_name as created_by_name, (select coalesce(json_agg(json_build_object('id', a.id, 'name', a.name, 'type', a.type, 'file_id', a.file_id)), '[]'::json) from campaign_assets a where a.campaign_id = c.id) as assets from campaigns c left join employees e on e.id = c.created_by where c.tenant_id = $1 and ($2::text is null or c.type = $2) and ($3::text is null or c.status = $3) and ($4::text is null or c.name ilike '%' || $4 || '%') order by c.created_at desc limit $5 offset $6";
 const CAMPAIGN_SELECT_ONE: &str = "select c.id, c.name, c.type as campaign_type, c.description, c.start_date, c.end_date, c.target_audience, c.budget::float8 as budget, c.actual_cost::float8 as actual_cost, c.status, c.metrics, c.created_by, c.created_at, e.full_name as created_by_name, (select coalesce(json_agg(json_build_object('id', a.id, 'name', a.name, 'type', a.type, 'file_id', a.file_id)), '[]'::json) from campaign_assets a where a.campaign_id = c.id) as assets from campaigns c left join employees e on e.id = c.created_by where c.tenant_id = $1 and c.id = $2";
-const COUPON_SELECT_LIST: &str = "select c.id, c.code, c.name, c.discount_type, c.discount_value::float8 as discount_value, c.min_purchase::float8 as min_purchase, c.max_discount::float8 as max_discount, c.usage_limit, c.usage_per_member, c.used_count, c.applicable_plans, coalesce(c.start_date, c.valid_from) as start_date, coalesce(c.end_date, c.valid_until) as end_date, c.status, c.created_by, c.created_at, e.full_name as created_by_name, (c.status = 'ACTIVE' and current_date between coalesce(c.start_date, c.valid_from) and coalesce(c.end_date, c.valid_until) and (c.usage_limit is null or c.used_count < c.usage_limit)) as is_valid, case when c.usage_limit is null then null else greatest(c.usage_limit - c.used_count, 0) end as remaining_uses from coupons c left join employees e on e.id = c.created_by where c.tenant_id = $1 and ($2::text is null or c.status = $2) and ($3::text is null or c.discount_type = $3) and ($4::text is null or c.code ilike '%' || $4 || '%' or c.name ilike '%' || $4 || '%') order by c.created_at desc limit $5 offset $6";
-const COUPON_SELECT_ONE: &str = "select c.id, c.code, c.name, c.discount_type, c.discount_value::float8 as discount_value, c.min_purchase::float8 as min_purchase, c.max_discount::float8 as max_discount, c.usage_limit, c.usage_per_member, c.used_count, c.applicable_plans, coalesce(c.start_date, c.valid_from) as start_date, coalesce(c.end_date, c.valid_until) as end_date, c.status, c.created_by, c.created_at, e.full_name as created_by_name, (c.status = 'ACTIVE' and current_date between coalesce(c.start_date, c.valid_from) and coalesce(c.end_date, c.valid_until) and (c.usage_limit is null or c.used_count < c.usage_limit)) as is_valid, case when c.usage_limit is null then null else greatest(c.usage_limit - c.used_count, 0) end as remaining_uses from coupons c left join employees e on e.id = c.created_by where c.tenant_id = $1 and c.id = $2";
-const COUPON_SELECT_ONE_BY_CODE: &str = "select c.id, c.code, c.name, c.discount_type, c.discount_value::float8 as discount_value, c.min_purchase::float8 as min_purchase, c.max_discount::float8 as max_discount, c.usage_limit, c.usage_per_member, c.used_count, c.applicable_plans, coalesce(c.start_date, c.valid_from) as start_date, coalesce(c.end_date, c.valid_until) as end_date, c.status, c.created_by, c.created_at, e.full_name as created_by_name, (c.status = 'ACTIVE' and current_date between coalesce(c.start_date, c.valid_from) and coalesce(c.end_date, c.valid_until) and (c.usage_limit is null or c.used_count < c.usage_limit)) as is_valid, case when c.usage_limit is null then null else greatest(c.usage_limit - c.used_count, 0) end as remaining_uses from coupons c left join employees e on e.id = c.created_by where c.tenant_id = $1 and c.code = $2";
+const COUPON_SELECT_LIST: &str = "select c.id, c.code, c.name, c.discount_type, c.discount_value::float8 as discount_value, c.min_purchase::float8 as min_purchase, c.max_discount::float8 as max_discount, c.usage_limit, c.usage_limit_per_member as usage_per_member, c.used_count, c.applicable_plans, coalesce(c.start_date, c.valid_from) as start_date, coalesce(c.end_date, c.valid_until) as end_date, c.status, c.created_by, c.created_at, e.full_name as created_by_name, (c.status = 'ACTIVE' and current_date between coalesce(c.start_date, c.valid_from) and coalesce(c.end_date, c.valid_until) and (c.usage_limit is null or c.used_count < c.usage_limit)) as is_valid, case when c.usage_limit is null then null else greatest(c.usage_limit - c.used_count, 0) end as remaining_uses from coupons c left join employees e on e.id = c.created_by where c.tenant_id = $1 and ($2::text is null or c.status = $2) and ($3::text is null or c.discount_type = $3) and ($4::text is null or c.code ilike '%' || $4 || '%' or c.name ilike '%' || $4 || '%') order by c.created_at desc limit $5 offset $6";
+const COUPON_SELECT_ONE: &str = "select c.id, c.code, c.name, c.discount_type, c.discount_value::float8 as discount_value, c.min_purchase::float8 as min_purchase, c.max_discount::float8 as max_discount, c.usage_limit, c.usage_limit_per_member as usage_per_member, c.used_count, c.applicable_plans, coalesce(c.start_date, c.valid_from) as start_date, coalesce(c.end_date, c.valid_until) as end_date, c.status, c.created_by, c.created_at, e.full_name as created_by_name, (c.status = 'ACTIVE' and current_date between coalesce(c.start_date, c.valid_from) and coalesce(c.end_date, c.valid_until) and (c.usage_limit is null or c.used_count < c.usage_limit)) as is_valid, case when c.usage_limit is null then null else greatest(c.usage_limit - c.used_count, 0) end as remaining_uses from coupons c left join employees e on e.id = c.created_by where c.tenant_id = $1 and c.id = $2";
+const COUPON_SELECT_ONE_BY_CODE: &str = "select c.id, c.code, c.name, c.discount_type, c.discount_value::float8 as discount_value, c.min_purchase::float8 as min_purchase, c.max_discount::float8 as max_discount, c.usage_limit, c.usage_limit_per_member as usage_per_member, c.used_count, c.applicable_plans, coalesce(c.start_date, c.valid_from) as start_date, coalesce(c.end_date, c.valid_until) as end_date, c.status, c.created_by, c.created_at, e.full_name as created_by_name, (c.status = 'ACTIVE' and current_date between coalesce(c.start_date, c.valid_from) and coalesce(c.end_date, c.valid_until) and (c.usage_limit is null or c.used_count < c.usage_limit)) as is_valid, case when c.usage_limit is null then null else greatest(c.usage_limit - c.used_count, 0) end as remaining_uses from coupons c left join employees e on e.id = c.created_by where c.tenant_id = $1 and c.code = $2";
 const RFM_SELECT_LIST: &str = "select r.id, r.member_id, r.branch_id, r.recency_score, r.frequency_score, r.monetary_score, r.rfm_segment, r.last_payment_date, r.last_checkin_date, r.total_payments_12m::float8 as total_payments_12m, r.total_checkins_12m, r.calculated_at, m.full_name as member_name, m.member_code, m.phone as member_phone, m.email as member_email, b.name as branch_name from rfm_scores r join members m on m.id = r.member_id join branches b on b.id = r.branch_id where r.tenant_id = $1 and ($2::uuid is null or r.branch_id = $2) and ($3::text is null or r.rfm_segment = $3) order by r.calculated_at desc limit $4 offset $5";
 const RFM_SELECT_ONE: &str = "select r.id, r.member_id, r.branch_id, r.recency_score, r.frequency_score, r.monetary_score, r.rfm_segment, r.last_payment_date, r.last_checkin_date, r.total_payments_12m::float8 as total_payments_12m, r.total_checkins_12m, r.calculated_at, m.full_name as member_name, m.member_code, m.phone as member_phone, m.email as member_email, b.name as branch_name from rfm_scores r join members m on m.id = r.member_id join branches b on b.id = r.branch_id where r.tenant_id = $1 and r.member_id = $2";
 const SEGMENTS: &[(&str, &str, &str)] = &[("CHAMPIONS", "冠軍客戶", "高價值且近期活躍"), ("LOYAL", "忠誠客戶", "穩定互動與消費"), ("POTENTIAL_LOYAL", "潛力客戶", "可培養為忠誠客戶"), ("NEW_CUSTOMERS", "新客戶", "剛加入的會員"), ("PROMISING", "有前景", "具備回訪可能"), ("NEED_ATTENTION", "需要關注", "互動下降"), ("ABOUT_TO_SLEEP", "即將沉睡", "近期活躍度降低"), ("AT_RISK", "有風險", "流失風險升高"), ("HIBERNATING", "休眠中", "長期未活躍"), ("LOST", "已流失", "已長期未互動")];
@@ -601,7 +635,7 @@ async fn insert_coupon(state: &AppState, tenant_id: Uuid, payload: &Value, code:
     let discount_value = f64_value(payload, "discount_value").ok_or_else(|| AppError::Validation("discount_value is required".into()))?;
     let start_date = date_value(payload, "start_date").unwrap_or_else(|| Utc::now().date_naive());
     let end_date = date_value(payload, "end_date").unwrap_or(start_date);
-    sqlx::query_scalar::<_, Uuid>("insert into coupons (tenant_id, code, name, discount_type, discount_value, min_purchase, max_discount, usage_limit, usage_per_member, usage_limit_per_member, applicable_plans, start_date, end_date, valid_from, valid_until, status, created_by) values ($1,upper($2),$3,$4,$5,coalesce($6,0),$7,$8,coalesce($9,1),coalesce($9,1),$10,$11,$12,$11,$12,coalesce($13,'ACTIVE'),$14) returning id")
+    sqlx::query_scalar::<_, Uuid>("insert into coupons (tenant_id, code, name, discount_type, discount_value, min_purchase, max_discount, usage_limit, usage_limit_per_member, applicable_plans, start_date, end_date, valid_from, valid_until, status, created_by) values ($1,upper($2),$3,$4,$5,coalesce($6,0),$7,$8,coalesce($9,1),$10,$11,$12,$11,$12,coalesce($13,'ACTIVE'),$14) returning id")
         .bind(tenant_id).bind(code).bind(name).bind(discount_type).bind(discount_value).bind(f64_value(payload, "min_purchase"))
         .bind(f64_value(payload, "max_discount")).bind(i32_value(payload, "usage_limit")).bind(i32_value(payload, "usage_per_member"))
         .bind(payload.get("applicable_plans").cloned()).bind(start_date).bind(end_date).bind(text(payload, "status")).bind(uuid_value(payload, "created_by").or(created_by))

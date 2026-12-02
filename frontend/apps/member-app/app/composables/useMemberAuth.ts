@@ -20,9 +20,8 @@
  * console.log(member.value?.full_name)
  */
 
-let checkAuthPromise: Promise<boolean> | null = null
-
 export const useMemberAuth = () => {
+  let checkAuthPromise: Promise<boolean> | null = null
   // Get instances of specialized composables
   const tokens = useAuthTokens()
   const session = useAuthSession()
@@ -35,7 +34,6 @@ export const useMemberAuth = () => {
    * 1. If member already loaded, return true
    * 2. If access token exists, fetch member profile
    * 3. If refresh token exists, refresh access token then fetch profile
-   * 4. Try OAuth session (cookie-based auth)
    */
   const checkAuth = async (): Promise<boolean> => {
     // Already authenticated - skip loading state to avoid flash
@@ -53,31 +51,7 @@ export const useMemberAuth = () => {
       session.setAuthChecking(true)
 
       try {
-        // Try with access token
-        if (tokens.hasAccessToken.value) {
-          const success = await session.fetchMember()
-          if (success) return true
-        }
-
-        // Try refreshing token
-        if (tokens.hasRefreshToken.value) {
-          const refreshed = await tokens.refreshAccessToken()
-          if (refreshed) {
-            const success = await session.fetchMember()
-            if (success) return true
-          }
-        }
-
-        // Try OAuth session (cookie-based auth)
-        try {
-          const oauthResult = await methods.loginWithOAuth()
-          if (oauthResult.success) {
-            return true
-          }
-        } catch {
-          // OAuth session invalid, continue
-        }
-
+        if (tokens.hasAccessToken.value || tokens.hasRefreshToken.value) return await session.fetchMember()
         return false
       } finally {
         // Always clear auth checking state when done

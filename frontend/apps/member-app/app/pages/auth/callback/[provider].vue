@@ -21,24 +21,32 @@ definePageMeta({
 })
 
 const route = useRoute()
-const { handleCallback, linkSocialAccount } = useSocialAuth()
+const { handleCallback, linkSocialAccount, loginWithProvider, loadingProvider, error: socialError } = useSocialAuth()
 const { completeOAuthLogin, accessToken } = useMemberAuth()
 
 // 從路徑取得 provider
 const provider = computed(() => route.params.provider as string)
 
-// 從 query 取得 OAuth 參數
-const code = computed(() => route.query.code as string | undefined)
-const state = computed(() => route.query.state as string | undefined)
-// Apple 登入特殊處理 - 用戶資訊以 JSON 字串形式返回
-const appleUser = computed(() => route.query.user as string | undefined)
-// 錯誤參數
-const errorParam = computed(() => route.query.error as string | undefined)
-const errorDescription = computed(() => route.query.error_description as string | undefined)
+// Google and LINE return query fields. The Apple form POST bridge uses a fragment.
+const callbackField = (key: string) => {
+  if (provider.value === 'apple' && route.hash) return new URLSearchParams(route.hash.slice(1)).get(key) ?? undefined
+  const value = route.query[key]
+  return typeof value === 'string' ? value : undefined
+}
+const code = computed(() => callbackField('code'))
+const state = computed(() => callbackField('state'))
+const appleUser = computed(() => callbackField('user'))
+const errorParam = computed(() => callbackField('error'))
+const errorDescription = computed(() => callbackField('error_description'))
 
 // 狀態
 const status = ref<'processing' | 'success' | 'linked' | 'needs_registration' | 'error'>('processing')
 const errorMessage = ref('')
+const restartLogin = ref(false)
+const restartProviderLogin = async () => {
+  await loginWithProvider(provider.value)
+  if (socialError.value) errorMessage.value = socialError.value
+}
 
 let redirectTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -73,7 +81,7 @@ onMounted(async () => {
   }
 
   // 綁定流程 (已登入會員從個人資料發起)：呼叫 /link，不走登入
-  const isLink = typeof window !== 'undefined' && sessionStorage.getItem('oauth_intent') === 'link'
+  const isLink = sessionStorage.getItem('oauth_intent') === 'link' && sessionStorage.getItem('oauth_state') === state.value
   if (isLink) {
     sessionStorage.removeItem('oauth_intent')
     if (!accessToken.value) {
@@ -105,7 +113,8 @@ onMounted(async () => {
     )
 
     if (!result.success) {
-      throw new Error(result.error || '登入失敗')
+      restartLogin.value = !!result.restartLogin
+      throw new Error(result.restartLogin ? '此瀏覽器沒有這次登入的有效憑證，請在這裡重新開始登入。' : result.error || '登入失敗')
     }
 
     // 未綁定會員：不開放自助註冊，導引以驗證碼登入後再綁定
@@ -230,6 +239,9 @@ const providerName = computed(() => {
         <p class="callback-text error">
           {{ errorMessage }}
         </p>
+        <button v-if="restartLogin" class="btn btn-primary" :disabled="!!loadingProvider" @click="restartProviderLogin">
+          重新使用 {{ providerName }} 登入
+        </button>
         <button class="btn btn-primary" @click="goToLogin">
           返回登入頁面
         </button>

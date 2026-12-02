@@ -1,4 +1,6 @@
-import { Hono } from 'hono';
+import { localToday } from '../utils/report-dates.js';
+import { generateCsv, exportIds } from '../services/export.js';
+import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { db, leads, branches, employees, members } from '../db/index.js';
@@ -111,7 +113,14 @@ const LEAD_STATS_SELECT = {
 };
 
 // List leads
-app.get('/', async (c) => {
+const sourceLabels: Record<string, string> = {
+  WALK_IN: '現場來訪', REFERRAL: '轉介紹', WEBSITE: '官網', SOCIAL_MEDIA: '社群媒體', EVENT: '活動', AD: '廣告', OTHER: '其他',
+};
+const stageLabels: Record<string, string> = {
+  NEW: '新建', CONTACTED: '已聯繫', QUALIFIED: '有意願', TRIAL: '體驗中', NEGOTIATION: '洽談中', CONVERTED: '已轉換', LOST: '已流失',
+};
+
+async function listLeads(c: Context<{ Variables: AuthVariables & TenantVariables }>, csv = false) {
   const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const status = c.req.query('status');
@@ -123,40 +132,8 @@ app.get('/', async (c) => {
 
   const branchIds = await getTenantBranchIds(tenantId);
 
-  if (branchIds.length === 0) {
-    return c.json({
-      success: true,
-      data: [],
-      pagination: {
-        total: 0,
-        page,
-        limit,
-        totalPages: 0,
-      },
-    });
-  }
-
-  const conditions = [];
-
-  if (branchId) {
-    if (!branchIds.includes(branchId.toLowerCase())) {
-      return c.json({
-        success: true,
-        data: [],
-        pagination: {
-          total: 0,
-          page,
-          limit,
-          totalPages: 0,
-        },
-      });
-    }
-    conditions.push(eq(leads.branchId, branchId));
-  } else {
-    conditions.push(
-      branchIds.length === 1 ? eq(leads.branchId, branchIds[0]) : inArray(leads.branchId, branchIds)
-    );
-  }
+  const allowed = branchId ? branchIds.filter(id => id === branchId.toLowerCase()) : branchIds;
+  const conditions = [allowed.length ? inArray(leads.branchId, allowed) : sql`false`];
 
   if (status) {
     conditions.push(eq(leads.status, status));
@@ -174,6 +151,25 @@ app.get('/', async (c) => {
         ilike(leads.email, `%${search}%`)
       )!
     );
+  }
+
+  if (csv) {
+    const ids = exportIds.safeParse(c.req.query('ids'));
+    if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
+    if (ids.data) conditions.push(inArray(leads.id, ids.data));
+    const rows = await db.select({
+      fullName: leads.fullName, phone: leads.phone, email: leads.email,
+      source: leads.source, status: leads.status, createdAt: leads.createdAt,
+    }).from(leads).where(and(...conditions)).orderBy(desc(leads.createdAt));
+    const result = generateCsv([
+      { key: 'fullName', header: '姓名' }, { key: 'phone', header: '電話' }, { key: 'email', header: 'Email' },
+      { key: 'source', header: '來源' }, { key: 'status', header: '狀態' }, { key: 'createdAt', header: '建立日期' },
+    ], rows.map(row => ({ ...row, source: row.source ? sourceLabels[row.source] ?? row.source : '未填寫',
+      status: stageLabels[row.status ?? ''] ?? row.status })));
+    if (!result.buffer) return c.json({ success: false, error: '匯出失敗' }, 500);
+    return new Response(result.buffer, { headers: {
+      'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="leads.csv"',
+    } });
   }
 
   const [result, [countResult]] = await Promise.all([
@@ -214,7 +210,10 @@ app.get('/', async (c) => {
       totalPages: Math.ceil(total / limit),
     },
   });
-});
+}
+
+app.get('/', c => listLeads(c));
+app.get('/export', c => listLeads(c, true));
 
 // Get single lead
 app.get('/:id', async (c) => {
@@ -370,7 +369,7 @@ app.post('/:id/convert', async (c) => {
       tenantId,
       status: 'ACTIVE',
       notes: lead.source ? `來源: ${lead.source}` : undefined,
-      joinDate: now.toISOString().slice(0, 10),
+      joinDate: localToday(now),
     }).returning(NEW_MEMBER_RETURNING);
 
     const [converted] = await tx.update(leads).set({

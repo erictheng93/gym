@@ -87,7 +87,8 @@
             <div class="item-content">
               <div class="item-time">{{ formatTime(classItem.scheduled_at) }}</div>
               <div class="item-details">
-                <span class="item-name">{{ classItem.member.full_name }}</span>
+                <span class="item-name">{{ classItem.class_name }}</span>
+                <span class="item-duration">{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
                 <span class="item-duration">{{ classItem.duration_minutes }}分</span>
               </div>
             </div>
@@ -128,32 +129,33 @@ function getMonday(date: Date): Date {
 }
 
 const STATUS_BAR_CLASSES: Record<string, string> = {
-  BOOKED: 'bar-blue',
+  SCHEDULED: 'bar-blue',
   COMPLETED: 'bar-green',
-  MEMBER_CANCELLED: 'bar-gray',
+  CANCELLED: 'bar-gray',
   COACH_CANCELLED: 'bar-gray',
   NO_SHOW: 'bar-red',
 }
 
 const STATUS_CLASSES: Record<string, string> = {
-  BOOKED: 'status-blue',
+  SCHEDULED: 'status-blue',
   COMPLETED: 'status-green',
-  MEMBER_CANCELLED: 'status-gray',
+  CANCELLED: 'status-gray',
   COACH_CANCELLED: 'status-gray',
   NO_SHOW: 'status-red',
 }
 
 const STATUS_TEXTS: Record<string, string> = {
-  BOOKED: '待上課',
+  SCHEDULED: '待上課',
   COMPLETED: '已完成',
-  MEMBER_CANCELLED: '學員取消',
+  CANCELLED: '已取消',
   COACH_CANCELLED: '教練取消',
   NO_SHOW: '未到',
 }
 </script>
 
 <script setup lang="ts">
-import type { ClassBooking } from '~/types/coach'
+import { toLocalDateString } from '@gym-nexus/shared/utils'
+import type { CoachSession } from '~/types/coach'
 
 definePageMeta({
   middleware: 'auth',
@@ -171,7 +173,7 @@ const weekDays = computed(() => {
     const date = new Date(start)
     date.setDate(start.getDate() + i)
     days.push({
-      date: date.toISOString().slice(0, 10)!,
+      date: toLocalDateString(date),
       dayOfWeek: date.getDay(),
     })
   }
@@ -187,7 +189,7 @@ const weekStats = computed(() => {
   for (let i = 0; i < classes.length; i++) {
     const status = classes[i]!.status
     if (status === 'COMPLETED') completed++
-    else if (status === 'BOOKED') upcoming++
+    else if (status === 'SCHEDULED') upcoming++
   }
 
   return {
@@ -198,10 +200,10 @@ const weekStats = computed(() => {
 })
 
 const classesByDay = computed(() => {
-  const map = new Map<string, ClassBooking[]>()
+  const map = new Map<string, CoachSession[]>()
   if (!schedule.value?.classes) return map
   for (const c of schedule.value.classes) {
-    const classDate = new Date(c.scheduled_at).toISOString().slice(0, 10)!
+    const classDate = toLocalDateString(new Date(c.scheduled_at))
     const list = map.get(classDate)
     if (list) {
       list.push(c)
@@ -258,10 +260,10 @@ function formatDayHeader(dateStr: string) {
 }
 
 function isToday(dateStr: string) {
-  return dateStr === new Date().toISOString().slice(0, 10)!
+  return dateStr === toLocalDateString()
 }
 
-function getClassesForDay(dateStr: string): ClassBooking[] {
+function getClassesForDay(dateStr: string): CoachSession[] {
   return classesByDay.value.get(dateStr) || []
 }
 
@@ -297,8 +299,8 @@ async function loadSchedule() {
   endDate.setDate(endDate.getDate() + 6)
 
   await getSchedule({
-    start_date: currentWeekStart.value.toISOString().slice(0, 10),
-    end_date: endDate.toISOString().slice(0, 10),
+    start_date: toLocalDateString(currentWeekStart.value),
+    end_date: toLocalDateString(endDate),
   })
 }
 

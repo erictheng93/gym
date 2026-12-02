@@ -153,7 +153,10 @@ describe('useClassBookings', () => {
 
     mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: { remainingCounts: 7 }, message: '簽到成功！' })
     expect(await attendClass('bk1')).toEqual({ ok: true, data: { remainingCounts: 7 } })
-    expect(mockFetchInstance.apiFetch).toHaveBeenLastCalledWith('/bookings/bk1/attend', { method: 'POST' })
+    expect(mockFetchInstance.apiFetch).toHaveBeenLastCalledWith('/bookings/bk1/attend', { method: 'POST', body: { attended: true } })
+    mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: { remainingCounts: 8 } })
+    expect(await attendClass('bk1', false)).toEqual({ ok: true, data: { remainingCounts: 8 } })
+    expect(mockFetchInstance.apiFetch).toHaveBeenLastCalledWith('/bookings/bk1/attend', { method: 'POST', body: { attended: false } })
   })
 
   it('bookSession posts { sessionId, memberId, contractId } and returns the backend message', async () => {

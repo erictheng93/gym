@@ -1,7 +1,7 @@
+import { getErrorStatus } from '@shared/composables/useOfflineSyncCore'
 /**
  * useAuthV2 - Authentication composable for backend-v2
  */
-import * as Sentry from '@sentry/vue'
 import { MESSAGES } from '~/constants'
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
 import { saveSession, loadSession, clearSession } from '~/utils/session-storage'
@@ -61,13 +61,11 @@ export const useAuthV2 = () => {
       ...options,
     })
 
-    const data = await response.json()
-
     if (!response.ok) {
-      throw new Error(data.error || `HTTP ${response.status}`)
+      const data = await response.json().catch(() => ({}))
+      throw Object.assign(new Error(data.error || `HTTP ${response.status}`), { status: response.status, code: data.code })
     }
-
-    return data
+    return response.json()
   }
 
   const login = async (email: string, password: string) => {
@@ -115,16 +113,6 @@ export const useAuthV2 = () => {
       // Save session to localStorage for persistence
       if (user.value) {
         saveSession(user.value, currentEmployee.value)
-
-        // Set Sentry user context
-        try {
-          Sentry.setUser({
-            id: user.value.id,
-            email: user.value.email,
-          })
-        } catch {
-          // Sentry not initialized - ignore
-        }
       }
 
       toast.success('登入成功')
@@ -150,14 +138,9 @@ export const useAuthV2 = () => {
     } finally {
       clearSession()
 
-      try {
-        Sentry.setUser(null)
-      } catch {
-        // Sentry not initialized - ignore
-      }
-
       user.value = null
       currentEmployee.value = null
+      clearNuxtState()
       await navigateTo('/login')
     }
   }
@@ -183,7 +166,7 @@ export const useAuthV2 = () => {
     } | null
   }
 
-  const fetchUser = async () => {
+  const fetchUser = async (): Promise<'ok' | 'denied' | 'disabled' | 'unavailable'> => {
     try {
       const response = await apiRequest<MeData>('/api/auth/me')
       if (response.success && response.data?.user) {
@@ -206,19 +189,27 @@ export const useAuthV2 = () => {
             job_title_id: response.data.employee.jobTitleId,
             job_title_name: response.data.employee.jobTitleName,
           }
+        } else {
+          currentEmployee.value = null
         }
-      } else {
+        return 'ok'
+      } else if (response.success && !response.data?.user) {
         user.value = null
         currentEmployee.value = null
+        return 'denied'
       }
+      return 'unavailable'
     } catch (error) {
       handleError(error, {
         context: 'useAuthV2.fetchUser',
         showToast: false,
         redirectOnAuth: false
       })
+      const disabled = getErrorStatus(error) === 403 && (error as { code?: string }).code === 'ACCOUNT_DISABLED'
+      if (!disabled && getErrorStatus(error) !== 401) return 'unavailable'
       user.value = null
       currentEmployee.value = null
+      return disabled ? 'disabled' : 'denied'
     }
   }
 
@@ -231,51 +222,28 @@ export const useAuthV2 = () => {
   }
 
   const checkAuth = async () => {
-    // Step 1: If we already have user state, verify it's still valid
-    if (user.value) {
+    let status = await fetchUser()
+    const cached = loadSession()
+    if (status === 'denied' && cached) {
       try {
-        await fetchUser()
-        if (user.value) {
-          saveSession(user.value, currentEmployee.value)
-          return true
-        }
-      } catch {
-        user.value = null
-        currentEmployee.value = null
-      }
-    }
-
-    // Step 2: Try server-side auth (cookies may still be valid)
-    try {
-      await fetchUser()
-      if (user.value) {
-        saveSession(user.value, currentEmployee.value)
-        return true
-      }
-    } catch {
-      // Server auth failed, continue to localStorage recovery
-    }
-
-    // Step 3: Try localStorage session recovery
-    const cachedSession = loadSession()
-    if (cachedSession) {
-      try {
-        // Attempt to refresh the session
         await apiRequest('/api/auth/refresh', { method: 'POST' })
-
-        // Re-fetch user data to verify session is valid
-        await fetchUser()
-        if (user.value) {
-          saveSession(user.value, currentEmployee.value)
-          return true
-        }
-      } catch {
-        console.log('[useAuthV2] Session refresh failed, clearing session')
-        clearSession()
+        status = await fetchUser()
+      } catch (error) {
+        if (getErrorStatus(error) !== 401) status = 'unavailable'
       }
     }
-
-    // All recovery attempts failed
+    if (status === 'ok' && user.value) {
+      saveSession(user.value, currentEmployee.value)
+      return true
+    }
+    if (status === 'unavailable') {
+      if (!user.value && cached) {
+        user.value = cached.user
+        currentEmployee.value = cached.employee
+      }
+      return !!user.value
+    }
+    clearSession()
     return false
   }
 

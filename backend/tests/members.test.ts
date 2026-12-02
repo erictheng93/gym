@@ -37,6 +37,17 @@ describe('Members API', () => {
       expect(data).toHaveProperty('pagination');
     });
 
+    it('exports the requested members within the search and tenant filters', async () => {
+      const read = async (query: string) => {
+        const response = await authRequest('/api/members/export?' + query, { token: authToken });
+        expect(response.headers.get('Content-Type')).toContain('text/csv');
+        return response.text();
+      };
+      expect(await read(`ids=${TEST_MEMBER_ID}&search=M00000`)).toContain('M000001');
+      expect(await read(`ids=${TEST_MEMBER_B_ID}`)).not.toContain('OM0001');
+      expect(await read(`ids=${TEST_MEMBER_ID}&search=no-such-member`)).not.toContain('M000001');
+    });
+
     it('should filter members by branch', async () => {
       const response = await authRequest(`/api/members?branchId=${TEST_BRANCH_ID}`, {
         method: 'GET',

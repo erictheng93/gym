@@ -5,6 +5,7 @@
 import { createOfflineSync } from '@shared/composables/useOfflineSyncCore'
 
 const useOfflineSyncCore = createOfflineSync({
+  getFetch: () => useSessionFetch(),
   dbName: 'gym-nexus-member',
   stateKeyPrefix: 'offline_sync_',
   getAuthHeaders: () => useAuthTokens().getAuthHeader(),
@@ -14,8 +15,9 @@ export const useOfflineSync = () => {
   const core = useOfflineSyncCore()
   const apiUrl = useRuntimeConfig().public.apiBaseUrl
 
-  const queueCancelBooking = async (bookingId: string): Promise<string> => {
+  const queueCancelBooking = async (bookingId: string, key?: string): Promise<string> => {
     return core.queueRequest({
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       url: `${apiUrl}/api/member/bookings/${bookingId}`,
       method: 'DELETE',
       maxRetries: 3,
@@ -25,12 +27,13 @@ export const useOfflineSync = () => {
   }
 
   const queueSubmitReview = async (
-    payload: { booking_id: string; rating: number; comment?: string }
+    payload: { booking_id: string; rating: number; comment?: string }, key?: string
   ): Promise<string> => {
     return core.queueRequest({
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       url: `${apiUrl}/api/member/reviews`,
       method: 'POST',
-      body: payload,
+      body: { bookingId: payload.booking_id, rating: payload.rating, comment: payload.comment },
       maxRetries: 3,
       type: 'review',
       optimisticId: payload.booking_id,
@@ -38,9 +41,10 @@ export const useOfflineSync = () => {
   }
 
   const queueCreateWorkout = async (
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>, idempotencyKey?: string
   ): Promise<string> => {
     return core.queueRequest({
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       url: `${apiUrl}/api/member/workouts`,
       method: 'POST',
       body: payload,

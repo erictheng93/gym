@@ -14,22 +14,10 @@ const manualChunks = (id: string) => {
     return 'vue-core'
   }
 
-  // xlsx - Very large, only loaded when exporting Excel
-  if (id.includes('node_modules/xlsx') ||
-      id.includes('node_modules/sheetjs')) {
-    return 'xlsx-vendor'
-  }
-
   // Chart.js - Only loaded on dashboard/analytics pages
   if (id.includes('node_modules/chart.js') ||
       id.includes('node_modules/@kurkle')) {
     return 'chartjs-vendor'
-  }
-
-  // PDF generation - Only loaded when generating PDFs
-  if (id.includes('node_modules/jspdf') ||
-      id.includes('node_modules/jspdf-autotable')) {
-    return 'pdf-vendor'
   }
 
   // Sentry - Error tracking, can be loaded async
@@ -61,6 +49,14 @@ export default defineNuxtConfig({
   extends: ['../../packages/ui'],
 
   modules: ['@vite-pwa/nuxt', '@nuxt/eslint'],
+
+  hooks: {
+    'build:manifest'(manifest) {
+      for (const chunk of Object.values(manifest)) {
+        if (chunk.file.includes('sentry-vendor.')) chunk.prefetch = false
+      }
+    }
+  },
 
   // Vite aliases for proper path resolution
   alias: {
@@ -250,6 +246,7 @@ export default defineNuxtConfig({
     },
     workbox: {
       // 預快取靜態資源
+      globIgnores: ['**/sentry-vendor.*.js'],
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
       // 執行時快取策略
       runtimeCaching: [
@@ -321,7 +318,14 @@ export default defineNuxtConfig({
   // Vite configuration to fix Windows path issues with non-ASCII characters
   vite: {
     $client: {
-      build: { rollupOptions: { output: { manualChunks } } },
+      build: {
+        rollupOptions: {
+          output: {
+            manualChunks,
+            chunkFileNames: chunk => chunk.name === 'sentry-vendor' ? '_nuxt/sentry-vendor.[hash].js' : '_nuxt/[hash].js',
+          },
+        },
+      },
     },
     server: {
       fs: {

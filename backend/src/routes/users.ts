@@ -1,3 +1,4 @@
+import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono, Context, Next } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -377,6 +378,7 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     .where(eq(users.id, id))
     .returning(USER_RETURNING);
 
+  if (data.isActive !== undefined || data.employeeId !== undefined) await invalidateAuthChecks();
   // Invalidate sessions if user is deactivated
   if (data.isActive === false) {
     await lucia.invalidateUserSessions(id);
@@ -409,9 +411,11 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
   });
 
   await db.update(users).set({
+    tokenVersion: sql`${users.tokenVersion} + 1`,
     passwordHash,
     updatedAt: new Date(),
   }).where(eq(users.id, id));
+  await invalidateAuthChecks();
   await lucia.invalidateUserSessions(id);
 
   return c.json({ success: true, message: '密碼已重設' });
@@ -452,6 +456,7 @@ app.delete('/:id', async (c) => {
   // Delete user
   await db.delete(users).where(eq(users.id, id));
 
+  await invalidateAuthChecks();
   return c.json({ success: true, message: '使用者已刪除' });
 });
 

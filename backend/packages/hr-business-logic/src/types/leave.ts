@@ -41,6 +41,7 @@ export interface ILeaveRequest {
   leaveType: LeaveType
   startDate: string
   endDate: string
+  balanceAllocations?: { year: number; days: number }[] | null
   daysRequested: number
   reason: string | null
   leaveStatus: LeaveStatus

@@ -25,6 +25,7 @@ const analyticsDateFormatter = new Intl.DateTimeFormat('zh-TW', {
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * Member Analytics Page
  * 會員分析頁面 - 使用新的 /api/admin/analytics/* API
@@ -375,7 +376,7 @@ const exportData = async (format: 'csv' | 'pdf' = 'csv') => {
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `member-analytics-${new Date().toISOString().slice(0, 10)}.${format}`
+      a.download = `member-analytics-${toLocalDateString()}.${format}`
       document.body.appendChild(a)
       a.click()
       window.URL.revokeObjectURL(url)

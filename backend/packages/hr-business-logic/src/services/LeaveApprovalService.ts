@@ -5,14 +5,12 @@
 
 import type {
   ILeaveRequest,
-  ILeaveBalance,
   ILeaveApprovalLog,
   IApplyLeaveParams,
   IReviewLeaveParams,
   ILeaveValidationResult,
   LeaveType,
-  LeaveStatus,
-  ApprovalAction
+  LeaveStatus
 } from '../types/index.js'
 import type {
   ILeaveRequestRepository,
@@ -20,13 +18,15 @@ import type {
   ILeaveApprovalLogRepository,
   IEmployeeRepository
 } from '../interfaces/index.js'
-import { calculateLeaveDays, calculateBalanceUpdate } from '../calculations/index.js'
+import { calculateLeaveDays } from '../calculations/index.js'
 import {
   validateLeaveRequest,
   validateApprovalPermission,
   canReviewLeaveRequest,
   canCancelLeaveRequest
 } from '../validators/index.js'
+
+export class LeaveConflictError extends Error {}
 
 /**
  * 休假審核服務
@@ -56,19 +56,30 @@ export class LeaveApprovalService {
     leaveRequest: ILeaveRequest
     validation: ILeaveValidationResult
   }> {
-    const year = new Date(params.startDate).getFullYear()
-
-    // 取得餘額
-    const balance = await this.balanceRepo.findByEmployeeAndType(
-      params.employeeId,
-      params.leaveType,
-      year
-    )
-
-    // 驗證申請
-    const validation = validateLeaveRequest(params, balance)
-    if (!validation.isValid) {
-      throw new Error(validation.errors.join(', '))
+    const existing = await this.leaveRequestRepo.findByEmployeeId(params.employeeId)
+    const balanceAllocations: { year: number; days: number }[] = []
+    const validation: ILeaveValidationResult = { isValid: true, errors: [], warnings: [], daysRequested: 0 }
+    if (params.startDate > params.endDate || (params.isHalfDay && params.startDate !== params.endDate)) {
+      throw new LeaveConflictError('請確認請假起迄日期')
+    }
+    if (calculateLeaveDays(params.startDate, params.endDate, params.isHalfDay) > 999.99) {
+      throw new LeaveConflictError('請假天數超出可記錄範圍')
+    }
+    for (let start = params.startDate; start <= params.endDate;) {
+      const year = Number(start.slice(0, 4))
+      const lastDay = `${year}-12-31`
+      const end = params.endDate < lastDay ? params.endDate : lastDay
+      const balance = await this.balanceRepo.findByEmployeeAndType(params.employeeId, params.leaveType, year)
+      const part = validateLeaveRequest({ ...params, startDate: start, endDate: end }, balance, existing)
+      if (!part.isValid) throw new LeaveConflictError(part.errors.join(', '))
+      validation.daysRequested += part.daysRequested
+      validation.warnings.push(...part.warnings)
+      if (balance) {
+        await this.updateBalance(params.employeeId, params.leaveType, year, part.daysRequested, 0)
+        balanceAllocations.push({ year, days: part.daysRequested })
+      }
+      if (end === params.endDate) break
+      start = `${year + 1}-01-01`
     }
 
     // 建立休假申請
@@ -78,6 +89,7 @@ export class LeaveApprovalService {
       startDate: params.startDate,
       endDate: params.endDate,
       daysRequested: validation.daysRequested,
+      balanceAllocations,
       reason: params.reason || null,
       leaveStatus: 'PENDING',
       isHalfDay: params.isHalfDay || false,
@@ -94,29 +106,6 @@ export class LeaveApprovalService {
       newStatus: 'PENDING',
       notes: '提交休假申請'
     })
-
-    // 更新 pending_days
-    if (balance) {
-      try {
-        await this.balanceRepo.atomicUpdate(
-          params.employeeId,
-          params.leaveType,
-          year,
-          validation.daysRequested,
-          0
-        )
-      } catch (e) {
-        // 如果原子更新失敗，使用一般更新
-        const { newPendingDays } = calculateBalanceUpdate(
-          balance,
-          validation.daysRequested,
-          0
-        )
-        await this.balanceRepo.update(balance.id, {
-          pendingDays: newPendingDays
-        })
-      }
-    }
 
     return { leaveRequest, validation }
   }
@@ -181,47 +170,7 @@ export class LeaveApprovalService {
       notes: notes || null
     })
 
-    // 更新餘額
-    const year = new Date(request.startDate).getFullYear()
-
-    let pendingDelta = 0
-    let usedDelta = 0
-
-    if (action === 'APPROVE') {
-      pendingDelta = -request.daysRequested
-      usedDelta = request.daysRequested
-    } else {
-      // REJECT
-      pendingDelta = -request.daysRequested
-    }
-
-    try {
-      await this.balanceRepo.atomicUpdate(
-        request.employeeId,
-        request.leaveType,
-        year,
-        pendingDelta,
-        usedDelta
-      )
-    } catch (e) {
-      // 如果原子更新失敗，使用一般更新
-      const balance = await this.balanceRepo.findByEmployeeAndType(
-        request.employeeId,
-        request.leaveType,
-        year
-      )
-      if (balance) {
-        const { newPendingDays, newUsedDays } = calculateBalanceUpdate(
-          balance,
-          pendingDelta,
-          usedDelta
-        )
-        await this.balanceRepo.update(balance.id, {
-          pendingDays: newPendingDays,
-          usedDays: newUsedDays
-        })
-      }
-    }
+    await this.applyAllocations(request, -1, action === 'APPROVE' ? 1 : 0)
 
     return { leaveRequest: updatedRequest, approvalLog }
   }
@@ -264,48 +213,27 @@ export class LeaveApprovalService {
       notes: '取消申請'
     })
 
-    // 更新餘額（減少 pending 或 used）
-    const year = new Date(request.startDate).getFullYear()
-
-    let pendingDelta = 0
-    let usedDelta = 0
-
-    if (request.leaveStatus === 'PENDING') {
-      pendingDelta = -request.daysRequested
-    } else if (request.leaveStatus === 'APPROVED') {
-      usedDelta = -request.daysRequested
-    }
-
-    if (pendingDelta !== 0 || usedDelta !== 0) {
-      try {
-        await this.balanceRepo.atomicUpdate(
-          request.employeeId,
-          request.leaveType,
-          year,
-          pendingDelta,
-          usedDelta
-        )
-      } catch (e) {
-        const balance = await this.balanceRepo.findByEmployeeAndType(
-          request.employeeId,
-          request.leaveType,
-          year
-        )
-        if (balance) {
-          const { newPendingDays, newUsedDays } = calculateBalanceUpdate(
-            balance,
-            pendingDelta,
-            usedDelta
-          )
-          await this.balanceRepo.update(balance.id, {
-            pendingDays: newPendingDays,
-            usedDays: newUsedDays
-          })
-        }
-      }
-    }
-
+    await this.applyAllocations(request, request.leaveStatus === 'PENDING' ? -1 : 0, request.leaveStatus === 'APPROVED' ? -1 : 0)
     return updatedRequest
+  }
+
+  private async applyAllocations(request: ILeaveRequest, pending: number, used: number) {
+    let allocations = request.balanceAllocations
+    if (!allocations) {
+      // Legacy applications reserved the entire duration in the start year.
+      const year = Number(request.startDate.slice(0, 4))
+      const balance = await this.balanceRepo.findByEmployeeAndType(request.employeeId, request.leaveType, year)
+      if (!balance && !['ANNUAL', 'COMPENSATORY'].includes(request.leaveType)) return
+      allocations = [{ year, days: request.daysRequested }]
+    }
+    for (const { year, days } of allocations) {
+      await this.updateBalance(request.employeeId, request.leaveType, year, days * pending, days * used)
+    }
+  }
+
+  private async updateBalance(employeeId: string, leaveType: LeaveType, year: number, pending: number, used: number) {
+    const result = await this.balanceRepo.atomicUpdate(employeeId, leaveType, year, pending, used)
+    if (!result.success) throw new LeaveConflictError('休假餘額異常，無法更新')
   }
 
   /**

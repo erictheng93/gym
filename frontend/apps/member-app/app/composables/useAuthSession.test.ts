@@ -2,6 +2,7 @@
  * Tests for useAuthSession composable
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { ref } from 'vue'
 
 // Create mock state and cookie storage
 const stateStore = new Map<string, { value: unknown }>()
@@ -16,7 +17,7 @@ vi.stubGlobal('useRuntimeConfig', () => ({
 
 vi.stubGlobal('useState', (key: string, init?: () => unknown) => {
   if (!stateStore.has(key)) {
-    stateStore.set(key, { value: init ? init() : undefined })
+    stateStore.set(key, ref(init?.()))
   }
   return stateStore.get(key)!
 })
@@ -37,6 +38,13 @@ vi.stubGlobal('computed', (getter: () => unknown) => ({
 // Mock $fetch
 const mockFetch = vi.fn()
 vi.stubGlobal('$fetch', mockFetch)
+
+const cached = new Map<string, unknown>()
+vi.stubGlobal('useOfflineSync', () => ({
+  getCache: async (key: string) => cached.get(key) ?? null,
+  setCache: async (key: string, value: unknown) => cached.set(key, structuredClone(value)),
+  deleteCache: async (key: string) => cached.delete(key),
+}))
 
 // Mock useAuthTokens
 const mockRefreshAccessToken = vi.fn()
@@ -64,6 +72,7 @@ import { useAuthSession } from './useAuthSession'
 describe('useAuthSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    cached.clear()
     stateStore.clear()
     cookieStore.clear()
     mockRefreshAccessToken.mockResolvedValue(true)
@@ -278,6 +287,22 @@ describe('useAuthSession', () => {
         'http://localhost:8056/api/member/me',
         { headers: { 'X-Member-Token': 'provided-token' } }
       )
+    })
+
+    it('uses only the same member profile while offline, and discards it on 401', async () => {
+      const token = `header.${btoa(JSON.stringify({ sub: 'member-1', exp: Date.now() / 1000 + 3600 }))}.sig`
+      cookieStore.set('member_access_token', { value: token })
+      mockFetch.mockResolvedValueOnce({ success: true, data: meData([]) })
+      const { fetchMember, member } = useAuthSession()
+      expect(await fetchMember()).toBe(true)
+      expect(cached.has('member:profile:member-1:0')).toBe(true)
+      member.value = null
+      mockFetch.mockRejectedValueOnce(new TypeError('offline'))
+      expect(await fetchMember()).toBe(true)
+      expect(member.value).toMatchObject({ id: 'member-1' })
+      mockFetch.mockRejectedValueOnce({ status: 401 })
+      expect(await fetchMember()).toBe(false)
+      expect(cached.has('member:profile:member-1:0')).toBe(false)
     })
 
     it('should return false on API failure', async () => {

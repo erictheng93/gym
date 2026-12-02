@@ -53,6 +53,7 @@ interface HistoryResponse {
 const PAGE_SIZE = 20
 
 export const useCheckIns = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
@@ -67,7 +68,7 @@ export const useCheckIns = () => {
 
     isLoading.value = true
     try {
-      const response = await $fetch<HistoryResponse>(`${apiUrl}/api/member/check-in/history`, {
+      const response = await sessionFetch<HistoryResponse>(`${apiUrl}/api/member/check-in/history`, {
         headers: getAuthHeader(),
         query: { page: nextPage, limit: PAGE_SIZE }
       })
@@ -94,7 +95,7 @@ export const useCheckIns = () => {
   const fetchCheckIn = async (id: string): Promise<CheckInDetail | null> => {
     if (!member.value) return null
     try {
-      const response = await $fetch<{ success: boolean; data: CheckInDetail }>(
+      const response = await sessionFetch<{ success: boolean; data: CheckInDetail }>(
         `${apiUrl}/api/member/check-in/${encodeURIComponent(id)}`,
         { headers: getAuthHeader() }
       )

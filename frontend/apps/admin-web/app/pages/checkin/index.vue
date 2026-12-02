@@ -52,7 +52,8 @@ const activeTab = ref<'member' | 'staff'>('member')
 // Common data
 const { searchMembers, findMemberByCode } = useMembers()
 const { branches, fetchBranches } = useBranches()
-const { employees, fetchEmployees } = useEmployees()
+const { fetchAllEmployees } = useEmployees()
+const employees = ref<Awaited<ReturnType<typeof fetchAllEmployees>>>([])
 const { currentEmployee } = useAuth()
 
 // Member check-in composable
@@ -149,7 +150,7 @@ const resetAttendanceSuccess = () => {
 onMounted(async () => {
   await Promise.all([
     fetchBranches(),
-    fetchEmployees(),
+    fetchAllEmployees().then(rows => { employees.value = rows }),
     fetchTodayCheckins(currentEmployee.value?.branch_id || undefined),
     fetchTodayAttendances(currentEmployee.value?.branch_id || undefined)
   ])
@@ -279,8 +280,8 @@ const filteredEmployees = computed(() => {
   const results: any[] = []
   for (const e of employees.value) {
     if (
-      e.full_name?.toLowerCase().includes(query) ||
-      e.employee_code?.toLowerCase().includes(query) ||
+      e.fullName?.toLowerCase().includes(query) ||
+      e.employeeCode?.toLowerCase().includes(query) ||
       e.phone?.includes(query)
     ) {
       results.push(e)
@@ -421,8 +422,8 @@ const stopScanner = () => {
 const employeeCodeMap = computed(() => {
   const map = new Map<string, any>()
   for (const e of employees.value) {
-    if (e.employee_code) {
-      map.set(e.employee_code, e)
+    if (e.employeeCode) {
+      map.set(e.employeeCode, e)
     }
   }
   return map
@@ -614,7 +615,7 @@ const todayCountLabel = computed(() => {
               </svg>
             </div>
             <h2>{{ activeTab === 'member' ? MESSAGES.SUCCESS.CHECKIN : '打卡成功' }}</h2>
-            <p>{{ activeTab === 'member' ? selectedMember?.fullName : selectedEmployee?.full_name }}</p>
+            <p>{{ activeTab === 'member' ? selectedMember?.fullName : selectedEmployee?.fullName }}</p>
             <div v-if="activeTab === 'member' && lastCheckinResult.countDeducted" class="count-deducted-info">
               <span class="deduct-badge">已扣 1 堂</span>
               <span class="remaining">剩餘 {{ lastCheckinResult.remainingCounts }} 堂</span>
@@ -842,12 +843,12 @@ const todayCountLabel = computed(() => {
                 class="result-item"
                 @click="selectEmployee(employee)"
               >
-                <div class="result-avatar theme-staff">{{ employee.full_name?.[0] }}</div>
+                <div class="result-avatar theme-staff">{{ employee.fullName?.[0] }}</div>
                 <div class="result-info">
-                  <span class="result-name">{{ employee.full_name }}</span>
-                  <span class="result-code">{{ employee.employee_code }}</span>
+                  <span class="result-name">{{ employee.fullName }}</span>
+                  <span class="result-code">{{ employee.employeeCode }}</span>
                 </div>
-                <span class="employee-role">{{ employee.job_title?.name || '員工' }}</span>
+                <span class="employee-role">{{ employee.jobTitle?.name || '員工' }}</span>
               </button>
             </div>
 
@@ -862,18 +863,18 @@ const todayCountLabel = computed(() => {
             <!-- Selected Employee Preview -->
             <div v-if="selectedEmployee" class="selected-preview theme-staff">
               <div class="selected-header">
-                <div class="selected-avatar theme-staff">{{ selectedEmployee.full_name?.[0] }}</div>
+                <div class="selected-avatar theme-staff">{{ selectedEmployee.fullName?.[0] }}</div>
                 <div class="selected-info">
-                  <h3>{{ selectedEmployee.full_name }}</h3>
-                  <p>{{ selectedEmployee.employee_code }}</p>
+                  <h3>{{ selectedEmployee.fullName }}</h3>
+                  <p>{{ selectedEmployee.employeeCode }}</p>
                 </div>
-                <span class="employee-role large">{{ selectedEmployee.job_title?.name || '員工' }}</span>
+                <span class="employee-role large">{{ selectedEmployee.jobTitle?.name || '員工' }}</span>
               </div>
 
               <div class="selected-details">
                 <div class="detail-item">
                   <span class="label">職位</span>
-                  <span class="value">{{ selectedEmployee.job_title?.name || '—' }}</span>
+                  <span class="value">{{ selectedEmployee.jobTitle?.name || '—' }}</span>
                 </div>
                 <div class="detail-item">
                   <span class="label">{{ MESSAGES.FORM.PHONE }}</span>

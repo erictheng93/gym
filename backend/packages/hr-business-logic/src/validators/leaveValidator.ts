@@ -10,6 +10,7 @@ import type {
   IApplyLeaveParams
 } from '../types/index.js'
 import {
+  attendanceDay,
   calculateLeaveDays,
   calculateAvailableDays,
   getLeaveTypeLimit,
@@ -37,8 +38,12 @@ export function validateLeaveRequest(
     errors.push('開始日期不能晚於結束日期')
   }
 
-  if (startDate < today) {
+  if (params.startDate < attendanceDay()) {
     errors.push('不能申請過去的日期')
+  }
+
+  if (params.isHalfDay && (params.startDate !== params.endDate || !params.halfDayType)) {
+    errors.push('半天假需指定同一天的上午或下午')
   }
 
   // 2. 計算請假天數
@@ -74,6 +79,9 @@ export function validateLeaveRequest(
   // 5. 檢查日期重疊
   const hasOverlap = existingRequests.some(req => {
     if (req.leaveStatus === 'CANCELLED' || req.leaveStatus === 'REJECTED') {
+      return false
+    }
+    if (params.isHalfDay && req.isHalfDay && req.halfDayType && req.halfDayType !== params.halfDayType) {
       return false
     }
     const reqStart = new Date(req.startDate)

@@ -48,6 +48,7 @@ vi.stubGlobal('useRuntimeConfig', () => ({
 // Mock $fetch
 const mockFetch = vi.fn()
 vi.stubGlobal('$fetch', mockFetch)
+vi.stubGlobal('useOfflineSync', () => ({ queueSubmitReview: vi.fn().mockResolvedValue('queued') }))
 
 // Mock useMemberAuth
 vi.stubGlobal('useMemberAuth', () => ({
@@ -106,7 +107,7 @@ describe('useReviews', () => {
       mockFetch.mockResolvedValueOnce({
         success: true,
         message: '評價已提交',
-        review_id: 'review-123',
+        data: { review: { id: 'review-123' } },
       })
 
       const result = await submitReview({
@@ -119,9 +120,9 @@ describe('useReviews', () => {
         'http://localhost:8056/api/member/reviews',
         {
           method: 'POST',
-          headers: { 'X-Member-Token': 'mock-token' },
+          headers: { 'X-Member-Token': 'mock-token', 'Idempotency-Key': expect.any(String) },
           body: {
-            booking_id: 'booking-123',
+            bookingId: 'booking-123',
             rating: 5,
             comment: 'Great class!',
           },
@@ -135,7 +136,7 @@ describe('useReviews', () => {
       const { submitReview } = useReviews()
 
       mockFetch.mockRejectedValueOnce({
-        data: { message: '已經評價過了' },
+        status: 400, data: { message: '已經評價過了' },
       })
 
       const result = await submitReview({

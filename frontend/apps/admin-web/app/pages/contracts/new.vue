@@ -9,6 +9,8 @@ const contractNumberFormatter = new Intl.NumberFormat('zh-TW')
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { useMemberPicker } from '~/composables/useMemberPicker'
 import { MESSAGES, PAGES, LABELS } from '~/constants'
 // Validation rules are auto-imported from @gym-nexus/ui/composables/useFormValidation
 
@@ -19,7 +21,6 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { createContract, signContract } = useContracts()
-const { members, fetchMembers } = useMembers()
 const { plans, fetchPlans } = usePlans()
 const { branches, fetchBranches } = useBranches()
 
@@ -35,12 +36,13 @@ const form = reactive({
   member_id: route.query.member as string || '',
   plan_id: '',
   branch_id: '',
-  start_date: new Date().toISOString().slice(0, 10),
+  start_date: toLocalDateString(),
   total_amount: 0,
   notes: '',
   digital_signature: ''
 })
 
+const { members, query: memberQuery, loadOptions } = useMemberPicker(() => form.member_id)
 const selectedMember = computed(() => members.value.find(m => m.id === form.member_id))
 const selectedPlan = computed(() => plans.value.find(p => p.id === form.plan_id))
 
@@ -49,7 +51,7 @@ const calculatedEndDate = computed(() => {
   if (!form.start_date || !selectedPlan.value?.durationMonths) return ''
 
   const start = new Date(form.start_date)
-  start.setMonth(start.getMonth() + selectedPlan.value.durationMonths)
+  start.setUTCMonth(start.getUTCMonth() + selectedPlan.value.durationMonths)
   return start.toISOString().slice(0, 10)
 })
 
@@ -63,7 +65,7 @@ watch(() => form.plan_id, () => {
 onMounted(async () => {
   isLoading.value = true
   await Promise.all([
-    fetchMembers({ limit: 100 }),
+    loadOptions(),
     fetchPlans({ activeOnly: true }),
     fetchBranches()
   ])
@@ -233,6 +235,7 @@ const handleSubmit = async () => {
           <div class="form-grid">
             <div class="input-group required full-width">
               <label class="input-label">{{ PAGES.CONTRACTS.SELECT_MEMBER }}</label>
+              <input v-model="memberQuery" type="search" class="input" aria-label="搜尋會員" placeholder="搜尋姓名、會員編號或電話" />
               <select v-model="form.member_id" class="input" :class="{ 'input-error': errors.member_id }">
                 <option value="">{{ PAGES.CONTRACTS.SELECT_MEMBER_PLACEHOLDER }}</option>
                 <option v-for="member in members" :key="member.id" :value="member.id">

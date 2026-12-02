@@ -249,11 +249,8 @@ describe('useCoachAuth', () => {
       expect(mockSession.fetchCoach).toHaveBeenCalled()
     })
 
-    it('should try to refresh token if access token fetch fails', async () => {
-      cookieStore.set('coach_access_token', { value: 'expired-token' })
+    it('restores the session from a refresh token when the access cookie expired', async () => {
       cookieStore.set('coach_refresh_token', { value: 'valid-refresh-token' })
-
-      mockSession.fetchCoach.mockResolvedValueOnce(false)
       mockTokens.refreshAccessToken.mockResolvedValueOnce(true)
       mockSession.fetchCoach.mockResolvedValueOnce(true)
 

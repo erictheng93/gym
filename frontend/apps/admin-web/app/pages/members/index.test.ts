@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, watch, onMounted, onBeforeUnmount } from 'vue'
+import FilterBar from '@ui/components/layout/FilterBar.vue'
 import MembersIndex from './index.vue'
 import type { ApiMember } from '~/composables/useMembers'
 
@@ -69,7 +70,7 @@ async function mountPage() {
       stubs: {
         PageContainer: passthrough,
         PageHeader: true,
-        FilterBar: true,
+        FilterBar,
         StatsBar: true,
         DataPagination: true,
         AppAvatar: true,
@@ -95,6 +96,14 @@ describe('members/index.vue batch actions', () => {
     vi.clearAllMocks()
     mockFetchMembers.mockResolvedValue(undefined)
     mockConfirm.mockResolvedValue(true)
+  })
+
+  it('clears checked members when the branch changes on page one', async () => {
+    const wrapper = await mountPage()
+    await selectBoth(wrapper)
+    expect(wrapper.find('.batch-bar').exists()).toBe(true)
+    await wrapper.get('select.filter-select').setValue('branch-1')
+    expect(wrapper.find('.batch-bar').exists()).toBe(false)
   })
 
   it('sets the status through the members API and toasts only the real number of updates', async () => {

@@ -1,3 +1,4 @@
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useBookings composable
  * Handles booking, canceling, and managing class reservations
@@ -50,6 +51,7 @@ export interface Booking {
   // Extended session info
   class_name?: string
   session_date?: string
+  session_status?: string
   start_time?: string
   end_time?: string
   instructor_name?: string
@@ -112,6 +114,7 @@ export function toBooking(b: ApiBooking, memberId: string): Booking {
     attended_at: b.attendedAt ?? null,
     class_name: b.class?.name,
     session_date: b.session?.sessionDate,
+    session_status: b.session?.sessionStatus,
     start_time: b.session?.startTime?.slice(0, 5),
     end_time: b.session?.endTime?.slice(0, 5),
     instructor_name: b.instructor?.fullName,
@@ -120,7 +123,14 @@ export function toBooking(b: ApiBooking, memberId: string): Booking {
   }
 }
 
+export function bookingEndTime(b: Booking) {
+  const day = b.session_date || b.session?.session_date
+  const end = b.end_time || b.session?.end_time || b.session?.schedule?.end_time || '24:00'
+  return day ? Date.parse(day.slice(0, 10) + 'T' + end + '+08:00') : NaN
+}
+
 export const useBookings = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
@@ -136,16 +146,15 @@ export const useBookings = () => {
    * Split bookings into upcoming and past (single-pass partition)
    */
   const splitBookings = (bookings: Booking[]) => {
-    const nowMs = Date.now()
+    const now = Date.now()
     const upcoming: Booking[] = []
     const past: Booking[] = []
 
     for (const b of bookings) {
-      const dateStr = b.session_date || b.session?.session_date
-      const sessionTime = dateStr ? new Date(dateStr).getTime() : 0
       const isUpcomingStatus = b.booking_status === 'CONFIRMED' || b.booking_status === 'WAITLISTED'
 
-      if (sessionTime >= nowMs && isUpcomingStatus) {
+      const status = b.session_status || b.session?.session_status
+      if (bookingEndTime(b) > now && isUpcomingStatus && status !== 'COMPLETED' && status !== 'CANCELLED') {
         upcoming.push(b)
       } else {
         past.push(b)
@@ -193,7 +202,7 @@ export const useBookings = () => {
         if (options?.upcoming !== undefined) params.append('upcoming', String(options.upcoming))
         if (options?.limit) params.append('limit', String(options.limit))
 
-        const response = await $fetch<BookingsResponse>(`${apiUrl}/api/member/bookings?${params}`, {
+        const response = await sessionFetch<BookingsResponse>(`${apiUrl}/api/member/bookings?${params}`, {
           headers: getAuthHeader(),
         })
 
@@ -205,7 +214,8 @@ export const useBookings = () => {
         // Cache the response for offline use
         await setCache(cacheKey, list, CACHE_TTL)
         return list
-      } catch {
+      } catch (error) {
+        if (!isRetryableError(error)) return []
         // On network error, try to use cached data
         const cached = await getCache<Booking[]>(cacheKey)
         if (cached) {
@@ -230,7 +240,7 @@ export const useBookings = () => {
     }
 
     try {
-      const response = await $fetch<CreateBookingResponse>(`${apiUrl}/api/member/bookings`, {
+      const response = await sessionFetch<CreateBookingResponse>(`${apiUrl}/api/member/bookings`, {
         method: 'POST',
         headers: getAuthHeader(),
         body: contractId ? { sessionId, contractId } : { sessionId },
@@ -260,6 +270,7 @@ export const useBookings = () => {
    * Cancel a booking with offline queue support
    */
   const cancelBooking = async (bookingId: string): Promise<BookingResult> => {
+    const key = crypto.randomUUID()
     // Optimistically update local state
     const updateLocalState = () => {
       const index = myBookings.value.findIndex(b => b.id === bookingId)
@@ -267,13 +278,13 @@ export const useBookings = () => {
       if (index !== -1 && booking) {
         booking.booking_status = 'CANCELLED'
       }
-      upcomingBookings.value = upcomingBookings.value.filter(b => b.id !== bookingId)
+      splitBookings(myBookings.value)
     }
 
     // If offline, queue the cancellation
     if (!isOnline.value) {
       try {
-        await queueCancelBooking(bookingId)
+        await queueCancelBooking(bookingId, key)
         // Optimistically update local state
         updateLocalState()
         return {
@@ -289,9 +300,9 @@ export const useBookings = () => {
     }
 
     try {
-      const response = await $fetch<BookingResult>(`${apiUrl}/api/member/bookings/${bookingId}`, {
+      const response = await sessionFetch<BookingResult>(`${apiUrl}/api/member/bookings/${bookingId}`, {
         method: 'DELETE',
-        headers: getAuthHeader(),
+        headers: { ...getAuthHeader(), 'Idempotency-Key': key },
       })
 
       if (response.success) {
@@ -300,9 +311,10 @@ export const useBookings = () => {
 
       return response
     } catch (error: unknown) {
+      if (!isRetryableError(error)) return { success: false, message: extractErrorMessage(error, '取消失敗') }
       // On network error, queue the cancellation
       try {
-        await queueCancelBooking(bookingId)
+        await queueCancelBooking(bookingId, key)
         // Optimistically update local state
         updateLocalState()
         return {
@@ -388,6 +400,7 @@ export const useBookings = () => {
     isLoading,
     isOfflineData,
     isOnline,
+    refreshBookingTimes: () => splitBookings(myBookings.value),
     upcomingCount,
     hasUpcomingBookings,
     fetchMyBookings,

@@ -1,3 +1,5 @@
+import { refreshDevice, SessionChanged } from '@shared/utils/deviceRefresh'
+import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useAuthTokens - Token Management Composable
  *
@@ -10,7 +12,7 @@ import type { TokenState } from '../types/auth'
 // In-flight refreshes, keyed by the refresh token being spent (#16). Concurrent 401s
 // share one refresh instead of each spending the same token. Keyed by token, not a
 // single global, because module state is shared across users during SSR.
-const refreshesInFlight = new Map<string, Promise<boolean>>()
+const refreshesInFlight = new Map<string, Promise<{ access: string; refresh: string } | null>>()
 
 export const useAuthTokens = () => {
   const config = useRuntimeConfig()
@@ -61,44 +63,40 @@ export const useAuthTokens = () => {
    * Refresh access token using refresh token
    * Returns true if refresh was successful
    */
-  const refreshAccessToken = (): Promise<boolean> => {
-    const token = refreshToken.value
-    if (!token) return Promise.resolve(false)
-    let inFlight = refreshesInFlight.get(token)
-    if (!inFlight) {
-      inFlight = doRefresh().finally(() => refreshesInFlight.delete(token))
-      refreshesInFlight.set(token, inFlight)
+  const refreshAccessToken = async (throwOnNetwork = false): Promise<boolean> => {
+    const spent = refreshToken.value
+    if (!spent) return false
+    let flight = refreshesInFlight.get(spent)
+    if (!flight) {
+      flight = refreshDevice('member', spent, doRefresh, setTokens).finally(() => refreshesInFlight.delete(spent))
+      refreshesInFlight.set(spent, flight)
     }
-    return inFlight
+    try {
+      const pair = await flight
+      if (!pair) return false
+      if (refreshToken.value !== spent) return refreshToken.value === pair.refresh
+      setTokens(pair.access, pair.refresh)
+      return true
+    } catch (error) {
+      if (throwOnNetwork && (error instanceof SessionChanged || isRetryableError(error))) throw error
+      return false
+    }
   }
 
-  const doRefresh = async (): Promise<boolean> => {
-    if (!refreshToken.value) return false
-
-    try {
-      const response = await $fetch<{
-        success: boolean
-        data: {
-          accessToken: string
-          refreshToken: string
-        }
-      }>(`${apiUrl}/api/member/otp/refresh`, {
-        method: 'POST',
-        body: {
-          refreshToken: refreshToken.value,
-        },
-      })
-
-      if (response.success && response.data) {
-        accessToken.value = response.data.accessToken
-        refreshToken.value = response.data.refreshToken
-        return true
+  const doRefresh = async (spent: string) => {
+    const response = await $fetch<{
+      success: boolean
+      data: {
+        accessToken: string
+        refreshToken: string
       }
-
-      return false
-    } catch {
-      return false
-    }
+    }>(`${apiUrl}/api/member/otp/refresh`, {
+      method: 'POST',
+      body: {
+        refreshToken: spent,
+      },
+    })
+    return response.success && response.data ? { access: response.data.accessToken, refresh: response.data.refreshToken } : null
   }
 
   /**

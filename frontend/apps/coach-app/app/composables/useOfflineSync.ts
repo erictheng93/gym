@@ -5,6 +5,7 @@
 import { createOfflineSync } from '@shared/composables/useOfflineSyncCore'
 
 const useOfflineSyncCore = createOfflineSync({
+  getFetch: () => useSessionFetch(),
   dbName: 'gym-nexus-coach',
   stateKeyPrefix: 'coach_offline_sync_',
   getAuthHeaders: () => useCoachTokens().getAuthHeader(),
@@ -16,9 +17,11 @@ export const useOfflineSync = () => {
 
   const queueMarkAttendance = async (
     bookingId: string,
-    data: { attended: boolean; notes?: string; class_record?: Record<string, unknown> }
+    data: { attended: boolean; notes?: string; class_record?: Record<string, unknown> },
+    key?: string
   ): Promise<string> => {
     return core.queueRequest({
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       url: `${apiUrl}/api/coach/classes/${bookingId}/attendance`,
       method: 'POST',
       body: data,
@@ -26,14 +29,16 @@ export const useOfflineSync = () => {
       type: 'attendance',
       optimisticId: bookingId,
       description: data.attended ? '標記出席' : '標記未到',
-    })
+    }, true)
   }
 
   const queueCancelClass = async (
     sessionId: string,
-    reason: string
+    reason: string,
+    key?: string
   ): Promise<string> => {
     return core.queueRequest({
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       url: `${apiUrl}/api/coach/classes/${sessionId}/cancel`,
       method: 'POST',
       body: { reason },

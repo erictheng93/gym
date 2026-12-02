@@ -44,6 +44,7 @@ interface ContractsResponse {
 }
 
 export const useMemberContracts = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
@@ -57,7 +58,7 @@ export const useMemberContracts = () => {
 
     isLoading.value = true
     try {
-      const response = await $fetch<ContractsResponse>(`${apiUrl}/api/member/contracts`, {
+      const response = await sessionFetch<ContractsResponse>(`${apiUrl}/api/member/contracts`, {
         headers: getAuthHeader(),
         query: { page: 1, limit: 50 }
       })

@@ -1,3 +1,4 @@
+use super::class_scheduling::{adjust_session_counts, booking_counts, lock_booking, next_waitlist_position};
 use axum::{
     extract::{FromRequestParts, Path, Query, State},
     http::{
@@ -549,7 +550,7 @@ pub async fn create_booking(
 
     let booking_status = if session.1 >= session.0 { "WAITLIST" } else { "CONFIRMED" };
     let waitlist_position = if booking_status == "WAITLIST" {
-        Some(next_waitlist_position_in_tx(&mut tx, session_id).await?)
+        Some(next_waitlist_position(&mut tx, session_id).await?)
     } else {
         None
     };
@@ -572,17 +573,8 @@ pub async fn create_booking(
     .bind(waitlist_position)
     .fetch_one(&mut *tx)
     .await?;
-    if booking_status == "CONFIRMED" {
-        sqlx::query("update class_sessions set current_count = greatest(coalesce(current_count, 0) + 1, 0), updated_at = now() where id = $1")
-            .bind(session_id)
-            .execute(&mut *tx)
-            .await?;
-    } else {
-        sqlx::query("update class_sessions set waitlist_count = greatest(coalesce(waitlist_count, 0) + 1, 0), updated_at = now() where id = $1")
-            .bind(session_id)
-            .execute(&mut *tx)
-            .await?;
-    }
+    let (seats, waiting) = booking_counts(Some(booking_status));
+    adjust_session_counts(&mut tx, session_id, seats, waiting).await?;
     tx.commit().await?;
 
     let message = if booking_status == "CONFIRMED" { "預約成功" } else { "已加入候補" };
@@ -594,6 +586,8 @@ pub async fn cancel_booking(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
+    let mut tx = state.db.begin().await?;
+    let (existing, _) = lock_booking(&mut tx, auth.tenant_id, id, None, Some(auth.member_id)).await?;
     let booking = sqlx::query_as::<_, MemberBooking>(
         r#"
         update bookings
@@ -607,9 +601,11 @@ pub async fn cancel_booking(
     )
     .bind(id)
     .bind(auth.member_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    .fetch_one(&mut *tx)
+    .await?;
+    let (seats, waiting) = booking_counts(existing.booking_status.as_deref());
+    adjust_session_counts(&mut tx, existing.session_id, -seats, -waiting).await?;
+    tx.commit().await?;
     Ok((StatusCode::OK, Json(json!({"success": true, "message": "取消成功", "booking": booking}))))
 }
 
@@ -785,18 +781,6 @@ async fn fetch_bookings(
     .fetch_all(&state.db)
     .await
     .map_err(AppError::from)
-}
-
-async fn next_waitlist_position_in_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    session_id: Uuid,
-) -> Result<i32, AppError> {
-    Ok(sqlx::query_scalar::<_, i32>(
-        "select coalesce(max(waitlist_position), 0) + 1 from bookings where session_id = $1 and booking_status in ('WAITLIST', 'WAITLISTED')",
-    )
-    .bind(session_id)
-    .fetch_one(&mut **tx)
-    .await?)
 }
 
 fn normalize_member_booking_status_filter(status: String) -> String {

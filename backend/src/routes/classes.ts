@@ -1,3 +1,4 @@
+import { localToday, addDays } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -274,8 +275,8 @@ app.get('/:id/sessions', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
   const now = new Date();
-  const startDate = c.req.query('startDate') || now.toISOString().slice(0, 10);
-  const endDate = c.req.query('endDate') || new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const startDate = c.req.query('startDate') || localToday(now);
+  const endDate = c.req.query('endDate') || addDays(localToday(now), 14);
 
   const [[classItem], branchIds, sessions] = await Promise.all([
     db

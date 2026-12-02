@@ -14,6 +14,8 @@ const {
   pendingCount,
   hasPendingRequests,
   syncStatusLabel,
+  failures,
+  dismissFailures,
   syncPendingRequests,
   getPendingRequests,
 } = useOfflineSync()
@@ -63,7 +65,7 @@ const handleManualSync = async () => {
 const statusColor = computed(() => {
   if (!isOnline.value) return 'offline'
   if (isSyncing.value) return 'syncing'
-  if (hasPendingRequests.value) return 'pending'
+  if (failures.value?.length || hasPendingRequests.value) return 'pending'
   return 'synced'
 })
 
@@ -79,7 +81,7 @@ const formatTime = (ts: number) => {
 <template>
   <Transition name="slide-up">
     <div
-      v-if="!isOnline || hasPendingRequests"
+      v-if="!isOnline || hasPendingRequests || failures?.length"
       class="sync-indicator"
       :class="statusColor"
       role="status"
@@ -133,6 +135,10 @@ const formatTime = (ts: number) => {
       <!-- Details Panel -->
       <Transition name="expand">
         <div v-if="showDetails" class="details-panel">
+          <div v-if="failures?.length" class="details-content" role="alert">
+            <p v-for="failure in failures" :key="failure.id">{{ failure.operation }}：{{ failure.message }}</p>
+            <button type="button" class="sync-now-btn" @click="dismissFailures">已讀取錯誤</button>
+          </div>
           <div class="details-content">
             <p v-if="!isOnline" class="detail-message">
               目前處於離線模式，您的操作會在恢復連線後自動同步。

@@ -6,9 +6,7 @@
  * - POST /api/bookings              { sessionId, memberId, contractId? } or, manager+ only,
  *                                   { sessionId, memberId, override: { reason } } (no contract, never deducts)
  * - POST /api/bookings/:id/cancel   { reason? } (not within 2 h of the start; promotes the waitlist)
- * - POST /api/bookings/:id/attend   (session day only; deducts class counts)
- *
- * There is no no-show endpoint, so marking NO_SHOW is not offered.
+ * - POST /api/bookings/:id/attend   { attended?: boolean } (session day only)
  */
 
 import { useFetch } from '~/composables/core/useFetch'
@@ -137,13 +135,13 @@ export const useClassBookings = () => {
     }
   }
 
-  /** Mark attended; `remainingCounts` is the contract's balance after the deduction (null if none) */
-  const attendClass = async (bookingId: string): Promise<ActionResult<{ remainingCounts: number | null }>> => {
+  /** Returns the balance after a deduction or refund. */
+  const attendClass = async (bookingId: string, attended = true): Promise<ActionResult<{ remainingCounts: number | null }>> => {
     try {
-      const response = await apiFetch<{ remainingCounts: number | null }>(`/bookings/${bookingId}/attend`, { method: 'POST' })
+      const response = await apiFetch<{ remainingCounts: number | null }>(`/bookings/${bookingId}/attend`, { method: 'POST', body: { attended } })
       return { ok: true, data: { remainingCounts: response.data?.remainingCounts ?? null } }
     } catch (error) {
-      return { ok: false, error: errorMessage(error, '簽到失敗') }
+      return { ok: false, error: errorMessage(error, '點名失敗') }
     }
   }
 

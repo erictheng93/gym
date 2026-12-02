@@ -1,3 +1,4 @@
+import { runIdempotent } from '../services/idempotency.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -113,12 +114,17 @@ const CLASS_REVIEW_MY_LIST_SELECT = {
 // Validation Schemas
 // -----------------------------------------------------------------------------
 
-const createReviewSchema = z.object({
+const createReviewSchema = z.preprocess(input => {
+  if (input && typeof input === 'object' && !('bookingId' in input) && 'booking_id' in input) {
+    return { ...input, bookingId: input.booking_id };
+  }
+  return input;
+}, z.object({
   bookingId: z.string().uuid('請提供有效的預約 ID'),
   rating: z.number().min(1).max(5, '評分必須是 1-5'),
   comment: z.string().max(1000, '評論最多 1000 字').optional(),
   isAnonymous: z.boolean().default(false),
-});
+}));
 
 const updateReviewSchema = z.object({
   rating: z.number().min(1).max(5, '評分必須是 1-5').optional(),
@@ -260,79 +266,72 @@ app.post(
     const memberInfo = c.get('member')!;
     const { bookingId, rating, comment, isAnonymous } = c.req.valid('json');
 
-    // Concurrently verify eligibility and check for existing review
-    const [[booking], [existingReview]] = await Promise.all([
-      db
-        .select(BOOKING_CREATE_REVIEW_SELECT)
-        .from(bookings)
+    return runIdempotent(c, 'member:' + memberInfo.id, c.req.valid('json'), async tx => {
+      const [booking] = await tx.select(BOOKING_CREATE_REVIEW_SELECT).from(bookings)
         .innerJoin(classSessions, eq(bookings.sessionId, classSessions.id))
-        .innerJoin(classes, eq(classSessions.classId, classes.id))
-        .where(eq(bookings.id, bookingId))
-        .limit(1),
-      db
-        .select(CLASS_REVIEW_ID_SELECT)
-        .from(classReviews)
-        .where(eq(classReviews.bookingId, bookingId))
-        .limit(1),
-    ]);
+        .innerJoin(classes, eq(classes.id, classSessions.classId))
+        .where(eq(bookings.id, bookingId)).for('no key update', { of: bookings });
+      const [existingReview] = await tx.select(CLASS_REVIEW_ID_SELECT).from(classReviews)
+        .where(eq(classReviews.bookingId, bookingId)).limit(1);
 
-    if (!booking) {
+      if (!booking) {
+        return c.json({
+          success: false,
+          error: '預約不存在',
+          code: 'BOOKING_NOT_FOUND',
+        }, 404);
+      }
+
+      if (booking.memberId !== memberInfo.id) {
+        return c.json({
+          success: false,
+          error: '無權限',
+          code: 'FORBIDDEN',
+        }, 403);
+      }
+
+      if (booking.bookingStatus !== 'ATTENDED') {
+        return c.json({
+          success: false,
+          error: '只有已出席的課程才能評價',
+          code: 'NOT_ATTENDED',
+        }, 400);
+      }
+
+      if (existingReview) {
+        return c.json({
+          success: false,
+          error: '已評價過此課程',
+          code: 'ALREADY_REVIEWED',
+        }, 400);
+      }
+
+      // Create review
+      const [review] = await tx.insert(classReviews).values({
+        memberId: memberInfo.id,
+        classId: booking.classId,
+        sessionId: booking.sessionId,
+        bookingId,
+        rating,
+        comment: comment || null,
+        isAnonymous,
+        tenantId: memberInfo.tenantId,
+      }).returning(CLASS_REVIEW_INSERT_RETURNING);
+
       return c.json({
-        success: false,
-        error: '預約不存在',
-        code: 'BOOKING_NOT_FOUND',
-      }, 404);
-    }
-
-    if (booking.memberId !== memberInfo.id) {
-      return c.json({
-        success: false,
-        error: '無權限',
-        code: 'FORBIDDEN',
-      }, 403);
-    }
-
-    if (booking.bookingStatus !== 'ATTENDED') {
-      return c.json({
-        success: false,
-        error: '只有已出席的課程才能評價',
-        code: 'NOT_ATTENDED',
-      }, 400);
-    }
-
-    if (existingReview) {
-      return c.json({
-        success: false,
-        error: '已評價過此課程',
-        code: 'ALREADY_REVIEWED',
-      }, 400);
-    }
-
-    // Create review
-    const [review] = await db.insert(classReviews).values({
-      memberId: memberInfo.id,
-      classId: booking.classId,
-      sessionId: booking.sessionId,
-      bookingId,
-      rating,
-      comment: comment || null,
-      isAnonymous,
-      tenantId: memberInfo.tenantId,
-    }).returning(CLASS_REVIEW_INSERT_RETURNING);
-
-    return c.json({
-      success: true,
-      message: '評價已提交',
-      data: {
-        review: {
-          id: review.id,
-          rating: review.rating,
-          comment: review.comment,
-          isAnonymous: review.isAnonymous,
-          createdAt: review.createdAt,
+        success: true,
+        message: '評價已提交',
+        data: {
+          review: {
+            id: review.id,
+            rating: review.rating,
+            comment: review.comment,
+            isAnonymous: review.isAnonymous,
+            createdAt: review.createdAt,
+          },
         },
-      },
-    }, 201);
+      }, 201);
+    });
   }
 );
 

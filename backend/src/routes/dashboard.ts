@@ -1,3 +1,4 @@
+import { localToday, addDays, addMonths } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { db, members, contracts, payments, checkIns, branches, classSessions } from '../db/index.js';
 import { eq, and, sql, gte, count, sum, desc, inArray } from 'drizzle-orm';
@@ -68,9 +69,9 @@ const createDashboardContractStatsSelect = (todayStr: string, sevenDaysFromNow: 
   expiringSoon: sql<number>`count(*) filter (where ${contracts.endDate} >= ${todayStr} and ${contracts.endDate} <= ${sevenDaysFromNow})`,
 });
 
-const createDashboardRevenueStatsSelect = (monthStartIso: string, lastMonthStartIso: string, lastMonthEndIso: string) => ({
+const createDashboardRevenueStatsSelect = (monthStartIso: string, lastMonthStartIso: string) => ({
   thisMonth: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentDate} >= ${monthStartIso}::timestamptz THEN ${payments.amount} ELSE 0 END), 0)`,
-  lastMonth: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentDate} >= ${lastMonthStartIso}::timestamptz AND ${payments.paymentDate} <= ${lastMonthEndIso}::timestamptz THEN ${payments.amount} ELSE 0 END), 0)`,
+  lastMonth: sql<string>`COALESCE(SUM(CASE WHEN ${payments.paymentDate} >= ${lastMonthStartIso}::timestamptz AND ${payments.paymentDate} < ${monthStartIso}::timestamptz THEN ${payments.amount} ELSE 0 END), 0)`,
 });
 
 const createDashboardCheckInStatsSelect = (todayStartIso: string) => ({
@@ -90,11 +91,10 @@ app.get('/overview', async (c) => {
   const branchId = c.req.query('branchId');
 
   const today = new Date();
-  const todayStr = today.toISOString().slice(0, 10);
-  const monthStartDate = new Date(today.getFullYear(), today.getMonth(), 1);
-  const lastMonthStartDate = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-  const lastMonthEndDate = new Date(today.getFullYear(), today.getMonth(), 0);
-  lastMonthEndDate.setHours(23, 59, 59, 999);
+  const todayStr = localToday(today);
+  const firstDay = todayStr.slice(0, 7) + '-01';
+  const monthStartDate = new Date(`${firstDay}T00:00:00+08:00`);
+  const lastMonthStartDate = new Date(`${addMonths(firstDay, -1)}T00:00:00+08:00`);
 
   // Get branch IDs for tenant
   const allTenantBranchIds = await getTenantBranchIds(tenantId);
@@ -113,9 +113,8 @@ app.get('/overview', async (c) => {
   }
 
   // Precalculate date boundaries
-  const sevenDaysFromNow = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const todayStart = new Date(today);
-  todayStart.setHours(0, 0, 0, 0);
+  const sevenDaysFromNow = addDays(localToday(today), 7);
+  const todayStart = new Date(`${todayStr}T00:00:00+08:00`);
 
   // Concurrently fetch all overview metrics in 4 consolidated single-table queries
   const [
@@ -145,8 +144,7 @@ app.get('/overview', async (c) => {
     db
       .select(createDashboardRevenueStatsSelect(
         monthStartDate.toISOString(),
-        lastMonthStartDate.toISOString(),
-        lastMonthEndDate.toISOString()
+        lastMonthStartDate.toISOString()
       ))
       .from(payments)
       .where(
@@ -279,7 +277,7 @@ app.get('/revenue-trend', async (c) => {
 app.get('/todays-classes', async (c) => {
   const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
 
   const allTenantBranchIds = await getTenantBranchIds(tenantId);
   const branchIds = branchId ? allTenantBranchIds.filter(id => id === branchId) : allTenantBranchIds;

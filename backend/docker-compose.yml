@@ -16,7 +16,7 @@ services:
       - "${DB_PORT:-15432}:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
-      - ./drizzle/schema/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ../drizzle/schema/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     environment:
       POSTGRES_USER: "${DB_USER:-gym_nexus}"
       POSTGRES_PASSWORD: "${DB_PASSWORD:-gym_nexus_dev}"
@@ -142,6 +142,7 @@ services:
       S3_ENDPOINT: "${S3_ENDPOINT:-}"
 
       # OAuth
+      MEMBER_APP_URL: "${MEMBER_APP_URL:-}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
       LINE_CHANNEL_ID: "${LINE_CHANNEL_ID:-}"

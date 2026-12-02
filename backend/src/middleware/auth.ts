@@ -52,7 +52,7 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
   }
 
   if (!user.isActive) {
-    return c.json({ success: false, error: '帳號已停用' }, 403);
+    return c.json({ success: false, error: '帳號已停用', code: 'ACCOUNT_DISABLED' }, 403);
   }
 
   return next();

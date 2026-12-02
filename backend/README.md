@@ -42,7 +42,8 @@ pnpm lint             # Lint code
 pnpm test             # Run tests
 pnpm test:coverage    # Run tests with coverage
 pnpm db:generate      # Generate migrations
-pnpm db:migrate       # Run migrations
+# Upgrade existing databases using the ordered SQL files and db:push in
+# ../docs/deployment-runbook.md#database-migrations
 pnpm db:push          # Push schema changes
 pnpm db:studio        # Open Drizzle Studio
 pnpm db:seed          # Seed database with test data

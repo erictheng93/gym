@@ -4,13 +4,13 @@
  */
 
 import { useFetch } from '~/composables/core/useFetch'
-import type { MakeupRequest, MakeupApprovalLog, Attendance, Employee } from '~/types/schema'
+import type { MakeupRequest, MakeupApprovalLog } from '~/types/schema'
 
 const inFlightMakeupRequestsMap = new Map<string, Promise<void>>()
 const inFlightPendingMakeupApprovalsMap = new Map<string, Promise<void>>()
 
 export const useMakeupRequests = () => {
-  const { readItems, readItem, createItem, updateItem } = useFetch()
+  const { readItems, apiFetch, createItem } = useFetch()
 
   // ============================================
   // 狀態
@@ -83,30 +83,11 @@ export const useMakeupRequests = () => {
 
     const promise = (async () => {
       try {
-        const subordinatesResult = await readItems<Employee>('employees', {
-          filter: { supervisor_id: supervisorId }
-        })
-
-        if (subordinatesResult.data.length === 0) {
-          pendingMakeupApprovals.value = []
-          return
-        }
-
-        const subordinateIds = subordinatesResult.data.map(e => e.id)
-
-        // Fetch pending makeup requests and filter client-side
         const result = await readItems<MakeupRequest>('makeup_requests', {
-          filter: {
-            request_status: 'PENDING'
-          },
-          sort: 'submitted_at',
-          sortOrder: 'desc',
-          limit: 100
+          filter: { request_status: 'PENDING', reviewable: true },
+          limit: 1000
         })
-
-        pendingMakeupApprovals.value = result.data.filter(mr =>
-          subordinateIds.includes(mr.employee_id)
-        )
+        pendingMakeupApprovals.value = result.data
       } catch (error) {
         console.error('Failed to fetch pending makeup approvals:', error)
       } finally {
@@ -150,15 +131,6 @@ export const useMakeupRequests = () => {
       throw new Error('Failed to create makeup request')
     }
 
-    await createItem<MakeupApprovalLog>('makeup_approval_logs', {
-      makeup_request_id: data.id,
-      action_by: makeupData.employeeId,
-      action: 'SUBMIT',
-      previous_status: null,
-      new_status: 'PENDING',
-      notes: '提交補打卡申請'
-    })
-
     return data
   }
 
@@ -167,117 +139,24 @@ export const useMakeupRequests = () => {
    */
   const reviewMakeup = async (
     makeupRequestId: string,
-    approverId: string,
+    _approverId: string,
     action: 'APPROVE' | 'REJECT',
     notes?: string
   ) => {
-    const makeupRequest = await readItem<MakeupRequest>('makeup_requests', makeupRequestId)
-
-    if (!makeupRequest) {
-      throw new Error('Makeup request not found')
-    }
-
-    if (makeupRequest.request_status !== 'PENDING') {
-      throw new Error('只能審核待審核的申請')
-    }
-
-    const newStatus = action === 'APPROVE' ? 'APPROVED' : 'REJECTED'
-
-    const data = await updateItem<MakeupRequest>('makeup_requests', makeupRequestId, {
-      request_status: newStatus,
-      approver_id: approverId,
-      approved_at: new Date().toISOString(),
-      approval_notes: notes || null
+    const response = await apiFetch<MakeupRequest>(`/makeup_requests/${makeupRequestId}`, {
+      method: 'PATCH', body: { action, notes }
     })
-
-    await createItem<MakeupApprovalLog>('makeup_approval_logs', {
-      makeup_request_id: makeupRequestId,
-      action_by: approverId,
-      action,
-      previous_status: makeupRequest.request_status,
-      new_status: newStatus,
-      notes
-    })
-
-    // 如果核准，更新考勤紀錄
-    if (action === 'APPROVE') {
-      await applyMakeupToAttendance(makeupRequest)
-    }
-
-    return data
-  }
-
-  /**
-   * 將補打卡應用到考勤紀錄
-   */
-  const applyMakeupToAttendance = async (makeupRequest: MakeupRequest) => {
-    const existingResult = await readItems<Attendance>('attendances', {
-      filter: {
-        employee_id: makeupRequest.employee_id,
-        attendance_date: makeupRequest.target_date
-      },
-      limit: 1
-    })
-
-    const updateData: Partial<Attendance> = {
-      check_type: 'MAKEUP',
-      notes: `補打卡申請核准 - ${makeupRequest.reason}`
-    }
-
-    if (makeupRequest.makeup_type === 'CHECK_IN' || makeupRequest.makeup_type === 'BOTH') {
-      if (makeupRequest.requested_check_in) {
-        updateData.check_in = `${makeupRequest.target_date}T${makeupRequest.requested_check_in}`
-      }
-    }
-
-    if (makeupRequest.makeup_type === 'CHECK_OUT' || makeupRequest.makeup_type === 'BOTH') {
-      if (makeupRequest.requested_check_out) {
-        updateData.check_out = `${makeupRequest.target_date}T${makeupRequest.requested_check_out}`
-      }
-    }
-
-    const existingAttendance = existingResult.data[0]
-    if (existingAttendance) {
-      await updateItem<Attendance>('attendances', existingAttendance.id, updateData)
-    } else {
-      await createItem<Attendance>('attendances', {
-        employee_id: makeupRequest.employee_id,
-        branch_id: makeupRequest.branch_id,
-        attendance_date: makeupRequest.target_date,
-        attendance_status: 'PRESENT',
-        ...updateData
-      })
-    }
+    return response.data
   }
 
   /**
    * 取消補打卡申請
    */
-  const cancelMakeup = async (makeupRequestId: string, employeeId: string) => {
-    const makeupRequest = await readItem<MakeupRequest>('makeup_requests', makeupRequestId)
-
-    if (!makeupRequest) {
-      throw new Error('Makeup request not found')
-    }
-
-    if (makeupRequest.request_status !== 'PENDING') {
-      throw new Error('只能取消待審核的申請')
-    }
-
-    const data = await updateItem<MakeupRequest>('makeup_requests', makeupRequestId, {
-      request_status: 'CANCELLED'
+  const cancelMakeup = async (makeupRequestId: string, _employeeId: string) => {
+    const response = await apiFetch<MakeupRequest>(`/makeup_requests/${makeupRequestId}`, {
+      method: 'PATCH', body: { action: 'CANCEL' }
     })
-
-    await createItem<MakeupApprovalLog>('makeup_approval_logs', {
-      makeup_request_id: makeupRequestId,
-      action_by: employeeId,
-      action: 'CANCEL',
-      previous_status: 'PENDING',
-      new_status: 'CANCELLED',
-      notes: '取消申請'
-    })
-
-    return data
+    return response.data
   }
 
   /**

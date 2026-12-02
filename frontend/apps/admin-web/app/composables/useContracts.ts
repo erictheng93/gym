@@ -10,7 +10,7 @@ import { useApi, CACHE_KEYS } from '~/composables/core/useApi'
 
 export type ContractStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'CANCELLED' | 'TRANSFERRED'
 export type ContractPaymentStatus = 'UNPAID' | 'PARTIAL' | 'PAID' | 'REFUNDED'
-export type ContractLogType = 'PAUSE' | 'RESUME' | 'EXTEND' | 'TRANSFER' | 'CANCEL' | 'CLASS_USED' | 'RENEWAL'
+export type ContractLogType = 'PAUSE' | 'RESUME' | 'EXTEND' | 'TRANSFER' | 'CANCEL' | 'CLASS_USED' | 'CLASS_REFUND' | 'EXPIRE' | 'RENEWAL'
 
 /** A contract row (CONTRACT_RETURNING): camelCase, decimal columns as strings ("3000.00") */
 export interface ApiContract {

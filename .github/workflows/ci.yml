@@ -36,11 +36,48 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
+      - name: Verify the Compose bootstrap matches the Hono schema
+        run: |
+          bun run --silent db:bootstrap-sql > /tmp/expected-init.sql
+          diff -u ../drizzle/schema/init.sql /tmp/expected-init.sql
+      - name: Replay the SQL bootstrap and legacy upgrades
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE gym_bootstrap'
+          psql "${DATABASE_URL%/*}/gym_bootstrap" -v ON_ERROR_STOP=1 -f ../drizzle/schema/init.sql >/dev/null
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE gym_upgrade'
+          upgrade_url="${DATABASE_URL%/*}/gym_upgrade"
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 -f ../drizzle/0000_brown_raza.sql -f ../drizzle/migrations/0003_member_app_phase8.sql >/dev/null
+          if psql "$upgrade_url" -v ON_ERROR_STOP=1 -f src/db/check-hono-layout.sql 2>/tmp/preflight.log; then exit 1; fi
+          grep -F 'Legacy Directus database layout' /tmp/preflight.log
+          # The social account fixture uses the 0003 column names that 0004 renames.
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
+          WITH member AS (INSERT INTO members(full_name) VALUES ('Migration Fixture') RETURNING id)
+          INSERT INTO member_social_accounts(member_id, provider, provider_user_id, name, raw_data)
+          SELECT id, 'GOOGLE', 'migration-test', 'Original profile', '{"version":1}' FROM member;
+          SQL
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0004_hr_requests.sql >/dev/null
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE leave_balances DROP CONSTRAINT leave_balances_valid_amounts;
+          WITH emp AS (INSERT INTO employees(full_name) VALUES ('Legacy balance fixture') RETURNING id)
+          INSERT INTO leave_balances(employee_id, year, leave_type, total_days) SELECT id, 2026, 'ANNUAL', -1 FROM emp;
+          SQL
+          for pass in 1 2; do
+            for migration in ../drizzle/migrations/000[45678]_*.sql; do
+              psql "$upgrade_url" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
+            done
+          done
+          count=$(psql "$upgrade_url" -At -c "SELECT count(*) FROM member_social_accounts s JOIN members m ON m.id=s.member_id WHERE m.token_version=0 AND s.provider='google' AND s.display_name='Original profile' AND s.raw_profile->>'version'='1'")
+          test "$count" = 1
+          test "$(psql "$upgrade_url" -At -c 'SELECT count(*) FROM leave_balances WHERE total_days < 0')" = 1
+          if psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'UPDATE leave_balances SET total_days=-2'; then exit 1; fi
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run typecheck:tests
-      - name: Create schema
-        run: bunx drizzle-kit push --force < /dev/null
+      - name: Create schema and verify a second unattended push is a no-op
+        run: |
+          bun run db:push < /dev/null
+          bun run db:push < /dev/null | tee /tmp/second-push.log
+          grep -F 'No changes detected' /tmp/second-push.log
       - name: Test
         run: bunx vitest run
 
@@ -114,7 +151,7 @@ jobs:
         working-directory: backend
         run: |
           bun install --frozen-lockfile
-          bunx drizzle-kit push --force < /dev/null
+          bun run db:push --force < /dev/null
           bun run db:seed
       - name: Start backend
         working-directory: backend
@@ -153,6 +190,21 @@ jobs:
           CI: 'true'
           E2E_APPS: ${{ matrix.app }}
         run: bunx playwright test --project=${{ matrix.app }}
+      - name: Verify device refresh across WebKit tabs without Web Locks
+        if: matrix.app == 'member-app'
+        working-directory: frontend
+        run: |
+          bunx playwright install --with-deps webkit
+          REFRESH_BROWSER=webkit bun e2e/device-refresh.mjs
+      - name: Verify member offline cold start with the production service worker
+        if: matrix.app == 'member-app'
+        working-directory: frontend
+        env:
+          NUXT_PUBLIC_SENTRY_DSN: https://test@example.invalid/1
+        run: |
+          bun run --cwd apps/member-app build
+          bun e2e/member-app/offline-production.mjs
+          bun e2e/member-app/oauth-production.mjs
       - name: Backend log
         if: failure()
         run: |
@@ -169,6 +221,17 @@ jobs:
 
   hr-service:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hr_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['15432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:15432/hr_test
+      HR_TEST_DATABASE_URL: postgresql://postgres@localhost:15432/hr_test
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -181,11 +244,25 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           bunx vitest run
+      - name: Apply and replay the HR balance guard over legacy data
+        working-directory: hr-service
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE hr_legacy'
+          upgrade_url="${DATABASE_URL%/*}/hr_legacy"
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 -f migrations/001_initial_schema.sql -f migrations/002_checked_leave_balance.sql >/dev/null
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
+          WITH emp AS (INSERT INTO employee_refs(external_id, full_name) VALUES (gen_random_uuid(), 'Legacy balance fixture') RETURNING id)
+          INSERT INTO leave_balances(employee_id, year, leave_type, total_days) SELECT id, 2026, 'ANNUAL', -1 FROM emp;
+          SQL
+          for pass in 1 2; do psql "$upgrade_url" -v ON_ERROR_STOP=1 -f migrations/003_balance_checks_and_sync_order.sql >/dev/null; done
+          test "$(psql "$upgrade_url" -At -c 'SELECT count(*) FROM leave_balances WHERE total_days < 0')" = 1
+          if psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'UPDATE leave_balances SET total_days=-2'; then exit 1; fi
       - name: hr-service (install, typecheck/build, test)
         working-directory: hr-service
         run: |
           bun install --frozen-lockfile
           bun run build
+          bun run migrate:up
           bunx vitest run
 
   # Build the production images and start them: install/symlink/dependency
@@ -216,6 +293,7 @@ jobs:
           db=postgresql://gym_nexus@localhost:15432/gym_nexus
           # Distinct random secrets: production refuses missing/short/shared JWT secrets (#9)
           docker run -d --name api --network host -e DATABASE_URL=$db \
+            -e MEMBER_APP_URL=https://members.example.test \
             -e MEMBER_JWT_SECRET="$(openssl rand -hex 32)" \
             -e COACH_JWT_SECRET="$(openssl rand -hex 32)" \
             -e CHECKIN_QR_SECRET="$(openssl rand -hex 32)" gym-api:ci

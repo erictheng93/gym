@@ -47,19 +47,13 @@ interface SentryContext {
  */
 export const useSentry = (): SentryContext => {
   const nuxtApp = useNuxtApp()
-  const sentry = nuxtApp.$sentry as SentryContext | undefined
-
-  // Return no-op functions if Sentry is not configured
-  if (!sentry) {
-    return {
-      captureException: () => '',
-      captureMessage: () => '',
-      setUser: () => {},
-      setTag: () => {},
-      setExtra: () => {},
-      addBreadcrumb: () => {},
-    }
+  const sentry = () => nuxtApp.$sentry as SentryContext | undefined
+  return {
+    captureException: (...args) => sentry()?.captureException(...args) ?? '',
+    captureMessage: (...args) => sentry()?.captureMessage(...args) ?? '',
+    setUser: user => sentry()?.setUser(user),
+    setTag: (...args) => sentry()?.setTag(...args),
+    setExtra: (...args) => sentry()?.setExtra(...args),
+    addBreadcrumb: breadcrumb => sentry()?.addBreadcrumb(breadcrumb),
   }
-
-  return sentry
 }

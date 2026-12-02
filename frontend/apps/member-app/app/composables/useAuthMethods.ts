@@ -78,12 +78,13 @@ export function toProfileApiFailure(error: unknown, fallback: string): ProfileAp
 }
 
 export const useAuthMethods = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   // The gym this app is deployed for: login, OTP login and forgot-password only look for members there
   const tenantScope = config.public.tenantSlug ? { tenantSlug: config.public.tenantSlug as string } : {}
 
-  const { setTokens, clearTokens, getAuthHeader } = useAuthTokens()
+  const { setTokens, clearTokens, getAuthHeader, refreshToken } = useAuthTokens()
   const { fetchMember, clearSession, setLoading } = useAuthSession()
 
   const otpLoading = useState('otp_loading', () => false)
@@ -98,7 +99,7 @@ export const useAuthMethods = () => {
   const sendOtp = async (phone: string): Promise<OtpSendResult> => {
     otpLoading.value = true
     try {
-      const response = await $fetch<OtpSendResponse>(`${apiUrl}/api/member/otp/send`, {
+      const response = await sessionFetch<OtpSendResponse>(`${apiUrl}/api/member/otp/send`, {
         method: 'POST',
         body: {
           identifier: phone,
@@ -128,7 +129,7 @@ export const useAuthMethods = () => {
   const verifyOtp = async (phone: string, code: string): Promise<AuthResult> => {
     setLoading(true)
     try {
-      const response = await $fetch<OtpVerifyResponse>(`${apiUrl}/api/member/otp/verify`, {
+      const response = await sessionFetch<OtpVerifyResponse>(`${apiUrl}/api/member/otp/verify`, {
         method: 'POST',
         body: {
           identifier: phone,
@@ -176,7 +177,7 @@ export const useAuthMethods = () => {
   const login = async (email: string, password: string): Promise<AuthResult> => {
     setLoading(true)
     try {
-      const response = await $fetch<EmailLoginResponse>(`${apiUrl}/api/member/auth/login`, {
+      const response = await sessionFetch<EmailLoginResponse>(`${apiUrl}/api/member/auth/login`, {
         method: 'POST',
         body: { email, account: email, password, ...tenantScope },
       })
@@ -229,8 +230,7 @@ export const useAuthMethods = () => {
         return { success: false, error: '無法取得認證資訊' }
       }
 
-      await fetchMember(headers['X-Member-Token'])
-      return { success: true }
+      return { success: await fetchMember(headers['X-Member-Token']) }
     } catch (error) {
       const message = error instanceof Error ? error.message : '登入失敗'
       return { success: false, error: message }
@@ -273,7 +273,7 @@ export const useAuthMethods = () => {
    */
   const forgotPassword = async (email: string): Promise<AuthResult & { resetUrl?: string }> => {
     try {
-      const response = await $fetch<{ success: boolean; message: string; data?: { resetUrl?: string } }>(`${apiUrl}/api/member/auth/forgot-password`, {
+      const response = await sessionFetch<{ success: boolean; message: string; data?: { resetUrl?: string } }>(`${apiUrl}/api/member/auth/forgot-password`, {
         method: 'POST',
         body: { email, ...tenantScope },
       })
@@ -296,7 +296,7 @@ export const useAuthMethods = () => {
    */
   const resetPassword = async (token: string, newPassword: string): Promise<AuthResult> => {
     try {
-      const response = await $fetch<{ success: boolean; message: string }>(`${apiUrl}/api/member/auth/reset-password`, {
+      const response = await sessionFetch<{ success: boolean; message: string }>(`${apiUrl}/api/member/auth/reset-password`, {
         method: 'POST',
         body: {
           token,
@@ -326,7 +326,7 @@ export const useAuthMethods = () => {
     }
 
     try {
-      const response = await $fetch<{ success: boolean; message: string }>(`${apiUrl}/api/member/auth/change-password`, {
+      const response = await sessionFetch<{ success: boolean; message: string; data?: { accessToken: string; refreshToken: string } }>(`${apiUrl}/api/member/auth/change-password`, {
         method: 'POST',
         headers,
         body: {
@@ -335,6 +335,7 @@ export const useAuthMethods = () => {
         },
       })
 
+      if (response.success && response.data) setTokens(response.data.accessToken, response.data.refreshToken)
       return {
         success: response.success,
         message: response.message,
@@ -362,7 +363,7 @@ export const useAuthMethods = () => {
     }
 
     try {
-      const response = await $fetch<{ success: boolean; message?: string; data?: { otp?: string } }>(
+      const response = await sessionFetch<{ success: boolean; message?: string; data?: { otp?: string } }>(
         `${apiUrl}/api/member/me/phone/otp`,
         { method: 'POST', headers, body: { phone } },
       )
@@ -388,7 +389,7 @@ export const useAuthMethods = () => {
 
     setLoading(true)
     try {
-      const response = await $fetch<{ success: boolean; message?: string }>(`${apiUrl}/api/member/me/complete-profile`, {
+      const response = await sessionFetch<{ success: boolean; message?: string }>(`${apiUrl}/api/member/me/complete-profile`, {
         method: 'POST',
         headers,
         body: data,
@@ -418,7 +419,7 @@ export const useAuthMethods = () => {
     }
 
     try {
-      const response = await $fetch<{ success: boolean; message?: string }>(`${apiUrl}/api/member/me/phone`, {
+      const response = await sessionFetch<{ success: boolean; message?: string }>(`${apiUrl}/api/member/me/phone`, {
         method: 'POST',
         headers,
         body: { phone, otpCode },
@@ -444,7 +445,7 @@ export const useAuthMethods = () => {
     }
 
     try {
-      const response = await $fetch<{ success: boolean; message?: string; data?: { otp?: string } }>(
+      const response = await sessionFetch<{ success: boolean; message?: string; data?: { otp?: string } }>(
         `${apiUrl}/api/member/me/email/otp`,
         { method: 'POST', headers, body: { email } },
       )
@@ -469,7 +470,7 @@ export const useAuthMethods = () => {
     }
 
     try {
-      const response = await $fetch<{ success: boolean; message?: string }>(`${apiUrl}/api/member/me/email`, {
+      const response = await sessionFetch<{ success: boolean; message?: string }>(`${apiUrl}/api/member/me/email`, {
         method: 'POST',
         headers,
         body: { email, otpCode },
@@ -494,8 +495,10 @@ export const useAuthMethods = () => {
   const logout = async () => {
     // Before clearTokens: pending requests still need this member's token to flush
     await useOfflineSync().resetForLogout()
+    await sessionFetch(`${apiUrl}/api/member/auth/logout`, { method: 'POST', timeout: 5000, headers: getAuthHeader(), body: { refreshToken: refreshToken?.value } }).catch(() => undefined)
     clearTokens()
     clearSession()
+    clearNuxtState()
     await navigateTo('/login')
   }
 

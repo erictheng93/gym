@@ -1,10 +1,11 @@
+import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
 import { lucia } from '../auth/lucia.js';
 import { db, users, employees, branches, jobTitles } from '../db/index.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { requireAuth, authRateLimiter } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -198,10 +199,12 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
   });
 
   await db.update(users).set({
+    tokenVersion: sql`${users.tokenVersion} + 1`,
     passwordHash: newPasswordHash,
     updatedAt: new Date(),
   }).where(eq(users.id, user.id));
 
+  await invalidateAuthChecks();
   await lucia.invalidateUserSessions(user.id);
 
   const session = await lucia.createSession(user.id, {});

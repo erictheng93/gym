@@ -37,6 +37,7 @@ vi.stubGlobal('$fetch', mockFetch)
 
 // Import after mocks but with real indexedDB available
 import { useOfflineSync } from './useOfflineSync'
+import { createOfflineSync } from '@shared/composables/useOfflineSyncCore'
 
 describe('useOfflineSync with IndexedDB', () => {
   beforeEach(async () => {
@@ -59,6 +60,33 @@ describe('useOfflineSync with IndexedDB', () => {
   })
 
   describe('Queue Operations', () => {
+    it('allows logout to finish when a queued clear transaction aborts', async () => {
+      const original = IDBObjectStore.prototype.clear
+      const abort = vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementationOnce(function (this: IDBObjectStore) {
+        const request = original.call(this)
+        this.transaction.abort()
+        return request
+      })
+      try {
+        await expect(useOfflineSync().clearQueue()).resolves.toBeUndefined()
+      } finally {
+        abort.mockRestore()
+      }
+    })
+
+    it('shares one database open across concurrent startup operations', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      try {
+        const sync = createOfflineSync({
+          dbName: 'concurrent-startup', stateKeyPrefix: 'startup_', getAuthHeaders: () => ({}),
+        })()
+        await Promise.all([sync.getCache('first'), sync.getPendingRequests(), sync.pruneExpiredCache()])
+        expect(open).toHaveBeenCalledTimes(1)
+      } finally {
+        open.mockRestore()
+      }
+    })
+
     it('should queue a request successfully', async () => {
       const { queueRequest, pendingCount } = useOfflineSync()
 
@@ -205,8 +233,16 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(result).toBeNull()
     })
 
+    it('keeps a concurrent refresh when a reader observes an expired entry', async () => {
+      const { setCache, getCache } = useOfflineSync()
+      await setCache('workouts', 'old', -1)
+      const [previous] = await Promise.all([getCache('workouts'), setCache('workouts', 'new')])
+      expect(previous).toBeNull()
+      expect(await getCache('workouts')).toBe('new')
+    })
+
     // Keys embed query options (date ranges, filters), so most are never read
-    // again and getCache's delete-on-read never removes them.
+    // again and still need to be pruned.
     it('prunes expired entries that are never read again, keeping live ones', async () => {
       const { setCache, getCache, pruneExpiredCache } = useOfflineSync()
 
@@ -285,6 +321,24 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(pendingLogoutWarning()).toMatch(/目前沒有網路.*1 筆/)
     })
 
+    it('discards late sync results and remaining requests after logout', async () => {
+      const { queueCreateWorkout, syncPendingRequests, isOnline, resetForLogout, getPendingRequests } = useOfflineSync()
+      await queueCreateWorkout({ notes: 'first' })
+      await queueCreateWorkout({ notes: 'second' })
+
+      let rejectRequest!: (error: Error) => void
+      mockFetch.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRequest = reject }))
+      const sync = syncPendingRequests()
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1))
+      isOnline.value = false
+      await resetForLogout()
+      rejectRequest(new Error('late network error'))
+      await sync
+
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(await getPendingRequests()).toEqual([])
+    })
+
     it('drops queued requests without sending them when offline', async () => {
       const { queueRequest, getPendingRequests, isOnline, resetForLogout } = useOfflineSync()
       await queueRequest({ url: 'http://localhost:8056/api/member/workouts', method: 'POST', body: { a: 1 }, maxRetries: 3, type: 'workout' })
@@ -321,6 +375,27 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(result.failed).toBe(0)
       expect(pendingCount.value).toBe(0)
       expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('waits for another tab to finish before reading the shared queue', async () => {
+      const sync = useOfflineSync()
+      const id = await sync.queueCreateWorkout({ notes: 'shared' })
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      const request = vi.fn((_name, _options, callback) => held.then(callback))
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+      try {
+        const waiting = sync.syncPendingRequests()
+        expect(request).toHaveBeenCalledOnce()
+        // Simulate the other tab committing its successful create.
+        await sync.removeFromQueue(id)
+        release()
+        expect((await waiting).synced).toBe(0)
+        expect(mockFetch).not.toHaveBeenCalled()
+      } finally {
+        release()
+        Reflect.deleteProperty(navigator, 'locks')
+      }
     })
 
     it('should not sync when offline', async () => {
@@ -361,17 +436,21 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(result.success).toBe(false)
       expect(result.failed).toBe(1)
 
-      // Request should still be in queue with incremented retry count
+      // No HTTP response: another network outage must not exhaust the request.
       const pending = await getPendingRequests()
       expect(pending).toHaveLength(1)
-      expect(pending[0]!.retryCount).toBe(1)
+      expect(pending[0]!.retryCount).toBe(0)
+      mockFetch.mockResolvedValueOnce({ success: true })
+      await syncPendingRequests()
+      const keys = mockFetch.mock.calls.map(call => call[1].headers['Idempotency-Key'])
+      expect(keys).toEqual([pending[0]!.id, pending[0]!.id])
     })
 
     it('should remove request after max retries', async () => {
       const { queueRequest, syncPendingRequests, getPendingRequests, isOnline } = useOfflineSync()
 
       isOnline.value = true
-      mockFetch.mockRejectedValue(new Error('Network error'))
+      mockFetch.mockRejectedValue(Object.assign(new Error('Unavailable'), { statusCode: 503 }))
 
       await queueRequest({
         url: 'http://localhost:8056/api/member/test',
@@ -496,7 +575,7 @@ describe('useOfflineSync with IndexedDB', () => {
     })
 
     it('does not hold back later requests after a non-retryable 4xx failure', async () => {
-      const { queueRequest, syncPendingRequests, isOnline } = useOfflineSync()
+      const { queueRequest, syncPendingRequests, isOnline, failures, dismissFailures } = useOfflineSync()
       isOnline.value = true
 
       mockFetch
@@ -511,6 +590,47 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(mockFetch).toHaveBeenCalledTimes(2)
       expect(result.synced).toBe(1)
       expect(result.failed).toBe(1)
+      expect(failures.value).toHaveLength(1)
+      expect(failures.value[0]?.operation).toBe('運動紀錄')
+      await dismissFailures()
+      expect(failures.value).toHaveLength(0)
+    })
+
+    it.each([0, 3])('rejects an entire dependency chain when its create fails (maxRetries=%i)', async (maxRetries) => {
+      const { queueRequest, getPendingRequests, syncPendingRequests, failures, isOnline } = useOfflineSync()
+      isOnline.value = true
+      const create = await queueRequest({ url: base + '/workouts', method: 'POST', maxRetries, type: 'workout' })
+      const child = await queueRequest({ url: base + '/notes', body: { workout: 'pending-' + create }, method: 'POST', maxRetries: 3, type: 'note' })
+      await queueRequest({ url: base + '/notes/' + child, method: 'DELETE', maxRetries: 3, type: 'note' })
+      await queueRequest({ url: base + '/bookings/other', method: 'DELETE', maxRetries: 3, type: 'booking' })
+      mockFetch.mockImplementation(async (url: string) => {
+        if (url.endsWith('/workouts')) throw Object.assign(new Error('invalid'), { statusCode: 422 })
+        return { success: true }
+      })
+      expect(await syncPendingRequests()).toMatchObject({ synced: 1, failed: 3 })
+      expect(mockFetch.mock.calls.map(c => c[0])).toEqual(maxRetries ? [base + '/workouts', base + '/bookings/other'] : [base + '/bookings/other'])
+      expect(await getPendingRequests()).toHaveLength(0)
+      expect(failures.value.filter(entry => entry.message.includes('前置操作'))).toHaveLength(2)
+    })
+
+    it('does not send an edit queued from a stale optimistic item after dismissing its failed create', async () => {
+      const { queueCreateWorkout, queueUpdateWorkout, dismissFailures, syncPendingRequests, isOnline } = useOfflineSync()
+      isOnline.value = true
+      const id = await queueCreateWorkout({})
+      mockFetch.mockRejectedValueOnce({ status: 422 })
+      await syncPendingRequests()
+      await dismissFailures()
+      await queueUpdateWorkout('pending-' + id, { notes: 'edit' })
+      expect(await syncPendingRequests()).toMatchObject({ synced: 0, failed: 1 })
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('queues only the first pending attendance for a booking across concurrent writes', async () => {
+      const { queueRequest, getPendingRequests } = useOfflineSync()
+      const attendance = { type: 'attendance', optimisticId: 'b1', method: 'POST' as const, url: base + '/attendance', maxRetries: 3 }
+      const ids = await Promise.all([true, false].map(attended => queueRequest({ ...attendance, body: { attended } }, true)))
+      expect(ids[0]).toBe(ids[1])
+      expect(await getPendingRequests()).toMatchObject([{ body: { attended: true } }])
     })
 
     it('resolves an offline temp id to the server id for later queued requests', async () => {
@@ -518,7 +638,7 @@ describe('useOfflineSync with IndexedDB', () => {
       isOnline.value = true
 
       const tempId = await queueCreateWorkout({ notes: 'a' })
-      await queueUpdateWorkout(tempId, { notes: 'b' })
+      await queueUpdateWorkout(`pending-${tempId}`, { notes: 'b' })
       await queueDeleteWorkout(tempId)
 
       mockFetch.mockImplementation(async (_url: string, opts: { method: string }) =>
@@ -536,7 +656,7 @@ describe('useOfflineSync with IndexedDB', () => {
       isOnline.value = true
 
       const tempId = await queueCreateWorkout({ notes: 'a' })
-      await queueUpdateWorkout(tempId, { notes: 'b' })
+      await queueUpdateWorkout(`pending-${tempId}`, { notes: 'b' })
 
       // Create succeeds, the follow-up update hits a transient 502 in the same run
       mockFetch
@@ -560,7 +680,7 @@ describe('useOfflineSync with IndexedDB', () => {
       isOnline.value = true
 
       const tempId = await queueCreateWorkout({ notes: 'a' })
-      await queueUpdateWorkout(tempId, { notes: 'b' })
+      await queueUpdateWorkout(`pending-${tempId}`, { notes: 'b' })
       mockFetch.mockRejectedValue(new Error('Network error'))
 
       await syncPendingRequests()
@@ -607,7 +727,7 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(pending).toHaveLength(1)
       expect(pending[0]!.url).toBe('http://localhost:8056/api/member/reviews')
       expect(pending[0]!.method).toBe('POST')
-      expect(pending[0]!.body).toEqual(reviewPayload)
+      expect(pending[0]!.body).toEqual({ bookingId: 'b123', rating: 5, comment: 'Great class!' })
       expect(pending[0]!.type).toBe('review')
       expect(pending[0]!.optimisticId).toBe('b123')
     })

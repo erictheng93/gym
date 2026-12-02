@@ -9,6 +9,7 @@ const genderOptions = [
 </script>
 
 <script setup lang="ts">
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * 新增會員頁面
  *
@@ -101,7 +102,7 @@ const handleSubmit = async () => {
     async () => {
       const result = await createMember({
         ...memberFormToInput(form),
-        joinDate: new Date().toISOString().slice(0, 10)
+        joinDate: toLocalDateString()
       })
       // createMember already showed the backend's reason
       if (!result) {

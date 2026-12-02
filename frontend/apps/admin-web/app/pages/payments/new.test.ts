@@ -34,7 +34,7 @@ vi.stubGlobal('usePayments', () => ({
   createPayment: mockCreatePayment,
   fetchMemberContracts: mockFetchMemberContracts
 }))
-vi.stubGlobal('useMembers', () => ({ members: mockMembers, fetchMembers: vi.fn().mockResolvedValue(undefined) }))
+vi.stubGlobal('useMembers', () => ({ fetchMemberOptions: async () => mockMembers.value }))
 vi.stubGlobal('useBranches', () => ({ branches: mockBranches, fetchBranches: vi.fn().mockResolvedValue(undefined) }))
 vi.stubGlobal('useToast', () => toast)
 

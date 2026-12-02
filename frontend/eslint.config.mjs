@@ -146,7 +146,6 @@ export default tseslint.config(
         useUsers: 'readonly',
         useWorkouts: 'readonly',
         useBranding: 'readonly',
-        useHR: 'readonly',
         // Form validation helpers
         required: 'readonly',
         email: 'readonly',

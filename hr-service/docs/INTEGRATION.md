@@ -69,46 +69,45 @@ Choose one of these methods:
 
 #### Method A: Webhook (Recommended)
 
-Configure the main system to send webhooks when employees are created/updated:
+Send the employee's committed update timestamp as `sourceUpdatedAt`. Retries of the same change keep that value. Sign each delivery with its current delivery timestamp.
 
 ```javascript
-// In main system (Directus hook)
-action('employees.items.create', async ({ payload, key }) => {
-  await fetch('http://hr-service:3001/api/sync/employee', {
+import { createHmac } from 'node:crypto'
+
+async function syncEmployees(endpoint, data) {
+  const body = JSON.stringify(data)
+  const timestamp = String(Date.now())
+  const signature = createHmac('sha256', process.env.SYNC_WEBHOOK_SECRET)
+    .update(timestamp + '.' + body).digest('hex')
+  const response = await fetch('http://hr-service:3001/api/sync/' + endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Webhook-Signature': generateSignature(payload),
-      'X-Webhook-Timestamp': Date.now().toString()
+      'X-Webhook-Signature': signature,
+      'X-Webhook-Timestamp': timestamp
     },
-    body: JSON.stringify({
-      id: key,
-      fullName: payload.full_name,
-      employeeCode: payload.employee_code,
-      branchId: payload.branch_id,
-      supervisorId: payload.supervisor_id,
-      employmentStatus: payload.employment_status,
-      employmentType: payload.employment_type
-    })
-  });
-});
+    body
+  })
+  if (response.status === 207 || !response.ok) throw new Error(await response.text())
+}
+
+await syncEmployees('employee', {
+  id: employee.id,
+  fullName: employee.full_name,
+  employmentStatus: employee.employment_status,
+  employmentType: employee.employment_type,
+  sourceUpdatedAt: employee.date_updated || employee.date_created
+})
 ```
 
 #### Method B: Batch Sync
 
-Periodically sync all employees:
+Use the same employee fields, including each row's original `sourceUpdatedAt`, for batch synchronization. Each request accepts up to 100 employees.
 
 ```javascript
-// Cron job or scheduled task
-const employees = await fetchEmployeesFromMainSystem();
-await fetch('http://hr-service:3001/api/sync/employees', {
-  method: 'POST',
-  headers: {
-    'X-Webhook-Signature': generateSignature({ employees }),
-    'X-Webhook-Timestamp': Date.now().toString()
-  },
-  body: JSON.stringify({ employees })
-});
+for (let start = 0; start < employees.length; start += 100) {
+  await syncEmployees('employees', { employees: employees.slice(start, start + 100) })
+}
 ```
 
 ## Frontend Integration

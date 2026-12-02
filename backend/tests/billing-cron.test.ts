@@ -34,6 +34,7 @@ let chain: any;
 
 vi.mock('../src/db/index.js', () => ({
   db: {
+    transaction: (run: (tx: typeof chain) => Promise<void>) => run(chain),
     select: (...args: any[]) => { chainFns.select(...args); return chain; },
     insert: (...args: any[]) => { chainFns.insert(...args); return chain; },
     update: (...args: any[]) => { chainFns.update(...args); return chain; },
@@ -62,6 +63,7 @@ vi.mock('drizzle-orm', () => ({
   eq: vi.fn((a: any, b: any) => ({ _op: 'eq', a, b })),
   and: vi.fn((...args: any[]) => ({ _op: 'and', args })),
   lte: vi.fn((a: any, b: any) => ({ _op: 'lte', a, b })),
+  inArray: vi.fn(),
   sql: vi.fn((...args: any[]) => args),
   count: vi.fn(() => ({ _op: 'count' })),
 }));

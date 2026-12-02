@@ -29,8 +29,7 @@ vi.stubGlobal('useBranches', () => ({
 }))
 // GET /api/employees answers in camelCase (fullName)
 vi.stubGlobal('useEmployees', () => ({
-  employees: ref([{ id: EMPLOYEE_ID, fullName: '王教練' }]),
-  fetchEmployees: vi.fn().mockResolvedValue(undefined)
+  fetchAllEmployees: async () => [{ id: EMPLOYEE_ID, fullName: '王教練' }]
 }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.stubGlobal('useToast', () => toast)

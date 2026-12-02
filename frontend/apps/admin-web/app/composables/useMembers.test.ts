@@ -65,6 +65,13 @@ describe('useMembers', () => {
     expect(totalCount.value).toBe(0)
   })
 
+  it('loads one bounded page of matching choices even for a large tenant', async () => {
+    mockFetchInstance.apiFetch.mockResolvedValue({ data: [otherMember], pagination: { total: 12000 } })
+    expect(await useMembers().fetchMemberOptions(' 王 ')).toEqual([otherMember])
+    expect(mockFetchInstance.apiFetch).toHaveBeenCalledOnce()
+    expect(lastCall()[1].params).toMatchObject({ search: '王', page: 1, limit: 20 })
+  })
+
   describe('fetchMembers', () => {
     it('GET /members with the query names the handler reads, storing rows and pagination.total', async () => {
       mockFetchInstance.apiFetch.mockResolvedValueOnce(listResponse)

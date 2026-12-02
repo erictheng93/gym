@@ -1,9 +1,10 @@
 import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
+import { purgeExpiredIdempotencyRequests } from '../src/services/idempotency.js';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
-import { db, members, contracts, classes, classSessions, bookings, workoutLogs, bodyMeasurements } from '../src/db/index.js';
+import { db, members, contracts, idempotencyRequests, classes, classSessions, bookings, workoutLogs, bodyMeasurements } from '../src/db/index.js';
 import { periodStartDate } from '../src/routes/member-workouts.js';
 import {
   createTestFixtures,
@@ -370,13 +371,26 @@ describe('member-app endpoints', () => {
 
     it('cancels an own booking, frees the seat and allows rebooking', async () => {
       const { data } = await (await memberAuthRequest('/api/member/bookings', json({ sessionId: TEST_SESSION_ID }))).json();
-      const res = await memberAuthRequest(`/api/member/bookings/${data.booking.id}`, { method: 'DELETE' });
-      expect(res.status).toBe(200);
+      const key = crypto.randomUUID();
+      const cancel = () => memberAuthRequest(`/api/member/bookings/${data.booking.id}`, { method: 'DELETE', headers: { 'Idempotency-Key': key } });
+      expect((await cancel()).status).toBe(200);
       expect((await counts(TEST_SESSION_ID)).currentCount).toBe(0);
 
       const again = await memberAuthRequest('/api/member/bookings', json({ sessionId: TEST_SESSION_ID }));
       expect(again.status).toBe(201);
       expect((await again.json()).data.booking.id).toBe(data.booking.id);
+      expect((await cancel()).status).toBe(200);
+      expect((await counts(TEST_SESSION_ID)).currentCount).toBe(1);
+      const id = crypto.createHash('sha256').update(JSON.stringify(['member:' + TEST_MEMBER_ID, key])).digest('hex');
+      const expired = new Date(Date.now() - 8 * 86400000);
+      await db.update(idempotencyRequests).set({ createdAt: expired }).where(eq(idempotencyRequests.id, id));
+      expect((await cancel()).status).toBe(200);
+      expect((await counts(TEST_SESSION_ID)).currentCount).toBe(0);
+      await purgeExpiredIdempotencyRequests();
+      expect(await db.select().from(idempotencyRequests).where(eq(idempotencyRequests.id, id))).toHaveLength(1);
+      await db.update(idempotencyRequests).set({ createdAt: expired }).where(eq(idempotencyRequests.id, id));
+      await purgeExpiredIdempotencyRequests();
+      expect(await db.select().from(idempotencyRequests).where(eq(idempotencyRequests.id, id))).toHaveLength(0);
     });
 
     it('cannot cancel another member\'s booking', async () => {

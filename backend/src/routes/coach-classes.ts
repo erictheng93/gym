@@ -1,3 +1,5 @@
+import { runIdempotent } from '../services/idempotency.js';
+import { markBookingAttendance } from '../services/booking.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -7,10 +9,8 @@ import {
   classSessions,
   classes,
   members,
-  contracts,
   classRecords,
   lessonPlans,
-  contractLogs,
 } from '../db/index.js';
 import { eq, and, desc, count, inArray } from 'drizzle-orm';
 import { coachAuthMiddleware, requireCoach } from '../middleware/index.js';
@@ -111,26 +111,6 @@ const CLASS_RECORDS_LIST_SELECT = {
   memberCondition: classRecords.memberCondition,
   coachNotes: classRecords.coachNotes,
   nextPlan: classRecords.nextPlan,
-};
-
-const BOOKING_ATTEND_SELECT = {
-  id: bookings.id,
-  sessionId: bookings.sessionId,
-  memberId: bookings.memberId,
-  bookingStatus: bookings.bookingStatus,
-  contractId: bookings.contractId,
-  countDeducted: bookings.countDeducted,
-};
-
-const SESSION_ATTEND_VERIFY_SELECT = {
-  id: classSessions.id,
-  instructorId: classSessions.instructorId,
-  sessionDate: classSessions.sessionDate,
-};
-
-const CONTRACT_REMAINING_SELECT = {
-  id: contracts.id,
-  remainingCounts: contracts.remainingCounts,
 };
 
 const CLASS_RECORD_ID_SELECT = {
@@ -430,125 +410,36 @@ app.post(
     const { id } = c.req.param();
     const { attended, notes, class_record } = c.req.valid('json');
 
-    // Verify this is a booking ID and coach owns the session
-    const [booking] = await db
-      .select(BOOKING_ATTEND_SELECT)
-      .from(bookings)
-      .where(eq(bookings.id, id))
-      .limit(1);
-
-    if (!booking) {
-      return c.json({
-        success: false,
-        error: '找不到預約',
-        code: 'NOT_FOUND',
-      }, 404);
-    }
-
-    // Verify coach owns this session
-    const [session] = await db
-      .select(SESSION_ATTEND_VERIFY_SELECT)
-      .from(classSessions)
-      .where(eq(classSessions.id, booking.sessionId))
-      .limit(1);
-
-    if (!session || session.instructorId !== coach.id) {
-      return c.json({
-        success: false,
-        error: '無權操作此課程',
-        code: 'FORBIDDEN',
-      }, 403);
-    }
-
-    const newStatus = attended ? 'ATTENDED' : 'NO_SHOW';
-
-    // Update booking status
-    await db
-      .update(bookings)
-      .set({
-        bookingStatus: newStatus,
-        attendedAt: attended ? new Date() : null,
-        updatedAt: new Date(),
-      })
-      .where(eq(bookings.id, booking.id));
-
-    // Handle class count deduction for COUNT_BASED contracts
-    if (attended && booking.contractId && !booking.countDeducted) {
-      const [contract] = await db
-        .select(CONTRACT_REMAINING_SELECT)
-        .from(contracts)
-        .where(eq(contracts.id, booking.contractId))
-        .limit(1);
-
-      if (contract && contract.remainingCounts && contract.remainingCounts > 0) {
-        // Deduct class count
-        await db
-          .update(contracts)
-          .set({
-            remainingCounts: contract.remainingCounts - 1,
-            updatedAt: new Date(),
-          })
-          .where(eq(contracts.id, contract.id));
-
-        // Mark as deducted
-        await db
-          .update(bookings)
-          .set({ countDeducted: true })
-          .where(eq(bookings.id, booking.id));
-
-        // Log the class usage
-        await db.insert(contractLogs).values({
-          contractId: contract.id,
-          logType: 'CLASS_USED',
-          startDate: session.sessionDate,
-          endDate: session.sessionDate,
-          daysAffected: 1,
-          reason: `課程點名 - ${session.sessionDate}`,
-          createdByEmployee: coach.id,
-        });
-      }
-    }
-
-    // Create or update class record
-    if (class_record) {
-      const existingRecord = await db
-        .select(CLASS_RECORD_ID_SELECT)
-        .from(classRecords)
-        .where(eq(classRecords.bookingId, booking.id))
-        .limit(1);
-
-      if (existingRecord.length > 0) {
-        await db
-          .update(classRecords)
-          .set({
-            warmupContent: class_record.warmup,
-            mainContent: class_record.main,
-            cooldownContent: class_record.cooldown,
-            memberCondition: class_record.member_condition,
-            coachNotes: class_record.coach_notes || notes,
-            nextPlan: class_record.next_plan,
-            updatedAt: new Date(),
-          })
-          .where(eq(classRecords.id, existingRecord[0].id));
-      } else {
-        await db.insert(classRecords).values({
-          bookingId: booking.id,
-          coachId: coach.id,
-          classDate: session.sessionDate,
+    return runIdempotent(c, 'coach:' + coach.id, c.req.valid('json'), async tx => {
+      const result = await markBookingAttendance(tx, id, { attended, coachId: coach.id, employeeId: coach.id });
+      if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
+      const now = new Date();
+      if (class_record) {
+        const fields = {
           warmupContent: class_record.warmup,
           mainContent: class_record.main,
           cooldownContent: class_record.cooldown,
           memberCondition: class_record.member_condition,
           coachNotes: class_record.coach_notes || notes,
           nextPlan: class_record.next_plan,
-        });
+        };
+        const [existing] = await tx.select(CLASS_RECORD_ID_SELECT)
+          .from(classRecords).where(eq(classRecords.bookingId, id)).limit(1);
+        if (existing) {
+          await tx.update(classRecords).set({ ...fields, updatedAt: now })
+            .where(eq(classRecords.id, existing.id));
+        } else {
+          await tx.insert(classRecords).values({
+            ...fields, bookingId: id, coachId: coach.id, classDate: result.sessionDate,
+          });
+        }
       }
-    }
 
-    return c.json({
-      success: true,
-      message: attended ? '已標記出席' : '已標記未到',
-      status: newStatus,
+      return c.json({
+        success: true,
+        message: attended ? '已標記出席' : '已標記未到',
+        status: result.status,
+      });
     });
   }
 );
@@ -565,78 +456,82 @@ app.post(
     const { id } = c.req.param();
     const { reason } = c.req.valid('json');
 
-    // Get session
-    const [session] = await db
-      .select(SESSION_CANCEL_VERIFY_SELECT)
-      .from(classSessions)
-      .where(eq(classSessions.id, id))
-      .limit(1);
+    return runIdempotent(c, 'coach:' + coach.id, c.req.valid('json'), async tx => {
+      const [session] = await tx
+        .select(SESSION_CANCEL_VERIFY_SELECT)
+        .from(classSessions)
+        .where(eq(classSessions.id, id))
+        .for('no key update');
 
-    if (!session) {
+      if (!session) {
+        return c.json({
+          success: false,
+          error: '找不到課程',
+          code: 'NOT_FOUND',
+        }, 404);
+      }
+
+      if (session.instructorId !== coach.id) {
+        return c.json({
+          success: false,
+          error: '無權取消此課程',
+          code: 'FORBIDDEN',
+        }, 403);
+      }
+
+      if (session.sessionStatus === 'CANCELLED') {
+        return c.json({
+          success: false,
+          error: '課程已取消',
+          code: 'ALREADY_CANCELLED',
+        }, 400);
+      }
+
+      if (session.sessionStatus === 'COMPLETED') {
+        return c.json({
+          success: false,
+          error: '課程已完成，無法取消',
+          code: 'ALREADY_COMPLETED',
+        }, 400);
+      }
+
+      const now = new Date();
+      await tx
+        .update(classSessions)
+        .set({
+          sessionStatus: 'CANCELLED',
+          currentCount: 0,
+          waitlistCount: 0,
+          cancelledReason: reason,
+          cancelledAt: now,
+          cancelledBy: coach.id,
+          updatedAt: now,
+        })
+        .where(eq(classSessions.id, session.id));
+
+      // Keep finalized attendance records.
+      await tx
+        .update(bookings)
+        .set({
+          bookingStatus: 'CANCELLED',
+          waitlistPosition: null,
+          cancelledAt: now,
+          cancelReason: `教練取消: ${reason}`,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(bookings.sessionId, session.id),
+            inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST'])
+          )
+        );
+
+      // TODO: Send notifications to members about cancellation
+
       return c.json({
-        success: false,
-        error: '找不到課程',
-        code: 'NOT_FOUND',
-      }, 404);
-    }
-
-    if (session.instructorId !== coach.id) {
-      return c.json({
-        success: false,
-        error: '無權取消此課程',
-        code: 'FORBIDDEN',
-      }, 403);
-    }
-
-    if (session.sessionStatus === 'CANCELLED') {
-      return c.json({
-        success: false,
-        error: '課程已取消',
-        code: 'ALREADY_CANCELLED',
-      }, 400);
-    }
-
-    if (session.sessionStatus === 'COMPLETED') {
-      return c.json({
-        success: false,
-        error: '課程已完成，無法取消',
-        code: 'ALREADY_COMPLETED',
-      }, 400);
-    }
-
-    // Cancel the session
-    await db
-      .update(classSessions)
-      .set({
-        sessionStatus: 'CANCELLED',
-        cancelledReason: reason,
-        cancelledAt: new Date(),
-        cancelledBy: coach.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(classSessions.id, session.id));
-
-    // Cancel all confirmed bookings
-    await db
-      .update(bookings)
-      .set({
-        bookingStatus: 'CANCELLED',
-        cancelledAt: new Date(),
-        cancelReason: `教練取消: ${reason}`,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(bookings.sessionId, session.id),
-          eq(bookings.bookingStatus, 'CONFIRMED')
-        )
-      );
-
-    // TODO: Send notifications to members about cancellation
-
-    return c.json({
-      success: true,
-      message: '課程已取消',
+        success: true,
+        message: '課程已取消',
+      });
     });
   }
 );

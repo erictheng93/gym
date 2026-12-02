@@ -110,7 +110,8 @@ pub async fn send_otp(
         sqlx::query(
             r#"
             insert into member_otps (id, member_id, identifier, code, expires_at, consumed_at)
-            values (gen_random_uuid(), $1, $2, $3, now() + interval '10 minutes', null)
+            select gen_random_uuid(), id, $2, $3, now() + interval '10 minutes', null
+            from members where id = $1 for key share
             "#,
         )
         .bind(member.id)
@@ -310,25 +311,26 @@ async fn verify_otp_member(state: &AppState, payload: &VerifyOtpRequest) -> Resu
     let member = find_member_by_identifier(state, &identifier, payload.identifier_type.as_deref())
         .await?
         .ok_or(AppError::Unauthorized)?;
-    let otp_id = sqlx::query_scalar::<_, Uuid>(
+    let consumed = sqlx::query(
         r#"
-        select id from member_otps
-        where member_id = $1 and identifier = $2 and code = $3
-          and consumed_at is null and expires_at > now()
-        order by created_at desc
-        limit 1
+        update member_otps set consumed_at = now()
+        where consumed_at is null and id = (
+            select id from member_otps
+            where member_id = $1 and identifier = $2 and code = $3
+              and consumed_at is null and expires_at > now()
+            order by created_at desc, id
+            limit 1
+        )
         "#,
     )
     .bind(member.id)
     .bind(identifier)
     .bind(&payload.code)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::Unauthorized)?;
-    sqlx::query("update member_otps set consumed_at = now() where id = $1")
-        .bind(otp_id)
-        .execute(&state.db)
-        .await?;
+    .execute(&state.db)
+    .await?;
+    if consumed.rows_affected() == 0 {
+        return Err(AppError::Unauthorized);
+    }
     Ok(member)
 }
 
@@ -343,22 +345,25 @@ async fn find_member_by_identifier(
         r#"
         select id, member_code, full_name, branch_id, tenant_id
         from members
-        where lower(email) = lower($1) and status = 'ACTIVE'
+        where lower(email) = lower($1) and status = 'ACTIVE' limit 2
         "#
     } else {
         r#"
         select id, member_code, full_name, branch_id, tenant_id
         from members
-        where phone = $1 and status = 'ACTIVE'
+        where phone = $1 and status = 'ACTIVE' limit 2
         "#
     };
-    sqlx::query_as::<_, MemberAuthLookup>(sql)
+    let mut matches = sqlx::query_as::<_, MemberAuthLookup>(sql)
         .bind(identifier)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(AppError::from)
+        .fetch_all(&state.db).await?;
+    Ok(if matches.len() == 1 { matches.pop() } else { None })
 }
 
 fn normalize_identifier(identifier: &str) -> String {
-    identifier.trim().replace(['-', ' '], "").to_lowercase()
+    if identifier.contains('@') {
+        identifier.trim().to_lowercase()
+    } else {
+        identifier.trim().replace(['-', ' '], "")
+    }
 }

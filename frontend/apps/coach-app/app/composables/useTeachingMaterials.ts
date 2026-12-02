@@ -37,6 +37,7 @@ interface MaterialDetailResponse {
 }
 
 export const useTeachingMaterials = () => {
+  const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader } = useCoachAuth()
@@ -65,7 +66,7 @@ export const useTeachingMaterials = () => {
     const dedupKey = `coach:teaching-materials:${JSON.stringify(params || {})}`
     try {
       await deduplicateRequest(dedupKey, async () => {
-        const response = await $fetch<MaterialsResponse>(`${apiUrl}/api/coach/teaching-materials`, {
+        const response = await sessionFetch<MaterialsResponse>(`${apiUrl}/api/coach/teaching-materials`, {
           headers: getAuthHeader(),
           query: params,
         })
@@ -90,7 +91,7 @@ export const useTeachingMaterials = () => {
   const fetchCategories = async (): Promise<void> => {
     return deduplicateRequest('coach:material-categories', async () => {
       try {
-        const response = await $fetch<CategoriesResponse>(
+        const response = await sessionFetch<CategoriesResponse>(
           `${apiUrl}/api/coach/teaching-materials/categories`,
           {
             headers: getAuthHeader(),
@@ -112,7 +113,7 @@ export const useTeachingMaterials = () => {
   const fetchMuscleGroups = async (): Promise<void> => {
     return deduplicateRequest('coach:muscle-groups', async () => {
       try {
-        const response = await $fetch<{ success: boolean; data: string[] }>(
+        const response = await sessionFetch<{ success: boolean; data: string[] }>(
           `${apiUrl}/api/coach/teaching-materials/muscle-groups`,
           {
             headers: getAuthHeader(),
@@ -134,7 +135,7 @@ export const useTeachingMaterials = () => {
   const fetchEquipment = async (): Promise<void> => {
     return deduplicateRequest('coach:equipment-types', async () => {
       try {
-        const response = await $fetch<{ success: boolean; data: string[] }>(
+        const response = await sessionFetch<{ success: boolean; data: string[] }>(
           `${apiUrl}/api/coach/teaching-materials/equipment`,
           {
             headers: getAuthHeader(),
@@ -164,7 +165,7 @@ export const useTeachingMaterials = () => {
     const dedupKey = `coach:teaching-materials:search:${JSON.stringify(params || {})}`
     return deduplicateRequest(dedupKey, async () => {
       try {
-        const response = await $fetch<{ success: boolean; data: TeachingMaterial[] }>(
+        const response = await sessionFetch<{ success: boolean; data: TeachingMaterial[] }>(
           `${apiUrl}/api/coach/teaching-materials/search`,
           {
             headers: getAuthHeader(),
@@ -186,7 +187,7 @@ export const useTeachingMaterials = () => {
   const getMaterial = async (id: string): Promise<MaterialDetailResponse['data'] | null> => {
     return deduplicateRequest(`coach:teaching-material:${id}`, async () => {
       try {
-        const response = await $fetch<MaterialDetailResponse>(
+        const response = await sessionFetch<MaterialDetailResponse>(
           `${apiUrl}/api/coach/teaching-materials/${id}`,
           {
             headers: getAuthHeader(),
@@ -217,7 +218,7 @@ export const useTeachingMaterials = () => {
     template_content?: Record<string, unknown>
   }): Promise<{ success: boolean; message?: string; data?: { id: string } }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
         data: { id: string; type: string; name: string }
@@ -253,7 +254,7 @@ export const useTeachingMaterials = () => {
     }>
   ): Promise<{ success: boolean; message?: string }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/teaching-materials/${id}`, {
@@ -274,7 +275,7 @@ export const useTeachingMaterials = () => {
    */
   const deleteMaterial = async (id: string): Promise<{ success: boolean; message?: string }> => {
     try {
-      const response = await $fetch<{
+      const response = await sessionFetch<{
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/teaching-materials/${id}`, {

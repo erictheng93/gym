@@ -4,14 +4,14 @@
  */
 
 import { useFetch } from '~/composables/core/useFetch'
-import type { LeaveRequest, LeaveBalance, LeaveApprovalLog, Employee } from '~/types/schema'
+import type { LeaveRequest, LeaveBalance, LeaveApprovalLog } from '~/types/schema'
 
 const inFlightLeaveBalancesMap = new Map<string, Promise<void>>()
 const inFlightLeaveRequestsMap = new Map<string, Promise<void>>()
 const inFlightPendingApprovalsMap = new Map<string, Promise<void>>()
 
 export const useLeaveRequests = () => {
-  const { readItems, readItem, createItem, updateItem } = useFetch()
+  const { readItems, apiFetch, createItem } = useFetch()
 
   // ============================================
   // 狀態
@@ -113,31 +113,11 @@ export const useLeaveRequests = () => {
 
     const promise = (async () => {
       try {
-        const subordinatesResult = await readItems<Employee>('employees', {
-          filter: { supervisor_id: supervisorId }
-        })
-
-        if (subordinatesResult.data.length === 0) {
-          pendingApprovals.value = []
-          return
-        }
-
-        const subordinateIds = subordinatesResult.data.map(e => e.id)
-
-        // Fetch pending leave requests for all subordinates
-        // Since the API might not support _in filter, we fetch all pending and filter client-side
         const result = await readItems<LeaveRequest>('leave_requests', {
-          filter: {
-            leave_status: 'PENDING'
-          },
-          sort: 'submitted_at',
-          sortOrder: 'desc',
-          limit: 100
+          filter: { leave_status: 'PENDING', reviewable: true },
+          limit: 1000
         })
-
-        pendingApprovals.value = result.data.filter(lr =>
-          subordinateIds.includes(lr.employee_id)
-        )
+        pendingApprovals.value = result.data
       } catch (error) {
         console.error('Failed to fetch pending approvals:', error)
       } finally {
@@ -183,15 +163,6 @@ export const useLeaveRequests = () => {
       throw new Error('Failed to create leave request')
     }
 
-    await createItem<LeaveApprovalLog>('leave_approval_logs', {
-      leave_request_id: data.id,
-      action_by: leaveData.employeeId,
-      action: 'SUBMIT',
-      previous_status: null,
-      new_status: 'PENDING',
-      notes: '提交休假申請'
-    })
-
     return data
   }
 
@@ -200,86 +171,24 @@ export const useLeaveRequests = () => {
    */
   const reviewLeave = async (
     leaveRequestId: string,
-    approverId: string,
+    _approverId: string,
     action: 'APPROVE' | 'REJECT',
     notes?: string
   ) => {
-    const leaveRequest = await readItem<LeaveRequest>('leave_requests', leaveRequestId)
-
-    if (!leaveRequest) {
-      throw new Error('Leave request not found')
-    }
-
-    const newStatus = action === 'APPROVE' ? 'APPROVED' : 'REJECTED'
-
-    const data = await updateItem<LeaveRequest>('leave_requests', leaveRequestId, {
-      leave_status: newStatus,
-      approver_id: approverId,
-      approved_at: new Date().toISOString(),
-      approval_notes: notes || null
+    const response = await apiFetch<LeaveRequest>(`/leave_requests/${leaveRequestId}`, {
+      method: 'PATCH', body: { action, notes }
     })
-
-    await createItem<LeaveApprovalLog>('leave_approval_logs', {
-      leave_request_id: leaveRequestId,
-      action_by: approverId,
-      action,
-      previous_status: leaveRequest.leave_status,
-      new_status: newStatus,
-      notes
-    })
-
-    // 如果核准，更新休假餘額
-    if (action === 'APPROVE' && leaveRequest.days_requested) {
-      const year = new Date(leaveRequest.start_date).getFullYear()
-      const balancesResult = await readItems<LeaveBalance>('leave_balances', {
-        filter: {
-          employee_id: leaveRequest.employee_id,
-          leave_type: leaveRequest.leave_type,
-          year: year
-        },
-        limit: 1
-      })
-
-      const balance = balancesResult.data[0]
-      if (balance) {
-        await updateItem<LeaveBalance>('leave_balances', balance.id, {
-          used_days: balance.used_days + leaveRequest.days_requested,
-          pending_days: Math.max(0, balance.pending_days - leaveRequest.days_requested)
-        })
-      }
-    }
-
-    return data
+    return response.data
   }
 
   /**
    * 取消休假申請
    */
-  const cancelLeave = async (leaveRequestId: string, employeeId: string) => {
-    const leaveRequest = await readItem<LeaveRequest>('leave_requests', leaveRequestId)
-
-    if (!leaveRequest) {
-      throw new Error('Leave request not found')
-    }
-
-    if (leaveRequest.leave_status !== 'PENDING') {
-      throw new Error('只能取消待審核的申請')
-    }
-
-    const data = await updateItem<LeaveRequest>('leave_requests', leaveRequestId, {
-      leave_status: 'CANCELLED'
+  const cancelLeave = async (leaveRequestId: string, _employeeId: string) => {
+    const response = await apiFetch<LeaveRequest>(`/leave_requests/${leaveRequestId}`, {
+      method: 'PATCH', body: { action: 'CANCEL' }
     })
-
-    await createItem<LeaveApprovalLog>('leave_approval_logs', {
-      leave_request_id: leaveRequestId,
-      action_by: employeeId,
-      action: 'CANCEL',
-      previous_status: 'PENDING',
-      new_status: 'CANCELLED',
-      notes: '取消申請'
-    })
-
-    return data
+    return response.data
   }
 
   /**

@@ -4,7 +4,8 @@ import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import { db, members, coachMemberAssignments, coachNotes } from '../src/db/index.js';
 import {
-  createCoachTestFixtures,
+  TEST_EMPLOYEE_ID,
+  createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
   getCoachToken,
   TEST_MEMBER_ID,
@@ -30,7 +31,7 @@ import {
 
 const UNKNOWN_ID = '00000000-0000-4000-8000-ffffffffffff';
 // A second coach in the SAME tenant who has no assignments
-const OTHER_COACH_SAME_TENANT_ID = '00000000-0000-4000-8000-0000000000c1';
+
 
 /**
  * Helper to make authenticated coach requests with X-Coach-Token and X-Tenant-Id.
@@ -67,7 +68,7 @@ function requestAs(
 }
 
 const sameTenantOtherCoach = {
-  id: OTHER_COACH_SAME_TENANT_ID,
+  id: TEST_EMPLOYEE_ID,
   tenantId: TEST_TENANT_ID,
   branchId: TEST_BRANCH_ID,
 };
@@ -81,7 +82,7 @@ describe('Coach Students API', () => {
   let unassignedMemberId: string;
 
   beforeAll(async () => {
-    await createCoachTestFixtures();
+    await createCoachIsolationFixtures();
 
     // A member in the same tenant who WAS assigned to the coach but has been unassigned
     const [former] = await db.insert(members).values({

@@ -19,6 +19,7 @@ const {
   downloadReport
 } = useReports()
 
+const route = useRoute()
 const EXPIRY_DAYS = 30
 
 const selectedBranch = ref('')
@@ -96,7 +97,9 @@ const periodWindows = (period: 'week' | 'month' | 'year') => {
   }
 }
 
+let latestRequest = 0
 const loadReports = async () => {
+  const request = ++latestRequest
   loading.value = true
   try {
     const { current, previous } = periodWindows(selectedPeriod.value)
@@ -114,6 +117,7 @@ const loadReports = async () => {
       getMemberActivityReport({ ...previous, branchId })
     ])
 
+    if (request !== latestRequest) return
     revenueReport.value = revenue
     memberGrowthReport.value = growth
     expiringContracts.value = expiry
@@ -123,7 +127,7 @@ const loadReports = async () => {
     prevMemberGrowthReport.value = prevGrowth
     prevMemberActivityReport.value = prevActivity
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
@@ -217,6 +221,18 @@ onMounted(async () => {
     </div>
 
     <!-- Key Metrics -->
+    <section v-if="route.query.tab === 'contract-expiry'" class="chart-card" aria-label="即將到期合約">
+      <h2>{{ EXPIRY_DAYS }} 天內到期合約</h2>
+      <p v-if="loading">載入中…</p>
+      <p v-else-if="expiringContracts === null">無法載入到期合約</p>
+      <p v-else-if="!expiringContracts.length">目前沒有即將到期的合約</p>
+      <ul v-else>
+        <li v-for="contract in expiringContracts" :key="contract.id">
+          <NuxtLink :to="'/contracts/' + contract.id">{{ contract.member.fullName }} · {{ contract.contractNo }}</NuxtLink>
+          <time :datetime="contract.endDate">{{ contract.endDate }}</time>
+        </li>
+      </ul>
+    </section>
     <div class="metrics-grid">
       <div class="metric-card">
         <div class="metric-header">

@@ -19,9 +19,7 @@ export const pool = new Pool({
 // Test database connection
 export async function testConnection(): Promise<boolean> {
   try {
-    const client = await pool.connect()
-    await client.query('SELECT NOW()')
-    client.release()
+    await pool.query('SELECT NOW()')
     return true
   } catch (error) {
     console.error('Database connection failed:', error)

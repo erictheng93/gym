@@ -11,11 +11,6 @@ import { mockToast, mockNavigateTo } from '@test/setup'
 // Unmock useErrorHandler to test the actual implementation
 vi.unmock('~/composables/core/useErrorHandler')
 
-// Mock Sentry - use inline mock to avoid hoisting issues
-vi.mock('@sentry/vue', () => ({
-  captureException: vi.fn()
-}))
-
 // Mock constants
 vi.mock('~/constants', () => ({
   MESSAGES: {
@@ -29,12 +24,11 @@ vi.mock('~/constants', () => ({
 
 // Need to import after mocks
 import { useErrorHandler, type AppError } from './useErrorHandler'
-import * as Sentry from '@sentry/vue'
 
 describe('useErrorHandler', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(Sentry.captureException).mockClear()
+    vi.stubGlobal('tryUseNuxtApp', () => null)
     mockToast.error.mockClear()
     mockNavigateTo.mockClear()
   })

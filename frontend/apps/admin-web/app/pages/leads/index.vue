@@ -28,6 +28,7 @@ const COLUMNS = [
 </script>
 
 <script setup lang="ts">
+import { exportList } from '~/utils/export-list'
 /**
  * 潛在客戶管理頁面
  *
@@ -52,7 +53,8 @@ const {
   getSourceLabel
 } = useLeads()
 const { branches, fetchBranches } = useBranches()
-const { employees, fetchEmployees } = useEmployees()
+const { fetchAllEmployees } = useEmployees()
+const employees = ref<Awaited<ReturnType<typeof fetchAllEmployees>>>([])
 const toast = useToast()
 const { confirm } = useConfirm()
 
@@ -102,7 +104,7 @@ watch(currentPage, () => {
 })
 
 onMounted(async () => {
-  await Promise.all([loadLeads(), fetchBranches(), fetchEmployees()])
+  await Promise.all([loadLeads(), fetchBranches(), fetchAllEmployees().then(rows => { employees.value = rows })])
 })
 
 onBeforeUnmount(() => {
@@ -161,33 +163,20 @@ const handleBatchDelete = async () => {
   await loadLeads()
 }
 
-const handleExportSelected = () => {
-  const selectedSet = new Set(selectedIds.value)
-  const selectedLeads = leads.value.filter(l => selectedSet.has(l.id))
-  const headers = ['姓名', '電話', 'Email', '來源', '狀態', '建立日期']
-  const rows = selectedLeads.map(l => [
-    l.fullName,
-    l.phone || '',
-    l.email || '',
-    getSourceLabel(l.source),
-    getStatusLabel(l.status),
-    l.createdAt ? LEAD_DATE_FORMATTER.format(new Date(l.createdAt)) : ''
-  ])
-
-  const csv = [headers, ...rows]
-    .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-    .join('\n')
-  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `leads_export_${new Date().toISOString().slice(0, 10)}.csv`
-  link.click()
-
-  toast.success(`成功匯出 ${selectedLeads.length} 筆潛在客戶資料`)
+const exportBaseUrl = useRuntimeConfig().public.apiBaseUrl || 'http://localhost:8056'
+const handleExport = async (selected = false) => {
+  try {
+    await exportList(exportBaseUrl, 'leads', {
+      search: search.value, branchId: selectedBranch.value, status: selectedStatus.value,
+      assignedToId: selectedAssignee.value,
+      ids: selected ? selectedIds.value.join(',') : ''
+    })
+  } catch {
+    toast.error('匯出失敗')
+  }
 }
 
-// Clear selection when page changes
-watch(currentPage, () => {
+watch([currentPage, search, selectedBranch, selectedStatus, selectedAssignee], () => {
   selectedIds.value = []
 })
 
@@ -258,6 +247,7 @@ const confirmAssign = async () => {
           數據分析
         </NuxtLink>
       </template>
+      <button type="button" class="btn btn-secondary" @click="handleExport()">匯出全部篩選結果</button>
     </FilterBar>
 
     <!-- Stats -->
@@ -290,7 +280,7 @@ const confirmAssign = async () => {
             </button>
           </div>
           <div class="batch-actions">
-            <button type="button" class="btn btn-secondary btn-small" @click="handleExportSelected">
+            <button type="button" class="btn btn-secondary btn-small" @click="handleExport(true)">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="7 10 12 15 17 10" />

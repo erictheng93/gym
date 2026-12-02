@@ -336,6 +336,8 @@ const signature = crypto
   .digest('hex');
 ```
 
+Each employee can include an ISO 8601 `sourceUpdatedAt` from the source record. Send the same value on retries. The service applies only a strictly newer timestamp for that employee. A stale or duplicate event returns the current employee ID and `applied: false`. Legacy senders use the signed webhook timestamp as the event time. Batches accept up to 100 employees. Omit `supervisorId` to preserve the current assignment, send an external UUID to revoke the old assignment immediately and route pending approvals to the new supervisor once they sync, or send `null` to clear both the current and pending assignment.
+
 ### POST /sync/employee
 
 Sync a single employee.

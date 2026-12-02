@@ -28,7 +28,8 @@ definePageMeta({
 const router = useRouter()
 const { createLead } = useLeads()
 const { branches, fetchBranches } = useBranches()
-const { employees, fetchEmployees } = useEmployees()
+const { fetchAllEmployees } = useEmployees()
+const employees = ref<Awaited<ReturnType<typeof fetchAllEmployees>>>([])
 
 // Form state with Zod validation
 const initialData: CreateLeadInput = {
@@ -63,7 +64,7 @@ const employeeOptions = computed(() =>
 
 // Initial load
 onMounted(async () => {
-  await Promise.all([fetchBranches(), fetchEmployees()])
+  await Promise.all([fetchBranches(), fetchAllEmployees().then(rows => { employees.value = rows })])
   const firstBranch = branches.value[0]
   if (firstBranch && !form.branchId) {
     form.branchId = firstBranch.id

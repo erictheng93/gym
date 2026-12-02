@@ -55,29 +55,18 @@ export interface StudentNote {
   updated_at?: string
 }
 
-export interface ClassBooking {
+export interface CoachSession {
   id: string
+  class_name: string
   scheduled_at: string
   duration_minutes: number
-  status: 'BOOKED' | 'COMPLETED' | 'MEMBER_CANCELLED' | 'COACH_CANCELLED' | 'NO_SHOW'
-  notes?: string
-  is_charged: boolean
-  booked_by: 'MEMBER' | 'COACH' | 'RECEPTION'
-  member: {
-    id: string
+  status: string
+  room?: string
+  bookings: {
+    member_name: string
     member_code: string
-    full_name: string
-    phone?: string
-    email?: string
-  }
-  contract: {
-    id: string
-    contract_no: string
-    remaining_counts?: number
-    plan_name: string
-    plan_type: 'TIME_BASED' | 'COUNT_BASED'
-  }
-  branch_name: string
+    booking_status: string
+  }[]
 }
 
 export interface LessonPlan {
