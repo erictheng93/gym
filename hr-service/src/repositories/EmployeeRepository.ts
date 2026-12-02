@@ -2,8 +2,8 @@
  * Employee Repository
  */
 
-import { v4 as uuidv4 } from 'uuid'
-import { query } from '../config/database.js'
+import type pg from 'pg'
+import { pool } from '../config/database.js'
 import type { DbEmployeeRef } from '../types/database.js'
 import type { IEmployeeRepository } from '@gym-nexus/hr-business-logic'
 
@@ -15,8 +15,10 @@ interface EmployeeInfo {
 }
 
 export class EmployeeRepository implements IEmployeeRepository {
+  constructor(private readonly db: pg.Pool | pg.PoolClient = pool) {}
+
   async findById(id: string): Promise<EmployeeInfo | null> {
-    const result = await query<DbEmployeeRef>(
+    const result = await this.db.query<DbEmployeeRef>(
       'SELECT * FROM employee_refs WHERE id = $1',
       [id]
     )
@@ -37,7 +39,7 @@ export class EmployeeRepository implements IEmployeeRepository {
   }
 
   async findByExternalId(externalId: string): Promise<EmployeeInfo | null> {
-    const result = await query<DbEmployeeRef>(
+    const result = await this.db.query<DbEmployeeRef>(
       'SELECT * FROM employee_refs WHERE external_id = $1',
       [externalId]
     )
@@ -68,55 +70,26 @@ export class EmployeeRepository implements IEmployeeRepository {
     supervisorId?: string
     employmentStatus: 'ACTIVE' | 'INACTIVE' | 'TERMINATED'
     employmentType: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT'
-  }): Promise<DbEmployeeRef> {
-    // First, try to find existing employee by external_id
-    const existing = await query<DbEmployeeRef>(
-      'SELECT * FROM employee_refs WHERE external_id = $1',
-      [data.externalId]
-    )
-
-    if (existing.rows[0]) {
-      // Update existing
-      const result = await query<DbEmployeeRef>(
-        `UPDATE employee_refs SET
-          full_name = $2,
-          employee_code = $3,
-          branch_id = $4,
-          supervisor_id = (
-            SELECT id FROM employee_refs WHERE external_id = $5
-          ),
-          employment_status = $6,
-          employment_type = $7,
-          synced_at = NOW()
-        WHERE external_id = $1
-        RETURNING *`,
-        [
-          data.externalId,
-          data.fullName,
-          data.employeeCode,
-          data.branchId,
-          data.supervisorId,
-          data.employmentStatus,
-          data.employmentType
-        ]
-      )
-      return result.rows[0]!
-    }
-
-    // Create new
-    const id = uuidv4()
-    const result = await query<DbEmployeeRef>(
+  }) {
+    const result = await this.db.query<DbEmployeeRef & { sync_version: string }>(
       `INSERT INTO employee_refs (
-        id, external_id, full_name, employee_code, branch_id,
+        external_id, full_name, employee_code, branch_id,
         supervisor_id, employment_status, employment_type
       ) VALUES (
-        $1, $2, $3, $4, $5,
-        (SELECT id FROM employee_refs WHERE external_id = $6),
-        $7, $8
+        $1, $2, $3, $4,
+        (SELECT id FROM employee_refs WHERE external_id = $5),
+        $6, $7
       )
-      RETURNING *`,
+      ON CONFLICT (external_id) DO UPDATE SET
+        full_name = EXCLUDED.full_name,
+        employee_code = EXCLUDED.employee_code,
+        branch_id = EXCLUDED.branch_id,
+        supervisor_id = EXCLUDED.supervisor_id,
+        employment_status = EXCLUDED.employment_status,
+        employment_type = EXCLUDED.employment_type,
+        synced_at = EXCLUDED.synced_at
+      RETURNING *, xmin::text AS sync_version`,
       [
-        id,
         data.externalId,
         data.fullName,
         data.employeeCode,
@@ -129,27 +102,21 @@ export class EmployeeRepository implements IEmployeeRepository {
     return result.rows[0]!
   }
 
-  async findAll(options?: {
-    branchId?: string
-    status?: string
-  }): Promise<DbEmployeeRef[]> {
-    let sql = 'SELECT * FROM employee_refs WHERE 1=1'
-    const params: unknown[] = []
-    let paramIndex = 1
+  async resolveBatchSupervisor(employeeId: string, version: string, supervisorExternalId: string) {
+    // A later sync may already have cleared or changed this employee's supervisor.
+    await this.db.query(
+      `UPDATE employee_refs AS employee SET supervisor_id = supervisor.id
+       FROM employee_refs AS supervisor
+       WHERE employee.id = $1 AND employee.xmin::text = $2 AND supervisor.external_id = $3`,
+      [employeeId, version, supervisorExternalId]
+    )
+  }
 
-    if (options?.branchId) {
-      sql += ` AND branch_id = $${paramIndex++}`
-      params.push(options.branchId)
-    }
-
-    if (options?.status) {
-      sql += ` AND employment_status = $${paramIndex++}`
-      params.push(options.status)
-    }
-
-    sql += ' ORDER BY full_name'
-
-    const result = await query<DbEmployeeRef>(sql, params)
-    return result.rows
+  async getSyncStatus() {
+    const { rows } = await this.db.query<{ totalEmployees: string; lastSyncAt: Date | null }>(
+      'SELECT COUNT(*) AS "totalEmployees", MAX(synced_at) AS "lastSyncAt" FROM employee_refs'
+    )
+    const { totalEmployees, lastSyncAt } = rows[0]!
+    return { totalEmployees: Number(totalEmployees), lastSyncAt }
   }
 }

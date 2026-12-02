@@ -127,6 +127,7 @@ app.post('/', zValidator('json', createSchema), async (c) => {
   }
 
   const result = await createBooking({
+    tenantId: memberInfo.tenantId,
     branchIds: await getTenantBranchIds(memberInfo.tenantId),
     sessionId,
     memberId: memberInfo.id,

@@ -19,6 +19,7 @@ import {
   TEST_CLASS_ID,
   TEST_SESSION_ID,
   TEST_TENANT_ID,
+  TEST_MEMBER_B_ID,
 } from './helpers.js';
 
 describe('Bookings API', () => {
@@ -390,14 +391,17 @@ describe('Bookings API', () => {
         waitlistPosition: 1,
       }).returning();
 
-      // Cancel the confirmed booking
-      const response = await authRequest(`/api/bookings/${confirmedBooking.id}/cancel`, {
+      // Concurrent cancellation must promote exactly one member.
+      const cancel = () => authRequest(`/api/bookings/${confirmedBooking.id}/cancel`, {
         method: 'POST',
         token: authToken,
         body: JSON.stringify({ reason: 'Promote test' }),
       });
 
-      expect(response.status).toBe(200);
+      const responses = await Promise.all([cancel(), cancel()]);
+      expect(responses.map(response => response.status).sort()).toEqual([200, 400]);
+      const [session] = await db.select().from(classSessions).where(eq(classSessions.id, futureSession.id));
+      expect(session).toMatchObject({ currentCount: 1, waitlistCount: 0 });
 
       // Verify waitlist member was promoted
       const [updatedWaitlist] = await db
@@ -501,14 +505,14 @@ describe('Bookings API', () => {
         bookingStatus: 'CONFIRMED',
       }).returning();
 
-      const response = await authRequest(`/api/bookings/${booking.id}/attend`, {
+      const attend = () => authRequest(`/api/bookings/${booking.id}/attend`, {
         method: 'POST',
         token: authToken,
       });
 
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
+      const responses = await Promise.all([attend(), attend()]);
+      expect(responses.map(response => response.status).sort()).toEqual([200, 400]);
+      const data = await responses.find(response => response.ok)!.json();
       expect(data.success).toBe(true);
       expect(data.data.remainingCounts).toBe(9);
 
@@ -761,6 +765,13 @@ describe('Bookings API', () => {
       });
     });
 
+    it('limits manager overrides to members of the current tenant', async () => {
+      const sessionId = await newSession(tomorrow());
+      const response = await book(authToken, { sessionId, memberId: TEST_MEMBER_B_ID, override: { reason: '體驗課' } });
+      expect(response.status).toBe(400);
+      expect(await db.select().from(bookings).where(eq(bookings.sessionId, sessionId))).toHaveLength(0);
+    });
+
     it('rejects an override from the staff role with 403 and books nothing', async () => {
       const sessionId = await newSession(tomorrow());
       const response = await book(staffToken, { sessionId, memberId: leadId, override: { reason: '體驗課' } });
@@ -802,13 +813,14 @@ describe('Bookings API', () => {
       expect((await book(authToken, { sessionId, memberId: leadId, override: { reason: '體驗課' } })).status).toBe(400);
     });
 
-    it('still applies capacity: a full session puts the override booking on the waitlist', async () => {
+    it('appends an override booking after the last waitlist position even when the queue has gaps', async () => {
       const sessionId = await newSession(tomorrow());
-      await db.update(classSessions).set({ maxCapacity: 1, currentCount: 1 }).where(eq(classSessions.id, sessionId));
+      await db.insert(bookings).values({ sessionId, memberId: TEST_MEMBER_ID, bookingStatus: 'WAITLIST', waitlistPosition: 3 });
+      await db.update(classSessions).set({ maxCapacity: 1, currentCount: 1, waitlistCount: 1 }).where(eq(classSessions.id, sessionId));
       const response = await book(authToken, { sessionId, memberId: leadId, override: { reason: '補課' } });
       expect(response.status).toBe(201);
       const data = await response.json();
-      expect(data.data).toMatchObject({ bookingStatus: 'WAITLIST', waitlistPosition: 1 });
+      expect(data.data).toMatchObject({ bookingStatus: 'WAITLIST', waitlistPosition: 4 });
     });
 
     it('attends an override booking without deducting any session or failing', async () => {

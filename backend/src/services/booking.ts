@@ -1,5 +1,5 @@
 import { db, bookings, classSessions, members, contracts } from '../db/index.js';
-import { eq, and, lte, gte, desc } from 'drizzle-orm';
+import { eq, and, lte, gte, desc, inArray, max } from 'drizzle-orm';
 
 // =============================================================================
 // BOOKING SERVICE
@@ -72,6 +72,7 @@ export async function findBookableContract(input: {
 }
 
 export async function createBooking(input: {
+  tenantId: string;
   branchIds: string[];
   sessionId: string;
   memberId: string;
@@ -97,15 +98,6 @@ export async function createBooking(input: {
       .limit(1)
       .for('update');
 
-    const [[member], [existing]] = await Promise.all([
-      tx.select({ id: members.id, status: members.status }).from(members).where(eq(members.id, memberId)).limit(1),
-      tx
-        .select({ id: bookings.id, bookingStatus: bookings.bookingStatus })
-        .from(bookings)
-        .where(and(eq(bookings.sessionId, sessionId), eq(bookings.memberId, memberId)))
-        .limit(1),
-    ]);
-
     if (!session || !branchIds.includes(session.branchId)) {
       return { ok: false, status: 404, error: '課程場次不存在' } as const;
     }
@@ -117,6 +109,16 @@ export async function createBooking(input: {
     if (new Date(session.sessionDate) < new Date()) {
       return { ok: false, status: 400, error: '無法預約過去的課程' } as const;
     }
+
+    const [[member], [existing]] = await Promise.all([
+      tx.select({ status: members.status }).from(members)
+        .where(and(eq(members.id, memberId), eq(members.tenantId, input.tenantId))).limit(1),
+      tx
+        .select({ id: bookings.id, bookingStatus: bookings.bookingStatus })
+        .from(bookings)
+        .where(and(eq(bookings.sessionId, sessionId), eq(bookings.memberId, memberId)))
+        .limit(1),
+    ]);
 
     if (!member || member.status !== 'ACTIVE') {
       return { ok: false, status: 400, error: '會員不存在或狀態無效' } as const;
@@ -135,7 +137,14 @@ export async function createBooking(input: {
     const waitlistCount = session.waitlistCount ?? 0;
     const isFull = currentCount >= session.maxCapacity;
     const bookingStatus: 'CONFIRMED' | 'WAITLIST' = isFull ? 'WAITLIST' : 'CONFIRMED';
-    const waitlistPosition = isFull ? waitlistCount + 1 : null;
+    let waitlistPosition = null;
+    if (isFull) {
+      // Removing or promoting a member leaves gaps in the stored queue positions.
+      const [tail] = await tx.select({ position: max(bookings.waitlistPosition) })
+        .from(bookings)
+        .where(and(eq(bookings.sessionId, sessionId), eq(bookings.bookingStatus, 'WAITLIST')));
+      waitlistPosition = Math.max(waitlistCount, tail?.position ?? 0) + 1;
+    }
 
     const values = {
       contractId: input.override ? null : (input.contractId ?? null),
@@ -168,7 +177,7 @@ export async function createBooking(input: {
     return {
       ok: true,
       booking: booking!,
-      message: isFull ? `已加入候補名單，目前排序第 ${waitlistPosition} 位` : '預約成功！',
+      message: isFull ? `已加入候補名單，目前排序第 ${waitlistCount + 1} 位` : '預約成功！',
     } as const;
   });
 }
@@ -183,27 +192,8 @@ export async function cancelBooking(input: {
   const { branchIds, bookingId } = input;
 
   return db.transaction(async (tx) => {
-    const [found] = await tx
-      .select({
-        bookingStatus: bookings.bookingStatus,
-        memberId: bookings.memberId,
-        sessionId: bookings.sessionId,
-        branchId: classSessions.branchId,
-      })
-      .from(bookings)
-      .innerJoin(classSessions, eq(bookings.sessionId, classSessions.id))
-      .where(eq(bookings.id, bookingId))
-      .limit(1);
-
-    if (
-      !found ||
-      !branchIds.includes(found.branchId) ||
-      (input.memberId !== undefined && found.memberId !== input.memberId)
-    ) {
-      return { ok: false, status: 404, error: '預約不存在' } as const;
-    }
-
-    // Lock the session row so counters stay consistent with concurrent bookings.
+    // Booking creation also locks the session first. Read the booking status
+    // in the next statement so it includes changes committed while waiting.
     const [session] = await tx
       .select({
         id: classSessions.id,
@@ -212,22 +202,42 @@ export async function cancelBooking(input: {
         currentCount: classSessions.currentCount,
         waitlistCount: classSessions.waitlistCount,
       })
-      .from(classSessions)
-      .where(eq(classSessions.id, found.sessionId))
-      .limit(1)
-      .for('update');
+      .from(bookings)
+      .innerJoin(classSessions, eq(bookings.sessionId, classSessions.id))
+      .where(and(
+        eq(bookings.id, bookingId),
+        inArray(classSessions.branchId, branchIds),
+        input.memberId !== undefined ? eq(bookings.memberId, input.memberId) : undefined,
+      ))
+      .for('no key update', { of: classSessions });
 
+    if (!session) {
+      return { ok: false, status: 404, error: '預約不存在' } as const;
+    }
+
+    const [found] = await tx.select({ bookingStatus: bookings.bookingStatus })
+      .from(bookings)
+      .where(and(
+        eq(bookings.id, bookingId),
+        eq(bookings.sessionId, session.id),
+        input.memberId !== undefined ? eq(bookings.memberId, input.memberId) : undefined,
+      ))
+      .for('no key update');
+
+    if (!found) {
+      return { ok: false, status: 404, error: '預約不存在' } as const;
+    }
     if (['CANCELLED', 'ATTENDED', 'NO_SHOW'].includes(found.bookingStatus ?? '')) {
       return { ok: false, status: 400, error: '此預約無法取消' } as const;
     }
 
-    const sessionStart = new Date(`${session!.sessionDate}T${session!.startTime}`);
+    const sessionStart = new Date(`${session.sessionDate}T${session.startTime}`);
     if (sessionStart < new Date(Date.now() + 2 * 60 * 60 * 1000)) {
       return { ok: false, status: 400, error: '課程開始前 2 小時內無法取消' } as const;
     }
 
-    const currentCount = session!.currentCount ?? 0;
-    const waitlistCount = session!.waitlistCount ?? 0;
+    const currentCount = session.currentCount ?? 0;
+    const waitlistCount = session.waitlistCount ?? 0;
     const now = new Date();
 
     await tx
@@ -235,35 +245,29 @@ export async function cancelBooking(input: {
       .set({ bookingStatus: 'CANCELLED', cancelledAt: now, cancelReason: input.reason, updatedAt: now })
       .where(eq(bookings.id, bookingId));
 
-    if (found.bookingStatus === 'CONFIRMED') {
+    let removedConfirmedSeat = found.bookingStatus === 'CONFIRMED';
+    if (removedConfirmedSeat) {
       const [next] = await tx
         .select({ id: bookings.id })
         .from(bookings)
-        .where(and(eq(bookings.sessionId, session!.id), eq(bookings.bookingStatus, 'WAITLIST')))
-        .orderBy(bookings.waitlistPosition)
-        .limit(1);
+        .where(and(eq(bookings.sessionId, session.id), eq(bookings.bookingStatus, 'WAITLIST')))
+        .orderBy(bookings.waitlistPosition, bookings.bookedAt, bookings.createdAt, bookings.id)
+        .limit(1)
+        .for('no key update');
 
       if (next) {
-        await tx
-          .update(bookings)
+        await tx.update(bookings)
           .set({ bookingStatus: 'CONFIRMED', waitlistPosition: null, updatedAt: now })
           .where(eq(bookings.id, next.id));
-        await tx
-          .update(classSessions)
-          .set({ waitlistCount: Math.max(0, waitlistCount - 1), updatedAt: now })
-          .where(eq(classSessions.id, session!.id));
-      } else {
-        await tx
-          .update(classSessions)
-          .set({ currentCount: Math.max(0, currentCount - 1), updatedAt: now })
-          .where(eq(classSessions.id, session!.id));
+        removedConfirmedSeat = false;
       }
-    } else {
-      await tx
-        .update(classSessions)
-        .set({ waitlistCount: Math.max(0, waitlistCount - 1), updatedAt: now })
-        .where(eq(classSessions.id, session!.id));
     }
+    await tx.update(classSessions).set({
+      ...(removedConfirmedSeat
+        ? { currentCount: Math.max(0, currentCount - 1) }
+        : { waitlistCount: Math.max(0, waitlistCount - 1) }),
+      updatedAt: now,
+    }).where(eq(classSessions.id, session.id));
 
     return { ok: true, message: '取消成功' } as const;
   });

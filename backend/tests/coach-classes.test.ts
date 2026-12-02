@@ -424,7 +424,8 @@ describe('Coach Profile, Schedule & Classes API', () => {
         body: JSON.stringify({ attended: true }),
       });
 
-      expect((await attend()).status).toBe(200);
+      const concurrent = await Promise.all([attend(), attend()]);
+      expect(concurrent.map(response => response.status)).toEqual([200, 200]);
 
       const [afterFirst] = await db.select().from(contracts).where(eq(contracts.id, contract.id));
       expect(afterFirst.remainingCounts).toBe(4);
@@ -534,13 +535,14 @@ describe('Coach Profile, Schedule & Classes API', () => {
         memberId: member.id,
       });
 
-      const response = await makeCoachRequest(`/api/coach/classes/${TEST_COACH_SESSION_ID}/cancel`, {
+      const cancel = () => makeCoachRequest(`/api/coach/classes/${TEST_COACH_SESSION_ID}/cancel`, {
         method: 'POST',
         body: JSON.stringify({ reason: 'Personal emergency' }),
       });
 
-      expect(response.status).toBe(200);
-      expect((await response.json()).success).toBe(true);
+      const responses = await Promise.all([cancel(), cancel()]);
+      expect(responses.map(response => response.status).sort()).toEqual([200, 400]);
+      expect((await responses.find(response => response.ok)!.json()).success).toBe(true);
 
       const [session] = await db.select().from(classSessions).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
       expect(session.sessionStatus).toBe('CANCELLED');

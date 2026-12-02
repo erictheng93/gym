@@ -151,10 +151,23 @@ export interface RevenueTarget {
   achievement_percent?: number
 }
 
-// In-flight deduplication maps
-const inFlightKPIs = new Map<string, Promise<DashboardKPIs | null>>()
-const inFlightContractAlerts = new Map<string, Promise<ContractAlertsResponse | null>>()
-const inFlightRevenueTargets = new Map<string, Promise<RevenueTarget[]>>()
+// Each dashboard instance owns its filters and in-flight reads.
+function latestQuery<T>(loading?: { value: boolean }) {
+  const pending = new Map<string, Promise<T>>()
+  let latestKey: string
+  return (key: string, load: (isCurrent: () => boolean) => Promise<T>) => {
+    latestKey = key
+    if (loading) loading.value = true
+    const existing = pending.get(key)
+    if (existing) return existing
+    const promise = load(() => key === latestKey).finally(() => {
+      pending.delete(key)
+      if (loading && key === latestKey) loading.value = false
+    })
+    pending.set(key, promise)
+    return promise
+  }
+}
 
 // ============================================
 // Composable
@@ -172,8 +185,9 @@ export const useDashboard = () => {
   const contractAlerts = ref<ContractAlertsResponse | null>(null)
   const revenueTargets = ref<RevenueTarget[]>([])
 
-  // SSE connection
-  let eventSource: EventSource | null = null
+  const loadKPIs = latestQuery<DashboardKPIs | null>(isLoading)
+  const loadAlerts = latestQuery<ContractAlertsResponse | null>()
+  const loadTargets = latestQuery<RevenueTarget[]>()
 
   /**
    * 帶認證的 fetch 請求 (使用 session cookies)
@@ -197,11 +211,7 @@ export const useDashboard = () => {
     branchId?: string
   ): Promise<DashboardKPIs | null> => {
     const key = `${period}:${branchId || ''}`
-    const existing = inFlightKPIs.get(key)
-    if (existing) return existing
-
-    const promise = (async () => {
-      isLoading.value = true
+    return loadKPIs(key, async isCurrent => {
       try {
         const params = new URLSearchParams()
         params.append('period', period)
@@ -211,7 +221,7 @@ export const useDashboard = () => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
 
         const data = await response.json()
-        kpis.value = data
+        if (isCurrent()) kpis.value = data
         return data
       } catch (error) {
         handleError(error, {
@@ -219,14 +229,8 @@ export const useDashboard = () => {
           customMessage: MESSAGES.ERRORS.DASHBOARD_LOAD_FAILED
         })
         return null
-      } finally {
-        isLoading.value = false
-        inFlightKPIs.delete(key)
       }
-    })()
-
-    inFlightKPIs.set(key, promise)
-    return promise
+    })
   }
 
   /**
@@ -238,10 +242,7 @@ export const useDashboard = () => {
     limit: number = 50
   ): Promise<ContractAlertsResponse | null> => {
     const key = `${daysAhead}:${branchId || ''}:${limit}`
-    const existing = inFlightContractAlerts.get(key)
-    if (existing) return existing
-
-    const promise = (async () => {
+    return loadAlerts(key, async isCurrent => {
       try {
         const params = new URLSearchParams()
         params.append('days_ahead', daysAhead.toString())
@@ -252,7 +253,7 @@ export const useDashboard = () => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
 
         const data = await response.json()
-        contractAlerts.value = data
+        if (isCurrent()) contractAlerts.value = data
         return data
       } catch (error) {
         handleError(error, {
@@ -260,13 +261,8 @@ export const useDashboard = () => {
           customMessage: MESSAGES.ERRORS.REPORT_FETCH_FAILED
         })
         return null
-      } finally {
-        inFlightContractAlerts.delete(key)
       }
-    })()
-
-    inFlightContractAlerts.set(key, promise)
-    return promise
+    })
   }
 
   /**
@@ -278,10 +274,7 @@ export const useDashboard = () => {
     month?: number
   ): Promise<RevenueTarget[]> => {
     const key = `${year || ''}:${branchId || ''}:${month || ''}`
-    const existing = inFlightRevenueTargets.get(key)
-    if (existing) return existing
-
-    const promise = (async () => {
+    return loadTargets(key, async isCurrent => {
       try {
         const params = new URLSearchParams()
         if (year && month) params.append('month', `${year}-${String(month).padStart(2, '0')}`)
@@ -292,21 +285,17 @@ export const useDashboard = () => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
 
         const data = await response.json()
-        revenueTargets.value = data.targets || []
-        return revenueTargets.value
+        const targets = data.targets || []
+        if (isCurrent()) revenueTargets.value = targets
+        return targets
       } catch (error) {
         handleError(error, {
           context: 'useDashboard.fetchRevenueTargets',
           customMessage: MESSAGES.ERRORS.REPORT_FETCH_FAILED
         })
         return []
-      } finally {
-        inFlightRevenueTargets.delete(key)
       }
-    })()
-
-    inFlightRevenueTargets.set(key, promise)
-    return promise
+    })
   }
 
   /**
@@ -342,104 +331,46 @@ export const useDashboard = () => {
     }
   }
 
-  // Reconnection state for live updates
-  let reconnectAttempts = 0
-  const MAX_RECONNECT_ATTEMPTS = 5
-  const RECONNECT_BASE_DELAY = 5000 // 5 seconds
-  let reconnectTimeout: ReturnType<typeof setTimeout> | null = null
+  let liveRequest: AbortController | undefined
+  let pollTimer: ReturnType<typeof setTimeout> | undefined
 
-  /**
-   * 啟動 SSE 即時更新連線 (with auto-reconnect)
-   */
+  const stopLiveUpdates = () => {
+    liveRequest?.abort()
+    clearTimeout(pollTimer)
+  }
+
   const startLiveUpdates = (branchId?: string) => {
-    // 先關閉現有連線
     stopLiveUpdates()
-    reconnectAttempts = 0
+    liveRequest = new AbortController()
+    const { signal } = liveRequest
+    const params = new URLSearchParams({ period: 'today' })
+    if (branchId) params.set('branch_id', branchId)
+    let failures = 0
 
-    const params = new URLSearchParams()
-    if (branchId) params.append('branch_id', branchId)
-
-    // 使用 polling 替代 SSE（EventSource 不支援自訂 headers）
-    // 包含自動重連邏輯
-    const startPolling = () => {
-      const pollInterval = setInterval(async () => {
-        try {
-          const response = await authFetch(`${baseURL}/api/admin/dashboard/kpis?period=today${branchId ? `&branch_id=${branchId}` : ''}`)
-          if (response.ok) {
-            const data = await response.json()
-            liveMetrics.value = {
-              timestamp: new Date().toISOString(),
-              today_checkins: data.operations?.today_checkins || 0,
-              today_revenue: data.revenue?.today || 0,
-              recent_checkins: []
-            }
-            // 成功後重設重連計數
-            reconnectAttempts = 0
-          } else if (response.status === 401) {
-            // Token 過期，停止 polling
-            console.warn('[Dashboard] Token expired, stopping live updates')
-            stopLiveUpdates()
-          }
-        } catch (err) {
-          console.error('[Dashboard] Live update poll error:', err)
-          reconnectAttempts++
-
-          if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-            console.warn('[Dashboard] Max reconnect attempts reached, stopping live updates')
-            stopLiveUpdates()
-          }
-        }
-      }, 30000) // 每30秒更新
-
-      // 保存 interval ID 以便清理
-      ;(eventSource as any) = {
-        close: () => {
-          clearInterval(pollInterval)
-          if (reconnectTimeout) {
-            clearTimeout(reconnectTimeout)
-            reconnectTimeout = null
-          }
-        }
-      }
-    }
-
-    try {
-      startPolling()
-
-      // 立即執行一次
-      fetchKPIs('today', branchId).then(data => {
-        if (data) {
+    const poll = async () => {
+      try {
+        const response = await authFetch(`${baseURL}/api/admin/dashboard/kpis?${params}`, { signal })
+        if (signal.aborted || response.status === 401) return
+        if (response.ok) {
+          const data: DashboardKPIs = await response.json()
+          if (signal.aborted) return
           liveMetrics.value = {
             timestamp: new Date().toISOString(),
             today_checkins: data.operations?.today_checkins || 0,
             today_revenue: data.revenue?.today || 0,
             recent_checkins: []
           }
+          failures = 0
         }
-      })
-    } catch (error) {
-      console.error('[Dashboard] Failed to start live updates:', error)
-
-      // 嘗試重連
-      if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-        const delay = RECONNECT_BASE_DELAY * Math.pow(2, reconnectAttempts)
-        console.log(`[Dashboard] Attempting reconnect in ${delay}ms...`)
-        reconnectTimeout = setTimeout(() => {
-          reconnectAttempts++
-          startLiveUpdates(branchId)
-        }, delay)
+      } catch (error) {
+        if (signal.aborted) return
+        console.error('[Dashboard] Live update poll error:', error)
+        if (++failures >= 5) return
       }
+      if (!signal.aborted) pollTimer = setTimeout(poll, 30_000)
     }
-  }
 
-  /**
-   * 停止 SSE 即時更新連線
-   */
-  const stopLiveUpdates = () => {
-    if (eventSource) {
-      eventSource.close()
-      eventSource = null
-    }
+    void poll()
   }
 
   /**

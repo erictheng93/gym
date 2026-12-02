@@ -97,12 +97,7 @@ const BOOKING_ATTEND_SELECT = {
     requiresCount: classes.requiresCount,
     countDeduction: classes.countDeduction,
   },
-  contract: {
-    id: contracts.id,
-    remainingCounts: contracts.remainingCounts,
-  },
 };
-
 
 app.use('*', requireAuth);
 app.use('*', requireTenant);
@@ -265,6 +260,7 @@ app.post('/', zValidator('json', createBookingSchema), async (c) => {
   }
 
   const result = await createBooking({
+    tenantId,
     branchIds: await getTenantBranchIds(tenantId),
     sessionId: data.sessionId,
     memberId: data.memberId,
@@ -300,76 +296,48 @@ app.post('/:id/attend', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  const [[booking], branchIds] = await Promise.all([
-    db
+  const branchIds = await getTenantBranchIds(tenantId);
+  return db.transaction(async (tx) => {
+    const [booking] = await tx
       .select(BOOKING_ATTEND_SELECT)
       .from(bookings)
       .innerJoin(classSessions, eq(bookings.sessionId, classSessions.id))
       .innerJoin(classes, eq(classSessions.classId, classes.id))
-      .leftJoin(contracts, eq(bookings.contractId, contracts.id))
-      .where(eq(bookings.id, id))
-      .limit(1),
-    getTenantBranchIds(tenantId),
-  ]);
+      .where(and(eq(bookings.id, id), inArray(classSessions.branchId, branchIds)))
+      .for('no key update', { of: bookings });
 
-  if (!booking || !booking.session.branchId || !branchIds.includes(booking.session.branchId)) {
-    return c.json({ success: false, error: '預約不存在' }, 404);
-  }
-
-  if (booking.booking.bookingStatus !== 'CONFIRMED') {
-    return c.json({ success: false, error: '只有已確認的預約才能簽到' }, 400);
-  }
-
-  const today = new Date().toISOString().slice(0, 10);
-  if (booking.session.sessionDate !== today) {
-    return c.json({ success: false, error: '只能在課程當天簽到' }, 400);
-  }
-
-  let remainingCounts = null;
-
-  if (booking.class.requiresCount && booking.booking.contractId) {
-    const contract = booking.contract;
-    const countDeduction = booking.class.countDeduction || 1;
-
-    if (contract && contract.remainingCounts !== null && contract.remainingCounts < countDeduction) {
-      return c.json({ success: false, error: '剩餘次數不足' }, 400);
+    if (!booking) {
+      return c.json({ success: false, error: '預約不存在' }, 404);
+    }
+    if (booking.booking.bookingStatus !== 'CONFIRMED') {
+      return c.json({ success: false, error: '只有已確認的預約才能簽到' }, 400);
+    }
+    if (booking.session.sessionDate !== new Date().toISOString().slice(0, 10)) {
+      return c.json({ success: false, error: '只能在課程當天簽到' }, 400);
     }
 
-    if (contract && contract.remainingCounts !== null) {
-      remainingCounts = contract.remainingCounts - countDeduction;
-      await Promise.all([
-        db.update(contracts).set({
-          remainingCounts,
-          updatedAt: new Date(),
-        }).where(eq(contracts.id, booking.booking.contractId)),
-        db.update(bookings).set({
-          bookingStatus: 'ATTENDED',
-          attendedAt: new Date(),
-          countDeducted: booking.class.requiresCount,
-          updatedAt: new Date(),
-        }).where(eq(bookings.id, id)),
-      ]);
-
-      return c.json({
-        success: true,
-        data: { remainingCounts },
-        message: '簽到成功！',
-      });
+    const now = new Date();
+    let remainingCounts = null;
+    if (booking.class.requiresCount && booking.booking.contractId) {
+      const [contract] = await tx.select({ remainingCounts: contracts.remainingCounts })
+        .from(contracts).where(eq(contracts.id, booking.booking.contractId)).for('no key update');
+      if (contract?.remainingCounts != null) {
+        const deduction = booking.class.countDeduction || 1;
+        if (contract.remainingCounts < deduction) {
+          return c.json({ success: false, error: '剩餘次數不足' }, 400);
+        }
+        remainingCounts = contract.remainingCounts - deduction;
+        await tx.update(contracts).set({ remainingCounts, updatedAt: now })
+          .where(eq(contracts.id, booking.booking.contractId));
+      }
     }
-  }
-
-  await db.update(bookings).set({
-    bookingStatus: 'ATTENDED',
-    attendedAt: new Date(),
-    // No contract (manager override booking) => nothing is deducted.
-    countDeducted: false,
-    updatedAt: new Date(),
-  }).where(eq(bookings.id, id));
-
-  return c.json({
-    success: true,
-    data: { remainingCounts },
-    message: '簽到成功！',
+    await tx.update(bookings).set({
+      bookingStatus: 'ATTENDED',
+      attendedAt: now,
+      countDeducted: remainingCounts !== null,
+      updatedAt: now,
+    }).where(eq(bookings.id, id));
+    return c.json({ success: true, data: { remainingCounts }, message: '簽到成功！' });
   });
 });
 

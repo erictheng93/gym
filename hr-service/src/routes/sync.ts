@@ -7,7 +7,7 @@ import { z } from 'zod'
 import crypto from 'crypto'
 import { config } from '../config/index.js'
 import { EmployeeRepository } from '../repositories/index.js'
-import { ValidationError, UnauthorizedError } from '../middleware/index.js'
+import { UnauthorizedError } from '../middleware/index.js'
 
 const router: IRouter = Router()
 const employeeRepo = new EmployeeRepository()
@@ -34,14 +34,14 @@ function verifyWebhookSignature(req: Request, res: Response, next: NextFunction)
   const signature = req.headers['x-webhook-signature'] as string
   const timestamp = req.headers['x-webhook-timestamp'] as string
 
-  if (!signature || !timestamp) {
+  if (!config.sync.webhookSecret || typeof signature !== 'string' || typeof timestamp !== 'string') {
     throw new UnauthorizedError('Missing webhook signature')
   }
 
   // Check timestamp to prevent replay attacks (5 minute window)
-  const timestampMs = parseInt(timestamp, 10)
+  const timestampMs = Number(timestamp)
   const now = Date.now()
-  if (Math.abs(now - timestampMs) > 5 * 60 * 1000) {
+  if (!Number.isSafeInteger(timestampMs) || Math.abs(now - timestampMs) > 5 * 60 * 1000) {
     throw new UnauthorizedError('Webhook timestamp expired')
   }
 
@@ -50,9 +50,10 @@ function verifyWebhookSignature(req: Request, res: Response, next: NextFunction)
   const expectedSignature = crypto
     .createHmac('sha256', config.sync.webhookSecret)
     .update(payload)
-    .digest('hex')
+    .digest()
 
-  if (signature !== expectedSignature) {
+  if (!/^[0-9a-f]{64}$/.test(signature) ||
+      !crypto.timingSafeEqual(Buffer.from(signature, 'hex'), expectedSignature)) {
     throw new UnauthorizedError('Invalid webhook signature')
   }
 
@@ -64,16 +65,11 @@ function verifyWebhookSignature(req: Request, res: Response, next: NextFunction)
  */
 router.post('/employee', verifyWebhookSignature, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const data = employeeSyncSchema.parse(req.body)
+    const { id, ...employeeData } = employeeSyncSchema.parse(req.body)
 
     const employee = await employeeRepo.upsertFromMainSystem({
-      externalId: data.id,
-      fullName: data.fullName,
-      employeeCode: data.employeeCode,
-      branchId: data.branchId,
-      supervisorId: data.supervisorId,
-      employmentStatus: data.employmentStatus,
-      employmentType: data.employmentType
+      externalId: id,
+      ...employeeData
     })
 
     res.json({
@@ -96,28 +92,27 @@ router.post('/employees', verifyWebhookSignature, async (req: Request, res: Resp
   try {
     const { employees } = batchSyncSchema.parse(req.body)
 
-    const results = await Promise.all(
-      employees.map(async (data) => {
-        try {
-          const employee = await employeeRepo.upsertFromMainSystem({
-            externalId: data.id,
-            fullName: data.fullName,
-            employeeCode: data.employeeCode,
-            branchId: data.branchId,
-            supervisorId: data.supervisorId,
-            employmentStatus: data.employmentStatus,
-            employmentType: data.employmentType
-          })
-          return { success: true, externalId: data.id, id: employee.id }
-        } catch (error) {
-          return {
-            success: false,
-            externalId: data.id,
-            error: error instanceof Error ? error.message : 'Unknown error'
-          }
+    const batchIds = new Set(employees.map(employee => employee.id.toLowerCase()))
+    const writes = await Promise.allSettled(employees.map(({ id, ...data }) =>
+      employeeRepo.upsertFromMainSystem({ externalId: id, ...data })
+    ))
+    const results = await Promise.all(employees.map(async ({ id, supervisorId }, i) => {
+      try {
+        const write = writes[i]!
+        if (write.status === 'rejected') throw write.reason
+        const employee = write.value
+        if (!employee.supervisor_id && supervisorId && batchIds.has(supervisorId.toLowerCase())) {
+          await employeeRepo.resolveBatchSupervisor(employee.id, employee.sync_version, supervisorId)
         }
-      })
-    )
+        return { success: true, externalId: id, id: employee.id }
+      } catch (error) {
+        return {
+          success: false,
+          externalId: id,
+          error: error instanceof Error ? error.message : 'Unknown error'
+        }
+      }
+    }))
 
     const successCount = results.filter(r => r.success).length
 
@@ -140,20 +135,14 @@ router.post('/employees', verifyWebhookSignature, async (req: Request, res: Resp
  */
 router.get('/status', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const employees = await employeeRepo.findAll()
+    const status = await employeeRepo.getSyncStatus()
 
     res.json({
       success: true,
       data: {
         enabled: config.sync.enabled,
         intervalMinutes: config.sync.intervalMinutes,
-        totalEmployees: employees.length,
-        lastSyncAt: employees.length > 0
-          ? employees.reduce((latest, e) =>
-              e.synced_at > latest ? e.synced_at : latest,
-              employees[0]!.synced_at
-            )
-          : null
+        ...status
       }
     })
   } catch (error) {

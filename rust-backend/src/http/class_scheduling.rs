@@ -4,11 +4,11 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde::de::{self, Deserializer};
 use serde_json::{json, Value};
-use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use sqlx::{FromRow, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
@@ -371,23 +371,19 @@ pub struct Booking {
 }
 
 #[derive(Debug, FromRow)]
-struct SessionContext {
+pub(super) struct SessionContext {
+    id: Uuid,
     branch_id: Uuid,
     max_capacity: i32,
     current_count: Option<i32>,
 }
 
 #[derive(Debug, FromRow)]
-struct ScheduleGenerateRow {
-    id: Uuid,
-    class_id: Uuid,
-    branch_id: Uuid,
-    instructor_id: Option<Uuid>,
-    day_of_week: i32,
-    start_time: NaiveTime,
-    end_time: NaiveTime,
-    room: Option<String>,
-    max_capacity: Option<i32>,
+pub(super) struct BookingState {
+    pub(super) session_id: Uuid,
+    member_id: Uuid,
+    contract_id: Option<Uuid>,
+    pub(super) booking_status: Option<String>,
 }
 
 #[derive(Debug, FromRow)]
@@ -904,16 +900,16 @@ pub async fn create_booking(
     Json(payload): Json<CreateBookingRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
-    ensure_member_scope(&state.db, tenant_id, payload.member_id).await?;
-    let session = fetch_session_context(&state.db, tenant_id, payload.session_id).await?;
+    let mut tx = state.db.begin().await?;
+    ensure_member_scope(&mut tx, tenant_id, payload.member_id).await?;
+    let session = lock_session(&mut tx, tenant_id, payload.session_id).await?;
     if session.current_count.unwrap_or(0) >= session.max_capacity {
         return Err(AppError::Validation("session is full".into()));
     }
     if let Some(contract_id) = payload.contract_id {
-        ensure_contract_matches(&state.db, tenant_id, contract_id, payload.member_id, session.branch_id).await?;
+        ensure_contract_matches(&mut tx, tenant_id, contract_id, payload.member_id, session.branch_id).await?;
     }
 
-    let mut tx = state.db.begin().await?;
     let booking = sqlx::query_as::<_, Booking>(
         r#"
         insert into bookings (id, session_id, member_id, contract_id, booking_status)
@@ -927,7 +923,7 @@ pub async fn create_booking(
     .bind(payload.contract_id)
     .fetch_one(&mut *tx)
     .await?;
-    increment_session_count(&mut tx, payload.session_id, 1).await?;
+    adjust_session_counts(&mut tx, payload.session_id, 1, 0).await?;
     tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(ApiResponse { success: true, data: booking })))
@@ -940,29 +936,28 @@ pub async fn update_booking(
     Json(payload): Json<UpdateBookingRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
+    let mut tx = state.db.begin().await?;
     let waitlist_position_present = payload.waitlist_position.is_some();
     let waitlist_position = payload.waitlist_position.flatten();
-    let existing = fetch_booking(&state.db, tenant_id, id).await?;
+    let (existing, session) = lock_booking(&mut tx, tenant_id, id, payload.session_id, None).await?;
     let session_id = payload.session_id.unwrap_or(existing.session_id);
     let member_id = payload.member_id.unwrap_or(existing.member_id);
     let contract_id = payload.contract_id.unwrap_or(existing.contract_id);
     let booking_status = payload.booking_status.map(normalize_booking_status).transpose()?;
     let new_status = booking_status.as_deref().or(existing.booking_status.as_deref()).unwrap_or("CONFIRMED").to_string();
-    ensure_member_scope(&state.db, tenant_id, member_id).await?;
-    let session = fetch_session_context(&state.db, tenant_id, session_id).await?;
+    ensure_member_scope(&mut tx, tenant_id, member_id).await?;
     if let Some(contract_id) = contract_id {
-        ensure_contract_matches(&state.db, tenant_id, contract_id, member_id, session.branch_id).await?;
+        ensure_contract_matches(&mut tx, tenant_id, contract_id, member_id, session.branch_id).await?;
     }
-    if existing.session_id != session_id
-        && new_status == "CONFIRMED"
+    let (old_seats, old_waiting) = booking_counts(existing.booking_status.as_deref());
+    let (new_seats, new_waiting) = booking_counts(Some(&new_status));
+    if (existing.session_id != session_id || old_seats == 0)
+        && new_seats != 0
         && session.current_count.unwrap_or(0) >= session.max_capacity
     {
         return Err(AppError::Validation("session is full".into()));
     }
 
-    let old_confirmed = existing.booking_status.as_deref() == Some("CONFIRMED");
-    let new_confirmed = new_status == "CONFIRMED";
-    let mut tx = state.db.begin().await?;
     let booking = sqlx::query_as::<_, Booking>(
         r#"
         update bookings set
@@ -989,14 +984,11 @@ pub async fn update_booking(
     .bind(&new_status)
     .fetch_one(&mut *tx)
     .await?;
-    match (old_confirmed, new_confirmed, existing.session_id == session_id) {
-        (true, false, _) => increment_session_count(&mut tx, existing.session_id, -1).await?,
-        (false, true, _) => increment_session_count(&mut tx, session_id, 1).await?,
-        (true, true, false) => {
-            increment_session_count(&mut tx, existing.session_id, -1).await?;
-            increment_session_count(&mut tx, session_id, 1).await?;
-        }
-        _ => {}
+    if existing.session_id == session_id {
+        adjust_session_counts(&mut tx, session_id, new_seats - old_seats, new_waiting - old_waiting).await?;
+    } else {
+        adjust_session_counts(&mut tx, existing.session_id, -old_seats, -old_waiting).await?;
+        adjust_session_counts(&mut tx, session_id, new_seats, new_waiting).await?;
     }
     tx.commit().await?;
 
@@ -1009,9 +1001,9 @@ pub async fn cancel_booking(
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
-    let existing = fetch_booking(&state.db, tenant_id, id).await?;
-
     let mut tx = state.db.begin().await?;
+    let (existing, _) = lock_booking(&mut tx, tenant_id, id, None, None).await?;
+
     let booking = sqlx::query_as::<_, Booking>(
         r#"
         update bookings
@@ -1024,9 +1016,8 @@ pub async fn cancel_booking(
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    if existing.booking_status.as_deref() != Some("CANCELLED") {
-        increment_session_count(&mut tx, existing.session_id, -1).await?;
-    }
+    let (seats, waiting) = booking_counts(existing.booking_status.as_deref());
+    adjust_session_counts(&mut tx, existing.session_id, -seats, -waiting).await?;
     tx.commit().await?;
 
     Ok((StatusCode::OK, Json(ApiResponse { success: true, data: booking })))
@@ -1058,61 +1049,37 @@ pub async fn generate_sessions(
     if payload.end_date < payload.start_date {
         return Err(AppError::Validation("end_date must be on or after start_date".into()));
     }
-    ensure_branch_scope(&state.db, tenant_id, payload.branch_id).await?;
-    let schedules = sqlx::query_as::<_, ScheduleGenerateRow>(
+    let mut tx = state.db.begin().await?;
+    // Serialize overlapping generators for this branch, including on the MVP schema.
+    sqlx::query("select id from branches where id = $1 and tenant_id = $2 for no key update")
+        .bind(payload.branch_id)
+        .bind(tenant_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::Validation("branchId is invalid for this tenant".into()))?;
+    let created = sqlx::query(
         r#"
-        select id, class_id, branch_id, instructor_id, day_of_week, start_time, end_time, room, max_capacity
-        from class_schedules
-        where branch_id = $1
-          and upper(coalesce(status, 'ACTIVE')) = 'ACTIVE'
-          and coalesce(is_recurring, true) = true
-          and (valid_from is null or valid_from <= $3)
-          and (valid_until is null or valid_until >= $2)
+        insert into class_sessions (schedule_id, class_id, branch_id, instructor_id,
+            session_date, start_time, end_time, room, max_capacity)
+        select s.id, s.class_id, s.branch_id, s.instructor_id, d.day::date,
+            s.start_time, s.end_time, s.room, coalesce(s.max_capacity, 20)
+        from class_schedules s
+        join generate_series($2::date::timestamp, $3::date::timestamp, interval '1 day') d(day)
+          on extract(dow from d.day) = s.day_of_week
+        where s.branch_id = $1 and upper(coalesce(s.status, 'ACTIVE')) = 'ACTIVE'
+          and coalesce(s.is_recurring, true)
+          and (s.valid_from is null or s.valid_from <= d.day::date)
+          and (s.valid_until is null or s.valid_until >= d.day::date)
+          and not exists (select 1 from class_sessions cs where cs.schedule_id = s.id
+              and cs.session_date = d.day::date and cs.start_time = s.start_time)
         "#,
     )
     .bind(payload.branch_id)
     .bind(payload.start_date)
     .bind(payload.end_date)
-    .fetch_all(&state.db)
-    .await?;
-
-    let mut created = 0;
-    let mut date = payload.start_date;
-    let mut tx = state.db.begin().await?;
-    while date <= payload.end_date {
-        let day_of_week = date.weekday().num_days_from_sunday() as i32;
-        for schedule in schedules.iter().filter(|schedule| schedule.day_of_week == day_of_week) {
-            let inserted = sqlx::query_scalar::<_, Option<Uuid>>(
-                r#"
-                insert into class_sessions (
-                    id, schedule_id, class_id, branch_id, instructor_id, session_date,
-                    start_time, end_time, room, max_capacity
-                )
-                select gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, coalesce($9, 20)
-                where not exists (
-                    select 1 from class_sessions
-                    where schedule_id = $1 and session_date = $5 and start_time = $6
-                )
-                returning id
-                "#,
-            )
-            .bind(schedule.id)
-            .bind(schedule.class_id)
-            .bind(schedule.branch_id)
-            .bind(schedule.instructor_id)
-            .bind(date)
-            .bind(schedule.start_time)
-            .bind(schedule.end_time)
-            .bind(&schedule.room)
-            .bind(schedule.max_capacity)
-            .fetch_optional(&mut *tx)
-            .await?;
-            if inserted.flatten().is_some() {
-                created += 1;
-            }
-        }
-        date += Duration::days(1);
-    }
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     tx.commit().await?;
 
     Ok((StatusCode::OK, Json(json!({ "created": created }))))
@@ -1124,10 +1091,11 @@ pub async fn admin_book(
     Json(payload): Json<AdminBookRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
-    ensure_member_scope(&state.db, tenant_id, payload.member_id).await?;
-    let session = fetch_session_context(&state.db, tenant_id, payload.session_id).await?;
+    let mut tx = state.db.begin().await?;
+    ensure_member_scope(&mut tx, tenant_id, payload.member_id).await?;
+    let session = lock_session(&mut tx, tenant_id, payload.session_id).await?;
     if let Some(contract_id) = payload.contract_id {
-        ensure_contract_matches(&state.db, tenant_id, contract_id, payload.member_id, session.branch_id).await?;
+        ensure_contract_matches(&mut tx, tenant_id, contract_id, payload.member_id, session.branch_id).await?;
     }
     let booking_status = if session.current_count.unwrap_or(0) >= session.max_capacity {
         "WAITLIST"
@@ -1135,12 +1103,11 @@ pub async fn admin_book(
         "CONFIRMED"
     };
     let waitlist_position = if booking_status == "WAITLIST" {
-        Some(next_waitlist_position(&state.db, payload.session_id).await?)
+        Some(next_waitlist_position(&mut tx, payload.session_id).await?)
     } else {
         None
     };
 
-    let mut tx = state.db.begin().await?;
     let booking = sqlx::query_as::<_, Booking>(
         r#"
         insert into bookings (id, session_id, member_id, contract_id, booking_status, waitlist_position)
@@ -1156,9 +1123,8 @@ pub async fn admin_book(
     .bind(waitlist_position)
     .fetch_one(&mut *tx)
     .await?;
-    if booking_status == "CONFIRMED" {
-        increment_session_count(&mut tx, payload.session_id, 1).await?;
-    }
+    let (seats, waiting) = booking_counts(Some(booking_status));
+    adjust_session_counts(&mut tx, payload.session_id, seats, waiting).await?;
     tx.commit().await?;
 
     Ok((StatusCode::OK, Json(json!({
@@ -1185,11 +1151,11 @@ async fn cancel_booking_by_id(
     reason: Option<String>,
 ) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
-    let existing = fetch_booking(&state.db, tenant_id, booking_id).await?;
+    let mut tx = state.db.begin().await?;
+    let (existing, _) = lock_booking(&mut tx, tenant_id, booking_id, None, None).await?;
     if existing.booking_status.as_deref() == Some("CANCELLED") {
         return Err(AppError::Validation("booking is already cancelled".into()));
     }
-    let mut tx = state.db.begin().await?;
     sqlx::query(
         "update bookings set booking_status = 'CANCELLED', cancel_reason = $2, cancelled_at = now(), updated_at = now() where id = $1",
     )
@@ -1199,8 +1165,9 @@ async fn cancel_booking_by_id(
     .await?;
     let mut promoted_booking_id = None;
     let mut promoted_member_id = None;
+    let (seats, waiting) = booking_counts(existing.booking_status.as_deref());
+    adjust_session_counts(&mut tx, existing.session_id, -seats, -waiting).await?;
     if existing.booking_status.as_deref() == Some("CONFIRMED") {
-        increment_session_count(&mut tx, existing.session_id, -1).await?;
         if let Some((promoted_id, member_id)) = promote_waitlist_in_tx(&mut tx, existing.session_id).await? {
             promoted_booking_id = Some(promoted_id);
             promoted_member_id = Some(member_id);
@@ -1230,27 +1197,22 @@ async fn attend_booking_by_id(
     booking_id: Uuid,
 ) -> Result<impl IntoResponse, AppError> {
     let tenant_id = require_tenant(&auth)?;
-    let context = fetch_attend_context(&state.db, tenant_id, booking_id).await?;
+    let mut tx = state.db.begin().await?;
+    let context = fetch_attend_context(&mut tx, tenant_id, booking_id).await?;
     if context.booking_status.as_deref() != Some("CONFIRMED") {
         return Err(AppError::Validation("booking must be CONFIRMED to attend".into()));
     }
-    if context.count_deducted == Some(true) || context.booking_status.as_deref() == Some("ATTENDED") {
+    if context.count_deducted == Some(true) {
         return Err(AppError::Validation("booking is already attended".into()));
     }
     if context.plan_type.as_deref() == Some("COUNT_BASED") && context.remaining_counts.unwrap_or(0) <= 0 {
         return Err(AppError::Validation("contract has no remaining counts".into()));
     }
     let mut remaining_counts = context.remaining_counts;
-    let mut tx = state.db.begin().await?;
-    sqlx::query(
-        "update bookings set booking_status = 'ATTENDED', attended_at = coalesce(attended_at, now()), updated_at = now() where id = $1",
-    )
-    .bind(booking_id)
-    .execute(&mut *tx)
-    .await?;
-    if context.plan_type.as_deref() == Some("COUNT_BASED") && context.count_deducted != Some(true) {
+    let deduct = context.plan_type.as_deref() == Some("COUNT_BASED");
+    if deduct {
         let contract_id = context.contract_id.ok_or_else(|| AppError::Validation("booking has no contract".into()))?;
-        let updated = sqlx::query_scalar::<_, Option<i32>>(
+        let updated = sqlx::query_scalar::<_, i32>(
             r#"
             update contracts
             set remaining_counts = remaining_counts - 1, updated_at = now()
@@ -1262,12 +1224,13 @@ async fn attend_booking_by_id(
         .bind(context.contract_tenant_id.unwrap_or(tenant_id))
         .fetch_optional(&mut *tx)
         .await?;
-        remaining_counts = updated.flatten();
-        sqlx::query("update bookings set count_deducted = true where id = $1")
-            .bind(booking_id)
-            .execute(&mut *tx)
-            .await?;
+        remaining_counts = Some(updated.ok_or_else(|| AppError::Validation("contract has no remaining counts".into()))?);
     }
+    sqlx::query("update bookings set booking_status = 'ATTENDED', attended_at = coalesce(attended_at, now()), count_deducted = case when $2 then true else count_deducted end, updated_at = now() where id = $1")
+        .bind(booking_id)
+        .bind(deduct)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
 
     Ok((StatusCode::OK, Json(json!({
@@ -1328,14 +1291,53 @@ async fn fetch_booking(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<Booki
     .ok_or(AppError::NotFound)
 }
 
-async fn fetch_session_context(pool: &PgPool, tenant_id: Uuid, session_id: Uuid) -> Result<SessionContext, AppError> {
+// All counter writers lock sessions first. Transfers lock both in UUID order.
+pub(super) async fn lock_booking(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    id: Uuid,
+    destination: Option<Uuid>,
+    member_id: Option<Uuid>,
+) -> Result<(BookingState, SessionContext), AppError> {
+    let sessions = sqlx::query_as::<_, SessionContext>(
+        "select s.id, s.branch_id, s.max_capacity, s.current_count
+         from bookings b join members m on m.id = b.member_id
+         join class_sessions s on s.id in (b.session_id, $3)
+         join branches br on br.id = s.branch_id
+         where b.id = $1 and m.tenant_id = $2 and br.tenant_id = $2
+           and ($4::uuid is null or b.member_id = $4)
+         order by s.id for no key update of s",
+    )
+    .bind(id).bind(tenant_id).bind(destination).bind(member_id)
+    .fetch_all(&mut *conn).await?;
+    if sessions.is_empty() {
+        return Err(AppError::NotFound);
+    }
+    let booking = sqlx::query_as::<_, BookingState>(
+        "select b.session_id, b.member_id, b.contract_id, b.booking_status
+         from bookings b join members m on m.id = b.member_id
+         where b.id = $1 and m.tenant_id = $2 and ($3::uuid is null or b.member_id = $3)
+         for no key update of b",
+    )
+    .bind(id).bind(tenant_id).bind(member_id)
+    .fetch_optional(conn).await?.ok_or(AppError::NotFound)?;
+    if !sessions.iter().any(|s| s.id == booking.session_id) {
+        return Err(AppError::Validation("booking changed sessions; retry the request".into()));
+    }
+    let session = sessions.into_iter().find(|s| s.id == destination.unwrap_or(booking.session_id))
+        .ok_or_else(|| AppError::Validation("sessionId is invalid for this tenant".into()))?;
+    Ok((booking, session))
+}
+
+async fn lock_session(pool: &mut PgConnection, tenant_id: Uuid, session_id: Uuid) -> Result<SessionContext, AppError> {
     sqlx::query_as::<_, SessionContext>(
         r#"
-        select class_sessions.branch_id, class_sessions.max_capacity,
+        select class_sessions.id, class_sessions.branch_id, class_sessions.max_capacity,
             class_sessions.current_count
         from class_sessions
         join branches on branches.id = class_sessions.branch_id
         where class_sessions.id = $1 and branches.tenant_id = $2
+        for no key update of class_sessions
         "#,
     )
     .bind(session_id)
@@ -1345,16 +1347,16 @@ async fn fetch_session_context(pool: &PgPool, tenant_id: Uuid, session_id: Uuid)
     .ok_or_else(|| AppError::Validation("sessionId is invalid for this tenant".into()))
 }
 
-async fn next_waitlist_position(pool: &PgPool, session_id: Uuid) -> Result<i32, AppError> {
+pub(super) async fn next_waitlist_position(pool: &mut PgConnection, session_id: Uuid) -> Result<i32, AppError> {
     Ok(sqlx::query_scalar::<_, i32>(
-        "select coalesce(max(waitlist_position), 0) + 1 from bookings where session_id = $1 and booking_status = 'WAITLIST'",
+        "select coalesce(max(waitlist_position), 0) + 1 from bookings where session_id = $1 and booking_status in ('WAITLIST', 'WAITLISTED')",
     )
     .bind(session_id)
     .fetch_one(pool)
     .await?)
 }
 
-async fn fetch_attend_context(pool: &PgPool, tenant_id: Uuid, booking_id: Uuid) -> Result<AttendContext, AppError> {
+async fn fetch_attend_context(pool: &mut PgConnection, tenant_id: Uuid, booking_id: Uuid) -> Result<AttendContext, AppError> {
     sqlx::query_as::<_, AttendContext>(
         r#"
         select
@@ -1369,6 +1371,7 @@ async fn fetch_attend_context(pool: &PgPool, tenant_id: Uuid, booking_id: Uuid) 
         left join contracts on contracts.id = bookings.contract_id
         left join membership_plans on membership_plans.id = contracts.plan_id
         where bookings.id = $1 and members.tenant_id = $2
+        for update of bookings
         "#,
     )
     .bind(booking_id)
@@ -1379,7 +1382,7 @@ async fn fetch_attend_context(pool: &PgPool, tenant_id: Uuid, booking_id: Uuid) 
 }
 
 async fn ensure_contract_matches(
-    pool: &PgPool,
+    pool: &mut PgConnection,
     tenant_id: Uuid,
     contract_id: Uuid,
     member_id: Uuid,
@@ -1401,19 +1404,29 @@ async fn ensure_contract_matches(
     }
 }
 
-async fn increment_session_count(
+pub(super) async fn adjust_session_counts(
     tx: &mut Transaction<'_, Postgres>,
     session_id: Uuid,
-    delta: i32,
+    confirmed: i32,
+    waiting: i32,
 ) -> Result<(), AppError> {
-    sqlx::query(
-        "update class_sessions set current_count = greatest(coalesce(current_count, 0) + $2, 0), updated_at = now() where id = $1",
-    )
-    .bind(session_id)
-    .bind(delta)
-    .execute(&mut **tx)
-    .await?;
+    if confirmed != 0 || waiting != 0 {
+        sqlx::query("update class_sessions set current_count = greatest(coalesce(current_count, 0) + $2, 0), waitlist_count = greatest(coalesce(waitlist_count, 0) + $3, 0), updated_at = now() where id = $1")
+            .bind(session_id)
+            .bind(confirmed)
+            .bind(waiting)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(())
+}
+
+pub(super) fn booking_counts(status: Option<&str>) -> (i32, i32) {
+    match status {
+        Some("CONFIRMED" | "ATTENDED") | None => (1, 0),
+        Some("WAITLIST" | "WAITLISTED") => (0, 1),
+        _ => (0, 0),
+    }
 }
 
 async fn promote_waitlist_in_tx(
@@ -1429,10 +1442,10 @@ async fn promote_waitlist_in_tx(
         where id = (
             select id
             from bookings
-            where session_id = $1 and booking_status = 'WAITLIST'
+            where session_id = $1 and booking_status in ('WAITLIST', 'WAITLISTED')
             order by waitlist_position nulls last, booked_at, created_at
             limit 1
-            for update skip locked
+            for no key update
         )
         returning id, member_id
         "#,
@@ -1441,10 +1454,7 @@ async fn promote_waitlist_in_tx(
     .fetch_optional(&mut **tx)
     .await?;
     if promoted.is_some() {
-        sqlx::query("update class_sessions set waitlist_count = greatest(coalesce(waitlist_count, 0) - 1, 0), current_count = greatest(coalesce(current_count, 0) + 1, 0), updated_at = now() where id = $1")
-            .bind(session_id)
-            .execute(&mut **tx)
-            .await?;
+        adjust_session_counts(tx, session_id, 1, -1).await?;
     }
     Ok(promoted)
 }
@@ -1469,11 +1479,11 @@ async fn ensure_employee_scope(pool: &PgPool, tenant_id: Uuid, employee_id: Opti
     ensure_exists(pool, "employees", tenant_id, employee_id, "instructorId").await
 }
 
-async fn ensure_member_scope(pool: &PgPool, tenant_id: Uuid, member_id: Uuid) -> Result<(), AppError> {
+async fn ensure_member_scope(pool: &mut PgConnection, tenant_id: Uuid, member_id: Uuid) -> Result<(), AppError> {
     ensure_exists(pool, "members", tenant_id, member_id, "memberId").await
 }
 
-async fn ensure_exists(pool: &PgPool, table: &str, tenant_id: Uuid, id: Uuid, field: &str) -> Result<(), AppError> {
+async fn ensure_exists(pool: impl sqlx::PgExecutor<'_>, table: &str, tenant_id: Uuid, id: Uuid, field: &str) -> Result<(), AppError> {
     let sql = format!("select exists(select 1 from {table} where id = $1 and tenant_id = $2)");
     let exists = sqlx::query_scalar::<_, bool>(&sql)
         .bind(id)

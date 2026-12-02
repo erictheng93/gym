@@ -74,7 +74,9 @@ const loadData = async () => {
 }
 
 // 載入熱力圖數據
+let heatmapRequest = 0
 const loadHeatmapData = async (branchId?: string) => {
+  const request = ++heatmapRequest
   try {
     const config = useRuntimeConfig()
     const baseURL = config.public.apiBaseUrl || 'http://localhost:8056'
@@ -92,7 +94,7 @@ const loadHeatmapData = async (branchId?: string) => {
 
     if (response.ok) {
       const data = await response.json()
-      heatmapData.value = data.data?.heatmap || undefined
+      if (request === heatmapRequest) heatmapData.value = data.data?.heatmap || undefined
     }
   } catch (error) {
     console.error('Failed to load heatmap data:', error)
@@ -179,7 +181,8 @@ const periodToDays = (period: string): number => {
 }
 
 // Watch for filter changes
-watch([selectedPeriod, selectedBranch], () => {
+watch([selectedPeriod, selectedBranch], ([, branch], [, previousBranch]) => {
+  if (branch !== previousBranch && showLiveUpdates.value) startLiveUpdates(branch || undefined)
   loadData()
 })
 

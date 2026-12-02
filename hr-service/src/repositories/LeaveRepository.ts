@@ -3,7 +3,8 @@
  */
 
 import { v4 as uuidv4 } from 'uuid'
-import { query } from '../config/database.js'
+import type pg from 'pg'
+import { pool } from '../config/database.js'
 import type { DbLeaveRequest, DbLeaveBalance, DbLeaveApprovalLog } from '../types/database.js'
 import type {
   ILeaveRequestRepository,
@@ -64,9 +65,12 @@ function mapLogToEntity(db: DbLeaveApprovalLog): ILeaveApprovalLog {
 
 // Leave Request Repository
 export class LeaveRequestRepository implements ILeaveRequestRepository {
+  constructor(private readonly db: pg.Pool | pg.PoolClient = pool) {}
+
   async findById(id: string): Promise<ILeaveRequest | null> {
-    const result = await query<DbLeaveRequest>(
-      'SELECT * FROM leave_requests WHERE id = $1',
+    const result = await this.db.query<DbLeaveRequest>(
+      `SELECT * FROM leave_requests WHERE id = $1
+       ${this.db === pool ? '' : 'FOR NO KEY UPDATE'}`,
       [id]
     )
     return result.rows[0] ? mapRequestToEntity(result.rows[0]) : null
@@ -74,7 +78,7 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
 
   async create(data: Partial<ILeaveRequest>): Promise<ILeaveRequest> {
     const id = uuidv4()
-    const result = await query<DbLeaveRequest>(
+    const result = await this.db.query<DbLeaveRequest>(
       `INSERT INTO leave_requests (
         id, employee_id, leave_type, start_date, end_date,
         days_requested, reason, leave_status, is_half_day,
@@ -122,7 +126,7 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
 
     values.push(id)
 
-    const result = await query<DbLeaveRequest>(
+    const result = await this.db.query<DbLeaveRequest>(
       `UPDATE leave_requests SET ${fields.join(', ')} WHERE id = $${paramIndex} RETURNING *`,
       values
     )
@@ -140,12 +144,12 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
 
     sql += ' ORDER BY created_at DESC'
 
-    const result = await query<DbLeaveRequest>(sql, params)
+    const result = await this.db.query<DbLeaveRequest>(sql, params)
     return result.rows.map(mapRequestToEntity)
   }
 
   async findPendingByApprover(approverId: string): Promise<ILeaveRequest[]> {
-    const result = await query<DbLeaveRequest>(
+    const result = await this.db.query<DbLeaveRequest>(
       `SELECT lr.* FROM leave_requests lr
        INNER JOIN employee_refs e ON lr.employee_id = e.id
        WHERE e.supervisor_id = $1
@@ -159,14 +163,19 @@ export class LeaveRequestRepository implements ILeaveRequestRepository {
 
 // Leave Balance Repository
 export class LeaveBalanceRepository implements ILeaveBalanceRepository {
+  constructor(private readonly db: pg.Pool | pg.PoolClient = pool) {}
+
   async findByEmployeeAndType(
     employeeId: string,
     leaveType: LeaveType,
     year: number
   ): Promise<ILeaveBalance | null> {
-    const result = await query<DbLeaveBalance>(
-      `SELECT * FROM leave_balances
-       WHERE employee_id = $1 AND leave_type = $2 AND year = $3`,
+    const result = await this.db.query<DbLeaveBalance>(
+      `SELECT id, employee_id, leave_type, year, expiry_date,
+              total_days::float8, used_days::float8, pending_days::float8, carry_over_days::float8
+       FROM leave_balances
+       WHERE employee_id = $1 AND leave_type = $2 AND year = $3
+       ${this.db === pool ? '' : 'FOR NO KEY UPDATE'}`,
       [employeeId, leaveType, year]
     )
     return result.rows[0] ? mapBalanceToEntity(result.rows[0]) : null
@@ -176,7 +185,7 @@ export class LeaveBalanceRepository implements ILeaveBalanceRepository {
     employeeId: string,
     year: number
   ): Promise<ILeaveBalance[]> {
-    const result = await query<DbLeaveBalance>(
+    const result = await this.db.query<DbLeaveBalance>(
       `SELECT * FROM leave_balances
        WHERE employee_id = $1 AND year = $2
        ORDER BY leave_type`,
@@ -205,7 +214,7 @@ export class LeaveBalanceRepository implements ILeaveBalanceRepository {
 
     values.push(id)
 
-    const result = await query<DbLeaveBalance>(
+    const result = await this.db.query<DbLeaveBalance>(
       `UPDATE leave_balances SET ${fields.join(', ')} WHERE id = $${paramIndex} RETURNING *`,
       values
     )
@@ -219,34 +228,31 @@ export class LeaveBalanceRepository implements ILeaveBalanceRepository {
     pendingDelta: number,
     usedDelta: number
   ): Promise<{ success: boolean; newPending: number; newUsed: number }> {
-    const result = await query<{
-      success: boolean
-      message: string
-      new_pending: number
-      new_used: number
-    }>(
-      'SELECT * FROM update_leave_balance($1, $2, $3, $4, $5)',
+    const { rows } = await this.db.query<{ pending_days: number; used_days: number }>(
+      `UPDATE leave_balances
+       SET pending_days = GREATEST(0, pending_days + $4),
+           used_days = GREATEST(0, used_days + $5),
+           updated_at = NOW()
+       WHERE employee_id = $1 AND leave_type = $2 AND year = $3
+       RETURNING pending_days::float8, used_days::float8`,
       [employeeId, leaveType, year, pendingDelta, usedDelta]
     )
-
-    const row = result.rows[0]
-    if (!row) {
-      return { success: false, newPending: 0, newUsed: 0 }
-    }
-
+    const balance = rows[0]
     return {
-      success: row.success,
-      newPending: row.new_pending,
-      newUsed: row.new_used
+      success: !!balance,
+      newPending: balance?.pending_days ?? 0,
+      newUsed: balance?.used_days ?? 0
     }
   }
 }
 
 // Leave Approval Log Repository
 export class LeaveApprovalLogRepository implements ILeaveApprovalLogRepository {
+  constructor(private readonly db: pg.Pool | pg.PoolClient = pool) {}
+
   async create(data: Partial<ILeaveApprovalLog>): Promise<ILeaveApprovalLog> {
     const id = uuidv4()
-    const result = await query<DbLeaveApprovalLog>(
+    const result = await this.db.query<DbLeaveApprovalLog>(
       `INSERT INTO leave_approval_logs (
         id, leave_request_id, action_by, action,
         previous_status, new_status, notes
@@ -266,7 +272,7 @@ export class LeaveApprovalLogRepository implements ILeaveApprovalLogRepository {
   }
 
   async findByLeaveRequestId(leaveRequestId: string): Promise<ILeaveApprovalLog[]> {
-    const result = await query<DbLeaveApprovalLog>(
+    const result = await this.db.query<DbLeaveApprovalLog>(
       `SELECT * FROM leave_approval_logs
        WHERE leave_request_id = $1
        ORDER BY created_at ASC`,

@@ -11,9 +11,9 @@ const STORES = {
 } as const
 
 // Per-dbName scoping for module-level state
-const dbInstances = new Map<string, IDBDatabase>()
+const dbInstances = new Map<string, Promise<IDBDatabase>>()
 const listenersInitializedSet = new Set<string>()
-const activeSyncPromises = new Map<string, Promise<SyncResult>>()
+const activeSyncs = new Map<string, { promise: Promise<SyncResult>; controller: AbortController }>()
 // Strictly increasing queue timestamps per dbName, so FIFO order survives same-millisecond enqueues
 const lastTimestamps = new Map<string, number>()
 
@@ -64,18 +64,11 @@ const extractServerId = (response: unknown): string | undefined => {
 }
 
 const initDB = (dbName: string): Promise<IDBDatabase> => {
-  return new Promise((resolve, reject) => {
-    const existing = dbInstances.get(dbName)
-    if (existing) {
-      resolve(existing)
-      return
-    }
+  const existing = dbInstances.get(dbName)
+  if (existing) return existing
+  if (typeof indexedDB === 'undefined') return Promise.reject(new Error('IndexedDB not available'))
 
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB not available'))
-      return
-    }
-
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(dbName, DB_VERSION)
 
     request.onerror = () => reject(request.error)
@@ -83,7 +76,10 @@ const initDB = (dbName: string): Promise<IDBDatabase> => {
     request.onsuccess = () => {
       const db = request.result
       db.onclose = () => { dbInstances.delete(dbName) }
-      dbInstances.set(dbName, db)
+      db.onversionchange = () => {
+        db.close()
+        dbInstances.delete(dbName)
+      }
       resolve(db)
     }
 
@@ -101,6 +97,9 @@ const initDB = (dbName: string): Promise<IDBDatabase> => {
       }
     }
   })
+  dbInstances.set(dbName, opening)
+  opening.catch(() => dbInstances.delete(dbName))
+  return opening
 }
 
 const generateId = (): string => {
@@ -217,13 +216,16 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
         return new Promise((resolve, reject) => {
           const tx = db.transaction(STORES.queue, 'readwrite')
           const store = tx.objectStore(STORES.queue)
-          const request = store.clear()
+          activeSyncs.get(dbName)?.controller.abort()
+          activeSyncs.delete(dbName)
+          isSyncing.value = false
+          store.clear()
 
-          request.onsuccess = () => {
+          tx.oncomplete = () => {
             pendingCount.value = 0
             resolve()
           }
-          request.onerror = () => reject(request.error)
+          tx.onabort = () => reject(tx.error)
         })
       } catch {
         // Ignore errors
@@ -233,7 +235,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     // ---- Sync ----
 
     const executeRequest = async (
-      request: QueuedRequest
+      request: QueuedRequest, signal: AbortSignal
     ): Promise<{ ok: true; data: unknown } | { ok: false; retryable: boolean }> => {
       try {
         // Get fresh auth headers at sync time (fixes stale token issue)
@@ -241,6 +243,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
         const data = await $fetch(request.url, {
           method: request.method,
           headers: freshHeaders,
+          signal,
           body: request.body as Record<string, unknown> | undefined,
         })
         return { ok: true, data }
@@ -286,36 +289,32 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
       }
 
       // Deduplicate concurrent sync calls via a Promise-based lock
-      const existing = activeSyncPromises.get(dbName)
-      if (existing) return existing
+      const existing = activeSyncs.get(dbName)
+      if (existing) return existing.promise
+      const controller = new AbortController()
+      const { signal } = controller
 
       const doSync = async (): Promise<SyncResult> => {
         isSyncing.value = true
         const result: SyncResult = { success: true, synced: 0, failed: 0, errors: [] }
 
-        try {
+        const replay = async () => {
           const pending = await getPendingRequests()
-
-          // Separate expired requests from actionable ones
-          const actionable: QueuedRequest[] = []
-          for (const request of pending) {
-            if (request.retryCount >= request.maxRetries) {
-              await removeFromQueue(request.id)
-              result.failed++
-              result.errors.push({ id: request.id, error: '已達最大重試次數' })
-            } else {
-              actionable.push(request)
-            }
-          }
-
-          // Strict FIFO: one request at a time, oldest first, so dependent mutations
-          // (create -> update -> delete of the same entity) never race.
-          actionable.sort((x, y) => x.timestamp - y.timestamp)
+          signal.throwIfAborted()
+          pendingCount.value = pending.length
 
           const blockedPaths = new Set<string>() // paths with a retryable failure this run
           const blockedTempIds = new Set<string>() // queue ids of failed creates
 
-          for (const [index, request] of actionable.entries()) {
+          // The timestamp index already returns requests oldest first.
+          for (const [index, request] of pending.entries()) {
+            signal.throwIfAborted()
+            if (request.retryCount >= request.maxRetries) {
+              await removeFromQueue(request.id)
+              result.failed++
+              result.errors.push({ id: request.id, error: '已達最大重試次數' })
+              continue
+            }
             const path = getPath(request.url)
             const isBlocked = blockedPaths.has(path)
               || [...blockedTempIds].some(id => request.url.includes(id))
@@ -330,13 +329,16 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
             }
 
             try {
-              const outcome = await executeRequest(request)
+              const outcome = await executeRequest(request, signal)
+              signal.throwIfAborted()
               if (outcome.ok) {
                 // Later requests may reference this request's queue id as an offline temp id
                 const serverId = extractServerId(outcome.data)
                 const dependents: QueuedRequest[] = []
                 if (serverId) {
-                  for (const later of actionable.slice(index + 1)) {
+                  for (let i = index + 1; i < pending.length; i++) {
+                    const later = pending[i]!
+                    if (later.retryCount >= later.maxRetries) continue
                     const rewritten = replaceTempId(later, request.id, serverId)
                     if (rewritten) {
                       Object.assign(later, rewritten)
@@ -361,8 +363,17 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
             }
           }
 
+          signal.throwIfAborted()
           lastSyncAt.value = Date.now()
           result.success = result.failed === 0
+        }
+
+        try {
+          if (typeof navigator !== 'undefined' && navigator.locks) {
+            await navigator.locks.request(`${dbName}:sync`, { signal }, replay)
+          } else {
+            await replay()
+          }
         } catch (error) {
           result.success = false
           result.errors.push({
@@ -370,15 +381,17 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
             error: error instanceof Error ? error.message : '同步過程發生錯誤',
           })
         } finally {
-          isSyncing.value = false
-          activeSyncPromises.delete(dbName)
+          if (!signal.aborted) {
+            isSyncing.value = false
+            activeSyncs.delete(dbName)
+          }
         }
 
         return result
       }
 
       const promise = doSync()
-      activeSyncPromises.set(dbName, promise)
+      activeSyncs.set(dbName, { promise, controller })
       return promise
     }
 
@@ -394,18 +407,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
 
           request.onsuccess = () => {
             const entry = request.result as CacheEntry<T> | undefined
-            if (!entry) {
-              resolve(null)
-              return
-            }
-
-            if (entry.expiresAt < Date.now()) {
-              deleteCache(key)
-              resolve(null)
-              return
-            }
-
-            resolve(entry.data)
+            resolve(entry && entry.expiresAt >= Date.now() ? entry.data : null)
           }
           request.onerror = () => reject(request.error)
         })
@@ -474,9 +476,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
     }
 
     /**
-     * Delete every expired entry. getCache only removes an expired entry when
-     * that exact key is read again, and keys embed query options (date ranges,
-     * filters), so without this sweep the store only ever grows.
+     * Delete expired entries in one transaction, including keys no longer read.
      * Resolves with the number deleted once the transaction has committed.
      */
     const pruneExpiredCache = async (): Promise<number> => {

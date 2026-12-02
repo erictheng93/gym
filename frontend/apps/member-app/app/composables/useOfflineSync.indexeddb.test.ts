@@ -37,6 +37,7 @@ vi.stubGlobal('$fetch', mockFetch)
 
 // Import after mocks but with real indexedDB available
 import { useOfflineSync } from './useOfflineSync'
+import { createOfflineSync } from '@shared/composables/useOfflineSyncCore'
 
 describe('useOfflineSync with IndexedDB', () => {
   beforeEach(async () => {
@@ -59,6 +60,19 @@ describe('useOfflineSync with IndexedDB', () => {
   })
 
   describe('Queue Operations', () => {
+    it('shares one database open across concurrent startup operations', async () => {
+      const open = vi.spyOn(indexedDB, 'open')
+      try {
+        const sync = createOfflineSync({
+          dbName: 'concurrent-startup', stateKeyPrefix: 'startup_', getAuthHeaders: () => ({}),
+        })()
+        await Promise.all([sync.getCache('first'), sync.getPendingRequests(), sync.pruneExpiredCache()])
+        expect(open).toHaveBeenCalledTimes(1)
+      } finally {
+        open.mockRestore()
+      }
+    })
+
     it('should queue a request successfully', async () => {
       const { queueRequest, pendingCount } = useOfflineSync()
 
@@ -205,8 +219,16 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(result).toBeNull()
     })
 
+    it('keeps a concurrent refresh when a reader observes an expired entry', async () => {
+      const { setCache, getCache } = useOfflineSync()
+      await setCache('workouts', 'old', -1)
+      const [previous] = await Promise.all([getCache('workouts'), setCache('workouts', 'new')])
+      expect(previous).toBeNull()
+      expect(await getCache('workouts')).toBe('new')
+    })
+
     // Keys embed query options (date ranges, filters), so most are never read
-    // again and getCache's delete-on-read never removes them.
+    // again and still need to be pruned.
     it('prunes expired entries that are never read again, keeping live ones', async () => {
       const { setCache, getCache, pruneExpiredCache } = useOfflineSync()
 
@@ -285,6 +307,24 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(pendingLogoutWarning()).toMatch(/目前沒有網路.*1 筆/)
     })
 
+    it('discards late sync results and remaining requests after logout', async () => {
+      const { queueCreateWorkout, syncPendingRequests, isOnline, resetForLogout, getPendingRequests } = useOfflineSync()
+      await queueCreateWorkout({ notes: 'first' })
+      await queueCreateWorkout({ notes: 'second' })
+
+      let rejectRequest!: (error: Error) => void
+      mockFetch.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRequest = reject }))
+      const sync = syncPendingRequests()
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1))
+      isOnline.value = false
+      await resetForLogout()
+      rejectRequest(new Error('late network error'))
+      await sync
+
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(await getPendingRequests()).toEqual([])
+    })
+
     it('drops queued requests without sending them when offline', async () => {
       const { queueRequest, getPendingRequests, isOnline, resetForLogout } = useOfflineSync()
       await queueRequest({ url: 'http://localhost:8056/api/member/workouts', method: 'POST', body: { a: 1 }, maxRetries: 3, type: 'workout' })
@@ -321,6 +361,27 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(result.failed).toBe(0)
       expect(pendingCount.value).toBe(0)
       expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('waits for another tab to finish before reading the shared queue', async () => {
+      const sync = useOfflineSync()
+      const id = await sync.queueCreateWorkout({ notes: 'shared' })
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      const request = vi.fn((_name, _options, callback) => held.then(callback))
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } })
+      try {
+        const waiting = sync.syncPendingRequests()
+        expect(request).toHaveBeenCalledOnce()
+        // Simulate the other tab committing its successful create.
+        await sync.removeFromQueue(id)
+        release()
+        expect((await waiting).synced).toBe(0)
+        expect(mockFetch).not.toHaveBeenCalled()
+      } finally {
+        release()
+        Reflect.deleteProperty(navigator, 'locks')
+      }
     })
 
     it('should not sync when offline', async () => {

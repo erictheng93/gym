@@ -260,6 +260,21 @@ describe('useDashboard', () => {
   // fetchKPIs 測試
   // ============================================
   describe('fetchKPIs', () => {
+    it('deduplicates requests and keeps the latest filter when responses arrive out of order', async () => {
+      let finish!: (response: ReturnType<typeof createMockResponse>) => void
+      mockFetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      mockFetch.mockResolvedValueOnce(createMockResponse({ ...mockKPIsResponse, generated_at: 'new' }))
+      const { fetchKPIs, kpis } = useDashboard()
+      const old = fetchKPIs('week')
+      const duplicate = fetchKPIs('week')
+      await fetchKPIs('today')
+      finish(createMockResponse(mockKPIsResponse))
+      await Promise.all([old, duplicate])
+
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+      expect(kpis.value?.generated_at).toBe('new')
+    })
+
     it('應該成功獲取 Dashboard KPIs', async () => {
       mockFetch.mockResolvedValueOnce(createMockResponse(mockKPIsResponse))
 
@@ -710,6 +725,20 @@ describe('useDashboard', () => {
 
     afterEach(() => {
       vi.useRealTimers()
+    })
+
+    it('keeps at most one poll in flight and ignores a stopped poll', async () => {
+      let finish!: (response: ReturnType<typeof createMockResponse>) => void
+      mockFetch.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+      const { startLiveUpdates, stopLiveUpdates, liveMetrics } = useDashboard()
+      startLiveUpdates('old')
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      stopLiveUpdates()
+      finish(createMockResponse(mockKPIsResponse))
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(liveMetrics.value).toBeNull()
+      expect(mockFetch).toHaveBeenCalledTimes(1)
     })
 
     it('應該立即執行一次 fetchKPIs', async () => {

@@ -4,6 +4,7 @@
 
 import { Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
+import { withTransaction } from '../config/database.js'
 import { LeaveApprovalService } from '@gym-nexus/hr-business-logic'
 import {
   LeaveRequestRepository,
@@ -36,14 +37,14 @@ const reviewLeaveSchema = z.object({
 const leaveRequestRepo = new LeaveRequestRepository()
 const balanceRepo = new LeaveBalanceRepository()
 const approvalLogRepo = new LeaveApprovalLogRepository()
-const employeeRepo = new EmployeeRepository()
-
-const leaveService = new LeaveApprovalService(
-  leaveRequestRepo,
-  balanceRepo,
-  approvalLogRepo,
-  employeeRepo
-)
+function withLeaveService<T>(action: (service: LeaveApprovalService) => Promise<T>) {
+  return withTransaction(client => action(new LeaveApprovalService(
+    new LeaveRequestRepository(client),
+    new LeaveBalanceRepository(client),
+    new LeaveApprovalLogRepository(client),
+    new EmployeeRepository(client)
+  )))
+}
 
 export class LeaveController {
   /**
@@ -53,15 +54,7 @@ export class LeaveController {
     try {
       const data = applyLeaveSchema.parse(req.body)
 
-      const { leaveRequest, validation } = await leaveService.applyLeave({
-        employeeId: data.employeeId,
-        leaveType: data.leaveType,
-        startDate: data.startDate,
-        endDate: data.endDate,
-        reason: data.reason,
-        isHalfDay: data.isHalfDay,
-        halfDayType: data.halfDayType
-      })
+      const { leaveRequest, validation } = await withLeaveService(service => service.applyLeave(data))
 
       res.status(201).json({
         data: leaveRequest,
@@ -83,16 +76,16 @@ export class LeaveController {
       const { id } = req.params
       const data = reviewLeaveSchema.parse(req.body)
 
-      if (!req.user?.employeeId) {
+      const approverId = req.user?.employeeId
+      if (!approverId) {
         throw new ForbiddenError('Approver ID is required')
       }
 
-      const { leaveRequest, approvalLog } = await leaveService.reviewLeave({
+      const { leaveRequest, approvalLog } = await withLeaveService(service => service.reviewLeave({
         leaveRequestId: id,
-        approverId: req.user.employeeId,
-        action: data.action,
-        notes: data.notes
-      })
+        approverId,
+        ...data
+      }))
 
       res.json({
         data: leaveRequest,
@@ -112,11 +105,12 @@ export class LeaveController {
     try {
       const { id } = req.params
 
-      if (!req.user?.employeeId) {
+      const employeeId = req.user?.employeeId
+      if (!employeeId) {
         throw new ForbiddenError('Employee ID is required')
       }
 
-      const leaveRequest = await leaveService.cancelLeave(id, req.user.employeeId)
+      const leaveRequest = await withLeaveService(service => service.cancelLeave(id, employeeId))
 
       res.json({ data: leaveRequest })
     } catch (error) {
