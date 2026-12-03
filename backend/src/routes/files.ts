@@ -4,7 +4,7 @@
  */
 
 import { Hono } from 'hono';
-import { db, files } from '../db/index.js';
+import { db, files, contracts } from '../db/index.js';
 import { eq, and, desc } from 'drizzle-orm';
 import { fileService } from '../services/files.js';
 import { requireAuth, requireTenant } from '../middleware/index.js';
@@ -342,6 +342,13 @@ app.delete('/:id', async (c) => {
 
   if (!existingFile) {
     return c.json({ success: false, error: '檔案不存在' }, 404);
+  }
+
+  // A signed contract's signature is immutable; deleting the image would leave it "signed" without one.
+  const [signedContract] = await db.select({ id: contracts.id }).from(contracts)
+    .where(eq(contracts.digitalSignature, id)).limit(1);
+  if (signedContract) {
+    return c.json({ success: false, error: '此檔案為合約簽名，無法刪除' }, 409);
   }
 
   const deleted = await fileService.delete(id, tenantId);

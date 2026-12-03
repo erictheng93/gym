@@ -65,17 +65,21 @@ async function promoteWaitlist(tx: DbTransaction, session: {
   const promoted: string[] = [];
   const cancelled: string[] = [];
   if (seats <= 0) return { promoted, cancelled };
-  const waiting = await tx.select({ id: bookings.id, memberId: bookings.memberId, contractId: bookings.contractId,
-    overrideBy: bookings.overrideBy, memberStatus: members.status, tenantId: members.tenantId })
-    .from(bookings).innerJoin(members, eq(members.id, bookings.memberId))
-    .where(and(eq(bookings.sessionId, session.id), eq(bookings.bookingStatus, 'WAITLIST')))
-    .orderBy(bookings.waitlistPosition, bookings.bookedAt, bookings.id).for('share', { of: members });
-  const ids = waiting.flatMap(b => b.contractId ? [b.contractId] : []);
+  // Lock order is contracts before members, as in resume / transfer and the expiry cron; the
+  // reverse deadlocks with them. The session lock keeps this waitlist stable between both reads.
+  const waitingContracts = await tx.select({ contractId: bookings.contractId }).from(bookings)
+    .where(and(eq(bookings.sessionId, session.id), eq(bookings.bookingStatus, 'WAITLIST')));
+  const ids = waitingContracts.flatMap(b => b.contractId ? [b.contractId] : []);
   const locked = ids.length ? await tx.select({
     id: contracts.id, memberId: contracts.memberId, tenantId: contracts.tenantId, status: contracts.status,
     startDate: contracts.startDate, endDate: contracts.endDate, remainingCounts: contracts.remainingCounts,
   }).from(contracts).where(inArray(contracts.id, ids))
     .orderBy(desc(contracts.endDate), contracts.id).for('no key update') : [];
+  const waiting = await tx.select({ id: bookings.id, memberId: bookings.memberId, contractId: bookings.contractId,
+    overrideBy: bookings.overrideBy, memberStatus: members.status, tenantId: members.tenantId })
+    .from(bookings).innerJoin(members, eq(members.id, bookings.memberId))
+    .where(and(eq(bookings.sessionId, session.id), eq(bookings.bookingStatus, 'WAITLIST')))
+    .orderBy(bookings.waitlistPosition, bookings.bookedAt, bookings.id).for('share', { of: members });
   const byId = new Map(locked.map(c => [c.id, c]));
   const today = localToday(now);
   for (const candidate of waiting) {
@@ -254,6 +258,8 @@ export async function cancelBooking(tx: DbTransaction, input: {
   /** When set, the booking must belong to this member (member self-service). */
   memberId?: string;
   reason?: string;
+  /** Staff-initiated cancellation that must happen regardless of the 2-hour cutoff (e.g. contract transfer). */
+  ignoreCutoff?: boolean;
 }): Promise<CancelBookingResult> {
   const { branchIds, bookingId } = input;
 
@@ -304,7 +310,7 @@ export async function cancelBooking(tx: DbTransaction, input: {
   }
 
   const sessionStart = new Date(`${session.sessionDate}T${session.startTime}+08:00`);
-  if (sessionStart < new Date(Date.now() + 2 * 60 * 60 * 1000)) {
+  if (!input.ignoreCutoff && sessionStart < new Date(Date.now() + 2 * 60 * 60 * 1000)) {
     return { ok: false, status: 400, error: '課程開始前 2 小時內無法取消' } as const;
   }
 

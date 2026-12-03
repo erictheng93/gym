@@ -14,7 +14,9 @@ app.use('*', requireTenant);
 
 const createLogSchema = z.object({
   contractId: z.string().uuid(),
-  logType: z.enum(['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'RENEWAL']),
+  // PAUSE / RESUME are written only by the contract lifecycle: resume reads the latest PAUSE log
+  // to undo the end-date extension, so a manual one would change that arithmetic.
+  logType: z.enum(['EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'RENEWAL']),
   startDate: z.string(),
   endDate: z.string(),
   days: z.number().int().default(0),

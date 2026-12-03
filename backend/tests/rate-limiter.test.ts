@@ -132,6 +132,17 @@ describe('rateLimiter store cap', () => {
     vi.setSystemTime(1_000_000 + 60_001);
     expect((await hit('c')).status).toBe(200);
   });
+
+  it('does not rescan a full store before any entry can have expired', async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const hit = await freshLimiter('2');
+    expect((await hit('a')).status).toBe(200);
+    expect((await hit('b')).status).toBe(200);
+    const entries = vi.spyOn(Map.prototype, 'entries');
+    for (const key of ['c', 'd', 'e']) expect((await hit(key)).status).toBe(429);
+    expect(entries).not.toHaveBeenCalled();
+    entries.mockRestore();
+  });
 });
 
 describe('isPublicAddress', () => {

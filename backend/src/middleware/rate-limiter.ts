@@ -19,13 +19,20 @@ const MAX_KEYS = Number.isInteger(parsedMaxKeys) && parsedMaxKeys > 0 ? parsedMa
 
 const CLEANUP_INTERVAL = 60 * 1000;
 let cleanupTimer: ReturnType<typeof setInterval> | null = null;
+// Lower bound on the earliest resetAt in the store: a full store skips the
+// O(n) sweep until something can actually have expired.
+let earliestResetAt = Infinity;
 
 function pruneExpired(now: number) {
+  let next = Infinity;
   for (const [key, entry] of rateLimitStore.entries()) {
     if (entry.resetAt <= now) {
       rateLimitStore.delete(key);
+    } else if (entry.resetAt < next) {
+      next = entry.resetAt;
     }
   }
+  earliestResetAt = next;
 }
 
 /**
@@ -35,6 +42,7 @@ function pruneExpired(now: number) {
  */
 function hasRoomForNewKey(now: number): boolean {
   if (rateLimitStore.size < MAX_KEYS) return true;
+  if (now < earliestResetAt) return false;
   pruneExpired(now);
   return rateLimitStore.size < MAX_KEYS;
 }
@@ -88,6 +96,7 @@ export function rateLimiter(options: RateLimitOptions = {}): MiddlewareHandler {
       }
       entry = { count: 0, resetAt: now + windowMs };
       rateLimitStore.set(key, entry);
+      if (entry.resetAt < earliestResetAt) earliestResetAt = entry.resetAt;
     }
 
     entry.count++;
