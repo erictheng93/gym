@@ -106,6 +106,9 @@ async function promoteWaitlist(tx: DbTransaction, session: {
         contract.remainingCounts - await reservedClassCounts(tx, contract.id) < (session.deduction ?? 1)) continue;
     await tx.update(bookings).set({ bookingStatus: 'CONFIRMED', waitlistPosition: null, updatedAt: now })
       .where(eq(bookings.id, candidate.id));
+    await tx.insert(notifications).values({ tenantId: candidate.tenantId, targetMemberId: candidate.memberId,
+      notificationType: 'waitlist_promoted', title: '候補成功', referenceType: 'booking', referenceId: candidate.id,
+      message: `您在 ${session.sessionDate} 的課程候補已轉為正式預約，請準時出席；如無法參加請記得取消。` });
     promoted.push(candidate.id);
     if (promoted.length === seats) break;
   }

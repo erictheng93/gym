@@ -263,6 +263,9 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
           .where(inArray(notifications.referenceId, [created[0]!.id, created[3]!.id]));
         expect(notices).toHaveLength(2);
         expect(notices.every(n => n.targetMemberId === TEST_MEMBER_ID && n.message?.includes('已轉讓'))).toBe(true);
+        // ...and the promoted waitlister is told their booking is now confirmed.
+        const [promotedNotice] = await db.select().from(notifications).where(eq(notifications.referenceId, created[1]!.id));
+        expect(promotedNotice).toMatchObject({ targetMemberId: waiterId, notificationType: 'waitlist_promoted' });
       } finally {
         await db.delete(notifications).where(inArray(notifications.referenceId, created.map(b => b.id)));
         await db.delete(bookings).where(inArray(bookings.sessionId, [held!.id, waited!.id]));
