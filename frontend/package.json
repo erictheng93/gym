@@ -15,7 +15,7 @@
     "generate:icons": "bun run --filter '*' generate:icons",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "typecheck": "nuxi typecheck",
+    "typecheck": "bun run --filter './apps/*' typecheck",
     "typecheck:admin": "bun run --filter admin-web typecheck",
     "typecheck:member": "bun run --filter member-app typecheck",
     "typecheck:coach": "bun run --filter coach-app typecheck",

@@ -790,7 +790,8 @@ const openTerminateModal = () => {
             <div v-if="transferForm.member" class="transfer-selected" data-testid="transfer-selected">
               <div>
                 <span class="input-label">{{ PAGES.CONTRACTS.TRANSFER_SELECTED }}</span>
-                <p class="transfer-member-name">{{ transferForm.member.fullName }}
+                <p class="transfer-member-name">
+                  {{ transferForm.member.fullName }}
                   <code class="member-code">{{ transferForm.member.memberCode }}</code>
                 </p>
               </div>

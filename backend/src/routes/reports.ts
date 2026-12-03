@@ -2,7 +2,7 @@ import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { db, members, contracts, payments, branches, checkIns, classSessions, employees, jobTitles, bookings, classReviews, coachMemberAssignments, coachNotes, lessonPlans, classes } from '../db/index.js';
 import { eq, and, sql, gte, lte, count, inArray, avg, or, isNotNull } from 'drizzle-orm';
-import type { SQL } from 'drizzle-orm';
+import type { Column, SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranches, getTenantBranchIds } from '../utils/tenant-cache.js';
@@ -35,7 +35,7 @@ function paymentDayRange(startDate: string, endDate: string): SQL[] | null {
 }
 
 /** Same half-open whole-day window on any timestamp column; null for a malformed date. */
-function dayRange(column: any, startDate: string, endDate: string): SQL[] | null {
+function dayRange(column: Column, startDate: string, endDate: string): SQL[] | null {
   if (!isIsoDate(startDate) || !isIsoDate(endDate)) return null;
   return [
     sql`${column} >= ${startDate}::date`,
@@ -47,7 +47,7 @@ function dayRange(column: any, startDate: string, endDate: string): SQL[] | null
  * Optional startDate/endDate (YYYY-MM-DD, end day inclusive). Both or neither:
  * returns undefined when absent, null when malformed or only one is given.
  */
-function optionalDayRange(column: any, startDate?: string, endDate?: string): SQL[] | null | undefined {
+function optionalDayRange(column: Column, startDate?: string, endDate?: string): SQL[] | null | undefined {
   if (!startDate && !endDate) return undefined;
   if (!startDate || !endDate) return null;
   return dayRange(column, startDate, endDate);
@@ -220,7 +220,7 @@ const REPORT_COACH_EXPORT_EMPLOYEES_SELECT = {
   branchName: branches.name,
 };
 
-const buildBranchFilter = (column: any, branchIds: string[]) =>
+const buildBranchFilter = (column: Column, branchIds: string[]) =>
   branchIds.length === 1 ? eq(column, branchIds[0]) : inArray(column, branchIds);
 
 app.use('*', requireAuth);
