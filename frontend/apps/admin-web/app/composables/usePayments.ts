@@ -202,15 +202,15 @@ export const usePayments = () => {
   }
 
   /** Totals of COMPLETED payments, computed by GET /api/payments/summary */
-  const getPaymentStats = async (branchId?: string, startDate?: string, endDate?: string): Promise<PaymentSummary> => {
-    const flightKey = `${branchId || ''}_${startDate || ''}_${endDate || ''}`
+  const getPaymentStats = async (branchId?: string, startDate?: string, endDate?: string, contractId?: string): Promise<PaymentSummary> => {
+    const flightKey = `${branchId || ''}_${startDate || ''}_${endDate || ''}_${contractId || ''}`
     const existing = inFlightPaymentStatsMap.get(flightKey)
     if (existing) return existing
 
     const promise = (async () => {
       try {
         const { data } = await apiFetch<PaymentSummary>('/payments/summary', {
-          params: buildQuery({ branchId, startDate, endDate })
+          params: buildQuery({ branchId, startDate, endDate, contractId })
         })
         return {
           totalIncome: toNumber(data?.totalIncome),

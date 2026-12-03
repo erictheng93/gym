@@ -208,8 +208,8 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCampaign
 
   const [newCampaign] = await db.insert(campaigns).values({
     ...data,
-    budget: data.budget ? String(data.budget) : null,
-    actualCost: data.actualCost ? String(data.actualCost) : null,
+    budget: data.budget != null && data.budget !== '' ? String(data.budget) : null,
+    actualCost: data.actualCost != null && data.actualCost !== '' ? String(data.actualCost) : null,
     discountValue: data.discountValue ? String(data.discountValue) : null,
     tenantId,
     createdById: user.employeeId,
@@ -241,11 +241,11 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCamp
   };
 
   if (data.budget !== undefined) {
-    updateData.budget = data.budget ? String(data.budget) : null;
+    updateData.budget = data.budget !== '' ? String(data.budget) : null;
   }
 
   if (data.actualCost !== undefined) {
-    updateData.actualCost = data.actualCost ? String(data.actualCost) : null;
+    updateData.actualCost = data.actualCost !== '' ? String(data.actualCost) : null;
   }
 
   if (data.discountValue !== undefined) {
