@@ -33,7 +33,7 @@ describe('Contract Logs API', () => {
         token: authToken,
         body: JSON.stringify({
           contractId: TEST_CONTRACT_ID,
-          logType: 'PAUSE',
+          logType: 'EXTEND',
           startDate: today,
           endDate: endDateStr,
           days: 7,
@@ -46,11 +46,22 @@ describe('Contract Logs API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       expect(data.data.contractId).toBe(TEST_CONTRACT_ID);
-      expect(data.data.logType).toBe('PAUSE');
+      expect(data.data.logType).toBe('EXTEND');
       expect(data.data.daysAffected).toBe(7);
       expect(data.data.reason).toBe('Vacation');
 
       createdLogId = data.data.id;
+    });
+
+    it('refuses lifecycle PAUSE / RESUME logs: resume derives the end date from them', async () => {
+      for (const logType of ['PAUSE', 'RESUME']) {
+        const response = await authRequest('/api/contract-logs', {
+          method: 'POST',
+          token: authToken,
+          body: JSON.stringify({ contractId: TEST_CONTRACT_ID, logType, startDate: '2026-01-01', endDate: '2026-01-31', days: 30 }),
+        });
+        expect(response.status).toBe(400);
+      }
     });
 
     it('should validate required fields', async () => {
@@ -141,7 +152,7 @@ describe('Contract Logs API', () => {
     });
 
     it('should filter by logType', async () => {
-      const response = await authRequest('/api/contract-logs?logType=PAUSE', {
+      const response = await authRequest('/api/contract-logs?logType=EXTEND', {
         method: 'GET',
         token: authToken,
       });
@@ -151,7 +162,7 @@ describe('Contract Logs API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       data.data.forEach((log: { logType: string }) => {
-        expect(log.logType).toBe('PAUSE');
+        expect(log.logType).toBe('EXTEND');
       });
     });
   });

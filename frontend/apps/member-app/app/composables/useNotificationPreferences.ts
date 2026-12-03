@@ -375,6 +375,8 @@ export const useNotificationPreferences = () => {
       booking_reminder_2h: '課程提醒 (2小時前)',
       booking_cancelled: '課程取消',
       class_cancelled: '課程取消',
+      waitlist_promoted: '候補成功',
+      waitlist_cancelled: '候補取消',
       contract_expiry_7d: '會籍到期提醒 (7天)',
       contract_expiry_3d: '會籍到期提醒 (3天)',
       contract_expiry_1d: '會籍到期提醒 (1天)',
