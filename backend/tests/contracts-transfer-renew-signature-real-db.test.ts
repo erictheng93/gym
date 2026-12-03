@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { hash } from '@node-rs/argon2';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, contracts, contractLogs, payments, members, membershipPlans, files, users, sessions, bookings, classSessions, notifications } from '../src/db/index.js';
 import { fileService } from '../src/services/files.js';
@@ -271,6 +271,65 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
         await db.delete(notifications).where(inArray(notifications.referenceId, created.map(b => b.id)));
         await db.delete(bookings).where(inArray(bookings.sessionId, [held!.id, waited!.id]));
         await db.delete(classSessions).where(inArray(classSessions.id, [held!.id, waited!.id]));
+      }
+    });
+
+    // Deadlock guard: member M waits in S1 on contract B and in S2 on contract C. Cancelling the
+    // original member's S1 seat promotes the waitlist, which share-locks M until commit. If the
+    // transfer only locked C later (S2's promotion), a resume of C (locks C, then updates M) could
+    // deadlock with it. The transfer must lock C before it takes any member lock.
+    it('locks every waitlisted contract before any promotion takes a member lock', async () => {
+      const id = await createContract({ status: 'ACTIVE' });
+      const waiterId = crypto.randomUUID();
+      await db.insert(members).values({ id: waiterId, fullName: '雙候補會員', phone: '0911000004', memberCode: `PDL${waiterId.slice(0, 6)}`,
+        branchId: TEST_BRANCH_ID, status: 'ACTIVE', joinDate: today(), tenantId: TEST_TENANT_ID });
+      const contractB = await createContract({ status: 'ACTIVE', memberId: waiterId });
+      const contractC = await createContract({ status: 'PAUSED', memberId: waiterId });
+      const sessionDate = addDays(today(), 7);
+      const [s1, s2] = await db.insert(classSessions).values(['10:00', '12:00'].map(startTime => ({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate, startTime, endTime: '13:00',
+        maxCapacity: 1, currentCount: 1, waitlistCount: 1,
+      }))).returning();
+      // the transfer cancels CONFIRMED bookings in id order: S1's first
+      const [first, second] = [crypto.randomUUID(), crypto.randomUUID()].sort();
+      const created = await db.insert(bookings).values([
+        { id: first, sessionId: s1!.id, memberId: TEST_MEMBER_ID, contractId: id, bookingStatus: 'CONFIRMED' as const },
+        { id: second, sessionId: s2!.id, memberId: TEST_MEMBER_ID, contractId: id, bookingStatus: 'CONFIRMED' as const },
+        { sessionId: s1!.id, memberId: waiterId, contractId: contractB, bookingStatus: 'WAITLIST' as const, waitlistPosition: 1 },
+        { sessionId: s2!.id, memberId: waiterId, contractId: contractC, bookingStatus: 'WAITLIST' as const, waitlistPosition: 1 },
+      ]).returning();
+
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      let holding!: () => void;
+      const held = new Promise<void>(resolve => { holding = resolve; });
+      // stands in for a concurrent resume of C that has locked C and is about to update M
+      const blocker = db.transaction(async (tx) => {
+        await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.id, contractC)).for('update');
+        holding();
+        await gate;
+      });
+      try {
+        await held;
+        const transfer = post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken);
+        // wait until the transfer is parked on C's row lock
+        for (let i = 0; ; i++) {
+          const [{ waiting }] = await db.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_locks where not granted`);
+          if (waiting > 0) break;
+          if (i > 200) throw new Error('transfer never blocked on contract C');
+          await new Promise(r => setTimeout(r, 25));
+        }
+        // the transfer holds no lock on M yet, so the resume could proceed: no deadlock cycle
+        await expect(db.execute(sql`select id from members where id = ${waiterId} for update nowait`)).resolves.toBeDefined();
+        release();
+        await blocker;
+        expect((await transfer).status).toBe(201);
+      } finally {
+        release();
+        await blocker.catch(() => {});
+        await db.delete(notifications).where(inArray(notifications.referenceId, created.map(b => b.id)));
+        await db.delete(bookings).where(inArray(bookings.sessionId, [s1!.id, s2!.id]));
+        await db.delete(classSessions).where(inArray(classSessions.id, [s1!.id, s2!.id]));
       }
     });
 
