@@ -84,27 +84,27 @@ const handleSubmit = async () => {
           <label class="field" for="weight">
             <span class="field__label">體重</span>
             <div class="input-unit">
-              <input id="weight" v-model.number="form.weight" type="number" class="input" inputmode="decimal" step="0.1" min="20" max="300" placeholder="例如：65.5">
+              <input id="weight" v-model.number="form.weight" type="number" class="input" inputmode="decimal" step="0.1" min="20" max="300" placeholder="65.5">
               <span>kg</span>
             </div>
           </label>
           <label class="field" for="body_fat">
             <span class="field__label">體脂率</span>
             <div class="input-unit">
-              <input id="body_fat" v-model.number="form.body_fat" type="number" class="input" inputmode="decimal" step="0.1" min="1" max="60" placeholder="例如：18.5">
+              <input id="body_fat" v-model.number="form.body_fat" type="number" class="input" inputmode="decimal" step="0.1" min="1" max="60" placeholder="18.5">
               <span>%</span>
             </div>
           </label>
           <label class="field" for="muscle_mass">
             <span class="field__label">肌肉量</span>
             <div class="input-unit">
-              <input id="muscle_mass" v-model.number="form.muscle_mass" type="number" class="input" inputmode="decimal" step="0.1" min="10" max="150" placeholder="例如：28.0">
+              <input id="muscle_mass" v-model.number="form.muscle_mass" type="number" class="input" inputmode="decimal" step="0.1" min="10" max="150" placeholder="28.0">
               <span>kg</span>
             </div>
           </label>
           <label class="field" for="bmi">
             <span class="field__label">BMI（選填）</span>
-            <input id="bmi" v-model.number="form.bmi" type="number" class="input" inputmode="decimal" step="0.1" min="10" max="50" placeholder="例如：22.5">
+            <input id="bmi" v-model.number="form.bmi" type="number" class="input" inputmode="decimal" step="0.1" min="10" max="50" placeholder="22.5">
             <span class="field__hint">留白會自動計算</span>
           </label>
         </div>

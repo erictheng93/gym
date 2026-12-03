@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumber } from '@gym-nexus/shared/utils'
 /**
  * Workout Card Component
  * Displays a workout log summary
@@ -45,7 +46,7 @@ const handleClick = () => {
         <span v-if="workout.calories" class="entry__time">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M12 2c.5 7-1 12-4 14 1-2 1.5-4 1-7-1 3-5 6-5 10 0 3 3 5 8 5s8-2 8-5c0-3-2-5-3-7-.5 1-1 2-2 2.5 1-3 0-8-3-12.5z" />
-          </svg>{{ workout.calories }}<small>大卡</small>
+          </svg>{{ formatNumber(workout.calories) }}<small>大卡</small>
         </span>
         <span v-if="exerciseCount > 0" class="badge entry__count">{{ exerciseCount }} 項</span>
       </div>

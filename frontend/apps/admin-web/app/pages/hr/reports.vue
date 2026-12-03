@@ -599,7 +599,7 @@ const summaryStats = computed(() => {
 
 .pill--acc {
   background: var(--color-accent-light);
-  color: #0050a8;
+  color: var(--color-accent-ink);
 }
 
 .zero {

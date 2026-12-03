@@ -81,6 +81,8 @@ const formatPercent = (value: number) => {
 
 const formatNumber = (value: number) => numberFormatter.format(value)
 
+// the table carries a rank column, so list rows in rank order
+const rankedRows = computed(() => [...(report.value?.data ?? [])].sort((a, b) => a.rank - b.rank))
 const topRevenueBranches = computed(() => report.value?.ranking?.by_revenue?.slice(0, 5) || [])
 const topGrowthBranches = computed(() => report.value?.ranking?.by_growth?.slice(0, 5) || [])
 const topCheckInBranches = computed(() => report.value?.ranking?.by_check_ins?.slice(0, 5) || [])
@@ -197,7 +199,7 @@ onMounted(async () => {
         <p v-else class="caption">尚無分店資料</p>
       </section>
 
-      <section class="table-card span-8 rise" style="--i: 3">
+      <section class="table-card span-8 rise" style="--i: 3; align-self: start">
         <div class="table-toolbar"><h2 class="card__title">分店業績明細</h2></div>
         <div class="table-scroll">
           <table class="table">
@@ -213,7 +215,7 @@ onMounted(async () => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="branch in report.data" :key="branch.branch_id">
+              <tr v-for="branch in rankedRows" :key="branch.branch_id">
                 <td><span class="rank" :class="{ top: branch.rank <= 3 }">{{ branch.rank }}</span></td>
                 <td class="strong">{{ shortName(branch.branch_name) }}</td>
                 <td class="col-num strong">{{ formatCurrency(branch.current_period.revenue) }}</td>
@@ -238,7 +240,7 @@ onMounted(async () => {
           <div v-for="item in group.items" :key="item.branch_id" class="rk__row">
             <span class="medal" :class="`medal--${Math.min(item.rank, 4)}`">{{ item.rank }}</span>
             <span class="rk__n">{{ shortName(item.branch_name) }}</span>
-            <b class="num" :class="group.signed ? (item.value >= 0 ? 'pos' : 'neg') : ''">{{ group.format(item.value) }}</b>
+            <b class="num" :class="group.signed ? (item.value > 0 ? 'pos' : item.value < 0 ? 'neg' : '') : ''">{{ group.format(item.value) }}</b>
           </div>
         </div>
       </section>

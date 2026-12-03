@@ -25,7 +25,7 @@
         </div>
         <span class="display-number">{{ heroStart }}<small v-if="heroEnd">– {{ heroEnd }}</small></span>
         <h1>{{ classData.class_name || '課程詳情' }}</h1>
-        <span v-if="classCategory" class="badge badge-ink">{{ classCategory }}</span>
+        <span v-if="classCategory" class="badge badge-ink">{{ CLASS_CATEGORY_LABELS[classCategory as ClassCategoryCode] ?? classCategory }}</span>
         <div class="hero__grid">
           <div>
             <span class="caption">時長</span>
@@ -155,6 +155,7 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import { CLASS_CATEGORY_LABELS, type ClassCategoryCode } from '@gym-nexus/shared/utils'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 
 definePageMeta({

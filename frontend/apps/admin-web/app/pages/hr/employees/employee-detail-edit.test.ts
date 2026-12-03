@@ -96,7 +96,7 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
 
     expect(inputs).toContain('張三')
     expect(inputs).toContain('E00001')
-    expect(inputs).toContain('45000')
+    expect(inputs).toContain('45,000')
   })
 
   it('PATCHes updateEmployeeSchema fields incl. the saved customPermissions, and no supervisor', async () => {

@@ -16,6 +16,7 @@ const employmentTypeOptions = [
 import { validateUUIDParam } from '~/utils/validation'
 import { PERMISSION_MODULES, createEmptyPermissions } from '~/constants/permissions'
 import { MESSAGES } from '~/constants'
+import { formatNumber } from '@gym-nexus/shared/utils'
 import type { ApiJobTitle } from '~/composables/useJobTitles'
 import type { PermissionMatrix, UpdateEmployeeInput } from '~/composables/useEmployees'
 
@@ -52,6 +53,15 @@ const form = reactive({
   hire_date: '',
   basic_salary: null as number | null,
   custom_permissions: createEmptyPermissions()
+})
+
+// shown with thousands separators (NT$ prefix is rendered by the field), stored as a plain number
+const salaryText = computed({
+  get: () => (form.basic_salary == null ? '' : formatNumber(form.basic_salary)),
+  set: (v: string) => {
+    const digits = v.replace(/\D/g, '')
+    form.basic_salary = digits ? Number(digits) : null
+  }
 })
 
 const branchOptions = computed(() =>
@@ -353,7 +363,7 @@ const handleSubmit = async () => {
               <label class="field__label" for="emp-salary">基本薪資</label>
               <div class="affix">
                 <span class="pre">NT$</span>
-                <input id="emp-salary" v-model.number="form.basic_salary" type="number" class="input" placeholder="請輸入金額" min="0" />
+                <input id="emp-salary" v-model="salaryText" type="text" inputmode="numeric" class="input" placeholder="請輸入金額" />
               </div>
             </div>
           </div>

@@ -251,7 +251,7 @@ const lineChart = (
     options: softChartOptions({
       scales: {
         x: { ticks: { color: tick, maxTicksLimit: 6 } },
-        y: { min: range.min, max: range.max, grid: { color: ink ? INK_GRID : c.grid }, ticks: { color: tick, font: { size: 12 }, maxTicksLimit: 4, precision: 0, callback: (v: any) => format(Number(v)) } }
+        y: { min: range.min, max: range.max, grid: { color: ink ? INK_GRID : c.grid }, ticks: { color: tick, font: { size: 12 }, maxTicksLimit: 4, includeBounds: false, precision: 0, callback: (v: any) => format(Number(v)) } }
       },
       layout: { padding: { top: 18, right: 18 } }
     }),
@@ -396,7 +396,7 @@ const toList = (rows: any[], key: string, labelOf: (k: string) => string, colorO
 const memberStatusList = computed(() => toList(memberStatusData.value, 'status', getStatusLabel,
   k => ({ ACTIVE: 'var(--color-success)', SUSPENDED: 'var(--color-warning)', EXPIRED: 'var(--color-error)' }[k] || 'var(--color-text-tertiary)')))
 const contractTypeList = computed(() => toList(contractTypeData.value, 'contract_type', getContractTypeLabel,
-  (_, i) => (i === 0 ? 'var(--color-purple)' : 'color-mix(in srgb, var(--color-purple) 30%, transparent)')))
+  (_, i) => (i === 0 ? 'var(--color-purple)' : 'var(--color-teal-ink)')))
 const genderList = computed(() => toList(genderDistributionData.value, 'gender', getGenderLabel,
   k => ({ MALE: 'var(--color-accent)', FEMALE: 'var(--color-purple)' }[k] || 'var(--color-text-tertiary)')))
 

@@ -1,7 +1,3 @@
-<script lang="ts">
-const contractDateFormatter = new Intl.DateTimeFormat('zh-TW')
-</script>
-
 <script setup lang="ts">
 import { CONTRACT_STATUS_LABELS, CONTRACT_PAYMENT_STATUS_LABELS, type MemberContract } from '~/composables/useMemberContracts'
 
@@ -24,11 +20,11 @@ onMounted(() => {
   loadContracts()
 })
 
-const formatDate = (dateStr: string | null) => {
+const fmtDate = (dateStr: string | null) => {
   if (!dateStr) return '-'
   const d = new Date(dateStr)
   if (Number.isNaN(d.getTime())) return '-'
-  return contractDateFormatter.format(d)
+  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
 }
 
 const statusLabels = CONTRACT_STATUS_LABELS
@@ -92,7 +88,7 @@ const paymentBadge = (c: MemberContract) =>
           </div>
           <dl class="kv">
             <div><dt>合約編號</dt><dd class="mono">{{ hero.contractNo }}</dd></div>
-            <div><dt>有效期間</dt><dd>{{ formatDate(hero.startDate) }} ~<br>{{ formatDate(hero.endDate) }}</dd></div>
+            <div><dt>有效期間</dt><dd>{{ fmtDate(hero.startDate) }} ~ {{ fmtDate(hero.endDate) }}</dd></div>
             <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(hero)">{{ paymentLabels[hero.paymentStatus] || hero.paymentStatus }}</span></dd></div>
           </dl>
         </div>
@@ -116,7 +112,7 @@ const paymentBadge = (c: MemberContract) =>
             <div><b>{{ contract.remainingCounts ?? 0 }} 次</b><span>剩餘次數</span></div>
           </div>
           <dl class="c2__grid">
-            <div class="w"><dt>有效期間</dt><dd>{{ formatDate(contract.startDate) }} ~ {{ formatDate(contract.endDate) }}</dd></div>
+            <div class="w"><dt>有效期間</dt><dd>{{ fmtDate(contract.startDate) }} ~ {{ fmtDate(contract.endDate) }}</dd></div>
             <div><dt>合約編號</dt><dd class="mono">{{ contract.contractNo }}</dd></div>
             <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(contract)">{{ paymentLabels[contract.paymentStatus] || contract.paymentStatus }}</span></dd></div>
           </dl>

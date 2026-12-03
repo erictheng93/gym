@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumber } from '@gym-nexus/shared/utils'
 /**
  * Workouts List Page
  * View workout history
@@ -85,7 +86,7 @@ const navigateToNew = () => {
         <section class="card card-pad rise" style="--i: 2">
           <div class="stat">
             <span class="stat__label">消耗卡路里</span>
-            <span class="stat__value">{{ stats.total_calories }}<small>大卡</small></span>
+            <span class="stat__value">{{ formatNumber(stats.total_calories) }}<small>大卡</small></span>
           </div>
         </section>
       </div>

@@ -373,7 +373,7 @@ const getActionLabel = (action: string) => {
     <div v-if="activeTab === 'my-requests'" class="tab-content">
       <!-- Filters -->
       <div class="filters-bar">
-        <select v-model="selectedStatus" class="input filter-select">
+        <select v-model="selectedStatus" class="input select filter-select">
           <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
             {{ opt.label }}
           </option>

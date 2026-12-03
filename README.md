@@ -221,7 +221,7 @@ COACH_JWT_SECRET=your-coach-jwt-secret
 API_BASE_URL=http://localhost:8056
 ```
 
-其餘整合依需求設定：Email (`EMAIL_*`)、Web Push (`VAPID_*`)、簡訊 (`MITAKE_*`)、金流 (`STRIPE_*`、`ECPAY_*`、`LINEPAY_*`)、社群登入 (`GOOGLE_*`、`LINE_CHANNEL_*`、`APPLE_*`)。
+其餘整合依需求設定：Email (`SMTP_*`)、檔案儲存 (`R2_*`)、LINE 推播 (`LINE_CHANNEL_ACCESS_TOKEN`)、Web Push (`VAPID_*`)、簡訊 (`MITAKE_*`)、金流 (`STRIPE_*`、`ECPAY_*`、`LINEPAY_*`)、社群登入 (`GOOGLE_*`、`LINE_CHANNEL_*`、`APPLE_*`)。
 
 ---
 

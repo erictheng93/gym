@@ -227,7 +227,7 @@ const viewMember = (memberId: string | undefined) => {
               <td>
                 <div class="cell__main">
                   <span class="cell__title">{{ row.class?.name }}</span>
-                  <span class="cell__sub num">{{ row.session?.sessionDate }} {{ row.session?.startTime?.substring(0, 5) }}</span>
+                  <span class="cell__sub num">{{ row.session?.sessionDate ? formatDate(row.session.sessionDate) : '' }} {{ row.session?.startTime?.substring(0, 5) }}</span>
                 </div>
               </td>
               <td class="num text-secondary hide-mobile">

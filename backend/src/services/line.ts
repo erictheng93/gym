@@ -82,11 +82,13 @@ type LineMessage = FlexMessage | TextMessage;
 // Module State
 // -----------------------------------------------------------------------------
 
+// Loaded from env at startup; initLineService can still override (tests).
+// Nothing called initLineService, so the env credentials were ignored.
 let config: LineConfig = {
-  channelAccessToken: null,
-  channelSecret: null,
+  channelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || null,
+  channelSecret: process.env.LINE_MESSAGING_CHANNEL_SECRET || null,
 };
-let initialized = false;
+let initialized = !!config.channelAccessToken;
 
 // -----------------------------------------------------------------------------
 // Initialization

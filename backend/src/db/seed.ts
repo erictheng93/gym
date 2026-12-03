@@ -4,6 +4,7 @@ import { tenants, branches, jobTitles, users, employees, members, memberCredenti
 import { hash } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import { seedDemo } from './seed-demo.js';
+import { recalculateContractPayment } from '../services/contract-payment.js';
 
 const ARGON2_OPTIONS = {
   memoryCost: 19456,
@@ -344,6 +345,12 @@ async function seed() {
   console.log();
 
   await seedDemo(tenant.id);
+
+  // Seed inserts payments directly; derive each contract's paid amount and status the way the app does
+  const allContracts = await db.select({ id: contracts.id }).from(contracts).where(eq(contracts.tenantId, tenant.id));
+  await db.transaction(async (tx) => {
+    for (const c of allContracts) await recalculateContractPayment(tx, c.id, tenant.id);
+  });
 
   // 總結
   console.log('═'.repeat(50));

@@ -74,13 +74,14 @@ openssl rand -hex 32
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `EMAIL_TRANSPORT` | No | `smtp` | Email transport type |
-| `EMAIL_FROM` | No | - | From address (e.g., `Gym Nexus <noreply@example.com>`) |
-| `EMAIL_SMTP_HOST` | If using SMTP | - | SMTP server host |
-| `EMAIL_SMTP_PORT` | If using SMTP | `587` | SMTP port |
-| `EMAIL_SMTP_USER` | If using SMTP | - | SMTP username |
-| `EMAIL_SMTP_PASSWORD` | If using SMTP | - | SMTP password |
-| `EMAIL_SMTP_SECURE` | No | `false` | Use TLS |
+| `SMTP_HOST` | If sending email | - | SMTP server host; empty disables sending (emails are skipped with a warning) |
+| `SMTP_PORT` | No | `587` | SMTP port |
+| `SMTP_USER` | If using SMTP | - | SMTP username |
+| `SMTP_PASSWORD` | If using SMTP | - | SMTP password |
+| `SMTP_SECURE` | No | `false` | Use TLS |
+| `SMTP_FROM` | No | `noreply@gym-nexus.com` | From address (e.g., `Gym Nexus <noreply@example.com>`) |
+
+> The Docker Compose files still accept the legacy `EMAIL_SMTP_*` / `EMAIL_FROM` names as a fallback; rename them when convenient.
 
 ### Push Notifications (VAPID)
 
@@ -99,8 +100,8 @@ npx web-push generate-vapid-keys
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `LINE_CHANNEL_ACCESS_TOKEN` | If using LINE | - | Channel access token |
-| `LINE_MESSAGING_CHANNEL_SECRET` | If using LINE | - | Channel secret |
+| `LINE_CHANNEL_ACCESS_TOKEN` | If using LINE | - | Default channel access token (a branch's own token in notification settings takes precedence) |
+| `LINE_MESSAGING_CHANNEL_SECRET` | If using LINE | - | Default channel secret |
 
 ### SMS (Mitake - Taiwan)
 
@@ -144,17 +145,19 @@ without Mitake credentials (env or per-branch) production answers
 | `LINEPAY_CHANNEL_ID` | If using LINE Pay | Channel ID |
 | `LINEPAY_CHANNEL_SECRET` | If using LINE Pay | Channel secret |
 
-### File Storage (S3/R2)
+### File Storage (Cloudflare R2)
+
+R2 is enabled only when `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are all set; the endpoint is derived as `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `S3_BUCKET` | If using S3 | - | Bucket name |
-| `S3_REGION` | If using S3 | `auto` | Region |
-| `S3_ACCESS_KEY` | If using S3 | - | Access key |
-| `S3_SECRET_KEY` | If using S3 | - | Secret key |
-| `S3_ENDPOINT` | If using R2 | - | Custom endpoint for R2 |
 | `R2_ACCOUNT_ID` | If using R2 | - | Cloudflare account ID |
-| `R2_PUBLIC_URL` | If using R2 | - | Public URL for files |
+| `R2_ACCESS_KEY_ID` | If using R2 | - | R2 API token access key |
+| `R2_SECRET_ACCESS_KEY` | If using R2 | - | R2 API token secret |
+| `R2_BUCKET` | No | `gym-nexus-files` | Bucket name |
+| `R2_PUBLIC_URL` | No | - | Public URL for files |
+
+> The Docker Compose files still accept the legacy `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` as a fallback. `S3_ENDPOINT` and `S3_REGION` are no longer used: set `R2_ACCOUNT_ID` instead.
 
 ### OAuth Providers
 

@@ -75,12 +75,11 @@ CORS_ORIGIN=https://admin.gym-nexus.com,https://member.gym-nexus.com,https://coa
 TRUST_PROXY=1
 
 # Email (Amazon SES recommended)
-EMAIL_TRANSPORT=smtp
-EMAIL_FROM=Gym Nexus <noreply@gym-nexus.com>
-EMAIL_SMTP_HOST=email-smtp.ap-northeast-1.amazonaws.com
-EMAIL_SMTP_PORT=587
-EMAIL_SMTP_USER=<ses-smtp-username>
-EMAIL_SMTP_PASSWORD=<ses-smtp-password>
+SMTP_FROM=Gym Nexus <noreply@gym-nexus.com>
+SMTP_HOST=email-smtp.ap-northeast-1.amazonaws.com
+SMTP_PORT=587
+SMTP_USER=<ses-smtp-username>
+SMTP_PASSWORD=<ses-smtp-password>
 
 # Push Notifications
 VAPID_PUBLIC_KEY=<generated-vapid-public-key>
@@ -96,11 +95,10 @@ MITAKE_USERNAME=<username>
 MITAKE_PASSWORD=<password>
 
 # File Storage (Cloudflare R2)
-S3_BUCKET=gym-nexus-files
-S3_REGION=auto
-S3_ACCESS_KEY=<r2-access-key>
-S3_SECRET_KEY=<r2-secret-key>
-S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+R2_ACCOUNT_ID=<account-id>
+R2_BUCKET=gym-nexus-files
+R2_ACCESS_KEY_ID=<r2-access-key>
+R2_SECRET_ACCESS_KEY=<r2-secret-key>
 R2_PUBLIC_URL=https://files.gym-nexus.com
 
 # Payment (if using)

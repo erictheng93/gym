@@ -56,7 +56,7 @@ const isHeadquarter = computed(() => {
 
 // 營收目標：僅 admin / super_admin 可設定
 const canEditTargets = computed(() =>
-  mounted.value && user.value?.role === 'admin' || user.value?.role === 'super_admin'
+  mounted.value && (user.value?.role === 'admin' || user.value?.role === 'super_admin')
 )
 
 const saveTarget = async (branchId: string, amount: number) => {

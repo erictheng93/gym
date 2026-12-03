@@ -227,7 +227,7 @@ const handleSubmit = async () => {
             <div class="input-group required full-width">
               <label class="input-label">{{ PAGES.CONTRACTS.SELECT_MEMBER }}</label>
               <input v-model="memberQuery" type="search" class="input" aria-label="搜尋會員" placeholder="搜尋姓名、會員編號或電話" />
-              <select v-model="form.member_id" class="input" :class="{ 'input-error': errors.member_id }">
+              <select v-model="form.member_id" class="input select" :class="{ 'input-error': errors.member_id }">
                 <option value="">{{ PAGES.CONTRACTS.SELECT_MEMBER_PLACEHOLDER }}</option>
                 <option v-for="member in members" :key="member.id" :value="member.id">
                   {{ member.fullName }} ({{ member.memberCode }})
@@ -238,7 +238,7 @@ const handleSubmit = async () => {
 
             <div class="input-group required">
               <label class="input-label">{{ PAGES.CONTRACTS.SELECT_PLAN }}</label>
-              <select v-model="form.plan_id" class="input" :class="{ 'input-error': errors.plan_id }">
+              <select v-model="form.plan_id" class="input select" :class="{ 'input-error': errors.plan_id }">
                 <option value="">{{ PAGES.CONTRACTS.SELECT_PLAN_PLACEHOLDER }}</option>
                 <option v-for="plan in plans" :key="plan.id" :value="plan.id">
                   {{ plan.name }} - {{ formatCurrency(plan.price ?? 0) }}
@@ -249,7 +249,7 @@ const handleSubmit = async () => {
 
             <div class="input-group required">
               <label class="input-label">{{ PAGES.CONTRACTS.SELECT_BRANCH }}</label>
-              <select v-model="form.branch_id" class="input" :class="{ 'input-error': errors.branch_id }">
+              <select v-model="form.branch_id" class="input select" :class="{ 'input-error': errors.branch_id }">
                 <option value="">{{ PAGES.CONTRACTS.SELECT_BRANCH_PLACEHOLDER }}</option>
                 <option v-for="branch in branches" :key="branch.id" :value="branch.id">
                   {{ branch.name }}

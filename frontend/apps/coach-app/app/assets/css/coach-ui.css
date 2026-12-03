@@ -27,4 +27,5 @@
 
 /* Dark mode: outlines that must stay visible on dark surfaces */
 .dark .dif .chip:not([aria-pressed='true']) { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28); }
-.dark button.add { border-color: rgba(255, 255, 255, 0.28); }
+.dark button.add,
+.dark button.el__add { border-color: rgba(255, 255, 255, 0.28); }

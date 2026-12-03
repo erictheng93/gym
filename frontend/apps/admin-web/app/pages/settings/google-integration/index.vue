@@ -286,6 +286,7 @@ const copyToClipboard = async (text: string) => {
 .status--lavender { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
 .status--peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
 .status__icon { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.7); color: inherit; flex-shrink: 0; }
+[data-theme='dark'] .status__icon { background: rgba(255, 255, 255, 0.14); }
 .status h2 { font-size: 20px; font-weight: 700; color: inherit; }
 .status p { margin-top: 2px; color: inherit; font-size: 14px; }
 

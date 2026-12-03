@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumber } from '@gym-nexus/shared/utils'
 /**
  * Fitness Dashboard Page
  * Overview of goals, measurements, and workouts
@@ -130,7 +131,7 @@ const todayLabel = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numer
           </div>
           <div class="legend-item">
             <span class="legend-k"><i style="background: var(--color-warning)" />消耗熱量</span>
-            <span class="legend-v">{{ workoutStats?.total_calories || 0 }}<small>大卡</small></span>
+            <span class="legend-v">{{ formatNumber(workoutStats?.total_calories || 0) }}<small>大卡</small></span>
           </div>
         </div>
         <NuxtLink to="/fitness/workouts" class="hero-link">

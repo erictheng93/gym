@@ -233,8 +233,9 @@ const handleSubmit = async () => {
           <p class="eyebrow">活動預覽</p>
           <div class="dur__type"><span class="badge badge--dot badge-warning">{{ typeLabel }}</span></div>
           <div class="title-3 dur__name">{{ formData.name || '未命名活動' }}</div>
-          <span class="display-number">{{ durationDays ?? '—' }}<small v-if="durationDays">天</small></span>
-          <div class="dur__bar"><i /></div>
+          <span v-if="durationDays" class="display-number">{{ durationDays }}<small>天</small></span>
+          <span v-else class="footnote">選擇開始與結束日期後顯示活動天數</span>
+          <div v-if="durationDays" class="dur__bar"><i /></div>
           <div class="dur__dates">
             <span>{{ formatDay(formData.startDate) }}</span>
             <span>{{ formatDay(formData.endDate) }}</span>

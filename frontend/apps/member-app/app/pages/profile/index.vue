@@ -305,7 +305,7 @@ onMounted(() => {
         <span>合約狀態</span>
       </div>
       <div>
-        <b>{{ member?.branch_name || '-' }}</b>
+        <b>{{ member?.branch_name?.replace(/^Gym Nexus\s*/, '') || '-' }}</b>
         <span>所屬分店</span>
       </div>
     </section>

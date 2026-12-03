@@ -9,6 +9,11 @@ definePageMeta({
 })
 
 const router = useRouter()
+const { user } = useAuth()
+// Creating tenants is platform-level; the session user only exists on the client, so decide after mount
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
+const isSuperAdmin = computed(() => user.value?.role === 'super_admin')
 const config = useRuntimeConfig()
 const apiBaseUrl = config.public?.apiBaseUrl || 'http://localhost:8056'
 
@@ -178,7 +183,9 @@ const handleCancel = () => {
       </div>
     </header>
 
-    <div class="new-layout">
+    <AdminPlatformOnly v-if="mounted && !isSuperAdmin" />
+
+    <div v-else-if="mounted" class="new-layout">
       <form class="card card--flush rise" style="--i: 1" @submit.prevent="handleSubmit">
         <div class="form-section">
           <h2 class="form-section__title">基本資訊</h2>
