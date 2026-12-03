@@ -1,11 +1,14 @@
 /**
  * E2E Tests for Member Fitness Goals
- * Seed data has no goals for member1, so the empty state is asserted.
+ * Seed: member1 has 2 IN_PROGRESS goals and 1 ACHIEVED goal, none abandoned.
+ * The empty state of the active tab is asserted with the goals list mocked empty.
  */
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { loginAsMember, goto } from '../fixtures/auth'
 
 test.describe('Member Fitness Goals', () => {
+  const statusTabs = (page: Page) => page.getByRole('group', { name: '目標狀態' })
+
   test.beforeEach(async ({ page }) => {
     await loginAsMember(page)
     await goto(page, '/fitness/goals')
@@ -13,35 +16,38 @@ test.describe('Member Fitness Goals', () => {
 
   test('should display goals page with status tabs', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: '健身目標' })).toBeVisible()
-    await expect(page.getByRole('button', { name: /進行中/ })).toHaveClass(/active/)
-    await expect(page.getByRole('button', { name: '已達成' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '已放棄' })).toBeVisible()
+    await expect(statusTabs(page).getByRole('button', { name: /進行中/ })).toHaveAttribute('aria-pressed', 'true')
+    await expect(statusTabs(page).getByRole('button', { name: '已達成' })).toBeVisible()
+    await expect(statusTabs(page).getByRole('button', { name: '已放棄' })).toBeVisible()
   })
 
   test('should show empty state with create button on active tab', async ({ page }) => {
+    await page.route(/\/api\/member\/goals(\?|$)/, route => route.fulfill({ json: { success: true, data: { goals: [] } } }))
+    await goto(page, '/fitness/goals')
     await expect(page.getByRole('heading', { name: '沒有進行中的目標' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '設定目標' })).toBeVisible()
+    // the header add button is also named 設定目標; the empty-state CTA is the one with visible text
+    await expect(page.getByRole('button', { name: '設定目標' }).filter({ hasText: '設定目標' })).toBeVisible()
   })
 
   test('should switch between tabs', async ({ page }) => {
-    const achievedTab = page.getByRole('button', { name: '已達成' })
+    const achievedTab = statusTabs(page).getByRole('button', { name: '已達成' })
     await achievedTab.click()
-    await expect(achievedTab).toHaveClass(/active/)
-    await expect(page.getByRole('heading', { name: '還沒有達成的目標' })).toBeVisible()
+    await expect(achievedTab).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('heading', { name: '十月每週至少運動 3 次' })).toBeVisible()
 
-    const abandonedTab = page.getByRole('button', { name: '已放棄' })
+    const abandonedTab = statusTabs(page).getByRole('button', { name: '已放棄' })
     await abandonedTab.click()
-    await expect(abandonedTab).toHaveClass(/active/)
+    await expect(abandonedTab).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByRole('heading', { name: '沒有放棄的目標' })).toBeVisible()
   })
 
   test('should navigate back to fitness page', async ({ page }) => {
-    await page.locator('a.back-btn').click()
+    await page.getByRole('link', { name: '返回' }).click()
     await expect(page).toHaveURL(/\/fitness$/)
   })
 
   test('should navigate to new goal form and show its fields', async ({ page }) => {
-    await page.locator('.add-btn').click()
+    await page.getByRole('button', { name: '設定目標' }).click()
 
     await expect(page).toHaveURL(/\/fitness\/goals\/new$/)
     await expect(page.getByRole('heading', { name: '設定目標' })).toBeVisible()

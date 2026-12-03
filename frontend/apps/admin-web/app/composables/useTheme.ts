@@ -2,6 +2,8 @@ import { STORAGE_KEYS } from '~/constants'
 
 export const useTheme = () => {
   const userTheme = useState<'light' | 'dark' | 'system'>(STORAGE_KEYS.THEME, () => 'light')
+  // Restore the saved choice once per app, not on every component that calls useTheme()
+  const restored = useState('theme-restored', () => false)
 
   const isDark = computed(() => {
     if (import.meta.server) {
@@ -30,8 +32,11 @@ export const useTheme = () => {
 
   // Apply theme to document (client-side only)
   onMounted(() => {
-    const stored = globalThis.localStorage?.getItem(STORAGE_KEYS.THEME)
-    if (stored === 'light' || stored === 'dark' || stored === 'system') userTheme.value = stored
+    if (!restored.value) {
+      restored.value = true
+      const stored = globalThis.localStorage?.getItem(STORAGE_KEYS.THEME)
+      if (stored === 'light' || stored === 'dark' || stored === 'system') userTheme.value = stored
+    }
 
     const applyTheme = () => {
       globalThis.localStorage?.setItem(STORAGE_KEYS.THEME, userTheme.value)

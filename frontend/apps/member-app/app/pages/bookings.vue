@@ -232,8 +232,8 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
     </Transition>
 
     <div class="segmented sb rise" style="--i:1" role="tablist">
-      <button type="button" role="tab" :aria-pressed="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
-      <button type="button" role="tab" :aria-pressed="activeTab === 'my-bookings'" @click="activeTab = 'my-bookings'">
+      <button type="button" role="tab" :aria-selected="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
+      <button type="button" role="tab" :aria-selected="activeTab === 'my-bookings'" @click="activeTab = 'my-bookings'">
         我的預約
         <span v-if="upcomingBookings.length > 0" class="seg-count">{{ upcomingBookings.length }}</span>
       </button>

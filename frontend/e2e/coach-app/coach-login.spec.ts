@@ -12,11 +12,11 @@ test.describe('Coach Login Flow', () => {
   })
 
   test('should display login form', async ({ page }) => {
-    await expect(page.locator('h1')).toHaveText('GymNexus')
+    await expect(page.getByRole('heading', { level: 1, name: '歡迎回來' })).toBeVisible()
     await expect(page.getByText('教練端 COACH')).toBeVisible()
 
     await expect(page.getByLabel('帳號')).toBeVisible()
-    await expect(page.getByLabel('密碼')).toBeVisible()
+    await expect(page.getByLabel('密碼', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '登入系統' })).toBeVisible()
   })
 
@@ -36,7 +36,7 @@ test.describe('Coach Login Flow', () => {
     await page.locator('#password').fill('wrongpassword')
     await page.getByRole('button', { name: '登入系統' }).click()
 
-    await expect(page.locator('.error-alert')).toBeVisible()
+    await expect(page.getByRole('alert')).toBeVisible()
     await expect(page).toHaveURL(/\/login/)
   })
 
@@ -59,7 +59,7 @@ test.describe('Coach Login Flow', () => {
   test('should logout successfully', async ({ page }) => {
     await loginAsCoach(page)
 
-    await page.locator('.menu-button').click()
+    await page.getByRole('button', { name: '開啟選單' }).click()
     await page.getByRole('button', { name: '登出' }).click()
 
     await expect(page).toHaveURL(/\/login/)

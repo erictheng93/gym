@@ -43,7 +43,7 @@
         <span class="caption">{{ classData.bookings.length }} 位學員</span>
       </div>
       <p v-if="!classData.bookings.length" class="muted">尚無學員預約</p>
-      <div v-for="(booking, idx) in classData.bookings" :key="booking.id" class="card stu rise" :style="{ '--i': idx + 3 }">
+      <div v-for="(booking, idx) in classData.bookings" :key="booking.id" class="card stu rise" role="group" :aria-label="booking.member_name" :style="{ '--i': idx + 3 }">
         <div class="stu__h">
           <span class="avatar avatar--peach">{{ booking.member_name?.charAt(0) }}</span>
           <div class="list-row__main">

@@ -248,7 +248,7 @@ onMounted(async () => {
             {{ branch.name }}
           </option>
         </select>
-        <div class="segmented">
+        <div class="segmented" role="group" aria-label="期間">
           <button
             v-for="period in PERIOD_TABS"
             :key="period.value"
@@ -288,7 +288,7 @@ onMounted(async () => {
           </div>
         </div>
         <div class="hero-chart">
-          <p class="eyebrow ink-eyebrow">{{ PAGES.REPORTS.REVENUE_TREND }} · {{ MESSAGES.TIME.RECENT_6_MONTHS }}</p>
+          <p class="eyebrow ink-eyebrow" role="heading" aria-level="2">{{ PAGES.REPORTS.REVENUE_TREND }} · {{ MESSAGES.TIME.RECENT_6_MONTHS }}</p>
           <div class="chart-box">
             <canvas ref="trendCanvas" />
           </div>

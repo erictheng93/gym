@@ -22,30 +22,31 @@ test.describe('Students List', () => {
 
   test('should display filter pills', async ({ page }) => {
     for (const label of ['全部', '主教練', '副教練', '有效合約']) {
-      await expect(page.locator('.filter-pill', { hasText: label })).toBeVisible()
+      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible()
     }
   })
 
   test('should mark the role filter pill active when clicked', async ({ page }) => {
-    const primary = page.locator('.filter-pill', { hasText: '主教練' })
+    const primary = page.getByRole('button', { name: '主教練', exact: true })
     await primary.click()
 
-    await expect(primary).toHaveClass(/active/)
-    await expect(page.locator('.filter-pill', { hasText: '全部' })).not.toHaveClass(/active/)
+    await expect(primary).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveAttribute('aria-pressed', 'false')
   })
 
-  test('should show the clear button once a search query is typed', async ({ page }) => {
-    const searchInput = page.getByPlaceholder('搜尋學員姓名、電話或會員編號')
+  // The redesign dropped the custom clear button; the type=search input clears natively with Escape
+  test('should clear the search query with Escape once typed', async ({ page }) => {
+    const searchInput = page.getByRole('searchbox', { name: '搜尋學員' })
     await searchInput.fill('測試')
+    await expect(searchInput).toHaveValue('測試')
 
-    await expect(page.locator('.search-clear')).toBeVisible()
-    await page.locator('.search-clear').click()
+    await searchInput.press('Escape')
     await expect(searchInput).toHaveValue('')
   })
 
   test('should show a loaded list or the empty state', async ({ page }) => {
     await expect(
-      page.locator('.student-item').first().or(page.getByText('尚未有指派的學員')),
+      page.locator('.list-row').first().or(page.getByText('尚未有指派的學員')),
     ).toBeVisible()
   })
 })

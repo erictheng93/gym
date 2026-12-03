@@ -28,13 +28,13 @@ test.describe('BI 報表', () => {
 
   test('營運報表期間切換會改變選取狀態', async ({ page }) => {
     await goto(page, '/reports')
-    const tabs = page.locator('.period-tabs button')
+    const tabs = page.getByRole('group', { name: '期間' }).getByRole('button')
     await expect(tabs.first()).toBeVisible()
 
     const last = tabs.last()
     await last.click()
-    await expect(last).toHaveClass(/active/)
-    await expect(tabs.first()).not.toHaveClass(/active/)
+    await expect(last).toHaveAttribute('aria-pressed', 'true')
+    await expect(tabs.first()).toHaveAttribute('aria-pressed', 'false')
   })
 
   test('較慢的舊報表不會覆蓋新期間的數字', async ({ page }) => {
@@ -52,8 +52,8 @@ test.describe('BI 報表', () => {
     try {
       await goto(page, '/reports')
       await expect.poll(() => oldRequests).toBe(2)
-      await page.locator('.period-tabs button').first().click()
-      const revenue = page.locator('.metric-value').first()
+      await page.getByRole('group', { name: '期間' }).getByRole('button').first().click()
+      const revenue = page.locator('.hero-number .display-number')
       await expect(revenue).toContainText('456')
       release()
       await expect.poll(() => finished).toBe(2)
@@ -68,7 +68,11 @@ test.describe('BI 報表', () => {
     await goto(page, '/admin/member-analytics')
 
     await expect(page.getByRole('heading', { level: 1, name: '會員分析' })).toBeVisible()
-    for (const name of ['總會員數', '活躍會員', '流失率', '年齡分佈', '性別分佈']) {
+    // Stat tiles are labelled cards, not headings; chart cards have h2 titles
+    for (const label of ['總會員數', '活躍會員', '流失率']) {
+      await expect(page.getByText(label).first()).toBeVisible()
+    }
+    for (const name of ['年齡分佈', '性別分佈']) {
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
     }
   })

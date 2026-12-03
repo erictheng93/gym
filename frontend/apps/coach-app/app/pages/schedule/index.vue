@@ -20,7 +20,7 @@
       </button>
     </div>
 
-    <section v-if="schedule && !loading" class="card sum rise" style="--i: 2">
+    <section v-if="schedule && !loading" class="card sum rise" style="--i: 2" aria-label="本週統計">
       <div class="stat">
         <span class="stat__label">本週課程</span>
         <span class="metric">{{ weekStats.total }}</span>
@@ -50,6 +50,9 @@
         :key="day.date"
         class="day rise"
         :class="{ 'day--today': isToday(day.date) }"
+        role="group"
+        :aria-label="`${formatWeekday(day.date)}${isToday(day.date) ? ' · 今天' : ''}`"
+        :aria-current="isToday(day.date) ? 'date' : undefined"
       >
         <div class="day__h">
           <span class="day__d">{{ Number(day.date.slice(8)) }}</span>

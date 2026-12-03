@@ -16,7 +16,7 @@ test.describe('Member Entry (QR Code)', () => {
   })
 
   test('should display countdown timer', async ({ page }) => {
-    await expect(page.getByRole('timer')).toContainText(/\d+(秒|:\d{2})/)
+    await expect(page.getByRole('timer')).toHaveAccessibleName(/剩餘 \d+ 秒/)
   })
 
   test('should have an accessible refresh button', async ({ page }) => {
@@ -24,8 +24,9 @@ test.describe('Member Entry (QR Code)', () => {
   })
 
   test('should display active membership status', async ({ page }) => {
-    await expect(page.getByRole('heading', { name: '會籍狀態' })).toBeVisible()
-    await expect(page.locator('.list-row').filter({ hasText: '會員狀態' })).toContainText('有效會員')
+    const status = page.getByRole('link', { name: /會籍狀態/ })
+    await expect(status).toBeVisible()
+    await expect(status).toContainText('有效會員')
   })
 
   test.describe('Quick Actions', () => {

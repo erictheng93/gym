@@ -18,7 +18,7 @@ test.describe('Library Page', () => {
   })
 
   test('should display add button linking to /library/new', async ({ page }) => {
-    await expect(page.locator('.add-button')).toHaveAttribute('href', '/library/new')
+    await expect(page.getByRole('link', { name: '新增教學資源' })).toHaveAttribute('href', '/library/new')
   })
 
   test('should display type segmented control', async ({ page }) => {
@@ -36,7 +36,7 @@ test.describe('Library Page', () => {
 
   test('should show materials grid or empty state', async ({ page }) => {
     await expect(
-      page.locator('.materials-grid').or(page.getByText('沒有找到教學資源')),
+      page.locator('a[href^="/library/"]:not([href="/library/new"])').first().or(page.getByText('沒有找到教學資源')),
     ).toBeVisible()
   })
 
@@ -44,18 +44,18 @@ test.describe('Library Page', () => {
     const exercise = page.getByRole('button', { name: '動作', exact: true })
     await exercise.click()
 
-    await expect(exercise).toHaveClass(/active/)
-    await expect(page.getByRole('button', { name: '全部', exact: true })).not.toHaveClass(/active/)
+    await expect(exercise).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: '全部', exact: true })).toHaveAttribute('aria-pressed', 'false')
   })
 
   test('should toggle the difficulty filter pill', async ({ page }) => {
     const beginner = page.getByRole('button', { name: '初階', exact: true })
 
     await beginner.click()
-    await expect(beginner).toHaveClass(/active/)
+    await expect(beginner).toHaveAttribute('aria-pressed', 'true')
 
     await beginner.click()
-    await expect(beginner).not.toHaveClass(/active/)
+    await expect(beginner).toHaveAttribute('aria-pressed', 'false')
   })
 })
 
@@ -66,7 +66,7 @@ test.describe('Create Material', () => {
 
   test('should navigate to new material page from the add button', async ({ page }) => {
     await goto(page, '/library')
-    await page.locator('.add-button').click()
+    await page.getByRole('link', { name: '新增教學資源' }).click()
 
     await expect(page).toHaveURL(/\/library\/new/)
     await expect(page.locator('h1')).toHaveText('新增教學資源')

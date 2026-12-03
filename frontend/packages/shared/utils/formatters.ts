@@ -116,14 +116,14 @@ export function formatCurrency(
 
   const { currency = 'TWD', locale = 'zh-TW' } = options
 
-  const formatted = getCachedNumberFormat(locale, {
+  const parts = getCachedNumberFormat(locale, {
     style: 'currency',
     currency,
     minimumFractionDigits: 0,
     maximumFractionDigits: 0
-  }).format(value)
+  }).formatToParts(value)
   // zh-TW renders TWD as a bare "$", which reads as US dollars
-  return currency === 'TWD' ? formatted.replace('$', 'NT$') : formatted
+  return parts.map(p => (p.type === 'currency' && currency === 'TWD' ? 'NT$' : p.value)).join('')
 }
 
 /**

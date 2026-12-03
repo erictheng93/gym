@@ -7,13 +7,14 @@
       </div>
     </header>
 
-    <div class="dates rise" style="--i: 1">
+    <div class="dates rise" style="--i: 1" role="group" aria-label="日期">
       <button
         v-for="day in weekDays"
         :key="day.date"
         class="dt"
         :class="{ on: day.date === selectedDate }"
         :aria-pressed="day.date === selectedDate"
+        :aria-current="day.isToday ? 'date' : undefined"
         @click="selectDate(day.date)"
       >
         <span>{{ day.weekday }}</span>
@@ -22,7 +23,7 @@
       </button>
     </div>
 
-    <div class="chips rise" style="--i: 2">
+    <div class="chips rise" style="--i: 2" role="group" aria-label="課程狀態">
       <button
         v-for="status in statusOptions"
         :key="status.value"

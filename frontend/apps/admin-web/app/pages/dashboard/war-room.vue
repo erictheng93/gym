@@ -221,7 +221,7 @@ onUnmounted(() => {
           </option>
         </select>
 
-        <div class="segmented">
+        <div class="segmented" role="group" aria-label="期間">
           <button
             v-for="option in periodOptions"
             :key="option.value"
@@ -347,6 +347,8 @@ onUnmounted(() => {
 .live-toggle.active .live-dot { background: var(--color-success); animation: pulse 2s infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 
+/* the header animates (own stacking context); lift it so the open export menu is not painted under the bento cards */
+.page-header { position: relative; z-index: 2; }
 .export-dropdown { position: relative; }
 .export-menu {
   position: absolute;
