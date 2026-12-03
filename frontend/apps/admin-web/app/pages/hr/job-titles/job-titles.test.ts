@@ -20,6 +20,9 @@ vi.stubGlobal('useRouter', () => ({ push: mockPush, back: vi.fn() }))
 vi.stubGlobal('useRoute', () => ({ params: { id: 'a0000000-0000-4000-8000-000000000001' } }))
 vi.stubGlobal('definePageMeta', vi.fn())
 
+const mockUser = ref<{ role: string }>({ role: 'admin' })
+vi.stubGlobal('useAuth', () => ({ user: mockUser }))
+
 const mockCreateJobTitle = vi.fn()
 const mockUpdateJobTitle = vi.fn()
 const mockGetJobTitle = vi.fn()
@@ -68,6 +71,7 @@ const stored = {
 describe('hr/job-titles/new.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockUser.value = { role: 'admin' }
     mockCreateJobTitle.mockResolvedValue(stored)
   })
 
@@ -87,6 +91,19 @@ describe('hr/job-titles/new.vue', () => {
     expect(body.permissionsConfig[firstModule.key][firstAction.key]).toBe(true)
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.JOB_TITLE_CREATED)
     expect(mockPush).toHaveBeenCalledWith('/hr/job-titles')
+  })
+
+  it('a manager creates a job title without permissionsConfig and the matrix is disabled', async () => {
+    mockUser.value = { role: 'manager' }
+    const wrapper = await mountForm(JobTitleNew)
+    expect(wrapper.find('input[data-testid="action-checkbox"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('僅管理員可調整權限')
+    const [name, code] = wrapper.findAll('input')
+    await name!.setValue('店長')
+    await code!.setValue('MANAGER')
+    await submit(wrapper)
+
+    expect(mockCreateJobTitle.mock.calls[0]![0]).not.toHaveProperty('permissionsConfig')
   })
 
   it('requires a code before calling the API', async () => {
@@ -114,6 +131,7 @@ describe('hr/job-titles/new.vue', () => {
 describe('hr/job-titles/[id]/edit.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockUser.value = { role: 'admin' }
     mockGetJobTitle.mockResolvedValue(stored)
     mockUpdateJobTitle.mockResolvedValue(stored)
   })
@@ -142,6 +160,14 @@ describe('hr/job-titles/[id]/edit.vue', () => {
     expect(body.permissionsConfig[firstModule.key]).toMatchObject({ [firstAction.key]: true, [secondAction.key]: true })
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.JOB_TITLE_UPDATED)
     expect(mockPush).toHaveBeenCalledWith('/hr/job-titles')
+  })
+
+  it('a manager renames a job title without sending permissionsConfig', async () => {
+    mockUser.value = { role: 'manager' }
+    const wrapper = await mountForm(JobTitleEdit)
+    await submit(wrapper)
+
+    expect(mockUpdateJobTitle.mock.calls[0]![1]).not.toHaveProperty('permissionsConfig')
   })
 
   it('shows no success toast and does not redirect when the update fails', async () => {

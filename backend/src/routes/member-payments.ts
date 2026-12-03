@@ -42,7 +42,8 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
     db
       .select({
         paid: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'INCOME' THEN ${payments.amount} END), 0)`,
-        refunded: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'REFUND' THEN ${payments.amount} END), 0)`,
+        // Gateway refunds (processRefund) are stored negative, staff refunds positive
+        refunded: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'REFUND' THEN ABS(${payments.amount}) END), 0)`,
       })
       .from(payments)
       .where(and(scope, eq(payments.status, 'COMPLETED'))),
@@ -70,7 +71,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
   return c.json({
     success: true,
     data: {
-      payments: rows.map((p) => ({ ...p, amount: Number(p.amount) })),
+      payments: rows.map((p) => ({ ...p, amount: Math.abs(Number(p.amount)) })),
       summary: {
         totalPaid: Number(sums?.paid ?? 0),
         totalRefunded: Number(sums?.refunded ?? 0),

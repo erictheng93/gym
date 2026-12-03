@@ -244,6 +244,26 @@ describe('Membership Plans API', () => {
       expect(data.data.name).toBe('Updated Quarterly Plan');
     });
 
+    it('refuses to change the type of a plan that contracts already use', async () => {
+      const patch = (body: object) => authRequest(`/api/membership-plans/${TEST_PLAN_ID}`, {
+        method: 'PATCH', token: authToken, body: JSON.stringify(body),
+      });
+      // TEST_PLAN_ID is TIME_BASED and the fixture contract uses it
+      expect((await patch({ planType: 'COUNT_BASED', classCounts: 10 })).status).toBe(409);
+      // Resending the unchanged type (the edit form always does) is fine
+      expect((await patch({ planType: 'TIME_BASED' })).status).toBe(200);
+    });
+
+    it('allows changing the type of a plan no contract uses', async () => {
+      const response = await authRequest(`/api/membership-plans/${createdPlanId}`, {
+        method: 'PATCH',
+        token: authToken,
+        body: JSON.stringify({ planType: 'COUNT_BASED', classCounts: 8 }),
+      });
+      expect(response.status).toBe(200);
+      expect((await response.json()).data.planType).toBe('COUNT_BASED');
+    });
+
     it('should return 404 for non-existent plan', async () => {
       const response = await authRequest('/api/membership-plans/00000000-0000-4000-8000-999999999999', {
         method: 'PATCH',

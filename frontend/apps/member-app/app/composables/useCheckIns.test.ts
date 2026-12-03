@@ -69,6 +69,17 @@ describe('useCheckIns', () => {
     expect(await c.loadMore()).toBe(false)
   })
 
+  it('drops a response that arrives after the account changed', async () => {
+    mockFetch.mockImplementationOnce(async () => {
+      mockMemberRef.value = { id: 'member-2' }
+      return history([item('a')], 1, 1)
+    })
+    const c = useCheckIns()
+
+    expect(await c.fetchCheckIns()).toBe(false)
+    expect(c.checkIns.value).toEqual([])
+  })
+
   it('fetches a single check-in by id with the member token', async () => {
     mockFetch.mockResolvedValueOnce({ success: true, data: { id: 'a' } })
     const c = useCheckIns()

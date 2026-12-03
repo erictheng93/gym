@@ -94,6 +94,17 @@ describe('usePayments', () => {
     expect(mockFetch).toHaveBeenCalledTimes(2)
   })
 
+  it('drops a response that arrives after the account changed', async () => {
+    mockFetch.mockImplementationOnce(async () => {
+      mockMemberRef.value = { ...mockMember, id: 'member-2' }
+      return { success: true, data: { payments: [{ id: 'p1' }], summary: { totalPaid: 1, totalRefunded: 0 }, pagination: { page: 1, totalPages: 1 } } }
+    })
+    const p = usePayments()
+
+    expect(await p.fetchPayments()).toBe(false)
+    expect(p.payments.value).toEqual([])
+  })
+
   it('propagates API errors and clears the loading flag', async () => {
     mockFetch.mockRejectedValueOnce(new Error('boom'))
     const p = usePayments()

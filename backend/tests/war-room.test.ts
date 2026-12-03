@@ -319,6 +319,20 @@ describe('GET /api/admin/dashboard/export', () => {
   it('rejects an unknown export type', async () => {
     expect((await get('/api/admin/dashboard/export?type=payroll')).status).toBe(400);
   });
+
+  it('exports the calendar period the dashboard shows, not a rolling window', async () => {
+    // period=today: only today's payments, even though days (default 30) would add yesterday's 800
+    const res = await get('/api/admin/dashboard/export?type=revenue&format=json&period=today');
+    const body = await res.json();
+    expect(body.start_date).toBe(today);
+    expect(body.data.map((r: { amount: number }) => r.amount).sort()).toEqual([1000, 500].sort());
+    const kpis = await (await get('/api/admin/dashboard/export?type=kpis&format=json&period=today')).json();
+    expect(kpis.period.type).toBe('today');
+  });
+
+  it('rejects an unknown period', async () => {
+    expect((await get('/api/admin/dashboard/export?type=revenue&period=quarter')).status).toBe(400);
+  });
 });
 
 describe('GET /api/admin/analytics/*', () => {

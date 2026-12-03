@@ -56,6 +56,31 @@ describe('useMemberContracts', () => {
     expect(c.isLoading.value).toBe(false)
   })
 
+  it('fetches every page, not just the first 50', async () => {
+    const pageOf = (id: string, page: number) => ({
+      success: true,
+      data: { contracts: [{ ...contract, id }], pagination: { total: 51, page, limit: 50, totalPages: 2 } },
+    })
+    mockFetch.mockResolvedValueOnce(pageOf('c1', 1)).mockResolvedValueOnce(pageOf('c2', 2))
+    const c = useMemberContracts()
+
+    await c.fetchContracts()
+
+    expect(mockFetch.mock.calls.map(call => call[1].query.page)).toEqual([1, 2])
+    expect(c.contracts.value.map(x => x.id)).toEqual(['c1', 'c2'])
+  })
+
+  it('drops a response that arrives after the account changed', async () => {
+    mockFetch.mockImplementationOnce(async () => {
+      mockMemberRef.value = { id: 'member-2' }
+      return { success: true, data: { contracts: [contract], pagination: { total: 1, page: 1, limit: 50, totalPages: 1 } } }
+    })
+    const c = useMemberContracts()
+
+    expect(await c.fetchContracts()).toBe(false)
+    expect(c.contracts.value).toEqual([])
+  })
+
   it('skips the request when logged out', async () => {
     mockMemberRef.value = null
     expect(await useMemberContracts().fetchContracts()).toBe(false)

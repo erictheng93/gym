@@ -14,6 +14,9 @@ vi.stubGlobal('useState', (key: string, init?: () => unknown) => {
 vi.stubGlobal('useMemberAuth', () => ({ getAuthHeader: mockGetAuthHeader }))
 const mockFetch = vi.fn()
 vi.stubGlobal('$fetch', mockFetch)
+const jwtFor = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`
+const tokens = { accessToken: { value: null as string | null }, refreshToken: { value: jwtFor('member-1') as string | null } }
+vi.stubGlobal('useAuthTokens', () => tokens)
 
 import { useMemberProfile, toProfileUpdateBody } from './useMemberProfile'
 
@@ -75,6 +78,20 @@ describe('useMemberProfile', () => {
       branch: { id: 'branch-1', name: '台北總店' },
     })
     expect(isLoading.value).toBe(false)
+  })
+
+  it('drops a pending response once another member (or nobody) is signed in', async () => {
+    let resolve!: (v: unknown) => void
+    mockFetch.mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+    const { fetchProfile, profile } = useMemberProfile()
+
+    const pending = fetchProfile()
+    tokens.refreshToken.value = jwtFor('member-2') // A logged out, B logged in
+    resolve(meResponse)
+
+    expect(await pending).toBeNull()
+    expect(profile.value).toBeNull()
+    tokens.refreshToken.value = jwtFor('member-1')
   })
 
   it('propagates errors and clears loading', async () => {

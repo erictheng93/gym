@@ -2,7 +2,7 @@ import { addDays, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
+import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classes, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
 import { eq, and, or, desc, asc, sql, inArray, ilike, gte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
@@ -554,20 +554,25 @@ app.post('/:id/activate', async (c) => {
     return c.json({ success: false, error: '請先完成會員簽名再啟用合約' }, 400);
   }
 
-  const [[updatedContract]] = await Promise.all([
-    db
+  // Only a still-DRAFT row moves: a cancellation (and refund) committed after the read
+  // above must not be overwritten back to ACTIVE.
+  const updatedContract = await db.transaction(async (tx) => {
+    const [updated] = await tx
       .update(contracts)
       .set({ status: 'ACTIVE', updatedAt: new Date() })
-      .where(eq(contracts.id, id))
-      .returning(CONTRACT_RETURNING),
-    db
+      .where(and(eq(contracts.id, id), eq(contracts.status, 'DRAFT')))
+      .returning(CONTRACT_RETURNING);
+    if (!updated) return null;
+    await tx
       .update(members)
-      .set({
-        status: 'ACTIVE',
-        updatedAt: new Date(),
-      })
-      .where(eq(members.id, contract.memberId)),
-  ]);
+      .set({ status: 'ACTIVE', updatedAt: new Date() })
+      .where(eq(members.id, contract.memberId));
+    return updated;
+  });
+
+  if (!updatedContract) {
+    return c.json({ success: false, error: '合約狀態已變更，請重新整理後再試' }, 409);
+  }
 
   return c.json({ success: true, data: updatedContract });
 });
@@ -601,8 +606,6 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
     (Date.parse(data.endDate) - Date.parse(data.startDate)) / (1000 * 60 * 60 * 24)
   );
 
-  const newEndDate = contract.endDate ? addDays(contract.endDate, daysAffected) : contract.endDate;
-
   // One transaction, and only an ACTIVE contract moves: a concurrent second pause
   // finds no row and can't extend endDate twice or leave an orphan log.
   const updatedContract = await db.transaction(async (tx) => {
@@ -610,7 +613,8 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
       .update(contracts)
       .set({
         status: 'PAUSED',
-        endDate: newEndDate,
+        // Relative to the row as it is now, so a concurrent /extend is not overwritten
+        endDate: sql`${contracts.endDate} + ${daysAffected}::int`,
         updatedAt: new Date(),
       })
       .where(and(eq(contracts.id, id), eq(contracts.status, 'ACTIVE')))
@@ -1039,6 +1043,19 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     }
     if (original.endDate < today) {
       return { ok: false, status: 400, error: '合約已過到期日，無法轉讓' } satisfies TxFailure;
+    }
+    // Started sessions are left alone below, but attendance can only deduct from an ACTIVE
+    // contract: transferring now would strand that check-in and hand its class to the recipient.
+    // ponytail: today only, the window the front desk can still settle; older unmarked bookings do not block.
+    const [unsettled] = await tx.select({ id: bookings.id }).from(bookings)
+      .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
+      .innerJoin(classes, eq(classes.id, classSessions.classId))
+      .where(and(eq(bookings.contractId, id), eq(bookings.bookingStatus, 'CONFIRMED'),
+        eq(classSessions.sessionStatus, 'SCHEDULED'), eq(classSessions.sessionDate, today), eq(classes.requiresCount, true),
+        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) at time zone 'Asia/Taipei' <= now()`))
+      .limit(1);
+    if (unsettled) {
+      return { ok: false, status: 409, error: '合約尚有今日已開課但未點名的預約，請先完成點名再轉讓' } satisfies TxFailure;
     }
 
     const [[plan], [recipient]] = await Promise.all([

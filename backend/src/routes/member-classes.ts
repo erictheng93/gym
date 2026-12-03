@@ -58,7 +58,7 @@ const listQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
   startDate: isoDate.optional(),
   endDate: isoDate.optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  limit: z.coerce.number().int().min(1).max(500).default(50),
 });
 
 function sessionsQuery() {

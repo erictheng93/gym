@@ -77,6 +77,7 @@ export const usePayments = () => {
   const load = async (nextPage: number, append: boolean) => {
     if (!member.value) return false
 
+    const memberId = member.value.id
     isLoading.value = true
     try {
       const response = await sessionFetch<PaymentsResponse>(`${apiUrl}/api/member/payments`, {
@@ -84,6 +85,8 @@ export const usePayments = () => {
         query: { page: nextPage, limit: PAGE_SIZE }
       })
       if (!response.success) return false
+      // Logged out / switched account while in flight: never show another member's payments
+      if (member.value?.id !== memberId) return false
 
       const { payments: rows, summary: sums, pagination } = response.data
       payments.value = append ? [...payments.value, ...rows] : rows

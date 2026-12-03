@@ -4,7 +4,7 @@
  * (There is no /api/member/profile route; the backend profile routes live at /me.)
  */
 
-import type { MemberMeResponse } from './useAuthSession'
+import { tokenMemberId, type MemberMeResponse } from './useAuthSession'
 
 export interface MemberProfile {
   id: string
@@ -83,6 +83,10 @@ export const useMemberProfile = () => {
       const response = await sessionFetch<MemberMeResponse>(`${apiUrl}/api/member/me`, {
         headers: getAuthHeader(),
       })
+      // Logged out or switched account while this was pending: don't show that member's data
+      const { accessToken, refreshToken } = useAuthTokens()
+      const owner = tokenMemberId(refreshToken?.value || accessToken.value)
+      if (response.success && response.data?.member && response.data.member.id !== owner) return null
       profile.value = response.success && response.data?.member ? toMemberProfile(response.data) : null
       return profile.value
     } finally {

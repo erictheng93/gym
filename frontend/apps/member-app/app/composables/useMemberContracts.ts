@@ -59,14 +59,23 @@ export const useMemberContracts = () => {
   const fetchContracts = async () => {
     if (!member.value) return false
 
+    const memberId = member.value.id
     isLoading.value = true
     try {
-      const response = await sessionFetch<ContractsResponse>(`${apiUrl}/api/member/contracts`, {
-        headers: getAuthHeader(),
-        query: { page: 1, limit: 50 }
-      })
-      if (!response.success) return false
-      contracts.value = response.data.contracts
+      // The backend caps a page at 50; keep going so older contracts are not silently dropped.
+      const all: MemberContract[] = []
+      for (let page = 1; ; page++) {
+        const response = await sessionFetch<ContractsResponse>(`${apiUrl}/api/member/contracts`, {
+          headers: getAuthHeader(),
+          query: { page, limit: 50 }
+        })
+        if (!response.success) return false
+        // Logged out / switched account while in flight: never cache another member's contracts
+        if (member.value?.id !== memberId) return false
+        all.push(...response.data.contracts)
+        if (!response.data.contracts.length || page >= response.data.pagination.totalPages) break
+      }
+      contracts.value = all
       return true
     } finally {
       isLoading.value = false

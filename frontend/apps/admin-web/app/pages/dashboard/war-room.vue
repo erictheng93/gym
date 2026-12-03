@@ -151,7 +151,8 @@ const exportData = async (type: 'kpis' | 'revenue' | 'contracts' | 'checkins', f
     const params = new URLSearchParams()
     params.append('type', type)
     params.append('format', format)
-    params.append('days', periodToDays(selectedPeriod.value).toString())
+    // Same calendar period as the KPIs on screen (week/month/year to date)
+    params.append('period', selectedPeriod.value)
     if (selectedBranch.value) {
       params.append('branch_id', selectedBranch.value)
     }
@@ -175,22 +176,13 @@ const exportData = async (type: 'kpis' | 'revenue' | 'contracts' | 'checkins', f
       document.body.removeChild(a)
       useToast().success('匯出成功')
     } else {
-      throw new Error('匯出失敗')
+      const body = await response.json().catch(() => null)
+      throw new Error(body?.error || '匯出失敗')
     }
   } catch (error: any) {
     useToast().error(error.message || '匯出失敗')
   }
   showExportMenu.value = false
-}
-
-const periodToDays = (period: string): number => {
-  switch (period) {
-    case 'today': return 1
-    case 'week': return 7
-    case 'month': return 30
-    case 'year': return 365
-    default: return 30
-  }
 }
 
 // Watch for filter changes

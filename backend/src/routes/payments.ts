@@ -1,4 +1,4 @@
-import { localToday } from '../utils/report-dates.js';
+import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -94,26 +94,25 @@ const PAYMENT_DETAIL_SELECT = {
   },
 };
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isIsoDate = (value: string) => ISO_DATE.test(value) && !Number.isNaN(Date.parse(value));
 const PAYMENT_TYPES = ['INCOME', 'REFUND'] as const;
 const PAYMENT_RECORD_STATUSES = ['PENDING', 'COMPLETED', 'FAILED'] as const;
 
 /**
  * paymentDate filter for YYYY-MM-DD bounds. Both ends are inclusive calendar days:
  * paymentDate is a timestamp, so `<= endDate` alone would drop everything after
- * midnight on the end day (a "today" range would always be empty).
+ * midnight on the end day (a "today" range would always be empty). Days are Asia/Taipei
+ * days, not the DB session's (UTC) days: a payment at 01:00 local belongs to that local day.
  * Returns null when a bound is not a YYYY-MM-DD date.
  */
 function paymentDateRange(startDate?: string, endDate?: string): SQL[] | null {
   const conditions: SQL[] = [];
   if (startDate) {
     if (!isIsoDate(startDate)) return null;
-    conditions.push(sql`${payments.paymentDate} >= ${startDate}::date`);
+    conditions.push(sql`${payments.paymentDate} >= ${startDate}::date::timestamp at time zone 'Asia/Taipei'`);
   }
   if (endDate) {
     if (!isIsoDate(endDate)) return null;
-    conditions.push(sql`${payments.paymentDate} < ${endDate}::date + 1`);
+    conditions.push(sql`${payments.paymentDate} < (${endDate}::date + 1)::timestamp at time zone 'Asia/Taipei'`);
   }
   return conditions;
 }

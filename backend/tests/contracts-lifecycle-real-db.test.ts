@@ -281,6 +281,43 @@ describe('Contract lifecycle (real DB)', () => {
   });
 
   // ---------------------------------------------------------------------------
+  describe('concurrent writers', () => {
+    /**
+     * Holds the contract row lock (like a cancel / extend in progress) while `request`
+     * reads the row and blocks on its UPDATE, then applies `change` and commits.
+     */
+    async function whileLocked(id: string, request: () => Promise<Response>, change: Partial<typeof contracts.$inferInsert>) {
+      let res!: Promise<Response>;
+      await db.transaction(async (tx) => {
+        await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.id, id)).for('update');
+        res = request();
+        await new Promise((r) => setTimeout(r, 300)); // let it read the old row and reach its UPDATE
+        await tx.update(contracts).set(change).where(eq(contracts.id, id));
+      });
+      return res;
+    }
+
+    it('activate does not resurrect a DRAFT cancelled after it was read', async () => {
+      const id = await createContract({ status: 'DRAFT' });
+      await db.update(contracts).set({ digitalSignature: crypto.randomUUID() }).where(eq(contracts.id, id));
+
+      const res = await whileLocked(id, () => post(`/api/contracts/${id}/activate`), { status: 'CANCELLED' });
+
+      expect(res.status).toBe(409);
+      expect((await getContract(id)).status).toBe('CANCELLED');
+    });
+
+    it('pause adds its days on top of an extension committed after it was read', async () => {
+      const id = await createContract({ endDate: '2026-12-31' });
+
+      const res = await whileLocked(id, () => post(`/api/contracts/${id}/pause`, { startDate: '2026-06-01', endDate: '2026-06-11' }),
+        { endDate: '2027-01-10' }); // a manual +10 days
+
+      expect(res.status).toBe(200);
+      expect((await getContract(id)).endDate).toBe('2027-01-20');
+    });
+  });
+
   describe('POST /api/contracts/:id/resume', () => {
     it('sets ACTIVE and writes one RESUME log with operator and branch', async () => {
       const id = await createContract({ status: 'PAUSED' });

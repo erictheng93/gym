@@ -333,7 +333,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       }
     });
 
-    it('leaves bookings of a session that already started today untouched', async () => {
+    it('refuses while a started session today is not marked yet, then leaves the settled booking untouched', async () => {
       const id = await createContract({ status: 'ACTIVE' });
       const [started] = await db.insert(classSessions).values({
         classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: localToday(), startTime: '00:00', endTime: '00:30',
@@ -342,9 +342,15 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       const [booking] = await db.insert(bookings).values({ sessionId: started!.id, memberId: TEST_MEMBER_ID, contractId: id,
         bookingStatus: 'CONFIRMED' as const }).returning();
       try {
+        // attendance can only deduct from an ACTIVE contract, so the transfer waits for it
+        expect((await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken)).status).toBe(409);
+        const [blocked] = await db.select().from(contracts).where(eq(contracts.id, id));
+        expect(blocked!.status).toBe('ACTIVE');
+
+        await db.update(bookings).set({ bookingStatus: 'ATTENDED' }).where(eq(bookings.id, booking!.id));
         expect((await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken)).status).toBe(201);
         const [after] = await db.select().from(bookings).where(eq(bookings.id, booking!.id));
-        expect(after!.bookingStatus).toBe('CONFIRMED');
+        expect(after!.bookingStatus).toBe('ATTENDED');
       } finally {
         await db.delete(notifications).where(eq(notifications.referenceId, booking!.id));
         await db.delete(bookings).where(eq(bookings.sessionId, started!.id));

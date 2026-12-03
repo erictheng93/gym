@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { db, membershipPlans, branches, PLAN_TYPE } from '../db/index.js';
+import { db, membershipPlans, branches, contracts, PLAN_TYPE } from '../db/index.js';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -177,6 +177,19 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
     const branchIds = await getTenantBranchIds(tenantId);
     if (!branchIds.includes(data.branchId)) {
       return c.json({ success: false, error: '無效的分店' }, 400);
+    }
+  }
+
+  // Check-in reads the type from the plan row and remaining counts are set only when a
+  // contract is created, so retyping a plan in use would break every existing contract.
+  if (data.planType) {
+    const [current] = await db.select({ planType: membershipPlans.planType }).from(membershipPlans)
+      .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId))).limit(1);
+    if (current && current.planType !== data.planType) {
+      const [used] = await db.select({ id: contracts.id }).from(contracts).where(eq(contracts.planId, id)).limit(1);
+      if (used) {
+        return c.json({ success: false, error: '此方案已有合約使用，不可變更方案類型；請另建新方案' }, 409);
+      }
     }
   }
 

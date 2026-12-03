@@ -368,7 +368,14 @@ describe('Payments (real DB)', () => {
 
     expect((await list('status=PENDING')).ids).toEqual([pendingId]);
     expect((await list('startDate=2024-03-15&endDate=2024-03-15')).ids).toEqual([refunds.json.data[0].id]);
-    expect((await list(`search=${contractNo}`)).json.meta.total).toBe(3);
+    // Days are Taiwan days: 01:00 on 03-16 local is still 03-15 in UTC, yet belongs to 03-16
+    const [late] = await db.insert(payments).values({
+      contractId, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+      amount: '1', paymentMethod: 'CASH', paymentDate: new Date('2024-03-16T01:00:00+08:00'),
+    }).returning({ id: payments.id });
+    expect((await list('startDate=2024-03-16&endDate=2024-03-16')).ids).toEqual([late!.id]);
+    expect((await list('startDate=2024-03-15&endDate=2024-03-15')).ids).toEqual([refunds.json.data[0].id]);
+    expect((await list(`search=${contractNo}`)).json.meta.total).toBe(4);
     expect((await list('search=no-such-member-or-contract')).json.meta.total).toBe(0);
   });
 

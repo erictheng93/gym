@@ -238,6 +238,8 @@ describe('Payment Routes', () => {
     it('日期格式錯誤應該返回 400', async () => {
       const res = await app.request('/?startDate=2024-13-45', { method: 'GET' });
       expect(res.status).toBe(400);
+      // Date.parse rolls Feb 30 over to March; PostgreSQL's ::date would 500 on it
+      expect((await app.request('/?startDate=2026-02-30', { method: 'GET' })).status).toBe(400);
     });
 
     it('limit 應該上限為 100', async () => {

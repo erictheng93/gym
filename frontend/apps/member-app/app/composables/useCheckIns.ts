@@ -66,6 +66,7 @@ export const useCheckIns = () => {
   const load = async (nextPage: number, append: boolean) => {
     if (!member.value) return false
 
+    const memberId = member.value.id
     isLoading.value = true
     try {
       const response = await sessionFetch<HistoryResponse>(`${apiUrl}/api/member/check-in/history`, {
@@ -73,6 +74,8 @@ export const useCheckIns = () => {
         query: { page: nextPage, limit: PAGE_SIZE }
       })
       if (!response.success) return false
+      // Logged out / switched account while in flight: never cache another member's history
+      if (member.value?.id !== memberId) return false
 
       const { checkIns: rows, pagination } = response.data
       checkIns.value = append ? [...checkIns.value, ...rows] : rows

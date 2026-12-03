@@ -15,6 +15,16 @@ const DAY_FORMAT = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 });
 
+/**
+ * A real YYYY-MM-DD calendar day. Date.parse alone accepts 2026-02-30 (it rolls over to
+ * March 2), which PostgreSQL's ::date then rejects, so the day must survive a round trip.
+ */
+export function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 /** Today's date (YYYY-MM-DD) in the report time zone. */
 export function localToday(now: Date = new Date()): string {
   return DAY_FORMAT.format(now);

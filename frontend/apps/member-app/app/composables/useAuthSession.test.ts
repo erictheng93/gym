@@ -67,7 +67,7 @@ vi.stubGlobal('useAuthTokens', () => ({
 }))
 
 // Import after mocks
-import { useAuthSession } from './useAuthSession'
+import { toCurrentMember, useAuthSession } from './useAuthSession'
 
 describe('useAuthSession', () => {
   beforeEach(() => {
@@ -270,6 +270,14 @@ describe('useAuthSession', () => {
           plan: { name: '10 堂課', plan_type: 'COUNT_BASED' },
         },
       })
+    })
+
+    it('picks the contract valid today over an activated future renewal', () => {
+      const current = { ...apiContract('cur'), startDate: '2026-01-01', endDate: '2026-12-31' }
+      const renewal = { ...apiContract('next'), startDate: '2027-01-01', endDate: '2027-12-31' }
+      // /me orders by end date desc, so the renewal comes first
+      const result = toCurrentMember(meData([renewal, current]) as never, '2026-12-03')
+      expect(result.activeContract?.id).toBe('cur')
     })
 
     it('should use provided token instead of stored token', async () => {
