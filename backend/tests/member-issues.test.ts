@@ -112,6 +112,11 @@ describe('Member Issues Routes', () => {
       expect(data.data.issue.status).toBe('SUBMITTED');
 
       createdIssueId = data.data.issue.id;
+
+      // creation writes the first status-history row
+      const detail = await (await memberRequest(`/api/member/issues/${createdIssueId}`)).json();
+      expect(detail.data.issue.statusHistory).toHaveLength(1);
+      expect(detail.data.issue.statusHistory[0]).toMatchObject({ fromStatus: null, toStatus: 'SUBMITTED', handler: null });
     });
 
     it('should reject missing branchId', async () => {

@@ -51,6 +51,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
         paymentStatus: contracts.paymentStatus,
         planName: membershipPlans.name,
         planType: membershipPlans.planType,
+        totalCounts: membershipPlans.classCounts,
       })
       .from(contracts)
       .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
@@ -65,6 +66,8 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
     data: {
       contracts: rows.map((r) => ({
         ...r,
+        totalCounts: r.planType === 'COUNT_BASED' ? r.totalCounts : null,
+        usedCounts: r.planType === 'COUNT_BASED' && r.totalCounts !== null ? Math.max(0, r.totalCounts - (r.remainingCounts ?? 0)) : null,
         totalAmount: Number(r.totalAmount),
         paidAmount: Number(r.paidAmount),
       })),

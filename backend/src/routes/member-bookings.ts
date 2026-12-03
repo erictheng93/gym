@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { db, bookings, classSessions, classes, employees, classReviews, BOOKING_STATUS } from '../db/index.js';
-import { eq, and, sql, inArray, desc } from 'drizzle-orm';
+import { eq, and, sql, inArray, desc, asc } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
@@ -29,6 +29,7 @@ app.use('*', requireMember);
 const listQuerySchema = z.object({
   status: z.enum(BOOKING_STATUS).optional(),
   upcoming: z.enum(['true', 'false']).optional(),
+  order: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
@@ -42,7 +43,9 @@ const BOOKING_LIST_SELECT = {
   sessionId: bookings.sessionId,
   contractId: bookings.contractId,
   bookingStatus: bookings.bookingStatus,
-  waitlistPosition: bookings.waitlistPosition,
+  // Live 1-based rank among the session's current waitlist (stored positions can have gaps)
+  waitlistPosition: sql<number | null>`case when ${bookings.bookingStatus} = 'WAITLIST' then (select count(*)::int from bookings w where w.session_id = ${bookings.sessionId} and w.booking_status = 'WAITLIST' and (w.waitlist_position, w.booked_at, w.id) <= (${bookings.waitlistPosition}, ${bookings.bookedAt}, ${bookings.id})) end`,
+  waitlistTotal: sql<number | null>`case when ${bookings.bookingStatus} = 'WAITLIST' then (select count(*)::int from bookings w where w.session_id = ${bookings.sessionId} and w.booking_status = 'WAITLIST') end`,
   bookedAt: bookings.bookedAt,
   cancelledAt: bookings.cancelledAt,
   attendedAt: bookings.attendedAt,
@@ -71,7 +74,7 @@ const BOOKING_LIST_SELECT = {
 
 app.get('/', zValidator('query', listQuerySchema), async (c) => {
   const memberInfo = c.get('member')!;
-  const { status, upcoming, limit } = c.req.valid('query');
+  const { status, upcoming, order, limit } = c.req.valid('query');
 
   const branchIds = await getTenantBranchIds(memberInfo.tenantId);
   if (branchIds.length === 0) {
@@ -93,7 +96,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
     .leftJoin(employees, eq(classSessions.instructorId, employees.id))
     .leftJoin(classReviews, and(eq(classReviews.bookingId, bookings.id), eq(classReviews.memberId, memberInfo.id)))
     .where(and(...conditions))
-    .orderBy(desc(classSessions.sessionDate), desc(classSessions.startTime))
+    .orderBy(...(order === 'asc' ? [asc(classSessions.sessionDate), asc(classSessions.startTime)] : [desc(classSessions.sessionDate), desc(classSessions.startTime)]))
     .limit(limit);
 
   return c.json({

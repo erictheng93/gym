@@ -324,6 +324,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0005_booking_an
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0006_booking_operations.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0007_cron_job_slots.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0008_shared_hr_columns.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0009_ui_redesign_data.sql
 
 # 3. Apply the schema. One db:push covers every schema change since the old version:
 #    - members/contracts/payments.tenant_id NOT NULL      (#116)

@@ -7,6 +7,7 @@ import { eq, and, sql, desc, gte, lte } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
+import { getCampaignRoi, summarize } from '../services/campaign-roi.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -21,6 +22,7 @@ const campaignFieldsSchema = z.object({
   endDate: z.string(),
   targetAudience: z.string().optional(),
   budget: z.string().or(z.number()).optional(),
+  actualCost: z.string().or(z.number()).optional(),
   discountType: z.enum(['PERCENTAGE', 'FIXED', 'FREE_TRIAL', 'GIFT']).optional(),
   discountValue: z.string().or(z.number()).optional(),
   branchId: z.string().uuid().optional(),
@@ -52,6 +54,7 @@ const CAMPAIGN_SELECT = {
   endDate: campaigns.endDate,
   targetAudience: campaigns.targetAudience,
   budget: campaigns.budget,
+  actualCost: campaigns.actualCost,
   discountType: campaigns.discountType,
   discountValue: campaigns.discountValue,
   isActive: campaigns.isActive,
@@ -136,6 +139,27 @@ app.get('/', async (c) => {
   });
 });
 
+const roiQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  branchId: z.string().uuid().optional(),
+});
+
+// ROI report (registered before /:id)
+app.get('/roi-report', zValidator('query', roiQuerySchema), async (c) => {
+  const rows = await getCampaignRoi(c.get('tenantId')!, c.req.valid('query'));
+  return c.json({ success: true, data: summarize(rows) });
+});
+
+// Single campaign results
+app.get('/:id/results', async (c) => {
+  const id = c.req.param('id');
+  if (!z.string().uuid().safeParse(id).success) return c.json({ success: false, error: '活動不存在' }, 404);
+  const [row] = await getCampaignRoi(c.get('tenantId')!, { campaignId: id });
+  if (!row) return c.json({ success: false, error: '活動不存在' }, 404);
+  return c.json({ success: true, data: row });
+});
+
 // Get single campaign
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
@@ -185,6 +209,7 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCampaign
   const [newCampaign] = await db.insert(campaigns).values({
     ...data,
     budget: data.budget ? String(data.budget) : null,
+    actualCost: data.actualCost ? String(data.actualCost) : null,
     discountValue: data.discountValue ? String(data.discountValue) : null,
     tenantId,
     createdById: user.employeeId,
@@ -217,6 +242,10 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCamp
 
   if (data.budget !== undefined) {
     updateData.budget = data.budget ? String(data.budget) : null;
+  }
+
+  if (data.actualCost !== undefined) {
+    updateData.actualCost = data.actualCost ? String(data.actualCost) : null;
   }
 
   if (data.discountValue !== undefined) {

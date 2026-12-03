@@ -2,6 +2,7 @@ import { localToday } from '../utils/report-dates.js';
 import { db } from './index.js';
 import { tenants, branches, jobTitles, users, employees, members, memberCredentials, membershipPlans, contracts, payments } from './schema.js';
 import { hash } from '@node-rs/argon2';
+import { seedDemo } from './seed-demo.js';
 
 const ARGON2_OPTIONS = {
   memoryCost: 19456,
@@ -313,6 +314,8 @@ async function seed() {
     console.log(`  ✅ $${p.amount} - ${p.method}`);
   }
   console.log();
+
+  await seedDemo(tenant.id);
 
   // 總結
   console.log('═'.repeat(50));

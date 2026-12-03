@@ -170,14 +170,14 @@ app.get('/', async (c) => {
   const branchIds = await getTenantBranchIds(tenantId);
 
   if (branchIds.length === 0) {
-    return c.json({ success: true, data: [], meta: { total: 0, page, limit } });
+    return c.json({ success: true, data: [], meta: { total: 0, page, limit }, pagination: { total: 0, page, limit, totalPages: 0 } });
   }
 
   let conditions: SQL[] = [];
 
   if (branchId) {
     if (!branchIds.includes(branchId.toLowerCase())) {
-      return c.json({ success: true, data: [], meta: { total: 0, page, limit } });
+      return c.json({ success: true, data: [], meta: { total: 0, page, limit }, pagination: { total: 0, page, limit, totalPages: 0 } });
     }
     conditions.push(eq(payments.branchId, branchId));
   } else {
@@ -249,6 +249,7 @@ app.get('/', async (c) => {
     success: true,
     data,
     meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
   });
 });
 
