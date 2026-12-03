@@ -1,0 +1,23 @@
+# Implementation brief: turning the approved preview into real pages
+
+The user approved the redesign shown in `docs/design-preview/*.html` (right-hand "after" panes). Your job is to make the real Vue pages look and behave like those after panes. Work on the current git branch (`feat/ui-redesign-soft-precision`). Do NOT commit, do NOT switch branches, do NOT run `git stash`/`reset`/`checkout` — other agents work in the same tree at the same time.
+
+## Read first
+- `CLAUDE.md` (repo root) and `docs/UIUX-DESIGN-SYSTEM.md`.
+- `frontend/packages/ui/assets/css/main.css` — the NEW shared design system, already merged (it is `docs/design-preview/_shared/after.css` plus legacy classes). Admin-web has an identical copy; member-app and coach-app `@import` it and alias their own token names onto it. Every after.css class from the preview exists globally (`.page`, `.page-header`, `.bento`, `.span-*`, `.card`, `.card--ink`, `.display-number`, `.stat*`, `.delta`, `.btn*`, `.icon-btn`, `.segmented`, `.chips`/`.chip`, `.badge*`, `.field*`, `.input`/`.select`/`.textarea`, `.search`, `.form-*`, `.switch`, `.list`/`.list-row*`, `.table-card`/`.table*`, `.avatar*`, `.progress`, `.ring`, `.empty-state*`, `.skeleton`, `.alert*`, `.modal`, `.sheet`, `.glass`, `.rise`, `.press`, ...).
+- ADMIN: the layout's `<main>` has NO padding now. The root element of every admin page must carry `class="page"` (padding + max-width). Member/coach pages: root `class="page--mobile"`.
+- Also global: `.avatar--rose/--gray/--sm/--md/--xl`, `.badge--lg`, `.badge-info`, `.btn-solid-danger`, `.modal__head/__body/__foot`, `.spin`, `@keyframes spin/shake/draw`.
+- DIFFERENCE from the preview: in production `.card` has NO padding (existing markup pads it). Add `card-pad` (20px) or your own scoped padding.
+- Your group's preview file (named in your task). The after pane markup + its page `<style>` is the spec. Notes in each section list what changed and why.
+
+## Rules
+1. Keep behaviour. Do not change data fetching, API calls, emits, props, routing, validation, permissions, form submission, `data-testid`, aria attributes, or the `<h1>` title text (e2e tests assert page titles by exact text). Restructure templates and rewrite `<style scoped>` freely. Small presentational computeds (e.g. days remaining from dates already loaded) are fine.
+2. Do not edit shared files: anything in `frontend/packages/**`, `app/layouts/**`, any `assets/css/main.css`, shared composables, or another group's pages. If you need a shared change, write it in your final report instead. App components used ONLY by your pages may be edited (check with grep first).
+3. Scoped class names that collide with new globals (`.page-header`, `.empty-state`, `.form-actions`, `.form-section`, `.form-grid`, `.section-header`, `.avatar`, `.toast`, `.modal`, `.select`, `.field`, ...) now inherit global properties too. Either use the global class as-is and delete your duplicate, or rename yours.
+4. Pure CSS in `<style scoped>` with design tokens; no Tailwind (not installed — remove any Tailwind utility classes you find in your pages, they do nothing today). No hard-coded colours where a token exists. Text contrast ≥ 4.5:1 (use `--color-text-secondary` for meaningful secondary text). Touch targets ≥ 44px on member/coach. Respect dark mode: use tokens, never raw `#fff`/`#1c1c1e` for surfaces/text (the ink card is the one intentional dark surface).
+5. Fix the source bugs the preview notes call out for YOUR pages (undefined CSS variables, unstyled Tailwind views, hover-only menus, wrong config reads, Simplified Chinese copy → Traditional, columns without `slot`, etc.). Shared-component bugs (DataTable batch slot, PageHeader `back-to`, FilterBar `#actions`) are already fixed — `PageHeader` now accepts `back-to`/`back-label`, `FilterBar` renders `#actions`.
+6. Items marked 「需後端資料」: if your task says the backend contract is ready, read `docs/design-preview/_shared/BACKEND-CONTRACT.md` and wire the UI to those real fields (types in the app's types/composables as needed — these you may edit if only your pages use them). Otherwise build the UI only from data that exists and leave the section out.
+7. A PostToolUse hook runs `scripts/check.sh` (eslint + typecheck + related tests) after each edit; fix what it reports. Before finishing run `cd frontend && bunx eslint <your files>` and the app typecheck (`bun run typecheck:admin` / `:member` / `:coach`) and make them pass for your files. Run any unit tests that cover your pages/components.
+
+## Final report (≤ 250 words)
+Files changed, bugs fixed, anything from the preview you could not implement and why, any shared-file change you need from the lead, check results (paste the last lines).

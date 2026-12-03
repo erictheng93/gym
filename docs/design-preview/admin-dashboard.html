@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · 首頁儀表板 — 介面優化對照</title>
+<link rel="stylesheet" href="_shared/compare.css">
+</head>
+<body>
+<header class="doc-header"><a href="index.html">← 總覽</a><h1>Admin · 首頁儀表板</h1></header>
+<p class="doc-intro">參考範本：左為現行樣式（複製自原始碼），右為優化提案（共用 <code>_shared/after.css</code> + 頁面 scoped CSS）。只使用頁面現有的資料欄位。</p>
+
+<section class="compare" id="admin-index" data-app="admin" data-route="/">
+  <div class="compare__head"><h2>首頁儀表板</h2><code>/</code><code>apps/admin-web/app/pages/index.vue</code><button class="compare__stack" type="button">切換上下排列</button></div>
+  <div class="notes">
+    <div><h3>現況問題</h3><ul>
+      <li>48px 數字 × 4 張同權重卡片：沒有主角，視線無處落腳</li>
+      <li>56px <code>text-display</code> 問候語過大，吃掉首屏 1/4 高度</li>
+      <li>四色漸層快捷圖示（藍青／紫／綠／橘粉）互相競爭，偏離粉彩低飽和原則</li>
+      <li>「待簽署」「7 天到期」藏在小 badge 裡，最需要行動的資訊最不顯眼</li>
+      <li>次要文字 #86868b 對白底 3.6:1，未達 WCAG AA；中文套用 −0.022em 字距顯得擁擠</li>
+      <li>卡片標題列用 1px 實線分隔，違反「無邊框原則」；動畫延遲累積到 0.7s 才看得到快捷操作</li>
+    </ul></div>
+    <div><h3>優化做法</h3><ul>
+      <li>Bento 12 欄：營收主卡（span-6）＋會員數＋活躍率環（各 span-3），建立 1 主 2 輔的層級</li>
+      <li>問候降為 34px Large Title，日期改為 eyebrow；新增會員／入場升為頁首主操作</li>
+      <li>新增「待處理」卡：待簽、即將到期直接成為可點擊的行動列</li>
+      <li>列表改 inset 分隔線、粉彩頭像、tabular 數字；金額右對齊</li>
+      <li>動畫統一 350ms ease-out＋50ms stagger，總長 &lt; 0.5s；支援 reduced-motion</li>
+    </ul></div>
+  </div>
+
+  <template data-side="before">
+<style>
+.dashboard{max-width:1400px;margin:0 auto}
+.dashboard-header{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:var(--space-2xl)}
+.header-content h1{margin-bottom:var(--space-sm)}
+.stats-section{margin-bottom:var(--space-2xl)}
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-lg)}
+.stat-card{padding:var(--space-xl);display:flex;flex-direction:column;gap:var(--space-md)}
+.stat-header{display:flex;align-items:center;gap:var(--space-md)}
+.stat-icon{width:44px;height:44px;border-radius:var(--radius-md);display:flex;align-items:center;justify-content:center}
+.stat-icon.members{background:rgba(0,122,255,.1);color:#007aff}
+.stat-icon.active{background:rgba(52,199,89,.1);color:#34c759}
+.stat-icon.contracts{background:rgba(88,86,214,.1);color:#5856d6}
+.stat-icon.revenue{background:rgba(255,159,10,.1);color:#ff9500}
+.stat-value{font-size:48px;font-weight:700;letter-spacing:-.03em;line-height:1}
+.stat-footer{display:flex;align-items:center;gap:var(--space-sm)}
+.stat-change{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:500}
+.stat-change.positive{color:var(--color-success)}
+.progress-bar{flex:1;height:4px;background:var(--color-bg-tertiary);border-radius:var(--radius-full);overflow:hidden}
+.progress-fill{height:100%;background:var(--color-success);border-radius:var(--radius-full)}
+.quota-section{margin-bottom:var(--space-2xl)}
+.content-section{margin-bottom:var(--space-2xl)}
+.content-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--space-lg)}
+.card-header{display:flex;justify-content:space-between;align-items:center;padding:var(--space-lg) var(--space-xl);border-bottom:1px solid var(--color-divider)}
+.card-body{padding:var(--space-md)}
+.member-list,.contract-list{list-style:none;margin:0;padding:0}
+.member-item,.contract-item{display:flex;align-items:center;gap:var(--space-md);padding:var(--space-md);border-radius:var(--radius-md)}
+.member-avatar{width:40px;height:40px;border-radius:var(--radius-full);background:linear-gradient(135deg,#007aff,#5856d6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:600;flex-shrink:0}
+.contract-icon{width:40px;height:40px;border-radius:var(--radius-md);background:var(--color-bg-tertiary);color:var(--color-text-secondary);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.member-info,.contract-info{flex:1;min-width:0}
+.member-name,.contract-no{font-size:15px;font-weight:500;color:var(--color-text-primary);margin:0}
+.member-code,.contract-member{margin:0}
+.member-meta,.contract-meta{display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-xs)}
+.actions-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-lg)}
+.action-card{display:flex;flex-direction:column;align-items:center;gap:var(--space-md);padding:var(--space-xl);text-decoration:none;color:var(--color-text-primary)}
+.action-icon{width:56px;height:56px;border-radius:var(--radius-lg);display:flex;align-items:center;justify-content:center;color:#fff}
+.action-icon.add-member{background:linear-gradient(135deg,#007aff,#00c7be)}
+.action-icon.add-contract{background:linear-gradient(135deg,#5856d6,#af52de)}
+.action-icon.checkin{background:linear-gradient(135deg,#34c759,#30d158)}
+.action-icon.reports{background:linear-gradient(135deg,#ff9500,#ff375f)}
+.action-label{font-size:15px;font-weight:500}
+.mb-lg{margin-bottom:var(--space-lg)}
+/* TenantQuotaCard (simplified) */
+.quota{padding:var(--space-xl);display:flex;gap:var(--space-xl);align-items:center}
+.quota h3{font-size:17px;margin-bottom:var(--space-sm)}
+</style>
+<main style="padding:var(--space-2xl)">
+<div class="dashboard">
+  <header class="dashboard-header">
+    <div class="header-content">
+      <h1 class="text-display">早安，王小明</h1>
+      <p class="text-title-3 text-secondary">歡迎回來，這是今天的營運概況</p>
+    </div>
+    <div class="header-date"><p class="text-callout text-tertiary">2026年12月3日 星期四</p></div>
+  </header>
+  <section class="stats-section"><div class="stats-grid">
+    <div class="stat-card card"><div class="stat-header"><div class="stat-icon members"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div><span class="stat-label text-subhead text-secondary">總會員數</span></div>
+      <div class="stat-value text-display">1,284</div>
+      <div class="stat-footer"><span class="stat-change positive">↑ +48</span><span class="text-caption text-tertiary">本月新增</span></div></div>
+    <div class="stat-card card"><div class="stat-header"><div class="stat-icon active"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></div><span class="stat-label text-subhead text-secondary">活躍會員</span></div>
+      <div class="stat-value text-display">962</div>
+      <div class="stat-footer"><div class="progress-bar"><div class="progress-fill" style="width:75%"></div></div><span class="text-caption text-tertiary">75% 活躍率</span></div></div>
+    <div class="stat-card card"><div class="stat-header"><div class="stat-icon contracts"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/></svg></div><span class="stat-label text-subhead text-secondary">有效合約</span></div>
+      <div class="stat-value text-display">874</div>
+      <div class="stat-footer"><span class="badge">5 待簽署</span><span class="badge badge-warning">12 7天內到期</span></div></div>
+    <div class="stat-card card"><div class="stat-header"><div class="stat-icon revenue"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div><span class="stat-label text-subhead text-secondary">本月營收</span></div>
+      <div class="stat-value text-display">$1,286,400</div>
+      <div class="stat-footer"><span class="text-caption text-tertiary">今日：$42,800</span></div></div>
+  </div></section>
+  <section class="quota-section"><div class="card quota"><div><h3>方案用量</h3><p class="text-caption text-secondary">會員 1,284 / 2,000 · 分店 3 / 5</p></div></div></section>
+  <section class="content-section"><div class="content-grid">
+    <div class="content-card card"><div class="card-header"><h2 class="text-title-3">最近加入會員</h2><a class="btn btn-ghost btn-small">查看全部</a></div>
+      <div class="card-body"><ul class="member-list">
+        <li class="member-item"><div class="member-avatar">林</div><div class="member-info"><p class="member-name">林佳穎</p><p class="member-code text-caption text-tertiary">M-20261203</p></div><div class="member-meta"><span class="badge badge-success">有效</span><span class="text-caption text-tertiary">12月3日</span></div></li>
+        <li class="member-item"><div class="member-avatar">陳</div><div class="member-info"><p class="member-name">陳冠宇</p><p class="member-code text-caption text-tertiary">M-20261202</p></div><div class="member-meta"><span class="badge badge-success">有效</span><span class="text-caption text-tertiary">12月2日</span></div></li>
+        <li class="member-item"><div class="member-avatar">張</div><div class="member-info"><p class="member-name">張書瑜</p><p class="member-code text-caption text-tertiary">M-20261201</p></div><div class="member-meta"><span class="badge">草稿</span><span class="text-caption text-tertiary">12月1日</span></div></li>
+        <li class="member-item"><div class="member-avatar">黃</div><div class="member-info"><p class="member-name">黃柏翰</p><p class="member-code text-caption text-tertiary">M-20261130</p></div><div class="member-meta"><span class="badge badge-warning">暫停</span><span class="text-caption text-tertiary">11月30日</span></div></li>
+      </ul></div></div>
+    <div class="content-card card"><div class="card-header"><h2 class="text-title-3">最近合約</h2><a class="btn btn-ghost btn-small">查看全部</a></div>
+      <div class="card-body"><ul class="contract-list">
+        <li class="contract-item"><div class="contract-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/></svg></div><div class="contract-info"><p class="contract-no">C-2026-1203-01</p><p class="contract-member text-caption text-tertiary">林佳穎</p></div><div class="contract-meta"><span class="badge badge-success">有效</span><span class="contract-amount text-body-emphasis">$24,000</span></div></li>
+        <li class="contract-item"><div class="contract-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/></svg></div><div class="contract-info"><p class="contract-no">C-2026-1202-04</p><p class="contract-member text-caption text-tertiary">陳冠宇</p></div><div class="contract-meta"><span class="badge badge-success">有效</span><span class="contract-amount text-body-emphasis">$3,600</span></div></li>
+        <li class="contract-item"><div class="contract-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/></svg></div><div class="contract-info"><p class="contract-no">C-2026-1201-02</p><p class="contract-member text-caption text-tertiary">張書瑜</p></div><div class="contract-meta"><span class="badge">草稿</span><span class="contract-amount text-body-emphasis">$12,000</span></div></li>
+        <li class="contract-item"><div class="contract-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/></svg></div><div class="contract-info"><p class="contract-no">C-2026-1130-07</p><p class="contract-member text-caption text-tertiary">黃柏翰</p></div><div class="contract-meta"><span class="badge badge-warning">暫停</span><span class="contract-amount text-body-emphasis">$18,000</span></div></li>
+      </ul></div></div>
+  </div></section>
+  <section class="actions-section"><h2 class="text-title-3 mb-lg">快速操作</h2><div class="actions-grid">
+    <a class="action-card card card-interactive"><div class="action-icon add-member"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></div><span class="action-label">新增會員</span></a>
+    <a class="action-card card card-interactive"><div class="action-icon add-contract"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M12 18v-6M9 15h6"/></svg></div><span class="action-label">新增合約</span></a>
+    <a class="action-card card card-interactive"><div class="action-icon checkin"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></div><span class="action-label">會員入場</span></a>
+    <a class="action-card card card-interactive"><div class="action-icon reports"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/></svg></div><span class="action-label">報表</span></a>
+  </div></section>
+</div>
+</main>
+  </template>
+
+  <template data-side="after">
+<style>
+.hero-revenue{display:flex;flex-direction:column;justify-content:space-between;min-height:228px}
+.hero-revenue .stat{gap:14px}
+.hero-split{display:flex;gap:40px;padding-top:16px;margin-top:20px;border-top:1px solid rgba(255,255,255,.12)}
+.hero-split div{display:flex;flex-direction:column;gap:2px}
+.hero-split strong{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.ring-wrap{display:flex;align-items:center;gap:20px;margin-top:8px}
+.ring-center{position:relative;width:96px;height:96px;flex-shrink:0}
+.ring-center svg{transform:rotate(-90deg)}
+.ring-center span{position:absolute;inset:0;display:grid;place-items:center;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.todo{display:flex;flex-direction:column}
+.todo .list-row{padding:12px 0;min-height:60px;--divider-inset:52px}
+.todo-icon{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex-shrink:0}
+.todo-icon--warn{background:var(--pastel-peach);color:var(--pastel-peach-ink)}
+.todo-icon--draft{background:var(--pastel-lavender);color:var(--pastel-lavender-ink)}
+.todo-count{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;margin-left:auto}
+.feed .list-row{padding:10px 0;--divider-inset:48px}
+.feed .amount{font-weight:600;font-variant-numeric:tabular-nums;min-width:72px;text-align:right}
+.feed-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.quota-row{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.quota-row .caption{display:flex;justify-content:space-between;margin-bottom:6px}
+</style>
+<main class="page">
+  <header class="page-header rise">
+    <div>
+      <p class="eyebrow">12月3日 星期四</p>
+      <h1 class="page-header__title">早安，王小明</h1>
+      <p class="page-header__subtitle">今天有 12 份合約即將到期，5 份待簽署。</p>
+    </div>
+    <div class="page-header__actions">
+      <a class="btn btn-tinted-gray"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>會員入場</a>
+      <a class="btn btn-secondary">新增合約</a>
+      <a class="btn btn-primary"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>新增會員</a>
+    </div>
+  </header>
+
+  <div class="bento">
+    <section class="card--ink hero-revenue span-6 rise" style="--i:1">
+      <div class="stat">
+        <span class="stat__label"><span class="stat__icon" style="background:rgba(255,255,255,.12);color:#fff"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>本月營收</span>
+        <span class="display-number">1,286,400<small>TWD</small></span>
+      </div>
+      <div class="hero-split">
+        <div><span class="caption">今日</span><strong>$42,800</strong></div>
+        <div><span class="caption">有效合約</span><strong>874</strong></div>
+      </div>
+    </section>
+
+    <section class="card span-3 rise" style="--i:2">
+      <div class="stat">
+        <span class="stat__label"><span class="stat__icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>總會員數</span>
+        <span class="stat__value">1,284</span>
+        <span><span class="delta delta--up">↑ 48</span> <span class="caption">本月新增</span></span>
+      </div>
+    </section>
+
+    <section class="card span-3 rise" style="--i:3">
+      <span class="stat__label"><span class="stat__icon" style="background:var(--color-success-light);color:var(--color-success-ink)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>活躍會員</span>
+      <div class="ring-wrap">
+        <div class="ring-center"><svg class="ring" viewBox="0 0 96 96"><circle class="ring-track" cx="48" cy="48" r="42"/><circle class="ring-fill" cx="48" cy="48" r="42" stroke-dasharray="263.9" stroke-dashoffset="66"/></svg><span>75%</span></div>
+        <div><div class="stat__value" style="font-size:28px">962</div><span class="caption">/ 1,284 位</span></div>
+      </div>
+    </section>
+
+    <section class="card span-4 rise" style="--i:4">
+      <div class="card__header"><h2 class="card__title">待處理</h2></div>
+      <div class="todo">
+        <a class="list-row list-row--interactive" style="padding-inline:0"><span class="todo-icon todo-icon--warn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="list-row__main"><span class="list-row__title">7 天內到期合約</span><span class="list-row__sub" style="display:block">提醒續約</span></span><span class="todo-count">12</span><svg class="list-row__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="list-row list-row--interactive" style="padding-inline:0"><span class="todo-icon todo-icon--draft"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span><span class="list-row__main"><span class="list-row__title">待簽署合約</span><span class="list-row__sub" style="display:block">草稿狀態</span></span><span class="todo-count">5</span><svg class="list-row__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg></a>
+      </div>
+      <div class="quota-row" style="margin-top:16px">
+        <div><div class="caption"><span>會員額度</span><span class="num">1,284 / 2,000</span></div><div class="progress"><span style="width:64%;background:var(--color-accent)"></span></div></div>
+        <div><div class="caption"><span>分店</span><span class="num">3 / 5</span></div><div class="progress"><span style="width:60%;background:var(--color-accent)"></span></div></div>
+      </div>
+    </section>
+
+    <section class="card span-4 rise" style="--i:5">
+      <div class="card__header"><h2 class="card__title">最近加入會員</h2><a class="btn btn-ghost btn-small">查看全部</a></div>
+      <div class="feed">
+        <div class="list-row" style="padding-inline:0"><span class="avatar">林</span><span class="list-row__main"><span class="list-row__title">林佳穎</span><span class="list-row__sub num" style="display:block">M-20261203</span></span><span class="feed-meta"><span class="badge badge-success badge--dot">有效</span><span class="caption">12/3</span></span></div>
+        <div class="list-row" style="padding-inline:0"><span class="avatar avatar--lavender">陳</span><span class="list-row__main"><span class="list-row__title">陳冠宇</span><span class="list-row__sub num" style="display:block">M-20261202</span></span><span class="feed-meta"><span class="badge badge-success badge--dot">有效</span><span class="caption">12/2</span></span></div>
+        <div class="list-row" style="padding-inline:0"><span class="avatar avatar--mint">張</span><span class="list-row__main"><span class="list-row__title">張書瑜</span><span class="list-row__sub num" style="display:block">M-20261201</span></span><span class="feed-meta"><span class="badge badge--dot">草稿</span><span class="caption">12/1</span></span></div>
+        <div class="list-row" style="padding-inline:0"><span class="avatar avatar--peach">黃</span><span class="list-row__main"><span class="list-row__title">黃柏翰</span><span class="list-row__sub num" style="display:block">M-20261130</span></span><span class="feed-meta"><span class="badge badge-warning badge--dot">暫停</span><span class="caption">11/30</span></span></div>
+      </div>
+    </section>
+
+    <section class="card span-4 rise" style="--i:6">
+      <div class="card__header"><h2 class="card__title">最近合約</h2><a class="btn btn-ghost btn-small">查看全部</a></div>
+      <div class="feed">
+        <div class="list-row" style="padding-inline:0;--divider-inset:0"><span class="list-row__main"><span class="list-row__title num">C-2026-1203-01</span><span class="list-row__sub" style="display:block">林佳穎 · <span class="badge badge-success" style="height:18px">有效</span></span></span><span class="amount">$24,000</span></div>
+        <div class="list-row" style="padding-inline:0;--divider-inset:0"><span class="list-row__main"><span class="list-row__title num">C-2026-1202-04</span><span class="list-row__sub" style="display:block">陳冠宇 · <span class="badge badge-success" style="height:18px">有效</span></span></span><span class="amount">$3,600</span></div>
+        <div class="list-row" style="padding-inline:0;--divider-inset:0"><span class="list-row__main"><span class="list-row__title num">C-2026-1201-02</span><span class="list-row__sub" style="display:block">張書瑜 · <span class="badge" style="height:18px">草稿</span></span></span><span class="amount">$12,000</span></div>
+        <div class="list-row" style="padding-inline:0;--divider-inset:0"><span class="list-row__main"><span class="list-row__title num">C-2026-1130-07</span><span class="list-row__sub" style="display:block">黃柏翰 · <span class="badge badge-warning" style="height:18px">暫停</span></span></span><span class="amount">$18,000</span></div>
+      </div>
+    </section>
+  </div>
+</main>
+  </template>
+</section>
+
+<script src="_shared/compare.js"></script>
+</body>
+</html>
