@@ -227,18 +227,17 @@ const handleCheckOut = async () => {
     isProcessing.value = false
   }
 }
-
 // 狀態 Badge 靜態對照表
-const STATUS_BADGE_MAP: Record<string, { label: string; variant: 'success' | 'warning' | 'error' | 'info' | 'default' }> = {
+const STATUS_BADGE_MAP: Record<string, { label: string; variant: 'success' | 'warning' | 'error' | 'accent' | 'default' }> = {
   PRESENT: { label: PAGES.HR.ATTENDANCE.PRESENT, variant: 'success' },
   LATE: { label: PAGES.HR.ATTENDANCE.LATE, variant: 'warning' },
   EARLY_LEAVE: { label: PAGES.HR.ATTENDANCE.EARLY_LEAVE, variant: 'warning' },
   ABSENT: { label: PAGES.HR.ATTENDANCE.ABSENT, variant: 'error' },
-  LEAVE: { label: PAGES.HR.ATTENDANCE.ON_LEAVE, variant: 'info' }
+  LEAVE: { label: PAGES.HR.ATTENDANCE.ON_LEAVE, variant: 'accent' }
 }
 
 // 取得狀態 Badge
-const getStatusBadgeConfig = (status: string): { label: string; variant: 'success' | 'warning' | 'error' | 'info' | 'default' } => {
+const getStatusBadgeConfig = (status: string): { label: string; variant: 'success' | 'warning' | 'error' | 'accent' | 'default' } => {
   return STATUS_BADGE_MAP[status] || { label: status, variant: 'default' }
 }
 
@@ -246,10 +245,32 @@ const getStatusBadgeConfig = (status: string): { label: string; variant: 'succes
 const currentBranchName = computed(() => {
   return currentEmployee.value?.branch_name || ''
 })
+
+// 時鐘：HH:MM 大字，秒數降為小字
+const clockParts = computed(() => {
+  if (!currentTime.value) return null
+  const [h = '--', m = '--', sec = '--'] = formatTime(currentTime.value).split(':')
+  return { h, m, sec }
+})
+
+// 今日工時環（目標 8 小時）
+const WORK_TARGET_HOURS = 8
+const RING_LENGTH = 264
+const workedHours = computed(() =>
+  calculateWorkHours.value ? calculateWorkHours.value.hours + calculateWorkHours.value.minutes / 60 : 0
+)
+const ringOffset = computed(() =>
+  RING_LENGTH * (1 - Math.min(workedHours.value / WORK_TARGET_HOURS, 1))
+)
+const remainingLabel = computed(() => {
+  const left = Math.max(WORK_TARGET_HOURS * 60 - Math.floor(workedHours.value * 60), 0)
+  return `${Math.floor(left / 60)}h ${left % 60}m`
+})
+const showRemaining = computed(() => !!todayAttendance.value?.check_in && !todayAttendance.value.check_out && workedHours.value < WORK_TARGET_HOURS)
 </script>
 
 <template>
-  <PageContainer class="attendance-page">
+  <main class="page attendance-page">
     <!-- Success Animation Overlay -->
     <Transition name="success">
       <div v-if="showSuccessAnimation" class="success-overlay">
@@ -266,208 +287,196 @@ const currentBranchName = computed(() => {
     </Transition>
 
     <!-- Header -->
-    <header class="page-header">
-      <div class="header-content">
-        <NuxtLink to="/hr" class="back-link">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <header class="page-header rise">
+      <div>
+        <NuxtLink to="/hr" class="eyebrow back-link">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="m15 18-6-6 6-6" />
           </svg>
           {{ PAGES.HR.TITLE }}
         </NuxtLink>
-        <h1 class="text-headline">{{ PAGES.HR.ATTENDANCE.TITLE }}</h1>
-        <p class="text-body text-secondary">{{ PAGES.HR.ATTENDANCE.DESCRIPTION }}</p>
+        <h1 class="page-header__title">{{ PAGES.HR.ATTENDANCE.TITLE }}</h1>
+        <p class="page-header__subtitle">{{ PAGES.HR.ATTENDANCE.DESCRIPTION }}</p>
       </div>
     </header>
 
-    <!-- Main Clock Card -->
-    <div class="clock-section">
-      <div class="clock-card">
-        <!-- Date & Time Display -->
-        <div class="datetime-display">
-          <template v-if="currentTime">
-            <div class="current-date">{{ formatDate(currentTime) }}</div>
-            <div class="current-time">{{ formatTime(currentTime) }}</div>
-          </template>
-          <template v-else>
-            <div class="current-date">載入中...</div>
-            <div class="current-time">--:--:--</div>
-          </template>
+    <div class="bento">
+      <!-- Punch Hero -->
+      <section class="card card--ink punch-hero span-8 rise" style="--i: 1">
+        <div class="punch-hero__top">
+          <span class="eyebrow">打卡時間</span>
+          <span class="live" :class="`live--${attendanceStatus.status}`">{{ attendanceStatus.label }}</span>
         </div>
-
-        <!-- Status Indicator -->
-        <div class="status-indicator" :class="attendanceStatus.class">
-          <span class="status-dot"></span>
-          <span class="status-label">{{ attendanceStatus.label }}</span>
+        <div>
+          <div v-if="clockParts" class="clock">
+            {{ clockParts.h }}<span class="colon">:</span>{{ clockParts.m }}<em>{{ clockParts.sec }}</em>
+          </div>
+          <div v-else class="clock">--<span class="colon">:</span>--</div>
+          <div class="punch-hero__date">{{ currentTime ? formatDate(currentTime) : '載入中...' }}</div>
         </div>
-
-        <!-- Work Hours Progress -->
-        <div v-if="calculateWorkHours" class="work-progress">
-          <div class="progress-label">
-            <span>{{ PAGES.HR.ATTENDANCE.WORK_HOURS }}</span>
-            <span class="progress-value">
-              {{ calculateWorkHours.hours }}h {{ calculateWorkHours.minutes }}m
-            </span>
-          </div>
-          <div class="progress-bar">
-            <div
-              class="progress-fill"
-              :style="{ width: `${Math.min((calculateWorkHours.hours + calculateWorkHours.minutes / 60) / 8 * 100, 100)}%` }"
-            ></div>
-          </div>
-        </div>
-
-        <!-- Check-in/out Times -->
-        <div v-if="todayAttendance?.check_in" class="time-records">
-          <div class="time-record">
-            <div class="record-icon in">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                <polyline points="10 17 15 12 10 7" />
-                <line x1="15" x2="3" y1="12" y2="12" />
-              </svg>
-            </div>
-            <div class="record-info">
-              <span class="record-label">{{ PAGES.HR.ATTENDANCE.CHECK_IN }}</span>
-              <span class="record-time">{{ formatTimeOnly(todayAttendance.check_in) }}</span>
-            </div>
-          </div>
-          <div class="time-record">
-            <div class="record-icon out" :class="{ 'pending': !todayAttendance.check_out }">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" x2="9" y1="12" y2="12" />
-              </svg>
-            </div>
-            <div class="record-info">
-              <span class="record-label">{{ PAGES.HR.ATTENDANCE.CHECK_OUT }}</span>
-              <span class="record-time">
-                {{ todayAttendance.check_out ? formatTimeOnly(todayAttendance.check_out) : '--:--' }}
+        <div class="punch-hero__bottom">
+          <div class="action-buttons">
+            <button
+              v-if="!todayAttendance?.check_in"
+              class="punch punch--in"
+              :disabled="isProcessing || isAttendanceLoading"
+              @click="handleCheckIn"
+            >
+              <span class="punch__ic">
+                <span v-if="isProcessing" class="btn-spinner"></span>
+                <svg v-else xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                  <polyline points="10 17 15 12 10 7" />
+                  <line x1="15" x2="3" y1="12" y2="12" />
+                </svg>
               </span>
+              {{ PAGES.HR.ATTENDANCE.CHECK_IN }}
+            </button>
+
+            <button
+              v-else-if="!todayAttendance?.check_out"
+              class="punch punch--out"
+              :disabled="isProcessing"
+              @click="handleCheckOut"
+            >
+              <span class="punch__ic">
+                <span v-if="isProcessing" class="btn-spinner"></span>
+                <svg v-else xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" x2="9" y1="12" y2="12" />
+                </svg>
+              </span>
+              {{ PAGES.HR.ATTENDANCE.CHECK_OUT }}
+            </button>
+
+            <div v-else class="completed-message">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                <polyline points="22 4 12 14.01 9 11.01" />
+              </svg>
+              <span>今日打卡已完成</span>
             </div>
           </div>
-        </div>
 
-        <!-- Action Buttons -->
-        <div class="action-buttons">
-          <button
-            v-if="!todayAttendance?.check_in"
-            class="btn-clock btn-check-in"
-            :disabled="isProcessing || isAttendanceLoading"
-            @click="handleCheckIn"
-          >
-            <span v-if="isProcessing" class="btn-spinner"></span>
-            <template v-else>
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <div v-if="locationInfo.ip || locationInfo.gps" class="punch-hero__loc">
+            <div v-if="locationInfo.ip">{{ PAGES.HR.ATTENDANCE.IP_ADDRESS }}<b>{{ locationInfo.ip }}</b></div>
+            <div v-if="currentBranchName">分店<b>{{ currentBranchName }}</b></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Today Hours -->
+      <section class="card card-pad span-4 rise" style="--i: 2">
+        <div class="card__header">
+          <h2 class="card__title">今日工時</h2>
+          <span v-if="todayAttendance?.check_in" class="badge badge--dot" :class="todayAttendance.check_out ? 'badge-accent' : 'badge-success'">
+            {{ todayAttendance.check_out ? '已完成' : '進行中' }}
+          </span>
+        </div>
+        <div class="ringwrap">
+          <svg class="ring" viewBox="0 0 100 100">
+            <g transform="rotate(-90 50 50)">
+              <circle class="ring-track" cx="50" cy="50" r="42" />
+              <circle
+                class="ring-fill"
+                cx="50"
+                cy="50"
+                r="42"
+                :style="{ strokeDasharray: RING_LENGTH, strokeDashoffset: ringOffset, '--len': RING_LENGTH }"
+              />
+            </g>
+          </svg>
+          <div>
+            <div class="ringnum">{{ calculateWorkHours ? `${calculateWorkHours.hours}h ${calculateWorkHours.minutes}m` : '--' }}</div>
+            <div class="caption ring-caption">{{ PAGES.HR.ATTENDANCE.WORK_HOURS }} · 目標 {{ WORK_TARGET_HOURS }} 小時</div>
+          </div>
+        </div>
+        <div class="times">
+          <div class="t t--in">
+            <span class="t__ic">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
                 <polyline points="10 17 15 12 10 7" />
                 <line x1="15" x2="3" y1="12" y2="12" />
               </svg>
-              {{ PAGES.HR.ATTENDANCE.CHECK_IN }}
-            </template>
-          </button>
-
-          <button
-            v-else-if="!todayAttendance?.check_out"
-            class="btn-clock btn-check-out"
-            :disabled="isProcessing"
-            @click="handleCheckOut"
-          >
-            <span v-if="isProcessing" class="btn-spinner"></span>
-            <template v-else>
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            </span>
+            <div>
+              <span>{{ PAGES.HR.ATTENDANCE.CHECK_IN }}</span>
+              <b>{{ todayAttendance?.check_in ? formatTimeOnly(todayAttendance.check_in) : '--:--' }}</b>
+            </div>
+          </div>
+          <div class="t t--out">
+            <span class="t__ic">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                 <polyline points="16 17 21 12 16 7" />
                 <line x1="21" x2="9" y1="12" y2="12" />
               </svg>
-              {{ PAGES.HR.ATTENDANCE.CHECK_OUT }}
-            </template>
-          </button>
-
-          <div v-else class="completed-message">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
-            <span>今日打卡已完成</span>
+            </span>
+            <div>
+              <span>{{ PAGES.HR.ATTENDANCE.CHECK_OUT }}</span>
+              <b>{{ todayAttendance?.check_out ? formatTimeOnly(todayAttendance.check_out) : '--:--' }}</b>
+            </div>
           </div>
         </div>
-
-        <!-- Location Info -->
-        <div v-if="locationInfo.ip || locationInfo.gps" class="location-info">
-          <div v-if="locationInfo.ip" class="info-item">
-            <span class="info-label">{{ PAGES.HR.ATTENDANCE.IP_ADDRESS }}</span>
-            <span class="info-value">{{ locationInfo.ip }}</span>
-          </div>
-          <div v-if="currentBranchName" class="info-item">
-            <span class="info-label">分店</span>
-            <span class="info-value">{{ currentBranchName }}</span>
-          </div>
+        <div v-if="showRemaining" class="remain">
+          <span>距離滿 {{ WORK_TARGET_HOURS }} 小時還差</span>
+          <b>{{ remainingLabel }}</b>
         </div>
-      </div>
+      </section>
     </div>
 
     <!-- Recent Records -->
-    <section class="records-section">
-      <h2 class="section-title">{{ PAGES.HR.ATTENDANCE.RECENT_RECORDS }}</h2>
+    <div class="section-header"><h2>{{ PAGES.HR.ATTENDANCE.RECENT_RECORDS }}</h2></div>
 
-      <LoadingState v-if="isAttendanceLoading" />
+    <LoadingState v-if="isAttendanceLoading" />
 
-      <EmptyState
-        v-else-if="recentAttendances.length === 0"
-        :title="PAGES.HR.ATTENDANCE.NO_RECORDS"
-        icon="calendar"
-      />
+    <EmptyState
+      v-else-if="recentAttendances.length === 0"
+      :title="PAGES.HR.ATTENDANCE.NO_RECORDS"
+      icon="calendar"
+    />
 
-      <div v-else class="records-list">
-        <div
-          v-for="(record, index) in recentAttendances"
-          :key="record.id"
-          class="record-card"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-        >
-          <div class="record-date">
-            <span class="date-text">{{ formatDateShort(record.attendance_date || record.date_created) }}</span>
-            <AppBadge
-              :label="getStatusBadgeConfig(record.attendance_status).label"
-              :variant="getStatusBadgeConfig(record.attendance_status).variant"
-            />
-          </div>
-          <div class="record-times">
-            <div class="time-item">
-              <span class="time-label">上班</span>
-              <span class="time-value">{{ record.check_in ? formatTimeOnly(record.check_in) : '--:--' }}</span>
-            </div>
-            <div class="time-divider"></div>
-            <div class="time-item">
-              <span class="time-label">下班</span>
-              <span class="time-value">{{ record.check_out ? formatTimeOnly(record.check_out) : '--:--' }}</span>
-            </div>
-            <div class="time-divider"></div>
-            <div class="time-item">
-              <span class="time-label">工時</span>
-              <span class="time-value">{{ record.work_hours ? `${record.work_hours.toFixed(1)}h` : '--' }}</span>
-            </div>
-          </div>
-        </div>
+    <div v-else class="table-card rise" style="--i: 3">
+      <table class="table timesheet">
+        <thead>
+          <tr>
+            <th>日期</th>
+            <th>狀態</th>
+            <th class="col-num">上班</th>
+            <th class="col-num">下班</th>
+            <th class="col-num">工時</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="record in recentAttendances" :key="record.id">
+            <td><b class="date-text">{{ formatDateShort(record.attendance_date || record.date_created) }}</b></td>
+            <td>
+              <span class="badge badge--dot" :class="`badge-${getStatusBadgeConfig(record.attendance_status).variant}`">
+                {{ getStatusBadgeConfig(record.attendance_status).label }}
+              </span>
+            </td>
+            <td class="col-num mono" :class="{ dash: !record.check_in }">{{ record.check_in ? formatTimeOnly(record.check_in) : '--:--' }}</td>
+            <td class="col-num mono" :class="{ dash: !record.check_out }">{{ record.check_out ? formatTimeOnly(record.check_out) : '--:--' }}</td>
+            <td class="col-num mono" :class="{ dash: !record.work_hours }">{{ record.work_hours ? `${record.work_hours.toFixed(1)}h` : '--' }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="table-footer">
+        <span>顯示最近 {{ recentAttendances.length }} 筆</span>
+        <span>工時以實際上下班時間計算</span>
       </div>
-    </section>
-  </PageContainer>
+    </div>
+  </main>
 </template>
 
 <style scoped>
-.attendance-page {
-  max-width: 800px;
-  margin: 0 auto;
-  position: relative;
-}
-
 /* Success Overlay */
 .success-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(8px);
+  background: rgba(0, 0, 0, 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -476,44 +485,30 @@ const currentBranchName = computed(() => {
 
 .success-content {
   text-align: center;
-  animation: successPop 0.4s var(--ease-out);
-}
-
-@keyframes successPop {
-  0% {
-    opacity: 0;
-    transform: scale(0.8);
-  }
-  50% {
-    transform: scale(1.05);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+  animation: pop var(--duration-slow) var(--ease-out);
 }
 
 .success-icon {
   width: 100px;
   height: 100px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #34c759, #30d158);
+  background: var(--color-success);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
+  color: #fff;
   margin: 0 auto var(--space-lg);
 }
 
 .success-text {
   font-size: 20px;
   font-weight: 600;
-  color: white;
+  color: #fff;
 }
 
 .success-enter-active,
 .success-leave-active {
-  transition: opacity 0.3s var(--ease-out);
+  transition: opacity var(--duration-normal) var(--ease-out);
 }
 
 .success-enter-from,
@@ -521,435 +516,345 @@ const currentBranchName = computed(() => {
   opacity: 0;
 }
 
-/* Header */
-.page-header {
-  margin-bottom: var(--space-xl);
-  animation: fadeIn 0.6s var(--ease-out) backwards;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-}
-
 .back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  color: var(--color-accent);
-  font-size: 14px;
-  font-weight: 500;
   text-decoration: none;
-  margin-bottom: var(--space-md);
-  transition: opacity var(--duration-fast);
-}
-
-.back-link:hover {
-  opacity: 0.7;
-}
-
-.header-content h1 {
-  margin-bottom: var(--space-xs);
-}
-
-/* Clock Section */
-.clock-section {
-  margin-bottom: var(--space-2xl);
-}
-
-.clock-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-2xl);
-  padding: var(--space-2xl);
-  text-align: center;
-  animation: cardAppear 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes cardAppear {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-}
-
-/* DateTime Display */
-.datetime-display {
-  margin-bottom: var(--space-xl);
-}
-
-.current-date {
-  font-size: 16px;
-  color: var(--color-text-secondary);
-  margin-bottom: var(--space-sm);
-  letter-spacing: 0.02em;
-}
-
-.current-time {
-  font-size: 72px;
-  font-weight: 200;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  color: var(--color-text-primary);
-  line-height: 1;
-}
-
-/* Status Indicator */
-.status-indicator {
+  color: var(--color-accent);
   display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-full);
-  font-size: 14px;
-  font-weight: 500;
-  margin-bottom: var(--space-xl);
+  gap: 2px;
 }
 
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  animation: pulse 2s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
-.status-idle {
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-}
-
-.status-idle .status-dot {
-  background: var(--color-text-tertiary);
-}
-
-.status-working {
-  background: rgba(52, 199, 89, 0.15);
-  color: #34c759;
-}
-
-.status-working .status-dot {
-  background: #34c759;
-}
-
-.status-done {
-  background: rgba(0, 122, 255, 0.1);
-  color: #007aff;
-}
-
-.status-done .status-dot {
-  background: #007aff;
-  animation: none;
-}
-
-/* Work Progress */
-.work-progress {
-  margin-bottom: var(--space-xl);
-  padding: 0 var(--space-xl);
-}
-
-.progress-label {
+/* Punch hero */
+.punch-hero {
+  padding: 40px 40px 32px;
   display: flex;
+  flex-direction: column;
   justify-content: space-between;
-  font-size: 14px;
-  margin-bottom: var(--space-sm);
-}
-
-.progress-label span:first-child {
-  color: var(--color-text-secondary);
-}
-
-.progress-value {
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.progress-bar {
-  height: 8px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-full);
+  min-height: 440px;
+  position: relative;
   overflow: hidden;
 }
 
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #34c759, #30d158);
-  border-radius: var(--radius-full);
-  transition: width 0.5s var(--ease-out);
-}
-
-/* Time Records */
-.time-records {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-2xl);
-  margin-bottom: var(--space-xl);
-}
-
-.time-record {
+.punch-hero__top {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.record-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.record-icon.in {
-  background: rgba(52, 199, 89, 0.1);
-  color: #34c759;
-}
-
-.record-icon.out {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.record-icon.pending {
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-tertiary);
-}
-
-.record-info {
-  text-align: left;
-}
-
-.record-label {
-  display: block;
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  margin-bottom: 2px;
-}
-
-.record-time {
-  font-size: 18px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-}
-
-/* Action Buttons */
-.action-buttons {
-  margin-bottom: var(--space-xl);
-}
-
-.btn-clock {
+.live {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-  min-width: 200px;
-  padding: var(--space-lg) var(--space-2xl);
-  border-radius: var(--radius-xl);
-  font-size: 18px;
+  gap: 8px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(245, 245, 247, 0.8);
+  font-size: 13px;
   font-weight: 600;
-  border: none;
+}
+
+.live::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.live--checked_in {
+  background: rgba(48, 209, 88, 0.16);
+  color: #30d158;
+}
+
+.live--checked_in::before {
+  animation: beat 2s ease-in-out infinite;
+}
+
+.live--checked_out {
+  background: rgba(10, 132, 255, 0.18);
+  color: #64d2ff;
+}
+
+@keyframes beat {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+.clock {
+  font: 700 clamp(84px, 9.6vw, 132px) / 0.95 var(--font-display);
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+  margin: 28px 0 10px;
+}
+
+.clock em {
+  font-style: normal;
+  font-size: 0.42em;
+  letter-spacing: -0.02em;
+  color: rgba(245, 245, 247, 0.5);
+  margin-left: 6px;
+  font-weight: 600;
+}
+
+.clock .colon {
+  color: rgba(245, 245, 247, 0.4);
+}
+
+.punch-hero__date {
+  font-size: 16px;
+  color: rgba(245, 245, 247, 0.72);
+}
+
+.punch-hero__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 36px;
+  flex-wrap: wrap;
+}
+
+.punch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  height: 68px;
+  padding: 0 34px 0 24px;
+  border: 0;
+  border-radius: 99px;
+  background: #fff;
+  color: #1c1c1e;
+  font: 700 19px / 1 var(--font-body);
   cursor: pointer;
-  transition: all var(--duration-normal) var(--ease-out);
+  box-shadow: var(--shadow-lg);
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
-.btn-check-in {
-  background: linear-gradient(135deg, #34c759, #30d158);
-  color: white;
-  box-shadow: 0 8px 24px -4px rgba(52, 199, 89, 0.4);
+.punch:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
-.btn-check-in:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 32px -4px rgba(52, 199, 89, 0.5);
-}
-
-.btn-check-out {
-  background: linear-gradient(135deg, #ff9500, #ff9f0a);
-  color: white;
-  box-shadow: 0 8px 24px -4px rgba(255, 149, 0, 0.4);
-}
-
-.btn-check-out:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 32px -4px rgba(255, 149, 0, 0.5);
-}
-
-.btn-clock:disabled {
+.punch:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-  transform: none;
+}
+
+.punch__ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.punch--in .punch__ic {
+  background: var(--color-accent);
+}
+
+.punch--out .punch__ic {
+  background: var(--color-warning);
+}
+
+.punch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 0 rgba(255, 159, 10, 0.5);
+  animation: ping 2.4s ease-out infinite;
+  pointer-events: none;
+}
+
+.punch--in::after {
+  box-shadow: 0 0 0 0 rgba(0, 122, 255, 0.5);
+  animation-name: ping-blue;
+}
+
+.punch:disabled::after {
+  animation: none;
+}
+
+@keyframes ping {
+  70%,
+  100% {
+    box-shadow: 0 0 0 18px rgba(255, 159, 10, 0);
+  }
+}
+
+@keyframes ping-blue {
+  70%,
+  100% {
+    box-shadow: 0 0 0 18px rgba(0, 122, 255, 0);
+  }
 }
 
 .btn-spinner {
-  width: 24px;
-  height: 24px;
-  border: 3px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
+  width: 20px;
+  height: 20px;
+  border: 3px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .completed-message {
   display: inline-flex;
   align-items: center;
   gap: var(--space-md);
-  color: #007aff;
+  color: #64d2ff;
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
-/* Location Info */
-.location-info {
+.punch-hero__loc {
   display: flex;
-  justify-content: center;
-  gap: var(--space-xl);
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-divider);
-}
-
-.info-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-.info-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-tertiary);
-}
-
-.info-value {
+  gap: 20px;
   font-size: 13px;
-  font-family: var(--font-mono);
+  color: rgba(245, 245, 247, 0.66);
+}
+
+.punch-hero__loc b {
+  display: block;
+  color: #f5f5f7;
+  font: 600 14px / 1.3 var(--font-mono);
+  margin-top: 2px;
+}
+
+/* Today hours */
+.ringwrap {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.ringwrap .ring {
+  --size: 132px;
+  --stroke: 12px;
+  flex-shrink: 0;
+}
+
+.ringwrap .ring-fill {
+  stroke: var(--color-success);
+}
+
+.ringnum {
+  font: 700 36px / 1 var(--font-display);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ring-caption {
+  margin-top: 6px;
+}
+
+.times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.t {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--color-bg-quaternary);
+}
+
+.t__ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.t span:not(.t__ic) {
+  display: block;
+  font-size: 12px;
   color: var(--color-text-secondary);
 }
 
-/* Records Section */
-.records-section {
-  animation: sectionAppear 0.6s var(--ease-out) 0.2s backwards;
+.t b {
+  font: 700 20px / 1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
 }
 
-@keyframes sectionAppear {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
+.t--in .t__ic {
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
 }
 
-.section-title {
-  font-size: 20px;
-  font-weight: 600;
-  margin-bottom: var(--space-lg);
-  color: var(--color-text-primary);
+.t--out .t__ic {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
 }
 
-.records-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
+.t--out b {
+  color: var(--color-text-secondary);
 }
 
-.record-card {
+.remain {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-lg);
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  animation: recordAppear 0.4s var(--ease-out) backwards;
-}
-
-@keyframes recordAppear {
-  from {
-    opacity: 0;
-    transform: translateX(-10px);
-  }
-}
-
-.record-date {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.date-text {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.record-times {
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-}
-
-.time-item {
-  text-align: center;
-}
-
-.time-label {
-  display: block;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-tertiary);
-  margin-bottom: 2px;
-}
-
-.time-value {
-  font-size: 15px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
+  font-size: 13px;
   font-weight: 600;
+}
+
+.remain b {
+  font: 700 18px var(--font-display);
   font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
 }
 
-.time-divider {
-  width: 1px;
-  height: 24px;
-  background: var(--color-divider);
+/* Timesheet */
+.date-text {
+  font-weight: 600;
 }
 
-/* Responsive */
-@media (max-width: 640px) {
-  .current-time {
-    font-size: 48px;
+.timesheet td.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.dash {
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 900px) {
+  .bento > * {
+    grid-column: 1 / -1;
   }
 
-  .time-records {
-    flex-direction: column;
-    gap: var(--space-md);
+  .punch-hero {
+    padding: 28px 24px;
+    min-height: 0;
   }
+}
 
-  .record-card {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-md);
-  }
-
-  .record-times {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .location-info {
-    flex-direction: column;
-    gap: var(--space-md);
+@media (prefers-reduced-motion: reduce) {
+  .punch::after,
+  .live::before {
+    animation: none;
   }
 }
 </style>

@@ -65,6 +65,16 @@ const generateCode = () => {
   form.code = code
 }
 
+const selectedPlanNames = computed(() =>
+  (form.applicablePlans || []).map(id => plans.value.find(p => p.id === id)?.name).filter(Boolean).join('、') || '所有方案'
+)
+const togglePlan = (id: string, checked: boolean) => {
+  form.applicablePlans = checked
+    ? [...(form.applicablePlans || []), id]
+    : form.applicablePlans?.filter(x => x !== id) || null
+}
+const previewDate = (d: string) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('zh-TW') : '—')
+
 // Initial load
 onMounted(async () => {
   await fetchPlans()
@@ -113,463 +123,268 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="form-page">
-    <!-- Header -->
-    <header class="form-page-header">
-      <button class="back-btn" @click="router.back()">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-        {{ MESSAGES.ACTIONS.BACK }}
-      </button>
-    </header>
+  <div class="page">
+    <PageHeader
+      title="新增優惠券"
+      description="設定優惠券的折扣方式與使用條件"
+      back-to="/marketing/coupons"
+      :back-label="MESSAGES.ACTIONS.BACK"
+    />
 
-    <!-- Hero -->
-    <div class="form-hero">
-      <div class="hero-icon hero-icon--green">
-        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-          <path d="M13 5v2" />
-          <path d="M13 17v2" />
-          <path d="M13 11v2" />
-        </svg>
-      </div>
-      <h1 class="text-headline">新增優惠券</h1>
-      <p class="text-body text-secondary">設定優惠券的折扣方式與使用條件</p>
-    </div>
-
-    <!-- Form -->
-    <form class="form-container" @submit.prevent="handleSubmit">
-      <!-- Basic Info -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z" />
-            <path d="M7 7h.01" />
-          </svg>
-          基本資訊
-        </h2>
-
-        <div class="form-grid">
-          <div class="form-group code-group">
-            <label class="form-label">優惠碼（最多 20 字）</label>
-            <div class="code-input-wrapper">
-              <input
-                v-model="form.code"
-                type="text"
-                class="input code-input"
-                maxlength="20"
-                placeholder="例：NEWMEMBER10"
-              />
-              <button type="button" class="btn btn-secondary btn-small" @click="generateCode">
-                產生
-              </button>
+    <div class="bento form-wrap">
+      <form class="card card--flush span-8" @submit.prevent="handleSubmit">
+        <section class="form-section">
+          <h2 class="form-section__title">基本資訊</h2>
+          <p class="form-section__desc">優惠碼供會員結帳時輸入，建議使用易記的英文字母與數字。</p>
+          <div class="form-grid">
+            <div class="field full">
+              <label class="field__label" for="coupon-code">優惠碼（最多 20 字）</label>
+              <div class="field__row">
+                <input
+                  id="coupon-code"
+                  v-model="form.code"
+                  type="text"
+                  class="input mono"
+                  maxlength="20"
+                  placeholder="例：NEWMEMBER10"
+                />
+                <button type="button" class="btn btn-secondary gen-btn" @click="generateCode">產生</button>
+              </div>
+              <span v-if="errors.code" class="field__error">{{ errors.code }}</span>
             </div>
-            <span v-if="errors.code" class="form-error">{{ errors.code }}</span>
+
+            <FormInput
+              v-model="form.name"
+              class="full"
+              label="優惠券名稱"
+              placeholder="例：新會員折扣"
+              :required="true"
+              :error="errors.name"
+            />
           </div>
+        </section>
 
-          <FormInput
-            v-model="form.name"
-            label="優惠券名稱"
-            placeholder="例：新會員折扣"
-            :required="true"
-            :error="errors.name"
-          />
-        </div>
-      </section>
+        <section class="form-section">
+          <h2 class="form-section__title">折扣設定</h2>
+          <p class="form-section__desc">選擇折扣方式並設定門檻與上限。折扣上限僅百分比折扣適用，留空表示無上限。</p>
+          <div class="form-grid">
+            <div class="field full">
+              <span class="field__label">折扣類型</span>
+              <div class="segmented type-seg" role="group" aria-label="折扣類型">
+                <button
+                  v-for="opt in DISCOUNT_TYPE_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  :aria-pressed="form.discountType === opt.value"
+                  @click="form.discountType = opt.value as typeof form.discountType"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
 
-      <!-- Discount Settings -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <path d="m15 9-6 6" />
-            <path d="M9 9h.01" />
-            <path d="M15 15h.01" />
-          </svg>
-          折扣設定
-        </h2>
+            <FormInput
+              v-model="form.discountValue"
+              :label="form.discountType === 'PERCENTAGE' ? '折扣百分比 (%)' : '折扣金額 (NT$)'"
+              type="number"
+              :placeholder="form.discountType === 'PERCENTAGE' ? '例：10' : '例：500'"
+              :min="1"
+              :max="form.discountType === 'PERCENTAGE' ? 100 : undefined"
+              :required="true"
+              :error="errors.discountValue"
+            />
 
-        <div class="form-grid">
-          <FormRadioGroup
-            v-model="form.discountType"
-            label="折扣類型"
-            :options="DISCOUNT_TYPE_OPTIONS"
-          />
+            <FormInput
+              v-model="form.minPurchase"
+              label="最低消費門檻 (NT$)"
+              type="number"
+              placeholder="0 表示無門檻"
+              :min="0"
+            />
 
-          <FormInput
-            v-model="form.discountValue"
-            :label="form.discountType === 'PERCENTAGE' ? '折扣百分比 (%)' : '折扣金額 (NT$)'"
-            type="number"
-            :placeholder="form.discountType === 'PERCENTAGE' ? '例：10' : '例：500'"
-            :min="1"
-            :max="form.discountType === 'PERCENTAGE' ? 100 : undefined"
-            :required="true"
-            :error="errors.discountValue"
-          />
+            <FormInput
+              v-if="form.discountType === 'PERCENTAGE'"
+              v-model="form.maxDiscount"
+              label="折扣上限 (NT$)"
+              type="number"
+              placeholder="留空表示無上限"
+              :min="0"
+            />
+          </div>
+        </section>
 
-          <FormInput
-            v-model="form.minPurchase"
-            label="最低消費門檻 (NT$)"
-            type="number"
-            placeholder="0 表示無門檻"
-            :min="0"
-          />
+        <section class="form-section">
+          <h2 class="form-section__title">使用限制</h2>
+          <p class="form-section__desc">控制總量與每位會員可使用的次數。</p>
+          <div class="form-grid">
+            <FormInput
+              v-model="form.usageLimit"
+              label="總使用次數上限"
+              type="number"
+              placeholder="留空表示無限制"
+              :min="1"
+            />
 
-          <FormInput
-            v-if="form.discountType === 'PERCENTAGE'"
-            v-model="form.maxDiscount"
-            label="折扣上限 (NT$)"
-            type="number"
-            placeholder="留空表示無上限"
-            :min="0"
-          />
-        </div>
-      </section>
+            <FormInput
+              v-model="form.usageLimitPerMember"
+              label="每人使用次數上限"
+              type="number"
+              placeholder="1"
+              :min="1"
+            />
+          </div>
+        </section>
 
-      <!-- Usage Limits -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
-          </svg>
-          使用限制
-        </h2>
+        <section class="form-section">
+          <h2 class="form-section__title">有效期間</h2>
+          <p class="form-section__desc">結束日期不得早於開始日期。</p>
+          <div class="form-grid">
+            <FormDatePicker
+              v-model="form.validFrom"
+              label="開始日期"
+              :required="true"
+              :error="errors.validFrom"
+            />
 
-        <div class="form-grid">
-          <FormInput
-            v-model="form.usageLimit"
-            label="總使用次數上限"
-            type="number"
-            placeholder="留空表示無限制"
-            :min="1"
-          />
+            <FormDatePicker
+              v-model="form.validUntil"
+              label="結束日期"
+              :required="true"
+              :min="form.validFrom"
+              :error="errors.validUntil"
+            />
+          </div>
+        </section>
 
-          <FormInput
-            v-model="form.usageLimitPerMember"
-            label="每人使用次數上限"
-            type="number"
-            placeholder="1"
-            :min="1"
-          />
-        </div>
-      </section>
-
-      <!-- Validity Period -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 2v4" /><path d="M16 2v4" />
-            <rect width="18" height="18" x="3" y="4" rx="2" />
-            <path d="M3 10h18" />
-          </svg>
-          有效期間
-        </h2>
-
-        <div class="form-grid">
-          <FormDatePicker
-            v-model="form.validFrom"
-            label="開始日期"
-            :required="true"
-            :error="errors.validFrom"
-          />
-
-          <FormDatePicker
-            v-model="form.validUntil"
-            label="結束日期"
-            :required="true"
-            :min="form.validFrom"
-            :error="errors.validUntil"
-          />
-        </div>
-      </section>
-
-      <!-- Applicable Plans -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-          </svg>
-          適用方案
-        </h2>
-
-        <div class="plans-selection">
-          <p class="selection-hint text-secondary">不選擇表示適用所有方案</p>
-          <div class="plans-grid">
-            <label
-              v-for="plan in plans"
-              :key="plan.id"
-              class="plan-checkbox"
-            >
+        <section class="form-section">
+          <h2 class="form-section__title">適用方案</h2>
+          <p class="form-section__desc">不選擇表示適用所有方案。</p>
+          <div class="plans">
+            <label v-for="plan in plans" :key="plan.id" class="plan">
               <input
                 type="checkbox"
                 :value="plan.id"
                 :checked="form.applicablePlans?.includes(plan.id)"
-                @change="(e) => {
-                  const target = e.target as HTMLInputElement
-                  if (target.checked) {
-                    form.applicablePlans = [...(form.applicablePlans || []), plan.id]
-                  } else {
-                    form.applicablePlans = form.applicablePlans?.filter(id => id !== plan.id) || null
-                  }
-                }"
+                @change="togglePlan(plan.id, ($event.target as HTMLInputElement).checked)"
               />
-              <span class="plan-name">{{ plan.name }}</span>
-              <span class="plan-price">NT$ {{ formatPrice(plan.price) }}</span>
+              <b>{{ plan.name }}</b>
+              <span>NT$ {{ formatPrice(plan.price) }}</span>
             </label>
           </div>
+        </section>
+
+        <div v-if="errors.submit" class="alert alert--error submit-error" role="alert">
+          {{ errors.submit }}
         </div>
-      </section>
 
-      <!-- Error Message -->
-      <div v-if="errors.submit" class="submit-error">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" />
-        </svg>
-        {{ errors.submit }}
-      </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" @click="router.back()">
+            {{ MESSAGES.FORM.CANCEL }}
+          </button>
+          <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+            <svg v-if="isSubmitting" class="spin" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+            </svg>
+            {{ isSubmitting ? MESSAGES.ACTIONS.CREATING : '建立優惠券' }}
+          </button>
+        </div>
+      </form>
 
-      <!-- Actions -->
-      <div class="form-actions">
-        <button type="button" class="btn btn-ghost" @click="router.back()">
-          {{ MESSAGES.FORM.CANCEL }}
-        </button>
-        <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
-          <svg v-if="isSubmitting" class="btn-spinner" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-          </svg>
-          {{ isSubmitting ? MESSAGES.ACTIONS.CREATING : '建立優惠券' }}
-        </button>
-      </div>
-    </form>
+      <aside class="span-4 side-sticky" aria-label="即時預覽">
+        <p class="eyebrow">即時預覽</p>
+        <div class="ticket-wrap">
+          <article class="ticket">
+            <div :class="['stub', { 'stub--fixed': form.discountType !== 'PERCENTAGE' }]">
+              <span v-if="form.discountType === 'PERCENTAGE'" class="display-number">{{ form.discountValue || 0 }}<small>%</small></span>
+              <span v-else class="display-number"><small class="pre">NT$</small>{{ formatPrice(Number(form.discountValue) || 0) }}</span>
+              <span class="stub__cap">{{ form.discountType === 'PERCENTAGE' ? '折扣' : '折抵' }}</span>
+            </div>
+            <div class="ticket__body">
+              <div class="ticket__name">{{ form.name || '優惠券名稱' }}</div>
+              <code class="code">{{ form.code || '—' }}</code>
+              <div class="ticket__foot">
+                <span>{{ previewDate(form.validFrom) }} ~ {{ previewDate(form.validUntil) }}</span>
+              </div>
+            </div>
+          </article>
+        </div>
+        <section class="card card-pad">
+          <div class="mini-meta">
+            <div><span>最低消費</span><b>NT$ {{ formatPrice(Number(form.minPurchase) || 0) }}</b></div>
+            <div><span>總使用上限</span><b>{{ form.usageLimit ? `${form.usageLimit} 次` : '無限制' }}</b></div>
+            <div><span>每人上限</span><b>{{ form.usageLimitPerMember || 1 }} 次</b></div>
+            <div><span>適用方案</span><b>{{ selectedPlanNames }}</b></div>
+          </div>
+        </section>
+      </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.form-page {
-  max-width: 800px;
-  margin: 0 auto;
-}
+.form-wrap { align-items: start; }
+.side-sticky { position: sticky; top: 24px; display: flex; flex-direction: column; gap: var(--card-gap); }
+.field__row { display: flex; gap: 8px; }
+.input.mono { font-family: var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.gen-btn { height: 44px; }
+.type-seg { width: 100%; display: flex; }
+.type-seg button { flex: 1; height: 38px; }
+.submit-error { margin: 0 var(--space-lg) var(--space-md); }
 
-/* Header */
-.form-page-header {
-  margin-bottom: var(--space-xl);
-  animation: fadeDown 0.5s var(--ease-out);
-}
-
-@keyframes fadeDown {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-
-.back-btn {
+.plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.plan {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-accent);
-  font-size: 15px;
-  font-weight: 500;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-quaternary);
   cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
+  transition: background var(--duration-fast), box-shadow var(--duration-normal) var(--ease-out);
 }
+.plan:has(input:checked) { background: var(--color-accent-light); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
+.plan input { width: 20px; height: 20px; accent-color: var(--color-accent); }
+.plan b { flex: 1; font-weight: 600; }
+.plan span { font-size: var(--fs-footnote); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 
-.back-btn:hover {
-  background: var(--color-accent-light);
-}
+.mini-meta { display: grid; gap: 10px; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.mini-meta div { display: flex; justify-content: space-between; gap: 12px; }
+.mini-meta b { color: var(--color-text-primary); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 
-/* Hero */
-.form-hero {
-  text-align: center;
-  padding: var(--space-2xl) 0;
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.hero-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-2xl);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
-}
-
-.hero-icon--green {
-  background: linear-gradient(135deg, #34c759, #30d158);
-}
-
-/* Form Sections */
-.form-container {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.form-section {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.form-section:nth-child(1) { animation-delay: 0.15s; }
-.form-section:nth-child(2) { animation-delay: 0.2s; }
-.form-section:nth-child(3) { animation-delay: 0.25s; }
-.form-section:nth-child(4) { animation-delay: 0.3s; }
-.form-section:nth-child(5) { animation-delay: 0.35s; }
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: var(--space-xl);
-}
-
-.section-title svg {
-  color: var(--color-accent);
-}
-
-.form-grid {
+.ticket-wrap { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 5%)) drop-shadow(0 10px 22px rgb(0 0 0 / 7%)); }
+.ticket {
+  --stub: 120px;
+  --ink: var(--pastel-mint-ink);
+  --bg: var(--pastel-mint);
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
+  grid-template-columns: var(--stub) minmax(0, 1fr);
+  min-height: 156px;
+  border-radius: 22px;
+  background: var(--bg) 0 0 / var(--stub) 100% no-repeat, var(--color-bg-primary);
+  mask:
+    radial-gradient(circle 11px at var(--stub) 0, #0000 98%, #000) 0 0 / 100% 51% no-repeat,
+    radial-gradient(circle 11px at var(--stub) 100%, #0000 98%, #000) 0 100% / 100% 51% no-repeat;
 }
+.ticket::after { content: ''; position: absolute; left: var(--stub); top: 18px; bottom: 18px; border-left: 2px dashed var(--color-text-quaternary); transform: translateX(-1px); }
+.stub { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 12px; color: var(--ink); text-align: center; }
+.stub .display-number { font-size: 46px; letter-spacing: -0.05em; }
+.stub .display-number small { opacity: 0.75; margin-left: 2px; }
+.stub .display-number small.pre { display: block; margin: 0 0 4px; font-size: 13px; letter-spacing: 0.06em; opacity: 0.8; }
+.stub--fixed .display-number { font-size: 36px; line-height: 1; }
+.stub__cap { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
+.ticket__body { padding: 18px 20px 16px 24px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ticket__name { font-size: var(--fs-title-3); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.code { display: inline-block; align-self: flex-start; font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; padding: 3px 10px; border-radius: 8px; background: var(--color-bg-tertiary); color: var(--color-accent-pressed); }
+.ticket__foot { margin-top: auto; font-size: var(--fs-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 
-/* Code Input */
-.code-group {
-  grid-column: 1 / -1;
+@media (max-width: 1100px) {
+  .form-wrap > * { grid-column: 1 / -1; }
+  .side-sticky { position: static; }
 }
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.form-label {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-}
-
-.code-input-wrapper {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.code-input {
-  flex: 1;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-}
-
-.form-error {
-  font-size: 12px;
-  color: var(--color-error);
-}
-
-/* Plans Selection */
-.selection-hint {
-  font-size: 13px;
-  margin-bottom: var(--space-lg);
-}
-
-.plans-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-md);
-}
-
-.plan-checkbox {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--duration-fast);
-}
-
-.plan-checkbox:hover {
-  border-color: var(--color-accent);
-}
-
-.plan-checkbox input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--color-accent);
-}
-
-.plan-checkbox:has(input:checked) {
-  background: var(--color-accent-light);
-  border-color: var(--color-accent);
-}
-
-.plan-name {
-  flex: 1;
-  font-weight: 500;
-}
-
-.plan-price {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-/* Submit Error */
-.submit-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: rgba(255, 59, 48, 0.1);
-  border-radius: var(--radius-md);
-  color: var(--color-error);
-  font-size: 14px;
-}
-
-/* Form Actions */
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-  animation: fadeUp 0.6s var(--ease-out) 0.4s backwards;
-}
-
-.btn-spinner {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Responsive */
 @media (max-width: 768px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .form-actions {
-    flex-direction: column-reverse;
-  }
-
-  .form-actions .btn {
-    width: 100%;
-  }
+  .plans { grid-template-columns: 1fr; }
 }
 </style>

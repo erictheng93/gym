@@ -64,6 +64,9 @@ const branchTypeLabel = (type: string) => {
   return type === 'HEADQUARTER' ? LABELS.BRANCH_TYPE.HEADQUARTER : LABELS.BRANCH_TYPE.BRANCH
 }
 
+const avatarTones = ['lavender', 'sky', 'peach', 'mint'] as const
+const avatarTone = (i: number) => `avatar--${avatarTones[i % avatarTones.length]}`
+
 const handleToggleStatus = async () => {
   if (!branch.value) return
   const newStatus = isBranchActive(branch.value) ? 'archived' : 'published'
@@ -91,247 +94,148 @@ const handleDelete = async () => {
 </script>
 
 <template>
-  <div class="branch-detail-page">
-    <!-- Loading State -->
-    <div v-if="isLoading" class="loading-container">
-      <div class="loading-spinner-large" />
-      <p class="text-secondary mt-md">{{ MESSAGES.ACTIONS.LOADING }}</p>
+  <div class="page">
+    <div class="crumb">
+      <NuxtLink to="/branches" class="pill-link">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+        {{ PAGES.BRANCHES.TITLE }}
+      </NuxtLink>
+    </div>
+
+    <div v-if="isLoading" class="card card-pad loading" role="status" :aria-label="MESSAGES.ACTIONS.LOADING">
+      <div class="skeleton" style="height: 88px" />
+      <div class="skeleton" style="height: 160px" />
     </div>
 
     <template v-else-if="branch">
-      <!-- Header -->
-      <header class="page-header">
-        <button class="back-btn" @click="router.back()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          {{ MESSAGES.ACTIONS.BACK }}
-        </button>
-        <div class="header-actions">
-          <NuxtLink :to="`/branches/${branch.id}/edit`" class="btn btn-secondary">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-              <path d="m15 5 4 4" />
-            </svg>
+      <!-- Hero -->
+      <section class="hero rise" :class="{ 'hero--off': !isBranchActive(branch) }">
+        <div class="hero__icon" :class="branch.type === 'HEADQUARTER' ? 'hero__icon--hq' : 'hero__icon--br'">
+          <svg v-if="branch.type === 'HEADQUARTER'" xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z" /><path d="m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9" /><path d="M12 3v6" /></svg>
+          <svg v-else xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></svg>
+        </div>
+        <div class="hero__main">
+          <div class="hero__badges">
+            <span class="badge" :class="branch.type === 'HEADQUARTER' ? 'badge-warning' : 'badge-accent'">{{ branchTypeLabel(branch.type) }}</span>
+            <span class="badge badge--dot" :class="branch.status === 'archived' ? '' : 'badge-success'">
+              {{ branch.status === 'archived' ? STATUS.DISABLED : STATUS.OPERATING }}
+            </span>
+          </div>
+          <h1>{{ branch.name }}</h1>
+          <div class="hero__meta">
+            <span v-if="branch.address"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" /></svg>{{ branch.address }}</span>
+            <span v-if="branch.phone" class="num"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg>{{ branch.phone }}</span>
+          </div>
+        </div>
+        <div class="hero__acts">
+          <NuxtLink :to="`/branches/${branch.id}/edit`" class="btn btn-primary">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>
             {{ MESSAGES.FORM.EDIT }}
           </NuxtLink>
-          <button
-            class="btn btn-ghost"
-            :class="isBranchActive(branch) ? 'btn-warning' : 'btn-success'"
-            @click="showArchiveModal = true"
-          >
-            <svg v-if="isBranchActive(branch)" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" />
-            </svg>
-            <svg v-else xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
-            {{ isBranchActive(branch) ? PAGES.BRANCHES.ARCHIVE_BRANCH : PAGES.BRANCHES.ACTIVATE_BRANCH }}
-          </button>
-          <button class="btn btn-ghost btn-danger" @click="showDeleteModal = true">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-            </svg>
-            {{ MESSAGES.FORM.DELETE }}
-          </button>
-        </div>
-      </header>
-
-      <!-- Branch Hero -->
-      <section class="branch-hero glass-card">
-        <div class="branch-icon-large" :class="branch.type === 'HEADQUARTER' ? 'hq' : 'branch'">
-          <svg v-if="branch.type === 'HEADQUARTER'" xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z" /><path d="m3 9 2.45-4.9A2 2 0 0 1 7.24 3h9.52a2 2 0 0 1 1.8 1.1L21 9" /><path d="M12 3v6" />
-          </svg>
-          <svg v-else xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-          </svg>
-        </div>
-        <div class="branch-info">
-          <div class="branch-header-row">
-            <h1 class="text-display">{{ branch.name }}</h1>
-            <div class="branch-badges">
-              <span class="badge badge-large" :class="branch.type === 'HEADQUARTER' ? 'badge-hq' : 'badge-branch'">
-                {{ branchTypeLabel(branch.type) }}
-              </span>
-              <span v-if="branch.status === 'archived'" class="badge badge-large badge-archived">
-                {{ STATUS.DISABLED }}
-              </span>
-              <span v-else class="badge badge-large badge-success">
-                {{ STATUS.OPERATING }}
-              </span>
-            </div>
-          </div>
-          <div class="branch-meta">
-            <span v-if="branch.address" class="meta-item">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" />
-              </svg>
-              {{ branch.address }}
-            </span>
-            <span v-if="branch.phone" class="meta-item">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-              </svg>
-              {{ branch.phone }}
-            </span>
+          <div class="hero__row">
+            <button type="button" data-testid="archive-btn" class="btn btn-small" :class="isBranchActive(branch) ? 'btn-warn' : 'btn-ok'" @click="showArchiveModal = true">
+              <svg v-if="isBranchActive(branch)" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></svg>
+              <svg v-else xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
+              {{ isBranchActive(branch) ? PAGES.BRANCHES.ARCHIVE_BRANCH : PAGES.BRANCHES.ACTIVATE_BRANCH }}
+            </button>
+            <button type="button" data-testid="delete-btn" class="btn btn-danger btn-small" @click="showDeleteModal = true">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg>
+              {{ MESSAGES.FORM.DELETE }}
+            </button>
           </div>
         </div>
       </section>
 
-      <!-- Content Grid -->
-      <div class="content-grid">
-        <!-- Basic Info -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-            </svg>
-            {{ PAGES.BRANCHES.BASIC_INFO }}
-          </h3>
-          <div class="info-grid">
-            <div class="info-item">
-              <label>{{ PAGES.BRANCHES.BRANCH_NAME }}</label>
-              <span>{{ branch.name }}</span>
-            </div>
-            <div class="info-item">
-              <label>{{ PAGES.BRANCHES.BRANCH_TYPE }}</label>
-              <span>{{ branchTypeLabel(branch.type) }}</span>
-            </div>
-            <div class="info-item">
-              <label>{{ PAGES.BRANCHES.STATUS }}</label>
-              <span :class="isBranchActive(branch) ? 'text-success' : 'text-secondary'">
+      <div class="bento info-grid">
+        <section class="card card-pad span-4 rise" style="--i: 1">
+          <div class="card__header"><h2 class="card__title">{{ PAGES.BRANCHES.BASIC_INFO }}</h2></div>
+          <dl class="dl">
+            <dt>{{ PAGES.BRANCHES.BRANCH_NAME }}</dt><dd>{{ branch.name }}</dd>
+            <dt>{{ PAGES.BRANCHES.BRANCH_TYPE }}</dt><dd>{{ branchTypeLabel(branch.type) }}</dd>
+            <dt>{{ PAGES.BRANCHES.STATUS }}</dt>
+            <dd>
+              <span class="badge badge--dot" :class="isBranchActive(branch) ? 'badge-success' : ''">
                 {{ isBranchActive(branch) ? STATUS.OPERATING : STATUS.DISABLED }}
               </span>
-            </div>
-            <div class="info-item">
-              <label>{{ PAGES.BRANCHES.TAX_ID }}</label>
-              <span>{{ branch.taxId || '—' }}</span>
-            </div>
-          </div>
+            </dd>
+            <dt>{{ PAGES.BRANCHES.TAX_ID }}</dt><dd class="num">{{ branch.taxId || '—' }}</dd>
+          </dl>
         </section>
 
-        <!-- Contact Info -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-            </svg>
-            {{ PAGES.BRANCHES.CONTACT_INFO }}
-          </h3>
-          <div class="info-grid">
-            <div class="info-item full-width">
-              <label>{{ PAGES.BRANCHES.ADDRESS }}</label>
-              <span>{{ branch.address || '—' }}</span>
-            </div>
-            <div class="info-item">
-              <label>{{ PAGES.BRANCHES.PHONE }}</label>
-              <span>{{ branch.phone || '—' }}</span>
-            </div>
-          </div>
+        <section class="card card-pad span-4 rise" style="--i: 2">
+          <div class="card__header"><h2 class="card__title">{{ PAGES.BRANCHES.CONTACT_INFO }}</h2></div>
+          <dl class="dl dl--stack">
+            <dt>{{ PAGES.BRANCHES.ADDRESS }}</dt><dd>{{ branch.address || '—' }}</dd>
+            <dt>{{ PAGES.BRANCHES.PHONE }}</dt><dd class="num">{{ branch.phone || '—' }}</dd>
+          </dl>
         </section>
 
-        <!-- System Info -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-            </svg>
-            系統資訊
-          </h3>
-          <div class="info-grid">
-            <div class="info-item">
-              <label>{{ PAGES.BRANCHES.CREATED_AT }}</label>
-              <span>{{ formatDate(branch.createdAt) }}</span>
-            </div>
-            <div class="info-item">
-              <label>{{ PAGES.BRANCHES.UPDATED_AT }}</label>
-              <span>{{ formatDate(branch.updatedAt) }}</span>
-            </div>
+        <section class="card card-pad span-4 rise" style="--i: 3">
+          <div class="card__header"><h2 class="card__title">系統資訊</h2></div>
+          <dl class="dl">
+            <dt>{{ PAGES.BRANCHES.CREATED_AT }}</dt><dd class="num">{{ formatDate(branch.createdAt) }}</dd>
+            <dt>{{ PAGES.BRANCHES.UPDATED_AT }}</dt><dd class="num">{{ formatDate(branch.updatedAt) }}</dd>
+          </dl>
+        </section>
+
+        <section class="card card-pad span-12 rise" style="--i: 4">
+          <div class="card__header">
+            <h2 class="card__title">
+              {{ PAGES.BRANCHES.EMPLOYEES }}
+              <span class="text-secondary" style="font-weight: 500">{{ employees.length }}</span>
+            </h2>
+            <NuxtLink to="/hr/employees/new" class="btn btn-secondary btn-small">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
+              {{ PAGES.EMPLOYEES.ADD_EMPLOYEE }}
+            </NuxtLink>
+          </div>
+
+          <div v-if="employees.length === 0" class="empty-state">
+            <p class="empty-state__desc">{{ PAGES.BRANCHES.NO_EMPLOYEES }}</p>
+          </div>
+
+          <div v-else class="emp">
+            <NuxtLink
+              v-for="(employee, i) in employees"
+              :key="employee.id"
+              :to="`/hr/employees/${employee.id}`"
+              class="row"
+            >
+              <span class="avatar" :class="avatarTone(i)" aria-hidden="true">{{ employee.fullName[0] }}</span>
+              <span class="cell__main">
+                <span class="cell__title">{{ employee.fullName }}</span>
+                <span class="cell__sub">{{ employee.jobTitle?.name || '—' }}</span>
+              </span>
+              <svg class="chev" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+            </NuxtLink>
           </div>
         </section>
       </div>
-
-      <!-- Employees Section -->
-      <section class="employees-section">
-        <div class="section-header">
-          <h2 class="text-title-1">
-            {{ PAGES.BRANCHES.EMPLOYEES }}
-            <span class="employee-count">({{ employees.length }})</span>
-          </h2>
-          <NuxtLink to="/hr/employees/new" class="btn btn-primary btn-small">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 12h14" /><path d="M12 5v14" />
-            </svg>
-            {{ PAGES.EMPLOYEES.ADD_EMPLOYEE }}
-          </NuxtLink>
-        </div>
-
-        <div v-if="employees.length === 0" class="empty-employees card">
-          <div class="empty-icon">
-            <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-          </div>
-          <p class="text-secondary">{{ PAGES.BRANCHES.NO_EMPLOYEES }}</p>
-        </div>
-
-        <div v-else class="employees-grid">
-          <NuxtLink
-            v-for="employee in employees"
-            :key="employee.id"
-            :to="`/hr/employees/${employee.id}`"
-            class="employee-card card card-interactive"
-          >
-            <div class="employee-avatar">
-              {{ employee.fullName[0] }}
-            </div>
-            <div class="employee-info">
-              <h4 class="employee-name">{{ employee.fullName }}</h4>
-              <span class="employee-title">{{ employee.jobTitle?.name || '—' }}</span>
-            </div>
-            <svg class="card-arrow" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </NuxtLink>
-        </div>
-      </section>
     </template>
 
     <!-- Not Found -->
-    <div v-else class="not-found card">
-      <h2>{{ PAGES.BRANCHES.ERROR_NOT_FOUND }}</h2>
+    <div v-else class="card empty-state">
+      <h2 class="empty-state__title">{{ PAGES.BRANCHES.ERROR_NOT_FOUND }}</h2>
       <NuxtLink to="/branches" class="btn btn-primary">{{ MESSAGES.ACTIONS.BACK }}</NuxtLink>
     </div>
 
     <!-- Archive Modal -->
     <Teleport to="body">
-      <div v-if="showArchiveModal" class="modal-overlay" @click.self="showArchiveModal = false">
-        <div class="modal-content glass-card">
+      <div v-if="showArchiveModal" class="branch-overlay" @click.self="showArchiveModal = false">
+        <div class="modal branch-modal" role="dialog" aria-modal="true" aria-labelledby="archive-title">
           <div class="modal-icon" :class="branch && isBranchActive(branch) ? 'modal-icon-warning' : 'modal-icon-success'">
-            <svg v-if="branch && isBranchActive(branch)" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" />
-            </svg>
-            <svg v-else xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
+            <svg v-if="branch && isBranchActive(branch)" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></svg>
+            <svg v-else xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
           </div>
-          <h3 class="modal-title">
+          <h3 id="archive-title" class="modal-title">
             {{ branch && isBranchActive(branch) ? PAGES.BRANCHES.ARCHIVE_BRANCH : PAGES.BRANCHES.ACTIVATE_BRANCH }}
           </h3>
           <p class="modal-desc text-secondary">
             {{ branch && isBranchActive(branch) ? PAGES.BRANCHES.CONFIRM_ARCHIVE : `確定要啟用「${branch?.name}」嗎？` }}
           </p>
           <div class="modal-actions">
-            <button class="btn btn-secondary" @click="showArchiveModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
-            <button
-              class="btn"
-              :class="branch && isBranchActive(branch) ? 'btn-warning' : 'btn-success'"
-              @click="handleToggleStatus"
-            >
+            <button type="button" class="btn btn-tinted-gray" @click="showArchiveModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
+            <button type="button" data-testid="archive-confirm" class="btn" :class="branch && isBranchActive(branch) ? 'btn-warn' : 'btn-primary'" @click="handleToggleStatus">
               {{ MESSAGES.ACTIONS.CONFIRM }}
             </button>
           </div>
@@ -341,18 +245,16 @@ const handleDelete = async () => {
 
     <!-- Delete Modal -->
     <Teleport to="body">
-      <div v-if="showDeleteModal" class="modal-overlay" @click.self="showDeleteModal = false">
-        <div class="modal-content glass-card">
+      <div v-if="showDeleteModal" class="branch-overlay" @click.self="showDeleteModal = false">
+        <div class="modal branch-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
           <div class="modal-icon modal-icon-danger">
-            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-            </svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg>
           </div>
-          <h3 class="modal-title">{{ PAGES.BRANCHES.DELETE_BRANCH }}</h3>
+          <h3 id="delete-title" class="modal-title">{{ PAGES.BRANCHES.DELETE_BRANCH }}</h3>
           <p class="modal-desc text-secondary">{{ PAGES.BRANCHES.CONFIRM_DELETE }}</p>
           <div class="modal-actions">
-            <button class="btn btn-secondary" @click="showDeleteModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
-            <button class="btn btn-danger" :disabled="isDeleting" @click="handleDelete">
+            <button type="button" class="btn btn-tinted-gray" @click="showDeleteModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
+            <button type="button" data-testid="delete-confirm" class="btn btn-danger" :disabled="isDeleting" @click="handleDelete">
               {{ isDeleting ? MESSAGES.ACTIONS.DELETING : MESSAGES.CONFIRM.CONFIRM_DELETE }}
             </button>
           </div>
@@ -363,488 +265,75 @@ const handleDelete = async () => {
 </template>
 
 <style scoped>
-.branch-detail-page {
-  max-width: 1200px;
-  margin: 0 auto;
-}
-
-/* Loading */
-.loading-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-3xl);
-}
-
-.loading-spinner-large {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Header */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-xl);
-  animation: fadeDown 0.5s var(--ease-out);
-}
-
-@keyframes fadeDown {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-accent);
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.back-btn:hover {
-  background: var(--color-accent-light);
-}
-
-.header-actions {
-  display: flex;
-  gap: var(--space-sm);
-  flex-wrap: wrap;
-}
-
-.btn-warning {
-  color: #ff9500;
-}
-
-.btn-warning:hover {
-  background: rgba(255, 149, 0, 0.1);
-}
-
-.btn-success {
-  color: var(--color-success);
-}
-
-.btn-success:hover {
-  background: rgba(52, 199, 89, 0.1);
-}
-
-.btn-danger {
-  color: var(--color-error);
-}
-
-.btn-danger:hover {
-  background: rgba(255, 59, 48, 0.1);
-}
-
-/* Branch Hero */
-.branch-hero {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xl);
-  padding: var(--space-2xl);
-  margin-bottom: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.branch-icon-large {
-  width: 100px;
-  height: 100px;
-  border-radius: var(--radius-2xl);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.branch-icon-large.hq {
-  background: linear-gradient(135deg, #ff9500, #ff5e3a);
-}
-
-.branch-icon-large.branch {
-  background: linear-gradient(135deg, #007aff, #00c7be);
-}
-
-.branch-info {
-  flex: 1;
-}
-
-.branch-header-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  margin-bottom: var(--space-md);
-  flex-wrap: wrap;
-}
-
-.branch-badges {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.badge-large {
-  font-size: 14px;
-  padding: 6px 14px;
-}
-
-.badge-hq {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.badge-branch {
-  background: rgba(0, 122, 255, 0.1);
-  color: var(--color-accent);
-}
-
-.badge-archived {
-  background: rgba(142, 142, 147, 0.1);
-  color: var(--color-text-tertiary);
-}
-
-.branch-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-lg);
-}
-
-.meta-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  color: var(--color-text-secondary);
-  font-size: 15px;
-}
-
-/* Content Grid */
-.content-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: var(--space-lg);
-  margin-bottom: var(--space-2xl);
-}
-
-.detail-card {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.detail-card:nth-child(1) { animation-delay: 0.15s; }
-.detail-card:nth-child(2) { animation-delay: 0.2s; }
-.detail-card:nth-child(3) { animation-delay: 0.25s; }
-
-.card-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-lg);
-}
-
-.card-title svg {
-  color: var(--color-accent);
-}
-
-.info-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
-}
-
-.info-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.info-item.full-width {
-  grid-column: 1 / -1;
-}
-
-.info-item label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.info-item span {
-  font-size: 15px;
-  color: var(--color-text-primary);
-}
-
-.text-success {
-  color: var(--color-success) !important;
-}
-
-/* Employees Section */
-.employees-section {
-  animation: fadeUp 0.6s var(--ease-out) 0.3s backwards;
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-lg);
-}
-
-.employee-count {
-  font-weight: 400;
-  color: var(--color-text-secondary);
-}
-
-.employees-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: var(--space-md);
-}
-
-.employee-card {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-lg);
-  text-decoration: none;
-  color: inherit;
-}
-
-.employee-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, #5856d6, #af52de);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.employee-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.employee-name {
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.employee-title {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.card-arrow {
-  color: var(--color-text-quaternary);
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-
-.employee-card:hover .card-arrow {
-  transform: translateX(4px);
-  color: var(--color-accent);
-}
-
-.empty-employees {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: var(--space-2xl);
-  text-align: center;
-}
-
-.empty-icon {
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-tertiary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-tertiary);
-  margin-bottom: var(--space-md);
-}
-
-/* Not Found */
-.not-found {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-lg);
-  padding: var(--space-3xl);
-  text-align: center;
-}
-
-/* Modal */
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  animation: fadeIn 0.2s var(--ease-out);
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-}
-
-.modal-content {
-  width: 100%;
-  max-width: 400px;
-  padding: var(--space-xl);
-  margin: var(--space-lg);
-  text-align: center;
-  animation: modalIn 0.3s var(--ease-spring);
-}
-
-@keyframes modalIn {
-  from { opacity: 0; transform: scale(0.95); }
-}
-
-.modal-icon {
-  width: 64px;
-  height: 64px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
-}
-
-.modal-icon-danger {
-  background: rgba(255, 59, 48, 0.15);
-  color: var(--color-error);
-}
-
-.modal-icon-warning {
-  background: rgba(255, 149, 0, 0.15);
-  color: #ff9500;
-}
-
-.modal-icon-success {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--color-success);
-}
-
-.modal-title {
-  font-size: 20px;
-  font-weight: 600;
-  margin-bottom: var(--space-sm);
-}
-
-.modal-desc {
-  font-size: 15px;
-  margin-bottom: var(--space-xl);
-}
-
-.modal-actions {
-  display: flex;
-  gap: var(--space-md);
-  justify-content: center;
-}
-
-.modal-actions .btn-warning {
-  background: #ff9500;
-  color: white;
-}
-
-.modal-actions .btn-warning:hover {
-  background: #e68600;
-}
-
-.modal-actions .btn-success {
-  background: var(--color-success);
-  color: white;
-}
-
-.modal-actions .btn-success:hover {
-  background: #2fb855;
-}
-
-.modal-actions .btn-danger {
-  background: var(--color-error);
-  color: white;
-}
-
-.modal-actions .btn-danger:hover {
-  background: #e6352a;
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-  .branch-hero {
-    flex-direction: column;
-    text-align: center;
-    padding: var(--space-xl);
-  }
-
-  .branch-header-row {
-    flex-direction: column;
-  }
-
-  .branch-meta {
-    justify-content: center;
-  }
-
-  .info-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .page-header {
-    flex-direction: column;
-    gap: var(--space-md);
-    align-items: flex-start;
-  }
-
-  .header-actions {
-    width: 100%;
-  }
-
-  .header-actions .btn {
-    flex: 1;
-  }
-
-  .section-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-md);
-  }
+.loading { display: flex; flex-direction: column; gap: var(--space-md); }
+.crumb { margin-bottom: 8px; }
+.pill-link {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; margin-left: -10px;
+  border-radius: 99px; font-size: 14px; font-weight: 600; color: var(--color-accent); text-decoration: none;
+  transition: background-color var(--duration-fast);
+}
+.pill-link:hover { background: var(--color-accent-light); }
+
+.hero {
+  display: flex; gap: 24px; align-items: center; padding: 28px; border-radius: var(--radius-2xl); box-shadow: var(--shadow-lg);
+  background: linear-gradient(180deg, var(--color-warning-light) 0%, var(--color-bg-primary) 62%);
+}
+.hero--off { background: var(--color-bg-quaternary); box-shadow: none; }
+.hero__icon { width: 88px; height: 88px; border-radius: 28px; display: grid; place-items: center; flex-shrink: 0; }
+.hero__icon--hq { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.hero__icon--br { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.hero__main { flex: 1; min-width: 0; }
+.hero h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+.hero__badges { display: flex; gap: 8px; margin-bottom: 10px; }
+.hero__meta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 10px; color: var(--color-text-secondary); font-size: 15px; }
+.hero__meta span { display: flex; gap: 8px; align-items: center; }
+.hero__acts { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex-shrink: 0; }
+.hero__acts .btn { justify-content: flex-start; }
+.hero__row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-warn { color: var(--color-warning-ink); background: var(--color-warning-light); }
+.btn-ok { color: var(--color-success-ink); background: var(--color-success-light); }
+
+.info-grid { margin-top: 16px; }
+.dl { display: grid; grid-template-columns: auto 1fr; gap: 0 24px; margin: 0; }
+.dl dt, .dl dd { margin: 0; padding: 12px 0; min-height: 46px; display: flex; align-items: center; }
+.dl dt { padding-right: 24px; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.dl dd { justify-content: flex-end; font-weight: 500; text-align: right; }
+.dl dt:not(:first-of-type), .dl dd:not(:first-of-type) { border-top: 1px solid var(--color-divider); }
+.dl--stack { grid-template-columns: 1fr; }
+.dl--stack dt { padding-bottom: 0; min-height: 0; }
+.dl--stack dd { justify-content: flex-start; text-align: left; padding-top: 4px; min-height: 0; border-top: 0 !important; }
+.dl--stack dt:not(:first-of-type) { border-top: 1px solid var(--color-divider); padding-top: 12px; }
+
+.cell__main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.cell__title { font-weight: 600; line-height: 1.3; }
+.cell__sub { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.emp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.emp .row {
+  display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary);
+  text-decoration: none; color: inherit; transition: background-color var(--duration-fast), transform var(--duration-fast) var(--ease-out);
+}
+.emp .row:hover { background: var(--color-bg-tertiary); }
+.emp .row:active { transform: scale(0.98); }
+.emp .avatar { width: 44px; height: 44px; font-size: 17px; }
+.chev { color: var(--color-text-quaternary); flex-shrink: 0; }
+
+.branch-overlay {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center; z-index: 1000;
+}
+.branch-modal { text-align: center; }
+.modal-icon { width: 64px; height: 64px; border-radius: var(--radius-full); display: flex; align-items: center; justify-content: center; margin: 0 auto var(--space-md); }
+.modal-icon-danger { background: var(--color-error-light); color: var(--color-error-ink); }
+.modal-icon-warning { background: var(--color-warning-light); color: var(--color-warning-ink); }
+.modal-icon-success { background: var(--color-success-light); color: var(--color-success-ink); }
+.modal-title { font-size: 20px; font-weight: 600; margin-bottom: var(--space-sm); }
+.modal-desc { font-size: 15px; margin-bottom: var(--space-lg); }
+.modal-actions { display: flex; gap: var(--space-md); justify-content: center; }
+
+@media (max-width: 900px) {
+  .hero { flex-direction: column; align-items: flex-start; }
+  .hero__acts { width: 100%; }
+  .info-grid > .span-4 { grid-column: 1 / -1; }
+  .emp { grid-template-columns: 1fr; }
 }
 </style>

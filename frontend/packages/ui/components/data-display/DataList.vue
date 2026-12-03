@@ -88,7 +88,7 @@ const handleRowClick = (row: T, index: number) => {
 </script>
 
 <template>
-  <div class="data-list-wrapper card">
+  <div class="data-list-wrapper table-card">
     <!-- Loading State -->
     <LoadingState
       v-if="loading"
@@ -133,14 +133,13 @@ const handleRowClick = (row: T, index: number) => {
 <style scoped>
 .data-list-wrapper {
   overflow: hidden;
-  animation: listAppear 0.6s var(--ease-out) backwards;
-  animation-delay: 0.2s;
+  animation: listAppear var(--duration-slow) var(--ease-out) backwards;
 }
 
 @keyframes listAppear {
   from {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translateY(8px);
   }
 }
 
@@ -151,7 +150,7 @@ const handleRowClick = (row: T, index: number) => {
 }
 
 .data-list-item {
-  padding: var(--space-md) var(--space-lg);
+  padding: 12px 20px;
   border-bottom: 1px solid var(--color-divider);
   transition: background var(--duration-fast) var(--ease-out);
 }
@@ -161,7 +160,7 @@ const handleRowClick = (row: T, index: number) => {
 }
 
 .data-list-item:hover {
-  background: var(--color-bg-secondary);
+  background: rgba(0, 122, 255, 0.035);
 }
 
 /* Clickable Row */

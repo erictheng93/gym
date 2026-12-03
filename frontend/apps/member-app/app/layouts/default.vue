@@ -170,65 +170,48 @@ const navItems = [
 
 .main-content {
   flex: 1;
-  padding-bottom: 80px; /* Space for bottom nav */
+  padding-bottom: calc(96px + var(--safe-area-bottom)); /* Space for floating tab bar */
 }
 
-/* iOS 17+ Style Tab Bar with Glassmorphism */
+/* Floating glass tab bar */
 .bottom-nav {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  justify-content: space-around;
-
-  /* Frosted glass effect */
-  background: rgba(249, 249, 249, 0.72);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-
-  /* Hairline border */
-  border-top: 0.5px solid rgba(60, 60, 67, 0.29);
-
-  /* Subtle shadow for depth */
-  box-shadow: 0 -0.5px 0 rgba(0, 0, 0, 0.04);
-
-  padding: 6px 0;
-  padding-bottom: calc(6px + var(--safe-area-bottom));
-}
-
-/* Dark mode glass effect - using class-based theming */
-:root.theme-dark .bottom-nav {
-  background: rgba(29, 29, 31, 0.72);
-  border-top-color: rgba(255, 255, 255, 0.16);
-  box-shadow: 0 -0.5px 0 rgba(255, 255, 255, 0.04);
-}
-
-/* Light mode glass effect */
-:root.theme-light .bottom-nav {
-  background: rgba(249, 249, 249, 0.72);
-  border-top-color: rgba(60, 60, 67, 0.29);
-  box-shadow: 0 -0.5px 0 rgba(0, 0, 0, 0.04);
+  left: 14px;
+  right: 14px;
+  bottom: calc(14px + var(--safe-area-bottom));
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 6px;
+  border-radius: 32px;
+  background: var(--color-bg-glass);
+  backdrop-filter: saturate(200%) blur(26px);
+  -webkit-backdrop-filter: saturate(200%) blur(26px);
+  box-shadow: 0 0 0 0.5px rgba(60, 60, 67, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 6px rgba(0, 0, 0, 0.04), 0 14px 36px rgba(0, 0, 0, 0.12);
 }
 
 .nav-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 4px 20px;
-  color: #8e8e93; /* iOS inactive gray */
+  justify-content: center;
+  gap: 3px;
+  min-height: 56px;
+  border-radius: 26px;
+  color: var(--color-text-secondary);
   text-decoration: none;
-  transition: color 0.15s ease;
+  transition: background-color var(--duration-normal) var(--ease-out), color var(--duration-fast), transform var(--duration-fast) var(--ease-out);
   -webkit-tap-highlight-color: transparent;
 }
 
 .nav-item.active {
-  color: #007aff; /* iOS Blue - standard tab bar active */
+  background: var(--color-accent-light);
+  color: var(--color-accent-pressed);
 }
 
 .nav-item:active {
-  opacity: 0.7;
+  transform: scale(0.94);
 }
 
 .nav-icon {
@@ -239,10 +222,21 @@ const navItems = [
   height: 28px;
 }
 
+.nav-icon svg {
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* outline -> filled when active */
+.nav-item.active .nav-icon svg {
+  fill: currentColor;
+  fill-opacity: 0.16;
+}
+
 .nav-label {
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 /* Desktop Sidebar - Hidden on mobile, visible on ≥1024px */

@@ -4,11 +4,11 @@ import { STATUS } from '~/constants'
 const checkinTimeFormatter = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit' })
 
 const MEMBER_STATUS_CLASS_MAP: Record<string, string> = {
-  ACTIVE: 'active',
-  active: 'active',
-  EXPIRED: 'expired',
-  SUSPENDED: 'suspended',
-  PAUSED: 'paused'
+  ACTIVE: 'badge-success',
+  active: 'badge-success',
+  EXPIRED: 'badge-error',
+  SUSPENDED: 'badge-error',
+  PAUSED: 'badge-warning'
 }
 
 const MEMBER_STATUS_LABEL_MAP: Record<string, string> = {
@@ -20,12 +20,12 @@ const MEMBER_STATUS_LABEL_MAP: Record<string, string> = {
 }
 
 const ATTENDANCE_STATUS_CLASS_MAP: Record<string, string> = {
-  PRESENT: 'present',
-  LATE: 'late',
-  EARLY_LEAVE: 'early-leave',
-  ABSENT: 'absent',
-  LEAVE: 'leave',
-  HOLIDAY: 'holiday'
+  PRESENT: 'badge-success',
+  LATE: 'badge-warning',
+  EARLY_LEAVE: 'badge-warning',
+  ABSENT: 'badge-error',
+  LEAVE: '',
+  HOLIDAY: ''
 }
 
 const ATTENDANCE_STATUS_LABEL_MAP: Record<string, string> = {
@@ -91,6 +91,7 @@ const memberBranch = ref<{ id: string; name: string } | null>(null)
 const isCrossBranch = ref(false)
 const isCheckinSuccess = ref(false)
 const isProcessing = ref(false)
+const isResolving = ref(false)
 const errorMessage = ref('')
 const alreadyCheckedIn = ref(false)
 const lastCheckinResult = ref<{ countDeducted?: boolean; remainingCounts?: number | null }>({})
@@ -219,12 +220,17 @@ const selectMember = async (member: ApiMember) => {
   }
 
   // Check if member has already checked in today and fetch active contract in parallel
-  const [checkedIn, contract] = await Promise.all([
-    hasCheckedInToday(member.id, checkinBranchId(member)),
-    getMemberActiveContract(member.id),
-  ])
-  alreadyCheckedIn.value = checkedIn
-  selectedContract.value = contract
+  isResolving.value = true
+  try {
+    const [checkedIn, contract] = await Promise.all([
+      hasCheckedInToday(member.id, checkinBranchId(member)),
+      getMemberActiveContract(member.id),
+    ])
+    alreadyCheckedIn.value = checkedIn
+    selectedContract.value = contract
+  } finally {
+    isResolving.value = false
+  }
 }
 
 /** The branch the entry is recorded at: the desk's branch, else the member's own */
@@ -535,6 +541,13 @@ const canMemberCheckin = computed(() => {
   return !alreadyCheckedIn.value
 })
 
+// Why the desk must refuse entry, shown large on the red panel
+const memberRefusal = computed(() => {
+  if (alreadyCheckedIn.value) return { title: '今日已入場', detail: '此會員今日已完成入場，不需重複登記。' }
+  if (!selectedContract.value) return { title: '無有效合約', detail: '此會員目前沒有生效中的合約，系統不允許入場。' }
+  return { title: '堂數已用完', detail: '此合約的剩餘堂數為 0，系統不允許入場。' }
+})
+
 const canStaffCheckIn = computed(() => {
   return selectedEmployee.value && !todayAttendance.value
 })
@@ -558,732 +571,1039 @@ const todayCountLabel = computed(() => {
 </script>
 
 <template>
-  <div class="checkin-page" :class="`theme-${activeTab}`">
-    <!-- Header -->
-    <div class="page-header">
-      <div class="header-content">
-        <h1>{{ MESSAGES.NAV.CHECKIN }}</h1>
-        <p>會員入場與員工打卡管理</p>
+  <div class="page checkin-page" :class="`theme-${activeTab}`">
+    <header class="page-header rise">
+      <div>
+        <h1 class="page-header__title">{{ MESSAGES.NAV.CHECKIN }}</h1>
+        <p class="page-header__subtitle">{{ PAGES.CHECKIN.DESCRIPTION }}</p>
       </div>
-      <div class="header-stats">
-        <div class="stat-badge" :class="`theme-${activeTab}`">
-          <span class="stat-number">{{ todayCountDisplay }}</span>
-          <span class="stat-label">{{ todayCountLabel }}</span>
+      <div class="page-header__actions">
+        <div class="segmented seg-lg" role="group" aria-label="入場類型">
+          <button type="button" :aria-pressed="activeTab === 'member'" @click="activeTab = 'member'">會員入場</button>
+          <button type="button" :aria-pressed="activeTab === 'staff'" @click="activeTab = 'staff'">員工打卡</button>
         </div>
       </div>
+    </header>
+
+    <!-- QR Code Scanner Modal (Member only) - 使用 Lazy 前缀按需加載 -->
+    <div v-if="showQrScanner && activeTab === 'member'" class="qr-scanner-overlay">
+      <div class="qr-scanner-modal">
+        <LazyQrScanner
+          :auto-start="true"
+          @scan="handleQrScan"
+          @error="handleQrScanError"
+          @close="showQrScanner = false"
+        />
+      </div>
     </div>
 
-    <!-- Tab Switcher -->
-    <div class="tab-switcher">
-      <button
-        class="tab-btn"
-        :class="{ active: activeTab === 'member' }"
-        @click="activeTab = 'member'"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-        </svg>
-        會員入場
-      </button>
-      <button
-        class="tab-btn"
-        :class="{ active: activeTab === 'staff' }"
-        @click="activeTab = 'staff'"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <line x1="17" y1="11" x2="23" y2="11" />
-        </svg>
-        員工打卡
-      </button>
-    </div>
-
-    <div class="checkin-layout">
-      <!-- Main Area -->
-      <div class="checkin-main" :class="`theme-${activeTab}`">
-        <!-- Success Animations -->
-        <div v-if="isCheckinSuccess || isAttendanceSuccess" class="success-overlay" :class="`theme-${activeTab}`">
-          <div class="success-content">
-            <div class="success-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                <polyline points="22 4 12 14.01 9 11.01" />
+    <div class="bento">
+      <div class="col span-8">
+        <!-- Barcode scanner: v-show so videoRef exists before the stream is attached -->
+        <section v-show="isScannerActive" class="card--ink scan rise" aria-label="條碼掃描">
+          <div class="scan-h">
+            <h3>掃描{{ activeTab === 'member' ? '會員' : '員工' }}條碼</h3>
+            <button type="button" class="icon-btn icon-btn--sm scanner-close" aria-label="關閉" @click="stopScanner">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
               </svg>
-            </div>
-            <h2>{{ activeTab === 'member' ? MESSAGES.SUCCESS.CHECKIN : '打卡成功' }}</h2>
-            <p>{{ activeTab === 'member' ? selectedMember?.fullName : selectedEmployee?.fullName }}</p>
-            <div v-if="activeTab === 'member' && lastCheckinResult.countDeducted" class="count-deducted-info">
-              <span class="deduct-badge">已扣 1 堂</span>
-              <span class="remaining">剩餘 {{ lastCheckinResult.remainingCounts }} 堂</span>
-            </div>
-            <div v-if="activeTab === 'staff' && todayAttendance" class="attendance-info">
-              <span class="status-badge" :class="getAttendanceStatusClass(todayAttendance.attendance_status)">
-                {{ getAttendanceStatusLabel(todayAttendance.attendance_status) }}
-              </span>
-              <span v-if="todayAttendance.late_minutes > 0" class="late-info">遲到 {{ todayAttendance.late_minutes }} 分鐘</span>
-            </div>
+            </button>
           </div>
-        </div>
-
-        <!-- Barcode Scanner Modal -->
-        <div v-if="isScannerActive" class="scanner-overlay">
-          <div class="scanner-container">
-            <div class="scanner-header">
-              <h3>掃描{{ activeTab === 'member' ? '會員' : '員工' }}條碼</h3>
-              <button class="scanner-close" @click="stopScanner">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </div>
-            <div class="scanner-video-wrapper">
-              <video ref="videoRef" class="scanner-video" playsinline></video>
-              <div class="scanner-frame"></div>
-            </div>
-            <p class="scanner-hint">將條碼對準框內進行掃描</p>
+          <div class="cam">
+            <video ref="videoRef" class="cam__video" playsinline></video>
+            <div class="shade"></div>
+            <div class="corners"><i></i><i></i><i></i><i></i></div>
+            <div class="beam"></div>
           </div>
-        </div>
-
-        <!-- QR Code Scanner Modal (Member only) - 使用 Lazy 前缀按需加載 -->
-        <div v-if="showQrScanner && activeTab === 'member'" class="qr-scanner-overlay">
-          <div class="qr-scanner-modal">
-            <LazyQrScanner
-              :auto-start="true"
-              @scan="handleQrScan"
-              @error="handleQrScanError"
-              @close="showQrScanner = false"
-            />
-          </div>
-        </div>
+          <p class="scan-hint">將條碼對準框內進行掃描</p>
+          <p class="scan-sub">相機已啟用，辨識到條碼會自動帶入</p>
+        </section>
 
         <!-- MEMBER CHECK-IN TAB -->
-        <div v-show="activeTab === 'member'" class="tab-content">
-          <VerificationMethodSelector
-            v-model="verificationMethod"
-            color="green"
-            @scan="handleVerificationMethodChange"
-          />
+        <template v-if="activeTab === 'member'">
+          <section class="card stage rise">
+            <VerificationMethodSelector v-model="verificationMethod" color="green" @scan="handleVerificationMethodChange" />
 
-          <div class="search-area">
-            <div class="search-row">
-              <div class="search-box">
-                <div class="search-icon">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
-                  </svg>
-                </div>
-                <input
-                  v-model="searchQuery"
-                  type="text"
-                  aria-label="搜尋會員姓名、編號、手機或 Email"
-                  :placeholder="PAGES.CHECKIN.SEARCH_PLACEHOLDER"
-                  class="search-input"
-                  autofocus
-                />
-              </div>
+            <div class="bigsearch">
+              <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                v-model="searchQuery"
+                type="text"
+                aria-label="搜尋會員姓名、編號、手機或 Email"
+                :placeholder="PAGES.CHECKIN.SEARCH_PLACEHOLDER"
+                autofocus
+                @keydown.enter="memberResults[0] && selectMember(memberResults[0])"
+              />
             </div>
+            <p class="hint">{{ PAGES.CHECKIN.SCAN_HINT }}；Enter 選取第一筆</p>
 
-            <!-- Search Results -->
-            <div v-if="memberResults.length > 0" class="search-results">
-              <button
-                v-for="member in memberResults"
-                :key="member.id"
-                class="result-item"
-                @click="selectMember(member)"
-              >
-                <div class="result-avatar">{{ member.fullName?.[0] }}</div>
-                <div class="result-info">
-                  <span class="result-name">{{ member.fullName }}</span>
-                  <span class="result-code">{{ member.memberCode }}</span>
-                </div>
-                <span class="member-status" :class="getMemberStatusClass(member.status)">
+            <div v-if="memberResults.length > 0" class="rlist">
+              <button v-for="member in memberResults" :key="member.id" type="button" class="rr" @click="selectMember(member)">
+                <span class="avatar">{{ member.fullName?.[0] }}</span>
+                <span class="rr__m">
+                  <b>{{ member.fullName }}</b>
+                  <small>{{ member.memberCode }}</small>
+                </span>
+                <span class="badge badge--dot" :class="getMemberStatusClass(member.status)">
                   {{ getMemberStatusLabel(member.status) }}
                 </span>
               </button>
             </div>
 
-            <!-- Error Message -->
-            <div v-if="errorMessage" class="error-message">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <div v-if="errorMessage" class="alert alert--error err" role="alert">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
               {{ errorMessage }}
             </div>
+          </section>
 
-            <!-- Selected Member Preview -->
-            <div v-if="selectedMember" class="selected-preview theme-member">
-              <div class="selected-header">
-                <div class="selected-avatar">{{ selectedMember.fullName?.[0] }}</div>
-                <div class="selected-info">
-                  <h3>{{ selectedMember.fullName }}</h3>
-                  <p>{{ selectedMember.memberCode }}</p>
+          <!-- Success -->
+          <section v-if="isCheckinSuccess" class="res res--ok res--done rise" role="status">
+            <span class="res__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+            </span>
+            <div class="res__title">{{ MESSAGES.SUCCESS.CHECKIN }}</div>
+            <div class="nm">{{ selectedMember?.fullName }}</div>
+            <div v-if="lastCheckinResult.countDeducted" class="chips-w">
+              <span class="chipw">已扣 1 堂</span>
+              <span class="chipw">剩餘 {{ lastCheckinResult.remainingCounts }} 堂</span>
+            </div>
+          </section>
+
+          <!-- Result panel: the whole surface changes colour so the state reads from across the desk -->
+          <section
+            v-else-if="selectedMember"
+            class="selected-preview res rise"
+            :class="isResolving ? 'res--wait' : canMemberCheckin ? 'res--ok' : 'res--no'"
+            :role="canMemberCheckin ? 'status' : 'alert'"
+          >
+            <div class="res__top">
+              <span class="res__icon">
+                <svg v-if="isResolving" xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" opacity=".25" /><path d="M21 12a9 9 0 0 0-9-9" /></svg>
+                <svg v-else-if="canMemberCheckin" xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                <svg v-else xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+              </span>
+              <div>
+                <div class="res__title">{{ isResolving ? '確認合約中…' : canMemberCheckin ? '可以入場' : '無法入場' }}</div>
+                <div v-if="!isResolving" class="res__sub">
+                  {{ canMemberCheckin ? `合約有效${isCountBasedContract ? ' · 確認後將扣 1 堂' : ''}` : '請引導會員至櫃檯處理' }}
                 </div>
-                <span v-if="selectedMember.status" class="member-status large" :class="getMemberStatusClass(selectedMember.status)">
-                  {{ getMemberStatusLabel(selectedMember.status) }}
-                </span>
+              </div>
+            </div>
+
+            <div class="res__who">
+              <span class="av">{{ selectedMember.fullName?.[0] }}</span>
+              <div>
+                <h3>{{ selectedMember.fullName }}</h3>
+                <small>{{ selectedMember.memberCode }}</small>
+              </div>
+              <span v-if="selectedMember.status" class="st">{{ getMemberStatusLabel(selectedMember.status) }}</span>
+            </div>
+
+            <template v-if="!isResolving">
+              <div v-if="!canMemberCheckin" class="reason">
+                {{ memberRefusal.title }}
+                <small>{{ memberRefusal.detail }}</small>
               </div>
 
-              <!-- Cross-branch Warning -->
-              <div v-if="isCrossBranch" class="cross-branch-warning">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-                  <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
+              <div v-if="isCrossBranch" class="res__warn cross-branch-warning">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" /><path d="M12 9v4" /><path d="M12 17h.01" />
                 </svg>
                 <div>
-                  <strong>跨店入場</strong>
-                  <span>會員歸屬店：{{ memberBranch?.name || '未知' }}</span>
+                  跨店入場
+                  <small>會員歸屬店：{{ memberBranch?.name || '未知' }}</small>
                 </div>
               </div>
 
-              <div class="selected-details">
-                <div class="detail-item">
-                  <span class="label">{{ MESSAGES.FORM.PHONE }}</span>
-                  <span class="value">{{ selectedMember.phone || '—' }}</span>
-                </div>
-                <div class="detail-item">
-                  <span class="label">{{ MESSAGES.FORM.EMAIL }}</span>
-                  <span class="value">{{ selectedMember.email || '—' }}</span>
-                </div>
-                <div v-if="selectedContract" class="detail-item full-width">
-                  <span class="label">有效合約</span>
-                  <span class="value contract-info">
-                    {{ selectedContract.contractNo }}
-                    <span v-if="selectedContract.plan?.name" class="plan-name">({{ selectedContract.plan.name }})</span>
-                  </span>
-                </div>
-                <div v-if="selectedContract && isCountBasedContract" class="detail-item full-width">
-                  <span class="label">剩餘堂數</span>
-                  <span class="value remaining-counts" :class="{ low: (selectedContract.remainingCounts ?? 0) <= 3 }">
-                    {{ selectedContract.remainingCounts ?? 0 }} 堂
-                    <span v-if="selectedContract.exhausted" class="low-warning">（已用完，無法入場）</span>
-                    <span v-else-if="(selectedContract.remainingCounts ?? 0) <= 3" class="low-warning">（即將用完）</span>
-                  </span>
-                </div>
-                <div v-else-if="!selectedContract" class="detail-item full-width">
-                  <span class="label">有效合約</span>
-                  <span class="value no-contract">無有效合約</span>
-                </div>
-              </div>
-
-              <div v-if="alreadyCheckedIn" class="already-warning">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-                  <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
+              <div v-if="alreadyCheckedIn" class="res__warn already-warning">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" /><path d="M12 9v4" /><path d="M12 17h.01" />
                 </svg>
                 此會員今日已經入場過
               </div>
 
-              <div class="action-buttons">
-                <button class="btn-cancel" @click="clearSelectedMember">
-                  {{ MESSAGES.FORM.CANCEL }}
+              <div class="res__grid">
+                <div v-if="selectedContract" class="wide">
+                  <span>有效合約</span>
+                  <b class="contract-info">
+                    {{ selectedContract.contractNo }}
+                    <span v-if="selectedContract.plan?.name" class="plan-name">· {{ selectedContract.plan.name }}</span>
+                  </b>
+                </div>
+                <div v-if="selectedContract && isCountBasedContract" class="big">
+                  <span>剩餘堂數</span>
+                  <b class="remaining-counts">{{ selectedContract.remainingCounts ?? 0 }} 堂</b>
+                  <small v-if="!selectedContract.exhausted && (selectedContract.remainingCounts ?? 0) <= 3" class="low-warning">即將用完</small>
+                </div>
+                <div>
+                  <span>{{ MESSAGES.FORM.PHONE }}</span>
+                  <b>{{ selectedMember.phone || '—' }}</b>
+                </div>
+                <div v-if="selectedMember.email">
+                  <span>{{ MESSAGES.FORM.EMAIL }}</span>
+                  <b>{{ selectedMember.email }}</b>
+                </div>
+              </div>
+
+              <div class="res__acts">
+                <button type="button" class="cx" @click="clearSelectedMember">
+                  {{ canMemberCheckin ? MESSAGES.FORM.CANCEL : '取消，重新搜尋' }}
                 </button>
-                <button
-                  class="btn-primary theme-member"
-                  :disabled="!canMemberCheckin || isProcessing"
-                  @click="performMemberCheckin"
-                >
-                  <svg v-if="!isProcessing" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                    <polyline points="22 4 12 14.01 9 11.01" />
-                  </svg>
+                <button type="button" class="go" :disabled="!canMemberCheckin || isProcessing" @click="performMemberCheckin">
                   <span v-if="isProcessing" class="spinner"></span>
+                  <svg v-else-if="canMemberCheckin" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
                   {{ memberCheckinButtonText }}
                 </button>
               </div>
-            </div>
-
-            <!-- Empty State -->
-            <div v-if="!selectedMember && !searchQuery" class="empty-state">
-              <div class="empty-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-                  <rect width="10" height="10" x="7" y="7" rx="1" />
-                </svg>
-              </div>
-              <h3>{{ PAGES.CHECKIN.SCAN_OR_SEARCH }}</h3>
-              <p>{{ PAGES.CHECKIN.SCAN_HINT }}</p>
-            </div>
-          </div>
-        </div>
+            </template>
+          </section>
+        </template>
 
         <!-- STAFF ATTENDANCE TAB -->
-        <div v-show="activeTab === 'staff'" class="tab-content">
-          <VerificationMethodSelector
-            v-model="verificationMethod"
-            color="indigo"
-            @scan="handleVerificationMethodChange"
-          />
+        <template v-else>
+          <section class="card stage rise">
+            <VerificationMethodSelector v-model="verificationMethod" color="indigo" @scan="handleVerificationMethodChange" />
 
-          <div class="search-area">
-            <div class="search-row">
-              <div class="search-box">
-                <div class="search-icon">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
-                  </svg>
-                </div>
-                <input
-                  v-model="employeeSearchQuery"
-                  type="text"
-                  placeholder="搜尋員工姓名、工號或手機"
-                  class="search-input"
-                />
-              </div>
+            <div class="bigsearch bigsearch--staff">
+              <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                v-model="employeeSearchQuery"
+                type="text"
+                aria-label="搜尋員工姓名、工號或手機"
+                placeholder="搜尋員工姓名、工號或手機"
+                @keydown.enter="filteredEmployees[0] && selectEmployee(filteredEmployees[0])"
+              />
             </div>
+            <p class="hint">選擇驗證方式或手動搜尋員工；Enter 選取第一筆</p>
 
-            <!-- Search Results -->
-            <div v-if="filteredEmployees.length > 0" class="search-results">
-              <button
-                v-for="employee in filteredEmployees"
-                :key="employee.id"
-                class="result-item"
-                @click="selectEmployee(employee)"
-              >
-                <div class="result-avatar theme-staff">{{ employee.fullName?.[0] }}</div>
-                <div class="result-info">
-                  <span class="result-name">{{ employee.fullName }}</span>
-                  <span class="result-code">{{ employee.employeeCode }}</span>
-                </div>
-                <span class="employee-role">{{ employee.jobTitle?.name || '員工' }}</span>
+            <div v-if="filteredEmployees.length > 0" class="rlist">
+              <button v-for="employee in filteredEmployees" :key="employee.id" type="button" class="rr" @click="selectEmployee(employee)">
+                <span class="avatar avatar--lavender">{{ employee.fullName?.[0] }}</span>
+                <span class="rr__m">
+                  <b>{{ employee.fullName }}</b>
+                  <small>{{ employee.employeeCode }}</small>
+                </span>
+                <span class="badge">{{ employee.jobTitle?.name || '員工' }}</span>
               </button>
             </div>
 
-            <!-- Error Message -->
-            <div v-if="attendanceErrorMessage" class="error-message theme-staff">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <div v-if="attendanceErrorMessage" class="alert alert--error err" role="alert">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
               {{ attendanceErrorMessage }}
             </div>
+          </section>
 
-            <!-- Selected Employee Preview -->
-            <div v-if="selectedEmployee" class="selected-preview theme-staff">
-              <div class="selected-header">
-                <div class="selected-avatar theme-staff">{{ selectedEmployee.fullName?.[0] }}</div>
-                <div class="selected-info">
-                  <h3>{{ selectedEmployee.fullName }}</h3>
-                  <p>{{ selectedEmployee.employeeCode }}</p>
-                </div>
-                <span class="employee-role large">{{ selectedEmployee.jobTitle?.name || '員工' }}</span>
-              </div>
+          <section v-if="isAttendanceSuccess" class="res res--ok res--done rise" role="status">
+            <span class="res__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+            </span>
+            <div class="res__title">打卡成功</div>
+            <div class="nm">{{ selectedEmployee?.fullName }}</div>
+            <div v-if="todayAttendance" class="chips-w">
+              <span class="chipw">{{ getAttendanceStatusLabel(todayAttendance.attendance_status) }}</span>
+              <span v-if="todayAttendance.late_minutes > 0" class="chipw">遲到 {{ todayAttendance.late_minutes }} 分鐘</span>
+            </div>
+          </section>
 
-              <div class="selected-details">
-                <div class="detail-item">
-                  <span class="label">職位</span>
-                  <span class="value">{{ selectedEmployee.jobTitle?.name || '—' }}</span>
-                </div>
-                <div class="detail-item">
-                  <span class="label">{{ MESSAGES.FORM.PHONE }}</span>
-                  <span class="value">{{ selectedEmployee.phone || '—' }}</span>
-                </div>
-                <div v-if="todayAttendance" class="detail-item full-width">
-                  <span class="label">今日打卡狀態</span>
-                  <span class="value">
-                    <span class="attendance-status" :class="getAttendanceStatusClass(todayAttendance.attendance_status)">
-                      {{ getAttendanceStatusLabel(todayAttendance.attendance_status) }}
-                    </span>
-                  </span>
-                </div>
-                <div v-if="todayAttendance?.check_in" class="detail-item">
-                  <span class="label">上班時間</span>
-                  <span class="value">{{ formatTime(todayAttendance.check_in) }}</span>
-                </div>
-                <div v-if="todayAttendance?.check_out" class="detail-item">
-                  <span class="label">下班時間</span>
-                  <span class="value">{{ formatTime(todayAttendance.check_out) }}</span>
-                </div>
-                <div v-if="todayAttendance?.work_hours" class="detail-item">
-                  <span class="label">工作時數</span>
-                  <span class="value">{{ todayAttendance.work_hours }} 小時</span>
-                </div>
-                <div v-if="todayAttendance?.late_minutes > 0" class="detail-item">
-                  <span class="label">遲到</span>
-                  <span class="value late-text">{{ todayAttendance.late_minutes }} 分鐘</span>
-                </div>
-              </div>
-
-              <div class="action-buttons">
-                <button class="btn-cancel" @click="selectedEmployee = null; todayAttendance = null">
-                  {{ MESSAGES.FORM.CANCEL }}
-                </button>
-                <button
-                  v-if="canStaffCheckIn"
-                  class="btn-primary theme-staff"
-                  :disabled="isProcessing"
-                  @click="performStaffCheckIn"
-                >
-                  <svg v-if="!isProcessing" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2v20M2 12h20" />
-                  </svg>
-                  <span v-if="isProcessing" class="spinner"></span>
-                  上班打卡
-                </button>
-                <button
-                  v-if="canStaffCheckOut"
-                  class="btn-primary theme-staff"
-                  :disabled="isProcessing"
-                  @click="performStaffCheckOut"
-                >
-                  <svg v-if="!isProcessing" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                    <polyline points="22 4 12 14.01 9 11.01" />
-                  </svg>
-                  <span v-if="isProcessing" class="spinner"></span>
-                  下班打卡
-                </button>
+          <section v-else-if="selectedEmployee" class="selected-preview staff rise">
+            <h3 class="staff__h">員工打卡</h3>
+            <div class="staff__who">
+              <span class="av">{{ selectedEmployee.fullName?.[0] }}</span>
+              <div>
+                <b>{{ selectedEmployee.fullName }}</b>
+                <small>{{ selectedEmployee.employeeCode }}{{ selectedEmployee.jobTitle?.name ? ` · ${selectedEmployee.jobTitle.name}` : '' }}</small>
               </div>
             </div>
 
-            <!-- Empty State -->
-            <div v-if="!selectedEmployee && !employeeSearchQuery" class="empty-state">
-              <div class="empty-icon theme-staff">
-                <svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="7" width="20" height="15" rx="2" ry="2" />
-                  <polyline points="17 2 12 7 7 2" />
-                </svg>
+            <div class="staff__grid">
+              <div v-if="todayAttendance" class="wide">
+                <span>今日打卡狀態</span>
+                <b><span class="badge badge--dot" :class="getAttendanceStatusClass(todayAttendance.attendance_status)">{{ getAttendanceStatusLabel(todayAttendance.attendance_status) }}</span></b>
               </div>
-              <h3>搜尋或掃描員工證</h3>
-              <p>選擇驗證方式或手動搜尋員工</p>
+              <div>
+                <span>上班時間</span>
+                <b>{{ todayAttendance?.check_in ? formatTime(todayAttendance.check_in) : '—' }}</b>
+              </div>
+              <div>
+                <span>下班時間</span>
+                <b>{{ todayAttendance?.check_out ? formatTime(todayAttendance.check_out) : '—' }}</b>
+              </div>
+              <div v-if="todayAttendance?.work_hours">
+                <span>工作時數</span>
+                <b>{{ todayAttendance.work_hours }} 小時</b>
+              </div>
+              <div v-if="todayAttendance?.late_minutes > 0">
+                <span>遲到</span>
+                <b>{{ todayAttendance.late_minutes }} 分鐘</b>
+              </div>
+              <div>
+                <span>職位</span>
+                <b>{{ selectedEmployee.jobTitle?.name || '—' }}</b>
+              </div>
+              <div>
+                <span>{{ MESSAGES.FORM.PHONE }}</span>
+                <b>{{ selectedEmployee.phone || '—' }}</b>
+              </div>
             </div>
-          </div>
-        </div>
+
+            <div class="row2">
+              <button type="button" class="btn btn-tinted-gray" @click="selectedEmployee = null; todayAttendance = null">
+                {{ MESSAGES.FORM.CANCEL }}
+              </button>
+              <button v-if="canStaffCheckIn" type="button" class="btn punch" :disabled="isProcessing" @click="performStaffCheckIn">
+                <span v-if="isProcessing" class="spinner"></span>
+                上班打卡
+              </button>
+              <button v-if="canStaffCheckOut" type="button" class="btn punch" :disabled="isProcessing" @click="performStaffCheckOut">
+                <span v-if="isProcessing" class="spinner"></span>
+                下班打卡
+              </button>
+            </div>
+          </section>
+        </template>
       </div>
 
-      <!-- Recent Records Sidebar -->
-      <div class="recent-sidebar">
-        <h3>{{ activeTab === 'member' ? PAGES.CHECKIN.TODAY_RECORDS : '今日打卡記錄' }}</h3>
-        <div v-if="activeTab === 'member' && checkinLoading" class="loading-state">
-          <span class="spinner"></span>
-          載入中...
+      <!-- Today -->
+      <aside class="card card-pad span-4 rise">
+        <div class="today">
+          <div>
+            <p class="eyebrow">{{ todayCountLabel }}</p>
+            <div class="display-number">{{ todayCountDisplay }}</div>
+          </div>
+          <span class="tag-live"><i></i>即時</span>
         </div>
-        <div v-else-if="activeTab === 'staff' && attendanceLoading" class="loading-state">
-          <span class="spinner"></span>
-          載入中...
+
+        <div class="card__header today-h">
+          <h2 class="card__title">{{ activeTab === 'member' ? PAGES.CHECKIN.TODAY_RECORDS : '今日打卡記錄' }}</h2>
         </div>
-        <div v-else-if="activeTab === 'member' && todayCheckins.length === 0" class="no-records">
-          <p>{{ PAGES.CHECKIN.NO_RECORDS }}</p>
-        </div>
-        <div v-else-if="activeTab === 'staff' && todayAttendances.length === 0" class="no-records">
-          <p>今日尚無打卡記錄</p>
-        </div>
-        <div v-else-if="activeTab === 'member'" class="records-list">
-          <div v-for="checkin in todayCheckins" :key="checkin.id" class="record-item theme-member">
-            <div class="record-avatar">{{ checkin.member?.fullName?.[0] }}</div>
-            <div class="record-info">
-              <span class="record-name">{{ checkin.member?.fullName }}</span>
-              <span class="record-code">{{ checkin.member?.memberCode }}</span>
-            </div>
-            <span class="record-time">{{ formatTime(checkin.time) }}</span>
+
+        <p v-if="(activeTab === 'member' && checkinLoading) || (activeTab === 'staff' && attendanceLoading)" class="muted">
+          <span class="spinner"></span> 載入中...
+        </p>
+        <p v-else-if="activeTab === 'member' && todayCheckins.length === 0" class="muted">{{ PAGES.CHECKIN.NO_RECORDS }}</p>
+        <p v-else-if="activeTab === 'staff' && todayAttendances.length === 0" class="muted">今日尚無打卡記錄</p>
+        <div v-else-if="activeTab === 'member'" class="records">
+          <div v-for="checkin in todayCheckins" :key="checkin.id" class="list-row rec">
+            <span class="avatar">{{ checkin.member?.fullName?.[0] }}</span>
+            <span class="list-row__main">
+              <span class="list-row__title">{{ checkin.member?.fullName }}</span>
+              <span class="list-row__sub mono">{{ checkin.member?.memberCode }}</span>
+            </span>
+            <span class="tm">{{ formatTime(checkin.time) }}</span>
           </div>
         </div>
-        <div v-else class="records-list">
-          <div v-for="att in todayAttendances" :key="att.id" class="record-item theme-staff">
-            <div class="record-avatar theme-staff">{{ att.employee?.full_name?.[0] }}</div>
-            <div class="record-info">
-              <span class="record-name">{{ att.employee?.full_name }}</span>
-              <span class="record-code">{{ att.employee?.employee_code }}</span>
-              <span v-if="att.check_in" class="record-status" :class="getAttendanceStatusClass(att.attendance_status)">
+        <div v-else class="records">
+          <div v-for="att in todayAttendances" :key="att.id" class="list-row rec">
+            <span class="avatar avatar--lavender">{{ att.employee?.full_name?.[0] }}</span>
+            <span class="list-row__main">
+              <span class="list-row__title">{{ att.employee?.full_name }}</span>
+              <span class="list-row__sub mono">{{ att.employee?.employee_code }}</span>
+              <span v-if="att.check_in" class="badge badge--dot rec__badge" :class="getAttendanceStatusClass(att.attendance_status)">
                 {{ getAttendanceStatusLabel(att.attendance_status) }}
               </span>
-            </div>
-            <div class="record-times">
-              <span v-if="att.check_in" class="time-in">{{ formatTime(att.check_in) }}</span>
-              <span v-if="att.check_out" class="time-out">{{ formatTime(att.check_out) }}</span>
-            </div>
+            </span>
+            <span class="tm tm--col">
+              <span v-if="att.check_in">{{ formatTime(att.check_in) }}</span>
+              <span v-if="att.check_out" class="tm__out">{{ formatTime(att.check_out) }}</span>
+            </span>
           </div>
         </div>
-      </div>
+      </aside>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* Variables for themes */
-:root {
-  --color-member: #34C759;
-  --color-staff: #5856D6;
-}
-
+/* Theme variables live on the root element (a scoped :root never matched) */
 .checkin-page {
+  --color-member: #34c759;
+  --color-staff: #5856d6;
   max-width: 1400px;
   margin: 0 auto;
 }
 
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: var(--space-xl);
+.seg-lg button {
+  height: 38px;
+  padding: 0 22px;
+  font-size: 14px;
 }
 
-.header-content h1 {
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-xs) 0;
-}
-
-.header-content p {
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
-.header-stats {
-  display: flex;
-  gap: var(--space-md);
-}
-
-.stat-badge {
+.col {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: var(--space-md) var(--space-lg);
+  gap: var(--card-gap);
+  min-width: 0;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.stage {
+  padding: 24px;
+}
+
+/* Large search */
+.bigsearch {
+  position: relative;
+}
+
+.bigsearch svg {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-accent);
+  pointer-events: none;
+}
+
+.bigsearch--staff svg {
+  color: var(--color-staff);
+}
+
+.bigsearch input {
+  width: 100%;
+  height: 68px;
+  padding: 0 24px 0 62px;
+  border: 0;
   border-radius: var(--radius-xl);
-  color: white;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.stat-badge.theme-member {
-  background: linear-gradient(135deg, var(--color-member), #00c7be);
-}
-
-.stat-badge.theme-staff {
-  background: linear-gradient(135deg, var(--color-staff), #7b79e5);
-}
-
-.stat-number {
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.stat-label {
-  font-size: 12px;
-  opacity: 0.9;
-  margin-top: var(--space-xs);
-}
-
-/* Tab Switcher */
-.tab-switcher {
-  display: flex;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-xl);
-  background: var(--color-bg-secondary);
-  padding: var(--space-xs);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-}
-
-.tab-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-lg);
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.tab-btn:hover {
+  background: var(--color-bg-primary);
+  box-shadow: inset 0 0 0 2px var(--color-accent), var(--ring-focus);
+  font: 500 22px var(--font-body);
   color: var(--color-text-primary);
+  outline: none;
+}
+
+.bigsearch--staff input {
+  box-shadow: inset 0 0 0 2px var(--color-staff);
+}
+
+.hint {
+  margin: 10px 4px 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.rlist {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.rr {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-quaternary);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.rr:first-child {
+  box-shadow: inset 0 0 0 1.5px var(--color-accent-light);
+  background: var(--color-accent-light);
+}
+
+.rr:hover {
   background: var(--color-bg-tertiary);
 }
 
-.tab-btn.active {
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+.rr .avatar {
+  width: 42px;
+  height: 42px;
 }
 
-.checkin-layout {
-  display: grid;
-  grid-template-columns: 1fr 320px;
-  gap: var(--space-xl);
+.rr__m {
+  flex: 1;
+  min-width: 0;
 }
 
-.checkin-main {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-2xl);
-  border: 1px solid var(--color-border);
-  min-height: 600px;
-  position: relative;
-  overflow: hidden;
-}
-
-/* Tab content */
-.tab-content {
-  padding: var(--space-2xl);
-}
-
-/* Success Overlay */
-.success-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: fadeIn 0.3s ease-out;
-  z-index: 50;
-}
-
-.success-overlay.theme-member {
-  background: linear-gradient(135deg, rgba(52, 199, 89, 0.95), rgba(48, 209, 88, 0.95));
-}
-
-.success-overlay.theme-staff {
-  background: linear-gradient(135deg, rgba(88, 86, 214, 0.95), rgba(123, 121, 229, 0.95));
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.success-content {
-  text-align: center;
-  color: white;
-}
-
-.success-icon {
-  width: 100px;
-  height: 100px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
-  animation: scaleIn 0.4s ease-out;
-}
-
-@keyframes scaleIn {
-  from { transform: scale(0); }
-  to { transform: scale(1); }
-}
-
-.success-content h2 {
-  font-size: 32px;
-  margin: 0 0 var(--space-sm) 0;
-}
-
-.success-content p {
-  font-size: 18px;
-  opacity: 0.9;
-  margin: 0;
-}
-
-.count-deducted-info,
-.attendance-info {
-  margin-top: var(--space-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  flex-wrap: wrap;
-}
-
-.deduct-badge,
-.status-badge {
-  background: rgba(255, 255, 255, 0.25);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-full);
-  font-size: 14px;
+.rr__m b {
+  display: block;
+  font-size: 17px;
   font-weight: 600;
 }
 
-.remaining,
-.late-info {
-  font-size: 14px;
-  opacity: 0.9;
+.rr__m small {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-/* Scanner overlay */
-.scanner-overlay,
-.qr-scanner-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
+.err {
+  margin-top: 14px;
   align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.9);
-  z-index: 100;
 }
 
-.scanner-container {
-  width: 100%;
-  max-width: 400px;
-  padding: var(--space-lg);
-}
-
-.scanner-header {
+/* Today card */
+.today {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  margin-bottom: var(--space-md);
+  margin-bottom: 6px;
 }
 
-.scanner-header h3 {
-  color: white;
-  font-size: 18px;
-  margin: 0;
+.today .display-number {
+  font-size: 64px;
 }
 
-.scanner-close {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.1);
-  border: none;
-  color: white;
+.tag-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-success-ink);
+}
+
+.tag-live i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-success);
+  box-shadow: 0 0 0 4px var(--color-success-light);
+}
+
+.today-h {
+  margin: 14px 0 2px;
+}
+
+.muted {
+  margin: 12px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--fs-callout);
+}
+
+.rec {
+  padding-inline: 0;
+  --divider-inset: 52px;
+}
+
+.rec__badge {
+  height: 22px;
+  margin-top: 4px;
+}
+
+.tm {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm--col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.tm__out {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+/* Result panels */
+.res {
+  --res-a: #23903f;
+  --res-b: #16692c;
+  --res-ink: #16692c;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 28px;
+  border-radius: var(--radius-2xl);
+  color: #fff;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+
+.res--ok {
+  background: radial-gradient(80% 90% at 100% 0%, rgba(255, 255, 255, 0.16), transparent 60%), linear-gradient(160deg, var(--res-a), var(--res-b));
+}
+
+.res--no {
+  --res-a: #d70015;
+  --res-b: #98000f;
+  --res-ink: #98000f;
+  background: radial-gradient(80% 90% at 100% 0%, rgba(255, 255, 255, 0.14), transparent 60%), linear-gradient(160deg, var(--res-a), var(--res-b));
+}
+
+.res--wait {
+  --res-ink: #3a3a3c;
+  background: linear-gradient(160deg, #48484a, #2c2c2e);
+}
+
+.res__top {
   display: flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-out);
+  gap: 18px;
 }
 
-.scanner-close:hover {
+.res__icon {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--res-a);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  animation: pop 350ms var(--ease-spring) both;
+}
+
+.res--wait .res__icon {
+  color: #48484a;
+}
+
+.res__title {
+  font-size: 44px;
+  line-height: 1.05;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.res__sub {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.res__who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: var(--radius-lg);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.res__who .av {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.res__who h3 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 700;
+}
+
+.res__who small {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.res__who .st {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 99px;
   background: rgba(255, 255, 255, 0.2);
 }
 
-.scanner-video-wrapper {
+.reason {
+  font-size: 30px;
+  line-height: 1.15;
+  font-weight: 800;
+  padding: 14px 18px;
+  border-radius: var(--radius-lg);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.reason small {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.res__warn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--color-bg-primary);
+  color: var(--color-warning-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.res__warn svg {
+  flex-shrink: 0;
+}
+
+.res__warn small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.res__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.res__grid > div {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.res__grid span:not(.plan-name) {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.res__grid b {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.res__grid .big b {
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 800;
+}
+
+.res__grid .low-warning {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.res__grid .wide {
+  grid-column: 1 / -1;
+}
+
+.res__acts {
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.res__acts button {
+  height: 60px;
+  border: 0;
+  border-radius: 99px;
+  font: 700 18px var(--font-body);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.res__acts button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.res__acts .go {
+  flex: 2;
+  background: #fff;
+  color: var(--res-ink);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+.res__acts .cx {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.res--no .res__acts .go {
+  background: rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.78);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.res--no .res__acts .cx {
+  flex: 2;
+  order: -1;
+  background: #fff;
+  color: var(--res-ink);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+.res--done {
+  align-items: center;
+  text-align: center;
+  justify-content: center;
+}
+
+.res--done .res__icon {
+  width: 96px;
+  height: 96px;
+}
+
+.res--done .res__title {
+  font-size: 40px;
+}
+
+.res--done .nm {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.chips-w {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.chipw {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* Scanning card (the page's single ink surface) */
+.scan {
+  padding: 24px;
+}
+
+.scan-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.scan-h h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.scanner-close {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.cam {
   position: relative;
+  aspect-ratio: 4 / 3;
+  max-height: 420px;
+  margin: 0 auto;
   border-radius: var(--radius-xl);
   overflow: hidden;
-  background: black;
+  background: radial-gradient(70% 70% at 50% 40%, #2c2c2e, #0d0d0f);
 }
 
-.scanner-video {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
-.scanner-frame {
+.cam__video {
   position: absolute;
-  inset: 20%;
-  border: 2px solid var(--color-accent);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.scanner-hint {
+.shade {
+  position: absolute;
+  inset: 18% 20%;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+}
+
+.corners {
+  position: absolute;
+  inset: 18% 20%;
+}
+
+.corners i {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border: 4px solid #30d158;
+  border-radius: 6px;
+}
+
+.corners i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; }
+.corners i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; }
+.corners i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; }
+.corners i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+
+.beam {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, #30d158, transparent);
+  box-shadow: 0 0 18px #30d158;
+  animation: sweep 2.2s ease-in-out infinite;
+}
+
+@keyframes sweep {
+  0%, 100% { top: 8%; }
+  50% { top: 90%; }
+}
+
+.scan-hint {
+  margin: 14px 0 0;
   text-align: center;
-  color: rgba(255, 255, 255, 0.7);
-  margin-top: var(--space-md);
-  font-size: 14px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.scan-sub {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(245, 245, 247, 0.66);
+}
+
+/* Staff punch panel */
+.staff {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: var(--radius-2xl);
+  background: var(--pastel-lavender);
+  color: var(--pastel-lavender-ink);
+}
+
+.staff__h {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.staff__who {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.staff__who .av {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--color-bg-primary);
+  color: var(--color-staff);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.staff__who b {
+  display: block;
+  font-size: 24px;
+  line-height: 1.15;
+  color: var(--color-text-primary);
+}
+
+.staff__who small {
+  font-size: 13px;
+}
+
+.staff__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.staff__grid > div {
+  background: rgba(255, 255, 255, 0.62);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.staff__grid .wide {
+  grid-column: 1 / -1;
+}
+
+.staff__grid span:first-child {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.staff__grid b {
+  font-size: 16px;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.row2 {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.row2 .btn-tinted-gray {
+  flex: 1;
+  height: 56px;
+  font-size: 15px;
+}
+
+.row2 .punch {
+  flex: 2;
+  height: 56px;
+  font-size: 17px;
+  background: linear-gradient(180deg, #6967e0, var(--color-staff));
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(88, 86, 214, 0.35);
+}
+
+/* QR modal */
+.qr-scanner-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-lg);
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(12px);
 }
 
 .qr-scanner-modal {
@@ -1291,590 +1611,36 @@ const todayCountLabel = computed(() => {
   max-width: 500px;
 }
 
-/* Search area */
-.search-area {
-  margin-top: var(--space-lg);
-}
-
-.search-row {
-  display: flex;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-lg);
-}
-
-.search-box {
-  position: relative;
-  flex: 1;
-}
-
-.search-icon {
-  position: absolute;
-  left: var(--space-lg);
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--color-text-tertiary);
-}
-
-.search-input {
-  width: 100%;
-  padding: var(--space-lg) var(--space-lg) var(--space-lg) 56px;
-  font-size: 18px;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-  outline: none;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.search-input:focus {
-  border-color: var(--color-accent);
-  background: var(--color-bg-primary);
-}
-
-/* Search results */
-.search-results {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-lg);
-}
-
-.result-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-md);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-  text-align: left;
-}
-
-.result-item:hover {
-  border-color: var(--color-accent);
-  background: var(--color-bg-tertiary);
-}
-
-.result-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(135deg, var(--color-member), #00c7be);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.result-avatar.theme-staff {
-  background: linear-gradient(135deg, var(--color-staff), #7b79e5);
-}
-
-.result-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.result-name {
-  display: block;
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.result-code {
-  display: block;
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-.member-status,
-.employee-role {
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-full);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.member-status.large,
-.employee-role.large {
-  padding: var(--space-sm) var(--space-md);
-  font-size: 14px;
-}
-
-.member-status.active {
-  background: rgba(52, 199, 89, 0.1);
-  color: var(--color-success);
-}
-
-.member-status.expired {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.member-status.suspended,
-.member-status.paused {
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error);
-}
-
-.employee-role {
-  background: rgba(88, 86, 214, 0.1);
-  color: var(--color-staff);
-}
-
-/* Error messages */
-.error-message {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: rgba(255, 59, 48, 0.1);
-  border: 1px solid rgba(255, 59, 48, 0.2);
-  border-radius: var(--radius-lg);
-  color: var(--color-error);
-  margin-bottom: var(--space-lg);
-}
-
-.error-message.theme-staff {
-  background: rgba(88, 86, 214, 0.1);
-  border-color: rgba(88, 86, 214, 0.2);
-  color: var(--color-staff);
-}
-
-/* Selected preview */
-.selected-preview {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-}
-
-.selected-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-}
-
-.selected-avatar {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(135deg, var(--color-member), #00c7be);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.selected-avatar.theme-staff {
-  background: linear-gradient(135deg, var(--color-staff), #7b79e5);
-}
-
-.selected-info {
-  flex: 1;
-}
-
-.selected-info h3 {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.selected-info p {
-  font-size: 14px;
-  color: var(--color-text-tertiary);
-  margin: var(--space-xs) 0 0 0;
-}
-
-/* Cross-branch warning */
-.cross-branch-warning {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: rgba(255, 149, 0, 0.1);
-  border: 1px solid rgba(255, 149, 0, 0.2);
-  border-radius: var(--radius-lg);
-  color: #ff9500;
-  margin-bottom: var(--space-lg);
-}
-
-.cross-branch-warning svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.cross-branch-warning div {
-  flex: 1;
-}
-
-.cross-branch-warning strong {
-  display: block;
-  font-weight: 600;
-  margin-bottom: var(--space-xs);
-}
-
-.cross-branch-warning span {
-  display: block;
-  font-size: 13px;
-  opacity: 0.9;
-}
-
-.selected-details {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-}
-
-.detail-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.detail-item.full-width {
-  grid-column: 1 / -1;
-}
-
-.detail-item .label {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-.detail-item .value {
-  font-size: 15px;
-  color: var(--color-text-primary);
-}
-
-.contract-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.plan-name {
-  color: var(--color-text-tertiary);
-  font-size: 13px;
-}
-
-.no-contract {
-  color: var(--color-text-quaternary);
-}
-
-.remaining-counts {
-  font-weight: 600;
-  color: var(--color-success);
-}
-
-.remaining-counts.low {
-  color: #ff9500;
-}
-
-.low-warning {
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.attendance-status {
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-full);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.attendance-status.present {
-  background: rgba(52, 199, 89, 0.1);
-  color: var(--color-success);
-}
-
-.attendance-status.late,
-.attendance-status.early-leave {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.attendance-status.absent {
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error);
-}
-
-.late-text {
-  color: #ff9500;
-  font-weight: 600;
-}
-
-.already-warning {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: rgba(255, 149, 0, 0.1);
-  border: 1px solid rgba(255, 149, 0, 0.2);
-  border-radius: var(--radius-lg);
-  color: #ff9500;
-  margin-bottom: var(--space-lg);
-}
-
-/* Action buttons */
-.action-buttons {
-  display: flex;
-  gap: var(--space-md);
-}
-
-.btn-cancel {
-  flex: 1;
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-  border: none;
-  border-radius: var(--radius-lg);
-  font-size: 16px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.btn-cancel:hover {
-  background: var(--color-bg-quaternary);
-}
-
-.btn-primary {
-  flex: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg);
-  color: white;
-  border: none;
-  border-radius: var(--radius-lg);
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.btn-primary.theme-member {
-  background: var(--color-member);
-}
-
-.btn-primary.theme-staff {
-  background: var(--color-staff);
-}
-
-.btn-primary:hover:not(:disabled) {
-  transform: scale(1.02);
-  opacity: 0.9;
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .spinner {
+  display: inline-block;
   width: 18px;
   height: 18px;
-  border: 2px solid transparent;
-  border-top-color: currentColor;
+  border: 2.5px solid currentColor;
+  border-top-color: transparent;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
+  vertical-align: -3px;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Empty state */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-3xl);
-  text-align: center;
-}
-
-.empty-icon {
-  width: 120px;
-  height: 120px;
-  border-radius: var(--radius-2xl);
-  background: var(--color-bg-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-quaternary);
-  margin-bottom: var(--space-lg);
-}
-
-.empty-icon.theme-staff {
-  color: rgba(88, 86, 214, 0.3);
-}
-
-.empty-state h3 {
-  font-size: 20px;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-sm) 0;
-}
-
-.empty-state p {
-  color: var(--color-text-tertiary);
-  margin: 0;
-}
-
-/* Recent sidebar */
-.recent-sidebar {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-  padding: var(--space-lg);
-  max-height: calc(100vh - 200px);
-  overflow-y: auto;
-}
-
-.recent-sidebar h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-lg) 0;
-}
-
-.loading-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-xl);
-  color: var(--color-text-tertiary);
-}
-
-.no-records {
-  text-align: center;
-  padding: var(--space-xl);
-  color: var(--color-text-tertiary);
-}
-
-.records-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.record-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
-}
-
-.record-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(135deg, var(--color-member), #00c7be);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.record-avatar.theme-staff {
-  background: linear-gradient(135deg, var(--color-staff), #7b79e5);
-}
-
-.record-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.record-name {
-  display: block;
-  font-weight: 500;
-  font-size: 13px;
-  color: var(--color-text-primary);
-}
-
-.record-code {
-  display: block;
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-}
-
-.record-status {
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  font-size: 10px;
-  font-weight: 500;
-  margin-top: 2px;
-}
-
-.record-status.present {
-  background: rgba(52, 199, 89, 0.1);
-  color: var(--color-success);
-}
-
-.record-status.late {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.record-time {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.record-times {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-
-.time-in {
-  color: var(--color-success);
-}
-
-.time-out {
-  color: var(--color-text-tertiary);
-}
-
-@media (max-width: 1024px) {
-  .page-header {
-    flex-direction: column;
-    gap: var(--space-md);
+@media (max-width: 900px) {
+  .res__title {
+    font-size: 34px;
   }
 
-  .checkin-layout {
-    grid-template-columns: 1fr;
+  .reason {
+    font-size: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beam {
+    animation: none;
+    top: 50%;
   }
 
-  .recent-sidebar {
-    order: -1;
-    max-height: 300px;
+  .res__icon,
+  .spinner {
+    animation: none;
   }
 }
 </style>

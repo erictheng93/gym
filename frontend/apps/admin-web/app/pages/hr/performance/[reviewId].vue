@@ -151,17 +151,40 @@ const handleReject = async () => {
   }
 }
 
-// Get score class
-const getScoreClass = (score: number | null) => {
-  if (score === null) return ''
-  if (score >= 80) return 'good'
-  if (score >= 60) return 'warning'
-  return 'poor'
-}
+// Overall score (API sends decimal strings) and its rating
+const scoreNum = computed(() => {
+  const s = currentReview.value?.score
+  return s == null || Number.isNaN(Number(s)) ? null : Number(s)
+})
+const rating = computed(() => {
+  const s = scoreNum.value
+  if (s === null) return null
+  if (s >= 80) return { label: '優秀', cls: 'badge-success' }
+  if (s >= 60) return { label: '合格', cls: 'badge-warning' }
+  return { label: '待改進', cls: 'badge-error' }
+})
+const RING_BIG = 2 * Math.PI * 67
+const RING_KPI = 2 * Math.PI * 28.5
+const ringOffset = (len: number, pct: number) => len * (1 - Math.min(100, Math.max(0, pct)) / 100)
+const ringColor = (pct: number) =>
+  pct >= 80 ? 'var(--color-success)' : pct >= 60 ? 'var(--color-warning)' : 'var(--color-error)'
+
+// Contract §5: per-KPI score = achievement (percent, clamped for display); tolerate missing fields
+const kpis = computed(() => {
+  const list = currentReview.value?.kpi_data
+  if (!Array.isArray(list)) return []
+  return list.map((k) => {
+    const a = k.achievement
+    const has = typeof a === 'number' && Number.isFinite(a)
+    return { ...k, has, pct: has ? Math.round(Math.min(100, Math.max(0, a))) : 0 }
+  })
+})
+
+const typeBadge: Record<string, string> = { MONTHLY: 'badge-info', QUARTERLY: 'badge-purple', ANNUAL: 'badge-warning' }
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="page">
     <PageHeader
       :title="currentReview?.employee?.full_name ? `${currentReview.employee.full_name} 的考核` : '載入中...'"
       description="績效考核詳情"
@@ -197,47 +220,27 @@ const getScoreClass = (score: number | null) => {
     <LoadingState v-else-if="isLoading" />
 
     <template v-else-if="currentReview">
-      <div class="review-grid">
-        <!-- Employee Info -->
-        <div class="info-card">
-          <h3 class="card-title">員工資訊</h3>
-          <div class="employee-header">
-            <AppAvatar :name="currentReview.employee?.full_name || '?'" size="lg" variant="blue" />
-            <div class="employee-details">
-              <span class="employee-name">{{ currentReview.employee?.full_name }}</span>
-              <span class="employee-code">{{ currentReview.employee?.employee_code }}</span>
-            </div>
-          </div>
-          <div class="info-list">
-            <div class="info-row">
-              <span class="info-label">考核期間</span>
-              <span class="info-value">{{ currentReview.review_period }}</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">考核類型</span>
-              <span class="type-badge" :class="`type-${currentReview.review_type?.toLowerCase()}`">
-                {{ getReviewTypeLabel(currentReview.review_type) }}
-              </span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">狀態</span>
-              <AppBadge
-                :label="getStatusLabel(currentReview.status)"
-                :variant="getStatusVariant(currentReview.status)"
+      <div class="bento">
+        <!-- Score -->
+        <section class="card--ink rv-ink span-5 rise" style="--i: 1">
+          <span v-if="!isEditing" class="ringbox" style="--size: 148px; --stroke: 14px">
+            <svg class="ring" viewBox="0 0 148 148" aria-hidden="true">
+              <circle class="ring-track" cx="74" cy="74" r="67" style="stroke: rgba(255, 255, 255, 0.14)" />
+              <circle
+                v-if="scoreNum !== null"
+                class="ring-fill"
+                cx="74"
+                cy="74"
+                r="67"
+                :stroke-dasharray="RING_BIG"
+                :stroke-dashoffset="ringOffset(RING_BIG, scoreNum)"
+                :style="{ '--len': RING_BIG, stroke: '#30d158' }"
               />
-            </div>
-            <div class="info-row">
-              <span class="info-label">建立日期</span>
-              <span class="info-value">{{ formatDate(currentReview.date_created) }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Score Card -->
-        <div class="score-card">
-          <h3 class="card-title">考核分數</h3>
-          <div class="score-display">
-            <template v-if="isEditing">
+            </svg>
+          </span>
+          <div>
+            <span class="eyebrow">考核分數</span>
+            <div v-if="isEditing" class="rv-edit">
               <FormInput
                 v-model="editForm.score"
                 type="number"
@@ -246,65 +249,120 @@ const getScoreClass = (score: number | null) => {
                 placeholder="0-100"
                 class="score-input"
               />
-              <span class="score-max">/ 100</span>
-            </template>
+              <span class="rv-max">/ 100</span>
+            </div>
             <template v-else>
-              <span
-                v-if="currentReview.score != null"
-                class="score-value"
-                :class="getScoreClass(currentReview.score)"
-              >
-                {{ currentReview.score }}
-              </span>
-              <span v-else class="score-value text-tertiary">—</span>
-              <span class="score-max">/ 100</span>
+              <h2>
+                <template v-if="scoreNum !== null">{{ scoreNum }}</template>
+                <template v-else>—</template>
+                <span class="rv-max">/ 100</span>
+              </h2>
+              <span v-if="rating" class="badge badge--dot" :class="rating.cls">{{ rating.label }}</span>
             </template>
           </div>
-          <div v-if="!isEditing && currentReview.score != null" class="score-rating">
-            <span v-if="currentReview.score >= 80" class="rating good">優秀</span>
-            <span v-else-if="currentReview.score >= 60" class="rating warning">合格</span>
-            <span v-else class="rating poor">待改進</span>
+        </section>
+
+        <!-- Employee -->
+        <section class="card card-pad span-7 rise" style="--i: 2">
+          <div class="card-title-row">
+            <span class="stat__icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+            </span>
+            <h2 class="card__title">員工資訊</h2>
+            <AppBadge
+              class="rv-status"
+              :label="getStatusLabel(currentReview.status)"
+              :variant="getStatusVariant(currentReview.status)"
+            />
           </div>
-        </div>
+          <div class="person">
+            <span class="avatar avatar--lavender avatar--lg">{{ (currentReview.employee?.full_name || '?').charAt(0) }}</span>
+            <span>
+              <b class="person__name">{{ currentReview.employee?.full_name }}</b>
+              <small>{{ [currentReview.employee?.employee_code, currentReview.employee?.job_title?.name, currentReview.employee?.branch?.name].filter(Boolean).join(' · ') }}</small>
+            </span>
+          </div>
+          <dl class="kv-grid">
+            <div>
+              <dt>考核期間</dt>
+              <dd>{{ currentReview.review_period }}</dd>
+            </div>
+            <div>
+              <dt>考核類型</dt>
+              <dd>
+                <span class="badge" :class="typeBadge[currentReview.review_type] || 'badge-info'">
+                  {{ getReviewTypeLabel(currentReview.review_type) }}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>建立日期</dt>
+              <dd>{{ formatDate(currentReview.date_created) }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <!-- KPI achievement -->
+        <section v-if="kpis.length" class="card card-pad span-12 rise" style="--i: 3">
+          <div class="card-title-row">
+            <span class="stat__icon rv-kpi-ic">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></svg>
+            </span>
+            <h2 class="card__title">KPI 達成</h2>
+          </div>
+          <div class="kpi-grid">
+            <div v-for="k in kpis" :key="k.id || k.name" class="kpi">
+              <span class="ringbox" style="--size: 64px; --stroke: 7px">
+                <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
+                  <circle class="ring-track" cx="32" cy="32" r="28.5" />
+                  <circle
+                    v-if="k.has"
+                    class="ring-fill"
+                    cx="32"
+                    cy="32"
+                    r="28.5"
+                    :stroke-dasharray="RING_KPI"
+                    :stroke-dashoffset="ringOffset(RING_KPI, k.pct)"
+                    :style="{ '--len': RING_KPI, stroke: ringColor(k.pct) }"
+                  />
+                </svg>
+                <span class="kpi__n">{{ k.has ? k.pct : '—' }}</span>
+              </span>
+              <span>
+                <b>{{ k.name }}</b>
+                <small>權重 {{ k.weight }}%<template v-if="k.has"> · 達成 {{ Math.round(k.achievement ?? 0) }}%</template></small>
+              </span>
+            </div>
+          </div>
+        </section>
 
         <!-- Comments -->
-        <div class="content-card">
-          <h3 class="card-title">考核評語</h3>
-          <template v-if="isEditing">
-            <FormTextarea
-              v-model="editForm.comments"
-              :rows="4"
-              placeholder="輸入考核評語..."
-            />
-          </template>
-          <template v-else>
-            <p v-if="currentReview.comments" class="content-text">
-              {{ currentReview.comments }}
-            </p>
-            <p v-else class="content-empty">尚無評語</p>
-          </template>
-        </div>
+        <section class="card card-pad span-6 rise" style="--i: 4">
+          <div class="card__header"><h2 class="card__title">考核評語</h2></div>
+          <FormTextarea
+            v-if="isEditing"
+            v-model="editForm.comments"
+            :rows="4"
+            placeholder="輸入考核評語..."
+          />
+          <p v-else-if="currentReview.comments" class="prose">{{ currentReview.comments }}</p>
+          <p v-else class="content-empty">尚無評語</p>
+        </section>
 
         <!-- Improvement Plan -->
-        <div class="content-card">
-          <h3 class="card-title">改善計劃</h3>
-          <template v-if="isEditing">
-            <FormTextarea
-              v-model="editForm.improvement_plan"
-              :rows="4"
-              placeholder="輸入改善計劃..."
-            />
-          </template>
-          <template v-else>
-            <p v-if="currentReview.improvement_plan" class="content-text">
-              {{ currentReview.improvement_plan }}
-            </p>
-            <p v-else class="content-empty">尚無改善計劃</p>
-          </template>
-        </div>
+        <section class="card card-pad span-6 rise" style="--i: 5">
+          <div class="card__header"><h2 class="card__title">改善計劃</h2></div>
+          <FormTextarea
+            v-if="isEditing"
+            v-model="editForm.improvement_plan"
+            :rows="4"
+            placeholder="輸入改善計劃..."
+          />
+          <p v-else-if="currentReview.improvement_plan" class="prose">{{ currentReview.improvement_plan }}</p>
+          <p v-else class="content-empty">尚無改善計劃</p>
+        </section>
 
-        <!-- Edit Actions -->
-        <div v-if="isEditing" class="edit-actions">
+        <div v-if="isEditing" class="edit-actions span-12">
           <button class="btn btn-secondary" @click="isEditing = false">取消</button>
           <button class="btn btn-primary" @click="saveEdits">儲存變更</button>
         </div>
@@ -341,183 +399,45 @@ const getScoreClass = (score: number | null) => {
 </template>
 
 <style scoped>
-.review-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-xl);
-}
+.rv-ink { display: flex; align-items: center; gap: 28px; padding: 28px; }
+.rv-ink h2 { font-size: var(--fs-title-1); margin: 8px 0 4px; color: #fff; font-variant-numeric: tabular-nums; }
+.rv-max { font-size: 18px; font-weight: 600; opacity: 0.6; }
+.rv-edit { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
+.rv-ink .badge-success { background: rgba(48, 209, 88, 0.18); color: #30d158; }
+.rv-ink .badge-warning { background: rgba(255, 159, 10, 0.2); color: #ffb340; }
+.rv-ink .badge-error { background: rgba(255, 69, 58, 0.2); color: #ff6961; }
+.score-input { width: 110px; font-size: 28px; text-align: center; }
 
-/* Cards */
-.info-card,
-.score-card,
-.content-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-}
+.ringbox { position: relative; width: var(--size); height: var(--size); flex-shrink: 0; }
+.ringbox .ring { display: block; transform: rotate(-90deg); }
+.ringbox > span { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-lg) 0;
-}
+.card-title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.card-title-row .stat__icon { width: 32px; height: 32px; border-radius: 10px; }
+.rv-kpi-ic { background: var(--color-success-light); color: var(--color-success-ink); }
+.rv-status { margin-left: auto; }
 
-/* Employee Header */
-.employee-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-  padding-bottom: var(--space-lg);
-  border-bottom: 1px solid var(--color-border-light);
-}
+.person { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 18px; }
+.person__name { display: block; font-size: 20px; font-weight: 600; line-height: 1.3; }
+.person small { display: block; color: var(--color-text-secondary); font-size: 12px; }
 
-.employee-details {
-  display: flex;
-  flex-direction: column;
-}
+.kv-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 16px; margin: 0; }
+.kv-grid > div { display: flex; flex-direction: column; gap: 3px; }
+.kv-grid dt { font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }
+.kv-grid dd { margin: 0; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
 
-.employee-name {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
+.kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.kpi { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); }
+.kpi b { display: block; font-size: var(--fs-body); font-weight: 600; }
+.kpi small { color: var(--color-text-secondary); font-size: 12px; }
+.kpi__n { font-size: 18px; }
 
-.employee-code {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
+.prose { margin: 0; font-size: var(--fs-body); line-height: 1.7; white-space: pre-line; }
+.content-empty { font-size: 14px; color: var(--color-text-secondary); }
+.edit-actions { display: flex; justify-content: flex-end; gap: var(--space-md); }
 
-/* Info List */
-.info-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.info-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-sm) 0;
-}
-
-.info-label {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.info-value {
-  font-size: 14px;
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
-
-/* Type Badge */
-.type-badge {
-  display: inline-flex;
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.type-monthly { background: rgba(0, 122, 255, 0.1); color: #007aff; }
-.type-quarterly { background: rgba(175, 82, 222, 0.1); color: #af52de; }
-.type-annual { background: rgba(255, 149, 0, 0.1); color: #ff9500; }
-
-/* Score Card */
-.score-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-
-.score-display {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
-}
-
-.score-value {
-  font-size: 72px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.score-value.good { color: #34c759; }
-.score-value.warning { color: #ff9500; }
-.score-value.poor { color: #ff3b30; }
-
-.score-max {
-  font-size: 24px;
-  color: var(--color-text-tertiary);
-}
-
-.score-input {
-  width: 100px;
-  font-size: 36px;
-  text-align: center;
-}
-
-.score-rating {
-  margin-top: var(--space-lg);
-}
-
-.rating {
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-full);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.rating.good { background: rgba(52, 199, 89, 0.1); color: #34c759; }
-.rating.warning { background: rgba(255, 149, 0, 0.1); color: #ff9500; }
-.rating.poor { background: rgba(255, 59, 48, 0.1); color: #ff3b30; }
-
-/* Content Card */
-.content-card {
-  grid-column: span 2;
-}
-
-.content-text {
-  font-size: 14px;
-  color: var(--color-text-primary);
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
-
-.content-empty {
-  font-size: 14px;
-  color: var(--color-text-tertiary);
-  font-style: italic;
-}
-
-/* Edit Actions */
-.edit-actions {
-  grid-column: span 2;
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-  .review-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .content-card,
-  .edit-actions {
-    grid-column: span 1;
-  }
-
-  .score-value {
-    font-size: 48px;
-  }
+@media (max-width: 900px) {
+  .rv-ink { flex-wrap: wrap; }
+  .kpi-grid, .kv-grid { grid-template-columns: 1fr; }
 }
 </style>

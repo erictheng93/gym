@@ -124,18 +124,19 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="email-card" aria-live="polite">
+  <div class="email-card card card-pad" aria-live="polite">
     <!-- 步驟 1：新 Email -->
     <form v-if="step === 'email'" novalidate @submit.prevent="sendCode">
       <p class="email-intro">
         目前 Email <span class="email-current">{{ currentEmail || '未設定' }}</span>，
         變更前需驗證新信箱。
       </p>
-      <div class="input-group">
-        <label for="change-email">新 Email</label>
+      <div class="field">
+        <label class="field__label" for="change-email">新 Email</label>
         <input
           id="change-email"
           v-model="email"
+          class="input"
           type="email"
           inputmode="email"
           autocomplete="email"
@@ -143,15 +144,15 @@ onUnmounted(() => {
           :aria-invalid="!!emailError"
           aria-describedby="change-email-error"
         >
-        <p v-if="emailError" id="change-email-error" class="field-error" role="alert">{{ emailError }}</p>
+        <p v-if="emailError" id="change-email-error" class="field__error" role="alert">{{ emailError }}</p>
       </div>
       <div class="email-actions">
-        <button type="button" class="btn-secondary" :disabled="isSending" @click="emit('cancel')">
+        <button type="button" class="btn btn-tinted-gray btn-large" :disabled="isSending" @click="emit('cancel')">
           取消
         </button>
-        <button type="submit" class="btn-primary" :disabled="isSending">
+        <button type="submit" class="btn btn-primary btn-large" :disabled="isSending">
           <span v-if="!isSending">發送驗證碼</span>
-          <span v-else class="spinner" aria-label="發送中" />
+          <span v-else class="spin" aria-label="發送中" />
         </button>
       </div>
     </form>
@@ -162,8 +163,8 @@ onUnmounted(() => {
         驗證碼已寄至 <span class="email-current">{{ cleanEmail }}</span>
         <button type="button" class="link-btn" @click="editEmail">更改 Email</button>
       </p>
-      <div class="input-group">
-        <label for="change-email-code">Email 驗證碼</label>
+      <div class="field">
+        <label class="field__label" for="change-email-code">Email 驗證碼</label>
         <input
           id="change-email-code"
           v-model="otpCode"
@@ -172,11 +173,11 @@ onUnmounted(() => {
           autocomplete="one-time-code"
           maxlength="6"
           placeholder="6 位數驗證碼"
-          class="code-input"
+          class="input code-input"
           :aria-invalid="!!codeError"
           aria-describedby="change-email-code-error"
         >
-        <p v-if="codeError" id="change-email-code-error" class="field-error" role="alert">{{ codeError }}</p>
+        <p v-if="codeError" id="change-email-code-error" class="field__error" role="alert">{{ codeError }}</p>
         <p v-if="devCode" class="dev-code">開發模式驗證碼：{{ devCode }}</p>
       </div>
       <button
@@ -188,12 +189,12 @@ onUnmounted(() => {
         {{ cooldown > 0 ? `${cooldown} 秒後可重新發送` : '重新發送驗證碼' }}
       </button>
       <div class="email-actions">
-        <button type="button" class="btn-secondary" :disabled="isSubmitting" @click="emit('cancel')">
+        <button type="button" class="btn btn-tinted-gray btn-large" :disabled="isSubmitting" @click="emit('cancel')">
           取消
         </button>
-        <button type="submit" class="btn-primary" :disabled="isSubmitting">
+        <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
           <span v-if="!isSubmitting">確認變更</span>
-          <span v-else class="spinner" aria-label="處理中" />
+          <span v-else class="spin" aria-label="處理中" />
         </button>
       </div>
     </form>
@@ -201,60 +202,21 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.email-card {
-  background: var(--color-surface);
-  border-radius: 16px;
-  padding: 16px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
-}
-
 .email-intro {
   margin: 0 0 16px;
-  font-size: 15px;
+  font-size: var(--fs-callout);
   line-height: 1.5;
   color: var(--color-text-secondary);
 }
 
 .email-current {
-  color: var(--color-text);
+  color: var(--color-text-primary);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.input-group {
+.field {
   margin-bottom: 12px;
-}
-
-.input-group label {
-  display: block;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin-bottom: 6px;
-  padding-left: 4px;
-}
-
-.input-group input {
-  width: 100%;
-  padding: 12px 14px;
-  background-color: var(--color-background);
-  border: none;
-  border-radius: 12px;
-  font-size: 17px;
-  color: var(--color-text);
-  transition: box-shadow 200ms ease-out;
-}
-
-:root.theme-dark .input-group input {
-  background-color: rgba(118, 118, 128, 0.24);
-}
-
-.input-group input:focus {
-  outline: none;
-  box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.2);
-}
-
-.input-group input::placeholder {
-  color: var(--color-text-secondary);
 }
 
 .code-input {
@@ -262,28 +224,21 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.field-error {
-  margin: 6px 0 0;
-  padding-left: 4px;
-  font-size: 13px;
-  color: #ff3b30;
-}
-
 .dev-code {
   margin: 6px 0 0;
-  padding-left: 4px;
-  font-size: 13px;
-  color: #ff9500;
+  font-size: var(--fs-caption);
+  color: var(--color-warning-ink);
 }
 
 .link-btn {
-  background: none;
-  border: none;
+  min-height: 44px;
   padding: 0 4px;
-  font-size: 15px;
-  color: #007aff;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-accent);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .link-btn:disabled {
@@ -293,8 +248,7 @@ onUnmounted(() => {
 
 .resend {
   display: block;
-  margin: 0 0 4px;
-  font-size: 14px;
+  font-size: var(--fs-footnote);
 }
 
 .email-actions {
@@ -303,61 +257,7 @@ onUnmounted(() => {
   margin-top: 16px;
 }
 
-.btn-primary,
-.btn-secondary {
+.email-actions .btn {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  padding: 12px;
-  border: none;
-  border-radius: 9999px;
-  font-size: 17px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 200ms ease-out, background-color 200ms ease-out;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.btn-primary {
-  background-color: #007aff;
-  color: #fff;
-}
-
-.btn-primary:active:not(:disabled) {
-  background-color: #0055cc;
-}
-
-.btn-secondary {
-  background-color: var(--color-background);
-  color: #007aff;
-}
-
-.btn-secondary:active:not(:disabled) {
-  opacity: 0.7;
-}
-
-.btn-primary:disabled,
-.btn-secondary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner { animation-duration: 2s; }
 }
 </style>

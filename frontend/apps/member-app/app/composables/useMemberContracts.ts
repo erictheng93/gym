@@ -13,6 +13,9 @@ export interface MemberContract {
   startDate: string
   endDate: string
   remainingCounts: number | null
+  /** plan.class_counts (COUNT_BASED); absent until backend ships §8 */
+  totalCounts?: number | null
+  usedCounts?: number | null
   totalAmount: number
   paidAmount: number
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID' | string

@@ -143,18 +143,22 @@ const isModuleFullyEnabled = (moduleKey: string) => {
   )
 }
 
-const isModulePartiallyEnabled = (moduleKey: string) => {
-  const module = PERMISSION_MODULES.find(m => m.key === moduleKey)
-  if (!module || !form.custom_permissions[moduleKey]) return false
+const isPermOn = (moduleKey: string, actionKey: string) =>
+  !!(form.custom_permissions[moduleKey] as Record<string, boolean> | undefined)?.[actionKey]
 
-  const modulePerms = form.custom_permissions[moduleKey]!
-  const enabledCount = module.actions.filter(action =>
-    modulePerms[action.key as keyof typeof modulePerms] === true
-  ).length
-
-  return enabledCount > 0 && enabledCount < module.actions.length
+const togglePerm = (moduleKey: string, actionKey: string) => {
+  const perms = form.custom_permissions[moduleKey] as Record<string, boolean> | undefined
+  if (perms) perms[actionKey] = !perms[actionKey]
 }
 
+const moduleOnCount = (module: typeof PERMISSION_MODULES[number]) =>
+  module.actions.filter(a => isPermOn(module.key, a.key)).length
+
+const totalActions = PERMISSION_MODULES.reduce((n, m) => n + m.actions.length, 0)
+const selectedActions = computed(() => PERMISSION_MODULES.reduce((n, m) => n + moduleOnCount(m), 0))
+const overrideCount = computed(() =>
+  PERMISSION_MODULES.reduce((n, m) => n + m.actions.filter(a => isCustomPermission(m.key, a.key)).length, 0)
+)
 
 // Check if permission is custom (different from job title)
 const isCustomPermission = (moduleKey: string, actionKey: string): boolean => {
@@ -234,682 +238,244 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="employee-form-page">
-    <!-- Loading State -->
-    <div v-if="isLoading" class="loading-container">
-      <div class="loading-spinner-large" />
-      <p class="text-secondary mt-md">載入中...</p>
+  <div class="page">
+    <div v-if="isLoading" class="loading-container" aria-busy="true">
+      <div class="skeleton skeleton-block" />
     </div>
 
-    <template v-else>
-      <!-- Header -->
-      <header class="page-header">
-        <button class="back-btn" @click="router.back()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          返回
-        </button>
-      </header>
+    <div v-else class="formwrap">
+      <PageHeader
+        title="編輯員工"
+        description="修改員工資料與職務資訊"
+        :back-to="`/hr/employees/${employeeId}`"
+        :back-label="form.full_name ? `員工管理 / ${form.full_name}` : '員工管理'"
+      />
 
-      <!-- Form Hero -->
-      <div class="form-hero">
-        <div class="hero-icon">
-          <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-            <path d="m15 5 4 4" />
-          </svg>
-        </div>
-        <h1 class="text-headline">編輯員工</h1>
-        <p class="text-body text-secondary">修改員工資料與職務資訊</p>
-      </div>
-
-      <!-- Form -->
-      <form class="employee-form" @submit.prevent="handleSubmit">
-        <!-- Basic Info Section -->
-        <section class="form-section glass-card">
-          <h2 class="section-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-            </svg>
-            基本資料
-          </h2>
-
+      <form class="card card--flush rise" style="--i: 1" @submit.prevent="handleSubmit">
+        <section class="form-section">
+          <div class="sec-head">
+            <span class="sec-no">1</span>
+            <div>
+              <h2 class="form-section__title">基本資料</h2>
+              <p class="form-section__desc">員工編號由系統產生，無法修改</p>
+            </div>
+          </div>
           <div class="form-grid">
-            <div class="input-group required">
-              <label class="input-label">姓名</label>
-              <input
-                v-model="form.full_name"
-                type="text"
-                class="input"
-                :class="{ 'input-error': errors.full_name }"
-                placeholder="請輸入員工姓名"
-              />
-              <span v-if="errors.full_name" class="error-text">{{ errors.full_name }}</span>
+            <div class="field">
+              <label class="field__label" for="emp-name">姓名<span class="req"> *</span></label>
+              <input id="emp-name" v-model="form.full_name" type="text" class="input" placeholder="請輸入員工姓名" />
+              <span v-if="errors.full_name" class="field__error">{{ errors.full_name }}</span>
             </div>
-
-            <div class="input-group">
-              <label class="input-label">員工編號</label>
-              <input
-                v-model="form.employee_code"
-                type="text"
-                class="input"
-                readonly
-                disabled
-                placeholder="系統自動產生"
-              />
+            <div class="field">
+              <label class="field__label" for="emp-code">員工編號</label>
+              <input id="emp-code" v-model="form.employee_code" type="text" class="input" readonly disabled placeholder="系統自動產生" />
+              <span class="field__hint">系統自動產生</span>
             </div>
-
-            <div class="input-group">
-              <label class="input-label">聯絡電話</label>
-              <input
-                v-model="form.phone"
-                type="tel"
-                class="input"
-                placeholder="請輸入聯絡電話"
-              />
+            <div class="field">
+              <label class="field__label" for="emp-phone">聯絡電話</label>
+              <input id="emp-phone" v-model="form.phone" type="tel" class="input" placeholder="請輸入聯絡電話" />
             </div>
-
-            <div class="input-group">
-              <label class="input-label">Email</label>
-              <input
-                v-model="form.email"
-                type="email"
-                class="input"
-                placeholder="請輸入 Email"
-              />
+            <div class="field">
+              <label class="field__label" for="emp-email">Email</label>
+              <input id="emp-email" v-model="form.email" type="email" class="input" placeholder="請輸入 Email" />
             </div>
           </div>
         </section>
 
-        <!-- Organization Section -->
-        <section class="form-section glass-card">
-          <h2 class="section-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 3v18h18" /><path d="m19 9-5 5-4-4-3 3" />
-            </svg>
-            組織架構
-          </h2>
-
+        <section class="form-section">
+          <div class="sec-head">
+            <span class="sec-no">2</span>
+            <div>
+              <h2 class="form-section__title">組織架構</h2>
+              <p class="form-section__desc">決定此員工的所屬分店與預設權限</p>
+            </div>
+          </div>
           <div class="form-grid">
-            <div class="input-group required">
-              <label class="input-label">所屬分店</label>
-              <select v-model="form.branch_id" class="input">
+            <div class="field">
+              <label class="field__label" for="emp-branch">所屬分店<span class="req"> *</span></label>
+              <select id="emp-branch" v-model="form.branch_id" class="select">
                 <option value="">請選擇分店</option>
-                <option v-for="branch in branchOptions" :key="branch.value" :value="branch.value">
-                  {{ branch.label }}
-                </option>
+                <option v-for="branch in branchOptions" :key="branch.value" :value="branch.value">{{ branch.label }}</option>
               </select>
             </div>
-
-            <div class="input-group">
-              <label class="input-label">職位</label>
-              <select v-model="form.job_title_id" class="input">
+            <div class="field">
+              <label class="field__label" for="emp-job">職位</label>
+              <select id="emp-job" v-model="form.job_title_id" class="select">
                 <option value="">請選擇職位</option>
-                <option v-for="jobTitle in jobTitleOptions" :key="jobTitle.value" :value="jobTitle.value">
-                  {{ jobTitle.label }}
-                </option>
+                <option v-for="jobTitle in jobTitleOptions" :key="jobTitle.value" :value="jobTitle.value">{{ jobTitle.label }}</option>
               </select>
             </div>
           </div>
         </section>
 
-        <!-- Employment Info Section -->
-        <section class="form-section glass-card">
-          <h2 class="section-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="14" x="2" y="7" rx="2" ry="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-            </svg>
-            任職資訊
-          </h2>
-
+        <section class="form-section">
+          <div class="sec-head">
+            <span class="sec-no">3</span>
+            <div>
+              <h2 class="form-section__title">任職資訊</h2>
+              <p class="form-section__desc">任職狀態、聘用類型與薪資</p>
+            </div>
+          </div>
           <div class="form-grid">
-            <div class="input-group">
-              <label class="input-label">任職狀態</label>
-              <div class="radio-group">
-                <label
+            <div class="field">
+              <span class="field__label">任職狀態</span>
+              <div class="segmented" role="group" aria-label="任職狀態">
+                <button
                   v-for="opt in employmentStatusOptions"
                   :key="opt.value"
-                  class="radio-option"
-                  :class="{ active: form.employment_status === opt.value }"
+                  type="button"
+                  :aria-pressed="form.employment_status === opt.value"
+                  @click="form.employment_status = opt.value as typeof form.employment_status"
                 >
-                  <input
-                    v-model="form.employment_status"
-                    type="radio"
-                    :value="opt.value"
-                    class="radio-input"
-                  />
                   {{ opt.label }}
-                </label>
+                </button>
               </div>
             </div>
-
-            <div class="input-group">
-              <label class="input-label">聘用類型</label>
-              <div class="radio-group">
-                <label
+            <div class="field">
+              <span class="field__label">聘用類型</span>
+              <div class="segmented" role="group" aria-label="聘用類型">
+                <button
                   v-for="opt in employmentTypeOptions"
                   :key="opt.value"
-                  class="radio-option"
-                  :class="{ active: form.employment_type === opt.value }"
+                  type="button"
+                  :aria-pressed="form.employment_type === opt.value"
+                  @click="form.employment_type = opt.value as typeof form.employment_type"
                 >
-                  <input
-                    v-model="form.employment_type"
-                    type="radio"
-                    :value="opt.value"
-                    class="radio-input"
-                  />
                   {{ opt.label }}
-                </label>
+                </button>
               </div>
             </div>
-
-            <div class="input-group">
-              <label class="input-label">到職日期</label>
-              <input
-                v-model="form.hire_date"
-                type="date"
-                class="input"
-              />
+            <div class="field">
+              <label class="field__label" for="emp-hire">到職日期</label>
+              <input id="emp-hire" v-model="form.hire_date" type="date" class="input" />
             </div>
-
-            <div class="input-group">
-              <label class="input-label">基本薪資</label>
-              <input
-                v-model.number="form.basic_salary"
-                type="number"
-                class="input"
-                placeholder="請輸入金額"
-                min="0"
-              />
+            <div class="field">
+              <label class="field__label" for="emp-salary">基本薪資</label>
+              <div class="affix">
+                <span class="pre">NT$</span>
+                <input id="emp-salary" v-model.number="form.basic_salary" type="number" class="input" placeholder="請輸入金額" min="0" />
+              </div>
             </div>
           </div>
         </section>
 
-        <!-- Custom Permissions Section -->
-        <section v-if="currentJobTitle" class="form-section glass-card">
-          <div class="section-header-with-toggle">
-            <h2 class="section-title">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              自訂權限
-            </h2>
-
-            <label class="toggle-switch">
-              <input
-                :checked="useCustomPermissions"
-                type="checkbox"
-                @change="toggleCustomPermissions"
+        <section v-if="currentJobTitle" class="form-section">
+          <div class="sec-head sec-head--toggle">
+            <span class="sec-no">4</span>
+            <div class="sec-grow">
+              <h2 class="form-section__title">自訂權限</h2>
+              <p class="form-section__desc">預設沿用職位「{{ currentJobTitle.name }}」的權限，開啟後可逐項覆寫</p>
+            </div>
+            <label class="switch-label">
+              <span>{{ useCustomPermissions ? '使用自訂權限' : '使用職位預設權限' }}</span>
+              <button
+                type="button"
+                class="switch"
+                role="switch"
+                :aria-checked="useCustomPermissions"
+                aria-label="使用自訂權限"
+                @click="toggleCustomPermissions"
               />
-              <span class="toggle-slider"></span>
-              <span class="toggle-label">{{ useCustomPermissions ? '使用自訂權限' : '使用職位預設權限' }}</span>
             </label>
           </div>
 
-          <!-- Inherited Permissions Info -->
-          <div v-if="!useCustomPermissions" class="info-banner">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" />
-            </svg>
+          <div v-if="!useCustomPermissions" class="alert alert--info">
             <span>此員工使用職位「{{ currentJobTitle.name }}」的預設權限</span>
           </div>
 
-          <!-- Custom Permissions Editor -->
-          <div v-else class="permissions-grid">
-            <div
-              v-for="module in PERMISSION_MODULES"
-              :key="module.key"
-              class="permission-module"
-            >
-              <div class="module-header">
-                <div class="module-info">
-                  <label class="checkbox-label">
-                    <input
-                      type="checkbox"
-                      :checked="isModuleFullyEnabled(module.key)"
-                      :indeterminate="isModulePartiallyEnabled(module.key)"
-                      @change="toggleModuleAll(module.key, ($event.target as HTMLInputElement).checked)"
-                    />
-                    <span class="module-name">{{ module.label }}</span>
-                  </label>
-                  <p class="module-description">{{ module.description }}</p>
+          <template v-else>
+            <div class="perm-legend">
+              <span><i class="perm__dot" />已覆寫職位預設權限（{{ overrideCount }}）</span>
+              <span class="text-secondary">已選 {{ selectedActions }} / {{ totalActions }} 項</span>
+            </div>
+            <div class="perm-grid">
+              <div v-for="module in PERMISSION_MODULES" :key="module.key" class="card card--nested perm">
+                <div class="perm__head">
+                  <div>
+                    <b>{{ module.label }}</b>
+                    <small>{{ module.description }}</small>
+                  </div>
+                  <button
+                    type="button"
+                    class="perm__count num"
+                    :title="isModuleFullyEnabled(module.key) ? '全部取消' : '全選'"
+                    @click="toggleModuleAll(module.key, !isModuleFullyEnabled(module.key))"
+                  >
+                    {{ moduleOnCount(module) }} / {{ module.actions.length }}
+                  </button>
+                </div>
+                <div class="perm__actions">
+                  <button
+                    v-for="action in module.actions"
+                    :key="action.key"
+                    type="button"
+                    class="perm__pill"
+                    :class="{ 'is-on': isPermOn(module.key, action.key), 'is-custom': isCustomPermission(module.key, action.key) }"
+                    :aria-pressed="isPermOn(module.key, action.key)"
+                    @click="togglePerm(module.key, action.key)"
+                  >
+                    <svg v-if="isPermOn(module.key, action.key)" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
+                    {{ action.label }}
+                    <i v-if="isCustomPermission(module.key, action.key)" class="perm__dot" title="已覆寫職位預設權限" />
+                  </button>
                 </div>
               </div>
-
-              <div class="module-actions">
-                <label
-                  v-for="action in module.actions"
-                  :key="action.key"
-                  class="action-checkbox"
-                  :class="{ 'is-custom': isCustomPermission(module.key, action.key) }"
-                >
-                  <input
-                    v-model="(form.custom_permissions[module.key] as Record<string, boolean>)[action.key]"
-                    type="checkbox"
-                  />
-                  <span>{{ action.label }}</span>
-                  <svg
-                    v-if="isCustomPermission(module.key, action.key)"
-                    class="custom-indicator"
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    title="已覆寫職位預設權限"
-                  >
-                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" />
-                  </svg>
-                </label>
-              </div>
             </div>
-          </div>
+          </template>
         </section>
 
-        <!-- Error Message -->
-        <div v-if="errors.submit" class="submit-error">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" />
-          </svg>
+        <div v-if="errors.submit" class="alert alert--error submit-error" role="alert">
           {{ errors.submit }}
         </div>
 
-        <!-- Actions -->
         <div class="form-actions">
-          <button type="button" class="btn btn-ghost" @click="router.back()">取消</button>
-          <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
-            <svg v-if="isSubmitting" class="btn-spinner" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="btn btn-tinted-gray" @click="router.back()">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+            <svg v-if="isSubmitting" class="spin" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-6.219-8.56" />
             </svg>
             {{ isSubmitting ? '更新中...' : '儲存變更' }}
           </button>
         </div>
       </form>
-    </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.employee-form-page {
-  max-width: 800px;
-  margin: 0 auto;
-}
+.formwrap { max-width: 900px; margin: 0 auto; }
+.skeleton-block { height: 320px; border-radius: var(--radius-xl); }
+.req { color: var(--color-error-ink); }
+.sec-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
+.sec-head--toggle { margin-bottom: 16px; }
+.sec-grow { flex: 1; }
+.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent); flex-shrink: 0; margin-top: 1px; }
+.sec-head .form-section__title { margin: 0; }
+.sec-head .form-section__desc { margin: 2px 0 0; }
+.switch-label { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; }
+.submit-error { margin: 0 var(--space-lg) var(--space-md); }
 
-/* Loading */
-.loading-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-3xl);
-}
+.affix { position: relative; }
+.affix > .pre { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: var(--fs-callout); font-weight: 600; color: var(--color-text-secondary); pointer-events: none; }
+.affix > .input { padding-left: 50px; font-variant-numeric: tabular-nums; }
 
-.loading-spinner-large {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
+.perm { display: flex; flex-direction: column; gap: 14px; }
+.perm__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.perm__head b { display: block; font-size: var(--fs-body); font-weight: 600; }
+.perm__head small { color: var(--color-text-secondary); font-size: 12px; }
+.perm__count { border: 0; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); background: var(--color-bg-primary); border-radius: var(--radius-full); padding: 2px 9px; font-variant-numeric: tabular-nums; }
+.perm__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.perm__pill { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-full); background: var(--color-bg-primary); color: var(--color-text-secondary); font: 500 13px/1 var(--font-body); box-shadow: var(--shadow-xs); cursor: pointer; transition: all var(--duration-fast) var(--ease-out); }
+.perm__pill.is-on { background: var(--color-accent-light); color: var(--color-accent); box-shadow: none; font-weight: 600; }
+.perm__pill.is-custom { box-shadow: inset 0 0 0 1.5px var(--color-warning); }
+.perm__dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--color-warning); margin-left: 2px; vertical-align: middle; }
+.perm-legend { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 12px; align-items: center; }
+.perm-legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--color-warning-ink); font-weight: 600; }
+.perm-legend .text-secondary { font-weight: 500; color: var(--color-text-secondary); }
+.perm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Header */
-.page-header {
-  margin-bottom: var(--space-xl);
-  animation: fadeDown 0.5s var(--ease-out);
-}
-
-@keyframes fadeDown {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-accent);
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.back-btn:hover {
-  background: var(--color-accent-light);
-}
-
-/* Form Hero */
-.form-hero {
-  text-align: center;
-  padding: var(--space-2xl) 0;
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.hero-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-2xl);
-  background: linear-gradient(135deg, #ff9500, #ff6b35);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
-}
-
-/* Form Sections */
-.employee-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.form-section {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.form-section:nth-child(1) { animation-delay: 0.15s; }
-.form-section:nth-child(2) { animation-delay: 0.2s; }
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: var(--space-xl);
-}
-
-.section-title svg {
-  color: var(--color-accent);
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
-}
-
-/* Input Group */
-.input-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.input-group.required .input-label::after {
-  content: ' *';
-  color: var(--color-error);
-}
-
-.input-error {
-  border-color: var(--color-error) !important;
-}
-
-.input-error:focus {
-  box-shadow: 0 0 0 4px rgba(255, 59, 48, 0.15) !important;
-}
-
-.error-text {
-  font-size: 13px;
-  color: var(--color-error);
-}
-
-/* Radio Group */
-.radio-group {
-  display: flex;
-  gap: var(--space-sm);
-  flex-wrap: wrap;
-}
-
-.radio-option {
-  display: flex;
-  align-items: center;
-  padding: 10px 18px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-full);
-  cursor: pointer;
-  font-size: 15px;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.radio-option:hover {
-  border-color: var(--color-accent);
-}
-
-.radio-option.active {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: white;
-}
-
-.radio-input {
-  display: none;
-}
-
-/* Submit Error */
-.submit-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: rgba(255, 59, 48, 0.1);
-  border-radius: var(--radius-md);
-  color: var(--color-error);
-  font-size: 14px;
-}
-
-/* Form Actions */
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-  animation: fadeUp 0.6s var(--ease-out) 0.3s backwards;
-}
-
-.btn-spinner {
-  animation: spin 0.8s linear infinite;
-}
-
-/* Custom Permissions Section */
-.section-header-with-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-xl);
-  flex-wrap: wrap;
-  gap: var(--space-md);
-}
-
-.toggle-switch {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  cursor: pointer;
-  user-select: none;
-  position: relative;
-}
-
-.toggle-switch input[type="checkbox"] {
-  position: absolute;
-  opacity: 0;
-}
-
-.toggle-slider {
-  position: relative;
-  width: 48px;
-  height: 24px;
-  background: var(--color-border-strong);
-  border-radius: var(--radius-full);
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.toggle-slider::before {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 20px;
-  height: 20px;
-  background: white;
-  border-radius: 50%;
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-
-.toggle-switch input:checked + .toggle-slider {
-  background: var(--color-accent);
-}
-
-.toggle-switch input:checked + .toggle-slider::before {
-  transform: translateX(24px);
-}
-
-.toggle-label {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text);
-}
-
-.info-banner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-accent-light);
-  border-radius: var(--radius-md);
-  color: var(--color-accent);
-  font-size: 14px;
-}
-
-.info-banner svg {
-  flex-shrink: 0;
-}
-
-/* Permissions Grid */
-.permissions-grid {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.permission-module {
-  padding: var(--space-lg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.permission-module:hover {
-  border-color: var(--color-accent-light);
-  background: var(--color-surface-hover);
-}
-
-.module-header {
-  margin-bottom: var(--space-md);
-}
-
-.module-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  cursor: pointer;
-  user-select: none;
-}
-
-.module-name {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.module-description {
-  margin: 0;
-  padding-left: 28px;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.module-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: var(--space-md);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-border);
-}
-
-.action-checkbox {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  user-select: none;
-  position: relative;
-}
-
-.action-checkbox input:checked + span {
-  color: var(--color-accent);
-  font-weight: 500;
-}
-
-.action-checkbox.is-custom {
-  padding: var(--space-xs) var(--space-sm);
-  background: rgba(255, 159, 10, 0.1);
-  border-radius: var(--radius-sm);
-}
-
-.custom-indicator {
-  color: var(--color-warning);
-  margin-left: auto;
-}
-
-/* Responsive */
 @media (max-width: 768px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .section-header-with-toggle {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .module-actions {
-    grid-template-columns: 1fr;
-  }
-
-  .form-actions {
-    flex-direction: column-reverse;
-  }
-
-  .form-actions .btn {
-    width: 100%;
-  }
+  .form-grid,
+  .perm-grid { grid-template-columns: 1fr; }
 }
 </style>

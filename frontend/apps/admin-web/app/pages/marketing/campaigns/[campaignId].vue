@@ -1,7 +1,7 @@
 <script lang="ts">
 const CAMPAIGN_DATE_FORMATTER = new Intl.DateTimeFormat('zh-TW', {
   year: 'numeric',
-  month: 'long',
+  month: 'numeric',
   day: 'numeric'
 })
 
@@ -17,6 +17,18 @@ const formatDate = (dateStr: string | null) => {
   return CAMPAIGN_DATE_FORMATTER.format(new Date(`${dateStr.slice(0, 10)}T00:00:00`))
 }
 
+const TYPE_BADGE: Record<string, string> = {
+  PROMOTION: 'badge-warning',
+  SEASONAL: 'badge-success',
+  REFERRAL: 'badge-accent',
+  MEMBERSHIP: 'badge-purple',
+  EVENT: 'badge-teal'
+}
+
+const DAY_MS = 86_400_000
+const dayNum = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`)
+const shortDay = (iso: string) => iso.slice(5, 10).replace('-', '/')
+
 const formatCurrency = (amount: number | string) => {
   return CAMPAIGN_CURRENCY_FORMATTER.format(Number(amount))
 }
@@ -26,6 +38,9 @@ const formatCurrency = (amount: number | string) => {
 /**
  * 行銷活動詳情頁面
  */
+import { toLocalDateString } from '@gym-nexus/shared/utils'
+import type { CampaignRoi } from '~/composables/useCampaigns'
+
 definePageMeta({
   middleware: 'auth'
 })
@@ -42,6 +57,7 @@ const {
   fetchCampaign,
   updateCampaign,
   deleteCampaign,
+  getCampaignResults,
   getCampaignState,
   getStatusLabel,
   getStatusVariant,
@@ -53,7 +69,26 @@ const isSaving = ref(false)
 const editForm = ref({
   name: '',
   description: '',
-  budget: null as number | string | null
+  budget: null as number | string | null,
+  actualCost: null as number | string | null
+})
+
+// Contract §2; stays null (section hidden) until the backend answers
+const results = ref<CampaignRoi | null>(null)
+const loadResults = async () => {
+  results.value = await getCampaignResults(campaignId.value)
+}
+const fmtMoney = (n: number | null | undefined) => (n == null ? '—' : formatCurrency(n))
+const fmtPercent = (n: number | null | undefined) => (n == null ? '—' : `${Math.round(n * 100)}%`)
+
+const today = toLocalDateString()
+const period = computed(() => {
+  const c = currentCampaign.value
+  if (!c) return null
+  const total = Math.round((dayNum(c.endDate) - dayNum(c.startDate)) / DAY_MS) + 1
+  if (!Number.isFinite(total) || total <= 0) return null
+  const elapsed = Math.min(total, Math.max(0, Math.round((dayNum(today) - dayNum(c.startDate)) / DAY_MS) + 1))
+  return { total, elapsed, remaining: total - elapsed, percent: Math.round((elapsed / total) * 100) }
 })
 
 const campaignState = computed(() => currentCampaign.value ? getCampaignState(currentCampaign.value) : null)
@@ -63,7 +98,8 @@ const resetEditForm = () => {
   editForm.value = {
     name: currentCampaign.value.name,
     description: currentCampaign.value.description || '',
-    budget: currentCampaign.value.budget !== null ? Number(currentCampaign.value.budget) : null
+    budget: currentCampaign.value.budget !== null ? Number(currentCampaign.value.budget) : null,
+    actualCost: currentCampaign.value.actualCost != null ? Number(currentCampaign.value.actualCost) : null
   }
 }
 
@@ -76,6 +112,7 @@ const cancelEdit = () => {
 onMounted(async () => {
   await fetchCampaign(campaignId.value)
   resetEditForm()
+  await loadResults()
 })
 
 // Save edits
@@ -87,13 +124,15 @@ const saveEdits = async () => {
     const result = await updateCampaign(campaignId.value, {
       name: editForm.value.name,
       description: editForm.value.description,
-      budget: editForm.value.budget === null || editForm.value.budget === '' ? undefined : Number(editForm.value.budget)
+      budget: editForm.value.budget === null || editForm.value.budget === '' ? undefined : Number(editForm.value.budget),
+      actualCost: editForm.value.actualCost === null || editForm.value.actualCost === '' ? undefined : Number(editForm.value.actualCost)
     })
     if (!result) return
     toast.success('活動更新成功')
     isEditing.value = false
     await fetchCampaign(campaignId.value)
     resetEditForm()
+    await loadResults()
   } finally {
     isSaving.value = false
   }
@@ -139,12 +178,20 @@ const handleDelete = async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <div class="page">
     <PageHeader
-      :title="currentCampaign?.name || '載入中...'"
-      description="活動詳情"
+      :title="currentCampaign?.name || '活動詳情'"
+      :description="currentCampaign?.description || '活動詳情'"
       back-to="/marketing/campaigns"
     >
+      <template v-if="campaignState" #subtitle>
+        <div class="sub-badges">
+          <AppBadge :label="getStatusLabel(campaignState)" :variant="getStatusVariant(campaignState)" />
+          <span class="badge" :class="TYPE_BADGE[currentCampaign?.campaignType ?? '']">
+            {{ getTypeLabel(currentCampaign?.campaignType) }}
+          </span>
+        </div>
+      </template>
       <template #actions>
         <button
           v-if="!isEditing && currentCampaign"
@@ -155,7 +202,7 @@ const handleDelete = async () => {
         </button>
         <button
           v-if="!isEditing && currentCampaign"
-          class="btn btn-secondary"
+          class="btn btn-tinted-gray"
           @click="handleToggleActive"
         >
           {{ currentCampaign.isActive === false ? '啟用' : '停用' }}
@@ -172,81 +219,128 @@ const handleDelete = async () => {
 
     <LoadingState v-if="isLoading" />
 
-    <template v-else-if="currentCampaign">
-      <div class="details-grid">
-        <!-- Info Card -->
-        <div class="detail-card">
-          <h3 class="card-title">活動資訊</h3>
-
-          <template v-if="isEditing">
-            <FormInput
-              v-model="editForm.name"
-              label="活動名稱"
-            />
-            <FormTextarea
-              v-model="editForm.description"
-              label="活動說明"
-              :rows="3"
-            />
-            <FormInput
-              v-model="editForm.budget"
-              label="預算"
-              type="number"
-            />
-            <div class="edit-actions">
-              <button class="btn btn-secondary" :disabled="isSaving" @click="cancelEdit">取消</button>
-              <button class="btn btn-primary" :disabled="isSaving" @click="saveEdits">
-                {{ isSaving ? '儲存中...' : '儲存' }}
-              </button>
-            </div>
-          </template>
-
-          <template v-else>
-            <div class="info-row">
-              <span class="info-label">類型</span>
-              <span class="type-badge" :class="`type-${currentCampaign.campaignType?.toLowerCase()}`">
-                {{ getTypeLabel(currentCampaign.campaignType) }}
-              </span>
-            </div>
-            <div v-if="campaignState" class="info-row">
-              <span class="info-label">狀態</span>
-              <AppBadge
-                :label="getStatusLabel(campaignState)"
-                :variant="getStatusVariant(campaignState)"
-              />
-            </div>
-            <div class="info-row">
-              <span class="info-label">活動期間</span>
-              <span class="info-value">
-                {{ formatDate(currentCampaign.startDate) }} ~ {{ formatDate(currentCampaign.endDate) }}
-              </span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">預算</span>
-              <span class="info-value">
-                {{ currentCampaign.budget ? formatCurrency(currentCampaign.budget) : '—' }}
-              </span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">適用分店</span>
-              <span class="info-value">{{ currentCampaign.branch?.name || '全部分店' }}</span>
-            </div>
-            <div v-if="currentCampaign.targetAudience" class="info-row">
-              <span class="info-label">目標會員</span>
-              <span class="info-value">{{ currentCampaign.targetAudience }}</span>
-            </div>
-            <div v-if="currentCampaign.createdBy?.fullName" class="info-row">
-              <span class="info-label">建立者</span>
-              <span class="info-value">{{ currentCampaign.createdBy.fullName }}</span>
-            </div>
-            <div v-if="currentCampaign.description" class="info-row full-width">
-              <span class="info-label">說明</span>
-              <span class="info-value">{{ currentCampaign.description }}</span>
-            </div>
-          </template>
+    <div v-else-if="currentCampaign" class="bento">
+      <section class="card--ink ink span-6">
+        <div>
+          <span class="eyebrow">活動預算</span>
+          <div class="ink__num">
+            <span class="display-number">
+              <template v-if="currentCampaign.budget">{{ Number(currentCampaign.budget).toLocaleString('zh-TW') }}<small>TWD</small></template>
+              <template v-else>—</template>
+            </span>
+          </div>
         </div>
-      </div>
-    </template>
+        <div class="ink__foot">
+          <div><span class="caption">適用分店</span><strong>{{ currentCampaign.branch?.name || '全部分店' }}</strong></div>
+          <div v-if="currentCampaign.targetAudience"><span class="caption">目標會員</span><strong>{{ currentCampaign.targetAudience }}</strong></div>
+        </div>
+      </section>
+
+      <template v-if="period">
+        <section class="card kpi span-3">
+          <span class="kpi__cap">活動天數</span>
+          <div><span class="display-number">{{ period.total }}<small>天</small></span></div>
+          <span class="kpi__cap num">{{ shortDay(currentCampaign.startDate) }} ~ {{ shortDay(currentCampaign.endDate) }}</span>
+        </section>
+        <section class="card kpi span-3">
+          <span class="kpi__cap">剩餘天數</span>
+          <div><span class="display-number kpi__remain">{{ period.remaining }}<small>天</small></span></div>
+          <span class="kpi__cap">已進行 {{ period.percent }}%</span>
+        </section>
+
+        <section class="card span-12">
+          <div class="card__header">
+            <h2 class="card__title">活動期間</h2>
+            <span class="badge badge-accent">第 {{ period.elapsed }} 天 / {{ period.total }} 天</span>
+          </div>
+          <div class="prog">
+            <div class="prog__fill" :style="{ width: `${period.percent}%` }" />
+            <div v-if="period.elapsed > 0 && period.remaining > 0" class="prog__now" :style="{ left: `${period.percent}%` }">
+              <b>今天 {{ shortDay(today) }}</b><i />
+            </div>
+          </div>
+          <div class="prog__dates">
+            <span><b>{{ formatDate(currentCampaign.startDate) }}</b>開始</span>
+            <span class="prog__end"><b>{{ formatDate(currentCampaign.endDate) }}</b>結束</span>
+          </div>
+        </section>
+      </template>
+
+      <section v-if="results" class="card span-12" data-testid="campaign-results">
+        <div class="card__header">
+          <h2 class="card__title">活動成效</h2>
+        </div>
+        <div class="res">
+          <div><small>營收貢獻</small><b class="num">{{ fmtMoney(results.revenue) }}</b></div>
+          <div><small>實際花費</small><b class="num">{{ fmtMoney(results.cost) }}</b></div>
+          <div><small>投資報酬率</small><b class="num">{{ fmtPercent(results.roi) }}</b></div>
+          <div><small>名單數</small><b class="num">{{ results.leads ?? '—' }}</b></div>
+          <div><small>轉換會員</small><b class="num">{{ results.conversions ?? '—' }}</b></div>
+          <div><small>轉換率</small><b class="num">{{ fmtPercent(results.conversionRate) }}</b></div>
+          <div><small>優惠券使用</small><b class="num">{{ results.couponRedemptions ?? '—' }}</b></div>
+          <div><small>單筆名單成本</small><b class="num">{{ fmtMoney(results.costPerLead) }}</b></div>
+          <div><small>單筆轉換成本</small><b class="num">{{ fmtMoney(results.costPerConversion) }}</b></div>
+        </div>
+      </section>
+
+      <section class="card span-12">
+        <div class="card__header"><h2 class="card__title">活動資訊</h2></div>
+
+        <div v-if="isEditing" class="edit-form">
+          <FormInput v-model="editForm.name" label="活動名稱" />
+          <FormTextarea v-model="editForm.description" label="活動說明" :rows="3" />
+          <div class="edit-row">
+            <FormInput v-model="editForm.budget" label="預算" type="number" />
+            <FormInput v-model="editForm.actualCost" label="實際花費" type="number" />
+          </div>
+          <div class="edit-actions">
+            <button class="btn btn-tinted-gray" :disabled="isSaving" @click="cancelEdit">取消</button>
+            <button class="btn btn-primary" :disabled="isSaving" @click="saveEdits">
+              {{ isSaving ? '儲存中...' : '儲存' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-else class="info">
+          <div class="info__row">
+            <small>類型</small>
+            <span class="badge" :class="TYPE_BADGE[currentCampaign.campaignType ?? '']">{{ getTypeLabel(currentCampaign.campaignType) }}</span>
+          </div>
+          <div v-if="campaignState" class="info__row">
+            <small>狀態</small>
+            <AppBadge :label="getStatusLabel(campaignState)" :variant="getStatusVariant(campaignState)" />
+          </div>
+          <div class="info__row">
+            <small>活動期間</small>
+            <b class="num">{{ formatDate(currentCampaign.startDate) }} ~ {{ formatDate(currentCampaign.endDate) }}</b>
+          </div>
+          <div class="info__row">
+            <small>預算</small>
+            <b class="num">{{ currentCampaign.budget ? formatCurrency(currentCampaign.budget) : '—' }}</b>
+          </div>
+          <div class="info__row">
+            <small>實際花費</small>
+            <b class="num">{{ currentCampaign.actualCost ? formatCurrency(currentCampaign.actualCost) : '—' }}</b>
+          </div>
+          <div class="info__row">
+            <small>適用分店</small>
+            <b>{{ currentCampaign.branch?.name || '全部分店' }}</b>
+          </div>
+          <div v-if="currentCampaign.targetAudience" class="info__row">
+            <small>目標會員</small>
+            <b>{{ currentCampaign.targetAudience }}</b>
+          </div>
+          <div v-if="currentCampaign.createdBy?.fullName" class="info__row">
+            <small>建立者</small>
+            <b>{{ currentCampaign.createdBy.fullName }}</b>
+          </div>
+          <div v-if="currentCampaign.description" class="info__desc">
+            <small>說明</small>
+            <b>{{ currentCampaign.description }}</b>
+          </div>
+        </div>
+      </section>
+    </div>
 
     <EmptyState
       v-else
@@ -256,86 +350,200 @@ const handleDelete = async () => {
       action-label="返回列表"
       action-to="/marketing/campaigns"
     />
-  </PageContainer>
+  </div>
 </template>
 
 <style scoped>
-/* Details Grid */
-.details-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 720px);
-  gap: var(--space-xl);
+.sub-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
 }
 
-.detail-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
+.ink,
+.kpi {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 224px;
+}
+
+.ink .display-number,
+.kpi .display-number {
+  font-size: clamp(56px, 6vw, 84px);
+}
+
+.ink__num {
+  margin-top: 14px;
+}
+
+.ink__foot {
+  display: flex;
+  gap: 36px;
+  padding-top: 16px;
+  margin-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.ink__foot div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ink__foot strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.kpi__cap {
+  font-size: var(--fs-footnote);
+  color: var(--color-text-secondary);
+}
+
+.kpi__remain {
+  color: var(--color-accent);
+}
+
+.prog {
+  position: relative;
+  height: 10px;
+  margin: 34px 0 6px;
+  border-radius: 99px;
+  background: var(--color-bg-tertiary);
+}
+
+.prog__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--color-accent), #5ac8fa);
+  transform-origin: left;
+  animation: grow 800ms var(--ease-out) both 0.25s;
+}
+
+.prog__now {
+  position: absolute;
+  top: -9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(-50%);
+}
+
+.prog__now b {
+  padding: 2px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  background: var(--color-text-primary);
+  color: var(--color-bg-primary);
+}
+
+.prog__now i {
+  width: 2px;
+  height: 8px;
+  margin-top: 1px;
+  background: var(--color-text-primary);
+}
+
+.prog__dates {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 20px;
+  font-size: var(--fs-footnote);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.prog__dates b {
+  display: block;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.prog__end {
+  text-align: right;
+}
+
+.res {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 32px;
+}
+
+.res div {
+  padding: 14px 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.res small,
+.info__row small,
+.info__desc small {
+  display: block;
+  margin-bottom: 3px;
+  font-size: var(--fs-caption);
+  color: var(--color-text-secondary);
+}
+
+.res b {
+  font-size: var(--fs-title-3);
+  font-weight: 600;
+}
+
+.info {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 32px;
+}
+
+.info__row {
+  padding: 14px 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.info__row b {
+  font-weight: 600;
+}
+
+.info__desc {
+  grid-column: 1 / -1;
+  padding: 16px 0 2px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.info__desc b {
+  font-weight: 500;
+}
+
+.edit-form {
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
 }
 
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
+.edit-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-lg);
 }
-
-.info-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-sm) 0;
-  border-bottom: 1px solid var(--color-border-light);
-}
-
-.info-row.full-width {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-sm);
-}
-
-.info-label {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.info-value {
-  font-size: 14px;
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
-
-/* Type Badge */
-.type-badge {
-  display: inline-flex;
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.type-promotion { background: rgba(255, 149, 0, 0.1); color: #ff9500; }
-.type-seasonal { background: rgba(52, 199, 89, 0.1); color: #34c759; }
-.type-referral { background: rgba(0, 122, 255, 0.1); color: #007aff; }
-.type-membership { background: rgba(175, 82, 222, 0.1); color: #af52de; }
-.type-event { background: rgba(90, 200, 250, 0.15); color: #1a8fc4; }
-.type-other { background: rgba(142, 142, 147, 0.12); color: #636366; }
 
 .edit-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-md);
-  margin-top: var(--space-md);
 }
 
-/* Responsive */
 @media (max-width: 768px) {
-  .details-grid {
+  .info,
+  .res,
+  .edit-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bento > * {
+    grid-column: 1 / -1;
   }
 }
 </style>

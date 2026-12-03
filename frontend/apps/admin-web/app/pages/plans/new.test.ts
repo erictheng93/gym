@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, watch, onMounted } from 'vue'
 import PlansNew from './new.vue'
-import { MESSAGES, PAGES, VALIDATION } from '~/constants'
+import { LABELS, MESSAGES, PAGES, STATUS, VALIDATION } from '~/constants'
 
 // vitest.setup.ts replaces computed/watch/onMounted with inert fakes for composable tests;
 // a page test needs Vue's real reactivity.
@@ -27,7 +27,7 @@ vi.stubGlobal('useToast', () => toast)
 const nameInput = (w: VueWrapper) => w.find(`input[placeholder="${PAGES.PLANS.PLAN_NAME_PLACEHOLDER}"]`)
 const codeInput = (w: VueWrapper) => w.find(`input[placeholder="${PAGES.PLANS.PLAN_CODE_PLACEHOLDER}"]`)
 const numberInputs = (w: VueWrapper) => w.findAll('input[type="number"]')
-const errorTexts = (w: VueWrapper) => w.findAll('.error-text').map(e => e.text())
+const errorTexts = (w: VueWrapper) => w.findAll('.field__error').map(e => e.text())
 
 async function submit(w: VueWrapper) {
   await w.find('form').trigger('submit')
@@ -69,7 +69,7 @@ describe('plans/new.vue', () => {
 
   it('creates a COUNT_BASED plan with class count and no duration', async () => {
     const wrapper = mount(PlansNew)
-    await wrapper.find('input[type="radio"][value="COUNT_BASED"]').setValue(true)
+    await wrapper.findAll('.segmented button').find(b => b.text() === LABELS.CONTRACT_TYPE.COUNT_BASED)!.trigger('click')
     expect(wrapper.text()).toContain(PAGES.PLANS.CLASS_COUNTS)
     expect(wrapper.text()).not.toContain(PAGES.PLANS.DURATION_MONTHS)
 
@@ -78,7 +78,7 @@ describe('plans/new.vue', () => {
     const [price, counts] = numberInputs(wrapper)
     await price!.setValue(5000)
     await counts!.setValue(20)
-    await wrapper.findAll('input[type="checkbox"]')[0]!.setValue(true) // allow transfer
+    await wrapper.findAll('button[role="switch"]')[0]!.trigger('click') // allow transfer
     await submit(wrapper)
 
     const body = mockCreatePlan.mock.calls[0]![0]
@@ -92,7 +92,7 @@ describe('plans/new.vue', () => {
     await nameInput(wrapper).setValue('舊方案')
     await codeInput(wrapper).setValue('OLD')
     await numberInputs(wrapper)[0]!.setValue(1000)
-    await wrapper.find('input[type="radio"][value="archived"]').setValue(true)
+    await wrapper.findAll('.segmented button').find(b => b.text() === STATUS.DISABLED)!.trigger('click')
     await submit(wrapper)
 
     expect(mockCreatePlan).toHaveBeenCalledWith(expect.objectContaining({ isActive: false }))
@@ -149,20 +149,20 @@ describe('plans/new.vue', () => {
 
   it('updates the live preview from the form', async () => {
     const wrapper = mount(PlansNew)
-    expect(wrapper.find('.preview-name').text()).toBe('方案名稱')
+    expect(wrapper.find('.plan__name').text()).toBe('方案名稱')
 
     await nameInput(wrapper).setValue('年卡')
     await numberInputs(wrapper)[0]!.setValue(30000)
-    await wrapper.findAll('input[type="checkbox"]')[1]!.setValue(false) // allow pause
+    await wrapper.findAll('button[role="switch"]')[1]!.trigger('click') // allow pause
 
-    expect(wrapper.find('.preview-name').text()).toBe('年卡')
-    expect(wrapper.find('.preview-price').text()).toBe('NT$ 30,000')
-    expect(wrapper.find('.preview-details').text()).toContain('不可暫停')
+    expect(wrapper.find('.plan__name').text()).toBe('年卡')
+    expect(wrapper.find('.plan__price b').text()).toBe('NT$ 30,000')
+    expect(wrapper.find('.feat').text()).toContain('不可暫停')
   })
 
   it('goes back on cancel', async () => {
     const wrapper = mount(PlansNew)
-    await wrapper.find('button.btn-ghost').trigger('click')
+    await wrapper.find('button.btn-tinted-gray').trigger('click')
     expect(mockBack).toHaveBeenCalled()
   })
 })

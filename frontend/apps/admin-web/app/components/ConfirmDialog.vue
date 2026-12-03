@@ -21,21 +21,21 @@ onUnmounted(() => {
   <Teleport to="body">
     <Transition name="dialog">
       <div v-if="state.isOpen" class="dialog-overlay" @click.self="handleCancel">
-        <div class="dialog-container">
+        <div class="dialog-container" role="alertdialog" aria-modal="true" :aria-label="state.options?.title">
           <div class="dialog-content">
             <!-- Icon -->
             <div :class="['dialog-icon', `dialog-icon--${state.options?.type}`]">
-              <svg v-if="state.options?.type === 'danger'" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg v-if="state.options?.type === 'danger'" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
                 <line x1="12" y1="9" x2="12" y2="13" />
                 <line x1="12" y1="17" x2="12.01" y2="17" />
               </svg>
-              <svg v-else-if="state.options?.type === 'warning'" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg v-else-if="state.options?.type === 'warning'" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="8" x2="12" y2="12" />
                 <line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
-              <svg v-else xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg v-else xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="16" x2="12" y2="12" />
                 <line x1="12" y1="8" x2="12.01" y2="8" />
@@ -48,11 +48,11 @@ onUnmounted(() => {
 
             <!-- Actions -->
             <div class="dialog-actions">
-              <button class="dialog-btn dialog-btn--secondary" @click="handleCancel">
+              <button class="btn btn-tinted-gray dialog-btn" @click="handleCancel">
                 {{ state.options?.cancelText }}
               </button>
               <button
-                :class="['dialog-btn', `dialog-btn--${state.options?.type}`]"
+                :class="['btn', 'dialog-btn', `dialog-btn--${state.options?.type}`]"
                 @click="handleConfirm"
               >
                 {{ state.options?.confirmText }}
@@ -69,25 +69,25 @@ onUnmounted(() => {
 .dialog-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
+  background: rgba(28, 28, 30, 0.32);
+  backdrop-filter: blur(6px);
   z-index: 10000;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-lg, 20px);
+  padding: var(--space-lg);
 }
 
 .dialog-container {
   width: 100%;
-  max-width: 420px;
+  max-width: 380px;
 }
 
 .dialog-content {
-  background: var(--color-bg-primary, #fff);
-  border-radius: var(--radius-xl, 16px);
-  padding: var(--space-xl, 24px);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  background: var(--color-bg-primary);
+  border-radius: var(--radius-2xl);
+  padding: 28px 24px 20px;
+  box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -95,95 +95,74 @@ onUnmounted(() => {
 }
 
 .dialog-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-full, 50%);
+  width: 60px;
+  height: 60px;
+  border-radius: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: var(--space-lg, 20px);
+  margin-bottom: 16px;
 }
 
 .dialog-icon--danger {
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error, #ff3b30);
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
 }
 
 .dialog-icon--warning {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
+  background: var(--color-warning-light);
+  color: var(--color-warning-ink);
 }
 
 .dialog-icon--info {
-  background: rgba(0, 122, 255, 0.1);
-  color: var(--color-accent, #007aff);
+  background: var(--color-accent-light);
+  color: var(--color-accent-pressed);
 }
 
 .dialog-title {
-  margin: 0 0 var(--space-sm, 12px) 0;
+  margin: 0 0 6px;
   font-size: 20px;
-  font-weight: 600;
-  color: var(--color-text-primary, #1c1c1e);
+  font-weight: 700;
+  color: var(--color-text-primary);
 }
 
 .dialog-message {
-  margin: 0 0 var(--space-xl, 24px) 0;
+  margin: 0 0 24px;
   font-size: 15px;
-  line-height: 1.5;
-  color: var(--color-text-secondary, #86868b);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
 }
 
 .dialog-actions {
-  display: flex;
-  gap: var(--space-sm, 12px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
   width: 100%;
 }
 
 .dialog-btn {
-  flex: 1;
-  padding: var(--space-md, 14px) var(--space-lg, 20px);
-  border: none;
-  border-radius: var(--radius-lg, 12px);
+  min-height: 48px;
   font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.dialog-btn--secondary {
-  background: var(--color-bg-secondary, #f5f5f7);
-  color: var(--color-text-primary, #1c1c1e);
-}
-
-.dialog-btn--secondary:hover {
-  background: var(--color-bg-tertiary, #e8e8ed);
 }
 
 .dialog-btn--danger {
-  background: var(--color-error, #ff3b30);
-  color: white;
+  background: #d92a1f;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(180, 20, 10, 0.25), 0 6px 16px rgba(217, 42, 31, 0.24);
 }
 
 .dialog-btn--danger:hover {
-  background: #e6352b;
+  background: #c8241a;
 }
 
 .dialog-btn--warning {
-  background: #ff9500;
-  color: white;
-}
-
-.dialog-btn--warning:hover {
-  background: #e68600;
+  background: var(--color-warning-ink);
+  color: #fff;
 }
 
 .dialog-btn--info {
-  background: var(--color-accent, #007aff);
-  color: white;
-}
-
-.dialog-btn--info:hover {
-  background: #0066d1;
+  background: var(--color-accent-pressed);
+  color: #fff;
 }
 
 /* Transitions */

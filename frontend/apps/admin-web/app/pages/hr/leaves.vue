@@ -1,11 +1,19 @@
 <script lang="ts">
 import { PAGES } from '~/constants'
 
-const leaveDateFormatter = new Intl.DateTimeFormat('zh-TW', {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-})
+const leaveShortDateFormatter = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric' })
+const leaveWeekdayFormatter = new Intl.DateTimeFormat('zh-TW', { weekday: 'short' })
+
+const AVATAR_TONES = ['avatar--lavender', 'avatar--peach', 'avatar--mint', '']
+
+const LEAVE_TYPE_BADGE_MAP: Record<string, string> = {
+  ANNUAL: 'badge-accent',
+  SICK: 'badge-error',
+  PERSONAL: 'badge-warning',
+  MATERNITY: 'badge-purple',
+  BEREAVEMENT: '',
+  OTHER: 'badge-teal',
+}
 
 const leaveDateTimeFormatter = new Intl.DateTimeFormat('zh-TW', {
   year: 'numeric',
@@ -170,17 +178,13 @@ const LEAVE_TYPE_LABEL_MAP: Record<string, string> = {
   OTHER: PAGES.HR.LEAVES.OTHER,
 }
 
-const LEAVE_TYPE_COLOR_MAP: Record<string, string> = {
-  ANNUAL: '#007aff',
-  SICK: '#ff3b30',
-  PERSONAL: '#ff9500',
-  MATERNITY: '#af52de',
-  BEREAVEMENT: '#8e8e93',
-  OTHER: '#5856d6',
-}
-
 const getLeaveTypeLabel = (type: string) => LEAVE_TYPE_LABEL_MAP[type] || type
-const getLeaveTypeColor = (type: string) => LEAVE_TYPE_COLOR_MAP[type] || '#8e8e93'
+const getLeaveTypeBadge = (type: string) => LEAVE_TYPE_BADGE_MAP[type] ?? ''
+
+const getUsagePercent = (type: string) => {
+  const { total, used } = getBalance(type)
+  return total > 0 ? (used / total) * 100 : 0
+}
 
 // 取得狀態 Badge
 const getStatusBadgeConfig = (status: string): { label: string; variant: 'success' | 'warning' | 'error' | 'default' } => {
@@ -188,10 +192,14 @@ const getStatusBadgeConfig = (status: string): { label: string; variant: 'succes
 }
 
 // 格式化日期
-const formatDate = (dateStr: string) => {
-  if (!dateStr) return '—'
+const formatShortDate = (dateStr: string) => {
   const d = new Date(dateStr)
-  return isNaN(d.getTime()) ? '—' : leaveDateFormatter.format(d)
+  return !dateStr || isNaN(d.getTime()) ? '—' : leaveShortDateFormatter.format(d)
+}
+
+const formatWeekday = (dateStr: string) => {
+  const d = new Date(dateStr)
+  return !dateStr || isNaN(d.getTime()) ? '' : leaveWeekdayFormatter.format(d)
 }
 
 const formatDateTime = (dateStr: string) => {
@@ -330,368 +338,315 @@ const getActionLabel = (action: string) => {
 </script>
 
 <template>
-  <PageContainer class="leaves-page">
+  <PageContainer max-width="full" class="page leaves-page">
     <!-- Header -->
-    <header class="page-header">
-      <div class="header-content">
-        <NuxtLink to="/hr" class="back-link">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <header class="page-header rise">
+      <div>
+        <NuxtLink to="/hr" class="eyebrow back-link">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="m15 18-6-6 6-6" />
           </svg>
           {{ PAGES.HR.TITLE }}
         </NuxtLink>
-        <h1 class="text-headline">{{ PAGES.HR.LEAVES.TITLE }}</h1>
-        <p class="text-body text-secondary">{{ PAGES.HR.LEAVES.DESCRIPTION }}</p>
+        <h1 class="page-header__title">{{ PAGES.HR.LEAVES.TITLE }}</h1>
+        <p class="page-header__subtitle">{{ PAGES.HR.LEAVES.DESCRIPTION }}</p>
       </div>
-      <button class="btn btn-primary" @click="showApplyModal = true">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" x2="12" y1="5" y2="19" />
-          <line x1="5" x2="19" y1="12" y2="12" />
-        </svg>
-        {{ PAGES.HR.LEAVES.APPLY_LEAVE }}
-      </button>
+      <div class="page-header__actions">
+        <button class="btn btn-primary" @click="showApplyModal = true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" x2="12" y1="5" y2="19" />
+            <line x1="5" x2="19" y1="12" y2="12" />
+          </svg>
+          {{ PAGES.HR.LEAVES.APPLY_LEAVE }}
+        </button>
+      </div>
     </header>
 
     <!-- Leave Balance Cards -->
-    <section class="balance-section">
-      <h2 class="section-title">{{ PAGES.HR.LEAVES.LEAVE_BALANCE }}</h2>
-      <div class="balance-grid">
-        <div
-          v-for="option in leaveTypeOptions"
-          :key="option.value"
-          class="balance-card"
-          :style="{ '--accent-color': option.color }"
-        >
-          <div class="balance-header">
-            <span class="balance-type">{{ option.label }}</span>
-            <div class="balance-indicator" :style="{ background: option.color }"></div>
-          </div>
-          <div class="balance-numbers">
-            <div class="balance-remaining">
-              <span class="number">{{ getBalance(option.value).remaining }}</span>
-              <span class="unit">天</span>
-            </div>
-            <div class="balance-detail">
-              <span>{{ PAGES.HR.LEAVES.TOTAL_DAYS }}: {{ getBalance(option.value).total }}</span>
-              <span>{{ PAGES.HR.LEAVES.USED_DAYS }}: {{ getBalance(option.value).used }}</span>
-            </div>
-          </div>
-          <div class="balance-bar">
-            <div
-              class="bar-fill"
-              :style="{
-                width: `${getBalance(option.value).total > 0 ? (getBalance(option.value).used / getBalance(option.value).total) * 100 : 0}%`,
-                background: option.color
-              }"
-            ></div>
-          </div>
+    <div class="section-header section-header--first">
+      <h2>{{ PAGES.HR.LEAVES.LEAVE_BALANCE }}</h2>
+      <span class="caption">{{ new Date().getFullYear() }} 年度</span>
+    </div>
+    <div class="bento">
+      <div
+        v-for="(option, index) in leaveTypeOptions"
+        :key="option.value"
+        :class="['card', 'bal', 'span-2', 'rise', { 'bal--hero': option.value === 'ANNUAL' }]"
+        :style="{ '--i': index }"
+      >
+        <div class="bal__top">
+          <span>{{ option.label }}</span>
+          <i class="bal__dot" :style="{ background: option.color }"></i>
         </div>
-      </div>
-    </section>
-
-    <!-- Tabs -->
-    <div class="tabs-container">
-      <div class="tabs">
-        <button
-          :class="['tab', { active: activeTab === 'my-leaves' }]"
-          @click="activeTab = 'my-leaves'"
-        >
-          {{ PAGES.HR.LEAVES.MY_LEAVES }}
-        </button>
-        <button
-          :class="['tab', { active: activeTab === 'approve' }]"
-          @click="activeTab = 'approve'"
-        >
-          {{ PAGES.HR.LEAVES.PENDING_APPROVAL }}
-          <span v-if="pendingApprovals.length > 0" class="tab-badge">{{ pendingApprovals.length }}</span>
-        </button>
-        <button
-          :class="['tab', { active: activeTab === 'balance' }]"
-          @click="activeTab = 'balance'"
-        >
-          休假餘額明細
-        </button>
+        <div class="bal__n">{{ getBalance(option.value).remaining }}<small>天</small></div>
+        <div class="progress">
+          <span :style="{ width: `${getUsagePercent(option.value)}%`, background: option.color }"></span>
+        </div>
+        <div class="bal__sub">
+          <span>{{ PAGES.HR.LEAVES.TOTAL_DAYS }} {{ getBalance(option.value).total }}</span>
+          <span>{{ PAGES.HR.LEAVES.USED_DAYS }} {{ getBalance(option.value).used }}</span>
+        </div>
       </div>
     </div>
 
-    <!-- My Leaves Tab -->
-    <div v-if="activeTab === 'my-leaves'" class="tab-content">
-      <!-- Filters -->
-      <div class="filters-bar">
-        <select v-model="selectedStatus" class="input filter-select">
-          <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-        <span class="result-count text-secondary">
-          共 {{ leavesTotalCount }} 筆
-        </span>
+    <!-- Queue -->
+    <div class="table-card rise queue-card" style="--i: 7">
+      <div class="queue-bar">
+        <div class="segmented" role="tablist">
+          <button :aria-pressed="activeTab === 'my-leaves'" @click="activeTab = 'my-leaves'">
+            {{ PAGES.HR.LEAVES.MY_LEAVES }}
+          </button>
+          <button :aria-pressed="activeTab === 'approve'" @click="activeTab = 'approve'">
+            {{ PAGES.HR.LEAVES.PENDING_APPROVAL }}
+            <span v-if="pendingApprovals.length > 0" class="tab-badge">{{ pendingApprovals.length }}</span>
+          </button>
+          <button :aria-pressed="activeTab === 'balance'" @click="activeTab = 'balance'">
+            休假餘額明細
+          </button>
+        </div>
+        <div v-if="activeTab === 'my-leaves'" class="queue-bar__side">
+          <select v-model="selectedStatus" class="select filter-select" aria-label="狀態篩選">
+            <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
+          <span class="q-count">共 <b>{{ leavesTotalCount }}</b> 筆</span>
+        </div>
+        <span v-else-if="activeTab === 'approve'" class="q-count">共 <b>{{ pendingApprovals.length }}</b> 筆待您審核</span>
       </div>
 
-      <!-- Leave Requests List -->
-      <LoadingState v-if="isLeavesLoading" />
+      <!-- My Leaves Tab -->
+      <div v-if="activeTab === 'my-leaves'">
+        <LoadingState v-if="isLeavesLoading" />
 
-      <EmptyState
-        v-else-if="leaveRequests.length === 0"
-        :title="PAGES.HR.LEAVES.NO_LEAVES"
-        icon="calendar"
-        :action-label="PAGES.HR.LEAVES.APPLY_LEAVE"
-        @action="showApplyModal = true"
-      />
+        <EmptyState
+          v-else-if="leaveRequests.length === 0"
+          :title="PAGES.HR.LEAVES.NO_LEAVES"
+          icon="calendar"
+          :action-label="PAGES.HR.LEAVES.APPLY_LEAVE"
+          @action="showApplyModal = true"
+        />
 
-      <div v-else class="leaves-list">
-        <div
-          v-for="(leave, index) in leaveRequests"
-          :key="leave.id"
-          class="leave-card"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-        >
-          <div class="leave-header">
-            <div class="leave-type-badge" :style="{ background: getLeaveTypeColor(leave.leave_type) }">
-              {{ getLeaveTypeLabel(leave.leave_type) }}
+        <div v-else class="queue">
+          <div
+            v-for="(leave, index) in leaveRequests"
+            :key="leave.id"
+            class="q-row q-row--mine"
+            :style="{ '--i': index }"
+          >
+            <div class="q-type">
+              <span :class="['badge', getLeaveTypeBadge(leave.leave_type)]">{{ getLeaveTypeLabel(leave.leave_type) }}</span>
+              <AppBadge
+                :label="getStatusBadgeConfig(leave.leave_status).label"
+                :variant="getStatusBadgeConfig(leave.leave_status).variant"
+              />
             </div>
-            <AppBadge
-              :label="getStatusBadgeConfig(leave.leave_status).label"
-              :variant="getStatusBadgeConfig(leave.leave_status).variant"
-            />
-          </div>
 
-          <div class="leave-body">
-            <div class="leave-dates">
-              <div class="date-range">
-                <span class="date">{{ formatDate(leave.start_date) }}</span>
-                <span class="date-separator">—</span>
-                <span class="date">{{ formatDate(leave.end_date) }}</span>
+            <div class="q-when">
+              <div class="range">
+                {{ formatShortDate(leave.start_date) }} <i>→</i> {{ formatShortDate(leave.end_date) }}
               </div>
-              <div class="days-count">
-                {{ leave.days_requested || calculateDays }} 天
-                <span v-if="leave.is_half_day" class="half-day-badge">
-                  ({{ leave.half_day_type === 'AM' ? '上午' : '下午' }})
+              <div class="meta">
+                <span class="d">{{ leave.days_requested || calculateDays }} 天</span>
+                <span v-if="leave.is_half_day">({{ leave.half_day_type === 'AM' ? '上午' : '下午' }})</span>
+                <span v-if="formatWeekday(leave.start_date)">{{ formatWeekday(leave.start_date) }}起</span>
+              </div>
+            </div>
+
+            <div class="q-reason-wrap">
+              <p v-if="leave.reason" class="q-reason">{{ leave.reason }}</p>
+              <div class="leave-meta">
+                <span class="meta-item">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                  {{ formatDateTime(leave.submitted_at || leave.date_created) }}
+                </span>
+                <span v-if="leave.approver" class="meta-item">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                  {{ (leave.approver as { full_name: string }).full_name }}
                 </span>
               </div>
             </div>
 
-            <p v-if="leave.reason" class="leave-reason">{{ leave.reason }}</p>
-
-            <div class="leave-meta">
-              <span class="meta-item">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <div class="q-act">
+              <button class="icon-btn" title="查看歷程" aria-label="查看歷程" @click="viewHistory(leave.id)">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="10" />
                   <polyline points="12 6 12 12 16 14" />
                 </svg>
-                {{ formatDateTime(leave.submitted_at || leave.date_created) }}
-              </span>
-              <span v-if="leave.approver" class="meta-item">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
+              </button>
+              <button
+                v-if="leave.leave_status === 'PENDING'"
+                class="icon-btn icon-btn--danger"
+                title="取消申請"
+                aria-label="取消申請"
+                @click="handleCancel(leave.id)"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="15" x2="9" y1="9" y2="15" />
+                  <line x1="9" x2="15" y1="9" y2="15" />
                 </svg>
-                {{ (leave.approver as { full_name: string }).full_name }}
-              </span>
+              </button>
             </div>
           </div>
+        </div>
 
-          <div class="leave-actions">
-            <button class="action-btn" title="查看歷程" @click="viewHistory(leave.id)">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-            </button>
-            <button
-              v-if="leave.leave_status === 'PENDING'"
-              class="action-btn danger"
-              title="取消申請"
-              @click="handleCancel(leave.id)"
+        <DataPagination
+          v-if="totalPages > 1"
+          v-model="currentPage"
+          :total-pages="totalPages"
+          class="queue-pagination"
+        />
+      </div>
+
+      <!-- Approve Tab -->
+      <div v-if="activeTab === 'approve'">
+        <EmptyState
+          v-if="pendingApprovals.length === 0"
+          title="目前沒有待審核的申請"
+          icon="check"
+        />
+
+        <template v-else>
+          <div class="queue">
+            <div
+              v-for="(leave, index) in pendingApprovals"
+              :key="leave.id"
+              class="q-row"
+              :style="{ '--i': index }"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="15" x2="9" y1="9" y2="15" />
-                <line x1="9" x2="15" y1="9" y2="15" />
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Pagination -->
-      <DataPagination
-        v-if="totalPages > 1"
-        v-model="currentPage"
-        :total-pages="totalPages"
-      />
-    </div>
-
-    <!-- Approve Tab -->
-    <div v-if="activeTab === 'approve'" class="tab-content">
-      <EmptyState
-        v-if="pendingApprovals.length === 0"
-        title="目前沒有待審核的申請"
-        icon="check"
-      />
-
-      <div v-else class="leaves-list">
-        <div
-          v-for="(leave, index) in pendingApprovals"
-          :key="leave.id"
-          class="leave-card approval-card"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-        >
-          <div class="leave-header">
-            <div class="applicant-info">
-              <div class="applicant-avatar">
-                {{ ((leave.employee as { full_name: string })?.full_name || '?')[0] }}
-              </div>
-              <div class="applicant-details">
-                <span class="applicant-name">{{ (leave.employee as { full_name: string })?.full_name }}</span>
-                <span class="applicant-code">{{ (leave.employee as { employee_code: string })?.employee_code }}</span>
-              </div>
-            </div>
-            <div class="leave-type-badge" :style="{ background: getLeaveTypeColor(leave.leave_type) }">
-              {{ getLeaveTypeLabel(leave.leave_type) }}
-            </div>
-          </div>
-
-          <div class="leave-body">
-            <div class="leave-dates">
-              <div class="date-range">
-                <span class="date">{{ formatDate(leave.start_date) }}</span>
-                <span class="date-separator">—</span>
-                <span class="date">{{ formatDate(leave.end_date) }}</span>
-              </div>
-              <div class="days-count">{{ leave.days_requested }} 天</div>
-            </div>
-
-            <p v-if="leave.reason" class="leave-reason">{{ leave.reason }}</p>
-          </div>
-
-          <div class="approval-actions">
-            <button class="btn btn-success" @click="openReviewModal(leave, 'APPROVE')">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              {{ PAGES.HR.LEAVES.APPROVE }}
-            </button>
-            <button class="btn btn-error-outline" @click="openReviewModal(leave, 'REJECT')">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" x2="6" y1="6" y2="18" />
-                <line x1="6" x2="18" y1="6" y2="18" />
-              </svg>
-              {{ PAGES.HR.LEAVES.REJECT }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Balance Detail Tab -->
-    <div v-if="activeTab === 'balance'" class="tab-content">
-      <div class="balance-detail-section">
-        <h3 class="section-subtitle">{{ new Date().getFullYear() }} 年度休假統計</h3>
-
-        <div class="balance-table">
-          <div class="table-header">
-            <div class="table-cell">假別</div>
-            <div class="table-cell">年度總額</div>
-            <div class="table-cell">已使用</div>
-            <div class="table-cell">待審核</div>
-            <div class="table-cell">剩餘</div>
-            <div class="table-cell">使用率</div>
-          </div>
-          <div
-            v-for="option in leaveTypeOptions"
-            :key="option.value"
-            class="table-row"
-          >
-            <div class="table-cell">
-              <div class="type-badge-sm" :style="{ background: option.color }">
-                {{ option.label }}
-              </div>
-            </div>
-            <div class="table-cell">{{ getBalance(option.value).total }} 天</div>
-            <div class="table-cell">{{ getBalance(option.value).used }} 天</div>
-            <div class="table-cell">
-              {{ leaveBalancesMap.get(option.value)?.pending_days || 0 }} 天
-            </div>
-            <div class="table-cell">
-              <strong :style="{ color: getBalance(option.value).remaining < 1 ? '#ff3b30' : 'inherit' }">
-                {{ getBalance(option.value).remaining }} 天
-              </strong>
-            </div>
-            <div class="table-cell">
-              <div class="usage-bar">
-                <div
-                  class="usage-fill"
-                  :style="{
-                    width: `${getBalance(option.value).total > 0 ? (getBalance(option.value).used / getBalance(option.value).total) * 100 : 0}%`,
-                    background: option.color
-                  }"
-                ></div>
-                <span class="usage-text">
-                  {{ getBalance(option.value).total > 0 ? Math.round((getBalance(option.value).used / getBalance(option.value).total) * 100) : 0 }}%
+              <div class="q-who">
+                <span :class="['avatar', AVATAR_TONES[index % AVATAR_TONES.length]]">
+                  {{ ((leave.employee as { full_name: string })?.full_name || '?')[0] }}
                 </span>
+                <div>
+                  <b>{{ (leave.employee as { full_name: string })?.full_name }}</b>
+                  <span class="sub">{{ (leave.employee as { employee_code: string })?.employee_code }}</span>
+                </div>
+              </div>
+
+              <div class="q-when">
+                <div class="range">
+                  {{ formatShortDate(leave.start_date) }} <i>→</i> {{ formatShortDate(leave.end_date) }}
+                </div>
+                <div class="meta">
+                  <span :class="['badge', getLeaveTypeBadge(leave.leave_type)]">{{ getLeaveTypeLabel(leave.leave_type) }}</span>
+                  <span class="d">{{ leave.days_requested }} 天</span>
+                  <span v-if="formatWeekday(leave.start_date)">{{ formatWeekday(leave.start_date) }}起</span>
+                </div>
+              </div>
+
+              <p class="q-reason">{{ leave.reason }}</p>
+
+              <div class="q-act">
+                <button class="btn btn-reject" @click="openReviewModal(leave, 'REJECT')">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" x2="6" y1="6" y2="18" />
+                    <line x1="6" x2="18" y1="6" y2="18" />
+                  </svg>
+                  {{ PAGES.HR.LEAVES.REJECT }}
+                </button>
+                <button class="btn btn-approve" @click="openReviewModal(leave, 'APPROVE')">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  {{ PAGES.HR.LEAVES.APPROVE }}
+                </button>
               </div>
             </div>
           </div>
+          <div class="table-footer">
+            <span>核准或駁回前會開啟確認視窗，可附審核備註（選填）</span>
+            <span>已審核的申請可在「我的休假」查看歷程</span>
+          </div>
+        </template>
+      </div>
+
+      <!-- Balance Detail Tab -->
+      <div v-if="activeTab === 'balance'" class="balance-table">
+        <div class="table-header">
+          <div class="table-cell">假別</div>
+          <div class="table-cell">年度總額</div>
+          <div class="table-cell">已使用</div>
+          <div class="table-cell">待審核</div>
+          <div class="table-cell">剩餘</div>
+          <div class="table-cell">使用率</div>
         </div>
-
-        <div class="balance-summary">
-          <div class="summary-card">
-            <div class="summary-icon" style="background: rgba(0, 122, 255, 0.1); color: #007aff;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />
-                <line x1="16" x2="16" y1="2" y2="6" />
-                <line x1="8" x2="8" y1="2" y2="6" />
-                <line x1="3" x2="21" y1="10" y2="10" />
-              </svg>
-            </div>
-            <div class="summary-content">
-              <span class="summary-label">年度總額</span>
-              <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + b.total_days + b.carried_over_days, 0) }} 天</span>
-            </div>
+        <div
+          v-for="option in leaveTypeOptions"
+          :key="option.value"
+          class="table-row"
+        >
+          <div class="table-cell" data-label="假別">
+            <span :class="['badge', getLeaveTypeBadge(option.value)]">{{ option.label }}</span>
           </div>
-
-          <div class="summary-card">
-            <div class="summary-icon" style="background: rgba(52, 199, 89, 0.1); color: #34c759;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            </div>
-            <div class="summary-content">
-              <span class="summary-label">已使用</span>
-              <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + b.used_days, 0) }} 天</span>
-            </div>
+          <div class="table-cell" data-label="年度總額">{{ getBalance(option.value).total }} 天</div>
+          <div class="table-cell" data-label="已使用">{{ getBalance(option.value).used }} 天</div>
+          <div class="table-cell" data-label="待審核">
+            {{ leaveBalancesMap.get(option.value)?.pending_days || 0 }} 天
           </div>
-
-          <div class="summary-card">
-            <div class="summary-icon" style="background: rgba(255, 149, 0, 0.1); color: #ff9500;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-            </div>
-            <div class="summary-content">
-              <span class="summary-label">待審核</span>
-              <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + b.pending_days, 0) }} 天</span>
-            </div>
+          <div class="table-cell" data-label="剩餘">
+            <strong :class="{ 'is-empty': getBalance(option.value).remaining < 1 }">
+              {{ getBalance(option.value).remaining }} 天
+            </strong>
           </div>
-
-          <div class="summary-card">
-            <div class="summary-icon" style="background: rgba(88, 86, 214, 0.1); color: #5856d6;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-              </svg>
-            </div>
-            <div class="summary-content">
-              <span class="summary-label">剩餘可用</span>
-              <span class="summary-value">
-                {{ leaveBalances.reduce((sum, b) => sum + (b.total_days + b.carried_over_days - b.used_days - b.pending_days), 0) }} 天
-              </span>
+          <div class="table-cell" data-label="使用率">
+            <div class="usage-bar">
+              <div class="progress">
+                <span :style="{ width: `${getUsagePercent(option.value)}%`, background: option.color }"></span>
+              </div>
+              <span class="usage-text">{{ Math.round(getUsagePercent(option.value)) }}%</span>
             </div>
           </div>
         </div>
       </div>
     </div>
+
+    <div v-if="activeTab === 'balance'" class="bento balance-summary">
+      <div class="card card-pad summary-card rise" style="--i: 0">
+        <div class="summary-icon summary-icon--accent">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" /></svg>
+        </div>
+        <div class="summary-content">
+          <span class="summary-label">年度總額</span>
+          <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + b.total_days + b.carried_over_days, 0) }} 天</span>
+        </div>
+      </div>
+      <div class="card card-pad summary-card rise" style="--i: 1">
+        <div class="summary-icon summary-icon--success">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+        </div>
+        <div class="summary-content">
+          <span class="summary-label">已使用</span>
+          <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + b.used_days, 0) }} 天</span>
+        </div>
+      </div>
+      <div class="card card-pad summary-card rise" style="--i: 2">
+        <div class="summary-icon summary-icon--warning">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+        </div>
+        <div class="summary-content">
+          <span class="summary-label">待審核</span>
+          <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + b.pending_days, 0) }} 天</span>
+        </div>
+      </div>
+      <div class="card card-pad summary-card rise" style="--i: 3">
+        <div class="summary-icon summary-icon--purple">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
+        </div>
+        <div class="summary-content">
+          <span class="summary-label">剩餘可用</span>
+          <span class="summary-value">{{ leaveBalances.reduce((sum, b) => sum + (b.total_days + b.carried_over_days - b.used_days - b.pending_days), 0) }} 天</span>
+        </div>
+      </div>
+    </div>
+
 
     <!-- Apply Modal -->
     <Teleport to="body">
@@ -890,7 +845,7 @@ const getActionLabel = (action: string) => {
             <div class="modal-footer">
               <button class="btn btn-ghost" @click="showReviewModal = false">取消</button>
               <button
-                :class="['btn', reviewData.action === 'APPROVE' ? 'btn-success' : 'btn-error']"
+                :class="['btn', reviewData.action === 'APPROVE' ? 'btn-approve' : 'btn-error']"
                 :disabled="isReviewing"
                 @click="submitReview"
               >
@@ -907,35 +862,17 @@ const getActionLabel = (action: string) => {
 
 <style scoped>
 .leaves-page {
-  max-width: 1000px;
-  margin: 0 auto;
-}
-
-/* Header */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-xl);
-  animation: fadeIn 0.6s var(--ease-out) backwards;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
+  padding: 0;
 }
 
 .back-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: 2px;
   color: var(--color-accent);
-  font-size: 14px;
-  font-weight: 500;
   text-decoration: none;
-  margin-bottom: var(--space-md);
+  text-transform: none;
+  letter-spacing: 0;
   transition: opacity var(--duration-fast);
 }
 
@@ -943,265 +880,212 @@ const getActionLabel = (action: string) => {
   opacity: 0.7;
 }
 
-.header-content h1 {
-  margin-bottom: var(--space-xs);
+.section-header--first {
+  margin-top: 0;
 }
 
-/* Balance Section */
-.balance-section {
-  margin-bottom: var(--space-2xl);
-  animation: sectionAppear 0.6s var(--ease-out) 0.1s backwards;
+/* Balance bento */
+.span-2 {
+  grid-column: span 2;
 }
 
-@keyframes sectionAppear {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-}
-
-.section-title {
-  font-size: 18px;
-  font-weight: 600;
-  margin-bottom: var(--space-lg);
-  color: var(--color-text-primary);
-}
-
-.balance-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--space-lg);
-}
-
-.balance-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-lg);
-}
-
-.balance-header {
+.bal {
+  padding: 18px;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-md);
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
 }
 
-.balance-type {
-  font-size: 14px;
-  font-weight: 500;
+.bal__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--color-text-secondary);
 }
 
-.balance-indicator {
+.bal__dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
 }
 
-.balance-numbers {
-  margin-bottom: var(--space-md);
+.bal__n {
+  font: 700 40px / 1 var(--font-display);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
 }
 
-.balance-remaining {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  margin-bottom: var(--space-xs);
-}
-
-.balance-remaining .number {
-  font-size: 36px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  line-height: 1;
-}
-
-.balance-remaining .unit {
+.bal__n small {
   font-size: 14px;
+  letter-spacing: 0;
+  font-weight: 600;
   color: var(--color-text-secondary);
+  margin-left: 3px;
 }
 
-.balance-detail {
-  display: flex;
-  gap: var(--space-md);
+.bal__sub {
   font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.balance-bar {
-  height: 4px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-}
-
-.bar-fill {
-  height: 100%;
-  border-radius: var(--radius-full);
-  transition: width 0.5s var(--ease-out);
-}
-
-/* Tabs */
-.tabs-container {
-  margin-bottom: var(--space-xl);
-  animation: sectionAppear 0.6s var(--ease-out) 0.15s backwards;
-}
-
-.tabs {
-  display: flex;
-  gap: var(--space-sm);
-  background: var(--color-bg-secondary);
-  padding: var(--space-xs);
-  border-radius: var(--radius-lg);
-}
-
-.tab {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-md);
-  border: none;
-  background: transparent;
   color: var(--color-text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.tab:hover {
-  color: var(--color-text-primary);
-}
-
-.tab.active {
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-}
-
-.tab-badge {
-  background: var(--color-error);
-  color: white;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: var(--radius-full);
-}
-
-/* Tab Content */
-.tab-content {
-  animation: contentAppear 0.4s var(--ease-out);
-}
-
-@keyframes contentAppear {
-  from {
-    opacity: 0;
-  }
-}
-
-/* Filters */
-.filters-bar {
+  font-variant-numeric: tabular-nums;
   display: flex;
   justify-content: space-between;
+}
+
+.bal .progress {
+  height: 5px;
+}
+
+.bal--hero {
+  background: linear-gradient(180deg, var(--color-accent-light) 0%, var(--color-bg-primary) 70%);
+}
+
+/* Queue */
+.queue-card {
+  margin-top: 24px;
+}
+
+.queue-bar {
+  display: flex;
   align-items: center;
-  margin-bottom: var(--space-lg);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 16px 20px;
+}
+
+.queue-bar__side {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 
 .filter-select {
   min-width: 140px;
 }
 
-.result-count {
-  font-size: 14px;
+.q-count {
+  font-size: 13px;
+  color: var(--color-text-secondary);
 }
 
-/* Leaves List */
-.leaves-list {
+.q-count b {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-error);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.queue {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
 }
 
-.leave-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-lg);
-  animation: cardAppear 0.4s var(--ease-out) backwards;
-}
-
-@keyframes cardAppear {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
-.leave-header {
-  display: flex;
-  justify-content: space-between;
+.q-row {
+  display: grid;
+  grid-template-columns: 200px 240px minmax(0, 1fr) auto;
+  gap: 20px;
   align-items: center;
-  margin-bottom: var(--space-md);
+  padding: 18px 20px;
+  border-top: 1px solid var(--color-divider);
+  transition: background var(--duration-fast);
 }
 
-.leave-type-badge {
-  padding: var(--space-xs) var(--space-md);
-  border-radius: var(--radius-full);
-  font-size: 12px;
+.q-row:hover {
+  background: var(--color-accent-light);
+}
+
+.q-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.q-who b {
+  display: block;
   font-weight: 600;
-  color: white;
+  font-size: 15px;
 }
 
-.leave-body {
-  margin-bottom: var(--space-md);
+.q-who .sub {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.leave-dates {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-sm);
-}
-
-.date-range {
+.q-type {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.date {
-  font-weight: 500;
+.q-when .range {
+  font: 700 20px / 1.2 var(--font-display);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.q-when .range i {
+  font-style: normal;
+  color: var(--color-text-quaternary);
+  font-weight: 400;
+}
+
+.q-when .meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.q-when .meta .d {
+  font-weight: 600;
   color: var(--color-text-primary);
 }
 
-.date-separator {
-  color: var(--color-text-tertiary);
-}
-
-.days-count {
+.q-reason {
+  margin: 0;
   font-size: 14px;
+  line-height: 1.5;
   color: var(--color-text-secondary);
+  padding-left: 14px;
+  border-left: 3px solid var(--color-bg-tertiary);
 }
 
-.half-day-badge {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.leave-reason {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin-bottom: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-md);
+.q-reason-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
 .leave-meta {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-lg);
+  padding-left: 17px;
 }
 
 .meta-item {
@@ -1209,104 +1093,47 @@ const getActionLabel = (action: string) => {
   align-items: center;
   gap: var(--space-xs);
   font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.leave-actions {
-  display: flex;
-  gap: var(--space-xs);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-divider);
-}
-
-.action-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  border: none;
-  background: var(--color-bg-secondary);
   color: var(--color-text-secondary);
-  cursor: pointer;
+}
+
+.q-act {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all var(--duration-fast) var(--ease-out);
+  gap: 8px;
+  justify-content: flex-end;
 }
 
-.action-btn:hover {
-  background: var(--color-accent-light);
-  color: var(--color-accent);
+.q-act .btn {
+  height: 44px;
+  padding: 0 20px;
 }
 
-.action-btn.danger:hover {
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error);
+.btn-approve {
+  color: #fff;
+  background: linear-gradient(180deg, #3dd164 0%, #2fb855 100%);
+  box-shadow: 0 1px 2px rgba(36, 138, 61, 0.25), 0 6px 14px rgba(52, 199, 89, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
-/* Approval Card */
-.approval-card .leave-header {
-  flex-wrap: wrap;
-  gap: var(--space-md);
+.btn-approve:hover {
+  background: linear-gradient(180deg, #34c75a 0%, #29a84d 100%);
 }
 
-.applicant-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
+.btn-reject {
+  color: var(--color-error-ink);
+  background: var(--color-error-light);
 }
 
-.applicant-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(135deg, #5856d6, #af52de);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  font-weight: 600;
+.btn-reject:hover {
+  background: rgba(255, 59, 48, 0.16);
 }
 
-.applicant-details {
-  display: flex;
-  flex-direction: column;
+.icon-btn--danger:hover {
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
 }
 
-.applicant-name {
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.applicant-code {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.approval-actions {
-  display: flex;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
+.queue-pagination {
+  padding: 16px 20px;
   border-top: 1px solid var(--color-divider);
-}
-
-.btn-success {
-  background: #34c759;
-  color: white;
-}
-
-.btn-success:hover {
-  background: #30d158;
-}
-
-.btn-error-outline {
-  background: transparent;
-  border: 1px solid var(--color-error);
-  color: var(--color-error);
-}
-
-.btn-error-outline:hover {
-  background: rgba(255, 59, 48, 0.1);
 }
 
 /* Modal */
@@ -1544,23 +1371,23 @@ const getActionLabel = (action: string) => {
 }
 
 .timeline-dot.submit {
-  background: #007aff;
-  border-color: #007aff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
 }
 
 .timeline-dot.approve {
-  background: #34c759;
-  border-color: #34c759;
+  background: var(--color-success);
+  border-color: var(--color-success);
 }
 
 .timeline-dot.reject {
-  background: #ff3b30;
-  border-color: #ff3b30;
+  background: var(--color-error);
+  border-color: var(--color-error);
 }
 
 .timeline-dot.cancel {
-  background: #8e8e93;
-  border-color: #8e8e93;
+  background: var(--color-text-tertiary);
+  border-color: var(--color-text-tertiary);
 }
 
 .timeline-content {
@@ -1616,12 +1443,12 @@ const getActionLabel = (action: string) => {
 
 .review-icon.approve {
   background: rgba(52, 199, 89, 0.15);
-  color: #34c759;
+  color: var(--color-success);
 }
 
 .review-icon.reject {
   background: rgba(255, 59, 48, 0.15);
-  color: #ff3b30;
+  color: var(--color-error);
 }
 
 .review-message {
@@ -1640,7 +1467,7 @@ const getActionLabel = (action: string) => {
 }
 
 .btn-error:hover {
-  background: #e6352a;
+  background: color-mix(in srgb, var(--color-error) 88%, #000);
 }
 
 /* Modal Transitions */
@@ -1665,52 +1492,28 @@ const getActionLabel = (action: string) => {
 }
 
 /* Balance Detail Tab */
-.balance-detail-section {
-  animation: contentAppear 0.4s var(--ease-out);
-}
-
-.section-subtitle {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-xl);
-}
-
-.balance-table {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  margin-bottom: var(--space-2xl);
-}
-
-.table-header {
+.table-header,
+.table-row {
   display: grid;
   grid-template-columns: 1.2fr 1fr 1fr 1fr 1fr 1.5fr;
   gap: var(--space-md);
-  padding: var(--space-lg) var(--space-xl);
-  background: var(--color-bg-secondary);
-  border-bottom: 1px solid var(--color-border);
+  padding: 14px 20px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.table-header {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text-secondary);
 }
 
 .table-row {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr 1fr 1fr 1fr 1.5fr;
-  gap: var(--space-md);
-  padding: var(--space-lg) var(--space-xl);
-  border-bottom: 1px solid var(--color-divider);
+  align-items: center;
   transition: background var(--duration-fast);
 }
 
-.table-row:last-child {
-  border-bottom: none;
-}
-
 .table-row:hover {
-  background: var(--color-bg-secondary);
+  background: var(--color-accent-light);
 }
 
 .table-cell {
@@ -1720,50 +1523,36 @@ const getActionLabel = (action: string) => {
   color: var(--color-text-primary);
 }
 
-.type-badge-sm {
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-md);
-  font-size: 12px;
-  font-weight: 600;
-  color: white;
+.is-empty {
+  color: var(--color-error-ink);
 }
 
 .usage-bar {
-  position: relative;
   flex: 1;
-  height: 24px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-md);
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.usage-fill {
-  height: 100%;
-  border-radius: var(--radius-md);
-  transition: width 0.5s var(--ease-out);
+.usage-bar .progress {
+  flex: 1;
 }
 
 .usage-text {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  min-width: 34px;
+  text-align: right;
 }
 
 .balance-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--space-lg);
+  margin-top: var(--card-gap);
 }
 
 .summary-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-lg);
+  grid-column: span 3;
   display: flex;
   align-items: center;
   gap: var(--space-md);
@@ -1777,6 +1566,26 @@ const getActionLabel = (action: string) => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.summary-icon--accent {
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+}
+
+.summary-icon--success {
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
+}
+
+.summary-icon--warning {
+  background: var(--color-warning-light);
+  color: var(--color-warning-ink);
+}
+
+.summary-icon--purple {
+  background: rgba(175, 82, 222, 0.12);
+  color: #8944ab;
 }
 
 .summary-content {
@@ -1797,37 +1606,45 @@ const getActionLabel = (action: string) => {
 }
 
 /* Responsive */
+@media (max-width: 900px) {
+  .span-2 {
+    grid-column: span 6;
+  }
+
+  .summary-card {
+    grid-column: span 6;
+  }
+
+  .q-row {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .q-act {
+    justify-content: flex-start;
+  }
+}
+
 @media (max-width: 640px) {
   .page-header {
     flex-direction: column;
-    gap: var(--space-lg);
+    align-items: stretch;
   }
 
   .page-header .btn {
     width: 100%;
   }
 
-  .balance-grid {
-    grid-template-columns: 1fr;
+  .span-2 {
+    grid-column: span 12;
   }
 
-  .leave-dates {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-xs);
+  .summary-card {
+    grid-column: span 12;
   }
 
-  .leave-meta {
-    flex-direction: column;
-    gap: var(--space-sm);
-  }
-
-  .approval-actions {
-    flex-direction: column;
-  }
-
-  .approval-actions .btn {
-    width: 100%;
+  .q-act .btn {
+    flex: 1;
   }
 
   .date-inputs {
@@ -1838,7 +1655,10 @@ const getActionLabel = (action: string) => {
     display: none;
   }
 
-  .table-header,
+  .table-header {
+    display: none;
+  }
+
   .table-row {
     grid-template-columns: 1fr;
     gap: var(--space-sm);
@@ -1853,10 +1673,6 @@ const getActionLabel = (action: string) => {
     font-weight: 600;
     color: var(--color-text-secondary);
     font-size: 12px;
-  }
-
-  .balance-summary {
-    grid-template-columns: 1fr;
   }
 }
 </style>

@@ -92,7 +92,7 @@ export default defineNuxtConfig({
       // This runs synchronously before CSS loads to set the correct theme class
       script: [
         {
-          innerHTML: `(function(){try{var t=localStorage.getItem('theme');if(t!=='light'){document.documentElement.classList.add('dark');}}catch(e){}})()`,
+          innerHTML: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'){document.documentElement.classList.add('dark');}}catch(e){}})()`,
           tagPosition: 'head'
         }
       ],

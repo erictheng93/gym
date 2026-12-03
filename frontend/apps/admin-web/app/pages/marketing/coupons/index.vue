@@ -14,21 +14,8 @@ const formatDate = (dateStr: string | null) => {
   return COUPON_DATE_FORMATTER.format(new Date(`${dateStr.slice(0, 10)}T00:00:00`))
 }
 
-const formatDiscount = (coupon: { discountType: string; discountValue: string }) => {
-  if (coupon.discountType === 'PERCENTAGE') {
-    return `${Number(coupon.discountValue)}% 折扣`
-  }
-  return `折 NT$ ${COUPON_NUMBER_FORMATTER.format(Number(coupon.discountValue))}`
-}
-
-const COLUMNS = [
-  { key: 'code', label: '代碼', slot: 'code' },
-  { key: 'name', label: '名稱' },
-  { key: 'discount', label: '折扣', slot: 'discount' },
-  { key: 'usage', label: '使用狀況', slot: 'usage' },
-  { key: 'validity', label: '有效期間', slot: 'validity', hideOnMobile: true },
-  { key: 'status', label: '狀態', slot: 'status' }
-]
+const discountNumber = (coupon: { discountValue: string }) =>
+  COUPON_NUMBER_FORMATTER.format(Number(coupon.discountValue))
 </script>
 
 <script setup lang="ts">
@@ -54,6 +41,9 @@ const {
   getStatusLabel,
   getStatusVariant
 } = useCoupons()
+
+const usagePercent = (c: { usageCount?: number | null; usageLimit?: number | null }) =>
+  Math.min(((c.usageCount || 0) / (c.usageLimit || 1)) * 100, 100)
 
 // Filter state
 const selectedStatus = ref('')
@@ -106,205 +96,176 @@ const handleDeactivate = async (coupon: typeof coupons.value[0]) => {
 </script>
 
 <template>
-  <PageContainer>
-    <!-- Header -->
+  <div class="page">
     <PageHeader
       title="優惠券管理"
       description="管理所有優惠券與折扣碼"
       action-label="新增優惠券"
       action-to="/marketing/coupons/new"
-      action-icon="ticket"
+      action-icon="plus"
     />
 
-    <!-- Filters -->
-    <FilterBar>
-      <template #filters>
-        <select v-model="selectedStatus" class="input filter-select">
-          <option v-for="opt in STATUS_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-      </template>
-    </FilterBar>
+    <div class="bar">
+      <div class="segmented" role="group" aria-label="優惠券篩選">
+        <button
+          v-for="opt in STATUS_OPTIONS"
+          :key="opt.value"
+          type="button"
+          :aria-pressed="selectedStatus === opt.value"
+          @click="selectedStatus = opt.value"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+      <div class="count">
+        <span class="metric num count__num">{{ totalCount }}</span>
+        <span class="footnote">張優惠券</span>
+      </div>
+    </div>
 
-    <!-- Stats -->
-    <StatsBar :count="totalCount" label="張優惠券" />
+    <div v-if="isLoading && !coupons.length" class="tickets" aria-busy="true">
+      <div v-for="n in 4" :key="n" class="skeleton ticket-skeleton"></div>
+    </div>
 
-    <!-- Data Table -->
-    <DataTable
-      :data="coupons"
-      :columns="COLUMNS"
-      :loading="isLoading"
-      :loading-message="MESSAGES.ACTIONS.LOADING"
-      empty-title="暫無優惠券"
-      empty-description="點擊上方按鈕新增第一張優惠券"
-      empty-icon="ticket"
-      empty-action-label="新增優惠券"
-      empty-action-to="/marketing/coupons/new"
-      row-clickable
-      show-actions
-      @row-click="handleRowClick"
-    >
-      <!-- Code Cell -->
-      <template #code="{ row }">
-        <code class="coupon-code">{{ row.code }}</code>
-      </template>
+    <div v-else-if="!coupons.length" class="empty-state card card-pad">
+      <div class="empty-state__title">暫無優惠券</div>
+      <div class="empty-state__desc">點擊上方按鈕新增第一張優惠券</div>
+      <NuxtLink to="/marketing/coupons/new" class="btn btn-primary">新增優惠券</NuxtLink>
+    </div>
 
-      <!-- Discount Cell -->
-      <template #discount="{ row }">
-        <span class="discount-value">{{ formatDiscount(row) }}</span>
-      </template>
-
-      <!-- Usage Cell -->
-      <template #usage="{ row }">
-        <div class="usage-info">
-          <span>{{ row.usageCount || 0 }} / {{ row.usageLimit || '∞' }}</span>
-          <div v-if="row.usageLimit" class="usage-bar">
-            <div
-              class="usage-fill"
-              :style="{ width: `${Math.min(((row.usageCount || 0) / row.usageLimit) * 100, 100)}%` }"
-            ></div>
+    <div v-else class="tickets">
+      <div v-for="row in coupons" :key="row.id" class="ticket-wrap">
+        <article
+          :class="['ticket', `ticket--${getCouponState(row).toLowerCase()}`]"
+          @click="handleRowClick(row)"
+        >
+          <div :class="['stub', { 'stub--fixed': row.discountType !== 'PERCENTAGE' }]">
+            <span v-if="row.discountType === 'PERCENTAGE'" class="display-number">{{ Number(row.discountValue) }}<small>%</small></span>
+            <span v-else class="display-number"><small class="pre">NT$</small>{{ discountNumber(row) }}</span>
+            <span class="stub__cap">{{ row.discountType === 'PERCENTAGE' ? '折扣' : '折抵' }}</span>
           </div>
-        </div>
-      </template>
+          <div class="ticket__body">
+            <div class="ticket__top">
+              <div>
+                <div class="ticket__name">{{ row.name }}</div>
+                <code class="code">{{ row.code }}</code>
+              </div>
+              <AppBadge
+                :label="getStatusLabel(getCouponState(row))"
+                :variant="getStatusVariant(getCouponState(row))"
+              />
+            </div>
+            <div class="use">
+              <div class="use__row">
+                <span>使用狀況</span>
+                <span><b>{{ row.usageCount || 0 }}</b> / {{ row.usageLimit || '∞' }}</span>
+              </div>
+              <div v-if="row.usageLimit" class="progress progress--thin">
+                <span :style="{ width: `${usagePercent(row)}%` }"></span>
+              </div>
+            </div>
+            <div class="ticket__foot">
+              <span>{{ formatDate(row.validFrom) }} ~ {{ formatDate(row.validUntil) }}</span>
+              <div class="ticket__act">
+                <NuxtLink :to="`/marketing/coupons/${row.id}`" class="icon-btn icon-btn--sm" aria-label="查看詳情" @click.stop>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </NuxtLink>
+                <button
+                  v-if="getCouponState(row) === 'ACTIVE'"
+                  type="button"
+                  class="btn btn-danger btn-small"
+                  @click.stop="handleDeactivate(row)"
+                >
+                  停用
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
 
-      <!-- Validity Cell -->
-      <template #validity="{ row }">
-        <div class="validity-info">
-          <span>{{ formatDate(row.validFrom) }}</span>
-          <span class="validity-separator">~</span>
-          <span>{{ formatDate(row.validUntil) }}</span>
-        </div>
-      </template>
-
-      <!-- Status Cell -->
-      <template #status="{ row }">
-        <AppBadge
-          :label="getStatusLabel(getCouponState(row))"
-          :variant="getStatusVariant(getCouponState(row))"
-        />
-      </template>
-
-      <!-- Actions Cell -->
-      <template #actions="{ row }">
-        <div class="actions-row">
-          <NuxtLink :to="`/marketing/coupons/${row.id}`" class="action-btn" title="查看詳情">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-          </NuxtLink>
-          <button
-            v-if="getCouponState(row) === 'ACTIVE'"
-            class="action-btn danger"
-            title="停用"
-            @click.stop="handleDeactivate(row)"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <line x1="15" x2="9" y1="9" y2="15" />
-              <line x1="9" x2="15" y1="9" y2="15" />
-            </svg>
-          </button>
-        </div>
-      </template>
-
-      <!-- Pagination -->
-      <template #footer>
-        <DataPagination
-          v-model="currentPage"
-          :total-pages="totalPages"
-          :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
-          :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
-        />
-      </template>
-    </DataTable>
-  </PageContainer>
+    <div class="foot">
+      <DataPagination
+        v-model="currentPage"
+        :total-pages="totalPages"
+        :total="totalCount"
+        :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
+        :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
+      />
+    </div>
+  </div>
 </template>
 
 <style scoped>
-.filter-select {
-  min-width: 140px;
-}
+.bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.count { display: flex; align-items: baseline; gap: 6px; }
+.count__num { font-size: 24px; }
+.tickets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+.foot { margin-top: 24px; }
 
-/* Coupon Code */
-.coupon-code {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  padding: 4px 10px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-sm);
-  color: var(--color-accent);
-  font-weight: 600;
+.ticket-wrap {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 5%)) drop-shadow(0 10px 22px rgb(0 0 0 / 7%));
+  transition: transform var(--duration-normal) var(--ease-out);
 }
+.ticket-wrap:hover { transform: translateY(-2px); }
+.ticket-skeleton { height: 176px; border-radius: 22px; }
 
-/* Discount Value */
-.discount-value {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-/* Usage Info */
-.usage-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.usage-bar {
-  width: 80px;
-  height: 4px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-}
-
-.usage-fill {
-  height: 100%;
-  background: var(--color-accent);
-  border-radius: var(--radius-full);
-  transition: width 0.3s var(--ease-out);
-}
-
-/* Validity Info */
-.validity-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: 13px;
-}
-
-.validity-separator {
-  color: var(--color-text-tertiary);
-}
-
-/* Actions */
-.actions-row {
-  display: flex;
-  gap: var(--space-xs);
-}
-
-.action-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-secondary);
+.ticket {
+  --stub: 136px;
+  --ink: var(--pastel-mint-ink);
+  --bg: var(--pastel-mint);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--stub) minmax(0, 1fr);
+  min-height: 176px;
+  border-radius: 22px;
   cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
+  background: var(--bg) 0 0 / var(--stub) 100% no-repeat, var(--color-bg-primary);
+  mask:
+    radial-gradient(circle 11px at var(--stub) 0, #0000 98%, #000) 0 0 / 100% 51% no-repeat,
+    radial-gradient(circle 11px at var(--stub) 100%, #0000 98%, #000) 0 100% / 100% 51% no-repeat;
 }
-
-.action-btn:hover {
-  background: var(--color-accent-light);
-  color: var(--color-accent);
+.ticket::after {
+  content: '';
+  position: absolute;
+  left: var(--stub);
+  top: 18px;
+  bottom: 18px;
+  border-left: 2px dashed var(--color-text-quaternary);
+  transform: translateX(-1px);
 }
+.ticket--scheduled { --ink: var(--pastel-peach-ink); --bg: var(--pastel-peach); }
+.ticket--expired,
+.ticket--inactive { --ink: var(--color-text-secondary); --bg: linear-gradient(180deg, var(--color-bg-quaternary), var(--color-bg-tertiary)); }
+.ticket--expired .ticket__body,
+.ticket--inactive .ticket__body { opacity: 0.92; }
 
-.action-btn.danger:hover {
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error);
+.stub { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 12px; color: var(--ink); text-align: center; }
+.stub .display-number { font-size: 54px; letter-spacing: -0.05em; }
+.stub .display-number small { opacity: 0.75; margin-left: 2px; }
+.stub .display-number small.pre { display: block; margin: 0 0 4px; font-size: 13px; letter-spacing: 0.06em; opacity: 0.8; }
+.stub--fixed .display-number { font-size: 42px; line-height: 1; }
+.stub__cap { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
+
+.ticket__body { padding: 18px 20px 16px 30px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ticket__top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.ticket__name { font-size: var(--fs-title-3); font-weight: 700; line-height: 1.35; margin-bottom: 6px; }
+.code { display: inline-block; font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; padding: 3px 10px; border-radius: 8px; background: var(--color-bg-tertiary); color: var(--color-accent-pressed); }
+.use { display: grid; gap: 6px; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.use__row { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.use__row b { color: var(--color-text-primary); font-weight: 600; }
+.progress--thin { height: 5px; }
+.progress--thin > span { background: var(--color-accent); }
+.ticket--expired .progress--thin > span,
+.ticket--inactive .progress--thin > span { background: var(--color-text-quaternary); }
+.ticket__foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.ticket__act { display: flex; gap: 6px; align-items: center; }
+
+@media (max-width: 900px) {
+  .tickets { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

@@ -146,46 +146,46 @@ const summaryStats = computed(() => {
 // Table columns
 const columns = [
   { key: 'employee', label: '員工', slot: 'employee' },
-  { key: 'period', label: '薪資期間' },
-  { key: 'base_salary', label: '底薪', slot: 'base' },
-  { key: 'net_salary', label: '實發金額', slot: 'net' },
+  { key: 'period', label: '薪資期間', slot: 'period' },
+  { key: 'base_salary', label: '底薪', slot: 'base', align: 'right' as const },
+  { key: 'net_salary', label: '實發金額', slot: 'net', align: 'right' as const },
   { key: 'status', label: '狀態', slot: 'status' }
 ]
+
+const avatarTones = ['', 'avatar--lavender', 'avatar--mint', 'avatar--peach']
+const avatarTone = (name?: string) => avatarTones[(name?.charCodeAt(0) ?? 0) % avatarTones.length]
+
+// Flow bar widths (share of current page's records)
+const flowTotal = computed(() => summaryStats.value.pending + summaryStats.value.approved + summaryStats.value.paid)
+const flowPct = (n: number) => (flowTotal.value ? `${(n / flowTotal.value) * 100}%` : '0%')
+
+// Status tiles act as filters
+const toggleStatus = (value: string) => {
+  selectedStatus.value = selectedStatus.value === value ? '' : value
+}
+const periodLabel = computed(() => periodOptions.value.find(o => o.value === selectedPeriod.value)?.label ?? '')
 </script>
 
 <template>
-  <PageContainer>
-    <!-- Header -->
-    <PageHeader
-      title="薪資管理"
-      description="管理員工薪資計算、核准與發放"
-    >
-      <template #actions>
-        <NuxtLink v-if="canManagePayroll" to="/hr/payroll/generate" class="btn btn-primary">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-          </svg>
-          產生薪資
-        </NuxtLink>
-        <NuxtLink to="/hr/payroll/export" class="btn btn-secondary">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" x2="12" y1="15" y2="3" />
-          </svg>
+  <main class="page">
+    <header class="page-header rise">
+      <div>
+        <p class="eyebrow">人資 · {{ periodLabel }}</p>
+        <h1 class="page-header__title">薪資管理</h1>
+        <p class="page-header__subtitle">管理員工薪資計算、核准與發放</p>
+      </div>
+      <div class="page-header__actions">
+        <NuxtLink to="/hr/promotions" class="btn btn-ghost">異動紀錄</NuxtLink>
+        <NuxtLink to="/hr/payroll/export" class="btn btn-tinted-gray">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
           匯出報表
         </NuxtLink>
-        <NuxtLink to="/hr/promotions" class="btn btn-secondary">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-          </svg>
-          異動紀錄
+        <NuxtLink v-if="canManagePayroll" to="/hr/payroll/generate" class="btn btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          產生薪資
         </NuxtLink>
-      </template>
-    </PageHeader>
+      </div>
+    </header>
 
     <EmptyState
       v-if="!canViewHr"
@@ -194,91 +194,72 @@ const columns = [
       icon="alert-circle"
     />
 
-    <template v-else>
-      <!-- Summary Stats -->
-      <section class="summary-stats">
-        <div class="stat-card">
-          <div class="stat-icon warning">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <polyline points="12 6 12 12 16 14" />
-            </svg>
+    <div v-else class="stack">
+      <div class="bento">
+        <section class="card--ink pay-hero span-6 rise" style="--i: 1">
+          <div>
+            <span class="eyebrow">本期總額</span>
+            <div class="pay-hero__num"><span class="display-number">{{ formatCurrency(summaryStats.totalAmount) }}</span></div>
           </div>
-          <div class="stat-content">
-            <span class="stat-label">待審核</span>
-            <span class="stat-value">{{ summaryStats.pending }}</span>
+          <div>
+            <div class="flowbar" role="img" :aria-label="`待審核 ${summaryStats.pending}、已核准 ${summaryStats.approved}、已發放 ${summaryStats.paid}`">
+              <i class="flow--pending" :style="{ width: flowPct(summaryStats.pending) }" />
+              <i class="flow--approved" :style="{ width: flowPct(summaryStats.approved) }" />
+              <i class="flow--paid" :style="{ width: flowPct(summaryStats.paid) }" />
+            </div>
+            <div class="flowlegend">
+              <span><i class="flow--pending" />待審核 <b>{{ summaryStats.pending }}</b></span>
+              <span><i class="flow--approved" />已核准 <b>{{ summaryStats.approved }}</b></span>
+              <span><i class="flow--paid" />已發放 <b>{{ summaryStats.paid }}</b></span>
+              <span class="flowlegend__total">共 <b>{{ flowTotal }}</b> 筆</span>
+            </div>
           </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon success">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </div>
-          <div class="stat-content">
-            <span class="stat-label">已核准</span>
-            <span class="stat-value">{{ summaryStats.approved }}</span>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon primary">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-            </svg>
-          </div>
-          <div class="stat-content">
-            <span class="stat-label">已發放</span>
-            <span class="stat-value">{{ summaryStats.paid }}</span>
-          </div>
-        </div>
-        <div class="stat-card highlight">
-          <div class="stat-icon accent">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-            </svg>
-          </div>
-          <div class="stat-content">
-            <span class="stat-label">本期總額</span>
-            <span class="stat-value amount">{{ formatCurrency(summaryStats.totalAmount) }}</span>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- Filters -->
-      <FilterBar>
-        <template #filters>
-          <select v-model="selectedPeriod" class="input filter-select">
-            <option v-for="opt in periodOptions" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-          <select v-model="selectedBranch" class="input filter-select">
-            <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
-            <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-              {{ branch.name }}
-            </option>
-          </select>
-          <select v-model="selectedStatus" class="input filter-select">
-            <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-        </template>
-        <template #actions>
+        <button type="button" class="card stat-tile span-2 rise" style="--i: 2" :aria-pressed="selectedStatus === 'PENDING'" @click="toggleStatus('PENDING')">
+          <span class="stat__label"><span class="stat__icon stat__icon--warning"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>待審核</span>
+          <span class="stat__value">{{ summaryStats.pending }}</span>
+          <span class="caption">點擊篩選</span>
+        </button>
+        <button type="button" class="card stat-tile span-2 rise" style="--i: 3" :aria-pressed="selectedStatus === 'APPROVED'" @click="toggleStatus('APPROVED')">
+          <span class="stat__label"><span class="stat__icon stat__icon--success"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>已核准</span>
+          <span class="stat__value">{{ summaryStats.approved }}</span>
+          <span class="caption">待發放</span>
+        </button>
+        <button type="button" class="card stat-tile span-2 rise" style="--i: 4" :aria-pressed="selectedStatus === 'PAID'" @click="toggleStatus('PAID')">
+          <span class="stat__label"><span class="stat__icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg></span>已發放</span>
+          <span class="stat__value">{{ summaryStats.paid }}</span>
+          <span class="caption">本期完成</span>
+        </button>
+      </div>
+
+      <div class="card card-pad toolbar rise" style="--i: 5">
+        <select v-model="selectedPeriod" class="select tool-select" aria-label="薪資期間">
+          <option v-for="opt in periodOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+        </select>
+        <select v-model="selectedBranch" class="select tool-select" aria-label="分店">
+          <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
+          <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
+        </select>
+        <div class="chips">
           <button
-            v-if="canManagePayroll && selectedIds.length > 0"
-            class="btn btn-primary"
-            @click="handleBatchApprove"
+            v-for="opt in statusOptions"
+            :key="opt.value"
+            type="button"
+            class="chip"
+            :aria-pressed="selectedStatus === opt.value"
+            @click="selectedStatus = opt.value"
           >
-            批量核准 ({{ selectedIds.length }})
+            {{ opt.label }}
           </button>
-        </template>
-      </FilterBar>
+        </div>
+        <div class="grow" />
+        <span v-if="canManagePayroll && selectedIds.length > 0" class="batch">
+          已選 {{ selectedIds.length }} 筆
+          <button class="btn btn-primary btn-small" @click="handleBatchApprove">批量核准 ({{ selectedIds.length }})</button>
+        </span>
+      </div>
 
-      <!-- Stats -->
-      <StatsBar :count="totalCount" label="筆薪資紀錄" />
-
-      <!-- Data Table -->
       <DataTable
         v-model:selected="selectedIds"
         :data="salaryRecords"
@@ -292,166 +273,85 @@ const columns = [
         :selectable="canManagePayroll"
         @row-click="handleRowClick"
       >
-        <!-- Employee Cell -->
+        <!-- Replace the default selection bar: the toolbar pill above already shows it -->
+        <template #batch-actions><span /></template>
+
         <template #employee="{ row }">
-          <div class="employee-cell">
-            <AppAvatar :name="row.employee?.full_name || '?'" size="md" variant="blue" />
-            <div class="employee-info">
-              <span class="employee-name">{{ row.employee?.full_name }}</span>
-              <span class="employee-code text-caption text-tertiary">{{ row.employee?.employee_code }}</span>
-            </div>
+          <div class="person">
+            <span :class="['avatar', avatarTone(row.employee?.full_name)]">{{ row.employee?.full_name?.[0] || '?' }}</span>
+            <span>
+              <b>{{ row.employee?.full_name }}</b>
+              <small>{{ row.employee?.employee_code }}</small>
+            </span>
           </div>
         </template>
 
-        <!-- Base Salary Cell -->
+        <template #period="{ row }">
+          <span class="amt text-secondary">{{ row.period }}</span>
+        </template>
+
         <template #base="{ row }">
-          <span class="salary-amount">{{ formatCurrency(row.base_salary || 0) }}</span>
+          <span class="amt">{{ formatCurrency(row.base_salary || 0) }}</span>
         </template>
 
-        <!-- Net Salary Cell -->
         <template #net="{ row }">
-          <span class="salary-amount highlight">{{ formatCurrency(row.net_salary || 0) }}</span>
+          <span class="amt amt--strong">{{ formatCurrency(row.net_salary || 0) }}</span>
         </template>
 
-        <!-- Status Cell -->
         <template #status="{ row }">
-          <AppBadge
-            :label="getStatusLabel(row.status)"
-            :variant="getStatusVariant(row.status)"
-          />
+          <AppBadge :label="getStatusLabel(row.status)" :variant="getStatusVariant(row.status)" />
         </template>
 
-        <!-- Pagination -->
         <template #footer>
-          <DataPagination
-            v-model="currentPage"
-            :total-pages="totalPages"
-            :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
-            :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
-          />
+          <div class="table-footer">
+            <span>共 <b class="num">{{ totalCount }}</b> 筆薪資紀錄 · 第 {{ currentPage }} / {{ Math.max(totalPages, 1) }} 頁</span>
+            <DataPagination
+              v-model="currentPage"
+              :total-pages="totalPages"
+              :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
+              :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
+            />
+          </div>
         </template>
       </DataTable>
-    </template>
-  </PageContainer>
+    </div>
+  </main>
 </template>
 
 <style scoped>
-.filter-select {
-  min-width: 140px;
-}
-
-/* Summary Stats */
-.summary-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-lg);
-  margin-bottom: var(--space-2xl);
-}
-
-.stat-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-lg);
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.stat-card.highlight {
-  background: linear-gradient(135deg, rgba(0, 122, 255, 0.05), rgba(88, 86, 214, 0.05));
-  border-color: var(--color-accent);
-}
-
-.stat-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.stat-icon.warning {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.stat-icon.success {
-  background: rgba(52, 199, 89, 0.1);
-  color: #34c759;
-}
-
-.stat-icon.primary {
-  background: rgba(0, 122, 255, 0.1);
-  color: #007aff;
-}
-
-.stat-icon.accent {
-  background: rgba(175, 82, 222, 0.1);
-  color: #af52de;
-}
-
-.stat-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.stat-label {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.stat-value {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.stat-value.amount {
-  font-size: 20px;
-}
-
-/* Employee Cell */
-.employee-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.employee-info {
-  display: flex;
-  flex-direction: column;
-}
-
-.employee-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-/* Salary Amount */
-.salary-amount {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.salary-amount.highlight {
-  color: var(--color-accent);
-  font-weight: 600;
-}
-
-/* Responsive */
+.stack { display: flex; flex-direction: column; gap: var(--card-gap); }
+.person { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.person b { display: block; font-weight: 600; line-height: 1.3; }
+.person small { display: block; color: var(--color-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amt--strong { font-weight: 700; }
+.num { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.pay-hero { display: flex; flex-direction: column; justify-content: space-between; gap: 24px; min-height: 210px; }
+.pay-hero__num { margin-top: 12px; }
+.pay-hero .display-number { font-size: clamp(44px, 4.6vw, 64px); }
+.flowbar { display: flex; height: 10px; border-radius: var(--radius-full); overflow: hidden; gap: 3px; }
+.flowbar i { display: block; height: 100%; border-radius: var(--radius-full); }
+.flow--pending { background: var(--color-warning); }
+.flow--approved { background: var(--color-accent); }
+.flow--paid { background: var(--color-success); }
+.flowlegend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 12px; font-size: 12px; color: rgba(245, 245, 247, 0.7); }
+.flowlegend span { display: inline-flex; align-items: center; gap: 6px; }
+.flowlegend b { color: #f5f5f7; font-variant-numeric: tabular-nums; font-size: 14px; }
+.flowlegend i { width: 8px; height: 8px; border-radius: 50%; }
+.flowlegend__total { margin-left: auto; }
+.stat-tile { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 14px; cursor: pointer; text-align: left; border: 0; font: inherit; color: inherit; }
+.stat-tile .stat__value { font-size: 36px; }
+.stat-tile[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--color-accent), var(--shadow-md); }
+.stat__icon--warning { background: var(--color-warning-light); color: var(--color-warning-ink); }
+.stat__icon--success { background: var(--color-success-light); color: var(--color-success-ink); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.toolbar .grow { flex: 1; }
+.tool-select { width: auto; min-width: 132px; height: 36px; border-radius: var(--radius-full); font-size: var(--fs-footnote); font-weight: 500; padding-left: 14px; }
+.batch { display: inline-flex; align-items: center; gap: 10px; padding: 0 6px 0 16px; height: 36px; border-radius: var(--radius-full); background: var(--color-accent-light); color: var(--color-accent); font-size: 13px; font-weight: 600; }
+.batch .btn { height: 28px; }
+:deep(.data-table th.text-right), :deep(.data-table td.text-right) { text-align: right; }
 @media (max-width: 1024px) {
-  .summary-stats {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 640px) {
-  .summary-stats {
-    grid-template-columns: 1fr;
-  }
+  .pay-hero { grid-column: 1 / -1; }
+  .stat-tile { grid-column: span 4; }
 }
 </style>

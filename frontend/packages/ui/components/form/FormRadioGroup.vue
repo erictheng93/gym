@@ -118,53 +118,51 @@ const selectOption = (value: string | number) => {
   cursor: not-allowed;
 }
 
-/* Pill variant */
+/* Pill variant: standalone capsules, 44px target */
 .variant-pill .radio-option {
-  padding: 10px 20px;
-  border: 1px solid var(--color-border-strong);
+  min-height: 44px;
+  padding: 0 20px;
   border-radius: var(--radius-full);
-  background: transparent;
+  background: var(--color-bg-tertiary);
   color: var(--color-text-primary);
 }
 
 .variant-pill .radio-option:hover:not(.disabled) {
-  border-color: var(--color-accent);
+  background: var(--color-bg-quaternary);
 }
 
 .variant-pill .radio-option.active {
   background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: white;
+  color: #fff;
 }
 
-/* Button variant */
-.variant-button .radio-option {
-  padding: 12px 24px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-secondary);
-  color: var(--color-text-secondary);
-}
-
-.variant-button .radio-option:first-child {
-  border-radius: var(--radius-md) 0 0 var(--radius-md);
-}
-
-.variant-button .radio-option:last-child {
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-}
-
-.variant-button .radio-option:not(:first-child) {
-  margin-left: -1px;
-}
-
-.variant-button .radio-option:hover:not(.disabled) {
+/* Button variant: segmented control */
+.variant-button {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-full);
   background: var(--color-bg-tertiary);
 }
 
+.variant-button .radio-option {
+  min-height: 38px;
+  padding: 0 20px;
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+}
+
+.variant-button .radio-option:hover:not(.disabled) {
+  color: var(--color-text-primary);
+}
+
 .variant-button .radio-option.active {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: white;
-  z-index: 1;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+.radio-option:focus-visible {
+  box-shadow: var(--ring-focus);
 }
 </style>

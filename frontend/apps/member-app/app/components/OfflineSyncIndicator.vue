@@ -131,42 +131,29 @@ const statusColor = computed(() => {
 </template>
 
 <style scoped>
+/* Glass capsule pinned under the safe area so it never covers bottom actions */
 .sync-indicator {
   position: fixed;
-  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 100;
-  border-radius: 16px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  border-radius: 24px;
   overflow: hidden;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.sync-indicator.offline {
-  background-color: #fef2f2;
-  border: 1px solid #fecaca;
-}
-
-.sync-indicator.syncing {
-  background-color: #eff6ff;
-  border: 1px solid #bfdbfe;
-}
-
-.sync-indicator.pending {
-  background-color: #fffbeb;
-  border: 1px solid #fde68a;
-}
-
-.sync-indicator.synced {
-  background-color: #f0fdf4;
-  border: 1px solid #bbf7d0;
+  background: var(--color-bg-elevated);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
 .sync-button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 8px 0 16px;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -180,21 +167,10 @@ const statusColor = computed(() => {
   flex-shrink: 0;
 }
 
-.offline .status-icon {
-  color: #ef4444;
-}
-
-.syncing .status-icon {
-  color: #3b82f6;
-}
-
-.pending .status-icon {
-  color: #f59e0b;
-}
-
-.synced .status-icon {
-  color: #10b981;
-}
+.offline .status-icon { color: var(--color-error-ink); }
+.syncing .status-icon { color: var(--color-accent); }
+.pending .status-icon { color: var(--color-warning-ink); }
+.synced .status-icon { color: var(--color-success-ink); }
 
 .spinning {
   animation: spin 1s linear infinite;
@@ -206,28 +182,15 @@ const statusColor = computed(() => {
 }
 
 .status-text {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.offline .status-text {
-  color: #b91c1c;
-}
-
-.syncing .status-text {
-  color: #1d4ed8;
-}
-
-.pending .status-text {
-  color: #b45309;
-}
-
-.synced .status-text {
-  color: #047857;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 
 .expand-icon {
-  color: var(--color-text-secondary, #6b7280);
+  box-sizing: content-box;
+  padding: 15px;
+  color: var(--color-text-secondary);
   transition: transform 0.2s ease;
   flex-shrink: 0;
 }
@@ -237,36 +200,55 @@ const statusColor = computed(() => {
 }
 
 .details-panel {
-  border-top: 1px solid var(--color-border, #e5e7eb);
   overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--color-divider);
 }
 
 .details-content {
   padding: 12px 16px;
 }
 
+.details-content[role='alert'] {
+  margin: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-error) 12%, transparent);
+  color: var(--color-error-ink);
+  font-size: 14px;
+}
+
+.details-content[role='alert'] p {
+  margin: 0 0 8px;
+}
+
+.details-content[role='alert'] .sync-now-btn {
+  background: var(--color-bg-primary);
+  color: var(--color-error-ink);
+}
+
 .detail-message {
-  font-size: 12px;
-  color: var(--color-text-secondary, #6b7280);
+  font-size: 14px;
+  color: var(--color-text-secondary);
   margin: 0 0 12px;
   line-height: 1.5;
 }
 
 .sync-now-btn {
   width: 100%;
-  padding: 10px;
-  background-color: var(--color-primary, #10b981);
-  color: white;
+  min-height: 48px;
+  padding: 0 16px;
+  background-color: var(--color-accent);
+  color: #fff;
   border: none;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
+  border-radius: var(--radius-full, 999px);
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
   transition: opacity 0.2s ease;
 }
 
 .sync-now-btn:active {
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
 /* Transitions */
@@ -278,7 +260,7 @@ const statusColor = computed(() => {
 .slide-up-enter-from,
 .slide-up-leave-to {
   opacity: 0;
-  transform: translateX(-50%) translateY(20px);
+  transform: translateX(-50%) translateY(-20px);
 }
 
 .expand-enter-active,
@@ -294,6 +276,6 @@ const statusColor = computed(() => {
 
 .expand-enter-to,
 .expand-leave-from {
-  max-height: 150px;
+  max-height: 320px;
 }
 </style>

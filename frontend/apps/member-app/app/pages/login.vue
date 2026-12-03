@@ -45,6 +45,8 @@ const otpSent = ref(false)
 const countdown = ref(0)
 const devOtp = ref('')
 
+const inOtpStep = computed(() => loginMethod.value === 'phone' && otpStep.value === 'otp')
+
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 
 const error = ref('')
@@ -159,932 +161,366 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="login-page">
-    <!-- 背景裝飾 -->
-    <div class="bg-decoration">
-      <div class="bg-gradient"></div>
-      <div class="bg-pattern"></div>
-      <div class="bg-glow"></div>
-    </div>
-
-    <!-- 主要內容 -->
-    <div class="login-wrapper">
-      <!-- Logo 區域 -->
-      <header class="login-header">
-        <div class="logo-container">
-          <div class="logo-icon">
-            <!-- 健身啞鈴圖標 -->
-            <svg viewBox="0 0 48 48" fill="none">
-              <rect x="4" y="18" width="8" height="12" rx="2" fill="currentColor" />
-              <rect x="36" y="18" width="8" height="12" rx="2" fill="currentColor" />
-              <rect x="10" y="14" width="6" height="20" rx="2" fill="currentColor" />
-              <rect x="32" y="14" width="6" height="20" rx="2" fill="currentColor" />
-              <rect x="14" y="21" width="20" height="6" rx="1" fill="currentColor" />
-            </svg>
-          </div>
-          <div class="logo-text">
-            <h1>GYM NEXUS</h1>
-            <p>會員登入</p>
-          </div>
+  <main class="page--stage">
+    <!-- 品牌 hero -->
+    <section class="card--ink brand rise">
+      <svg class="rings" viewBox="0 0 320 320" aria-hidden="true">
+        <circle cx="160" cy="160" r="150" />
+        <circle cx="160" cy="160" r="112" />
+        <circle cx="160" cy="160" r="74" />
+        <circle v-if="!inOtpStep" class="arc" cx="160" cy="160" r="112" />
+      </svg>
+      <template v-if="!inOtpStep">
+        <div class="mark">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11" />
+          </svg>
         </div>
-      </header>
+        <h1 class="wordmark">Gym Nexus</h1>
+        <p>會員登入</p>
+      </template>
+      <template v-else>
+        <button type="button" class="icon-btn back-icon" aria-label="返回" @click="goBackToPhone">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <h1 class="otp-title">輸入驗證碼</h1>
+        <p>驗證碼已發送至 <span class="num phone-num">{{ phone }}</span></p>
+      </template>
+    </section>
 
-      <!-- 登入卡片 -->
-      <main class="login-card">
-        <!-- 登入方式切換 Tab -->
-        <div class="login-tabs">
-          <button
-            class="tab-btn"
-            :class="{ active: loginMethod === 'email' }"
-            @click="loginMethod = 'email'"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="2" y="4" width="20" height="16" rx="2" />
-              <path d="m22 6-10 7L2 6" />
-            </svg>
-            電子郵件
-          </button>
-          <button
-            class="tab-btn"
-            :class="{ active: loginMethod === 'phone' }"
-            @click="loginMethod = 'phone'"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="5" y="2" width="14" height="20" rx="2" />
-              <line x1="12" y1="18" x2="12" y2="18" />
-            </svg>
-            手機驗證
-          </button>
-          <div class="tab-indicator" :class="loginMethod"></div>
-        </div>
+    <section class="card sheet-card rise" style="--i: 2">
+      <div class="segmented sb" role="group" aria-label="登入方式">
+        <button type="button" :aria-pressed="loginMethod === 'email'" @click="loginMethod = 'email'">電子郵件</button>
+        <button type="button" :aria-pressed="loginMethod === 'phone'" @click="loginMethod = 'phone'">手機驗證</button>
+      </div>
 
+      <Transition name="fade-slide" mode="out-in">
         <!-- Email 登入表單 -->
-        <Transition name="fade-slide" mode="out-in">
-          <form
-            v-if="loginMethod === 'email'"
-            key="email"
-            class="login-form"
-            @submit.prevent="handleEmailLogin"
-          >
-            <div class="input-group">
-              <label for="email">帳號（Email 或手機號碼）</label>
-              <div class="input-wrapper">
-                <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
+        <form v-if="loginMethod === 'email'" key="email" class="form" @submit.prevent="handleEmailLogin">
+          <div class="field">
+            <label class="field__label" for="email">帳號（Email 或手機號碼）</label>
+            <div class="lead-in">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <input
+                id="email"
+                v-model="email"
+                class="input"
+                type="text"
+                placeholder="Email 或手機號碼 (例如 0911-111-111)"
+                autocomplete="username"
+              />
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field__label" for="password">密碼</label>
+            <div class="lead-in">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <input
+                id="password"
+                v-model="password"
+                class="input"
+                :type="showPassword ? 'text' : 'password'"
+                placeholder="••••••••"
+                autocomplete="current-password"
+              />
+              <button
+                type="button"
+                class="trail"
+                :aria-label="showPassword ? '隱藏密碼' : '顯示密碼'"
+                @click="showPassword = !showPassword"
+              >
+                <svg v-if="!showPassword" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+                  <path d="m1 1 22 22" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="row-end">
+            <NuxtLink to="/auth/forgot-password">忘記密碼？</NuxtLink>
+          </div>
+
+          <p v-if="error" class="alert alert--error error-message" role="alert">{{ error }}</p>
+
+          <button type="submit" class="btn btn-primary btn-large btn-block" :disabled="emailLoading">
+            <span v-if="!emailLoading">登入</span>
+            <span v-else class="loading-spinner"></span>
+          </button>
+        </form>
+
+        <!-- Phone OTP 表單 -->
+        <form
+          v-else
+          key="phone"
+          class="form"
+          @submit.prevent="otpStep === 'phone' ? sendOtp() : handleOtpLogin()"
+        >
+          <template v-if="otpStep === 'phone'">
+            <div class="field">
+              <label class="field__label" for="phone">手機號碼</label>
+              <div class="lead-in">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5" y="2" width="14" height="20" rx="2" />
+                  <path d="M12 18h.01" />
                 </svg>
                 <input
-                  id="email"
-                  v-model="email"
-                  type="text"
-                  placeholder="Email 或手機號碼 (例如 0911-111-111)"
-                  autocomplete="username"
+                  id="phone"
+                  v-model="phone"
+                  class="input"
+                  type="tel"
+                  placeholder="0912 345 678"
+                  inputmode="tel"
+                  autocomplete="tel"
                 />
               </div>
             </div>
 
-            <div class="input-group">
-              <label for="password">密碼</label>
-              <div class="input-wrapper">
-                <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="3" y="11" width="18" height="11" rx="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-                <input
-                  id="password"
-                  v-model="password"
-                  :type="showPassword ? 'text' : 'password'"
-                  placeholder="••••••••"
-                  autocomplete="current-password"
-                />
-                <button
-                  type="button"
-                  class="password-toggle"
-                  @click="showPassword = !showPassword"
-                >
-                  <svg v-if="!showPassword" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                    <line x1="1" y1="1" x2="23" y2="23" />
-                  </svg>
-                </button>
-              </div>
-            </div>
+            <p v-if="error" class="alert alert--error error-message" role="alert">{{ error }}</p>
 
-            <div class="form-footer">
-              <NuxtLink to="/auth/forgot-password" class="forgot-link">忘記密碼？</NuxtLink>
-            </div>
-
-            <p v-if="error" class="error-message">{{ error }}</p>
-
-            <button type="submit" class="submit-btn" :disabled="emailLoading">
-              <span v-if="!emailLoading">登入</span>
+            <button type="submit" class="btn btn-primary btn-large btn-block" :disabled="otpLoading">
+              <span v-if="!otpLoading">發送驗證碼</span>
               <span v-else class="loading-spinner"></span>
             </button>
-          </form>
+          </template>
 
-          <!-- Phone OTP 表單 -->
-          <form
-            v-else
-            key="phone"
-            class="login-form"
-            @submit.prevent="otpStep === 'phone' ? sendOtp() : handleOtpLogin()"
-          >
-            <!-- 手機號碼輸入 -->
-            <template v-if="otpStep === 'phone'">
-              <div class="input-group">
-                <label for="phone">手機號碼</label>
-                <div class="input-wrapper">
-                  <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="5" y="2" width="14" height="20" rx="2" />
-                    <line x1="12" y1="18" x2="12" y2="18" />
+          <template v-else>
+            <div class="field">
+              <label class="field__label" for="otp">驗證碼</label>
+              <div class="otp">
+                <span
+                  v-for="i in 6"
+                  :key="i"
+                  aria-hidden="true"
+                  :class="{ cur: otp.length === i - 1 }"
+                >{{ otp[i - 1] ?? '' }}</span>
+                <input
+                  id="otp"
+                  v-model="otp"
+                  class="otp__input"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  maxlength="6"
+                  autocomplete="one-time-code"
+                />
+              </div>
+            </div>
+
+            <p v-if="devOtp" class="alert alert--info">
+              <b>測試驗證碼</b>&nbsp;&nbsp;<span class="num">{{ devOtp }}</span>
+            </p>
+
+            <p v-if="error" class="alert alert--error error-message" role="alert">{{ error }}</p>
+
+            <button type="submit" class="btn btn-primary btn-large btn-block" :disabled="isLoading">
+              <span v-if="!isLoading">驗證並登入</span>
+              <span v-else class="loading-spinner"></span>
+            </button>
+
+            <div class="resend">
+              <button v-if="countdown <= 0" type="button" class="btn btn-tinted-gray" @click="sendOtp">
+                重新發送驗證碼
+              </button>
+              <template v-else>
+                <span class="timer">
+                  <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+                    <circle cx="16" cy="16" r="13" fill="none" stroke="var(--color-bg-tertiary)" stroke-width="3" />
+                    <circle
+                      cx="16" cy="16" r="13" fill="none" stroke="var(--color-accent)" stroke-width="3"
+                      stroke-linecap="round" stroke-dasharray="81.7"
+                      :stroke-dashoffset="81.7 * (1 - countdown / 60)"
+                    />
                   </svg>
-                  <input
-                    id="phone"
-                    v-model="phone"
-                    type="tel"
-                    placeholder="0912 345 678"
-                    inputmode="tel"
-                    autocomplete="tel"
-                  />
-                </div>
-              </div>
+                  <b>{{ countdown }}</b>
+                </span>
+                秒後可重新發送驗證碼
+              </template>
+            </div>
+          </template>
+        </form>
+      </Transition>
 
-              <p v-if="error" class="error-message">{{ error }}</p>
+      <div class="or">或使用以下方式登入</div>
 
-              <button type="submit" class="submit-btn" :disabled="otpLoading">
-                <span v-if="!otpLoading">發送驗證碼</span>
-                <span v-else class="loading-spinner"></span>
-              </button>
-            </template>
+      <div class="social">
+        <button
+          v-for="provider in availableProviders"
+          :key="provider.id"
+          type="button"
+          :class="`social-btn-${provider.id}`"
+          :disabled="loadingProvider !== null"
+          @click="handleSocialLogin(provider.id)"
+        >
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            :fill="provider.id === 'google' ? 'none' : 'currentColor'"
+            aria-hidden="true"
+            v-html="socialIcons[provider.id as keyof typeof socialIcons]"
+          />
+          {{ provider.name }}
+        </button>
+      </div>
 
-            <!-- OTP 驗證碼輸入 -->
-            <template v-else>
-              <button type="button" class="back-btn" @click="goBackToPhone">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M19 12H5M12 19l-7-7 7-7" />
-                </svg>
-                返回
-              </button>
+      <p class="signup">還沒有帳號？<a href="#">聯繫客服開通</a></p>
+    </section>
 
-              <p class="otp-sent-hint">
-                驗證碼已發送至 <strong>{{ phone }}</strong>
-              </p>
-
-              <p v-if="devOtp" class="dev-otp-hint">
-                <span class="dev-badge">測試驗證碼</span> <strong>{{ devOtp }}</strong>
-              </p>
-
-              <div class="input-group">
-                <label for="otp">驗證碼</label>
-                <div class="input-wrapper otp-input-wrapper">
-                  <input
-                    id="otp"
-                    v-model="otp"
-                    type="text"
-                    class="otp-input"
-                    placeholder="• • • •"
-                    inputmode="numeric"
-                    pattern="[0-9]*"
-                    maxlength="6"
-                    autocomplete="one-time-code"
-                  />
-                </div>
-              </div>
-
-              <p v-if="error" class="error-message">{{ error }}</p>
-
-              <button type="submit" class="submit-btn" :disabled="isLoading">
-                <span v-if="!isLoading">驗證並登入</span>
-                <span v-else class="loading-spinner"></span>
-              </button>
-
-              <div class="resend-section">
-                <button
-                  v-if="countdown <= 0"
-                  type="button"
-                  class="resend-btn"
-                  @click="sendOtp"
-                >
-                  重新發送驗證碼
-                </button>
-                <p v-else class="countdown-text">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="10" />
-                    <polyline points="12,6 12,12 16,14" />
-                  </svg>
-                  {{ countdown }} 秒後可重新發送
-                </p>
-              </div>
-            </template>
-          </form>
-        </Transition>
-
-        <!-- 分隔線 -->
-        <div class="divider">
-          <span>或使用以下方式登入</span>
-        </div>
-
-        <!-- 社群登入按鈕 -->
-        <div class="social-buttons">
-          <button
-            v-for="provider in availableProviders"
-            :key="provider.id"
-            class="social-btn"
-            :class="`social-btn-${provider.id}`"
-            :disabled="loadingProvider !== null"
-            @click="handleSocialLogin(provider.id)"
-          >
-            <svg
-              class="social-icon"
-              viewBox="0 0 24 24"
-              :fill="provider.id === 'google' ? 'none' : 'currentColor'"
-              v-html="socialIcons[provider.id as keyof typeof socialIcons]"
-            />
-            <span class="social-label">{{ provider.name }}</span>
-          </button>
-        </div>
-
-        <!-- 註冊提示 -->
-        <p class="signup-hint">
-          還沒有帳號？<a href="#">聯繫客服開通</a>
-        </p>
-      </main>
-
-      <!-- Footer -->
-      <footer class="login-footer">
-        <p>© 2025 Gym Nexus. All rights reserved.</p>
-      </footer>
-    </div>
-  </div>
+    <p class="foot">© 2026 Gym Nexus. All rights reserved.</p>
+  </main>
 </template>
 
 <style scoped>
-@import url('https://api.fontshare.com/v2/css?f[]=clash-display@500,600,700&display=swap');
-
-/* ============================================
-   DESIGN SYSTEM - Premium Fitness Aesthetic
-   ============================================ */
-
-/* Custom Properties - Dark Theme (Default) */
-.login-page {
-  --accent: #FF6B35;
-  --accent-light: #FF8F66;
-  --accent-dark: #E55A2B;
-  --accent-glow: rgba(255, 107, 53, 0.4);
-
-  --bg-deep: #0A0A0F;
-  --bg-card: #141419;
-  --bg-input: #1C1C24;
-  --bg-hover: #252530;
-
-  --text-primary: #FFFFFF;
-  --text-secondary: #8E8E9A;
-  --text-muted: #5A5A66;
-
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-medium: rgba(255, 255, 255, 0.12);
-
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
-
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-
-  /* Font Import - Clash Display */
-  font-family: 'Clash Display', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
-}
-
-/* Light Theme Overrides */
-:root.theme-light .login-page {
-  --bg-deep: #F5F5F7;
-  --bg-card: #FFFFFF;
-  --bg-input: #F0F0F5;
-  --bg-hover: #E8E8ED;
-
-  --text-primary: #1c1c1e;
-  --text-secondary: #86868B;
-  --text-muted: #AEAEB2;
-
-  --border-subtle: rgba(0, 0, 0, 0.06);
-  --border-medium: rgba(0, 0, 0, 0.12);
-
-  --accent-glow: rgba(255, 107, 53, 0.2);
-}
-
-
-/* Base Layout */
-.login-page {
+.page--stage {
   min-height: 100vh;
   min-height: 100dvh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: var(--bg-deep);
+  padding-bottom: 28px;
+  background: var(--color-bg-secondary);
+}
+.brand {
   position: relative;
   overflow: hidden;
+  border-radius: 0 0 40px 40px;
+  padding: 76px 28px 84px;
 }
-
-/* Background Decoration */
-.bg-decoration {
+.rings {
   position: absolute;
-  inset: 0;
+  right: -110px;
+  top: -110px;
+  width: 320px;
+  height: 320px;
+  color: #fff;
   pointer-events: none;
 }
-
-.bg-gradient {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(255, 107, 53, 0.15) 0%, transparent 50%),
-    radial-gradient(ellipse 60% 40% at 100% 100%, rgba(255, 143, 102, 0.08) 0%, transparent 40%);
+.rings circle { fill: none; stroke: currentColor; stroke-opacity: 0.09; }
+.rings .arc {
+  stroke: var(--color-accent);
+  stroke-opacity: 0.9;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 90 400;
+  transform-origin: 160px 160px;
+  animation: spin 14s linear infinite;
 }
-
-.bg-pattern {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-  background-size: 60px 60px;
-  mask-image: radial-gradient(ellipse at center, black 20%, transparent 70%);
-}
-
-:root.theme-light .bg-pattern {
-  background-image:
-    linear-gradient(rgba(0, 0, 0, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 0, 0, 0.03) 1px, transparent 1px);
-}
-
-.bg-glow {
-  position: absolute;
-  top: -200px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 600px;
-  height: 600px;
-  background: radial-gradient(circle, var(--accent-glow) 0%, transparent 60%);
-  filter: blur(80px);
-  opacity: 0.5;
-  animation: pulse-glow 4s ease-in-out infinite;
-}
-
-@keyframes pulse-glow {
-  0%, 100% { opacity: 0.5; transform: translateX(-50%) scale(1); }
-  50% { opacity: 0.7; transform: translateX(-50%) scale(1.1); }
-}
-
-/* Content Wrapper */
-.login-wrapper {
-  width: 100%;
-  max-width: 420px;
+.mark {
   position: relative;
-  z-index: 1;
-  animation: fade-up 0.6s var(--ease-out) both;
-}
-
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Header */
-.login-header {
-  text-align: center;
-  margin-bottom: 32px;
-}
-
-.logo-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.logo-icon {
-  width: 64px;
-  height: 64px;
-  color: var(--accent);
-  animation: float 3s ease-in-out infinite;
-}
-
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
-
-.logo-icon svg {
-  width: 100%;
-  height: 100%;
-}
-
-.logo-text h1 {
-  font-family: 'Clash Display', sans-serif;
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.logo-text p {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin: 4px 0 0;
-  letter-spacing: 0.05em;
-}
-
-/* Login Card */
-.login-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
-  padding: 32px 28px;
-  backdrop-filter: blur(20px);
-  box-shadow:
-    0 4px 24px rgba(0, 0, 0, 0.4),
-    0 1px 0 rgba(255, 255, 255, 0.05) inset;
-}
-
-/* Login Tabs */
-.login-tabs {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  background: var(--bg-input);
-  padding: 4px;
-  border-radius: var(--radius-md);
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(160deg, #2f93ff, #0062cc);
+  box-shadow: 0 8px 24px rgba(10, 132, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.wordmark {
   position: relative;
-  margin-bottom: 28px;
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 46px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  margin: 22px 0 10px;
 }
+.otp-title { position: relative; color: #fff; font-size: 30px; line-height: 1.2; margin: 18px 0 6px; }
+.brand p { position: relative; margin: 0; font-size: 17px; color: rgba(245, 245, 247, 0.72); }
+.phone-num { color: #fff; font-weight: 600; }
+.back-icon { position: relative; width: 44px; height: 44px; background: rgba(255, 255, 255, 0.14); color: #fff; }
 
-.tab-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px 16px;
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.25s var(--ease-out);
+.sheet-card {
   position: relative;
-  z-index: 1;
+  z-index: 2;
+  margin: -36px 16px 0;
+  padding: 24px 20px 22px;
+  border-radius: 28px;
+  box-shadow: var(--shadow-xl);
+}
+.sb { display: flex; width: 100%; }
+.sb button { flex: 1; height: 40px; }
+.form { display: flex; flex-direction: column; gap: 18px; margin-top: 20px; }
+
+.lead-in { position: relative; }
+.lead-in > svg:first-child {
+  position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+  color: var(--color-text-secondary); pointer-events: none;
+}
+.lead-in .input { padding-left: 44px; }
+.lead-in .trail {
+  position: absolute; right: 2px; top: 0; width: 44px; height: 44px;
+  display: grid; place-items: center; border: 0; background: none;
+  color: var(--color-text-secondary); cursor: pointer;
 }
 
-.tab-btn svg {
-  width: 18px;
-  height: 18px;
+.row-end { display: flex; justify-content: flex-end; margin-top: -6px; }
+.row-end a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px;
+  font-size: 14px; font-weight: 500; color: var(--color-accent); text-decoration: none;
 }
 
-.tab-btn.active {
-  color: var(--text-primary);
+.otp { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.otp span {
+  height: 56px; border-radius: 14px; background: var(--color-bg-tertiary);
+  display: grid; place-items: center;
+  font: 700 24px/1 var(--font-display); font-variant-numeric: tabular-nums;
+}
+.otp span.cur { background: var(--color-bg-primary); box-shadow: inset 0 0 0 1.5px var(--color-accent), var(--ring-focus); }
+.otp__input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: text; }
+
+.resend {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  font-size: 14px; color: var(--color-text-secondary);
+}
+.timer { position: relative; width: 32px; height: 32px; }
+.timer svg { transform: rotate(-90deg); }
+.timer b {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; color: var(--color-text-primary);
 }
 
-.tab-indicator {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  width: calc(50% - 4px);
-  height: calc(100% - 8px);
-  background: var(--bg-hover);
-  border-radius: var(--radius-sm);
-  transition: transform 0.3s var(--ease-spring);
+.or {
+  display: flex; align-items: center; gap: 14px; margin: 22px 0 16px;
+  font-size: 13px; color: var(--color-text-secondary);
 }
-
-.tab-indicator.phone {
-  transform: translateX(100%);
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--color-divider); }
+.social { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.social button {
+  height: 50px; border: 0; border-radius: 99px; background: var(--color-bg-tertiary);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  font: 600 14px/1 var(--font-body); color: var(--color-text-primary); cursor: pointer;
+  transition: transform 0.2s ease-out;
 }
-
-/* Form Styles */
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.input-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.input-group label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  letter-spacing: 0.02em;
-}
-
-.input-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.input-icon {
-  position: absolute;
-  left: 14px;
-  width: 20px;
-  height: 20px;
-  color: var(--text-muted);
-  pointer-events: none;
-  transition: color 0.2s;
-}
-
-.input-wrapper:focus-within .input-icon {
-  color: var(--accent);
-}
-
-.input-wrapper input {
-  width: 100%;
-  padding: 14px 14px 14px 46px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  font-size: 16px;
-  color: var(--text-primary);
-  transition: all 0.2s var(--ease-out);
-  outline: none;
-}
-
-.input-wrapper input::placeholder {
-  color: var(--text-muted);
-}
-
-.input-wrapper input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
-}
-
-.password-toggle {
-  position: absolute;
-  right: 12px;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: color 0.2s;
-}
-
-.password-toggle:hover {
-  color: var(--text-secondary);
-}
-
-.password-toggle svg {
-  width: 20px;
-  height: 20px;
-}
-
-.form-footer {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: -8px;
-}
-
-.forgot-link {
-  font-size: 13px;
-  color: var(--accent);
-  text-decoration: none;
-  transition: opacity 0.2s;
-}
-
-.forgot-link:hover {
-  opacity: 0.8;
-}
-
-/* OTP Input */
-.otp-input-wrapper {
-  justify-content: center;
-}
-
-.otp-input {
-  text-align: center;
-  font-size: 28px !important;
-  font-weight: 600;
-  letter-spacing: 12px;
-  padding: 16px 20px !important;
-  font-family: 'Clash Display', monospace;
-}
-
-.back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 14px;
-  cursor: pointer;
-  padding: 0;
-  margin-bottom: 8px;
-  transition: color 0.2s;
-}
-
-.back-btn:hover {
-  color: var(--text-primary);
-}
-
-.back-btn svg {
-  width: 18px;
-  height: 18px;
-}
-
-.otp-sent-hint {
-  font-size: 14px;
-  color: var(--text-secondary);
-  text-align: center;
-  margin-bottom: 8px;
-}
-
-.otp-sent-hint strong {
-  color: var(--text-primary);
-}
-
-.dev-otp-hint {
-  font-size: 13px;
-  color: #10B981;
-  background: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.2);
-  border-radius: 8px;
-  padding: 8px 12px;
-  text-align: center;
-  margin-bottom: 12px;
-}
-
-.dev-badge {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: #10B981;
-  color: #FFFFFF;
-  margin-right: 6px;
-}
-
-.resend-section {
-  text-align: center;
-}
-
-.resend-btn {
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-
-.resend-btn:hover {
-  opacity: 0.8;
-}
-
-.countdown-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.countdown-text svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* Error Message */
-.error-message {
-  font-size: 13px;
-  color: #FF4757;
-  text-align: center;
-  padding: 10px 14px;
-  background: rgba(255, 71, 87, 0.1);
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 71, 87, 0.2);
-}
-
-/* Submit Button */
-.submit-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 16px 24px;
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 16px;
-  font-weight: 600;
-  color: white;
-  cursor: pointer;
-  transition: all 0.2s var(--ease-out);
-  box-shadow:
-    0 4px 16px rgba(255, 107, 53, 0.3),
-    0 1px 0 rgba(255, 255, 255, 0.15) inset;
-}
-
-.submit-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow:
-    0 6px 24px rgba(255, 107, 53, 0.4),
-    0 1px 0 rgba(255, 255, 255, 0.15) inset;
-}
-
-.submit-btn:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.submit-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
+.social button:active { transform: scale(0.97); }
+.social button:disabled { opacity: 0.5; cursor: not-allowed; }
+.social-btn-line svg { color: #06c755; }
+.signup { text-align: center; font-size: 14px; color: var(--color-text-secondary); margin: 18px 0 0; }
+.signup a { color: var(--color-accent); font-weight: 600; text-decoration: none; }
+.foot { text-align: center; font-size: 12px; color: var(--color-text-secondary); margin: 22px 0 0; }
 
 .loading-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.4); border-top-color: #fff;
+  animation: spin 0.7s linear infinite;
 }
+.fade-slide-enter-active, .fade-slide-leave-active { transition: opacity 0.25s ease-out, transform 0.25s ease-out; }
+.fade-slide-enter-from { opacity: 0; transform: translateX(12px); }
+.fade-slide-leave-to { opacity: 0; transform: translateX(-12px); }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Divider */
-.divider {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 28px 0;
-}
-
-.divider::before,
-.divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border-medium);
-}
-
-.divider span {
-  font-size: 12px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
-
-/* Social Buttons */
-.social-buttons {
-  display: flex;
-  gap: 12px;
-}
-
-.social-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 14px 12px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all 0.2s var(--ease-out);
-}
-
-.social-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: var(--border-medium);
-  transform: translateY(-2px);
-}
-
-.social-btn:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.social-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.social-icon {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-}
-
-.social-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-/* Social Button Colors */
-.social-btn-line {
-  color: #06C755;
-}
-
-.social-btn-google .social-icon {
-  color: var(--text-primary);
-}
-
-.social-btn-apple {
-  color: var(--text-primary);
-}
-
-/* Hide labels on small screens */
-@media (max-width: 380px) {
-  .social-label {
-    display: none;
-  }
-
-  .social-btn {
-    padding: 14px;
-  }
-}
-
-/* Signup Hint */
-.signup-hint {
-  text-align: center;
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-top: 24px;
-}
-
-.signup-hint a {
-  color: var(--accent);
-  text-decoration: none;
-  font-weight: 500;
-}
-
-.signup-hint a:hover {
-  text-decoration: underline;
-}
-
-/* Footer */
-.login-footer {
-  text-align: center;
-  margin-top: 32px;
-}
-
-.login-footer p {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-/* Transitions */
-.fade-slide-enter-active,
-.fade-slide-leave-active {
-  transition: all 0.25s var(--ease-out);
-}
-
-.fade-slide-enter-from {
-  opacity: 0;
-  transform: translateX(16px);
-}
-
-.fade-slide-leave-to {
-  opacity: 0;
-  transform: translateX(-16px);
-}
-
-/* Safe Area */
-@supports (padding: env(safe-area-inset-bottom)) {
-  .login-page {
-    padding-bottom: calc(24px + env(safe-area-inset-bottom));
-  }
-}
-
-/* PWA Standalone */
-@media (display-mode: standalone) {
-  .login-header {
-    padding-top: env(safe-area-inset-top);
-  }
+@media (prefers-reduced-motion: reduce) {
+  .rings .arc, .loading-spinner { animation: none; }
 }
 </style>

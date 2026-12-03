@@ -28,6 +28,13 @@ const {
 } = usePayroll()
 const { canViewHr, canManagePayroll } = useHrAccess()
 
+// contract §6: previous-month fields may be absent while the backend lags
+const diffLabel = computed(() => {
+  const d = currentSalaryRecord.value?.net_salary_diff
+  if (d == null || !currentSalaryRecord.value?.previous_period) return ''
+  return `較上月 ${d >= 0 ? '+' : '-'}${formatCurrency(Math.abs(d))}`
+})
+
 const isEditing = ref(false)
 const editForm = ref({
   overtime_hours: 0,
@@ -67,6 +74,17 @@ const netSalaryPreview = computed(() => {
   const deductions = Number(editForm.value.deductions) || 0
   return Math.round((base + overtime + commission + bonus - deductions) * 100) / 100
 })
+
+const incomeSubtotal = computed(() => {
+  const r = currentSalaryRecord.value
+  if (!r) return 0
+  if (isEditing.value) return netSalaryPreview.value + (Number(editForm.value.deductions) || 0)
+  return (r.base_salary || 0) + (r.overtime_pay || 0) + (r.commission || 0) + (r.bonus || 0)
+})
+const displayNet = computed(() => isEditing.value ? netSalaryPreview.value : currentSalaryRecord.value?.net_salary || 0)
+
+const FLOW = ['薪資已建立', '待審核', '已核准', '已發放']
+const flowStage = computed(() => ({ PENDING: 1, APPROVED: 2, PAID: 4 })[currentSalaryRecord.value?.status ?? 'PENDING'])
 
 // Save edits
 const saveEdits = async () => {
@@ -123,15 +141,16 @@ const handlePaid = async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="page">
     <PageHeader
       :title="currentSalaryRecord?.employee?.full_name ? `${currentSalaryRecord.employee.full_name} - ${currentSalaryRecord.period}` : '載入中...'"
       description="薪資明細與調整"
       back-to="/hr/payroll"
+      back-label="薪資管理"
     >
       <template v-if="canManagePayroll" #actions>
         <template v-if="currentSalaryRecord?.status === 'PENDING'">
-          <button class="btn btn-secondary" @click="isEditing = !isEditing">
+          <button class="btn btn-tinted-gray" @click="isEditing = !isEditing">
             {{ isEditing ? '取消' : '調整' }}
           </button>
           <button class="btn btn-primary" @click="handleApprove">
@@ -157,139 +176,114 @@ const handlePaid = async () => {
 
     <LoadingState v-else-if="isLoading" />
 
-    <template v-else-if="currentSalaryRecord">
-      <div class="salary-grid">
-        <!-- Employee Info -->
-        <div class="info-card">
-          <div class="employee-header">
-            <AppAvatar :name="currentSalaryRecord.employee?.full_name || '?'" size="lg" variant="blue" />
-            <div class="employee-details">
-              <span class="employee-name">{{ currentSalaryRecord.employee?.full_name }}</span>
-              <span class="employee-code">{{ currentSalaryRecord.employee?.employee_code }}</span>
+    <div v-else-if="currentSalaryRecord" class="slipwrap">
+      <div class="stack">
+        <article class="card slip rise" aria-label="薪資單">
+          <div class="slip__head">
+            <span class="avatar avatar--lavender">{{ (currentSalaryRecord.employee?.full_name || '?').charAt(0) }}</span>
+            <div>
+              <h2>{{ currentSalaryRecord.employee?.full_name }}</h2>
+              <span class="caption num">{{ currentSalaryRecord.employee?.employee_code }}</span>
             </div>
             <AppBadge
               :label="getStatusLabel(currentSalaryRecord.status)"
               :variant="getStatusVariant(currentSalaryRecord.status)"
             />
-          </div>
-
-          <div class="info-list">
-            <div class="info-row">
-              <span class="info-label">薪資期間</span>
-              <span class="info-value">{{ currentSalaryRecord.period }}</span>
-            </div>
-            <div v-if="currentSalaryRecord.employee?.job_title" class="info-row">
-              <span class="info-label">職稱</span>
-              <span class="info-value">{{ currentSalaryRecord.employee.job_title.name }}</span>
-            </div>
-            <div v-if="currentSalaryRecord.employee?.branch" class="info-row">
-              <span class="info-label">分店</span>
-              <span class="info-value">{{ currentSalaryRecord.employee.branch.name }}</span>
+            <div class="slip__meta">
+              <small>薪資期間</small>
+              <b>{{ currentSalaryRecord.period }}</b>
             </div>
           </div>
-        </div>
+          <dl class="slip__info">
+            <div v-if="currentSalaryRecord.employee?.job_title">
+              <dt>職稱</dt><dd>{{ currentSalaryRecord.employee.job_title.name }}</dd>
+            </div>
+            <div v-if="currentSalaryRecord.employee?.branch">
+              <dt>分店</dt><dd>{{ currentSalaryRecord.employee.branch.name }}</dd>
+            </div>
+            <div>
+              <dt>員工編號</dt><dd class="num">{{ currentSalaryRecord.employee?.employee_code }}</dd>
+            </div>
+          </dl>
+          <div class="slip__tear" />
 
-        <!-- Net Salary Card -->
-        <div class="net-card">
-          <span class="net-label">實發金額</span>
-          <span class="net-value">
-            {{ formatCurrency(isEditing ? netSalaryPreview : currentSalaryRecord.net_salary || 0) }}
-          </span>
-          <span v-if="isEditing" class="net-hint">預覽金額</span>
-        </div>
-
-        <!-- Salary Breakdown -->
-        <div class="breakdown-card">
-          <h3 class="card-title">薪資明細</h3>
-
-          <div class="breakdown-section">
-            <h4 class="section-title">收入</h4>
-            <div class="breakdown-row">
-              <span class="row-label">底薪</span>
-              <span class="row-value">{{ formatCurrency(currentSalaryRecord.base_salary || 0) }}</span>
+          <div class="slip__sec">
+            <div class="slip__label"><span>收入</span><span>金額 (TWD)</span></div>
+            <div class="slip__row">
+              <span>底薪</span>
+              <span class="amt">{{ formatCurrency(currentSalaryRecord.base_salary || 0) }}</span>
             </div>
-            <div class="breakdown-row">
-              <span class="row-label">
-                加班費
-                <template v-if="!isEditing">
-                  ({{ currentSalaryRecord.overtime_hours || 0 }} 小時)
-                </template>
-              </span>
-              <template v-if="isEditing">
-                <FormInput
-                  v-model="editForm.overtime_hours"
-                  type="number"
-                  :min="0"
-                  class="inline-input"
-                />
-              </template>
-              <span v-else class="row-value">{{ formatCurrency(currentSalaryRecord.overtime_pay || 0) }}</span>
+            <div class="slip__row">
+              <span>加班費<small v-if="!isEditing">{{ currentSalaryRecord.overtime_hours || 0 }} 小時</small></span>
+              <FormInput v-if="isEditing" v-model="editForm.overtime_hours" type="number" :min="0" class="inline-input" />
+              <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.overtime_pay || 0) }}</span>
             </div>
-            <div class="breakdown-row">
-              <span class="row-label">業績獎金</span>
-              <span class="row-value">{{ formatCurrency(currentSalaryRecord.commission || 0) }}</span>
+            <div class="slip__row">
+              <span>業績獎金</span>
+              <span class="amt">{{ formatCurrency(currentSalaryRecord.commission || 0) }}</span>
             </div>
-            <div class="breakdown-row">
-              <span class="row-label">其他獎金</span>
-              <template v-if="isEditing">
-                <FormInput
-                  v-model="editForm.bonus"
-                  type="number"
-                  :min="0"
-                  class="inline-input"
-                />
-              </template>
-              <span v-else class="row-value">{{ formatCurrency(currentSalaryRecord.bonus || 0) }}</span>
+            <div class="slip__row">
+              <span>其他獎金</span>
+              <FormInput v-if="isEditing" v-model="editForm.bonus" type="number" :min="0" class="inline-input" />
+              <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.bonus || 0) }}</span>
             </div>
+            <div class="slip__sub"><span>收入小計</span><span class="amt">{{ formatCurrency(incomeSubtotal) }}</span></div>
           </div>
 
-          <div class="breakdown-section">
-            <h4 class="section-title">扣款</h4>
-            <div class="breakdown-row">
-              <span class="row-label">扣款項目</span>
-              <template v-if="isEditing">
-                <FormInput
-                  v-model="editForm.deductions"
-                  type="number"
-                  :min="0"
-                  class="inline-input"
-                />
-              </template>
-              <span v-else class="row-value deduction">-{{ formatCurrency(currentSalaryRecord.deductions || 0) }}</span>
+          <div class="slip__sec slip__sec--tight">
+            <div class="slip__label"><span>扣款</span><span /></div>
+            <div class="slip__row">
+              <span>扣款項目</span>
+              <FormInput v-if="isEditing" v-model="editForm.deductions" type="number" :min="0" class="inline-input" />
+              <span v-else class="amt neg">-{{ formatCurrency(currentSalaryRecord.deductions || 0) }}</span>
             </div>
           </div>
-
-          <div class="breakdown-total">
-            <span class="total-label">實發金額</span>
-            <span class="total-value">{{ formatCurrency(isEditing ? netSalaryPreview : currentSalaryRecord.net_salary || 0) }}</span>
+          <div class="slip__tear slip__tear--gap" />
+          <div class="slip__total">
+            <b>實發金額</b>
+            <span class="amt">{{ formatCurrency(displayNet) }}</span>
           </div>
-        </div>
+        </article>
 
-        <!-- Notes -->
-        <div class="notes-card">
-          <h3 class="card-title">備註</h3>
-          <template v-if="isEditing">
-            <FormTextarea
-              v-model="editForm.notes"
-              :rows="3"
-              placeholder="輸入備註..."
-            />
-          </template>
-          <template v-else>
-            <p v-if="currentSalaryRecord.notes" class="notes-text">
-              {{ currentSalaryRecord.notes }}
-            </p>
-            <p v-else class="notes-empty">無備註</p>
-          </template>
-        </div>
+        <section class="card card-pad rise">
+          <div class="card__header"><h2 class="card__title">備註</h2></div>
+          <FormTextarea v-if="isEditing" v-model="editForm.notes" :rows="3" placeholder="輸入備註..." />
+          <p v-else-if="currentSalaryRecord.notes" class="notes-text">{{ currentSalaryRecord.notes }}</p>
+          <p v-else class="text-secondary notes-empty">無備註</p>
+        </section>
 
-        <!-- Edit Actions -->
         <div v-if="isEditing" class="edit-actions">
-          <button class="btn btn-secondary" @click="isEditing = false">取消</button>
+          <button class="btn btn-tinted-gray" @click="isEditing = false">取消</button>
           <button class="btn btn-primary" @click="saveEdits">儲存變更</button>
         </div>
       </div>
-    </template>
+
+      <aside class="stack">
+        <section class="card--ink rise">
+          <span class="eyebrow">實發金額</span>
+          <div class="ink-num">
+            <span class="display-number">{{ Math.round(displayNet).toLocaleString('zh-TW') }}<small>TWD</small></span>
+          </div>
+          <span v-if="isEditing" class="caption">預覽金額</span>
+          <span v-else-if="diffLabel" class="caption">{{ diffLabel }}</span>
+          <ol class="flow" aria-label="審核進度">
+            <li
+              v-for="(label, i) in FLOW"
+              :key="label"
+              :class="{ 'is-done': i < flowStage, 'is-now': i === flowStage }"
+            >
+              <i>
+                <svg v-if="i < flowStage" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
+                <template v-else>{{ i + 1 }}</template>
+              </i>{{ label }}
+            </li>
+          </ol>
+          <div v-if="canManagePayroll && currentSalaryRecord.status === 'PENDING'" class="rcard-actions">
+            <button class="btn btn-primary" @click="handleApprove">核准</button>
+          </div>
+        </section>
+      </aside>
+    </div>
 
     <EmptyState
       v-else
@@ -303,214 +297,57 @@ const handlePaid = async () => {
 </template>
 
 <style scoped>
-.salary-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-xl);
-}
+.slipwrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--card-gap); align-items: start; }
+.stack { display: flex; flex-direction: column; gap: var(--card-gap); }
+.slip { padding: 0; overflow: hidden; border-radius: var(--radius-2xl); }
+.slip__head { display: flex; align-items: center; gap: 16px; padding: 26px 32px; background: var(--color-bg-quaternary); }
+.slip__head .avatar { width: 52px; height: 52px; font-size: 20px; }
+.slip__head h2 { font-size: var(--fs-title-2); margin: 0; }
+.slip__meta { margin-left: auto; text-align: right; }
+.slip__meta small { display: block; font-size: 12px; color: var(--color-text-secondary); }
+.slip__meta b { font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.slip__info { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 18px 32px; margin: 0; }
+.slip__info dt { color: var(--color-text-secondary); font-size: 12px; }
+.slip__info dd { margin: 2px 0 0; font-weight: 600; font-size: 14px; }
+.slip__tear { position: relative; height: 0; margin: 0 22px; border-top: 2px dashed var(--color-divider); }
+.slip__tear--gap { margin-top: 6px; }
+.slip__tear::before, .slip__tear::after { content: ''; position: absolute; top: -12px; width: 22px; height: 22px; border-radius: 50%; background: var(--color-bg-secondary); }
+.slip__tear::before { left: -33px; }
+.slip__tear::after { right: -33px; }
+.slip__sec { padding: 22px 32px 10px; }
+.slip__sec--tight { padding-top: 6px; }
+.slip__label { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--color-text-secondary); margin-bottom: 6px; }
+.slip__row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.slip__row + .slip__row { border-top: 1px solid var(--color-divider); }
+.slip__row small { color: var(--color-text-secondary); font-size: 13px; margin-left: 6px; }
+.amt { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; min-width: 120px; text-align: right; font-size: 16px; }
+.amt.neg { color: var(--color-error-ink); }
+.slip__sub { display: flex; justify-content: space-between; padding: 12px 0 14px; font-size: var(--fs-callout); font-weight: 600; color: var(--color-text-secondary); border-top: 1px solid var(--color-divider); }
+.slip__sub .amt { color: var(--color-text-primary); }
+.slip__total { display: flex; justify-content: space-between; align-items: baseline; padding: 24px 32px; background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.slip__total b { font-size: var(--fs-title-3); }
+.slip__total .amt { font-size: 34px; font-weight: 700; letter-spacing: -0.03em; color: var(--pastel-mint-ink); }
+.inline-input { width: 120px; }
+.notes-text { margin: 0; line-height: 1.6; white-space: pre-wrap; }
+.notes-empty { margin: 0; }
+.edit-actions { display: flex; justify-content: flex-end; gap: var(--space-md); }
+.ink-num { margin: 12px 0 4px; }
+.ink-num .display-number { font-size: 52px; }
+.flow { list-style: none; margin: 22px 0 0; padding: 0; display: flex; flex-direction: column; }
+.flow li { display: flex; align-items: center; gap: 12px; position: relative; padding: 8px 0; font-size: 14px; color: rgba(245, 245, 247, 0.66); }
+.flow li i { width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, 0.12); display: grid; place-items: center; flex-shrink: 0; font-style: normal; font-size: 11px; font-weight: 700; }
+.flow li + li::before { content: ''; position: absolute; left: 10px; top: -14px; width: 2px; height: 22px; background: rgba(255, 255, 255, 0.14); }
+.flow li.is-done, .flow li.is-now { color: #f5f5f7; }
+.flow li.is-done i { background: #30d158; color: #06260f; }
+.flow li.is-now { font-weight: 600; }
+.flow li.is-now i { background: #0a84ff; color: #fff; box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.28); }
+.rcard-actions { display: flex; gap: 8px; margin-top: 20px; }
+.rcard-actions .btn { flex: 1; }
 
-/* Cards */
-.info-card,
-.net-card,
-.breakdown-card,
-.notes-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-}
-
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-lg) 0;
-}
-
-/* Employee Header */
-.employee-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-  padding-bottom: var(--space-lg);
-  border-bottom: 1px solid var(--color-border-light);
-}
-
-.employee-details {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-.employee-name {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.employee-code {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-/* Info List */
-.info-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.info-row {
-  display: flex;
-  justify-content: space-between;
-  padding: var(--space-sm) 0;
-}
-
-.info-label {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.info-value {
-  font-size: 14px;
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
-
-/* Net Card */
-.net-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  background: linear-gradient(135deg, rgba(52, 199, 89, 0.05), rgba(48, 209, 88, 0.1));
-  border-color: #34c759;
-}
-
-.net-label {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.net-value {
-  font-size: 36px;
-  font-weight: 700;
-  color: #34c759;
-  margin: var(--space-sm) 0;
-}
-
-.net-hint {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-/* Breakdown Card */
-.breakdown-card {
-  grid-column: span 2;
-}
-
-.breakdown-section {
-  margin-bottom: var(--space-lg);
-  padding-bottom: var(--space-lg);
-  border-bottom: 1px solid var(--color-border-light);
-}
-
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin: 0 0 var(--space-md) 0;
-}
-
-.breakdown-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-sm) 0;
-}
-
-.row-label {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.row-value {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.row-value.deduction {
-  color: #ff3b30;
-}
-
-.inline-input {
-  width: 120px;
-}
-
-.breakdown-total {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-top: var(--space-md);
-}
-
-.total-label {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.total-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: #34c759;
-}
-
-/* Notes Card */
-.notes-card {
-  grid-column: span 2;
-}
-
-.notes-text {
-  font-size: 14px;
-  color: var(--color-text-primary);
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
-
-.notes-empty {
-  font-size: 14px;
-  color: var(--color-text-tertiary);
-  font-style: italic;
-}
-
-/* Edit Actions */
-.edit-actions {
-  grid-column: span 2;
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-  .salary-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .breakdown-card,
-  .notes-card,
-  .edit-actions {
-    grid-column: span 1;
-  }
-
-  .net-value {
-    font-size: 28px;
-  }
+@media (max-width: 900px) {
+  .slipwrap { grid-template-columns: 1fr; }
+  .slip__info { grid-template-columns: 1fr; }
+  .slip__head { flex-wrap: wrap; padding: 20px; }
+  .slip__sec, .slip__total { padding-left: 20px; padding-right: 20px; }
 }
 </style>

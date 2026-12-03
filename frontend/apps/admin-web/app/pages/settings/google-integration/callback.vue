@@ -1,31 +1,33 @@
 <template>
-  <div class="callback-page">
-    <div class="callback-content">
-      <div v-if="loading" class="loading">
-        <div class="spinner"></div>
-        <p>正在處理驗證...</p>
-      </div>
+  <div class="page cb-wrap">
+    <section class="card card--hero cbc rise" role="status" aria-live="polite">
+      <template v-if="loading">
+        <span class="badge tag">處理中</span>
+        <span class="cbc__ic cbc__ic--wait"><span class="spin" /></span>
+        <h2>正在處理驗證</h2>
+        <p>請稍候，正在與 Google 確認授權…</p>
+      </template>
 
-      <div v-else-if="error" class="error">
-        <svg class="error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <path
-            stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-            d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
+      <template v-else-if="error">
+        <span class="badge badge-error tag">失敗</span>
+        <span class="cbc__ic cbc__ic--bad">
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+        </span>
         <h2>驗證失敗</h2>
         <p>{{ error }}</p>
-        <button class="btn-close" @click="closeWindow">關閉視窗</button>
-      </div>
+        <button type="button" class="btn btn-tinted-gray" @click="closeWindow">關閉視窗</button>
+      </template>
 
-      <div v-else class="success">
-        <svg class="check-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-        </svg>
+      <template v-else>
+        <span class="badge badge-success tag">成功</span>
+        <span class="cbc__ic cbc__ic--ok">
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
+        </span>
         <h2>驗證成功</h2>
-        <p>視窗即將自動關閉...</p>
-      </div>
-    </div>
+        <p>視窗即將自動關閉…</p>
+        <div class="count" aria-hidden="true"><span /></div>
+      </template>
+    </section>
   </div>
 </template>
 
@@ -134,93 +136,25 @@ const closeWindow = () => {
 </script>
 
 <style scoped>
-.callback-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+.cb-wrap {
+  min-height: 100vh; max-width: none; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(70% 60% at 50% 0%, var(--pastel-sky) 0%, transparent 70%), var(--color-bg-secondary);
 }
-
-.callback-content {
-  background: white;
-  border-radius: 1rem;
-  padding: 3rem;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-  text-align: center;
-  max-width: 400px;
-  width: 90%;
+.cbc {
+  width: min(340px, 100%); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
+  padding: 36px 28px 28px; min-height: 268px; position: relative;
 }
-
-.loading, .error, .success {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1.5rem;
-}
-
-.spinner {
-  width: 3rem;
-  height: 3rem;
-  border: 4px solid #e0e0e0;
-  border-top-color: #667eea;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.loading p {
-  color: #666;
-  font-size: 1rem;
-  margin: 0;
-}
-
-.check-icon {
-  width: 4rem;
-  height: 4rem;
-  stroke: #28a745;
-  stroke-width: 2;
-}
-
-.error-icon {
-  width: 4rem;
-  height: 4rem;
-  stroke: #dc3545;
-  stroke-width: 2;
-}
-
-.success h2, .error h2 {
-  margin: 0;
-  font-size: 1.75rem;
-  color: #333;
-}
-
-.success p, .error p {
-  margin: 0;
-  color: #666;
-  font-size: 1rem;
-  line-height: 1.6;
-}
-
-.btn-close {
-  padding: 0.75rem 2rem;
-  background: #667eea;
-  color: white;
-  border: none;
-  border-radius: 0.5rem;
-  font-size: 1rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.btn-close:hover {
-  background: #5568d3;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-}
+.cbc__ic { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px; }
+.cbc__ic--ok { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.cbc__ic--bad { background: var(--color-error-light); color: var(--color-error-ink); }
+.cbc__ic--wait { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.cbc h2 { font-size: 22px; font-weight: 700; }
+.cbc p { color: var(--color-text-secondary); font-size: 14px; margin: 0; max-width: 240px; }
+.cbc .tag { position: absolute; top: 14px; left: 16px; }
+.spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--color-bg-tertiary); border-top-color: var(--pastel-sky-ink); animation: sp 0.9s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+.count { height: 4px; width: 140px; border-radius: 99px; background: var(--color-bg-tertiary); overflow: hidden; margin-top: 8px; }
+.count span { display: block; height: 100%; background: var(--color-success); animation: cd 1s linear both; transform-origin: left; }
+@keyframes cd { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .spin, .count span { animation: none; } }
 </style>

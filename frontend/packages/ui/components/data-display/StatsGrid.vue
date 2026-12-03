@@ -97,32 +97,34 @@ const getIconPaths = (iconName: string | undefined) => {
 
 <template>
   <div class="stats-grid">
-    <div
+    <section
       v-for="(stat, index) in stats"
       :key="index"
-      :class="['stat-card', 'glass-card', `stat-${stat.variant || 'default'}`]"
+      :class="['card', 'stat-card', 'rise', `stat-${stat.variant || 'default'}`]"
+      :style="{ '--i': index }"
     >
-      <div class="stat-icon">
-        <svg
-          v-if="stat.icon && icons[stat.icon]"
-          xmlns="http://www.w3.org/2000/svg"
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path v-for="(d, i) in getIconPaths(stat.icon)" :key="i" :d="d" />
-        </svg>
-      </div>
-      <div class="stat-content">
-        <span class="stat-number">{{ stat.value }}</span>
-        <span class="stat-label">{{ stat.label }}</span>
-      </div>
-    </div>
+      <span class="stat__label">
+        <span class="stat__icon">
+          <svg
+            v-if="stat.icon && icons[stat.icon]"
+            xmlns="http://www.w3.org/2000/svg"
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path v-for="(d, i) in getIconPaths(stat.icon)" :key="i" :d="d" />
+          </svg>
+        </span>
+        {{ stat.label }}
+      </span>
+      <span class="display-number stat-number">{{ stat.value }}</span>
+    </section>
   </div>
 </template>
 
@@ -130,95 +132,52 @@ const getIconPaths = (iconName: string | undefined) => {
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--space-md);
-  margin-bottom: var(--space-xl);
+  gap: var(--card-gap, 16px);
+  margin-bottom: var(--space-lg);
 }
 
 .stat-card {
   display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  padding: var(--space-xl);
-  animation: statAppear 0.6s var(--ease-out) backwards;
-}
-
-.stat-card:nth-child(1) { animation-delay: 0.1s; }
-.stat-card:nth-child(2) { animation-delay: 0.15s; }
-.stat-card:nth-child(3) { animation-delay: 0.2s; }
-.stat-card:nth-child(4) { animation-delay: 0.25s; }
-
-.stat-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.stat-default .stat-icon {
-  background: var(--color-accent-light);
-  color: var(--color-accent);
-}
-
-.stat-success .stat-icon {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--color-success);
-}
-
-.stat-warning .stat-icon {
-  background: rgba(255, 159, 10, 0.15);
-  color: var(--color-warning);
-}
-
-.stat-error .stat-icon {
-  background: rgba(255, 59, 48, 0.15);
-  color: var(--color-error);
-}
-
-.stat-info .stat-icon {
-  background: rgba(0, 122, 255, 0.15);
-  color: #007aff;
-}
-
-.stat-content {
-  display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: 14px;
+  padding: 20px;
+  min-height: 120px;
 }
 
 .stat-number {
-  font-size: 32px;
-  font-weight: 600;
+  margin-top: auto;
+  font-size: 44px;
   line-height: 1;
-  letter-spacing: -0.02em;
 }
 
-.stat-label {
-  font-size: 14px;
-  color: var(--color-text-secondary);
+.stat__icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
 }
 
-@keyframes statAppear {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
+.stat-success .stat__icon {
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
 }
 
-/* Responsive */
+.stat-warning .stat__icon {
+  background: var(--color-warning-light);
+  color: var(--color-warning-ink);
+}
+
+.stat-error .stat__icon {
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
+}
+
 @media (max-width: 640px) {
   .stats-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .stat-card {
-    padding: var(--space-lg);
+    grid-template-columns: 1fr 1fr;
   }
 
   .stat-number {
-    font-size: 24px;
+    font-size: 34px;
   }
 }
 </style>

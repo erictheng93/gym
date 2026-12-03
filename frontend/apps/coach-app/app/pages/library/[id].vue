@@ -1,194 +1,104 @@
 <template>
-  <div class="p-4">
-    <!-- Back Button -->
-    <button
-      class="flex items-center text-gray-600 dark:text-gray-400 mb-4"
-      @click="router.back()"
-    >
-      <svg class="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-      </svg>
-      返回
+  <main class="page--mobile">
+    <button type="button" class="back rise" @click="router.back()">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>返回
     </button>
 
-    <!-- Loading -->
-    <div v-if="loading" class="py-12 text-center">
-      <div class="animate-spin w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full mx-auto" />
-    </div>
+    <div v-if="loading" class="state"><div class="spin" /></div>
 
-    <!-- Not Found -->
-    <div v-else-if="!material" class="py-12 text-center text-gray-500">
-      找不到教學資源
-    </div>
+    <div v-else-if="!material" class="state state--text">找不到教學資源</div>
 
-    <!-- Material Detail -->
-    <div v-else>
-      <!-- Media Display -->
-      <div class="aspect-video bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden mb-4">
-        <!-- Video -->
-        <video
-          v-if="material.type === 'VIDEO' && material.video_url"
-          :src="material.video_url"
-          controls
-          class="w-full h-full object-contain"
-        />
-        <!-- Image -->
-        <img
-          v-else-if="material.thumbnail_url"
-          :src="material.thumbnail_url"
-          :alt="material.name"
-          class="w-full h-full object-contain"
-        />
-        <!-- Placeholder -->
-        <div v-else class="w-full h-full flex items-center justify-center">
-          <svg class="w-24 h-24 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-        </div>
+    <template v-else>
+      <div class="media tone-sky rise" style="--i: 1">
+        <video v-if="material.type === 'VIDEO' && material.video_url" :src="material.video_url" controls class="media__fill" />
+        <img v-else-if="material.thumbnail_url" :src="material.thumbnail_url" :alt="material.name" class="media__fill" />
+        <span v-else class="big">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" v-html="typeIcon(material.type)" />
+        </span>
+        <span class="tp">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" v-html="typeIcon(material.type)" />
+          {{ getTypeText(material.type) }}
+        </span>
       </div>
 
-      <!-- Header -->
-      <div class="flex justify-between items-start mb-4">
+      <div class="tl rise" style="--i: 2">
         <div>
-          <h1 class="text-xl font-bold text-gray-900 dark:text-white">
-            {{ material.name }}
-          </h1>
-          <div class="flex items-center gap-2 mt-1">
-            <span
-              class="px-2 py-0.5 text-xs rounded"
-              :class="getTypeBadgeClass(material.type)"
-            >
-              {{ getTypeText(material.type) }}
-            </span>
-            <span
-              v-if="material.difficulty"
-              class="px-2 py-0.5 text-xs rounded"
-              :class="getDifficultyClass(material.difficulty)"
-            >
-              {{ getDifficultyText(material.difficulty) }}
-            </span>
+          <h1>{{ material.name }}</h1>
+          <div class="bd">
+            <span v-if="material.difficulty" class="badge badge--dot" :class="getDifficultyClass(material.difficulty)">{{ getDifficultyText(material.difficulty) }}</span>
+            <span v-if="material.category" class="badge">{{ material.category }}</span>
           </div>
         </div>
-        <button
-          class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"
-          @click="router.push(`/library/${material.id}/edit`)"
-        >
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-          </svg>
+        <button type="button" class="edit" aria-label="編輯資源" @click="router.push(`/library/${material.id}/edit`)">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
         </button>
       </div>
 
-      <!-- Category -->
-      <div v-if="material.category" class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-1">分類</h2>
-        <p class="text-gray-900 dark:text-white">{{ material.category }}</p>
-      </div>
-
-      <!-- Muscle Groups -->
-      <div v-if="material.muscle_groups?.length" class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-2">目標肌群</h2>
-        <div class="flex flex-wrap gap-2">
-          <span
-            v-for="muscle in material.muscle_groups"
-            :key="muscle"
-            class="px-3 py-1 bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 text-sm rounded-full"
-          >
-            {{ muscle }}
-          </span>
+      <div class="bento">
+        <div v-if="material.muscle_groups?.length" class="card card-pad span-12 rise" style="--i: 3">
+          <h3>目標肌群</h3>
+          <div class="tags"><span v-for="muscle in material.muscle_groups" :key="muscle" class="t-b">{{ muscle }}</span></div>
+        </div>
+        <div v-if="material.equipment?.length" class="card card-pad span-12 rise" style="--i: 3">
+          <h3>所需器材</h3>
+          <div class="tags"><span v-for="equip in material.equipment" :key="equip" class="t-g">{{ equip }}</span></div>
+        </div>
+        <div v-if="material.description" class="card card-pad span-12 rise" style="--i: 4">
+          <h3>說明</h3>
+          <p class="desc">{{ material.description }}</p>
         </div>
       </div>
 
-      <!-- Equipment -->
-      <div v-if="material.equipment?.length" class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-2">所需器材</h2>
-        <div class="flex flex-wrap gap-2">
-          <span
-            v-for="equip in material.equipment"
-            :key="equip"
-            class="px-3 py-1 bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 text-sm rounded-full"
-          >
-            {{ equip }}
-          </span>
-        </div>
-      </div>
-
-      <!-- Description -->
-      <div v-if="material.description" class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-2">說明</h2>
-        <p class="text-gray-900 dark:text-white whitespace-pre-wrap">{{ material.description }}</p>
-      </div>
-
-      <!-- Instructions -->
-      <div v-if="material.instructions?.length" class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-2">動作步驟</h2>
-        <ol class="list-decimal list-inside space-y-2 text-gray-900 dark:text-white">
-          <li v-for="(step, idx) in material.instructions" :key="idx">
-            {{ step }}
-          </li>
-        </ol>
-      </div>
-
-      <!-- Tips -->
-      <div v-if="material.tips?.length" class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-2">教學提示</h2>
-        <ul class="list-disc list-inside space-y-1 text-gray-900 dark:text-white">
-          <li v-for="(tip, idx) in material.tips" :key="idx">
-            {{ tip }}
-          </li>
-        </ul>
-      </div>
-
-      <!-- Common Mistakes -->
-      <div v-if="material.common_mistakes?.length" class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-2">常見錯誤</h2>
-        <ul class="list-disc list-inside space-y-1 text-red-600 dark:text-red-400">
-          <li v-for="(mistake, idx) in material.common_mistakes" :key="idx">
-            {{ mistake }}
-          </li>
-        </ul>
-      </div>
-
-      <!-- Related Exercises -->
-      <div v-if="material.related_materials?.length" class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-2">相關動作</h2>
-        <div class="space-y-2">
-          <div
-            v-for="related in material.related_materials"
-            :key="related.id"
-            class="flex items-center gap-3 p-2 bg-gray-50 dark:bg-gray-700 rounded-lg cursor-pointer"
-            @click="router.push(`/library/${related.id}`)"
-          >
-            <div class="w-12 h-12 bg-gray-200 dark:bg-gray-600 rounded overflow-hidden">
-              <img
-                v-if="related.thumbnail_url"
-                :src="related.thumbnail_url"
-                :alt="related.name"
-                class="w-full h-full object-cover"
-              />
-            </div>
-            <span class="font-medium text-gray-900 dark:text-white">{{ related.name }}</span>
+      <template v-if="material.instructions?.length">
+        <div class="sec rise" style="--i: 5"><h2>動作步驟</h2></div>
+        <div class="card steps rise" style="--i: 5">
+          <div v-for="(step, idx) in material.instructions" :key="idx" class="st">
+            <i>{{ idx + 1 }}</i><span>{{ step }}</span>
           </div>
         </div>
-      </div>
+      </template>
 
-      <!-- Metadata -->
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-4 mb-4">
-        <h2 class="text-sm font-medium text-gray-500 mb-2">資訊</h2>
-        <div class="space-y-1 text-sm text-gray-600 dark:text-gray-400">
-          <p>建立時間：{{ formatDate(material.created_at) }}</p>
-          <p v-if="material.created_by_name">建立者：{{ material.created_by_name }}</p>
+      <div v-if="material.tips?.length || material.common_mistakes?.length" class="bento hints">
+        <div v-if="material.tips?.length" class="card hint tone-peach span-12 rise" style="--i: 6">
+          <h3>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0012 2z" /></svg>教學提示
+          </h3>
+          <ul><li v-for="(tip, idx) in material.tips" :key="idx">{{ tip }}</li></ul>
+        </div>
+        <div v-if="material.common_mistakes?.length" class="card hint tone-rose span-12 rise" style="--i: 7">
+          <h3>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /></svg>常見錯誤
+          </h3>
+          <ul><li v-for="(mistake, idx) in material.common_mistakes" :key="idx">{{ mistake }}</li></ul>
         </div>
       </div>
-    </div>
-  </div>
+
+      <template v-if="material.related_materials?.length">
+        <div class="sec rise" style="--i: 8"><h2>相關動作</h2></div>
+        <div class="list rel rise" style="--i: 8">
+          <div v-for="related in material.related_materials" :key="related.id" class="list-row list-row--interactive" style="--divider-inset: 76px" role="link" tabindex="0" @click="router.push(`/library/${related.id}`)" @keydown.enter="router.push(`/library/${related.id}`)">
+            <span class="th tone-mint">
+              <img v-if="related.thumbnail_url" :src="related.thumbnail_url" :alt="related.name" />
+              <svg v-else width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M21 21l-1-1M3 3l1 1M18 22l4-4M2 6l4-4M3 10l7-7M14 21l7-7" /></svg>
+            </span>
+            <span class="list-row__main"><span class="list-row__title">{{ related.name }}</span></span>
+            <svg class="list-row__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+          </div>
+        </div>
+      </template>
+
+      <p class="foot">
+        建立時間：{{ formatDate(material.created_at) }}<template v-if="material.created_by_name"> · 建立者：{{ material.created_by_name }}</template>
+      </p>
+    </template>
+  </main>
 </template>
 
 <script lang="ts">
-const TYPE_BADGE_CLASSES: Record<string, string> = {
-  EXERCISE: 'bg-blue-600 text-white',
-  VIDEO: 'bg-red-600 text-white',
-  DOCUMENT: 'bg-gray-600 text-white',
+const TYPE_ICONS: Record<string, string> = {
+  EXERCISE: '<path d="M6.5 6.5l11 11M21 21l-1-1M3 3l1 1M18 22l4-4M2 6l4-4M3 10l7-7M14 21l7-7"/>',
+  VIDEO: '<path d="M5 3l14 9-14 9V3z"/>',
+  DOCUMENT: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M9 13h6M9 17h6"/>',
 }
 
 const TYPE_TEXTS: Record<string, string> = {
@@ -198,9 +108,9 @@ const TYPE_TEXTS: Record<string, string> = {
 }
 
 const DIFFICULTY_CLASSES: Record<string, string> = {
-  BEGINNER: 'bg-green-100 text-green-800',
-  INTERMEDIATE: 'bg-yellow-100 text-yellow-800',
-  ADVANCED: 'bg-red-100 text-red-800',
+  BEGINNER: 'badge-success',
+  INTERMEDIATE: 'badge-warning',
+  ADVANCED: 'badge-error',
 }
 
 const DIFFICULTY_TEXTS: Record<string, string> = {
@@ -230,16 +140,14 @@ const { getMaterial } = useTeachingMaterials()
 const loading = ref(true)
 const material = ref<TeachingMaterial | null>(null)
 
-const getTypeBadgeClass = (type: string) => {
-  return TYPE_BADGE_CLASSES[type] || 'bg-gray-600 text-white'
-}
+const typeIcon = (type: string) => TYPE_ICONS[type] || TYPE_ICONS.EXERCISE
 
 const getTypeText = (type: string) => {
   return TYPE_TEXTS[type] || type
 }
 
 const getDifficultyClass = (difficulty: string) => {
-  return DIFFICULTY_CLASSES[difficulty] || 'bg-gray-100 text-gray-600'
+  return DIFFICULTY_CLASSES[difficulty] || ''
 }
 
 const getDifficultyText = (difficulty: string) => {
@@ -259,3 +167,46 @@ onMounted(async () => {
   loading.value = false
 })
 </script>
+
+<style scoped>
+.back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); }
+.state { display: flex; justify-content: center; padding: 48px 0; color: var(--color-accent); }
+.state--text { color: var(--color-text-secondary); }
+.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.tone-peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.tone-rose { background: linear-gradient(180deg, #ffd6d2 0%, #ffecea 100%); color: #92403a; }
+.edit { width: 48px; height: 48px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--color-accent-light); color: var(--color-accent); flex-shrink: 0; }
+.media { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-2xl); display: grid; place-items: center; overflow: hidden; box-shadow: var(--shadow-md); }
+.media__fill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; z-index: 1; }
+.media::after { content: ''; position: absolute; width: 220px; height: 220px; border-radius: 50%; right: -60px; bottom: -90px; background: rgba(255, 255, 255, 0.35); pointer-events: none; }
+.media .big { width: 84px; height: 84px; border-radius: 50%; background: rgba(255, 255, 255, 0.78); display: grid; place-items: center; z-index: 1; }
+.media .tp { position: absolute; left: 14px; top: 14px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px 0 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.85); font-size: 13px; font-weight: 600; color: #1c1c1e; }
+.tl { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 18px 0 6px; }
+.tl h1 { font-size: 30px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; }
+.bd { display: flex; gap: 8px; margin-top: 10px; }
+.bd .badge { height: 26px; padding: 0 12px; font-size: 13px; }
+.bento { margin-top: 20px; gap: 12px; }
+.bento.hints { margin-top: 12px; }
+.card h3 { font-size: 13px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 10px; }
+.desc { font-size: 15px; line-height: 1.6; white-space: pre-wrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.tags span { display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 99px; font-size: 14px; font-weight: 600; }
+.t-b { background: var(--color-accent-light); color: var(--color-accent-pressed); }
+.t-g { background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+.sec { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 0 12px; }
+.sec h2 { font-size: 22px; font-weight: 700; }
+.steps { padding: 6px 20px; }
+.st { display: flex; gap: 14px; padding: 14px 0; font-size: 16px; line-height: 1.6; }
+.st + .st { border-top: 1px solid var(--color-divider); }
+.st i { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-style: normal; font-size: 15px; font-weight: 700; background: var(--color-accent); color: #fff; margin-top: 1px; }
+.hint { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.hint h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 700; color: inherit; }
+.hint ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.55; color: #1c1c1e; }
+.hint li { display: flex; gap: 10px; }
+.hint li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; margin-top: 9px; opacity: 0.7; }
+.rel .list-row { min-height: 68px; }
+.rel .th { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; overflow: hidden; }
+.rel .th img { width: 100%; height: 100%; object-fit: cover; }
+.foot { margin-top: 20px; text-align: center; font-size: 13px; color: var(--color-text-secondary); }
+</style>

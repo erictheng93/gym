@@ -15,15 +15,20 @@
         <div class="header-content">
           <div class="header-left">
             <NuxtLink to="/" class="brand-link">
+              <svg class="brand-logo" width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                <rect width="48" height="48" rx="12" fill="url(#coach-logo-grad)" />
+                <path d="M14 24h6v-8h8v8h6v4h-6v8h-8v-8h-6v-4z" fill="white" />
+                <defs><linearGradient id="coach-logo-grad" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#007aff" /><stop offset="1" stop-color="#00c7be" /></linearGradient></defs>
+              </svg>
               <span class="brand-text">GymNexus</span>
             </NuxtLink>
-            <span v-if="branchName" class="branch-badge">
+            <span v-if="branchName" class="badge badge-accent">
               {{ branchName }}
             </span>
           </div>
 
           <div class="header-right">
-            <button class="menu-button" @click="toggleMenu">
+            <button class="icon-btn menu-button" aria-label="開啟選單" @click="toggleMenu">
               <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M4 6h16M4 12h16M4 18h16" />
               </svg>
@@ -45,14 +50,12 @@
         <div v-if="menuOpen && isAuthenticated" class="menu-sheet" @click.stop>
           <!-- Menu Header -->
           <div class="menu-header">
-            <div class="menu-avatar">
-              <span>{{ getInitials(displayName) }}</span>
-            </div>
+            <span class="avatar avatar--lavender menu-avatar">{{ getInitials(displayName) }}</span>
             <div class="menu-user-info">
               <div class="menu-user-name">{{ displayName }}</div>
               <div class="menu-user-code">{{ coach?.employee_code }}</div>
             </div>
-            <button class="menu-close" @click="menuOpen = false">
+            <button class="icon-btn menu-close" aria-label="關閉選單" @click="menuOpen = false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -60,18 +63,18 @@
           </div>
 
           <!-- Menu Navigation -->
-          <nav class="menu-nav">
+          <nav class="list menu-nav">
             <NuxtLink
               v-for="item in menuItems"
               :key="item.path"
               :to="item.path"
-              class="menu-item"
+              class="list-row list-row--interactive menu-item"
               :class="{ active: isActiveRoute(item.path) }"
               @click="menuOpen = false"
             >
               <div class="menu-item-icon" v-html="item.icon" />
-              <span class="menu-item-label">{{ item.label }}</span>
-              <svg class="menu-item-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <span class="list-row__main"><span class="list-row__title menu-item-label">{{ item.label }}</span></span>
+              <svg class="list-row__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
                 <path d="M9 18l6-6-6-6" />
               </svg>
             </NuxtLink>
@@ -79,7 +82,7 @@
 
           <!-- Menu Footer -->
           <div class="menu-footer">
-            <button class="logout-button" @click="handleLogout">
+            <button class="btn btn-danger btn-large btn-block logout-button" @click="handleLogout">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
               </svg>
@@ -108,7 +111,6 @@
         >
           <div class="tab-icon" v-html="tab.icon" />
           <span class="tab-label">{{ tab.label }}</span>
-          <span v-if="isActiveRoute(tab.path)" class="tab-indicator" />
         </NuxtLink>
       </nav>
     </template>
@@ -217,7 +219,7 @@ const tabItems = [
 
 .app-layout {
   min-height: 100vh;
-  background: var(--bg-primary);
+  background: var(--color-bg-secondary);
   font-family: var(--font-body);
 }
 
@@ -227,7 +229,7 @@ const tabItems = [
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: var(--bg-primary);
+  background: var(--color-bg-secondary);
 }
 
 .loading-content {
@@ -238,19 +240,18 @@ const tabItems = [
 }
 
 .loading-text {
-  color: var(--text-tertiary);
+  color: var(--color-text-secondary);
   font-size: 14px;
 }
 
-/* Glassmorphic Header */
+/* Glass header */
 .glass-header {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  border-bottom: 0.5px solid var(--glass-border);
+  background: var(--color-bg-glass);
+  backdrop-filter: saturate(180%) blur(var(--blur-glass));
+  -webkit-backdrop-filter: saturate(180%) blur(var(--blur-glass));
   padding-top: env(safe-area-inset-top);
 }
 
@@ -258,80 +259,47 @@ const tabItems = [
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 56px;
-  padding: 0 16px;
+  height: 60px;
+  padding: 0 var(--page-gutter, 16px);
 }
 
-.header-left {
+.header-left,
+.brand-link {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.brand-link {
+  gap: 10px;
   text-decoration: none;
 }
 
 .brand-text {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
-  color: var(--apple-blue);
-  letter-spacing: -0.02em;
-}
-
-.branch-badge {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  background: var(--fill-tertiary);
-  padding: 4px 8px;
-  border-radius: var(--radius-pill);
-}
-
-.header-right {
-  display: flex;
-  align-items: center;
+  color: var(--color-text-primary);
 }
 
 .menu-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: background-color 0.2s var(--ease-apple);
-}
-
-.menu-button:hover {
-  background: var(--fill-tertiary);
-}
-
-.menu-button:active {
-  background: var(--fill-secondary);
+  width: 44px;
+  height: 44px;
 }
 
 .menu-icon {
-  width: 24px;
-  height: 24px;
-  color: var(--text-primary);
+  width: 22px;
+  height: 22px;
 }
 
-/* Menu Overlay */
+/* Menu overlay + floating glass panel */
 .menu-overlay {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .overlay-enter-active,
 .overlay-leave-active {
-  transition: opacity 0.3s var(--ease-apple);
+  transition: opacity var(--duration-normal) var(--ease-out);
 }
 
 .overlay-enter-from,
@@ -339,57 +307,52 @@ const tabItems = [
   opacity: 0;
 }
 
-/* Menu Sheet */
 .menu-sheet {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
   z-index: 201;
-  width: 300px;
-  max-width: 85vw;
-  background: var(--glass-bg-thick);
-  backdrop-filter: blur(40px);
-  -webkit-backdrop-filter: blur(40px);
-  border-left: 0.5px solid var(--glass-border);
+  width: min(320px, calc(100% - 20px));
   display: flex;
   flex-direction: column;
-  box-shadow: var(--shadow-xl);
+  gap: 14px;
+  padding: 14px;
+  border-radius: 32px;
+  background: var(--color-bg-glass);
+  backdrop-filter: saturate(200%) blur(32px);
+  -webkit-backdrop-filter: saturate(200%) blur(32px);
+  box-shadow: 0 0 0 0.5px rgba(60, 60, 67, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.4), var(--shadow-xl);
 }
 
 .sheet-enter-active {
-  transition: transform 0.4s var(--ease-spring);
+  transition: transform 0.4s var(--ease-spring), opacity var(--duration-normal);
 }
 
 .sheet-leave-active {
-  transition: transform 0.3s var(--ease-apple);
+  transition: transform var(--duration-normal) var(--ease-out), opacity var(--duration-normal);
 }
 
 .sheet-enter-from,
 .sheet-leave-to {
-  transform: translateX(100%);
+  transform: translateX(110%);
+  opacity: 0;
 }
 
 .menu-header {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 20px;
-  padding-top: calc(20px + env(safe-area-inset-top));
-  border-bottom: 0.5px solid var(--separator);
+  padding: 14px;
+  padding-top: calc(14px + env(safe-area-inset-top));
+  border-radius: 22px;
+  background: var(--color-bg-quaternary);
 }
 
 .menu-avatar {
   width: 48px;
   height: 48px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--apple-blue) 0%, var(--apple-teal) 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   font-size: 18px;
-  font-weight: 600;
-  color: white;
   flex-shrink: 0;
 }
 
@@ -400,8 +363,8 @@ const tabItems = [
 
 .menu-user-name {
   font-size: 17px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 700;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -409,79 +372,64 @@ const tabItems = [
 
 .menu-user-code {
   font-size: 13px;
-  color: var(--text-tertiary);
-  margin-top: 2px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .menu-close {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--fill-tertiary);
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  transition: background-color 0.2s var(--ease-apple);
-}
-
-.menu-close:hover {
-  background: var(--fill-secondary);
 }
 
 .menu-close svg {
-  width: 16px;
-  height: 16px;
-  color: var(--text-secondary);
+  width: 18px;
+  height: 18px;
 }
 
-/* Menu Navigation */
 .menu-nav {
   flex: 1;
-  padding: 12px;
   overflow-y: auto;
+  box-shadow: none;
+  background: transparent;
+  border-radius: 0;
 }
 
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
+.menu-nav .menu-item {
+  min-height: 56px;
+  padding: 6px 10px;
+  border-radius: 16px;
+  --divider-inset: 62px;
   text-decoration: none;
-  color: var(--text-primary);
-  transition: all 0.2s var(--ease-apple);
 }
 
-.menu-item:hover {
-  background: var(--fill-quaternary);
+.menu-nav .menu-item.active {
+  background: var(--color-accent-light);
+  color: var(--color-accent-pressed);
 }
 
-.menu-item:active {
-  background: var(--fill-tertiary);
-  transform: scale(0.98);
-}
-
-.menu-item.active {
-  background: rgba(0, 122, 255, 0.12);
-}
-
-.menu-item.active .menu-item-icon {
-  color: var(--apple-blue);
-}
-
-.menu-item.active .menu-item-label {
-  color: var(--apple-blue);
-  font-weight: 600;
+.menu-nav .menu-item.active::before,
+.menu-nav .menu-item.active + .menu-item::before {
+  display: none;
 }
 
 .menu-item-icon {
-  width: 22px;
-  height: 22px;
-  color: var(--text-secondary);
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: 11px;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
   flex-shrink: 0;
+}
+
+.menu-item.active .menu-item-icon {
+  background: var(--color-bg-primary);
+  color: var(--color-accent);
+}
+
+.menu-item.active .menu-item-label {
+  font-weight: 600;
 }
 
 .menu-item-icon :deep(svg) {
@@ -489,151 +437,88 @@ const tabItems = [
   height: 100%;
 }
 
-.menu-item-label {
-  flex: 1;
-  font-size: 16px;
-  font-weight: 500;
-}
-
-.menu-item-chevron {
+.menu-nav .list-row__chevron {
   width: 16px;
   height: 16px;
-  color: var(--text-quaternary);
-  flex-shrink: 0;
 }
 
-/* Menu Footer */
 .menu-footer {
-  padding: 16px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom));
-  border-top: 0.5px solid var(--separator);
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
-.logout-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 14px;
-  background: rgba(255, 59, 48, 0.12);
-  border: none;
-  border-radius: var(--radius-md);
-  color: var(--apple-red);
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s var(--ease-apple);
-}
-
-.logout-button:hover {
-  background: rgba(255, 59, 48, 0.2);
-}
-
-.logout-button:active {
-  transform: scale(0.98);
-}
-
-.logout-button svg {
-  width: 20px;
-  height: 20px;
-}
-
-/* Main Content */
+/* Main content */
 .main-content {
   min-height: 100vh;
 }
 
 .main-content.has-nav {
-  padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 
-/* iOS-Style Tab Bar */
+/* Floating glass tab bar */
 .tab-bar {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  left: 14px;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
   z-index: 100;
-  display: flex;
-  justify-content: space-around;
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  border-top: 0.5px solid var(--glass-border);
-  padding-bottom: env(safe-area-inset-bottom);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+  padding: 6px;
+  border-radius: 32px;
+  background: var(--color-bg-glass);
+  backdrop-filter: saturate(200%) blur(26px);
+  -webkit-backdrop-filter: saturate(200%) blur(26px);
+  box-shadow: 0 0 0 0.5px rgba(60, 60, 67, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 6px rgba(0, 0, 0, 0.04), 0 14px 36px rgba(0, 0, 0, 0.12);
 }
 
 .tab-item {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 8px 16px;
+  gap: 3px;
+  min-height: 56px;
+  border-radius: 26px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
   text-decoration: none;
-  transition: all 0.2s var(--ease-apple);
+  transition: background-color var(--duration-normal) var(--ease-out), color var(--duration-fast), transform var(--duration-fast) var(--ease-out);
 }
 
 .tab-item:active {
-  transform: scale(0.92);
+  transform: scale(0.94);
+}
+
+.tab-item.active {
+  background: var(--color-accent-light);
+  color: var(--color-accent-pressed);
 }
 
 .tab-icon {
   width: 24px;
   height: 24px;
-  color: var(--text-tertiary);
-  transition: color 0.2s var(--ease-apple);
 }
 
 .tab-icon :deep(svg) {
   width: 100%;
   height: 100%;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.tab-item.active .tab-icon {
-  color: var(--apple-blue);
+/* outline -> filled when active */
+.tab-item.active .tab-icon :deep(svg) {
+  fill: currentColor;
+  fill-opacity: 0.16;
 }
 
-.tab-label {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--text-tertiary);
-  margin-top: 4px;
-  transition: color 0.2s var(--ease-apple);
-}
-
-.tab-item.active .tab-label {
-  color: var(--apple-blue);
-  font-weight: 600;
-}
-
-.tab-indicator {
-  position: absolute;
-  top: 2px;
-  width: 4px;
-  height: 4px;
-  background: var(--apple-blue);
-  border-radius: 50%;
-}
-
-/* Responsive */
 @media (min-width: 768px) {
   .menu-sheet {
     width: 340px;
   }
-}
-
-/* Dark mode adjustments */
-.dark .glass-header {
-  background: var(--glass-bg);
-}
-
-.dark .menu-sheet {
-  background: var(--glass-bg-thick);
-}
-
-.dark .tab-bar {
-  background: var(--glass-bg);
 }
 </style>

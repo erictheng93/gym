@@ -73,7 +73,7 @@ describe('branches/new.vue', () => {
     await f.address.setValue('台北市信義區')
     await f.phone.setValue('02-12345678')
     await f.taxId.setValue('12345678')
-    const options = wrapper.findAll('button.radio-option')
+    const options = wrapper.findAll('.segmented button')
     await options.find(b => b.text() === LABELS.BRANCH_TYPE.HEADQUARTER)!.trigger('click')
     await options.at(-1)!.trigger('click') // status: archived (last option)
     await submit(wrapper)
@@ -125,7 +125,7 @@ describe('branches/new.vue', () => {
     await inputs(wrapper).name.setValue('信義店')
     await submit(wrapper)
 
-    expect(wrapper.find('.submit-error').text()).toBe(PAGES.BRANCHES.ERROR_CREATE_FAILED)
+    expect(wrapper.find('[data-testid="submit-error"]').text()).toBe(PAGES.BRANCHES.ERROR_CREATE_FAILED)
     expect(toast.success).not.toHaveBeenCalled()
     // useBranches.createBranch already toasted the backend's reason; the page must not stack a second one
     expect(toast.error).not.toHaveBeenCalled()
@@ -134,7 +134,7 @@ describe('branches/new.vue', () => {
 
   it('goes back on cancel', async () => {
     const wrapper = mountPage()
-    await wrapper.find('button.btn-ghost').trigger('click')
+    await wrapper.find('[data-testid="cancel-btn"]').trigger('click')
     expect(mockBack).toHaveBeenCalled()
   })
 })

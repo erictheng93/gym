@@ -1,239 +1,100 @@
 <template>
-  <div class="form-page">
-    <!-- Header -->
-    <div class="form-header">
-      <button class="back-button" @click="router.back()">
-        <svg class="back-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-        </svg>
-        <span>返回</span>
-      </button>
-      <h1 class="page-title">新增教案</h1>
-      <div class="header-spacer" />
-    </div>
+  <main class="page--mobile">
+    <button type="button" class="back rise" @click="router.back()">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>返回
+    </button>
+    <header class="lt rise"><h1>新增教案</h1></header>
 
-    <!-- Form Content -->
-    <div class="form-content">
-      <form @submit.prevent="handleSubmit">
-        <!-- Basic Info Section -->
-        <div class="form-section">
-          <h2 class="section-title">基本資訊</h2>
-          <div class="section-card">
-            <div class="form-group">
-              <label class="form-label">
-                標題 <span class="required">*</span>
-              </label>
-              <input
-                v-model="form.title"
-                type="text"
-                required
-                class="form-input"
-                placeholder="例如：上肢力量訓練"
-              />
+    <form class="card card--flush fx rise" style="--i: 1" @submit.prevent="handleSubmit">
+      <section class="form-section">
+        <h2 class="form-section__title">基本資訊</h2>
+        <p class="form-section__desc">標題、時長與難度</p>
+        <div class="stack">
+          <div class="field">
+            <label class="field__label" for="l-t">標題 <span class="req">*</span></label>
+            <input id="l-t" v-model="form.title" type="text" required class="input" placeholder="例如：上肢力量訓練" />
+          </div>
+          <div class="field">
+            <span class="field__label">課程時長（分鐘）</span>
+            <div class="segmented">
+              <button type="button" :aria-pressed="form.duration_minutes === 30" @click="form.duration_minutes = 30">30</button>
+              <button type="button" :aria-pressed="form.duration_minutes === 45" @click="form.duration_minutes = 45">45</button>
+              <button type="button" :aria-pressed="form.duration_minutes === 60" @click="form.duration_minutes = 60">60</button>
+              <button type="button" :aria-pressed="form.duration_minutes === 90" @click="form.duration_minutes = 90">90</button>
             </div>
-
-            <div class="form-group">
-              <label class="form-label">課程時長（分鐘）</label>
-              <div class="duration-picker">
-                <button
-                  type="button"
-                  class="duration-btn"
-                  :class="{ active: form.duration_minutes === 30 }"
-                  @click="form.duration_minutes = 30"
-                >
-                  30
-                </button>
-                <button
-                  type="button"
-                  class="duration-btn"
-                  :class="{ active: form.duration_minutes === 45 }"
-                  @click="form.duration_minutes = 45"
-                >
-                  45
-                </button>
-                <button
-                  type="button"
-                  class="duration-btn"
-                  :class="{ active: form.duration_minutes === 60 }"
-                  @click="form.duration_minutes = 60"
-                >
-                  60
-                </button>
-                <button
-                  type="button"
-                  class="duration-btn"
-                  :class="{ active: form.duration_minutes === 90 }"
-                  @click="form.duration_minutes = 90"
-                >
-                  90
-                </button>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label">難度</label>
-              <div class="difficulty-picker">
-                <button
-                  type="button"
-                  class="difficulty-btn beginner"
-                  :class="{ active: form.difficulty === 'BEGINNER' }"
-                  @click="form.difficulty = 'BEGINNER'"
-                >
-                  <span class="difficulty-dot" />
-                  初階
-                </button>
-                <button
-                  type="button"
-                  class="difficulty-btn intermediate"
-                  :class="{ active: form.difficulty === 'INTERMEDIATE' }"
-                  @click="form.difficulty = 'INTERMEDIATE'"
-                >
-                  <span class="difficulty-dot" />
-                  中階
-                </button>
-                <button
-                  type="button"
-                  class="difficulty-btn advanced"
-                  :class="{ active: form.difficulty === 'ADVANCED' }"
-                  @click="form.difficulty = 'ADVANCED'"
-                >
-                  <span class="difficulty-dot" />
-                  進階
-                </button>
-              </div>
+          </div>
+          <div class="field">
+            <span class="field__label">難度</span>
+            <div class="dif">
+              <button type="button" class="chip" :aria-pressed="form.difficulty === 'BEGINNER'" @click="form.difficulty = 'BEGINNER'"><i style="color: var(--color-success)" />初階</button>
+              <button type="button" class="chip" :aria-pressed="form.difficulty === 'INTERMEDIATE'" @click="form.difficulty = 'INTERMEDIATE'"><i style="color: var(--color-warning)" />中階</button>
+              <button type="button" class="chip" :aria-pressed="form.difficulty === 'ADVANCED'" @click="form.difficulty = 'ADVANCED'"><i style="color: var(--color-error)" />進階</button>
             </div>
           </div>
         </div>
+      </section>
 
-        <!-- Template Section -->
-        <div class="form-section">
-          <h2 class="section-title">範本設定</h2>
-          <div class="section-card">
-            <div class="toggle-row">
-              <div class="toggle-info">
-                <span class="toggle-label">儲存為範本</span>
-                <span class="toggle-desc">可被其他教練複製使用</span>
-              </div>
-              <button
-                type="button"
-                class="toggle-switch"
-                :class="{ active: form.is_template }"
-                @click="form.is_template = !form.is_template"
-              >
-                <span class="toggle-thumb" />
-              </button>
-            </div>
-
-            <div v-if="form.is_template" class="form-group mt-4">
-              <label class="form-label">範本分類</label>
-              <input
-                v-model="form.template_category"
-                type="text"
-                class="form-input"
-                placeholder="例如：力量訓練、有氧、體態"
-              />
-            </div>
-          </div>
+      <section class="form-section">
+        <h2 class="form-section__title">範本設定</h2>
+        <p class="form-section__desc">開啟後其他教練可複製使用</p>
+        <div class="row">
+          <div><b>儲存為範本</b><span>可被其他教練複製使用</span></div>
+          <button type="button" class="switch" role="switch" :aria-checked="form.is_template" aria-label="儲存為範本" @click="form.is_template = !form.is_template" />
         </div>
-
-        <!-- Objectives Section -->
-        <div class="form-section">
-          <h2 class="section-title">訓練目標</h2>
-          <div class="section-card">
-            <div class="list-items">
-              <div
-                v-for="(obj, idx) in form.objectives"
-                :key="idx"
-                class="list-item"
-              >
-                <input
-                  v-model="form.objectives[idx]"
-                  type="text"
-                  class="list-input"
-                  placeholder="輸入目標"
-                />
-                <button
-                  type="button"
-                  class="list-delete"
-                  @click="form.objectives.splice(idx, 1)"
-                >
-                  <svg class="delete-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <button type="button" class="add-item-btn" @click="form.objectives.push('')">
-              <svg class="add-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-              </svg>
-              新增目標
-            </button>
-          </div>
+        <div v-if="form.is_template" class="field tpl-cat">
+          <label class="field__label" for="l-c">範本分類</label>
+          <input id="l-c" v-model="form.template_category" type="text" class="input" placeholder="例如：力量訓練、有氧、體態" />
         </div>
+      </section>
 
-        <!-- Exercises Section -->
-        <div class="form-section">
-          <h2 class="section-title">訓練內容</h2>
-
-          <div class="exercise-section">
-            <div class="exercise-header warmup">
-              <span class="exercise-icon">🔥</span>
-              <span class="exercise-title">熱身動作</span>
-            </div>
-            <div class="section-card">
-              <ExerciseList v-model="form.warmup_exercises" />
-            </div>
-          </div>
-
-          <div class="exercise-section">
-            <div class="exercise-header main">
-              <span class="exercise-icon">💪</span>
-              <span class="exercise-title">主要訓練</span>
-            </div>
-            <div class="section-card">
-              <ExerciseList v-model="form.main_exercises" />
-            </div>
-          </div>
-
-          <div class="exercise-section">
-            <div class="exercise-header cooldown">
-              <span class="exercise-icon">🧘</span>
-              <span class="exercise-title">收操/伸展</span>
-            </div>
-            <div class="section-card">
-              <ExerciseList v-model="form.cooldown_exercises" />
-            </div>
-          </div>
-        </div>
-
-        <!-- Notes Section -->
-        <div class="form-section">
-          <h2 class="section-title">備註</h2>
-          <div class="section-card">
-            <textarea
-              v-model="form.notes"
-              class="form-textarea"
-              rows="4"
-              placeholder="其他注意事項..."
-            />
-          </div>
-        </div>
-
-        <!-- Submit Button -->
-        <div class="submit-section">
-          <button
-            type="submit"
-            class="submit-btn"
-            :disabled="submitting || !form.title"
-          >
-            <span v-if="submitting" class="btn-spinner" />
-            {{ submitting ? '儲存中...' : '儲存教案' }}
+      <section class="form-section">
+        <h2 class="form-section__title">訓練目標</h2>
+        <p class="form-section__desc">這堂課要達成什麼</p>
+        <div v-for="(obj, idx) in form.objectives" :key="idx" class="li">
+          <input v-model="form.objectives[idx]" type="text" class="input" :aria-label="`目標 ${idx + 1}`" placeholder="輸入目標" />
+          <button type="button" class="del" aria-label="刪除目標" @click="form.objectives.splice(idx, 1)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
-      </form>
-    </div>
-  </div>
+        <button type="button" class="add" @click="form.objectives.push('')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>新增目標
+        </button>
+      </section>
+
+      <section class="form-section">
+        <h2 class="form-section__title">訓練內容</h2>
+        <p class="form-section__desc">依序規劃熱身、主要訓練與收操</p>
+        <div class="ph-g">
+          <div class="ph-h"><i class="tone-peach"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0011 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 11-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 002.5 2.5z" /></svg></i>熱身動作</div>
+          <ExerciseList v-model="form.warmup_exercises" />
+        </div>
+        <div class="ph-g">
+          <div class="ph-h"><i class="tone-sky"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M21 21l-1-1M3 3l1 1M18 22l4-4M2 6l4-4M3 10l7-7M14 21l7-7" /></svg></i>主要訓練</div>
+          <ExerciseList v-model="form.main_exercises" />
+        </div>
+        <div class="ph-g">
+          <div class="ph-h"><i class="tone-mint"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 019.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10zM2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" /></svg></i>收操/伸展</div>
+          <ExerciseList v-model="form.cooldown_exercises" />
+        </div>
+      </section>
+
+      <section class="form-section">
+        <h2 class="form-section__title">備註</h2>
+        <p class="form-section__desc">其他注意事項</p>
+        <div class="field">
+          <label class="field__label" for="l-n">備註</label>
+          <textarea id="l-n" v-model="form.notes" class="textarea" rows="4" placeholder="其他注意事項..." />
+        </div>
+      </section>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary btn-xl" :disabled="submitting || !form.title">
+          <span v-if="submitting" class="spin" />
+          {{ submitting ? '儲存中...' : '儲存教案' }}
+        </button>
+      </div>
+    </form>
+  </main>
 </template>
 
 <script setup lang="ts">
@@ -291,453 +152,34 @@ const handleSubmit = async () => {
 </script>
 
 <style scoped>
-.form-page {
-  min-height: 100vh;
-  background: var(--bg-primary);
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-}
-
-/* Header */
-.form-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  border-bottom: 0.5px solid var(--border-color);
-}
-
-.back-button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--apple-blue);
-  background: transparent;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.back-icon {
-  width: 20px;
-  height: 20px;
-}
-
-.page-title {
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.header-spacer {
-  width: 60px;
-}
-
-/* Form Content */
-.form-content {
-  padding: 16px;
-}
-
-/* Section */
-.form-section {
-  margin-bottom: 24px;
-}
-
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  padding-left: 4px;
-  margin-bottom: 10px;
-}
-
-.section-card {
-  background: var(--card-bg);
-  border-radius: 16px;
-  padding: 16px;
-  box-shadow: var(--shadow-sm);
-}
-
-/* Form Group */
-.form-group {
-  margin-bottom: 20px;
-}
-
-.form-group:last-child {
-  margin-bottom: 0;
-}
-
-.form-label {
-  display: block;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
-}
-
-.required {
-  color: var(--apple-red);
-}
-
-.form-input {
-  width: 100%;
-  padding: 14px 16px;
-  font-size: 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  color: var(--text-primary);
-  transition: border-color 0.2s;
-}
-
-.form-input:focus {
-  outline: none;
-  border-color: var(--apple-blue);
-}
-
-.form-input::placeholder {
-  color: var(--text-tertiary);
-}
-
-/* Duration Picker */
-.duration-picker {
-  display: flex;
-  gap: 10px;
-}
-
-.duration-btn {
-  flex: 1;
-  padding: 12px;
-  font-size: 15px;
-  font-weight: 600;
-  background: var(--bg-secondary);
-  border: 2px solid transparent;
-  border-radius: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.duration-btn.active {
-  background: rgba(0, 122, 255, 0.12);
-  border-color: var(--apple-blue);
-  color: var(--apple-blue);
-}
-
-/* Difficulty Picker */
-.difficulty-picker {
-  display: flex;
-  gap: 10px;
-}
-
-.difficulty-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  background: var(--bg-secondary);
-  border: 2px solid transparent;
-  border-radius: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.difficulty-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.difficulty-btn.beginner.active {
-  background: rgba(52, 199, 89, 0.12);
-  border-color: var(--apple-green);
-  color: var(--apple-green);
-}
-
-.difficulty-btn.intermediate.active {
-  background: rgba(255, 149, 0, 0.12);
-  border-color: var(--apple-orange);
-  color: var(--apple-orange);
-}
-
-.difficulty-btn.advanced.active {
-  background: rgba(255, 59, 48, 0.12);
-  border-color: var(--apple-red);
-  color: var(--apple-red);
-}
-
-/* Toggle Row */
-.toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.toggle-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.toggle-label {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.toggle-desc {
-  font-size: 13px;
-  color: var(--text-tertiary);
-}
-
-.toggle-switch {
-  position: relative;
-  width: 52px;
-  height: 32px;
-  background: var(--bg-tertiary);
-  border: none;
-  border-radius: 16px;
-  cursor: pointer;
-  transition: background 0.3s;
-}
-
-.toggle-switch.active {
-  background: var(--apple-green);
-}
-
-.toggle-thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 28px;
-  height: 28px;
-  background: white;
-  border-radius: 50%;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-  transition: transform 0.3s var(--ease-spring);
-}
-
-.toggle-switch.active .toggle-thumb {
-  transform: translateX(20px);
-}
-
-.mt-4 {
-  margin-top: 16px;
-}
-
-/* List Items */
-.list-items {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.list-item {
-  display: flex;
-  gap: 10px;
-}
-
-.list-input {
-  flex: 1;
-  padding: 12px 14px;
-  font-size: 15px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  color: var(--text-primary);
-}
-
-.list-input:focus {
-  outline: none;
-  border-color: var(--apple-blue);
-}
-
-.list-delete {
-  padding: 12px;
-  background: rgba(255, 59, 48, 0.1);
-  border: none;
-  border-radius: 10px;
-  color: var(--apple-red);
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.list-delete:active {
-  background: rgba(255, 59, 48, 0.2);
-}
-
-.delete-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.add-item-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  padding: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  background: transparent;
-  border: 2px dashed var(--border-color);
-  border-radius: 10px;
-  color: var(--apple-blue);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.add-item-btn:hover {
-  border-color: var(--apple-blue);
-  background: rgba(0, 122, 255, 0.05);
-}
-
-.add-icon {
-  width: 18px;
-  height: 18px;
-}
-
-/* Exercise Section */
-.exercise-section {
-  margin-bottom: 16px;
-}
-
-.exercise-section:last-child {
-  margin-bottom: 0;
-}
-
-.exercise-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 12px 12px 0 0;
-  margin-bottom: -1px;
-}
-
-.exercise-header.warmup {
-  background: linear-gradient(135deg, rgba(255, 149, 0, 0.15), rgba(255, 159, 10, 0.1));
-}
-
-.exercise-header.main {
-  background: linear-gradient(135deg, rgba(0, 122, 255, 0.15), rgba(90, 200, 250, 0.1));
-}
-
-.exercise-header.cooldown {
-  background: linear-gradient(135deg, rgba(52, 199, 89, 0.15), rgba(48, 209, 88, 0.1));
-}
-
-.exercise-icon {
-  font-size: 18px;
-}
-
-.exercise-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-/* Form Textarea */
-.form-textarea {
-  width: 100%;
-  padding: 14px;
-  font-size: 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  color: var(--text-primary);
-  resize: none;
-  transition: border-color 0.2s;
-}
-
-.form-textarea:focus {
-  outline: none;
-  border-color: var(--apple-blue);
-}
-
-/* Submit Section */
-.submit-section {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  padding: 16px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom));
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  border-top: 0.5px solid var(--border-color);
-}
-
-.submit-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  max-width: 400px;
-  margin: 0 auto;
-  padding: 16px;
-  font-size: 17px;
-  font-weight: 600;
-  background: var(--apple-blue);
-  border: none;
-  border-radius: 14px;
-  color: white;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-
-.submit-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.submit-btn:not(:disabled):active {
-  transform: scale(0.98);
-}
-
-.btn-spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Dark Mode */
-:root.dark .section-card {
-  background: var(--card-bg);
-}
-
-/* Responsive */
-@media (min-width: 768px) {
-  .form-content {
-    max-width: 600px;
-    margin: 0 auto;
-  }
-}
+.back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }
+.lt { padding: 4px 0 18px; }
+.lt h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--color-text-primary); }
+.fx .form-section { padding: 22px 20px; }
+.fx .input, .fx .textarea { font-size: 16px; }
+.stack { display: flex; flex-direction: column; gap: 20px; }
+.req { color: var(--color-error-ink); }
+.fx .segmented { display: flex; }
+.fx .segmented button { flex: 1; height: 44px; font-size: 15px; }
+.dif { display: flex; gap: 8px; }
+.dif .chip { flex: 1; justify-content: center; height: 44px; padding: 0 8px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
+.dif .chip[aria-pressed='true'] { box-shadow: none; background: var(--color-text-primary); color: var(--color-bg-primary); }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; }
+.row b { display: block; font-size: 16px; font-weight: 600; }
+.row span { font-size: 13px; color: var(--color-text-secondary); }
+.tpl-cat { margin-top: 16px; }
+.li { display: flex; gap: 8px; margin-bottom: 8px; }
+.li .input { flex: 1; }
+.del { width: 44px; height: 44px; border: 0; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; background: var(--color-error-light); color: var(--color-error-ink); cursor: pointer; }
+.add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 48px; border: 1.5px dashed var(--color-border-strong); border-radius: var(--radius-full); background: transparent; font: 600 14px/1 var(--font-body); color: var(--color-accent); cursor: pointer; }
+.ph-g + .ph-g { margin-top: 22px; }
+.ph-h { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 15px; font-weight: 700; }
+.ph-h i { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; }
+.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.tone-peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.form-actions { border-radius: 0; justify-content: stretch; }
+.form-actions .btn { flex: 1; }
+.btn-xl { height: 52px; padding: 0 24px; font-size: 16px; }
 </style>

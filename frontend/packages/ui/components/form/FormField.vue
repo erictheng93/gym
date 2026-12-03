@@ -43,18 +43,18 @@ defineProps<Props>()
 .form-field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: 6px;
 }
 
 .form-field-label {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
+  font-size: var(--fs-footnote, 13px);
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 
 .form-field-label.required::after {
   content: ' *';
-  color: var(--color-error);
+  color: var(--color-error-ink);
 }
 
 .form-field-control {
@@ -62,14 +62,14 @@ defineProps<Props>()
 }
 
 .form-field-error {
-  font-size: 13px;
-  color: var(--color-error);
+  font-size: var(--fs-caption, 12px);
+  color: var(--color-error-ink);
   margin: 0;
 }
 
 .form-field-hint {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
+  font-size: var(--fs-caption, 12px);
+  color: var(--color-text-secondary);
   margin: 0;
 }
 
@@ -78,18 +78,19 @@ defineProps<Props>()
   pointer-events: none;
 }
 
-/* Error state styling for nested inputs */
+/* Error: red inset frame on white (matches .input--invalid) */
 .form-field.is-error :deep(.input),
 .form-field.is-error :deep(input),
 .form-field.is-error :deep(select),
 .form-field.is-error :deep(textarea) {
-  border-color: var(--color-error);
+  background: var(--color-bg-primary);
+  box-shadow: inset 0 0 0 1.5px var(--color-error);
 }
 
 .form-field.is-error :deep(.input:focus),
 .form-field.is-error :deep(input:focus),
 .form-field.is-error :deep(select:focus),
 .form-field.is-error :deep(textarea:focus) {
-  box-shadow: 0 0 0 4px rgba(255, 59, 48, 0.15);
+  box-shadow: inset 0 0 0 1.5px var(--color-error), 0 0 0 4px rgba(255, 59, 48, 0.15);
 }
 </style>

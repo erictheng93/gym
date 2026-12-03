@@ -1,6 +1,7 @@
 <script lang="ts">
 import { PAGES } from '~/constants'
 import { CLASS_CATEGORIES, CLASS_CATEGORY_LABELS } from '~/composables/useClasses'
+import { categoryTone } from './categoryTone'
 
 const difficultyOptions = [
   { value: 'BEGINNER', label: PAGES.CLASSES.DIFFICULTY_BEGINNER },
@@ -8,10 +9,7 @@ const difficultyOptions = [
   { value: 'ADVANCED', label: PAGES.CLASSES.DIFFICULTY_ADVANCED }
 ]
 
-const categoryOptions = [
-  { value: '', label: '未分類' },
-  ...CLASS_CATEGORIES.map(code => ({ value: code, label: CLASS_CATEGORY_LABELS[code] }))
-]
+const categoryOptions = CLASS_CATEGORIES.map(code => ({ value: code, label: CLASS_CATEGORY_LABELS[code], tone: categoryTone(code) }))
 </script>
 
 <script setup lang="ts">
@@ -97,9 +95,10 @@ onMounted(async () => {
 </script>
 
 <template>
-  <form class="class-form card" @submit.prevent="handleSubmit">
+  <form class="card card--flush class-form" @submit.prevent="handleSubmit">
     <div class="form-section">
-      <h3 class="section-title">基本資訊</h3>
+      <h2 class="form-section__title">基本資訊</h2>
+      <p class="form-section__desc">課程名稱、所屬分店與授課教練。</p>
 
       <div class="form-grid">
         <FormField :label="PAGES.CLASSES.CLASS_NAME" :error="errors.name" required>
@@ -114,12 +113,6 @@ onMounted(async () => {
             :options="branches.map(branch => ({ value: branch.id, label: branch.name }))"
           />
         </FormField>
-      </div>
-
-      <div class="form-grid">
-        <FormField :label="PAGES.CLASSES.CATEGORY">
-          <FormSelect v-model="form.category" :options="categoryOptions" />
-        </FormField>
 
         <FormField :label="PAGES.CLASSES.INSTRUCTOR">
           <FormSelect
@@ -131,36 +124,64 @@ onMounted(async () => {
             ]"
           />
         </FormField>
-      </div>
 
-      <FormField label="課程說明">
-        <FormTextarea v-model="form.description" placeholder="請輸入課程說明（選填）" :rows="3" />
-      </FormField>
+        <div class="field full">
+          <span id="class-category-label" class="field__label">{{ PAGES.CLASSES.CATEGORY }}（選填）</span>
+          <div class="picker" role="group" aria-labelledby="class-category-label">
+            <button
+              v-for="opt in categoryOptions"
+              :key="opt.value"
+              type="button"
+              :class="`cat--${opt.tone}`"
+              :aria-pressed="form.category === opt.value"
+              @click="form.category = form.category === opt.value ? '' : opt.value"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="full">
+          <FormField label="課程說明">
+            <FormTextarea v-model="form.description" placeholder="請輸入課程說明（選填）" :rows="3" />
+          </FormField>
+        </div>
+      </div>
     </div>
 
     <div class="form-section">
-      <h3 class="section-title">課程設定</h3>
+      <h2 class="form-section__title">課程設定</h2>
+      <p class="form-section__desc">時長 15–240 分鐘、人數 1–100 人。</p>
 
       <div class="form-grid">
         <FormField :label="PAGES.CLASSES.DURATION" :error="errors.durationMinutes" required>
-          <div class="input-with-suffix">
+          <div class="suffix">
             <FormInput v-model.number="form.durationMinutes" type="number" :min="15" :max="240" :error="errors.durationMinutes" />
-            <span class="input-suffix">{{ PAGES.CLASSES.DURATION_MINUTES }}</span>
+            <span>{{ PAGES.CLASSES.DURATION_MINUTES }}</span>
           </div>
         </FormField>
 
         <FormField :label="PAGES.CLASSES.MAX_CAPACITY" :error="errors.maxCapacity" required>
-          <div class="input-with-suffix">
+          <div class="suffix">
             <FormInput v-model.number="form.maxCapacity" type="number" :min="1" :max="100" :error="errors.maxCapacity" />
-            <span class="input-suffix">人</span>
+            <span>人</span>
           </div>
         </FormField>
-      </div>
 
-      <div class="form-grid">
-        <FormField :label="PAGES.CLASSES.DIFFICULTY">
-          <FormSelect v-model="form.difficultyLevel" :options="difficultyOptions" />
-        </FormField>
+        <div class="field">
+          <span id="class-difficulty-label" class="field__label">{{ PAGES.CLASSES.DIFFICULTY }}</span>
+          <div class="segmented" role="group" aria-labelledby="class-difficulty-label">
+            <button
+              v-for="opt in difficultyOptions"
+              :key="opt.value"
+              type="button"
+              :aria-pressed="form.difficultyLevel === opt.value"
+              @click="form.difficultyLevel = opt.value as DifficultyLevel"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
 
         <FormField :label="PAGES.CLASSES.IMAGE_URL" :error="errors.imageUrl">
           <FormInput v-model="form.imageUrl" placeholder="課程圖片網址（選填）" :error="errors.imageUrl" />
@@ -169,27 +190,40 @@ onMounted(async () => {
     </div>
 
     <div class="form-section">
-      <h3 class="section-title">堂數扣除設定</h3>
+      <h2 class="form-section__title">堂數扣除設定</h2>
+      <p class="form-section__desc">次數型合約的會員簽到時，扣除堂數的規則。</p>
 
-      <div class="settings-grid">
-        <FormCheckbox v-model="form.requiresCount" :label="PAGES.CLASSES.REQUIRES_COUNT" />
+      <div class="toggle-row">
+        <div>
+          <strong>{{ PAGES.CLASSES.REQUIRES_COUNT }}</strong>
+          <span class="footnote">關閉則此課程不從合約扣堂</span>
+        </div>
+        <button
+          type="button"
+          class="switch"
+          role="switch"
+          :aria-checked="form.requiresCount"
+          :aria-label="PAGES.CLASSES.REQUIRES_COUNT"
+          @click="form.requiresCount = !form.requiresCount"
+        />
       </div>
 
-      <div v-if="form.requiresCount" class="form-grid form-grid-single">
-        <FormField :label="PAGES.CLASSES.COUNT_DEDUCTION" :error="errors.countDeduction">
-          <div class="input-with-suffix">
+      <div v-if="form.requiresCount" class="form-grid deduction">
+        <FormField
+          :label="PAGES.CLASSES.COUNT_DEDUCTION"
+          :error="errors.countDeduction"
+          hint="會員上課簽到時，從次數型合約扣除的堂數"
+        >
+          <div class="suffix">
             <FormInput v-model.number="form.countDeduction" type="number" :min="1" :max="10" :error="errors.countDeduction" />
-            <span class="input-suffix">堂</span>
+            <span>堂</span>
           </div>
-          <template #hint>
-            <span class="hint-text">會員上課簽到時，從次數型合約扣除的堂數</span>
-          </template>
         </FormField>
       </div>
     </div>
 
     <div class="form-actions">
-      <NuxtLink :to="cancelTo" class="btn btn-ghost">{{ MESSAGES.FORM.CANCEL }}</NuxtLink>
+      <NuxtLink :to="cancelTo" class="btn btn-tinted-gray">{{ MESSAGES.FORM.CANCEL }}</NuxtLink>
       <button type="submit" class="btn btn-primary" :disabled="submitting">
         {{ submitting ? '儲存中...' : submitLabel }}
       </button>
@@ -198,71 +232,25 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.class-form {
-  padding: var(--space-xl);
-  max-width: 800px;
+.class-form { max-width: 860px; }
+.picker { display: flex; flex-wrap: wrap; gap: 8px; }
+.picker button {
+  display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border: 0; border-radius: var(--radius-full);
+  font: 600 13px/1 var(--font-body); cursor: pointer; transition: box-shadow var(--duration-fast) var(--ease-out);
 }
-
-.form-section {
-  margin-bottom: var(--space-2xl);
-}
-
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-lg) 0;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
-  margin-bottom: var(--space-lg);
-}
-
-.form-grid-single {
-  grid-template-columns: 1fr;
-  max-width: 300px;
-}
-
-.hint-text {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.input-with-suffix {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.input-with-suffix .input {
-  flex: 1;
-}
-
-.input-suffix {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-
-.settings-grid {
-  display: flex;
-  gap: var(--space-xl);
-  margin-bottom: var(--space-md);
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-}
-
+.cat--lavender { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.cat--peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.cat--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.cat--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.picker button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-accent); }
+.picker button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.suffix { position: relative; }
+.suffix :deep(input) { padding-right: 52px; }
+.suffix span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--color-text-secondary); pointer-events: none; }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); }
+.toggle-row strong { display: block; font-size: 15px; }
+.deduction { margin-top: 20px; }
 @media (max-width: 768px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
+  .class-form :deep(.form-grid) { grid-template-columns: 1fr; }
 }
 </style>

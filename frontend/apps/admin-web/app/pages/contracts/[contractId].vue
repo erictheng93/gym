@@ -145,6 +145,28 @@ const formatCurrency = (amount: number | null) => {
   return `NT$ ${contractCurrencyFormatter.format(amount || 0)}`
 }
 
+const DAY_MS = 86_400_000
+const daysLeft = computed(() => {
+  const end = contract.value?.endDate
+  return end ? Math.max(0, Math.ceil((new Date(end).getTime() - Date.now()) / DAY_MS)) : 0
+})
+const periodPct = computed(() => {
+  const c = contract.value
+  if (!c?.startDate || !c.endDate) return 0
+  const start = new Date(c.startDate).getTime()
+  const total = new Date(c.endDate).getTime() - start
+  return total > 0 ? Math.min(100, Math.max(0, Math.round(((Date.now() - start) / total) * 100))) : 0
+})
+// 已收 = 已完成的收款 - 已完成的退款
+const paidTotal = computed(() => payments.value
+  .filter(p => p.status === 'COMPLETED')
+  .reduce((sum, p) => sum + (p.type === 'INCOME' ? Number(p.amount) : -Number(p.amount)), 0))
+const owedTotal = computed(() => Math.max(0, Number(contract.value?.totalAmount || 0) - paidTotal.value))
+const payPct = computed(() => {
+  const total = Number(contract.value?.totalAmount || 0)
+  return total > 0 ? Math.min(100, Math.max(0, Math.round((paidTotal.value / total) * 100))) : 0
+})
+
 const getStatusBadge = (status: string) => {
   return CONTRACT_STATUS_BADGE_MAP[status] || { label: status, class: '' }
 }
@@ -420,7 +442,7 @@ const openTerminateModal = () => {
 </script>
 
 <template>
-  <div class="contract-detail-page">
+  <div class="page contract-detail-page">
     <!-- Loading State -->
     <div v-if="isLoading" class="loading-container">
       <div class="loading-spinner-large" />
@@ -430,13 +452,15 @@ const openTerminateModal = () => {
     <template v-else-if="contract">
       <!-- Header -->
       <header class="page-header">
-        <button class="back-btn" @click="router.back()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          {{ MESSAGES.ACTIONS.BACK }}
-        </button>
-        <div class="header-actions">
+        <div>
+          <button class="back-btn" @click="router.back()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+            {{ MESSAGES.ACTIONS.BACK }}
+          </button>
+        </div>
+        <div class="acts header-actions">
           <button
             v-if="canActivate"
             class="btn btn-primary"
@@ -461,25 +485,25 @@ const openTerminateModal = () => {
             </svg>
             {{ PAGES.CONTRACTS.RESUME_CONTRACT }}
           </button>
-          <button v-if="canExtend" class="btn btn-ghost" @click="openExtendModal">
+          <button v-if="canExtend" class="btn btn-tinted-gray" @click="openExtendModal">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /><path d="M16 16h2" /><path d="M16 12h2" />
             </svg>
             {{ PAGES.CONTRACTS.EXTEND_CONTRACT }}
           </button>
-          <button v-if="canTransfer" class="btn btn-ghost" :disabled="isProcessing" @click="openTransferModal">
+          <button v-if="canTransfer" class="btn btn-tinted-gray" :disabled="isProcessing" @click="openTransferModal">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M16 3h5v5" /><path d="M8 3H3v5" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" /><path d="M16 21h5v-5" /><path d="M8 21H3v-5" />
             </svg>
             {{ PAGES.CONTRACTS.TRANSFER_CONTRACT }}
           </button>
-          <button v-if="canRenew" class="btn btn-ghost" :disabled="isProcessing" @click="handleRenew">
+          <button v-if="canRenew" class="btn btn-tinted-gray" :disabled="isProcessing" @click="handleRenew">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" />
             </svg>
             {{ PAGES.CONTRACTS.RENEW_CONTRACT }}
           </button>
-          <button v-if="canTerminate" class="btn btn-danger" @click="openTerminateModal">
+          <button v-if="canTerminate" class="btn btn-danger-soft" @click="openTerminateModal">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10" /><path d="m15 9-6 6" /><path d="m9 9 6 6" />
             </svg>
@@ -488,236 +512,190 @@ const openTerminateModal = () => {
         </div>
       </header>
 
-      <!-- Contract Hero -->
-      <section class="contract-hero glass-card">
-        <div class="hero-header">
-          <div class="contract-badge-large">
-            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-              <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-            </svg>
+      <!-- Contract Hero (the page's one ink card) -->
+      <section class="card card--ink hero-c rise">
+        <div>
+          <div class="hero-c__top">
+            <code class="code-ink">{{ contract.contractNo }}</code>
+            <span :class="['badge badge--dot', getStatusBadge(contract.status).class]">
+              {{ getStatusBadge(contract.status).label }}
+            </span>
           </div>
-          <div class="hero-info">
-            <div class="hero-title-row">
-              <code class="contract-no-large">{{ contract.contractNo }}</code>
-              <span :class="['badge badge-large', getStatusBadge(contract.status).class]">
-                {{ getStatusBadge(contract.status).label }}
-              </span>
+          <h2 class="hero-title">{{ contract.plan?.name || '—' }}</h2>
+          <p class="hero-who">
+            <span>{{ contract.member?.fullName }}</span>
+            <NuxtLink v-if="contract.member?.id" :to="`/members/${contract.member.id}`">{{ PAGES.CONTRACTS.VIEW_MEMBER }}</NuxtLink>
+          </p>
+          <div class="period">
+            <div class="period__row">
+              <span class="display-number">{{ daysLeft }}<small>天</small></span>
+              <span class="caption">{{ PAGES.CONTRACTS.END_DATE }}</span>
             </div>
-            <h2 class="plan-name-large">{{ contract.plan?.name || '—' }}</h2>
+            <div class="bar" role="progressbar" :aria-valuenow="periodPct" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${periodPct}%` }" /></div>
+            <div class="dates"><span>{{ formatDate(contract.startDate) }}</span><span>{{ formatDate(contract.endDate) }}</span></div>
           </div>
         </div>
-
-        <div class="hero-stats">
-          <div class="hero-stat">
-            <span class="hero-stat-value">{{ formatCurrency(contract.totalAmount) }}</span>
-            <span class="hero-stat-label">{{ PAGES.CONTRACTS.CONTRACT_AMOUNT }}</span>
-          </div>
-          <div class="hero-stat">
-            <span class="hero-stat-value">{{ formatDate(contract.startDate) }}</span>
-            <span class="hero-stat-label">{{ PAGES.CONTRACTS.START_DATE }}</span>
-          </div>
-          <div class="hero-stat">
-            <span class="hero-stat-value">{{ formatDate(contract.endDate) }}</span>
-            <span class="hero-stat-label">{{ PAGES.CONTRACTS.END_DATE }}</span>
-          </div>
-          <div class="hero-stat">
-            <span :class="['badge', getPaymentStatusBadge(contract.paymentStatus).class]">
-              {{ getPaymentStatusBadge(contract.paymentStatus).label }}
-            </span>
-            <span class="hero-stat-label">{{ PAGES.CONTRACTS.PAYMENT_STATUS }}</span>
-          </div>
+        <div class="hero-c__r">
+          <span class="caption">{{ PAGES.CONTRACTS.CONTRACT_AMOUNT }}</span>
+          <span class="display-number">{{ formatCurrency(contract.totalAmount) }}</span>
+          <div class="bar bar--pay" role="progressbar" :aria-valuenow="payPct" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${payPct}%` }" /></div>
+          <div class="hero-c__pay"><span>已收 <b>{{ formatCurrency(paidTotal) }}</b></span><span>尚欠 <b>{{ formatCurrency(owedTotal) }}</b></span></div>
+          <span :class="['badge badge--dot self-start', getPaymentStatusBadge(contract.paymentStatus).class]">
+            {{ getPaymentStatusBadge(contract.paymentStatus).label }}
+          </span>
         </div>
       </section>
 
-      <!-- Content Grid -->
-      <div class="content-grid">
+      <div class="bento detail-bento">
+        <!-- Payments -->
+        <section class="card card-pad span-7 payments-section">
+          <div class="section-header">
+            <h2 class="section-title">{{ PAGES.CONTRACTS.PAYMENT_RECORDS }}</h2>
+            <!-- the payment form loads contracts per member, so it needs both ids -->
+            <NuxtLink
+              :to="{ path: '/payments/new', query: { contract: contractId, member: contract.member?.id } }"
+              class="btn btn-primary btn-small"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14" /><path d="M12 5v14" />
+              </svg>
+              {{ PAGES.CONTRACTS.ADD_PAYMENT }}
+            </NuxtLink>
+          </div>
+
+          <p v-if="payments.length === 0" class="empty-payments text-secondary">{{ PAGES.CONTRACTS.NO_PAYMENTS }}</p>
+
+          <div v-else class="payments-list">
+            <div
+              v-for="payment in payments"
+              :key="payment.id"
+              class="payment-item"
+              :class="{ 'payment-not-received': payment.status !== 'COMPLETED' }"
+            >
+              <div class="payment-type" :class="payment.type === 'INCOME' ? 'payment-income' : 'payment-refund'">
+                {{ payment.type === 'INCOME' ? LABELS.PAYMENT_TYPE.INCOME : LABELS.PAYMENT_TYPE.REFUND }}
+              </div>
+              <div class="payment-info">
+                <span class="payment-amount">{{ formatCurrency(payment.amount) }}</span>
+                <span class="payment-method text-secondary">{{ getPaymentMethodLabel(payment.paymentMethod) }} · {{ formatDate(payment.paymentDate) }}</span>
+              </div>
+              <span :class="['badge badge--dot', getPaymentRecordBadge(payment.status).class]" data-testid="payment-record-status">
+                {{ getPaymentRecordBadge(payment.status).label }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Signature + change log -->
+        <div class="span-5 side-stack">
+          <section v-if="isSigned || canSign" class="card card-pad signature-card" data-testid="signature-card">
+            <h3 class="card-title">{{ PAGES.CONTRACTS.E_SIGNATURE }}</h3>
+            <div v-if="contract.signatureUrl" class="signature-preview">
+              <img :src="contract.signatureUrl" :alt="PAGES.CONTRACTS.E_SIGNATURE" />
+            </div>
+            <p v-else-if="isSigned" class="signature-status text-success">{{ PAGES.CONTRACTS.SIGNED }}</p>
+            <p v-else class="signature-status text-secondary">
+              {{ PAGES.CONTRACTS.NOT_SIGNED }}<template v-if="canActivate">：{{ PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE }}</template>
+            </p>
+            <button v-if="canSign" class="btn btn-secondary btn-small signature-action" @click="openSignModal">
+              {{ isSigned ? PAGES.CONTRACTS.RESIGN_CONTRACT : PAGES.CONTRACTS.SIGN_CONTRACT }}
+            </button>
+          </section>
+
+          <section v-if="contract.logs && contract.logs.length > 0" class="card card-pad logs-section">
+            <h3 class="card-title">{{ PAGES.CONTRACTS.CHANGE_LOG }}</h3>
+            <ul class="logs-timeline">
+              <li v-for="log in contract.logs" :key="log.id" class="log-item">
+                <div class="log-type-badge" :class="`log-${log.logType.toLowerCase()}`">
+                  {{ getLogTypeLabel(log.logType) }}
+                </div>
+                <div class="log-content">
+                  <div class="log-dates">
+                    <span>{{ formatDate(log.startDate) }}</span>
+                    <span v-if="log.endDate && log.endDate !== log.startDate"> → {{ formatDate(log.endDate) }}</span>
+                  </div>
+                  <p v-if="log.daysAffected" class="log-days">{{ PAGES.CONTRACTS.DAYS_AFFECTED }}：{{ log.daysAffected }} {{ PAGES.CONTRACTS.DAYS_UNIT }}</p>
+                  <p v-if="log.reason" class="log-reason text-secondary">{{ log.reason }}</p>
+                  <div v-if="log.createdByName" class="log-meta">
+                    <span class="log-operator">{{ log.createdByName }}</span>
+                    <span class="text-caption text-secondary">{{ formatDate(log.dateCreated) }}</span>
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </section>
+        </div>
+
         <!-- Member Info -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-            </svg>
-            {{ PAGES.CONTRACTS.MEMBER_INFO }}
-          </h3>
+        <section class="card card-pad span-4">
+          <h3 class="card-title">{{ PAGES.CONTRACTS.MEMBER_INFO }}</h3>
           <div class="member-info-card">
-            <div class="member-avatar-large">{{ contract.member?.fullName?.[0] || '?' }}</div>
+            <span class="avatar avatar--lg">{{ contract.member?.fullName?.[0] || '?' }}</span>
             <div class="member-details">
               <h4 class="member-name-large">{{ contract.member?.fullName }}</h4>
               <code class="member-code">{{ contract.member?.memberCode }}</code>
               <div class="member-contact">
                 <span v-if="contract.member?.phone">{{ contract.member.phone }}</span>
-                <span v-if="contract.member?.email" class="text-tertiary">{{ contract.member.email }}</span>
+                <span v-if="contract.member?.email" class="text-secondary">{{ contract.member.email }}</span>
               </div>
             </div>
-            <NuxtLink :to="`/members/${contract.member?.id}`" class="view-member-btn btn btn-ghost btn-small">
-              {{ PAGES.CONTRACTS.VIEW_MEMBER }}
-            </NuxtLink>
           </div>
         </section>
 
         <!-- Plan Info -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="14" x="2" y="5" rx="2" /><path d="M2 10h20" />
-            </svg>
-            {{ PAGES.CONTRACTS.PLAN_INFO }}
-          </h3>
-          <div class="info-grid">
+        <section class="card card-pad span-4">
+          <h3 class="card-title">{{ PAGES.CONTRACTS.PLAN_INFO }}</h3>
+          <dl class="info-grid">
             <div class="info-item">
-              <label>{{ PAGES.CONTRACTS.PLAN_TYPE }}</label>
-              <span>{{ getPlanTypeLabel(contract.plan?.planType || '') }}</span>
+              <dt>{{ PAGES.CONTRACTS.PLAN_TYPE }}</dt>
+              <dd>{{ getPlanTypeLabel(contract.plan?.planType || '') }}</dd>
             </div>
             <div class="info-item">
-              <label>{{ PAGES.CONTRACTS.PLAN_DURATION }}</label>
-              <span>{{ contract.plan?.durationMonths ? `${contract.plan.durationMonths} ${PAGES.CONTRACTS.MONTHS}` : '—' }}</span>
+              <dt>{{ PAGES.CONTRACTS.PLAN_DURATION }}</dt>
+              <dd>{{ contract.plan?.durationMonths ? `${contract.plan.durationMonths} ${PAGES.CONTRACTS.MONTHS}` : '—' }}</dd>
             </div>
             <div class="info-item">
-              <label>{{ PAGES.CONTRACTS.ALLOW_PAUSE }}</label>
-              <span :class="contract.plan?.allowPause ? 'text-success' : 'text-error'">
-                {{ contract.plan?.allowPause ? LABELS.YES : LABELS.NO }}
-              </span>
+              <dt>{{ PAGES.CONTRACTS.ALLOW_PAUSE }}</dt>
+              <dd><span :class="['badge badge--dot', contract.plan?.allowPause ? 'badge-success' : '']">{{ contract.plan?.allowPause ? LABELS.YES : LABELS.NO }}</span></dd>
             </div>
             <div class="info-item">
-              <label>{{ PAGES.CONTRACTS.ALLOW_TRANSFER }}</label>
-              <span :class="contract.plan?.allowTransfer ? 'text-success' : 'text-error'">
-                {{ contract.plan?.allowTransfer ? LABELS.YES : LABELS.NO }}
-              </span>
+              <dt>{{ PAGES.CONTRACTS.ALLOW_TRANSFER }}</dt>
+              <dd><span :class="['badge badge--dot', contract.plan?.allowTransfer ? 'badge-success' : '']">{{ contract.plan?.allowTransfer ? LABELS.YES : LABELS.NO }}</span></dd>
             </div>
             <div v-if="contract.plan?.planType === 'COUNT_BASED'" class="info-item">
-              <label>{{ PAGES.CONTRACTS.REMAINING_COUNTS }}</label>
-              <span class="count-remaining">{{ contract.remainingCounts || 0 }} / {{ contract.plan?.classCounts || 0 }}</span>
+              <dt>{{ PAGES.CONTRACTS.REMAINING_COUNTS }}</dt>
+              <dd class="count-remaining">{{ contract.remainingCounts || 0 }} / {{ contract.plan?.classCounts || 0 }}</dd>
             </div>
-          </div>
+          </dl>
         </section>
 
         <!-- Contract Details -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
-            </svg>
-            {{ PAGES.CONTRACTS.CONTRACT_DETAILS }}
-          </h3>
-          <div class="info-grid">
+        <section class="card card-pad span-4">
+          <h3 class="card-title">{{ PAGES.CONTRACTS.CONTRACT_DETAILS }}</h3>
+          <dl class="info-grid">
             <div class="info-item">
-              <label>{{ PAGES.CONTRACTS.SIGN_DATE }}</label>
-              <span>{{ formatDate(contract.signDate) }}</span>
+              <dt>{{ PAGES.CONTRACTS.SIGN_DATE }}</dt>
+              <dd>{{ formatDate(contract.signDate) }}</dd>
             </div>
             <div class="info-item">
-              <label>{{ PAGES.CONTRACTS.ORIGINAL_END_DATE }}</label>
-              <span>{{ formatDate(contract.originalEndDate) }}</span>
+              <dt>{{ PAGES.CONTRACTS.ORIGINAL_END_DATE }}</dt>
+              <dd>{{ formatDate(contract.originalEndDate) }}</dd>
             </div>
             <div class="info-item">
-              <label>{{ PAGES.CONTRACTS.BRANCH }}</label>
-              <span>{{ contract.branch?.name || '—' }}</span>
+              <dt>{{ PAGES.CONTRACTS.BRANCH }}</dt>
+              <dd>{{ contract.branch?.name || '—' }}</dd>
             </div>
             <div class="info-item">
-              <label>{{ PAGES.CONTRACTS.SALES_PERSON }}</label>
-              <span>{{ contract.salesPerson?.fullName || '—' }}</span>
+              <dt>{{ PAGES.CONTRACTS.SALES_PERSON }}</dt>
+              <dd>{{ contract.salesPerson?.fullName || '—' }}</dd>
             </div>
-          </div>
+          </dl>
           <div v-if="contract.notes" class="notes-section">
             <label>{{ MESSAGES.FORM.NOTES }}</label>
             <p>{{ contract.notes }}</p>
           </div>
         </section>
-
-        <!-- Signature -->
-        <section v-if="isSigned || canSign" class="detail-card card signature-card" data-testid="signature-card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-            </svg>
-            {{ PAGES.CONTRACTS.E_SIGNATURE }}
-          </h3>
-          <div v-if="contract.signatureUrl" class="signature-preview">
-            <img :src="contract.signatureUrl" :alt="PAGES.CONTRACTS.E_SIGNATURE" />
-          </div>
-          <p v-else-if="isSigned" class="signature-status text-success">{{ PAGES.CONTRACTS.SIGNED }}</p>
-          <p v-else class="signature-status text-secondary">
-            {{ PAGES.CONTRACTS.NOT_SIGNED }}<template v-if="canActivate">：{{ PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE }}</template>
-          </p>
-          <button v-if="canSign" class="btn btn-secondary btn-small signature-action" @click="openSignModal">
-            {{ isSigned ? PAGES.CONTRACTS.RESIGN_CONTRACT : PAGES.CONTRACTS.SIGN_CONTRACT }}
-          </button>
-        </section>
       </div>
-
-      <!-- Contract Logs -->
-      <section v-if="contract.logs && contract.logs.length > 0" class="logs-section">
-        <h2 class="section-title">{{ PAGES.CONTRACTS.CHANGE_LOG }}</h2>
-        <div class="logs-timeline">
-          <div v-for="log in contract.logs" :key="log.id" class="log-item card">
-            <div class="log-type-badge" :class="`log-${log.logType.toLowerCase()}`">
-              {{ getLogTypeLabel(log.logType) }}
-            </div>
-            <div class="log-content">
-              <div class="log-dates">
-                <span>{{ formatDate(log.startDate) }}</span>
-                <span v-if="log.endDate && log.endDate !== log.startDate"> → {{ formatDate(log.endDate) }}</span>
-              </div>
-              <p v-if="log.daysAffected" class="log-days">{{ PAGES.CONTRACTS.DAYS_AFFECTED }}：{{ log.daysAffected }} {{ PAGES.CONTRACTS.DAYS_UNIT }}</p>
-              <p v-if="log.reason" class="log-reason text-secondary">{{ log.reason }}</p>
-              <!-- 經辦資訊 -->
-              <div v-if="log.createdByName" class="log-meta">
-                <span class="log-operator">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-                  </svg>
-                  {{ log.createdByName }}
-                </span>
-              </div>
-            </div>
-            <div class="log-date text-caption text-tertiary">
-              {{ formatDate(log.dateCreated) }}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Payments -->
-      <section class="payments-section">
-        <div class="section-header">
-          <h2 class="section-title">{{ PAGES.CONTRACTS.PAYMENT_RECORDS }}</h2>
-          <!-- the payment form loads contracts per member, so it needs both ids -->
-          <NuxtLink
-            :to="{ path: '/payments/new', query: { contract: contractId, member: contract.member?.id } }"
-            class="btn btn-primary btn-small"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 12h14" /><path d="M12 5v14" />
-            </svg>
-            {{ PAGES.CONTRACTS.ADD_PAYMENT }}
-          </NuxtLink>
-        </div>
-
-        <div v-if="payments.length === 0" class="empty-payments card">
-          <p class="text-secondary">{{ PAGES.CONTRACTS.NO_PAYMENTS }}</p>
-        </div>
-
-        <div v-else class="payments-list">
-          <div
-            v-for="payment in payments"
-            :key="payment.id"
-            class="payment-item card"
-            :class="{ 'payment-not-received': payment.status !== 'COMPLETED' }"
-          >
-            <div class="payment-type" :class="payment.type === 'INCOME' ? 'payment-income' : 'payment-refund'">
-              {{ payment.type === 'INCOME' ? LABELS.PAYMENT_TYPE.INCOME : LABELS.PAYMENT_TYPE.REFUND }}
-            </div>
-            <div class="payment-info">
-              <span class="payment-amount">{{ formatCurrency(payment.amount) }}</span>
-              <span class="payment-method text-secondary">{{ getPaymentMethodLabel(payment.paymentMethod) }}</span>
-            </div>
-            <span :class="['badge', getPaymentRecordBadge(payment.status).class]" data-testid="payment-record-status">
-              {{ getPaymentRecordBadge(payment.status).label }}
-            </span>
-            <div class="payment-date text-secondary">{{ formatDate(payment.paymentDate) }}</div>
-          </div>
-        </div>
-      </section>
     </template>
 
     <!-- Pause Modal -->
@@ -790,7 +768,8 @@ const openTerminateModal = () => {
             <div v-if="transferForm.member" class="transfer-selected" data-testid="transfer-selected">
               <div>
                 <span class="input-label">{{ PAGES.CONTRACTS.TRANSFER_SELECTED }}</span>
-                <p class="transfer-member-name">{{ transferForm.member.fullName }}
+                <p class="transfer-member-name">
+                  {{ transferForm.member.fullName }}
                   <code class="member-code">{{ transferForm.member.memberCode }}</code>
                 </p>
               </div>
@@ -1027,183 +1006,183 @@ const openTerminateModal = () => {
 
 /* Header */
 .page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-xl);
-  animation: fadeDown 0.5s var(--ease-out);
-}
-
-@keyframes fadeDown {
-  from { opacity: 0; transform: translateY(-10px); }
+  align-items: flex-start;
+  flex-wrap: wrap;
 }
 
 .back-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
+  gap: 2px;
+  margin-left: -6px;
+  padding: 4px 10px 4px 4px;
   border: none;
   background: transparent;
   color: var(--color-accent);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
+  border-radius: var(--radius-full);
 }
 
 .back-btn:hover {
   background: var(--color-accent-light);
 }
 
-.header-actions {
+.acts {
   display: flex;
   gap: var(--space-sm);
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 /* Contract Hero */
-.contract-hero {
-  padding: var(--space-2xl);
-  margin-bottom: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.hero-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xl);
-  margin-bottom: var(--space-xl);
-  padding-bottom: var(--space-xl);
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.contract-badge-large {
-  width: 72px;
-  height: 72px;
-  border-radius: var(--radius-xl);
-  background: linear-gradient(135deg, #007aff, #00c7be);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.hero-info {
-  flex: 1;
-}
-
-.hero-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  margin-bottom: var(--space-sm);
-}
-
-.contract-no-large {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  padding: 4px 12px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-sm);
-}
-
-.badge-large {
-  font-size: 14px;
-  padding: 6px 14px;
-}
-
-.plan-name-large {
-  font-size: 28px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.hero-stats {
+.hero-c {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-xl);
+  grid-template-columns: 1.25fr 1fr;
+  gap: 40px;
+  padding: var(--space-xl);
+  margin-bottom: var(--space-md);
 }
 
-.hero-stat {
+.hero-c__top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.code-ink {
+  font: 500 12px var(--font-mono);
+  background: rgba(255, 255, 255, 0.12);
+  color: #f5f5f7;
+  padding: 3px 9px;
+  border-radius: 8px;
+}
+
+.hero-title {
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.hero-who {
+  margin-top: 6px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  color: rgba(245, 245, 247, 0.72);
+}
+
+.hero-who a {
+  color: #6cb6ff;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.period {
+  margin-top: 28px;
+}
+
+.period__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+}
+
+.period .display-number {
+  font-size: 56px;
+}
+
+.bar {
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #30d158;
+  transition: width 700ms var(--ease-out);
+}
+
+.bar--pay > span {
+  background: #0a84ff;
+}
+
+.dates {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 12px;
+  color: rgba(245, 245, 247, 0.66);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-c__r {
+  padding-left: 40px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  justify-content: center;
+  gap: 12px;
 }
 
-.hero-stat-value {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--color-text-primary);
+.hero-c__r .display-number {
+  font-size: 52px;
 }
 
-.hero-stat-label {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-
-/* Content Grid */
-.content-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: var(--space-lg);
-  margin-bottom: var(--space-2xl);
-}
-
-.detail-card {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.detail-card:nth-child(1) { animation-delay: 0.15s; }
-.detail-card:nth-child(2) { animation-delay: 0.2s; }
-.detail-card:nth-child(3) { animation-delay: 0.25s; }
-.detail-card:nth-child(4) { animation-delay: 0.3s; }
-
-.card-title {
+.hero-c__pay {
   display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-lg);
+  justify-content: space-between;
+  font-size: 13px;
+  color: rgba(245, 245, 247, 0.72);
+  font-variant-numeric: tabular-nums;
 }
 
-.card-title svg {
-  color: var(--color-accent);
+.hero-c__pay b {
+  color: #fff;
+}
+
+.self-start {
+  align-self: flex-start;
+}
+
+/* Bento */
+.detail-bento {
+  margin-bottom: var(--space-xl);
+}
+
+.side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.card-title,
+.section-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-md);
 }
 
 /* Member Info Card */
 .member-info-card {
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
-}
-
-.member-avatar-large {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-xl);
-  background: linear-gradient(135deg, #007aff, #5856d6);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  font-weight: 600;
-  flex-shrink: 0;
+  gap: var(--space-md);
 }
 
 .member-details {
   flex: 1;
+  min-width: 0;
 }
 
 .member-name-large {
@@ -1213,11 +1192,10 @@ const openTerminateModal = () => {
 }
 
 .member-code {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font: 500 12px var(--font-mono);
   padding: 2px 8px;
   background: var(--color-bg-tertiary);
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   color: var(--color-text-secondary);
 }
 
@@ -1232,34 +1210,34 @@ const openTerminateModal = () => {
 /* Info Grid */
 .info-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+  margin: 0;
 }
 
 .info-item {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: 3px;
 }
 
-.info-item label {
+.info-item dt {
   font-size: 12px;
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-weight: 600;
+  color: var(--color-text-secondary);
 }
 
-.info-item span {
+.info-item dd {
+  margin: 0;
   font-size: 15px;
+  font-weight: 500;
   color: var(--color-text-primary);
 }
 
-.text-success { color: var(--color-success); }
-.text-error { color: var(--color-error); }
+.text-success { color: var(--color-success-ink); }
 
 .count-remaining {
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   color: var(--color-accent);
 }
@@ -1267,17 +1245,15 @@ const openTerminateModal = () => {
 /* Notes Section */
 .notes-section {
   margin-top: var(--space-lg);
-  padding-top: var(--space-lg);
+  padding-top: var(--space-md);
   border-top: 1px solid var(--color-divider);
 }
 
 .notes-section label {
   display: block;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-weight: 600;
+  color: var(--color-text-secondary);
   margin-bottom: var(--space-sm);
 }
 
@@ -1288,68 +1264,102 @@ const openTerminateModal = () => {
 }
 
 /* Signature Preview */
-.signature-card {
-  grid-column: 1 / -1;
-}
-
 .signature-preview {
-  background: var(--color-bg-secondary);
+  background: var(--color-bg-quaternary);
   border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-  text-align: center;
+  padding: 14px;
+  display: grid;
+  place-items: center;
+  min-height: 110px;
+  margin-bottom: var(--space-sm);
 }
 
 .signature-preview img {
   max-width: 100%;
-  max-height: 200px;
+  max-height: 160px;
 }
 
-/* Logs Section */
-.logs-section {
-  margin-bottom: var(--space-2xl);
-  animation: fadeUp 0.6s var(--ease-out) 0.35s backwards;
-}
-
-.section-title {
-  font-size: 20px;
-  font-weight: 600;
-  margin-bottom: var(--space-lg);
-}
-
+/* Change log timeline */
 .logs-timeline {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 .log-item {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
+  gap: 6px;
+  padding: 0 0 18px 24px;
+}
+
+.log-item:last-child {
+  padding-bottom: 0;
+}
+
+.log-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.log-item::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 20px;
+  bottom: -4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--color-bg-tertiary);
+}
+
+.log-item:last-child::after {
+  display: none;
 }
 
 .log-type-badge {
-  padding: 4px 12px;
+  padding: 2px 10px;
   border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 500;
-  flex-shrink: 0;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
 }
 
-.log-pause {
-  background: rgba(255, 159, 10, 0.15);
-  color: var(--color-warning);
+.log-pause,
+.log-class_used {
+  background: var(--color-warning-light);
+  color: var(--color-warning-ink);
 }
 
-.log-extension {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--color-success);
+.log-extension,
+.log-resume {
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
 }
 
-.log-transfer {
+.log-transfer,
+.log-extend {
   background: var(--color-accent-light);
   color: var(--color-accent);
+}
+
+.log-cancel {
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
+}
+
+.log-renewal {
+  background: var(--pastel-lavender);
+  color: var(--pastel-lavender-ink);
 }
 
 .log-content {
@@ -1358,89 +1368,54 @@ const openTerminateModal = () => {
 
 .log-dates {
   font-weight: 500;
-  margin-bottom: var(--space-xs);
+  font-variant-numeric: tabular-nums;
 }
 
-.log-days {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
+.log-days,
 .log-reason {
   font-size: 14px;
-  margin-top: var(--space-sm);
+  margin-top: 2px;
 }
 
-/* 經辦資訊樣式 */
 .log-meta {
   display: flex;
   gap: var(--space-md);
-  margin-top: var(--space-sm);
+  margin-top: var(--space-xs);
   font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.log-operator,
-.log-branch {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.log-operator svg,
-.log-branch svg {
-  opacity: 0.7;
-}
-
-/* 更多 log 類型樣式 */
-.log-resume {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--color-success);
-}
-
-.log-extend {
-  background: rgba(0, 122, 255, 0.15);
-  color: var(--color-accent);
-}
-
-.log-cancel {
-  background: rgba(255, 59, 48, 0.15);
-  color: var(--color-error);
-}
-
-.log-renewal {
-  background: rgba(88, 86, 214, 0.15);
-  color: #5856d6;
-}
-
-.log-class_used {
-  background: rgba(255, 159, 10, 0.15);
-  color: var(--color-warning);
+  color: var(--color-text-secondary);
 }
 
 /* Payments Section */
-.payments-section {
-  animation: fadeUp 0.6s var(--ease-out) 0.4s backwards;
-}
-
 .section-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--space-lg);
+  margin-bottom: var(--space-md);
+}
+
+.section-header .section-title {
+  margin-bottom: 0;
 }
 
 .payments-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
 }
 
 .payment-item {
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
-  padding: var(--space-md) var(--space-lg);
+  gap: var(--space-md);
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.payment-item:last-child {
+  border-bottom: 0;
+}
+
+.payment-not-received {
+  opacity: 0.72;
 }
 
 .payment-type {
@@ -1451,13 +1426,13 @@ const openTerminateModal = () => {
 }
 
 .payment-income {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--color-success);
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
 }
 
 .payment-refund {
-  background: rgba(255, 59, 48, 0.15);
-  color: var(--color-error);
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
 }
 
 .payment-info {
@@ -1469,12 +1444,7 @@ const openTerminateModal = () => {
 
 .payment-amount {
   font-weight: 600;
-  font-family: var(--font-mono);
-}
-
-/* Open (PENDING) / failed gateway checkouts are not money received */
-.payment-not-received .payment-amount {
-  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 .payment-method {
@@ -1482,7 +1452,7 @@ const openTerminateModal = () => {
 }
 
 .empty-payments {
-  padding: var(--space-xl);
+  padding: var(--space-xl) 0;
   text-align: center;
 }
 
@@ -1584,15 +1554,6 @@ const openTerminateModal = () => {
 }
 
 /* New Action Buttons */
-.btn-danger {
-  background: var(--color-error);
-  color: white;
-}
-
-.btn-danger:hover {
-  background: #d32f2f;
-}
-
 .btn-accent {
   background: var(--color-accent);
   color: white;
@@ -1743,33 +1704,26 @@ const openTerminateModal = () => {
 }
 
 /* Responsive */
+@media (max-width: 900px) {
+  .hero-c {
+    grid-template-columns: 1fr;
+    gap: var(--space-lg);
+  }
+
+  .hero-c__r {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
 @media (max-width: 768px) {
-  .hero-stats {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .member-info-card {
-    flex-direction: column;
-    text-align: center;
-  }
-
   .info-grid {
     grid-template-columns: 1fr;
   }
 
-  .page-header {
-    flex-direction: column;
-    gap: var(--space-md);
-    align-items: flex-start;
-  }
-
-  .header-actions {
+  .acts {
     width: 100%;
-    flex-wrap: wrap;
-  }
-
-  .header-actions .btn {
-    flex: 1;
+    justify-content: flex-start;
   }
 }
 </style>

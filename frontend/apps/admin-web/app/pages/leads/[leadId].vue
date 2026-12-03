@@ -19,6 +19,68 @@ const STATUS_OPTIONS = [
   { value: 'CONVERTED', label: '已轉換' },
   { value: 'LOST', label: '已流失' }
 ] as const
+const STAGES: LeadStatus[] = ['NEW', 'CONTACTED', 'QUALIFIED', 'TRIAL', 'NEGOTIATION', 'CONVERTED']
+const STATUS_BADGE: Record<string, string> = {
+  NEW: 'badge-teal',
+  CONTACTED: 'badge-accent',
+  QUALIFIED: 'badge-accent',
+  TRIAL: 'badge-purple',
+  NEGOTIATION: 'badge-warning',
+  CONVERTED: 'badge-success',
+  LOST: ''
+}
+const SOURCE_BADGE: Record<string, string> = {
+  SOCIAL_MEDIA: 'src-social',
+  WEBSITE: 'badge-accent',
+  REFERRAL: 'badge-purple',
+  WALK_IN: 'badge-success',
+  EVENT: 'badge-warning',
+  AD: 'src-ad',
+  OTHER: ''
+}
+
+// Single-path icons (lucide outline) for the timeline
+const ICONS = {
+  flag: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z M4 22v-7',
+  user: 'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
+  userPlus: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M19 8v6 M22 11h-6',
+  userCheck: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M16 11l2 2 4-4',
+  note: 'M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z M14 2v6h6',
+  phone: 'M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z',
+  mail: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M22 7l-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7',
+  pin: 'M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+  pulse: 'M22 12h-4l-3 9L9 3l-3 9H2',
+  clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6v6l4 2'
+} as const
+
+const ACTIVITY_META: Record<LeadActivityType, { title: string; icon: keyof typeof ICONS }> = {
+  STATUS_CHANGE: { title: '狀態更新', icon: 'flag' },
+  ASSIGNMENT: { title: '指派負責人', icon: 'user' },
+  NOTE: { title: '新增備註', icon: 'note' },
+  CALL: { title: '電話聯繫', icon: 'phone' },
+  EMAIL: { title: '電子郵件', icon: 'mail' },
+  VISIT: { title: '到店拜訪', icon: 'pin' },
+  TRIAL: { title: '體驗課程', icon: 'pulse' },
+  FOLLOW_UP: { title: '跟進紀錄', icon: 'clock' },
+  OTHER: { title: '其他紀錄', icon: 'note' }
+}
+
+// Types a person can log by hand (STATUS_CHANGE / ASSIGNMENT are written by the backend)
+const MANUAL_ACTIVITY_TYPES = ['NOTE', 'CALL', 'EMAIL', 'VISIT', 'TRIAL', 'FOLLOW_UP', 'OTHER'] as const
+
+const DATETIME_FORMATTER = new Intl.DateTimeFormat('zh-TW', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+})
+const formatDateTime = (v: string | null | undefined) => (v ? DATETIME_FORMATTER.format(new Date(v)) : '—')
+
+interface TimelineItem {
+  key: string
+  tone: 'now' | 'assign' | 'default' | 'future'
+  icon: keyof typeof ICONS
+  title: string
+  time: string
+  body?: string | null
+}
 </script>
 
 <script setup lang="ts">
@@ -29,7 +91,7 @@ const STATUS_OPTIONS = [
  */
 import { MESSAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
-import type { LeadStatus } from '~/composables/useLeads'
+import type { LeadStatus, LeadActivityType } from '~/composables/useLeads'
 
 definePageMeta({
   middleware: 'auth',
@@ -47,8 +109,8 @@ const {
   assignLead,
   deleteLead,
   convertToMember,
+  addActivity,
   getStatusLabel,
-  getStatusVariant,
   getSourceLabel
 } = useLeads()
 const { fetchAllEmployees } = useEmployees()
@@ -165,6 +227,92 @@ const handleDelete = async () => {
   }
 }
 
+const statusLabelOf = (code: string | null) =>
+  code ? STATUS_OPTIONS.find(o => o.value === code)?.label ?? code : ''
+
+const daysSinceCreated = computed(() => {
+  if (!lead.value?.createdAt) return 0
+  return Math.max(0, Math.floor((Date.now() - new Date(lead.value.createdAt).getTime()) / 86_400_000))
+})
+
+// Stage track: LOST is off the funnel, so nothing is marked done or current
+const trackSteps = computed(() => {
+  const idx = STAGES.indexOf(lead.value?.status as LeadStatus)
+  return STAGES.map((value, i) => ({
+    value,
+    label: statusLabelOf(value),
+    state: idx < 0 ? 'todo' : i < idx || (i === idx && value === 'CONVERTED') ? 'done' : i === idx ? 'now' : 'todo'
+  }))
+})
+
+// Contract §3: activities are newest first; tolerate a backend that does not send them yet
+const timeline = computed<TimelineItem[]>(() => {
+  const l = lead.value
+  if (!l) return []
+  const items: TimelineItem[] = []
+  const activities = l.activities ?? []
+  const hasConvertedLog = activities.some(a => a.type === 'STATUS_CHANGE' && a.newValue === 'CONVERTED')
+
+  if (isConverted.value && l.convertedAt && !hasConvertedLog) {
+    items.push({ key: 'converted', tone: 'now', icon: 'userCheck', title: '轉換為會員', time: formatDateTime(l.convertedAt) })
+  }
+
+  activities.forEach((a, i) => {
+    const meta = ACTIVITY_META[a.type] ?? ACTIVITY_META.OTHER
+    let title = meta.title
+    let body = a.content
+    if (a.type === 'STATUS_CHANGE') {
+      title = `狀態更新為「${statusLabelOf(a.newValue)}」`
+      if (!body && a.oldValue) body = `由「${statusLabelOf(a.oldValue)}」變更`
+    } else if (a.type === 'ASSIGNMENT') {
+      title = a.newValue ? `指派給 ${a.newValue}` : '取消指派'
+      if (!body && a.oldValue) body = `原負責人：${a.oldValue}`
+    }
+    items.push({
+      key: a.id,
+      tone: a.type === 'ASSIGNMENT' ? 'assign' : i === 0 && !items.length ? 'now' : 'default',
+      icon: meta.icon,
+      title,
+      time: [formatDateTime(a.createdAt), a.actor?.fullName].filter(Boolean).join(' · '),
+      body
+    })
+  })
+
+  const origin = [formatDateTime(l.createdAt), l.source ? `來源：${getSourceLabel(l.source)}` : '', l.branch?.name].filter(Boolean)
+  items.push({
+    key: 'created',
+    tone: items.length ? 'default' : 'now',
+    icon: 'userPlus',
+    title: '建立潛在客戶',
+    time: origin.join(' · '),
+    body: l.sourceDetail ? `來源說明：${l.sourceDetail}` : null
+  })
+
+  if (!isConverted.value && l.status !== 'LOST') {
+    items.unshift({ key: 'future', tone: 'future', icon: 'userCheck', title: '轉換為會員', time: '尚未轉換' })
+  }
+  return items
+})
+
+// Manual activity log
+const activityType = ref<(typeof MANUAL_ACTIVITY_TYPES)[number]>('NOTE')
+const activityContent = ref('')
+const isAddingActivity = ref(false)
+const handleAddActivity = async () => {
+  const content = activityContent.value.trim()
+  if (!content) return
+  isAddingActivity.value = true
+  try {
+    const created = await addActivity(leadId.value, { type: activityType.value, content })
+    if (!created) return
+    toast.success('已新增跟進紀錄')
+    activityContent.value = ''
+    await loadLead()
+  } finally {
+    isAddingActivity.value = false
+  }
+}
+
 // Open status modal
 const openStatusModal = () => {
   if (lead.value) {
@@ -181,7 +329,7 @@ const openAssignModal = () => {
 </script>
 
 <template>
-  <div class="lead-detail-page">
+  <div class="page">
     <!-- Loading State -->
     <div v-if="isLoading" class="loading-container">
       <div class="loading-spinner-large" />
@@ -190,28 +338,29 @@ const openAssignModal = () => {
 
     <template v-else-if="lead">
       <!-- Header -->
-      <header class="page-header">
-        <button class="back-btn" @click="router.back()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          返回
-        </button>
-        <div class="header-actions">
+      <header class="page-header rise">
+        <div class="back">
+          <button type="button" class="icon-btn" aria-label="返回" @click="router.back()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+          </button>
+          <p class="eyebrow">潛在客戶 · 詳情</p>
+        </div>
+        <div class="page-header__actions">
           <button
             v-if="!isConverted && lead.status !== 'LOST'"
+            type="button"
             class="btn btn-primary"
             @click="showConvertModal = true"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
               <circle cx="9" cy="7" r="4" />
               <polyline points="16 11 18 13 22 9" />
             </svg>
             轉換為會員
           </button>
-          <button class="btn btn-ghost btn-danger" @click="handleDelete">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="btn btn-danger" @click="handleDelete">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
             </svg>
             刪除
@@ -219,112 +368,133 @@ const openAssignModal = () => {
         </div>
       </header>
 
-      <!-- Profile Hero -->
-      <section class="profile-hero glass-card">
-        <div class="profile-avatar-large">
-          {{ lead.fullName[0] }}
-        </div>
-        <div class="profile-info">
-          <div class="profile-header-row">
-            <h1 class="text-display">{{ lead.fullName }}</h1>
-            <button class="status-badge-btn" @click="openStatusModal">
-              <AppBadge
-                :label="getStatusLabel(lead.status)"
-                :variant="getStatusVariant(lead.status)"
-                size="lg"
-              />
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-          </div>
-          <div class="profile-meta">
-            <span v-if="lead.source" class="meta-item source-badge" :class="`source-${lead.source.toLowerCase().replace('_', '-')}`">
-              {{ getSourceLabel(lead.source) }}
-            </span>
-            <span v-if="lead.branch" class="meta-item">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-              </svg>
-              {{ lead.branch.name }}
-            </span>
-            <span class="meta-item">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
-              </svg>
-              {{ formatDate(lead.createdAt) }} 建立
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <!-- Content Grid -->
-      <div class="content-grid">
-        <!-- Contact Info -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-            </svg>
-            聯絡資訊
-          </h3>
-          <div class="info-grid">
-            <div class="info-item">
-              <label>電話</label>
-              <span>{{ lead.phone || '—' }}</span>
-            </div>
-            <div class="info-item">
-              <label>Email</label>
-              <span>{{ lead.email || '—' }}</span>
-            </div>
-            <div v-if="lead.sourceDetail" class="info-item">
-              <label>來源說明</label>
-              <span>{{ lead.sourceDetail }}</span>
-            </div>
-            <div v-if="lead.convertedMember" class="info-item">
-              <label>已轉換會員</label>
-              <NuxtLink :to="`/members/${lead.convertedMember.id}`">
-                {{ lead.convertedMember.fullName }}（{{ lead.convertedMember.memberCode }}）
-              </NuxtLink>
-            </div>
-          </div>
-        </section>
-
-        <!-- Assigned To -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-            </svg>
-            負責人
-          </h3>
-          <div class="assignee-section">
-            <div v-if="lead.assignedTo" class="assignee-display">
-              <AppAvatar :name="lead.assignedTo.fullName" size="lg" variant="blue" />
-              <div class="assignee-info">
-                <span class="assignee-name">{{ lead.assignedTo.fullName }}</span>
+      <div class="bento">
+        <!-- Hero + stage track -->
+        <section class="card hero span-12 rise" style="--i: 1">
+          <div class="hero__top">
+            <span class="avatar avatar--lg avatar--lavender hero__avatar">{{ lead.fullName[0] }}</span>
+            <div>
+              <div class="hero__name">
+                <h1>{{ lead.fullName }}</h1>
+                <button type="button" class="status-btn" aria-label="更新狀態" @click="openStatusModal">
+                  <span :class="['badge badge--dot', STATUS_BADGE[lead.status]]">{{ getStatusLabel(lead.status) }}</span>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                </button>
+              </div>
+              <div class="hero__meta">
+                <span v-if="lead.source" :class="['badge', SOURCE_BADGE[lead.source]]">{{ getSourceLabel(lead.source) }}</span>
+                <span v-if="lead.branch">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
+                  </svg>
+                  {{ lead.branch.name }}
+                </span>
+                <span>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
+                  </svg>
+                  {{ formatDate(lead.createdAt) }} 建立
+                </span>
               </div>
             </div>
-            <div v-else class="no-assignee">
-              <span class="text-tertiary">尚未指派</span>
+            <div class="hero__days">
+              <span class="display-number">{{ daysSinceCreated }}<small>天</small></span>
+              <span class="caption">自建立至今</span>
             </div>
-            <button class="btn btn-secondary btn-small" @click="openAssignModal">
-              {{ lead.assignedTo ? '變更負責人' : '指派負責人' }}
-            </button>
+          </div>
+          <div class="track" role="list" aria-label="跟進階段">
+            <div v-for="(step, i) in trackSteps" :key="step.value" :class="['track__step', step.state]" :style="{ '--i': i }" role="listitem">
+              <span class="track__node">
+                <svg v-if="step.state === 'done'" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+              </span>
+              <span class="track__label">{{ step.label }}</span>
+            </div>
           </div>
         </section>
 
-        <!-- Notes -->
-        <section v-if="lead.notes" class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
-            備註
-          </h3>
-          <p class="notes-content">{{ lead.notes }}</p>
+        <!-- Activity timeline -->
+        <section class="card card-pad span-7 rise" style="--i: 2">
+          <div class="card__header">
+            <h2 class="card__title">活動時間軸</h2>
+            <span class="caption">由新到舊</span>
+          </div>
+
+          <form class="log-form" @submit.prevent="handleAddActivity">
+            <select v-model="activityType" class="select log-form__type" aria-label="紀錄類型">
+              <option v-for="t in MANUAL_ACTIVITY_TYPES" :key="t" :value="t">{{ ACTIVITY_META[t].title }}</option>
+            </select>
+            <input v-model="activityContent" class="input log-form__content" maxlength="2000" placeholder="新增跟進紀錄..." aria-label="紀錄內容" />
+            <button type="submit" class="btn btn-tinted-gray" :disabled="isAddingActivity || !activityContent.trim()">新增</button>
+          </form>
+
+          <ol class="tl">
+            <li v-for="item in timeline" :key="item.key" :class="['tl__item', `tl__item--${item.tone}`]">
+              <span class="tl__dot">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS[item.icon]" /></svg>
+              </span>
+              <div>
+                <div class="tl__title">{{ item.title }}</div>
+                <div class="tl__time">{{ item.time }}</div>
+                <div v-if="item.body" class="tl__body">{{ item.body }}</div>
+                <NuxtLink v-if="item.key === 'converted' && lead.convertedMember" :to="`/members/${lead.convertedMember.id}`" class="tl__link">
+                  {{ lead.convertedMember.fullName }}（{{ lead.convertedMember.memberCode }}）
+                </NuxtLink>
+              </div>
+            </li>
+          </ol>
         </section>
+
+        <div class="span-5 col">
+          <!-- Contact Info -->
+          <section class="card card-pad rise" style="--i: 3">
+            <div class="card__header"><h2 class="card__title">聯絡資訊</h2></div>
+            <div class="kv">
+              <div>
+                <span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.phone" /></svg></span>
+                <span><small>電話</small><b class="num">{{ lead.phone || '—' }}</b></span>
+              </div>
+              <div>
+                <span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.mail" /></svg></span>
+                <span><small>Email</small><b>{{ lead.email || '—' }}</b></span>
+              </div>
+              <div v-if="lead.sourceDetail">
+                <span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18 M19 9l-5 5-4-4-3 3" /></svg></span>
+                <span><small>來源說明</small><b>{{ lead.sourceDetail }}</b></span>
+              </div>
+              <div v-if="lead.convertedMember">
+                <span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.userCheck" /></svg></span>
+                <span>
+                  <small>已轉換會員</small>
+                  <NuxtLink :to="`/members/${lead.convertedMember.id}`" class="kv__link">
+                    {{ lead.convertedMember.fullName }}（{{ lead.convertedMember.memberCode }}）
+                  </NuxtLink>
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Assigned To -->
+          <section class="card card-pad rise" style="--i: 4">
+            <div class="card__header"><h2 class="card__title">負責人</h2></div>
+            <div class="assign">
+              <div v-if="lead.assignedTo" class="who">
+                <span class="avatar avatar--mint who__avatar">{{ lead.assignedTo.fullName?.charAt(0) }}</span>
+                <div class="who__name">{{ lead.assignedTo.fullName }}</div>
+              </div>
+              <span v-else class="muted">尚未指派</span>
+              <button type="button" class="btn btn-secondary btn-small" @click="openAssignModal">
+                {{ lead.assignedTo ? '變更負責人' : '指派負責人' }}
+              </button>
+            </div>
+          </section>
+
+          <!-- Notes -->
+          <section class="card card-pad rise" style="--i: 5">
+            <div class="card__header"><h2 class="card__title">備註</h2></div>
+            <p v-if="lead.notes" class="notes">{{ lead.notes }}</p>
+            <p v-else class="muted">尚無備註</p>
+          </section>
+        </div>
       </div>
     </template>
 
@@ -457,244 +627,71 @@ const openAssignModal = () => {
 </template>
 
 <style scoped>
-.lead-detail-page {
-  max-width: 1000px;
-  margin: 0 auto;
-}
+.loading-container { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 400px; }
+.card-pad { padding: 20px; }
+.muted { color: var(--color-text-secondary); }
+.back { display: flex; align-items: center; gap: 14px; }
+.page-header { align-items: center; }
 
-/* Loading */
-.loading-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 400px;
-}
+.src-social { background: rgba(225, 48, 108, 0.1); color: #b3205a; }
+.src-ad { background: rgba(66, 103, 178, 0.12); color: #34508f; }
 
-/* Header */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-xl);
-  animation: fadeIn 0.6s var(--ease-out) backwards;
-}
+.hero { padding: 28px 32px 30px; border-radius: var(--radius-2xl); box-shadow: var(--shadow-lg); }
+.hero__top { display: flex; align-items: center; gap: 20px; }
+.hero__avatar { width: 72px; height: 72px; font-size: 28px; }
+.hero__name { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.hero__name h1 { font-size: var(--fs-large-title); font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; }
+.status-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: var(--color-bg-quaternary); height: 30px; padding: 0 10px 0 4px; border-radius: var(--radius-full); cursor: pointer; color: var(--color-text-secondary); }
+.status-btn .badge { height: 24px; font-size: 13px; }
+.hero__meta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; font-size: var(--fs-callout); color: var(--color-text-secondary); align-items: center; }
+.hero__meta > span { display: inline-flex; align-items: center; gap: 6px; }
+.hero__days { margin-left: auto; text-align: right; }
+.hero__days .display-number { font-size: 64px; }
+.hero__days .caption { display: block; margin-top: 6px; }
 
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(-10px); }
-}
+.track { display: grid; grid-template-columns: repeat(6, 1fr); margin-top: 34px; }
+.track__step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.track__step::before { content: ''; position: absolute; top: 14px; right: 50%; width: 100%; height: 4px; border-radius: 2px; background: var(--color-bg-tertiary); transform-origin: left; z-index: 0; }
+.track__step:first-child::before { display: none; }
+.track__step.done::before, .track__step.now::before { background: var(--color-accent); animation: grow 600ms var(--ease-out) both; animation-delay: calc(var(--i) * 90ms + 200ms); }
+.track__node { position: relative; z-index: 1; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--color-bg-primary); box-shadow: inset 0 0 0 4px var(--color-bg-tertiary); }
+.track__step.done .track__node { background: var(--color-accent); box-shadow: none; color: #fff; }
+.track__step.now .track__node { box-shadow: inset 0 0 0 4px var(--color-accent), 0 0 0 7px var(--color-accent-light); }
+.track__step.now .track__node::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--color-accent); }
+.track__label { font-size: var(--fs-footnote); color: var(--color-text-secondary); font-weight: 500; }
+.track__step.now .track__label { color: var(--color-text-primary); font-weight: 700; }
+.track__step.done .track__label { color: var(--color-text-primary); }
 
-.back-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-accent);
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
-}
+.log-form { display: flex; gap: 8px; margin-bottom: 18px; }
+.log-form__type { width: 120px; flex-shrink: 0; }
+.log-form__content { flex: 1; min-width: 0; }
 
-.back-btn:hover {
-  background: var(--color-accent-light);
-}
+.tl { display: flex; flex-direction: column; margin: 6px 0 0; padding: 0; list-style: none; }
+.tl__item { position: relative; display: grid; grid-template-columns: 40px 1fr; gap: 16px; padding-bottom: 26px; }
+.tl__item:last-child { padding-bottom: 0; }
+.tl__item::before { content: ''; position: absolute; left: 19px; top: 42px; bottom: 2px; width: 2px; background: var(--color-divider); }
+.tl__item:last-child::before { display: none; }
+.tl__dot { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.tl__item--now .tl__dot { background: var(--color-accent); color: #fff; box-shadow: 0 0 0 6px var(--color-accent-light); }
+.tl__item--assign .tl__dot { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.tl__item--future .tl__dot { background: transparent; color: var(--color-text-secondary); box-shadow: inset 0 0 0 2px var(--color-border-strong); }
+.tl__item--future .tl__title { color: var(--color-text-secondary); }
+.tl__title { font-weight: 600; line-height: 1.4; }
+.tl__time { font-size: var(--fs-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tl__body { font-size: var(--fs-callout); color: var(--color-text-secondary); margin-top: 6px; white-space: pre-wrap; }
+.tl__link, .kv__link { color: var(--color-accent-pressed); font-weight: 500; }
 
-.header-actions {
-  display: flex;
-  gap: var(--space-md);
-}
-
-.btn-danger {
-  color: var(--color-error);
-}
-
-.btn-danger:hover {
-  background: rgba(255, 59, 48, 0.1);
-}
-
-/* Profile Hero */
-.profile-hero {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xl);
-  padding: var(--space-2xl);
-  margin-bottom: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.profile-avatar-large {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(135deg, #af52de, #5856d6);
-  color: white;
-  font-size: 32px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.profile-info {
-  flex: 1;
-}
-
-.profile-header-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  margin-bottom: var(--space-md);
-}
-
-.status-badge-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-}
-
-.status-badge-btn svg {
-  color: var(--color-text-tertiary);
-}
-
-.profile-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-lg);
-}
-
-.meta-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-/* Source Badge */
-.source-badge {
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.source-social-media { background: rgba(225, 48, 108, 0.15); color: #e1306c; }
-.source-event { background: rgba(255, 149, 0, 0.15); color: #ff9500; }
-.source-ad { background: rgba(66, 103, 178, 0.15); color: #4267b2; }
-.source-other { background: rgba(142, 142, 147, 0.15); color: #636366; }
-.source-website { background: rgba(0, 122, 255, 0.15); color: #007aff; }
-.source-walk-in { background: rgba(52, 199, 89, 0.15); color: #34c759; }
-.source-referral { background: rgba(175, 82, 222, 0.15); color: #af52de; }
-
-/* Content Grid */
-.content-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
-  margin-bottom: var(--space-2xl);
-}
-
-.detail-card {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.detail-card:nth-child(1) { animation-delay: 0.15s; }
-.detail-card:nth-child(2) { animation-delay: 0.2s; }
-.detail-card:nth-child(3) { animation-delay: 0.25s; }
-.detail-card:nth-child(4) { animation-delay: 0.3s; }
-
-.card-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: var(--space-lg);
-}
-
-.card-title svg {
-  color: var(--color-accent);
-}
-
-.info-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
-}
-
-.info-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.info-item.full-width {
-  grid-column: 1 / -1;
-}
-
-.info-item label {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.info-item span {
-  font-size: 15px;
-  color: var(--color-text-primary);
-}
-
-/* Assignee Section */
-.assignee-section {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.assignee-display {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.assignee-info {
-  display: flex;
-  flex-direction: column;
-}
-
-.assignee-name {
-  font-weight: 500;
-}
-
-.assignee-code {
-  font-size: 12px;
-}
-
-.no-assignee {
-  padding: var(--space-md) 0;
-}
-
-/* Notes */
-.notes-content {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--color-text-secondary);
-  white-space: pre-wrap;
-}
+.col { display: flex; flex-direction: column; gap: var(--card-gap); }
+.kv { display: grid; gap: 16px; }
+.kv > div { display: flex; align-items: flex-start; gap: 12px; }
+.kv .ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; background: var(--color-bg-quaternary); color: var(--color-text-secondary); }
+.kv small { display: block; font-size: var(--fs-caption); color: var(--color-text-secondary); }
+.kv b { font-weight: 500; font-size: var(--fs-body); word-break: break-all; font-variant-numeric: tabular-nums; }
+.assign { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.who { display: flex; align-items: center; gap: 12px; }
+.who__avatar { width: 44px; height: 44px; }
+.who__name { font-weight: 600; }
+.notes { font-size: var(--fs-body); line-height: 1.7; white-space: pre-wrap; margin: 0; }
 
 /* Modal */
 .modal-overlay {
@@ -859,41 +856,12 @@ const openAssignModal = () => {
   transform: scale(0.95) translateY(20px);
 }
 
-/* Responsive */
 @media (max-width: 768px) {
-  .profile-hero {
-    flex-direction: column;
-    text-align: center;
-  }
-
-  .profile-header-row {
-    flex-direction: column;
-    gap: var(--space-md);
-  }
-
-  .profile-meta {
-    justify-content: center;
-  }
-
-  .content-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .info-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .assignee-section {
-    flex-direction: column;
-    gap: var(--space-lg);
-  }
-
-  .header-actions {
-    flex-direction: column;
-  }
-
-  .form-row {
-    grid-template-columns: 1fr;
-  }
+  .hero__top { flex-wrap: wrap; }
+  .hero__days { margin-left: 0; text-align: left; }
+  .hero__name h1 { font-size: var(--fs-title-1, 28px); }
+  .track__label { font-size: var(--fs-caption); }
+  .log-form { flex-wrap: wrap; }
+  .form-row { grid-template-columns: 1fr; }
 }
 </style>

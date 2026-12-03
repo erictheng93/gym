@@ -37,11 +37,38 @@ const formatCurrency = (amount: number | string) => {
   return CAMPAIGN_CURRENCY_FORMATTER.format(Number(amount))
 }
 
+const PROGRESS_COLOR: Record<string, string> = {
+  ACTIVE: 'var(--color-accent)',
+  SCHEDULED: 'var(--color-warning)',
+  ENDED: 'var(--color-text-quaternary)',
+  INACTIVE: 'var(--color-text-quaternary)'
+}
+
+// Badge tint per campaign type (pastel + ink text, AA)
+const TYPE_BADGE: Record<string, string> = {
+  PROMOTION: 'badge-warning',
+  SEASONAL: 'badge-success',
+  REFERRAL: 'badge-accent',
+  MEMBERSHIP: 'badge-purple',
+  EVENT: 'badge-teal'
+}
+
+const DAY_MS = 86_400_000
+const dayNum = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`)
+
+/** Where today falls inside start..end, 0-100 */
+const periodPercent = (start: string, end: string, today: string) => {
+  const s = dayNum(start)
+  const total = dayNum(end) - s + DAY_MS
+  if (!Number.isFinite(total) || total <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round(((dayNum(today) - s + DAY_MS) / total) * 100)))
+}
+
 const COLUMNS = [
   { key: 'name', label: '活動名稱', slot: 'name' },
   { key: 'campaignType', label: '類型', slot: 'type' },
   { key: 'date_range', label: '活動期間', slot: 'dates' },
-  { key: 'budget', label: '預算', slot: 'budget' },
+  { key: 'budget', label: '預算', slot: 'budget', align: 'right' as const },
   { key: 'status', label: '狀態', slot: 'status' }
 ]
 </script>
@@ -50,6 +77,7 @@ const COLUMNS = [
 /**
  * 行銷活動列表頁面
  */
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGINATION } from '~/constants'
 
 definePageMeta({
@@ -95,14 +123,22 @@ watch(currentPage, loadCampaigns)
 onMounted(loadCampaigns)
 
 // Row click
+const today = toLocalDateString()
+const progressOf = (row: typeof campaigns.value[0]) => {
+  const state = getCampaignState(row)
+  return {
+    width: `${state === 'SCHEDULED' ? 0 : periodPercent(row.startDate, row.endDate, today)}%`,
+    background: PROGRESS_COLOR[state]
+  }
+}
+
 const handleRowClick = (campaign: typeof campaigns.value[0]) => {
   navigateTo(`/marketing/campaigns/${campaign.id}`)
 }
 </script>
 
 <template>
-  <PageContainer>
-    <!-- Header -->
+  <div class="page">
     <PageHeader
       title="行銷活動"
       description="管理促銷活動、季節活動與推薦計劃"
@@ -111,26 +147,34 @@ const handleRowClick = (campaign: typeof campaigns.value[0]) => {
       action-icon="megaphone"
     />
 
-    <!-- Filters -->
     <FilterBar>
-      <template #filters>
-        <select v-model="selectedType" class="input filter-select">
-          <option v-for="opt in TYPE_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-        <select v-model="selectedStatus" class="input filter-select">
-          <option v-for="opt in STATUS_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-      </template>
+      <div class="chips" role="group" aria-label="活動類型">
+        <button
+          v-for="opt in TYPE_OPTIONS"
+          :key="opt.value"
+          type="button"
+          class="chip"
+          :aria-pressed="selectedType === opt.value"
+          @click="selectedType = opt.value"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+      <div class="segmented" role="group" aria-label="活動狀態">
+        <button
+          v-for="opt in STATUS_OPTIONS"
+          :key="opt.value"
+          type="button"
+          :aria-pressed="selectedStatus === opt.value"
+          @click="selectedStatus = opt.value"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
     </FilterBar>
 
-    <!-- Stats -->
     <StatsBar :count="totalCount" label="個活動" />
 
-    <!-- Data Table -->
     <DataTable
       :data="campaigns"
       :columns="COLUMNS"
@@ -144,37 +188,34 @@ const handleRowClick = (campaign: typeof campaigns.value[0]) => {
       row-clickable
       @row-click="handleRowClick"
     >
-      <!-- Name Cell -->
       <template #name="{ row }">
-        <div class="campaign-name">
-          <span class="name-text">{{ row.name }}</span>
-          <span v-if="row.description" class="name-desc text-caption text-tertiary">{{ row.description }}</span>
+        <div class="name">
+          <b>{{ row.name }}</b>
+          <span v-if="row.description">{{ row.description }}</span>
         </div>
       </template>
 
-      <!-- Type Cell -->
       <template #type="{ row }">
-        <span class="type-badge" :class="`type-${row.campaignType?.toLowerCase()}`">
+        <span class="badge pill-type" :class="TYPE_BADGE[row.campaignType ?? '']">
           {{ getTypeLabel(row.campaignType) }}
         </span>
       </template>
 
-      <!-- Dates Cell -->
       <template #dates="{ row }">
-        <div class="date-range">
-          <span>{{ formatDate(row.startDate) }}</span>
-          <span class="date-separator">~</span>
-          <span>{{ formatDate(row.endDate) }}</span>
+        <div class="span">
+          <div class="span__dates">
+            <span>{{ formatDate(row.startDate) }}</span>
+            <span class="dim">{{ formatDate(row.endDate) }}</span>
+          </div>
+          <div class="progress"><span :style="progressOf(row)" /></div>
         </div>
       </template>
 
-      <!-- Budget Cell -->
       <template #budget="{ row }">
-        <span v-if="row.budget" class="budget-amount">{{ formatCurrency(row.budget) }}</span>
-        <span v-else class="text-tertiary">—</span>
+        <span v-if="row.budget" class="amt">{{ formatCurrency(row.budget) }}</span>
+        <span v-else class="dim">—</span>
       </template>
 
-      <!-- Status Cell -->
       <template #status="{ row }">
         <AppBadge
           :label="getStatusLabel(getCampaignState(row))"
@@ -182,97 +223,68 @@ const handleRowClick = (campaign: typeof campaigns.value[0]) => {
         />
       </template>
 
-      <!-- Pagination -->
       <template #footer>
         <DataPagination
           v-model="currentPage"
           :total-pages="totalPages"
+          :total="totalCount"
           :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
           :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
         />
       </template>
     </DataTable>
-  </PageContainer>
+  </div>
 </template>
 
 <style scoped>
-.filter-select {
-  min-width: 140px;
+.chips {
+  flex: 1;
+  min-width: 0;
 }
 
-/* Campaign Name */
-.campaign-name {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
+.name b {
+  display: block;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
-.name-text {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.name-desc {
-  max-width: 300px;
-  white-space: nowrap;
+.name span {
+  display: block;
+  max-width: 320px;
   overflow: hidden;
+  font-size: var(--fs-caption);
+  color: var(--color-text-secondary);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Type Badge */
-.type-badge {
-  display: inline-flex;
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
+.pill-type {
+  height: 24px;
+  padding: 0 11px;
 }
 
-.type-promotion {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
+.span {
+  min-width: 210px;
 }
 
-.type-seasonal {
-  background: rgba(52, 199, 89, 0.1);
-  color: #34c759;
-}
-
-.type-referral {
-  background: rgba(0, 122, 255, 0.1);
-  color: #007aff;
-}
-
-.type-membership {
-  background: rgba(175, 82, 222, 0.1);
-  color: #af52de;
-}
-
-.type-event {
-  background: rgba(90, 200, 250, 0.15);
-  color: #1a8fc4;
-}
-
-.type-other {
-  background: rgba(142, 142, 147, 0.12);
-  color: #636366;
-}
-
-/* Date Range */
-.date-range {
+.span__dates {
   display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: 13px;
+  justify-content: space-between;
+  margin-bottom: 7px;
+  font-size: var(--fs-footnote);
+  font-variant-numeric: tabular-nums;
 }
 
-.date-separator {
-  color: var(--color-text-tertiary);
+.span .progress {
+  height: 5px;
 }
 
-/* Budget Amount */
-.budget-amount {
-  font-weight: 500;
-  color: var(--color-accent);
+.amt {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dim {
+  color: var(--color-text-secondary);
 }
 </style>

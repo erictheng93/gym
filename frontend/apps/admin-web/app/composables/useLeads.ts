@@ -21,6 +21,20 @@ export const LEAD_SOURCES: readonly LeadSource[] = [
   'WALK_IN', 'REFERRAL', 'WEBSITE', 'SOCIAL_MEDIA', 'EVENT', 'AD', 'OTHER'
 ]
 
+export type LeadActivityType =
+  | 'STATUS_CHANGE' | 'ASSIGNMENT' | 'NOTE' | 'CALL' | 'EMAIL' | 'VISIT' | 'TRIAL' | 'FOLLOW_UP' | 'OTHER'
+
+/** Backend contract §3: GET /api/leads/:id -> data.activities (newest first, max 100) */
+export interface LeadActivityItem {
+  id: string
+  type: LeadActivityType
+  content: string | null
+  oldValue: string | null
+  newValue: string | null
+  createdAt: string
+  actor: { id: string; fullName: string } | null
+}
+
 /** A lead row as GET /api/leads and GET /api/leads/:id send it (LEAD_SELECT + joins) */
 export interface Lead {
   id: string
@@ -45,6 +59,8 @@ export interface Lead {
   assignedTo?: { id: string; fullName: string } | null
   /** only on GET /api/leads/:id */
   convertedMember?: { id: string; fullName: string; memberCode: string } | null
+  /** only on GET /api/leads/:id; may be absent on older backends */
+  activities?: LeadActivityItem[]
 }
 
 /** Body of POST /api/leads (createLeadSchema) */
@@ -200,6 +216,23 @@ export const useLeads = () => {
     }
   }
 
+  /** POST /api/leads/:id/activities. Returns null on failure, after showing the backend's reason. */
+  const addActivity = async (
+    id: string,
+    input: { type: Exclude<LeadActivityType, 'STATUS_CHANGE' | 'ASSIGNMENT'>; content: string }
+  ): Promise<LeadActivityItem | null> => {
+    try {
+      const { data } = await apiFetch<LeadActivityItem>(`/leads/${id}/activities`, { method: 'POST', body: input })
+      return data ?? null
+    } catch (error) {
+      handleError(error, {
+        context: 'useLeads.addActivity',
+        customMessage: apiErrorMessage(error, '新增跟進紀錄失敗')
+      })
+      return null
+    }
+  }
+
   /** Returns false on failure, after showing the backend's reason; never throws. */
   const deleteLead = async (id: string): Promise<boolean> => {
     try {
@@ -317,6 +350,7 @@ export const useLeads = () => {
     getLead,
     createLead,
     updateLead,
+    addActivity,
     deleteLead,
     convertToMember,
     assignLead,

@@ -101,6 +101,23 @@ const formatHours = (hours: number) => {
   return hours.toFixed(1)
 }
 
+const AVATAR_TONES = ['', 'avatar--lavender', 'avatar--peach', 'avatar--mint']
+
+// 2736.5 -> ['2,736', '.5']
+const splitHours = (hours: number) => {
+  const [int = '0', dec = '0'] = hours.toFixed(1).split('.')
+  return { int: Number(int).toLocaleString('en-US'), dec: `.${dec}` }
+}
+
+const overtimeShare = computed(() => {
+  const s = summaryStats.value
+  return s && s.totalWorkHours > 0 ? ((s.totalOvertimeHours / s.totalWorkHours) * 100).toFixed(1) : '0.0'
+})
+
+const selectedBranchName = computed(
+  () => branches.value.find(b => b.id === selectedBranch.value)?.name || MESSAGES.COMMON.ALL_BRANCHES
+)
+
 const formatMinutes = (minutes: number) => {
   if (minutes < 60) return `${minutes} 分鐘`
   const hours = Math.floor(minutes / 60)
@@ -110,11 +127,11 @@ const formatMinutes = (minutes: number) => {
 
 const getStatusLabel = (status: string) => {
   const map: Record<string, { label: string; class: string }> = {
-    PRESENT: { label: '正常', class: 'status-present' },
-    ABSENT: { label: '缺勤', class: 'status-absent' },
-    LATE: { label: '遲到', class: 'status-late' },
-    EARLY_LEAVE: { label: '早退', class: 'status-early' },
-    LEAVE: { label: '休假', class: 'status-leave' }
+    PRESENT: { label: '正常', class: 'badge-success' },
+    ABSENT: { label: '缺勤', class: 'badge-error' },
+    LATE: { label: '遲到', class: 'badge-warning' },
+    EARLY_LEAVE: { label: '早退', class: 'badge-warning' },
+    LEAVE: { label: '休假', class: 'badge-accent' }
   }
   return map[status] || { label: status, class: '' }
 }
@@ -148,92 +165,84 @@ const summaryStats = computed(() => {
 </script>
 
 <template>
-  <div class="reports-page">
+  <main class="page">
     <!-- Header -->
-    <header class="page-header">
-      <div class="header-content">
-        <NuxtLink to="/hr" class="back-link">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <header class="page-header rise">
+      <div>
+        <NuxtLink to="/hr" class="eyebrow back-link">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="m15 18-6-6 6-6" />
           </svg>
           人資管理
         </NuxtLink>
-        <h1 class="text-headline">月度考勤報表</h1>
-        <p class="text-body text-secondary">查看員工每月出勤統計</p>
+        <h1 class="page-header__title">月度考勤報表</h1>
+        <p class="page-header__subtitle">查看員工每月出勤統計</p>
       </div>
-      <div class="header-actions">
-        <select v-model="selectedBranch" class="input filter-select">
-          <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
-          <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-            {{ branch.name }}
-          </option>
-        </select>
-        <select v-model="selectedYear" class="input filter-select">
-          <option v-for="year in years" :key="year" :value="year">{{ year }} 年</option>
-        </select>
-        <select v-model="selectedMonth" class="input filter-select">
-          <option v-for="month in months" :key="month.value" :value="month.value">
-            {{ month.label }}
-          </option>
-        </select>
+      <div class="page-header__actions filters">
+        <label class="field-inline">分店
+          <select v-model="selectedBranch" class="select">
+            <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
+            <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+              {{ branch.name }}
+            </option>
+          </select>
+        </label>
+        <label class="field-inline">年
+          <select v-model="selectedYear" class="select select--sm">
+            <option v-for="year in years" :key="year" :value="year">{{ year }} 年</option>
+          </select>
+        </label>
+        <label class="field-inline">月
+          <select v-model="selectedMonth" class="select select--sm">
+            <option v-for="month in months" :key="month.value" :value="month.value">
+              {{ month.label }}
+            </option>
+          </select>
+        </label>
       </div>
     </header>
 
-    <!-- Summary Cards -->
-    <div v-if="summaryStats" class="summary-grid">
-      <div class="summary-card">
-        <div class="summary-icon blue">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Summary -->
+    <div v-if="summaryStats" class="bento">
+      <section class="card card--ink hero span-6 rise" style="--i: 1">
+        <div>
+          <div class="eyebrow">{{ selectedYear }} 年 {{ selectedMonth }} 月 · {{ selectedBranchName }}</div>
+          <div class="display-number">{{ splitHours(summaryStats.totalWorkHours).int }}<small>{{ splitHours(summaryStats.totalWorkHours).dec }} 小時</small></div>
+          <div class="caption hero__caption">全體員工總工時</div>
+        </div>
+        <div class="hero__row">
+          <div><b>{{ formatHours(summaryStats.totalOvertimeHours) }}</b><span>總加班（小時）</span></div>
+          <div><b>{{ overtimeShare }}%</b><span>加班占工時</span></div>
+        </div>
+      </section>
+
+      <section class="card tile span-3 rise" style="--i: 2">
+        <span class="tile__ic tile__ic--sky">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
             <circle cx="9" cy="7" r="4" />
             <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
             <path d="M16 3.13a4 4 0 0 1 0 7.75" />
           </svg>
+        </span>
+        <div>
+          <div class="metric">{{ summaryStats.employeeCount }}<small>人</small></div>
+          <div class="footnote">員工人數</div>
         </div>
-        <div class="summary-content">
-          <span class="summary-value">{{ summaryStats.employeeCount }}</span>
-          <span class="summary-label">員工人數</span>
-        </div>
-      </div>
+      </section>
 
-      <div class="summary-card">
-        <div class="summary-icon green">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <section class="card tile span-3 rise" style="--i: 3">
+        <span class="tile__ic tile__ic--mint">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
             <polyline points="22 4 12 14.01 9 11.01" />
           </svg>
+        </span>
+        <div>
+          <div class="metric">{{ summaryStats.presentDays }}<small>天</small></div>
+          <div class="footnote">總出勤天數</div>
         </div>
-        <div class="summary-content">
-          <span class="summary-value">{{ summaryStats.presentDays }}</span>
-          <span class="summary-label">總出勤天數</span>
-        </div>
-      </div>
-
-      <div class="summary-card">
-        <div class="summary-icon orange">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <polyline points="12 6 12 12 16 14" />
-          </svg>
-        </div>
-        <div class="summary-content">
-          <span class="summary-value">{{ formatHours(summaryStats.totalWorkHours) }}</span>
-          <span class="summary-label">總工時（小時）</span>
-        </div>
-      </div>
-
-      <div class="summary-card">
-        <div class="summary-icon purple">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2v20" />
-            <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-          </svg>
-        </div>
-        <div class="summary-content">
-          <span class="summary-value">{{ formatHours(summaryStats.totalOvertimeHours) }}</span>
-          <span class="summary-label">總加班（小時）</span>
-        </div>
-      </div>
+      </section>
     </div>
 
     <!-- Loading State -->
@@ -244,79 +253,83 @@ const summaryStats = computed(() => {
 
     <!-- Empty State -->
     <div v-else-if="stats.length === 0" class="empty-state card">
-      <div class="empty-icon">
-        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+      <div class="empty-state__art">
+        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 3v18h18" />
           <path d="m19 9-5 5-4-4-3 3" />
         </svg>
       </div>
-      <h3>無考勤資料</h3>
-      <p class="text-secondary">選定的期間內沒有考勤紀錄</p>
+      <h3 class="empty-state__title">無考勤資料</h3>
+      <p class="empty-state__desc">選定的期間內沒有考勤紀錄</p>
     </div>
 
     <!-- Data Table -->
-    <div v-else class="table-card card">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>員工</th>
-            <th>出勤天數</th>
-            <th>缺勤</th>
-            <th>遲到</th>
-            <th>休假</th>
-            <th>工時（小時）</th>
-            <th>加班（小時）</th>
-            <th>遲到時數</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(row, index) in stats" :key="row.employeeId" :style="{ animationDelay: `${index * 0.03}s` }">
-            <td>
-              <div class="employee-cell">
-                <div class="employee-avatar">{{ row.employeeName[0] }}</div>
-                <div class="employee-info">
-                  <span class="employee-name">{{ row.employeeName }}</span>
-                  <span class="employee-code">{{ row.employeeCode }}</span>
+    <div v-else class="table-card rise" style="--i: 4; margin-top: 16px">
+      <div class="table-toolbar">
+        <h2 class="card__title toolbar-title">員工月度統計</h2>
+        <span class="caption legend">欄位顏色：<span class="pill pill--err pill--xs">缺勤</span> <span class="pill pill--warn pill--xs">遲到</span></span>
+      </div>
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>員工</th>
+              <th class="col-num">出勤天數</th>
+              <th class="col-num">缺勤</th>
+              <th class="col-num">遲到</th>
+              <th class="col-num">休假</th>
+              <th class="col-num">工時 <span class="th-unit">(小時)</span></th>
+              <th class="col-num">加班 <span class="th-unit">(小時)</span></th>
+              <th class="col-num">遲到時數</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, index) in stats" :key="row.employeeId">
+              <td>
+                <div class="who">
+                  <span class="avatar" :class="AVATAR_TONES[index % AVATAR_TONES.length]">{{ row.employeeName[0] }}</span>
+                  <div>
+                    <b>{{ row.employeeName }}</b>
+                    <span>{{ row.employeeCode }}</span>
+                  </div>
                 </div>
-              </div>
-            </td>
-            <td>
-              <span class="stat-value success">{{ row.presentDays }}</span>
-            </td>
-            <td>
-              <span class="stat-value" :class="{ error: row.absentDays > 0 }">{{ row.absentDays }}</span>
-            </td>
-            <td>
-              <span class="stat-value" :class="{ warning: row.lateDays > 0 }">{{ row.lateDays }}</span>
-            </td>
-            <td>
-              <span class="stat-value">{{ row.leaveDays }}</span>
-            </td>
-            <td>
-              <span class="stat-value mono">{{ formatHours(row.totalWorkHours) }}</span>
-            </td>
-            <td>
-              <span class="stat-value mono" :class="{ accent: row.totalOvertimeHours > 0 }">
-                {{ formatHours(row.totalOvertimeHours) }}
-              </span>
-            </td>
-            <td>
-              <span class="stat-value mono" :class="{ warning: row.totalLateMinutes > 30 }">
-                {{ formatMinutes(row.totalLateMinutes) }}
-              </span>
-            </td>
-            <td>
-              <button class="action-btn" title="查看詳情" @click="viewDetail(row)">
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              </td>
+              <td class="col-num"><span class="pill pill--ok">{{ row.presentDays }}</span></td>
+              <td class="col-num">
+                <span v-if="row.absentDays > 0" class="pill pill--err">{{ row.absentDays }}</span>
+                <span v-else class="zero">0</span>
+              </td>
+              <td class="col-num">
+                <span v-if="row.lateDays > 0" class="pill pill--warn">{{ row.lateDays }}</span>
+                <span v-else class="zero">0</span>
+              </td>
+              <td class="col-num mono"><span :class="{ zero: !row.leaveDays }">{{ row.leaveDays }}</span></td>
+              <td class="col-num mono"><b class="hours">{{ formatHours(row.totalWorkHours) }}</b></td>
+              <td class="col-num mono">
+                <span v-if="row.totalOvertimeHours > 0" class="pill pill--acc">{{ formatHours(row.totalOvertimeHours) }}</span>
+                <span v-else class="zero">{{ formatHours(row.totalOvertimeHours) }}</span>
+              </td>
+              <td class="col-num mono" :class="{ late: row.totalLateMinutes > 30 }">
+                <span v-if="row.totalLateMinutes > 0">{{ formatMinutes(row.totalLateMinutes) }}</span>
+                <span v-else class="zero">—</span>
+              </td>
+              <td class="col-num">
+                <button class="detail" title="查看詳情" @click="viewDetail(row)">
+                  明細
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-footer">
+        <span>共 {{ stats.length }} 位員工 · 點擊「明細」查看當月每日考勤</span>
+        <span>遲到超過 30 分鐘以橘色標示</span>
+      </div>
     </div>
 
     <!-- Detail Modal -->
@@ -359,7 +372,7 @@ const summaryStats = computed(() => {
                 <tr v-for="att in employeeAttendances" :key="att.id">
                   <td>{{ att.attendance_date ? formatDate(att.attendance_date) : '—' }}</td>
                   <td>
-                    <span class="status-badge" :class="getStatusLabel(att.attendance_status).class">
+                    <span class="badge badge--dot" :class="getStatusLabel(att.attendance_status).class">
                       {{ getStatusLabel(att.attendance_status).label }}
                     </span>
                   </td>
@@ -375,135 +388,128 @@ const summaryStats = computed(() => {
         </div>
       </div>
     </Teleport>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.reports-page {
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-/* Header */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-xl);
-  animation: fadeInUp 0.6s var(--ease-out) backwards;
-}
-
-@keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
 .back-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: 2px;
   color: var(--color-accent);
-  font-size: 14px;
-  font-weight: 500;
   text-decoration: none;
-  margin-bottom: var(--space-sm);
 }
 
 .back-link:hover {
   text-decoration: underline;
 }
 
-.header-content h1 {
-  margin-bottom: var(--space-xs);
-}
-
-.header-actions {
-  display: flex;
-  gap: var(--space-md);
+.filters {
   align-items: center;
 }
 
-.filter-select {
-  min-width: 120px;
-}
-
-/* Summary Grid */
-.summary-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-lg);
-  margin-bottom: var(--space-xl);
-}
-
-.summary-card {
+.field-inline {
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  animation: cardAppear 0.5s var(--ease-out) backwards;
-}
-
-@keyframes cardAppear {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.summary-card:nth-child(1) { animation-delay: 0.1s; }
-.summary-card:nth-child(2) { animation-delay: 0.15s; }
-.summary-card:nth-child(3) { animation-delay: 0.2s; }
-.summary-card:nth-child(4) { animation-delay: 0.25s; }
-
-.summary-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.summary-icon.blue {
-  background: rgba(0, 122, 255, 0.1);
-  color: var(--color-accent);
-}
-
-.summary-icon.green {
-  background: rgba(52, 199, 89, 0.1);
-  color: var(--color-success);
-}
-
-.summary-icon.orange {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.summary-icon.purple {
-  background: rgba(175, 82, 222, 0.1);
-  color: #af52de;
-}
-
-.summary-content {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.summary-value {
-  font-size: 24px;
-  font-weight: 700;
-  font-family: var(--font-mono);
-}
-
-.summary-label {
+  gap: 8px;
   font-size: 13px;
+  font-weight: 600;
   color: var(--color-text-secondary);
 }
 
-/* Loading & Empty States */
-.loading-state,
-.empty-state {
+.field-inline .select {
+  width: 128px;
+}
+
+.field-inline .select--sm {
+  width: 104px;
+}
+
+/* Hero + tiles */
+.hero {
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 188px;
+}
+
+.hero .display-number {
+  margin: 12px 0 4px;
+}
+
+.hero__caption {
+  margin-top: 6px;
+}
+
+.hero__row {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.hero__row div {
+  flex: 1;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.hero__row b {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero__row span {
+  font-size: 12px;
+  color: rgba(245, 245, 247, 0.66);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 188px;
+  padding: 24px;
+}
+
+.tile .metric {
+  font-size: 44px;
+  letter-spacing: -0.035em;
+}
+
+.tile .metric small {
+  font-size: 15px;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  margin-left: 3px;
+  letter-spacing: 0;
+}
+
+.tile__ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+}
+
+.tile__ic--sky {
+  background: var(--pastel-sky);
+  color: var(--pastel-sky-ink);
+}
+
+.tile__ic--mint {
+  background: var(--pastel-mint);
+  color: var(--pastel-mint-ink);
+}
+
+/* Loading & empty */
+.loading-state {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -534,148 +540,120 @@ const summaryStats = computed(() => {
   to { transform: rotate(360deg); }
 }
 
-.empty-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-tertiary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-tertiary);
-  margin-bottom: var(--space-lg);
-}
-
 .empty-state-small {
   padding: var(--space-xl);
   text-align: center;
 }
 
-/* Data Table */
-.table-card {
-  overflow: hidden;
-  animation: cardAppear 0.5s var(--ease-out) 0.3s backwards;
+/* Table */
+.table-scroll {
+  overflow-x: auto;
 }
 
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
+.toolbar-title {
+  flex: 1;
 }
 
-.data-table th {
-  text-align: left;
-  padding: var(--space-md) var(--space-lg);
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-tertiary);
-  background: var(--color-bg-secondary);
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.data-table td {
-  padding: var(--space-md) var(--space-lg);
-  border-bottom: 1px solid var(--color-divider);
-  vertical-align: middle;
-}
-
-.data-table tr:last-child td {
-  border-bottom: none;
-}
-
-.data-table tbody tr {
-  animation: rowAppear 0.4s var(--ease-out) backwards;
-}
-
-@keyframes rowAppear {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.data-table tbody tr:hover {
-  background: var(--color-bg-secondary);
-}
-
-/* Employee Cell */
-.employee-cell {
-  display: flex;
+.legend {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-md);
+  gap: 6px;
 }
 
-.employee-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(135deg, #007aff, #5856d6);
-  color: white;
-  display: flex;
+.mono {
+  font-variant-numeric: tabular-nums;
+}
+
+.pill {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
-  font-weight: 600;
-  flex-shrink: 0;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.employee-info {
-  display: flex;
-  flex-direction: column;
+.pill--xs {
+  height: 20px;
+  font-size: 11px;
 }
 
-.employee-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
+.pill--ok {
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
 }
 
-.employee-code {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  font-family: var(--font-mono);
+.pill--err {
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
 }
 
-/* Stat Values */
-.stat-value {
-  font-weight: 500;
+.pill--warn {
+  background: var(--color-warning-light);
+  color: var(--color-warning-ink);
 }
 
-.stat-value.mono {
-  font-family: var(--font-mono);
-}
-
-.stat-value.success {
-  color: var(--color-success);
-}
-
-.stat-value.error {
-  color: var(--color-error);
-}
-
-.stat-value.warning {
-  color: #ff9500;
-}
-
-.stat-value.accent {
-  color: var(--color-accent);
-}
-
-.action-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.action-btn:hover {
+.pill--acc {
   background: var(--color-accent-light);
+  color: #0050a8;
+}
+
+.zero {
+  color: var(--color-text-quaternary);
+  font-weight: 500;
+}
+
+.hours {
+  font-weight: 600;
+}
+
+.late {
+  color: var(--color-warning-ink);
+  font-weight: 600;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.who b {
+  display: block;
+  font-weight: 600;
+}
+
+.who span:not(.avatar) {
+  font: 12px var(--font-mono);
+  color: var(--color-text-secondary);
+}
+
+.th-unit {
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 12px 0 14px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
   color: var(--color-accent);
+  font: 600 13px var(--font-body);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.detail:hover {
+  background: var(--color-accent-light);
 }
 
 /* Modal */
@@ -769,65 +747,22 @@ const summaryStats = computed(() => {
   font-family: var(--font-mono);
 }
 
-/* Status Badge */
-.status-badge {
-  display: inline-flex;
-  padding: 2px 10px;
-  border-radius: var(--radius-full);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.status-present {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--color-success);
-}
-
-.status-absent {
-  background: rgba(255, 59, 48, 0.15);
-  color: var(--color-error);
-}
-
-.status-late {
-  background: rgba(255, 149, 0, 0.15);
-  color: #ff9500;
-}
-
-.status-early {
-  background: rgba(255, 204, 0, 0.15);
-  color: #cc9a00;
-}
-
-.status-leave {
-  background: rgba(0, 122, 255, 0.15);
-  color: var(--color-accent);
-}
-
 /* Responsive */
 @media (max-width: 1024px) {
-  .summary-grid {
-    grid-template-columns: repeat(2, 1fr);
+  .bento > * {
+    grid-column: 1 / -1;
   }
 }
 
 @media (max-width: 768px) {
   .page-header {
     flex-direction: column;
+    align-items: stretch;
     gap: var(--space-md);
   }
 
-  .header-actions {
-    width: 100%;
+  .filters {
     flex-wrap: wrap;
-  }
-
-  .summary-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .data-table {
-    display: block;
-    overflow-x: auto;
   }
 }
 </style>

@@ -7,6 +7,13 @@ const BATCH_STATUS_LABELS: Record<string, string> = {
   BANNED: '停權'
 }
 
+const AVATAR_CLASSES: Record<string, string> = {
+  ACTIVE: '',
+  EXPIRED: 'avatar--mint',
+  SUSPENDED: 'avatar--peach',
+  BANNED: 'avatar--lavender'
+}
+
 const AVATAR_VARIANTS: Record<string, 'blue' | 'green' | 'orange' | 'red' | 'purple' | 'gray'> = {
   ACTIVE: 'blue',
   EXPIRED: 'gray',
@@ -184,6 +191,8 @@ const getAvatarVariant = (status: string) => {
   return AVATAR_VARIANTS[status] || 'blue'
 }
 
+const getAvatarClass = (status: string) => AVATAR_CLASSES[status] ?? ''
+
 // Branch name lookup map for O(1) row rendering
 const branchMap = computed(() => new Map(branches.value.map(b => [b.id, b.name])))
 
@@ -195,7 +204,7 @@ const getBranchName = (branchId: string | null | undefined) => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="page">
     <!-- Header -->
     <PageHeader
       :title="PAGES.MEMBERS.TITLE"
@@ -205,168 +214,113 @@ const getBranchName = (branchId: string | null | undefined) => {
       action-icon="user-plus"
     />
 
-    <!-- Filters -->
-    <FilterBar>
-      <template #search>
-        <div class="search-wrapper">
-          <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <section class="table-card">
+      <div class="table-toolbar">
+        <div class="search search-box">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="8" />
             <path d="m21 21-4.3-4.3" />
           </svg>
           <input
             v-model="search"
             type="text"
-            class="input input-search"
+            class="input"
             :placeholder="PAGES.MEMBERS.SEARCH_PLACEHOLDER"
+            aria-label="搜尋會員"
             @input="handleSearch"
           />
         </div>
-      </template>
-      <template #filters>
-        <select v-model="selectedBranch" class="input filter-select">
+        <select v-model="selectedBranch" class="select branch-select filter-select" aria-label="分店">
           <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
           <option v-for="branch in branches" :key="branch.id" :value="branch.id">
             {{ branch.name }}
           </option>
         </select>
-        <select v-model="selectedStatus" class="input filter-select">
-          <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+        <span class="grow" />
+        <button type="button" class="btn btn-small btn-tinted-gray" @click="handleExport()">匯出全部篩選結果</button>
+        <span class="count footnote">共 <b class="mono">{{ totalCount.toLocaleString() }}</b> 筆{{ MESSAGES.COMMON.MATCHES }}</span>
+      </div>
+      <div class="toolbar-sub">
+        <div class="chips" role="group" aria-label="狀態篩選">
+          <button
+            v-for="opt in statusOptions"
+            :key="opt.value"
+            type="button"
+            class="chip"
+            :aria-pressed="selectedStatus === opt.value"
+            @click="selectedStatus = opt.value as MemberStatus | ''"
+          >
             {{ opt.label }}
-          </option>
-        </select>
-      </template>
-      <button type="button" class="btn btn-secondary" @click="handleExport()">匯出全部篩選結果</button>
-    </FilterBar>
-
-    <!-- Stats -->
-    <StatsBar :count="totalCount" :label="MESSAGES.COMMON.MATCHES" />
-
-    <!-- Batch Actions Bar -->
-    <Transition name="slide-down">
-      <div v-if="selectedIds.length > 0" class="batch-bar">
-        <div class="batch-info">
-          <div class="batch-check">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </div>
-          <span class="batch-text">已選擇 <strong>{{ selectedIds.length }}</strong> 位會員</span>
-          <button type="button" class="batch-clear" @click="selectedIds = []">
-            取消選擇
-          </button>
-        </div>
-        <div class="batch-actions">
-          <button type="button" class="batch-btn" @click="handleExport(true)">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" x2="12" y1="15" y2="3" />
-            </svg>
-            匯出
-          </button>
-          <div class="batch-dropdown">
-            <button type="button" class="batch-btn">
-              狀態
-              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            <div class="dropdown-menu">
-              <button type="button" @click="handleBatchStatusUpdate('ACTIVE')">
-                <span class="status-dot status-active" />
-                設為有效
-              </button>
-              <button type="button" @click="handleBatchStatusUpdate('SUSPENDED')">
-                <span class="status-dot status-suspended" />
-                設為暫停
-              </button>
-              <button type="button" @click="handleBatchStatusUpdate('BANNED')">
-                <span class="status-dot status-banned" />
-                設為停權
-              </button>
-            </div>
-          </div>
-          <button type="button" class="batch-btn batch-btn-danger" @click="handleBatchDelete">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-            </svg>
-            封存
           </button>
         </div>
       </div>
-    </Transition>
 
-    <!-- Data List -->
-    <DataList
-      :data="members"
-      :loading="isLoading"
-      :loading-message="MESSAGES.ACTIONS.LOADING"
-      :empty-title="PAGES.MEMBERS.NO_MEMBERS"
-      :empty-description="PAGES.MEMBERS.NO_MEMBERS_HINT"
-      empty-icon="users"
-      :empty-action-label="PAGES.MEMBERS.ADD_MEMBER"
-      empty-action-to="/members/new"
-      row-clickable
-      @row-click="handleRowClick"
-    >
-      <template #item="{ row }">
-        <div class="member-row">
-          <!-- Selection Checkbox -->
-          <button
-            type="button"
-            :class="['member-checkbox', { checked: selectedIds.includes(row.id) }]"
-            @click="toggleSelection(row.id, $event)"
-          >
-            <svg v-if="selectedIds.includes(row.id)" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </button>
+      <div v-if="selectedIds.length > 0" class="batchbar batch-bar">
+        <span class="grp">
+          <span>已選擇 <b>{{ selectedIds.length }}</b> 位會員</span>
+          <button type="button" class="btn btn-small btn-tinted-gray" @click="selectedIds = []">取消選擇</button>
+        </span>
+        <span class="grp">
+          <button type="button" class="btn btn-small btn-tinted-gray" @click="handleExport(true)">匯出</button>
+          <button type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
+          <button type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('SUSPENDED')">設為暫停</button>
+          <button type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('BANNED')">設為停權</button>
+          <button type="button" class="btn btn-small btn-danger" @click="handleBatchDelete">封存</button>
+        </span>
+      </div>
 
-          <!-- Main Content -->
-          <div class="member-main">
-            <AppAvatar
-              :name="row.fullName"
-              size="md"
-              :variant="getAvatarVariant(row.status)"
-            />
-            <div class="member-info">
-              <span class="member-name">{{ row.fullName }}</span>
-              <code class="member-code">{{ row.memberCode }}</code>
-            </div>
-          </div>
-
-          <!-- Meta Info -->
-          <div class="member-meta">
-            <span v-if="row.phone" class="meta-item meta-phone">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-              </svg>
-              {{ row.phone }}
-            </span>
-            <span class="meta-item meta-branch hide-mobile">{{ getBranchName(row.branchId) }}</span>
-            <AppBadge
-              :label="getMemberStatusBadge(row.status).label"
-              :variant="getMemberStatusBadge(row.status).variant"
-            />
-          </div>
-
-          <!-- Chevron -->
-          <svg class="member-chevron" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m9 18 6-6-6-6" />
-          </svg>
-        </div>
-      </template>
-
-      <!-- Pagination -->
-      <template #footer>
-        <DataPagination
-          v-model="currentPage"
-          :total-pages="totalPages"
-          :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
-          :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
-        />
-      </template>
-    </DataList>
+      <div v-if="isLoading" class="empty-state">{{ MESSAGES.ACTIONS.LOADING }}</div>
+      <div v-else-if="members.length === 0" class="empty-state">
+        <p class="empty-state__title">{{ PAGES.MEMBERS.NO_MEMBERS }}</p>
+        <p class="empty-state__desc">{{ PAGES.MEMBERS.NO_MEMBERS_HINT }}</p>
+        <NuxtLink to="/members/new" class="btn btn-primary">{{ PAGES.MEMBERS.ADD_MEMBER }}</NuxtLink>
+      </div>
+      <table v-else class="table">
+        <thead>
+          <tr><th /><th>會員</th><th>電話</th><th>分店</th><th>狀態</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in members" :key="row.id" :class="{ sel: selectedIds.includes(row.id) }" @click="handleRowClick(row)">
+            <td class="col-check">
+              <button
+                type="button"
+                class="cbx member-checkbox"
+                role="checkbox"
+                :aria-checked="selectedIds.includes(row.id)"
+                :aria-label="`選取 ${row.fullName}`"
+                @click="toggleSelection(row.id, $event)"
+              >
+                <svg v-if="selectedIds.includes(row.id)" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </button>
+            </td>
+            <td>
+              <div class="person">
+                <span :class="['avatar', getAvatarClass(row.status)]">{{ row.fullName?.charAt(0) }}</span>
+                <span>
+                  <b>{{ row.fullName }}</b>
+                  <small>{{ row.memberCode }}</small>
+                </span>
+              </div>
+            </td>
+            <td class="mono">{{ row.phone || '—' }}</td>
+            <td>{{ getBranchName(row.branchId) }}</td>
+            <td>
+              <span :class="['badge', 'badge--dot', `badge-${getMemberStatusBadge(row.status).variant}`]">{{ getMemberStatusBadge(row.status).label }}</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="table-footer">
+        <span class="mono">顯示 {{ members.length ? (currentPage - 1) * pageSize + 1 : 0 }}–{{ (currentPage - 1) * pageSize + members.length }} / {{ totalCount.toLocaleString() }}</span>
+        <span class="pager">
+          <button type="button" class="btn btn-small btn-tinted-gray" :disabled="currentPage <= 1" @click="currentPage--">{{ MESSAGES.ACTIONS.PREV_PAGE }}</button>
+          <span class="mono">第 {{ currentPage }} / {{ Math.max(totalPages, 1) }} 頁</span>
+          <button type="button" class="btn btn-small btn-tinted-gray" :disabled="currentPage >= totalPages" @click="currentPage++">{{ MESSAGES.ACTIONS.NEXT_PAGE }}</button>
+        </span>
+      </div>
+    </section>
 
     <!-- Member Detail Modal - Apple Style -->
     <AppModal v-model="showModal" max-width="lg">
@@ -516,309 +470,25 @@ const getBranchName = (branchId: string | null | undefined) => {
 </template>
 
 <style scoped>
-/* Search Wrapper */
-.search-wrapper {
-  position: relative;
-  flex: 1;
-}
-
-.search-icon {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--color-text-tertiary);
-  pointer-events: none;
-}
-
-.search-wrapper .input-search {
-  padding-left: 42px;
-}
-
-.filter-select {
-  min-width: 140px;
-}
-
-/* Member Row - Apple Style */
-.member-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-xs) 0;
-}
-
-/* Checkbox */
-.member-checkbox {
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--color-border-strong);
-  border-radius: 6px;
-  background: var(--color-bg-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.member-checkbox:hover {
-  border-color: var(--color-accent);
-  background: var(--color-accent-light);
-}
-
-.member-checkbox.checked {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
-.member-checkbox.checked svg {
-  color: white;
-}
-
-/* Main Info */
-.member-main {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  flex: 1;
-  min-width: 0;
-}
-
-.member-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.member-name {
-  font-weight: 600;
-  font-size: 15px;
-  color: var(--color-text-primary);
-  letter-spacing: -0.01em;
-}
-
-.member-code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  font-weight: 500;
-}
-
-/* Meta Info */
-.member-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  flex-shrink: 0;
-}
-
-.meta-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.meta-phone svg {
-  opacity: 0.6;
-}
-
-.meta-branch {
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Chevron */
-.member-chevron {
-  flex-shrink: 0;
-  color: var(--color-text-quaternary);
-  transition: transform 0.2s ease;
-}
-
-.data-list-item:hover .member-chevron {
-  transform: translateX(2px);
-  color: var(--color-text-tertiary);
-}
-
-/* Batch Bar - Apple Style */
-.batch-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-md) var(--space-lg);
-  background: linear-gradient(135deg, var(--color-accent-light) 0%, rgba(59, 130, 246, 0.08) 100%);
-  border: 1px solid rgba(59, 130, 246, 0.2);
-  border-radius: var(--radius-lg);
-  margin-bottom: var(--space-md);
-  backdrop-filter: blur(8px);
-}
-
-.batch-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.batch-check {
-  width: 24px;
-  height: 24px;
-  background: var(--color-accent);
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-}
-
-.batch-text {
-  font-size: 14px;
-  color: var(--color-text-primary);
-}
-
-.batch-text strong {
-  font-weight: 600;
-  color: var(--color-accent);
-}
-
-.batch-clear {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  transition: all 0.15s ease;
-}
-
-.batch-clear:hover {
-  color: var(--color-text-primary);
-  background: var(--color-bg-tertiary);
-}
-
-.batch-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.batch-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-primary);
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all 0.15s ease;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-.batch-btn:hover {
-  background: var(--color-bg-secondary);
-  border-color: var(--color-border-strong);
-}
-
-.batch-btn-danger {
-  color: var(--color-error);
-  border-color: var(--color-error);
-  background: rgba(239, 68, 68, 0.05);
-}
-
-.batch-btn-danger:hover {
-  background: var(--color-error);
-  color: white;
-}
-
-/* Batch Dropdown */
-.batch-dropdown {
-  position: relative;
-}
-
-.batch-dropdown:hover .dropdown-menu {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
-}
-
-.dropdown-menu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  margin-top: 6px;
-  min-width: 160px;
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.04);
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-4px);
-  transition: all 0.15s ease;
-  z-index: 100;
-  overflow: hidden;
-  padding: 4px;
-}
-
-.dropdown-menu button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  text-align: left;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-primary);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background 0.1s ease;
-}
-
-.dropdown-menu button:hover {
-  background: var(--color-bg-secondary);
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.status-active {
-  background: var(--color-success);
-}
-
-.status-suspended {
-  background: var(--color-warning);
-}
-
-.status-banned {
-  background: var(--color-error);
-}
-
-/* Slide Down Animation */
-.slide-down-enter-active,
-.slide-down-leave-active {
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.slide-down-enter-from,
-.slide-down-leave-to {
-  opacity: 0;
-  transform: translateY(-10px);
-}
+.mono { font-variant-numeric: tabular-nums; }
+.grow { flex: 1; }
+.search-box { flex: 1; max-width: 420px; }
+.branch-select { width: auto; height: 40px; border-radius: var(--radius-full); font-size: 14px; min-width: 132px; }
+.count { color: var(--color-text-secondary); white-space: nowrap; }
+.count b { color: var(--color-text-primary); font-size: 15px; }
+.toolbar-sub { padding: 0 20px 16px; }
+.batchbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 10px 12px 10px 16px; margin: 0 20px 8px; border-radius: var(--radius-full); background: var(--color-accent-light); }
+.batchbar b { color: var(--color-accent); }
+.grp { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.table tbody tr { cursor: pointer; }
+.table tr.sel td { background: rgba(0, 122, 255, 0.045); }
+.col-check { width: 56px; }
+.cbx { width: 22px; height: 22px; border: 0; border-radius: 7px; background: var(--color-bg-tertiary); display: grid; place-items: center; color: #fff; cursor: pointer; padding: 0; }
+.cbx[aria-checked='true'] { background: var(--color-accent); box-shadow: var(--shadow-accent); }
+.person { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.person b { display: block; font-weight: 600; line-height: 1.3; }
+.person small { display: block; font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.pager { display: flex; align-items: center; gap: 12px; }
 
 /* ========================================
    Member Modal - Apple Style Design

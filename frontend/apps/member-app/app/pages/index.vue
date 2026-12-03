@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import QRCode from 'qrcode'
+import { useSessionFetch } from '../composables/useSessionFetch'
+import type { ApiBooking } from '~/composables/useBookings'
 
 definePageMeta({
   middleware: 'auth'
@@ -7,10 +9,29 @@ definePageMeta({
 
 const { member } = useMemberAuth()
 const toast = useToast()
+const { getAuthHeader } = useMemberAuth()
+const sessionFetch = useSessionFetch()
+const apiUrl = useRuntimeConfig().public.apiBaseUrl
+const { contracts, fetchContracts } = useMemberContracts()
 const { token: qrToken, expiresAt: qrExpiry, status: qrStatus, refresh: refreshQr, start: startQr, stop: stopQr } = useCheckInQr()
 
 const qrCodeDataUrl = ref('')
 const timeRemaining = ref(0)
+const now = ref(Date.now())
+const nextBooking = ref<ApiBooking | null>(null)
+
+// 下一堂預約（§7）；失敗時靜默，首頁顯示「今天沒有預約」
+const loadNextBooking = async () => {
+  try {
+    const res = await sessionFetch<{ data?: { bookings?: ApiBooking[] } }>(
+      `${apiUrl}/api/member/bookings?upcoming=true&status=CONFIRMED&order=asc&limit=1`,
+      { headers: getAuthHeader() }
+    )
+    nextBooking.value = res.data?.bookings?.[0] ?? null
+  } catch {
+    nextBooking.value = null
+  }
+}
 
 // Pull-to-refresh
 const isPulling = ref(false)
@@ -94,7 +115,12 @@ onMounted(() => {
   startQr()
 
   // 每秒更新倒數
-  const timer = setInterval(updateCountdown, 1000)
+  loadNextBooking()
+  fetchContracts().catch(() => {})
+  const timer = setInterval(() => {
+    now.value = Date.now()
+    updateCountdown()
+  }, 1000)
 
   onUnmounted(() => {
     clearInterval(timer)
@@ -112,29 +138,66 @@ const formatTime = (seconds: number) => {
   return `${secs}秒`
 }
 
-// 合約狀態文字
-const contractStatusText = computed(() => {
-  const contract = member.value?.activeContract
-  if (!contract) return '無有效合約'
+const DAY_MS = 86_400_000
+const RING_LEN = 339.3
 
-  const plan = contract.plan
-  if (plan?.plan_type === 'COUNT_BASED') {
-    return `${plan.name || '堂數方案'} - 剩餘 ${contract.remaining_counts ?? 0} 次`
-  }
+const today = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
 
-  if (contract.end_date) {
-    const endDate = new Date(contract.end_date)
-    const daysLeft = Math.ceil((endDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-    return `${plan?.name || '會籍'} - 剩餘 ${daysLeft} 天`
-  }
-
-  return plan?.name || '有效會籍'
+const nextStart = computed(() => {
+  const b = nextBooking.value
+  if (!b?.session?.sessionDate) return NaN
+  return Date.parse(`${b.session.sessionDate.slice(0, 10)}T${b.session.startTime}+08:00`)
 })
+
+const startsIn = computed(() => {
+  const diff = nextStart.value - now.value
+  if (!Number.isFinite(diff)) return ''
+  if (diff <= 0) return '進行中'
+  const mins = Math.ceil(diff / 60_000)
+  if (mins >= 1440) return `${Math.floor(mins / 1440)} 天後`
+  const h = Math.floor(mins / 60)
+  return h > 0 ? `${h} 小時 ${mins % 60} 分後` : `${mins} 分後`
+})
+
+const nextDayLabel = computed(() => {
+  const d = nextBooking.value?.session?.sessionDate
+  if (!d) return ''
+  const t = new Date(`${d.slice(0, 10)}T00:00:00+08:00`)
+  return new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' }).format(t)
+})
+
+const timeRange = computed(() => {
+  const s = nextBooking.value?.session
+  return s ? `${s.startTime?.slice(0, 5)} – ${s.endTime?.slice(0, 5)}` : ''
+})
+
+// 會籍環：TIME_BASED = 剩餘天數 / 總天數；COUNT_BASED = 剩餘次數（有 totalCounts 才畫環，§8）
+const membership = computed(() => {
+  const c = member.value?.activeContract
+  if (!c) return null
+  const planName = c.plan?.name || '會籍'
+  if (c.plan?.plan_type === 'COUNT_BASED') {
+    const remaining = c.remaining_counts ?? 0
+    const total = contracts.value.find(x => x.id === c.id)?.totalCounts
+    return { planName, value: remaining, unit: '次剩餘', ratio: total ? Math.min(1, remaining / total) : null, endDate: c.end_date }
+  }
+  if (!c.end_date) return { planName, value: null, unit: '', ratio: null, endDate: null }
+  const end = Date.parse(c.end_date)
+  const start = Date.parse(c.start_date)
+  const left = Math.max(0, Math.ceil((end - now.value) / DAY_MS))
+  const total = end - start > 0 ? Math.ceil((end - start) / DAY_MS) : 0
+  return { planName, value: left, unit: '天剩餘', ratio: total ? Math.min(1, left / total) : null, endDate: c.end_date }
+})
+
+const ringOffset = computed(() => RING_LEN * (1 - (membership.value?.ratio ?? 0)))
+const endDateText = computed(() => membership.value?.endDate
+  ? new Intl.DateTimeFormat('zh-TW').format(new Date(membership.value.endDate))
+  : '-')
 </script>
 
 <template>
   <div
-    class="entry-page"
+    class="page--mobile"
     @touchstart="handleTouchStart"
     @touchmove="handleTouchMove"
     @touchend="handleTouchEnd"
@@ -148,40 +211,54 @@ const contractStatusText = computed(() => {
       <div class="pull-spinner" :class="{ spinning: isRefreshing }" />
     </div>
 
-    <!-- Header -->
-    <header class="header">
-      <h1 class="greeting">{{ member?.full_name || '會員' }}，您好</h1>
-      <p class="branch">{{ member?.branch_name || '健身房' }}</p>
+    <header class="hd rise">
+      <div>
+        <p class="eyebrow">{{ today }} · {{ member?.branch_name || '健身房' }}</p>
+        <h1 class="large-title">{{ member?.full_name || '會員' }}，您好</h1>
+      </div>
+      <span class="avatar avatar--lavender" aria-hidden="true">{{ (member?.full_name || '會').slice(0, 1) }}</span>
     </header>
 
-    <!-- Push Notification Banner -->
     <PushPermissionBanner />
 
-    <!-- QR Code Card - iOS Style -->
-    <section
-      class="qr-section"
-      aria-labelledby="qr-section-title"
-      aria-describedby="qr-section-desc"
-    >
+    <!-- 入場證：下一堂課 + QR Code -->
+    <section class="card--ink pass rise" style="--i:2" aria-labelledby="qr-section-title" aria-describedby="qr-section-desc">
       <h2 id="qr-section-title" class="sr-only">入場 QR Code</h2>
       <p id="qr-section-desc" class="sr-only">
         掃描此 QR Code 進入健身房，每 30 秒自動更新，剩餘 {{ formatTime(timeRemaining) }}
       </p>
 
-      <div class="qr-card">
-        <div class="qr-container">
+      <div class="pass__top">
+        <template v-if="nextBooking">
+          <div class="pass__eyebrow">
+            <span class="live">下一堂 · {{ nextDayLabel }}</span>
+            <span v-if="startsIn" class="chip-in">{{ startsIn }}</span>
+          </div>
+          <p class="pass__title" data-testid="next-booking-name">{{ nextBooking.class?.name || '課程' }}</p>
+          <div class="pass__time">{{ timeRange }}</div>
+          <div class="pass__meta">
+            <span v-if="nextBooking.instructor?.fullName">{{ nextBooking.instructor.fullName }} 教練</span>
+            <span v-if="nextBooking.session?.room">{{ nextBooking.session.room }}</span>
+          </div>
+        </template>
+        <template v-else>
+          <div class="pass__eyebrow"><span class="live">今天</span></div>
+          <p class="pass__title">今天沒有預約</p>
+          <NuxtLink to="/bookings" class="rf rf--inline">預約課程</NuxtLink>
+        </template>
+      </div>
+
+      <div class="tear" aria-hidden="true" />
+
+      <div class="pass__bottom">
+        <div class="qrbox">
           <img
             v-if="qrStatus === 'ready' && qrCodeDataUrl"
             :src="qrCodeDataUrl"
-            alt="入場 QR Code，會員編號 {{ member?.member_code }}"
+            :alt="`入場 QR Code，會員編號 ${member?.member_code ?? ''}`"
             class="qr-image"
           />
-          <div
-            v-else
-            class="qr-loading"
-            role="status"
-            aria-live="polite"
-          >
+          <div v-else class="qr-loading" role="status" aria-live="polite">
             <p v-if="qrStatus === 'offline'" class="qr-unavailable">請連線後顯示入場碼</p>
             <p v-else-if="qrStatus === 'expired'" class="qr-unavailable">入場碼已過期，請重新整理</p>
             <p v-else-if="qrStatus === 'error'" class="qr-unavailable">暫時無法取得入場碼，請稍後重試</p>
@@ -189,139 +266,89 @@ const contractStatusText = computed(() => {
           </div>
         </div>
 
-        <p class="member-code" aria-label="會員編號">{{ member?.member_code }}</p>
-
-        <!-- Progress dots - Apple Watch style -->
-        <div
-          class="progress-dots"
-          role="timer"
-          :aria-label="`剩餘 ${timeRemaining} 秒`"
-          aria-live="polite"
-        >
-          <span
-            v-for="i in 10"
-            :key="i"
-            class="dot"
-            :class="{ active: i <= Math.ceil(timeRemaining / 3) }"
-          />
-          <span class="time-hint">{{ formatTime(timeRemaining) }}</span>
+        <div class="pass__side">
+          <div>
+            <div class="code-l">會員編號</div>
+            <div class="code-v" aria-label="會員編號">{{ member?.member_code }}</div>
+          </div>
+          <div class="count" role="timer" :aria-label="`剩餘 ${timeRemaining} 秒`" aria-live="off">
+            <span class="cring">
+              <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+                <circle class="t" cx="22" cy="22" r="18" />
+                <circle class="f" cx="22" cy="22" r="18" :style="{ strokeDashoffset: 113.1 * (1 - Math.min(1, timeRemaining / 30)) }" />
+              </svg>
+              <b>{{ timeRemaining }}</b>
+            </span>
+            <small>每 30 秒<br>自動更新</small>
+          </div>
+          <button class="rf" type="button" aria-label="立即刷新 QR Code" @click="generateQRCode">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M23 4v6h-6M1 20v-6h6" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+            重新整理
+          </button>
         </div>
-
-        <button
-          class="refresh-btn"
-          type="button"
-          aria-label="立即刷新 QR Code"
-          @click="generateQRCode"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.5"
-            aria-hidden="true"
-          >
-            <path d="M23 4v6h-6M1 20v-6h6" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
-          重新整理
-        </button>
       </div>
     </section>
 
-    <!-- Contract Status - iOS Inset Grouped List -->
-    <section class="list-section" aria-labelledby="status-section-title">
-      <h3 id="status-section-title" class="list-section-header">會籍狀態</h3>
-
-      <div class="list-inset-grouped">
-        <NuxtLink to="/contracts" class="list-row">
-          <span class="list-icon green">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </span>
-          <span class="list-title">會員狀態</span>
+    <!-- 會籍狀態 -->
+    <NuxtLink to="/contracts" class="card card-pad mem card-interactive rise" style="--i:3" aria-labelledby="status-section-title">
+      <div class="mem__top">
+        <span id="status-section-title" class="eyebrow">會籍狀態</span>
+        <span class="mem__status">
           <span
-            class="list-value"
-            :class="{
-              'value-success': member?.member_status === 'ACTIVE',
-              'value-error': member?.member_status === 'EXPIRED'
-            }"
-          >
-            {{ member?.member_status === 'ACTIVE' ? '有效會員' : '已到期' }}
-          </span>
-          <svg class="list-chevron" width="8" height="13" viewBox="0 0 8 13" fill="none">
-            <path d="M1 1l5.5 5.5L1 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </NuxtLink>
-        <NuxtLink to="/contracts" class="list-row">
-          <span class="list-icon blue">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="4" width="18" height="18" rx="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-            </svg>
-          </span>
-          <span class="list-title">合約資訊</span>
-          <span class="list-value">{{ contractStatusText }}</span>
-          <svg class="list-chevron" width="8" height="13" viewBox="0 0 8 13" fill="none">
-            <path d="M1 1l5.5 5.5L1 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </NuxtLink>
+            class="badge badge--dot"
+            :class="member?.member_status === 'ACTIVE' ? 'badge-success' : 'badge-error'"
+          >{{ member?.member_status === 'ACTIVE' ? '有效會員' : '已到期' }}</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+        </span>
       </div>
-    </section>
-
-    <!-- Quick Actions - iOS Inset Grouped List -->
-    <nav class="list-section" aria-label="快速操作">
-      <h3 class="list-section-header">快速操作</h3>
-
-      <div class="list-inset-grouped">
-        <NuxtLink to="/bookings" class="list-row">
-          <span class="list-icon orange">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="4" width="18" height="18" rx="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-            </svg>
-          </span>
-          <span class="list-title">預約課程</span>
-          <svg class="list-chevron" width="8" height="13" viewBox="0 0 8 13" fill="none">
-            <path d="M1 1l5.5 5.5L1 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <div v-if="membership" class="mem__body">
+        <div class="big-ring">
+          <svg v-if="membership.ratio !== null" class="ring" viewBox="0 0 124 124" aria-hidden="true">
+            <circle class="ring-track" cx="62" cy="62" r="54" />
+            <circle class="ring-fill" cx="62" cy="62" r="54" :stroke-dasharray="RING_LEN" :stroke-dashoffset="ringOffset" :style="{ '--len': RING_LEN }" />
           </svg>
-        </NuxtLink>
-        <NuxtLink to="/contracts" class="list-row">
-          <span class="list-icon purple">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
-          </span>
-          <span class="list-title">我的合約</span>
-          <svg class="list-chevron" width="8" height="13" viewBox="0 0 8 13" fill="none">
-            <path d="M1 1l5.5 5.5L1 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </NuxtLink>
-        <NuxtLink to="/fitness" class="list-row">
-          <span class="list-icon pink">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-            </svg>
-          </span>
-          <span class="list-title">健身追蹤</span>
-          <svg class="list-chevron" width="8" height="13" viewBox="0 0 8 13" fill="none">
-            <path d="M1 1l5.5 5.5L1 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </NuxtLink>
+          <div class="c">
+            <span class="display-number">{{ membership.value ?? '-' }}</span>
+            <small>{{ membership.unit }}</small>
+          </div>
+        </div>
+        <dl class="mem__info">
+          <div><dt>合約資訊</dt><dd>{{ membership.planName }}</dd></div>
+          <div><dt>到期日</dt><dd class="num">{{ endDateText }}</dd></div>
+        </dl>
       </div>
+      <p v-else class="mem__empty">無有效合約</p>
+    </NuxtLink>
+
+    <!-- 快速操作 -->
+    <h2 class="section-title">快速操作</h2>
+    <nav class="acts" aria-label="快速操作">
+      <NuxtLink to="/bookings" class="act card-interactive rise" style="--i:4">
+        <span class="act__icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+        </span>
+        預約課程
+      </NuxtLink>
+      <NuxtLink to="/contracts" class="act card-interactive rise" style="--i:5">
+        <span class="act__icon act__icon--lav" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M16 13H8M16 17H8" /></svg>
+        </span>
+        我的合約
+      </NuxtLink>
+      <NuxtLink to="/fitness" class="act card-interactive rise" style="--i:6">
+        <span class="act__icon act__icon--mint" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
+        </span>
+        健身追蹤
+      </NuxtLink>
     </nav>
   </div>
 </template>
 
 <style scoped>
-/* Screen reader only */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -334,11 +361,7 @@ const contractStatusText = computed(() => {
   border: 0;
 }
 
-.entry-page {
-  padding: 24px 0;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-  position: relative;
-}
+.page--mobile { position: relative; padding-top: 0; }
 
 /* Pull-to-refresh */
 .pull-indicator {
@@ -350,295 +373,108 @@ const contractStatusText = computed(() => {
   opacity: 0;
   transition: opacity 0.2s ease;
 }
-
-.pull-indicator.visible {
-  opacity: 1;
-}
-
+.pull-indicator.visible { opacity: 1; }
 .pull-spinner {
   width: 24px;
   height: 24px;
   border: 2px solid var(--color-border);
-  border-top-color: var(--color-primary);
+  border-top-color: var(--color-accent);
   border-radius: 50%;
 }
+.pull-spinner.spinning { animation: spin 0.8s linear infinite; }
 
-.pull-spinner.spinning {
-  animation: pullSpin 0.8s linear infinite;
+.hd { display: flex; align-items: flex-end; justify-content: space-between; padding: 18px 0 16px; }
+.hd .large-title { margin-top: 4px; }
+.hd .avatar { width: 44px; height: 44px; font-size: 17px; }
+
+/* 入場證 */
+.pass { padding: 0; overflow: hidden; position: relative; border-radius: 28px; }
+.pass__top { padding: 22px; }
+.pass__eyebrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.live {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.06em;
+  color: rgba(245, 245, 247, 0.78);
 }
-
-@keyframes pullSpin {
-  to { transform: rotate(360deg); }
+.live::before {
+  content: ''; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--color-success); box-shadow: 0 0 0 4px rgba(52, 199, 89, 0.2);
 }
-
-/* iOS Large Title Header */
-.header {
-  padding: 0 16px;
-  margin-bottom: 24px;
+.chip-in {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 10px;
+  border-radius: var(--radius-full); background: rgba(255, 255, 255, 0.12);
+  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
-
-.greeting {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--color-text);
-  letter-spacing: -0.4px;
-  margin-bottom: 4px;
+.pass__title { font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; margin: 14px 0 6px; color: #fff; }
+.pass__time { font-size: 15px; color: rgba(245, 245, 247, 0.82); font-variant-numeric: tabular-nums; }
+.pass__meta { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px; font-size: 14px; color: rgba(245, 245, 247, 0.78); }
+.tear { position: relative; margin: 0 22px; border-top: 2px dashed rgba(255, 255, 255, 0.2); }
+.tear::before, .tear::after {
+  content: ''; position: absolute; top: -13px; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--color-bg-secondary);
 }
-
-.branch {
-  font-size: 15px;
-  color: var(--color-text-secondary);
+.tear::before { left: -34px; }
+.tear::after { right: -34px; }
+.pass__bottom { display: flex; align-items: center; gap: 18px; padding: 22px; }
+.qrbox {
+  flex: none; width: 156px; height: 156px; padding: 8px; border-radius: 20px;
+  background: #fff; /* QR 必須白底黑碼 */ box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
-
-/* QR Section - iOS Style */
-.qr-section {
-  padding: 0 16px;
-  margin-bottom: 24px;
-}
-
-.qr-card {
-  /* Clean white card - NO gradients */
-  background: var(--color-background);
-  border-radius: 20px;
-  padding: 32px 24px;
-  text-align: center;
-
-  /* iOS card shadow */
-  box-shadow:
-    0 0.5px 0 0 rgba(0, 0, 0, 0.04),
-    0 2px 8px 0 rgba(0, 0, 0, 0.08),
-    0 8px 24px 0 rgba(0, 0, 0, 0.06);
-
-  /* Subtle border */
-  border: 0.5px solid var(--color-border);
-}
-
-:root.theme-dark .qr-card {
-  background: var(--color-surface);
-  box-shadow:
-    0 0.5px 0 0 rgba(255, 255, 255, 0.04),
-    0 2px 8px 0 rgba(0, 0, 0, 0.3);
-}
-
-.qr-container {
-  display: inline-flex;
-  padding: 16px;
-  background: white;
-  border-radius: 16px;
-  margin-bottom: 16px;
-
-  /* Inner shadow for depth */
-  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.06);
-}
-
-.qr-image {
-  display: block;
-  width: 200px;
-  height: 200px;
-}
-
-.qr-loading {
-  width: 200px;
-  height: 200px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.qr-unavailable {
-  margin: 0;
-  padding: 0 12px;
-  text-align: center;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.5;
-  color: var(--color-text-secondary);
-}
-
+.qr-image { display: block; width: 140px; height: 140px; border-radius: 10px; }
+.qr-loading { width: 140px; height: 140px; display: flex; align-items: center; justify-content: center; }
+.qr-unavailable { margin: 0; padding: 0 8px; text-align: center; font-size: 13px; font-weight: 500; line-height: 1.5; color: #48484a; }
 .qr-loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  width: 32px; height: 32px; border: 3px solid #e5e5ea; border-top-color: var(--color-accent);
+  border-radius: 50%; animation: spin 0.8s linear infinite;
 }
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.pass__side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.code-l { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: rgba(245, 245, 247, 0.66); }
+.code-v { font: 600 17px/1.2 var(--font-mono); letter-spacing: 0.04em; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count { display: flex; align-items: center; gap: 10px; }
+.cring { position: relative; width: 44px; height: 44px; flex: none; }
+.cring svg { transform: rotate(-90deg); }
+.cring circle { fill: none; stroke-width: 4; stroke-linecap: round; }
+.cring .t { stroke: rgba(255, 255, 255, 0.16); }
+.cring .f { stroke: var(--color-accent); stroke-dasharray: 113.1; transition: stroke-dashoffset 1s linear; }
+.cring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.count small { font-size: 12px; line-height: 1.35; color: rgba(245, 245, 247, 0.7); }
+.rf {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 44px; padding: 0 16px; border: 0; border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.14); color: #fff; font: 600 14px/1 var(--font-body);
+  text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
+.rf:active { background: rgba(255, 255, 255, 0.22); }
+.rf--inline { margin-top: 14px; }
 
-.member-code {
-  font-family: 'SF Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  letter-spacing: 2px;
-  margin-bottom: 16px;
+/* 會籍環 */
+.mem { margin-top: 16px; display: block; color: inherit; text-decoration: none; }
+.mem__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.mem__status { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-secondary); }
+.mem__body { display: flex; align-items: center; gap: 20px; }
+.mem__empty { margin: 0; font-size: 15px; color: var(--color-text-secondary); }
+.big-ring { position: relative; width: 124px; height: 124px; flex: none; }
+.big-ring svg.ring { --size: 124px; --stroke: 11px; width: 124px; height: 124px; transform: rotate(-90deg); }
+.big-ring .ring-fill { stroke: var(--color-accent); }
+.big-ring .c { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.big-ring .display-number { font-size: 40px; }
+.big-ring .c small { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+.mem__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; margin: 0; }
+.mem__info dt { font-size: 12px; color: var(--color-text-secondary); }
+.mem__info dd { margin: 2px 0 0; font-size: 16px; font-weight: 600; }
+
+/* 快速操作：圖示在標籤旁 */
+.section-title { font-size: 22px; font-weight: 600; margin: 24px 0 12px; }
+.acts { display: flex; flex-direction: column; gap: 12px; }
+.act {
+  display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px;
+  border-radius: 20px; background: var(--color-bg-primary); box-shadow: var(--shadow-sm);
+  text-decoration: none; color: var(--color-text-primary); font-size: 16px; font-weight: 600;
 }
-
-/* Progress dots - Apple Watch style */
-.progress-dots {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: 20px;
+.act__icon {
+  width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: var(--pastel-sky); color: var(--pastel-sky-ink);
 }
-
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-border-strong, rgba(0, 0, 0, 0.12));
-  transition: background 0.2s var(--ease-out), transform 0.2s var(--ease-out);
-}
-
-.dot.active {
-  background: var(--color-primary);
-  transform: scale(1.2);
-}
-
-.time-hint {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  margin-left: 8px;
-  min-width: 32px;
-}
-
-/* iOS Tertiary button style */
-.refresh-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 20px;
-  background: var(--color-surface);
-  border: none;
-  border-radius: 20px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-primary);
-  cursor: pointer;
-  transition: all 0.15s var(--ease-out);
-  -webkit-tap-highlight-color: transparent;
-}
-
-.refresh-btn:active {
-  background: var(--color-border);
-  transform: scale(0.97);
-}
-
-/* iOS Inset Grouped List Styles */
-.list-section {
-  margin-bottom: 24px;
-}
-
-.list-section-header {
-  padding: 8px 36px 8px 16px;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: -0.08px;
-}
-
-.list-inset-grouped {
-  margin: 0 16px;
-  background: var(--color-background);
-  border-radius: 10px;
-  overflow: hidden;
-
-  /* iOS grouped list shadow */
-  box-shadow:
-    0 0 0 0.5px var(--color-border),
-    0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-:root.theme-dark .list-inset-grouped {
-  background: var(--color-surface);
-}
-
-.list-row {
-  display: flex;
-  align-items: center;
-  padding: 11px 16px;
-  min-height: 44px;
-  gap: 12px;
-  text-decoration: none;
-  color: var(--color-text);
-  transition: background 0.1s ease;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.list-row:active {
-  background: var(--color-surface);
-}
-
-/* Inset separator - iOS style */
-.list-row:not(:last-child) {
-  position: relative;
-}
-
-.list-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 56px;
-  right: 0;
-  height: 0.5px;
-  background: var(--color-divider);
-}
-
-/* iOS-style icon (colored rounded square) */
-.list-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.list-icon svg {
-  color: white;
-}
-
-/* Icon colors - iOS system colors */
-.list-icon.blue { background: #007aff; }
-.list-icon.green { background: #34c759; }
-.list-icon.orange { background: #ff9500; }
-.list-icon.red { background: #ff3b30; }
-.list-icon.purple { background: #af52de; }
-.list-icon.pink { background: #ff2d55; }
-.list-icon.teal { background: #5ac8fa; }
-.list-icon.gray { background: #8e8e93; }
-
-.list-title {
-  flex: 1;
-  font-size: 17px;
-  font-weight: 400;
-}
-
-.list-value {
-  font-size: 17px;
-  color: var(--color-text-secondary);
-}
-
-.value-success {
-  color: var(--color-success);
-}
-
-.value-error {
-  color: var(--color-error);
-}
-
-.list-chevron {
-  color: rgba(60, 60, 67, 0.3);
-  flex-shrink: 0;
-}
-
-:root.theme-dark .list-chevron {
-  color: rgba(235, 235, 245, 0.3);
-}
+.act__icon--lav { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.act__icon--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
 </style>

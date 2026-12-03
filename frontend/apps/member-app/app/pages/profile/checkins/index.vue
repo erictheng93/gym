@@ -60,304 +60,133 @@ const groupedCheckins = computed(() => {
     groups[dateKey].push(checkin)
   })
 
-  return Object.entries(groups).map(([date, items]) => ({
-    date,
-    items
-  }))
+  return Object.entries(groups).map(([date, items]) => {
+    const d = new Date(items[0]!.checkInTime)
+    const days = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000)
+    return {
+      date,
+      label: days === 0 ? '今天' : days === 1 ? '昨天' : checkinMonthDayFormatter.format(d),
+      weekday: checkinWeekdayFormatter.format(d),
+      items
+    }
+  })
 })
+
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+
+const tileClass = (type: string) => (type === 'CLASS' ? 'tile--lav' : type === 'FACILITY' ? 'tile--mint' : 'tile--blue')
+const badgeClass = (type: string) => (type === 'CLASS' ? 'badge-purple' : type === 'FACILITY' ? 'badge-success' : 'badge-accent')
 </script>
 
 <template>
-  <div class="checkins-page">
-    <header class="page-header">
-      <NuxtLink to="/profile" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <div class="page--mobile">
+    <div class="nav-row">
+      <NuxtLink to="/profile" class="nav-btn" aria-label="返回">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 18 9 12 15 6" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">入場紀錄</h1>
-    </header>
+    </div>
+    <h1 class="large-title">入場紀錄</h1>
+    <p class="lede">你的每一次到場，都算數</p>
 
     <div v-if="isLoading && checkins.length === 0" class="loading">
       <p>載入中...</p>
     </div>
 
     <div v-else-if="checkins.length === 0" class="empty-state">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
         <circle cx="12" cy="12" r="10" />
         <polyline points="12 6 12 12 16 14" />
       </svg>
       <p>目前沒有入場紀錄</p>
     </div>
 
-    <div v-else class="checkin-list">
-      <div v-for="group in groupedCheckins" :key="group.date" class="date-group">
-        <h3 class="date-header">{{ group.date }}</h3>
-
-        <div class="checkin-items">
+    <template v-else>
+      <template v-for="(group, gi) in groupedCheckins" :key="group.date">
+        <div class="gh">
+          <h2>{{ group.label }}</h2>
+          <span>{{ group.date }} {{ group.weekday }}</span>
+        </div>
+        <div class="list rise" :style="{ '--i': gi }">
           <NuxtLink
             v-for="checkin in group.items"
             :key="checkin.id"
             :to="`/profile/checkins/${checkin.id}`"
-            class="checkin-card"
+            class="list-row list-row--interactive ci-row"
+            style="--divider-inset: 68px"
           >
-            <div class="checkin-icon" :class="checkin.checkInType.toLowerCase()">
-              <svg v-if="checkin.checkInType === 'ENTRY'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <span class="tile" :class="tileClass(checkin.checkInType)">
+              <svg v-if="checkin.checkInType === 'ENTRY'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
                 <polyline points="10 17 15 12 10 7" />
                 <line x1="15" y1="12" x2="3" y2="12" />
               </svg>
-              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                 <polyline points="16 17 21 12 16 7" />
                 <line x1="21" y1="12" x2="9" y2="12" />
               </svg>
-            </div>
-
-            <div class="checkin-info">
-              <div class="checkin-time">
+            </span>
+            <span class="list-row__main">
+              <span class="ci__t">
                 {{ formatDateTime(checkin.checkInTime).time }}
-              </div>
-              <div class="checkin-details">
-                <span class="branch-name">
-                  {{ checkin.branch.name || '未知分店' }}
-                  <span v-if="checkin.isCrossBranch" class="cross-branch-badge">跨店</span>
-                </span>
-                <span v-if="checkin.checkInMethod" class="verification">
+                <span class="badge" :class="badgeClass(checkin.checkInType)">{{ typeLabels[checkin.checkInType] || checkin.checkInType }}</span>
+              </span>
+              <span class="list-row__sub ci__sub">
+                {{ checkin.branch.name || '未知分店' }}
+                <span v-if="checkin.isCrossBranch" class="badge badge-warning">跨店</span>
+                <template v-if="checkin.checkInMethod">
+                  <span aria-hidden="true">·</span>
                   {{ verificationLabels[checkin.checkInMethod] || checkin.checkInMethod }}
-                </span>
-              </div>
-            </div>
-
-            <div class="checkin-type">
-              {{ typeLabels[checkin.checkInType] || checkin.checkInType }}
-            </div>
-
-            <div class="checkin-arrow">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                </template>
+              </span>
+            </span>
+            <span class="list-row__chevron">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="9 18 15 12 9 6" />
               </svg>
-            </div>
+            </span>
           </NuxtLink>
         </div>
-      </div>
+      </template>
 
       <button
         v-if="hasMore"
-        class="load-more-btn"
+        class="btn btn-tinted-gray btn-large btn-block load-more"
         :disabled="isLoading"
         @click="loadNextPage"
       >
         {{ isLoading ? '載入中...' : '載入更多' }}
       </button>
-    </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.checkins-page {
-  padding: 16px;
-  padding-bottom: calc(80px + env(safe-area-inset-bottom));
+.nav-row { display: flex; align-items: center; height: 60px; }
+.nav-btn {
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--color-bg-primary); color: var(--color-text-primary);
+  box-shadow: var(--shadow-sm); text-decoration: none;
 }
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
+.nav-btn:active { transform: scale(0.92); }
+.page--mobile > .large-title { margin: 0; }
+.lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
+.loading { display: flex; justify-content: center; padding: 48px; color: var(--color-text-secondary); }
+.gh { display: flex; align-items: baseline; gap: 8px; margin: 24px 4px 10px; }
+.gh:first-of-type { margin-top: 4px; }
+.gh h2 { font-size: var(--fs-title-3); font-weight: 600; }
+.gh span { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.tile { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; flex-shrink: 0; }
+.tile--blue { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.tile--lav { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.tile--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.ci-row { min-height: 68px; }
+.ci__t {
+  display: flex; align-items: center; gap: 8px; font-family: var(--font-display);
+  font-size: 19px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
 }
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  color: var(--color-text);
-  text-decoration: none;
-}
-
-.page-title {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-.loading {
-  display: flex;
-  justify-content: center;
-  padding: 48px;
-  color: var(--color-text-secondary);
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 64px 24px;
-  background-color: var(--color-surface);
-  border-radius: 16px;
-  border: 1px solid var(--color-border);
-  text-align: center;
-}
-
-.empty-state svg {
-  color: var(--color-text-secondary);
-}
-
-.empty-state p {
-  color: var(--color-text-secondary);
-  font-size: 14px;
-}
-
-.checkin-list {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.date-group {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.date-header {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  padding-left: 4px;
-}
-
-.checkin-items {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.checkin-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border-radius: 12px;
-  border: 1px solid var(--color-border);
-  text-decoration: none;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
-}
-
-.checkin-card:active {
-  background-color: var(--color-border);
-}
-
-.checkin-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-
-.checkin-icon.entry {
-  background-color: rgba(16, 185, 129, 0.1);
-  color: var(--color-primary);
-}
-
-.checkin-icon.class,
-.checkin-icon.facility,
-.checkin-icon.exit {
-  background-color: rgba(107, 114, 128, 0.1);
-  color: var(--color-text-secondary);
-}
-
-.checkin-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.checkin-time {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin-bottom: 4px;
-}
-
-.checkin-details {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.branch-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.cross-branch-badge {
-  font-size: 10px;
-  font-weight: 500;
-  padding: 2px 6px;
-  background-color: rgba(251, 191, 36, 0.1);
-  color: #f59e0b;
-  border-radius: 4px;
-}
-
-.verification {
-  color: var(--color-text-secondary);
-}
-
-.verification::before {
-  content: '·';
-  margin-right: 8px;
-}
-
-.checkin-type {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  padding: 4px 10px;
-  background-color: var(--color-border);
-  border-radius: 6px;
-}
-
-.checkin-arrow {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.load-more-btn {
-  width: 100%;
-  padding: 14px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text);
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-}
-
-.load-more-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.load-more-btn:not(:disabled):active {
-  background-color: var(--color-border);
-}
+.ci__sub { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.load-more { margin-top: 20px; }
 </style>

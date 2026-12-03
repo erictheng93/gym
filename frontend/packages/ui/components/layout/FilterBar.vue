@@ -26,7 +26,7 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <template>
-  <div class="filter-bar glass-card-flat">
+  <div class="filter-bar">
     <div v-if="showSearch && $slots.search" class="search-wrapper">
       <slot name="search" />
     </div>
@@ -37,40 +37,56 @@ withDefaults(defineProps<Props>(), {
 
     <!-- Default slot for custom content -->
     <slot />
+
+    <div v-if="$slots.actions" class="filter-actions">
+      <slot name="actions" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .filter-bar {
   display: flex;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
-  margin-bottom: var(--space-lg);
-  animation: filtersAppear 0.6s var(--ease-out) backwards;
-  animation-delay: 0.1s;
-}
-
-@keyframes filtersAppear {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
+  align-items: center;
+  gap: var(--space-md);
+  padding: 12px;
+  margin-bottom: var(--space-md);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-primary);
+  box-shadow: var(--shadow-sm);
 }
 
 .search-wrapper {
   flex: 1;
-  max-width: 400px;
+  max-width: 380px;
+}
+
+.filter-actions {
+  display: flex;
+  gap: var(--space-sm);
+  margin-left: auto;
 }
 
 .filter-group {
   display: flex;
-  gap: var(--space-md);
+  align-items: center;
+  gap: var(--space-sm);
 }
 
-/* Responsive */
+/* pill-shaped controls inside the bar */
+.filter-bar :deep(.select) {
+  width: auto;
+  height: 40px;
+  border-radius: var(--radius-full);
+  padding-left: 16px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
 @media (max-width: 1024px) {
   .filter-bar {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .search-wrapper {
@@ -79,6 +95,10 @@ withDefaults(defineProps<Props>(), {
 
   .filter-group {
     flex-wrap: wrap;
+  }
+
+  .filter-actions {
+    margin-left: 0;
   }
 }
 </style>

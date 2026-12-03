@@ -14,11 +14,14 @@ interface Props {
   prevLabel?: string
   /** 下一頁文字 */
   nextLabel?: string
+  /** 總筆數（提供時顯示「共 N 筆」） */
+  total?: number
 }
 
 const props = withDefaults(defineProps<Props>(), {
   prevLabel: '上一頁',
-  nextLabel: '下一頁'
+  nextLabel: '下一頁',
+  total: undefined
 })
 
 const emit = defineEmits<{
@@ -47,43 +50,39 @@ const goNext = () => {
 </script>
 
 <template>
-  <div v-if="totalPages > 1" class="pagination">
-    <button
-      class="btn btn-ghost btn-small"
-      :disabled="!canGoPrev"
-      @click="goPrev"
-    >
-      {{ prevLabel }}
-    </button>
-    <span class="page-info text-secondary">
-      第 {{ currentPage }} / {{ totalPages }} 頁
-    </span>
-    <button
-      class="btn btn-ghost btn-small"
-      :disabled="!canGoNext"
-      @click="goNext"
-    >
-      {{ nextLabel }}
-    </button>
+  <div v-if="totalPages > 1 || total !== undefined" class="table-footer pagination">
+    <span v-if="total !== undefined" class="page-total">共 {{ total }} 筆</span>
+    <div v-if="totalPages > 1" class="pager">
+      <button
+        class="btn btn-tinted-gray btn-small"
+        :disabled="!canGoPrev"
+        @click="goPrev"
+      >
+        {{ prevLabel }}
+      </button>
+      <span class="page-info">
+        第 {{ currentPage }} / {{ totalPages }} 頁
+      </span>
+      <button
+        class="btn btn-tinted-gray btn-small"
+        :disabled="!canGoNext"
+        @click="goNext"
+      >
+        {{ nextLabel }}
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.pagination {
+.pager {
   display: flex;
-  justify-content: center;
   align-items: center;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
-  border-top: 1px solid var(--color-divider);
+  gap: var(--space-md);
+  margin-left: auto;
 }
 
 .page-info {
-  font-size: 14px;
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+  font-variant-numeric: tabular-nums;
 }
 </style>

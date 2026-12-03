@@ -100,7 +100,7 @@ const dateValue = computed({
   right: var(--space-md);
   top: 50%;
   transform: translateY(-50%);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   pointer-events: none;
 }
 </style>

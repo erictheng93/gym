@@ -130,542 +130,221 @@ function handleReset() {
 
 // Color presets
 const colorPresets = COLOR_PRESETS
+
+const APPS = [
+  { key: 'admin', label: 'Admin Web', suffixLabel: 'Admin Web 後綴', placeholder: '留空' },
+  { key: 'member', label: 'Member App', suffixLabel: 'Member App 後綴', placeholder: '留空' },
+  { key: 'coach', label: 'Coach App', suffixLabel: 'Coach App 後綴', placeholder: 'Coach' }
+] as const
+
+type AppKey = typeof APPS[number]['key']
+type ColorEnd = 'start' | 'end'
+
+const COLOR_ENDS: { key: ColorEnd, label: string }[] = [
+  { key: 'start', label: '起始色' },
+  { key: 'end', label: '結束色' }
+]
+
+// Only commit complete #RRGGBB values, same rule as FormColorPicker
+function setColor(app: AppKey, end: ColorEnd, value: string) {
+  if (/^#[0-9A-Fa-f]{6}$/.test(value)) form.value.colors[app][end] = value
+}
+
+function isPreset(current: string, preset: string) {
+  return current.toLowerCase() === preset.toLowerCase()
+}
 </script>
 
 <template>
-  <div class="branding-page">
-    <!-- Header -->
-    <header class="page-header">
-      <div class="header-content">
-        <h1>品牌設定</h1>
-        <p class="header-description">自訂 Launch Screen 的品牌名稱和顏色</p>
+  <main class="page">
+    <header class="page-header rise">
+      <div>
+        <p class="eyebrow">系統管理</p>
+        <h1 class="page-header__title">品牌設定</h1>
+        <p class="page-header__subtitle">自訂 Launch Screen 的品牌名稱和顏色</p>
       </div>
-      <div class="header-actions">
-        <button class="btn btn-secondary" :disabled="isSaving" @click="handleReset">
+      <div class="page-header__actions">
+        <button type="button" class="btn btn-tinted-gray" :disabled="isSaving" @click="handleReset">
           重置預設
         </button>
-        <button class="btn btn-primary" :disabled="isSaving || isLoading" @click="handleSave">
-          <span v-if="isSaving" class="spinner-sm" />
+        <button type="button" class="btn btn-primary" :disabled="isSaving || isLoading" @click="handleSave">
           {{ isSaving ? '儲存中...' : '儲存變更' }}
         </button>
       </div>
     </header>
 
-    <!-- Loading state -->
     <div v-if="isLoading" class="loading-container">
       <div class="spinner" />
       <p>載入中...</p>
     </div>
 
-    <!-- Main content -->
-    <div v-else class="branding-content">
-      <!-- Settings form -->
-      <div class="settings-panel">
-        <!-- Brand Name -->
-        <section class="settings-section">
-          <div class="section-header">
-            <div class="section-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
-                <path d="M4 7V4h16v3" />
-                <path d="M9 20h6" />
-                <path d="M12 4v16" />
-              </svg>
-            </div>
-            <div>
-              <h2 class="section-title">品牌名稱</h2>
-              <p class="section-description">顯示在 Launch Screen 的主要名稱</p>
+    <div v-else class="brand-layout">
+      <div class="card card--flush rise" style="--i: 1">
+        <div class="form-section">
+          <h2 class="form-section__title">品牌名稱</h2>
+          <p class="form-section__desc">顯示在 Launch Screen 的主要名稱</p>
+          <div class="field">
+            <label class="field__label" for="brand-name">品牌名稱 <span class="required-mark">*</span></label>
+            <input id="brand-name" v-model="form.brandName" class="input" placeholder="GymNexus" maxlength="50" required>
+            <span class="field__hint">最多 50 字</span>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h2 class="form-section__title">應用程式後綴</h2>
+          <p class="form-section__desc">各應用程式的名稱後綴（可留空）</p>
+          <div class="form-grid suffix-grid">
+            <div v-for="app in APPS" :key="app.key" class="field">
+              <label class="field__label" :for="`suffix-${app.key}`">{{ app.suffixLabel }}</label>
+              <input
+                :id="`suffix-${app.key}`"
+                v-model="form.appSuffix[app.key]"
+                class="input"
+                :placeholder="app.placeholder"
+                maxlength="20"
+              >
             </div>
           </div>
+        </div>
 
-          <div class="form-grid">
-            <FormInput
-              v-model="form.brandName"
-              label="品牌名稱"
-              placeholder="GymNexus"
-              :maxlength="50"
-              required
-            />
-          </div>
-        </section>
-
-        <!-- App Suffixes -->
-        <section class="settings-section">
-          <div class="section-header">
-            <div class="section-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
-                <rect width="7" height="7" x="3" y="3" rx="1" />
-                <rect width="7" height="7" x="14" y="3" rx="1" />
-                <rect width="7" height="7" x="14" y="14" rx="1" />
-                <rect width="7" height="7" x="3" y="14" rx="1" />
-              </svg>
-            </div>
-            <div>
-              <h2 class="section-title">應用程式後綴</h2>
-              <p class="section-description">各應用程式的名稱後綴（可留空）</p>
-            </div>
-          </div>
-
-          <div class="form-grid form-grid-3">
-            <FormInput
-              v-model="form.appSuffix.admin"
-              label="Admin Web 後綴"
-              placeholder="留空"
-              :maxlength="20"
-            />
-            <FormInput
-              v-model="form.appSuffix.member"
-              label="Member App 後綴"
-              placeholder="留空"
-              :maxlength="20"
-            />
-            <FormInput
-              v-model="form.appSuffix.coach"
-              label="Coach App 後綴"
-              placeholder="Coach"
-              :maxlength="20"
-            />
-          </div>
-        </section>
-
-        <!-- Colors -->
-        <section class="settings-section">
-          <div class="section-header">
-            <div class="section-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
-                <circle cx="13.5" cy="6.5" r="0.5" fill="currentColor" />
-                <circle cx="17.5" cy="10.5" r="0.5" fill="currentColor" />
-                <circle cx="8.5" cy="7.5" r="0.5" fill="currentColor" />
-                <circle cx="6.5" cy="12.5" r="0.5" fill="currentColor" />
-                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.555C21.965 6.012 17.461 2 12 2z" />
-              </svg>
-            </div>
-            <div>
-              <h2 class="section-title">漸層顏色</h2>
-              <p class="section-description">各應用程式 Logo 的漸層顏色</p>
-            </div>
-          </div>
-
-          <!-- Admin Colors -->
-          <div class="color-group">
-            <h3 class="color-group-title">Admin Web</h3>
-            <div class="form-grid form-grid-2">
-              <FormColorPicker
-                v-model="form.colors.admin.start"
-                label="起始色"
-                :presets="colorPresets"
+        <div class="form-section">
+          <h2 class="form-section__title">漸層顏色</h2>
+          <p class="form-section__desc">各應用程式 Logo 的漸層顏色</p>
+          <div v-for="app in APPS" :key="app.key" class="app-block">
+            <div class="app-block__head">
+              <span
+                class="app-block__chip"
+                :style="{ background: `linear-gradient(135deg, ${form.colors[app.key].start}, ${form.colors[app.key].end})` }"
               />
-              <FormColorPicker
-                v-model="form.colors.admin.end"
-                label="結束色"
-                :presets="colorPresets"
-              />
+              <strong>{{ app.label }}</strong>
+              <span class="app-block__range">{{ form.colors[app.key].start.toUpperCase() }} → {{ form.colors[app.key].end.toUpperCase() }}</span>
+            </div>
+            <div class="form-grid">
+              <div v-for="end in COLOR_ENDS" :key="end.key" class="field">
+                <label class="field__label" :for="`hex-${app.key}-${end.key}`">{{ end.label }}</label>
+                <div class="cp">
+                  <label class="cp__swatch" :style="{ background: form.colors[app.key][end.key] }">
+                    <input
+                      type="color"
+                      class="cp__native"
+                      :value="form.colors[app.key][end.key]"
+                      :aria-label="`${app.label} ${end.label} 色彩選擇器`"
+                      @input="setColor(app.key, end.key, ($event.target as HTMLInputElement).value)"
+                    >
+                  </label>
+                  <input
+                    :id="`hex-${app.key}-${end.key}`"
+                    class="input cp__hex"
+                    :value="form.colors[app.key][end.key]"
+                    maxlength="7"
+                    @input="setColor(app.key, end.key, ($event.target as HTMLInputElement).value)"
+                  >
+                </div>
+                <div class="presets" role="group" :aria-label="`${app.label} ${end.label} 預設色`">
+                  <button
+                    v-for="preset in colorPresets"
+                    :key="preset"
+                    type="button"
+                    class="preset"
+                    :class="{ 'is-on': isPreset(form.colors[app.key][end.key], preset) }"
+                    :style="{ '--c': preset }"
+                    :aria-label="preset"
+                    :aria-pressed="isPreset(form.colors[app.key][end.key], preset)"
+                    @click="setColor(app.key, end.key, preset)"
+                  />
+                </div>
+              </div>
             </div>
           </div>
-
-          <!-- Member Colors -->
-          <div class="color-group">
-            <h3 class="color-group-title">Member App</h3>
-            <div class="form-grid form-grid-2">
-              <FormColorPicker
-                v-model="form.colors.member.start"
-                label="起始色"
-                :presets="colorPresets"
-              />
-              <FormColorPicker
-                v-model="form.colors.member.end"
-                label="結束色"
-                :presets="colorPresets"
-              />
-            </div>
-          </div>
-
-          <!-- Coach Colors -->
-          <div class="color-group">
-            <h3 class="color-group-title">Coach App</h3>
-            <div class="form-grid form-grid-2">
-              <FormColorPicker
-                v-model="form.colors.coach.start"
-                label="起始色"
-                :presets="colorPresets"
-              />
-              <FormColorPicker
-                v-model="form.colors.coach.end"
-                label="結束色"
-                :presets="colorPresets"
-              />
-            </div>
-          </div>
-        </section>
+        </div>
       </div>
 
-      <!-- Preview panel -->
-      <div class="preview-panel">
-        <div class="preview-header">
-          <h3>預覽</h3>
-          <div class="theme-toggle">
-            <button
-              class="theme-btn"
-              :class="{ active: previewTheme === 'light' }"
-              @click="previewTheme = 'light'"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+      <aside class="card preview-card rise" style="--i: 2">
+        <div class="card__header">
+          <h2 class="card__title">即時預覽</h2>
+          <div class="segmented" role="group" aria-label="預覽主題">
+            <button type="button" :aria-pressed="previewTheme === 'light'" @click="previewTheme = 'light'">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="4" />
                 <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
               </svg>
+              淺色
             </button>
-            <button
-              class="theme-btn"
-              :class="{ active: previewTheme === 'dark' }"
-              @click="previewTheme = 'dark'"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+            <button type="button" :aria-pressed="previewTheme === 'dark'" @click="previewTheme = 'dark'">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
               </svg>
+              深色
             </button>
           </div>
         </div>
 
-        <div class="preview-grid">
+        <div class="stage">
           <LaunchScreenPreview
+            v-for="app in APPS"
+            :key="app.key"
             :brand-name="form.brandName"
-            :suffix="form.appSuffix.admin"
-            :colors="form.colors.admin"
+            :suffix="form.appSuffix[app.key]"
+            :colors="form.colors[app.key]"
             :theme="previewTheme"
-            app-label="Admin Web"
-          />
-          <LaunchScreenPreview
-            :brand-name="form.brandName"
-            :suffix="form.appSuffix.member"
-            :colors="form.colors.member"
-            :theme="previewTheme"
-            app-label="Member App"
-          />
-          <LaunchScreenPreview
-            :brand-name="form.brandName"
-            :suffix="form.appSuffix.coach"
-            :colors="form.colors.coach"
-            :theme="previewTheme"
-            app-label="Coach App"
+            :app-label="app.label"
           />
         </div>
 
-        <div class="preview-note">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+        <div class="alert alert--info">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="10" />
             <path d="M12 16v-4M12 8h.01" />
           </svg>
           <span>儲存後需重新載入頁面才能看到實際效果</span>
         </div>
-      </div>
+      </aside>
     </div>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.branding-page {
-  padding: var(--space-lg);
-  max-width: 1400px;
-  margin: 0 auto;
-}
+.brand-layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; align-items: start; }
+.required-mark { color: var(--color-error-ink); }
+.suffix-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-.page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: var(--space-xl);
-}
+.app-block { padding: 20px 0; }
+.app-block:first-of-type { padding-top: 0; }
+.app-block + .app-block { border-top: 1px solid var(--color-divider); }
+.app-block__head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.app-block__chip { width: 44px; height: 28px; border-radius: 9px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06); }
+.app-block__head strong { font-size: 15px; }
+.app-block__range { margin-left: auto; font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 
-.header-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
+.cp { display: flex; align-items: center; gap: 10px; }
+.cp__swatch { position: relative; width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08); overflow: hidden; }
+.cp__native { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cp__swatch:focus-within { box-shadow: 0 0 0 3px var(--color-accent-light), inset 0 0 0 1px rgba(0, 0, 0, 0.08); }
+.cp__hex { font-family: var(--font-mono); font-size: 14px; text-transform: uppercase; letter-spacing: 0.02em; min-width: 0; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.preset { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; background: var(--c); cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08); transition: transform var(--duration-fast) var(--ease-out); }
+.preset:hover { transform: scale(1.15); }
+.preset.is-on { box-shadow: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--c); }
 
-.header-content h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 600;
-}
+.preview-card { position: sticky; top: 16px; padding: 20px; }
+.preview-card .card__header { margin-bottom: 16px; }
+.segmented button { display: inline-flex; align-items: center; gap: 6px; }
+.stage { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 22px 16px 16px; border-radius: var(--radius-lg); background: var(--color-bg-tertiary); }
+.preview-card .alert { margin-top: 16px; }
 
-.header-description {
-  margin: 0;
-  color: var(--color-text-secondary);
-}
-
-.header-actions {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-lg);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) ease;
-}
-
-.btn-primary {
-  background: var(--color-accent);
-  color: white;
-}
-
-.btn-primary:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.btn-secondary {
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-  border: 1px solid var(--color-border);
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: var(--color-bg-tertiary);
-}
-
-.btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.spinner-sm {
-  width: 16px;
-  height: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-.loading-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-3xl);
-  color: var(--color-text-secondary);
-}
-
-.spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: var(--space-md);
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.branding-content {
-  display: grid;
-  grid-template-columns: 1fr 380px;
-  gap: var(--space-xl);
-  align-items: start;
-}
-
-.settings-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.settings-section {
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-}
-
-.section-header {
-  display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-  padding-bottom: var(--space-md);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.section-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: var(--color-accent-light);
-  color: var(--color-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.section-title {
-  margin: 0 0 2px;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.section-description {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
-}
-
-.form-grid {
-  display: grid;
-  gap: var(--space-md);
-}
-
-.form-grid-2 {
-  grid-template-columns: repeat(2, 1fr);
-}
-
-.form-grid-3 {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-.color-group {
-  margin-top: var(--space-lg);
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-border);
-}
-
-.color-group:first-of-type {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: none;
-}
-
-.color-group-title {
-  margin: 0 0 var(--space-md);
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-}
-
-.preview-panel {
-  position: sticky;
-  top: var(--space-lg);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-}
-
-.preview-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-lg);
-}
-
-.preview-header h3 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.theme-toggle {
-  display: flex;
-  gap: var(--space-xs);
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-md);
-  padding: 2px;
-}
-
-.theme-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: calc(var(--radius-md) - 2px);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all var(--duration-fast) ease;
-}
-
-.theme-btn:hover {
-  color: var(--color-text-primary);
-}
-
-.theme-btn.active {
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-}
-
-.preview-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-md);
-  justify-items: center;
-}
-
-.preview-note {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin-top: var(--space-lg);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-md);
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
-}
+.loading-container { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-3xl); color: var(--color-text-secondary); }
+.spinner { width: 32px; height: 32px; border: 3px solid var(--color-divider); border-top-color: var(--color-accent); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: var(--space-md); }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 1200px) {
-  .branding-content {
-    grid-template-columns: 1fr;
-  }
-
-  .preview-panel {
-    position: static;
-  }
-
-  .preview-grid {
-    grid-template-columns: repeat(3, 1fr);
-    max-width: 700px;
-    margin: 0 auto;
-  }
+  .brand-layout { grid-template-columns: minmax(0, 1fr); }
+  .preview-card { position: static; }
 }
-
 @media (max-width: 768px) {
-  .branding-page {
-    padding: var(--space-md);
-  }
-
-  .page-header {
-    flex-direction: column;
-    gap: var(--space-md);
-  }
-
-  .header-actions {
-    width: 100%;
-  }
-
-  .header-actions .btn {
-    flex: 1;
-  }
-
-  .form-grid-2,
-  .form-grid-3 {
-    grid-template-columns: 1fr;
-  }
-
-  .preview-grid {
-    grid-template-columns: 1fr;
-    max-width: 200px;
-  }
+  .suffix-grid, .brand-layout .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .stage { gap: 8px; padding: 16px 8px 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
 }
 </style>

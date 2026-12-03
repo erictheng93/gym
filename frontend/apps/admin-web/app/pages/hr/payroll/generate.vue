@@ -139,448 +139,251 @@ const toggleAll = () => {
     selectedEmployeeIds.value = filteredEmployees.value.map(e => e.id)
   }
 }
+
+const avatarTones = ['', 'avatar--lavender', 'avatar--mint', 'avatar--peach']
+const avatarTone = (name?: string) => avatarTones[(name?.charCodeAt(0) ?? 0) % avatarTones.length]
+
+const modeOptions = [
+  { value: 'all', title: '全部員工', desc: '為所有員工產生薪資' },
+  { value: 'branch', title: '依分店', desc: '選擇特定分店的員工' },
+  { value: 'selected', title: '自選員工', desc: '手動選擇特定員工' }
+] as const
+
+const periodLabel = computed(() => periodOptions.value.find(o => o.value === form.period)?.label ?? form.period)
+const modeLabel = computed(() => modeOptions.find(o => o.value === selectionMode.value)?.title ?? '')
+
+// Estimate only: sums basic salary of the employees in scope
+const scopeEmployees = computed(() =>
+  selectionMode.value === 'selected'
+    ? employees.value.filter(e => selectedEmployeeIds.value.includes(e.id))
+    : selectionMode.value === 'branch'
+      ? (form.branch_id ? filteredEmployees.value : [])
+      : employees.value
+)
+const estimatedBase = computed(() => scopeEmployees.value.reduce((sum, e) => sum + Number(e.basicSalary || 0), 0))
+const moneyFormatter = new Intl.NumberFormat('zh-TW')
+
+const scopeSummary = computed(() =>
+  selectionMode.value === 'selected'
+    ? `自選 ${selectedEmployeeIds.value.length} 位員工`
+    : selectionMode.value === 'branch' ? '依分店' : '全部員工'
+)
 </script>
 
 <template>
-  <div class="form-page">
-    <!-- Header -->
-    <header class="form-page-header">
-      <button class="back-btn" @click="router.back()">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-        {{ MESSAGES.ACTIONS.BACK }}
-      </button>
-    </header>
-
-    <!-- Hero -->
-    <div class="form-hero">
-      <div class="hero-icon hero-icon--green">
-        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-        </svg>
-      </div>
-      <h1 class="text-headline">產生薪資</h1>
-      <p class="text-body text-secondary">選擇期間與員工範圍，系統將自動計算薪資</p>
-    </div>
-
-    <!-- Form -->
-    <EmptyState
-      v-if="!canManagePayroll"
-      title="無權限"
-      description="僅管理員可產生薪資"
-      icon="alert-circle"
-      action-label="返回列表"
-      action-to="/hr/payroll"
-    />
-
-    <form v-else class="form-container" @submit.prevent="handleSubmit">
-      <!-- Period Selection -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 2v4" /><path d="M16 2v4" />
-            <rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
-          </svg>
-          薪資期間
-        </h2>
-
-        <FormSelect
-          v-model="form.period"
-          label="選擇月份"
-          :options="periodOptions"
-          :required="true"
-          :error="errors.period"
-        />
-      </section>
-
-      <!-- Employee Selection -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-          </svg>
-          員工範圍
-        </h2>
-
-        <div class="selection-modes">
-          <label :class="['mode-option', { active: selectionMode === 'all' }]">
-            <input v-model="selectionMode" type="radio" value="all" />
-            <div class="mode-content">
-              <span class="mode-title">全部員工</span>
-              <span class="mode-desc">為所有員工產生薪資</span>
-            </div>
-          </label>
-
-          <label :class="['mode-option', { active: selectionMode === 'branch' }]">
-            <input v-model="selectionMode" type="radio" value="branch" />
-            <div class="mode-content">
-              <span class="mode-title">依分店</span>
-              <span class="mode-desc">選擇特定分店的員工</span>
-            </div>
-          </label>
-
-          <label :class="['mode-option', { active: selectionMode === 'selected' }]">
-            <input v-model="selectionMode" type="radio" value="selected" />
-            <div class="mode-content">
-              <span class="mode-title">自選員工</span>
-              <span class="mode-desc">手動選擇特定員工</span>
-            </div>
-          </label>
+  <main class="page">
+    <div class="formwrap">
+      <NuxtLink to="/hr/payroll" class="crumb rise">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+        薪資管理
+      </NuxtLink>
+      <header class="page-header rise">
+        <div>
+          <h1 class="page-header__title">產生薪資</h1>
+          <p class="page-header__subtitle">選擇期間與員工範圍，系統將自動計算薪資</p>
         </div>
+      </header>
 
-        <!-- Branch Selection -->
-        <div v-if="selectionMode === 'branch'" class="branch-select">
-          <FormSelect
-            v-model="form.branch_id"
-            label="選擇分店"
-            :options="branches.map(b => ({ value: b.id, label: b.name }))"
-            placeholder="請選擇分店"
-            :error="errors.branch_id"
-          />
-        </div>
+      <EmptyState
+        v-if="!canManagePayroll"
+        title="無權限"
+        description="僅管理員可產生薪資"
+        icon="alert-circle"
+        action-label="返回列表"
+        action-to="/hr/payroll"
+      />
 
-        <!-- Employee Selection List -->
-        <div v-if="selectionMode === 'selected'" class="employee-selection">
-          <div class="selection-header">
-            <button type="button" class="btn btn-ghost btn-small" @click="toggleAll">
-              {{ selectedEmployeeIds.length === filteredEmployees.length ? '取消全選' : '全選' }}
-            </button>
-            <span class="selection-count">已選 {{ selectedEmployeeIds.length }} 人</span>
-          </div>
-          <div class="employee-list">
-            <label
-              v-for="employee in filteredEmployees"
-              :key="employee.id"
-              class="employee-checkbox"
-              :class="{ selected: selectedEmployeeIds.includes(employee.id) }"
-            >
-              <input
-                type="checkbox"
-                :checked="selectedEmployeeIds.includes(employee.id)"
-                @change="toggleEmployee(employee.id)"
-              />
-              <AppAvatar :name="employee.fullName" size="sm" variant="blue" />
-              <div class="employee-info">
-                <span class="employee-name">{{ employee.fullName }}</span>
-                <span class="employee-code">{{ employee.employeeCode }}</span>
+      <template v-else>
+        <ol class="stepper" aria-label="進度">
+          <li class="step is-done">
+            <span class="step__dot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
+            <span><b>薪資期間</b><small>{{ periodLabel }}</small></span>
+          </li>
+          <li class="step-line is-done" aria-hidden="true" />
+          <li class="step is-current" aria-current="step">
+            <span class="step__dot">2</span>
+            <span><b>員工範圍</b><small>{{ scopeSummary }}</small></span>
+          </li>
+          <li class="step-line" aria-hidden="true" />
+          <li class="step">
+            <span class="step__dot">3</span>
+            <span><b>確認並產生</b><small>檢視說明</small></span>
+          </li>
+        </ol>
+
+        <div class="gen">
+          <form class="card card--flush rise" style="--i: 1" @submit.prevent="handleSubmit">
+            <section class="form-section">
+              <div class="sec-head">
+                <span class="sec-no"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
+                <div>
+                  <h2 class="form-section__title">薪資期間</h2>
+                  <p class="form-section__desc">一次產生一個月份的薪資紀錄</p>
+                </div>
               </div>
-            </label>
-          </div>
+              <FormSelect
+                v-model="form.period"
+                label="選擇月份"
+                :options="periodOptions"
+                :required="true"
+                :error="errors.period"
+              />
+            </section>
+
+            <section class="form-section">
+              <div class="sec-head">
+                <span class="sec-no">2</span>
+                <div>
+                  <h2 class="form-section__title">員工範圍</h2>
+                  <p class="form-section__desc">全部員工、依分店，或手動挑選</p>
+                </div>
+              </div>
+
+              <div class="choices" role="radiogroup" aria-label="員工範圍">
+                <label
+                  v-for="opt in modeOptions"
+                  :key="opt.value"
+                  class="choice"
+                  :aria-checked="selectionMode === opt.value"
+                >
+                  <input v-model="selectionMode" class="sr-radio" type="radio" :value="opt.value">
+                  <b>{{ opt.title }}</b>
+                  <span>{{ opt.desc }}</span>
+                </label>
+              </div>
+
+              <div v-if="selectionMode === 'branch'" class="branch-select">
+                <FormSelect
+                  v-model="form.branch_id"
+                  label="選擇分店"
+                  :options="branches.map(b => ({ value: b.id, label: b.name }))"
+                  placeholder="請選擇分店"
+                  :error="errors.branch_id"
+                />
+              </div>
+
+              <template v-if="selectionMode === 'selected'">
+                <div class="pick-head">
+                  <button type="button" class="btn btn-secondary btn-small" @click="toggleAll">
+                    {{ selectedEmployeeIds.length === filteredEmployees.length ? '取消全選' : '全選' }}
+                  </button>
+                  <span class="hint-count">已選 <b class="num">{{ selectedEmployeeIds.length }}</b> 人</span>
+                </div>
+                <div class="emp-pick">
+                  <label
+                    v-for="employee in filteredEmployees"
+                    :key="employee.id"
+                    :class="['emp-opt', { 'is-on': selectedEmployeeIds.includes(employee.id) }]"
+                  >
+                    <input
+                      class="sr-radio"
+                      type="checkbox"
+                      :checked="selectedEmployeeIds.includes(employee.id)"
+                      @change="toggleEmployee(employee.id)"
+                    >
+                    <span :class="['avatar', avatarTone(employee.fullName)]">{{ employee.fullName?.[0] }}</span>
+                    <span><b>{{ employee.fullName }}</b><small>{{ employee.employeeCode }}</small></span>
+                    <span class="tick"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
+                  </label>
+                </div>
+              </template>
+            </section>
+
+            <section class="form-section">
+              <div class="sec-head">
+                <span class="sec-no">3</span>
+                <div>
+                  <h2 class="form-section__title">確認並產生</h2>
+                  <p class="form-section__desc">產生前請確認以下說明</p>
+                </div>
+              </div>
+              <div class="alert alert--info">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>
+                <div><b>薪資計算說明</b><br>系統會依員工底薪建立本期薪資紀錄（本期已存在的紀錄會略過）；加班、獎金與扣款請在薪資明細頁調整。</div>
+              </div>
+              <div v-if="errors.submit" class="alert alert--error submit-error" role="alert">{{ errors.submit }}</div>
+            </section>
+
+            <div class="form-actions">
+              <button type="button" class="btn btn-tinted-gray" @click="router.back()">{{ MESSAGES.FORM.CANCEL }}</button>
+              <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+                <svg v-if="isSubmitting" class="spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
+                {{ isSubmitting ? '產生中...' : '產生薪資' }}
+              </button>
+            </div>
+          </form>
+
+          <aside class="card card-pad summary rise" style="--i: 2">
+            <h2 class="card__title summary__title">即將產生</h2>
+            <p class="caption">依目前選擇的條件</p>
+            <dl>
+              <div><dt>薪資期間</dt><dd>{{ periodLabel }}</dd></div>
+              <div><dt>範圍</dt><dd>{{ modeLabel }}</dd></div>
+              <div><dt>員工數</dt><dd>{{ scopeEmployees.length }} 位</dd></div>
+              <div><dt>預估底薪合計</dt><dd>${{ moneyFormatter.format(estimatedBase) }}</dd></div>
+            </dl>
+            <p class="field__hint">預估值僅加總範圍內員工的底薪；實際金額於明細頁調整後為準。</p>
+          </aside>
         </div>
-      </section>
-
-      <!-- Info -->
-      <div class="info-banner">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 16v-4" />
-          <path d="M12 8h.01" />
-        </svg>
-        <div class="info-content">
-          <strong>薪資計算說明</strong>
-          <p>系統會依員工底薪建立本期薪資紀錄（本期已存在的紀錄會略過）；加班、獎金與扣款請在薪資明細頁調整。</p>
-        </div>
-      </div>
-
-      <!-- Error Message -->
-      <div v-if="errors.submit" class="submit-error">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" />
-        </svg>
-        {{ errors.submit }}
-      </div>
-
-      <!-- Actions -->
-      <div class="form-actions">
-        <button type="button" class="btn btn-ghost" @click="router.back()">
-          {{ MESSAGES.FORM.CANCEL }}
-        </button>
-        <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
-          <svg v-if="isSubmitting" class="btn-spinner" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-          </svg>
-          {{ isSubmitting ? '產生中...' : '產生薪資' }}
-        </button>
-      </div>
-    </form>
-  </div>
+      </template>
+    </div>
+  </main>
 </template>
 
 <style scoped>
-.form-page {
-  max-width: 800px;
-  margin: 0 auto;
-}
-
-/* Header */
-.form-page-header {
-  margin-bottom: var(--space-xl);
-  animation: fadeDown 0.5s var(--ease-out);
-}
-
-@keyframes fadeDown {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-accent);
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.back-btn:hover {
-  background: var(--color-accent-light);
-}
-
-/* Hero */
-.form-hero {
-  text-align: center;
-  padding: var(--space-2xl) 0;
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.hero-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-2xl);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
-}
-
-.hero-icon--green {
-  background: linear-gradient(135deg, #34c759, #30d158);
-}
-
-/* Form Sections */
-.form-container {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.form-section {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.form-section:nth-child(1) { animation-delay: 0.15s; }
-.form-section:nth-child(2) { animation-delay: 0.2s; }
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: var(--space-xl);
-}
-
-.section-title svg {
-  color: var(--color-accent);
-}
-
-/* Selection Modes */
-.selection-modes {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-md);
-  margin-bottom: var(--space-xl);
-}
-
-.mode-option {
-  padding: var(--space-lg);
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: all var(--duration-fast);
-}
-
-.mode-option input {
-  display: none;
-}
-
-.mode-option:hover {
-  border-color: var(--color-accent);
-}
-
-.mode-option.active {
-  border-color: var(--color-accent);
-  background: var(--color-accent-light);
-}
-
-.mode-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.mode-title {
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.mode-desc {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-/* Branch Select */
-.branch-select {
-  margin-top: var(--space-lg);
-}
-
-/* Employee Selection */
-.employee-selection {
-  margin-top: var(--space-lg);
-}
-
-.selection-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-md);
-}
-
-.selection-count {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.employee-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: var(--space-sm);
-  max-height: 300px;
-  overflow-y: auto;
-}
-
-.employee-checkbox {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--duration-fast);
-}
-
-.employee-checkbox input {
-  display: none;
-}
-
-.employee-checkbox:hover {
-  border-color: var(--color-accent);
-}
-
-.employee-checkbox.selected {
-  background: var(--color-accent-light);
-  border-color: var(--color-accent);
-}
-
-.employee-info {
-  display: flex;
-  flex-direction: column;
-}
-
-.employee-name {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.employee-code {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-/* Info Banner */
-.info-banner {
-  display: flex;
-  gap: var(--space-md);
-  padding: var(--space-lg);
-  background: rgba(0, 122, 255, 0.05);
-  border: 1px solid rgba(0, 122, 255, 0.2);
-  border-radius: var(--radius-lg);
-  color: var(--color-accent);
-}
-
-.info-banner svg {
-  flex-shrink: 0;
-}
-
-.info-content strong {
-  display: block;
-  margin-bottom: var(--space-xs);
-}
-
-.info-content p {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
-/* Submit Error */
-.submit-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: rgba(255, 59, 48, 0.1);
-  border-radius: var(--radius-md);
-  color: var(--color-error);
-  font-size: 14px;
-}
-
-/* Form Actions */
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-  animation: fadeUp 0.6s var(--ease-out) 0.25s backwards;
-}
-
-.btn-spinner {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-  .selection-modes {
-    grid-template-columns: 1fr;
-  }
-
-  .form-actions {
-    flex-direction: column-reverse;
-  }
-
-  .form-actions .btn {
-    width: 100%;
-  }
+.formwrap { max-width: 1100px; margin: 0 auto; }
+.crumb { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; color: var(--color-accent); text-decoration: none; margin: 0 0 8px -4px; padding: 2px 6px 2px 2px; border-radius: var(--radius-full); }
+.crumb:hover { background: var(--color-accent-light); }
+.formwrap .page-header { margin-bottom: 20px; }
+.num { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.stepper { display: flex; align-items: center; gap: 14px; list-style: none; margin: 0 0 var(--card-gap); padding: 16px 24px; background: var(--color-bg-primary); border-radius: var(--radius-xl); box-shadow: var(--shadow-md); }
+.step { display: flex; align-items: center; gap: 12px; flex: none; }
+.step__dot { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: var(--color-bg-tertiary); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; transition: all var(--duration-normal) var(--ease-out); }
+.step b { display: block; font-size: var(--fs-callout); font-weight: 600; line-height: 1.25; color: var(--color-text-secondary); }
+.step small { display: block; font-size: 12px; color: var(--color-text-secondary); }
+.step.is-done .step__dot { background: var(--color-success-light); color: var(--color-success-ink); }
+.step.is-done b, .step.is-current b { color: var(--color-text-primary); }
+.step.is-current .step__dot { background: var(--color-accent); color: #fff; box-shadow: var(--ring-focus); }
+.step-line { flex: 1; height: 2px; border-radius: 2px; background: var(--color-bg-tertiary); min-width: 24px; }
+.step-line.is-done { background: var(--color-success); }
+.gen { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--card-gap); align-items: start; }
+.sec-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
+.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent); flex-shrink: 0; margin-top: 1px; }
+.sec-head .form-section__title { margin: 0; }
+.sec-head .form-section__desc { margin: 2px 0 0; }
+.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.choice { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); box-shadow: inset 0 0 0 1.5px transparent; cursor: pointer; transition: all var(--duration-normal) var(--ease-out); }
+.choice:hover { background: var(--color-bg-tertiary); }
+.choice b { font-size: var(--fs-body); font-weight: 600; }
+.choice span { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.choice[aria-checked='true'] { background: var(--color-accent-light); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
+.choice:focus-within, .emp-opt:focus-within { box-shadow: var(--ring-focus); }
+.sr-radio { position: absolute; opacity: 0; pointer-events: none; }
+.branch-select { margin-top: 16px; }
+.pick-head { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; }
+.hint-count { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.emp-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; max-height: 300px; overflow: auto; }
+.emp-opt { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 10px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); cursor: pointer; position: relative; box-shadow: inset 0 0 0 1.5px transparent; }
+.emp-opt .avatar { width: 32px; height: 32px; font-size: 13px; }
+.emp-opt b { display: block; font-size: 14px; font-weight: 600; line-height: 1.3; }
+.emp-opt small { font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.emp-opt.is-on { background: var(--color-accent-light); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
+.emp-opt .tick { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--color-bg-tertiary); color: transparent; }
+.emp-opt.is-on .tick { background: var(--color-accent); color: #fff; }
+.submit-error { margin-top: 16px; }
+.summary { position: sticky; top: 20px; }
+.summary__title { margin-bottom: 6px; }
+.summary .caption { margin-bottom: 8px; }
+.summary dl { margin: 0; display: flex; flex-direction: column; }
+.summary dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; font-size: var(--fs-callout); }
+.summary dl > div + div { border-top: 1px solid var(--color-divider); }
+.summary dt { color: var(--color-text-secondary); }
+.summary dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.summary .field__hint { margin-top: 8px; }
+@media (max-width: 900px) {
+  .stepper { flex-wrap: wrap; }
+  .choices, .emp-pick { grid-template-columns: 1fr; }
+  .gen { grid-template-columns: 1fr; }
+  .summary { position: static; }
 }
 </style>

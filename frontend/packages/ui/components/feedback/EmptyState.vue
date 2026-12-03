@@ -184,28 +184,29 @@ const currentIcon = computed(() => icons[props.icon] ?? icons.inbox ?? { viewBox
 
 <template>
   <div class="empty-state">
-    <div class="empty-icon">
+    <div class="empty-state__art">
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        width="48"
-        height="48"
+        width="36"
+        height="36"
         :viewBox="currentIcon.viewBox"
         fill="none"
         stroke="currentColor"
-        stroke-width="1"
+        stroke-width="1.5"
+        aria-hidden="true"
         stroke-linecap="round"
         stroke-linejoin="round"
       >
         <path v-for="(d, i) in currentIcon.paths" :key="i" :d="d" />
       </svg>
     </div>
-    <h3 class="text-title-3">{{ title }}</h3>
-    <p v-if="description" class="text-secondary">{{ description }}</p>
+    <h3 class="empty-state__title">{{ title }}</h3>
+    <p v-if="description" class="empty-state__desc">{{ description }}</p>
     <slot />
-    <NuxtLink v-if="actionTo && actionLabel" :to="actionTo" class="btn btn-primary mt-lg">
+    <NuxtLink v-if="actionTo && actionLabel" :to="actionTo" class="btn btn-primary">
       {{ actionLabel }}
     </NuxtLink>
-    <button v-else-if="actionLabel" class="btn btn-primary mt-lg" @click="emit('action')">
+    <button v-else-if="actionLabel" class="btn btn-primary" @click="emit('action')">
       {{ actionLabel }}
     </button>
   </div>
@@ -213,32 +214,17 @@ const currentIcon = computed(() => icons[props.icon] ?? icons.inbox ?? { viewBox
 
 <style scoped>
 .empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-3xl);
-  text-align: center;
+  padding: 56px 24px;
 }
 
-.empty-icon {
+.empty-state__art {
   width: 80px;
   height: 80px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-tertiary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-tertiary);
-  margin-bottom: var(--space-lg);
+  border-radius: 26px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 8px 20px rgba(74, 110, 140, 0.16);
 }
 
-.empty-state h3 {
-  margin-bottom: var(--space-xs);
-}
-
-.empty-state p {
-  margin: 0;
-  max-width: 300px;
+.empty-state .btn {
+  margin-top: 12px;
 }
 </style>

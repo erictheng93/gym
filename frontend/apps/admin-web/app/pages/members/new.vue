@@ -121,51 +121,31 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="form-page">
-    <!-- Header -->
-    <header class="form-page-header">
-      <button class="back-btn" @click="router.back()">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-        {{ MESSAGES.ACTIONS.BACK }}
-      </button>
+  <main class="page page--narrow">
+    <button type="button" class="back" @click="router.back()">
+      <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m15 18-6-6 6-6" />
+      </svg>
+      {{ MESSAGES.ACTIONS.BACK }}
+    </button>
+    <header class="page-header rise">
+      <div>
+        <p class="eyebrow">會員</p>
+        <h1 class="page-header__title">{{ PAGES.MEMBERS.ADD_MEMBER }}</h1>
+        <p class="page-header__subtitle">{{ PAGES.MEMBERS.FILL_BASIC_INFO }}</p>
+      </div>
     </header>
 
-    <!-- Hero -->
-    <div class="form-hero">
-      <div class="hero-icon hero-icon--blue">
-        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <line x1="19" x2="19" y1="8" y2="14" />
-          <line x1="22" x2="16" y1="11" y2="11" />
-        </svg>
-      </div>
-      <h1 class="text-headline">{{ PAGES.MEMBERS.ADD_MEMBER }}</h1>
-      <p class="text-body text-secondary">{{ PAGES.MEMBERS.FILL_BASIC_INFO }}</p>
-    </div>
-
     <!-- 配額警告 -->
-    <div v-if="isQuotaNearLimit('members')" class="quota-alert">
-      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-        <path d="M12 9v4" />
-        <path d="M12 17h.01" />
-      </svg>
+    <div v-if="isQuotaNearLimit('members')" class="alert alert--warning rise quota-alert" role="status">
       <span>會員配額使用率已達 {{ getQuotaUsagePercent('members') }}%，即將達到上限</span>
     </div>
 
     <!-- Form -->
-    <form class="form-container" @submit.prevent="handleSubmit">
+    <form class="card card--flush rise" style="--i: 2" @submit.prevent="handleSubmit">
       <!-- Basic Info Section -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-          </svg>
-          {{ MESSAGES.COMMON.BASIC_INFO }}
-        </h2>
+      <section class="form-section">
+        <h2 class="form-section__title">{{ MESSAGES.COMMON.BASIC_INFO }}</h2>
 
         <div class="form-grid">
           <FormInput
@@ -210,13 +190,8 @@ const handleSubmit = async () => {
       </section>
 
       <!-- Contact Section -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-          </svg>
-          {{ MESSAGES.COMMON.CONTACT_INFO }}
-        </h2>
+      <section class="form-section">
+        <h2 class="form-section__title">{{ MESSAGES.COMMON.CONTACT_INFO }}</h2>
 
         <div class="form-grid">
           <FormInput
@@ -253,13 +228,8 @@ const handleSubmit = async () => {
       </section>
 
       <!-- Tags Section -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z" /><path d="M7 7h.01" />
-          </svg>
-          {{ MESSAGES.FORM.TAGS }}
-        </h2>
+      <section class="form-section">
+        <h2 class="form-section__title">{{ MESSAGES.FORM.TAGS }}</h2>
 
         <FormTagInput
           :model-value="form.tags ?? undefined"
@@ -272,10 +242,7 @@ const handleSubmit = async () => {
       </section>
 
       <!-- Error Message -->
-      <div v-if="errors.submit" class="submit-error">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" />
-        </svg>
+      <div v-if="errors.submit" class="alert alert--error submit-error" role="alert">
         {{ errors.submit }}
       </div>
 
@@ -284,7 +251,7 @@ const handleSubmit = async () => {
         <button type="button" class="btn btn-ghost" @click="router.back()">
           {{ MESSAGES.FORM.CANCEL }}
         </button>
-        <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
+        <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
           <svg v-if="isSubmitting" class="btn-spinner" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12a9 9 0 1 1-6.219-8.56" />
           </svg>
@@ -292,167 +259,18 @@ const handleSubmit = async () => {
         </button>
       </div>
     </form>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.form-page {
-  max-width: 800px;
-  margin: 0 auto;
-}
-
-/* Header */
-.form-page-header {
-  margin-bottom: var(--space-xl);
-  animation: fadeDown 0.5s var(--ease-out);
-}
-
-@keyframes fadeDown {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-accent);
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.back-btn:hover {
-  background: var(--color-accent-light);
-}
-
-/* Hero */
-.form-hero {
-  text-align: center;
-  padding: var(--space-2xl) 0;
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.hero-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-2xl);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
-}
-
-/* 配額警告 */
-.quota-alert {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  background: rgba(255, 204, 0, 0.1);
-  border: 1.5px solid rgba(255, 204, 0, 0.3);
-  border-radius: var(--radius-lg);
-  color: #ff9500;
-  font-size: 14px;
-  font-weight: 500;
-  margin-bottom: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) 0.2s backwards;
-}
-
-.quota-alert svg {
-  flex-shrink: 0;
-}
-
-.hero-icon--blue {
-  background: linear-gradient(135deg, #007aff, #5856d6);
-}
-
-/* Form Sections */
-.form-container {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.form-section {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.form-section:nth-child(1) { animation-delay: 0.15s; }
-.form-section:nth-child(2) { animation-delay: 0.2s; }
-.form-section:nth-child(3) { animation-delay: 0.25s; }
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: var(--space-xl);
-}
-
-.section-title svg {
-  color: var(--color-accent);
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
-}
-
-/* Submit Error */
-.submit-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: rgba(255, 59, 48, 0.1);
-  border-radius: var(--radius-md);
-  color: var(--color-error);
-  font-size: 14px;
-}
-
-/* Form Actions */
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-  animation: fadeUp 0.6s var(--ease-out) 0.3s backwards;
-}
-
-.btn-spinner {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Responsive */
+.page--narrow { max-width: 880px; }
+.back { display: inline-flex; align-items: center; gap: 2px; margin: 0 0 6px -6px; padding: 4px 10px 4px 4px; border: 0; background: transparent; border-radius: var(--radius-full); color: var(--color-accent); font-size: 14px; font-weight: 500; cursor: pointer; }
+.back:hover { background: var(--color-accent-light); }
+.quota-alert { margin-bottom: 16px; }
+.submit-error { margin: 0 var(--space-lg) var(--space-md); }
+.btn-spinner { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 768px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .form-actions {
-    flex-direction: column-reverse;
-  }
-
-  .form-actions .btn {
-    width: 100%;
-  }
+  .form-grid { grid-template-columns: 1fr; }
 }
 </style>

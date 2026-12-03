@@ -24,6 +24,10 @@ export interface SalaryRecord {
     branch?: { name: string }
   }
   period: string
+  /** Same employee's previous period, for the payslip comparison (detail endpoint only) */
+  previous_period?: string | null
+  previous_net_salary?: number | null
+  net_salary_diff?: number | null
   base_salary: number
   overtime_hours: number
   overtime_pay: number

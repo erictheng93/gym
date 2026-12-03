@@ -3,6 +3,9 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, watch, onMounted } from 'vue'
 import BranchDetail from './[branchId].vue'
 import BranchEdit from './[branchId]/edit.vue'
+import FormField from '../../../../../packages/ui/components/form/FormField.vue'
+import FormInput from '../../../../../packages/ui/components/form/FormInput.vue'
+import FormRadioGroup from '../../../../../packages/ui/components/form/FormRadioGroup.vue'
 import { isBranchActive } from '~/composables/useBranches'
 import { MESSAGES, PAGES } from '~/constants'
 
@@ -57,7 +60,7 @@ const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(
 vi.stubGlobal('useToast', () => toast)
 
 async function mountPage(component: typeof BranchDetail | typeof BranchEdit) {
-  const wrapper = mount(component, { global: { stubs: { NuxtLink: { template: '<a><slot /></a>' }, Teleport: true } } })
+  const wrapper = mount(component, { global: { components: { FormField, FormInput, FormRadioGroup }, stubs: { NuxtLink: { template: '<a><slot /></a>' }, Teleport: true } } })
   await flushPromises()
   return wrapper
 }
@@ -70,14 +73,14 @@ describe('branches/[branchId].vue', () => {
   })
 
   const clickArchive = async (w: VueWrapper) => {
-    await w.find('.header-actions button.btn-warning').trigger('click')
-    await w.find('.modal-overlay button.btn-warning').trigger('click')
+    await w.find('[data-testid="archive-btn"]').trigger('click')
+    await w.find('[data-testid="archive-confirm"]').trigger('click')
     await flushPromises()
   }
 
   const clickDelete = async (w: VueWrapper) => {
-    await w.find('.header-actions .btn-danger').trigger('click')
-    await w.find('.modal-overlay .btn.btn-danger').trigger('click')
+    await w.find('[data-testid="delete-btn"]').trigger('click')
+    await w.find('[data-testid="delete-confirm"]').trigger('click')
     await flushPromises()
   }
 
@@ -168,6 +171,6 @@ describe('branches/[branchId]/edit.vue', () => {
 
     expect(toast.success).not.toHaveBeenCalled()
     expect(mockPush).not.toHaveBeenCalled()
-    expect(wrapper.find('.submit-error').text()).toBe(PAGES.BRANCHES.ERROR_UPDATE_FAILED)
+    expect(wrapper.find('[data-testid="submit-error"]').text()).toBe(PAGES.BRANCHES.ERROR_UPDATE_FAILED)
   })
 })

@@ -116,7 +116,7 @@ describe('payments/new.vue', () => {
     mockRoute.query = { member: 'member-1', contract: 'contract-1' }
     const wrapper = await mountPage()
 
-    await wrapper.find('button.type-option.refund').trigger('click')
+    await wrapper.findAll('.seg-type button')[1]!.trigger('click')
     await wrapper.find('input[type="number"]').setValue(500)
     await wrapper.find('form').trigger('submit')
     await flushPromises()

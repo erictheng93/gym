@@ -187,6 +187,45 @@ const getDayLabels = (days: string[]) => {
   return days.map(d => WEEKDAY_LABEL_MAP[d]).filter(Boolean).join('、')
 }
 
+// ── Timetable (06:00–24:00), derived from the existing start/end/break fields ──
+const TT_START = 6 * 60
+const TT_SPAN = 18 * 60
+const axisHours = Array.from({ length: 10 }, (_, i) => 6 + i * 2)
+const PASTELS = ['sky', 'peach', 'lavender', 'mint'] as const
+
+const toMinutes = (time?: string | null) => {
+  if (!time) return null
+  const [h = 0, m = 0] = time.split(':').map(Number)
+  return h * 60 + m
+}
+const pct = (minutes: number) => Math.min(100, Math.max(0, ((minutes - TT_START) / TT_SPAN) * 100))
+
+const nowMinutes = ref<number | null>(null)
+onMounted(() => {
+  const d = new Date()
+  nowMinutes.value = d.getHours() * 60 + d.getMinutes()
+})
+const nowLeft = computed(() =>
+  nowMinutes.value !== null && nowMinutes.value >= TT_START ? pct(nowMinutes.value) : null
+)
+
+const timetableRows = computed(() => filteredSchedules.value.map((s, i) => {
+  const start = toMinutes(s.start_time) ?? TT_START
+  let end = toMinutes(s.end_time) ?? start
+  if (end <= start) end = TT_START + TT_SPAN // overnight shifts run to the end of the axis
+  const left = pct(start)
+  const width = Math.max(pct(end) - left, 2)
+  const len = end - start || 1
+  const bs = toMinutes(s.break_start)
+  const be = toMinutes(s.break_end)
+  const brk = bs !== null && be !== null && bs >= start && be > bs && be <= end
+    ? { left: ((bs - start) / len) * 100, width: ((be - bs) / len) * 100 }
+    : null
+  return { schedule: s, pastel: PASTELS[i % PASTELS.length], left, width, brk }
+}))
+
+const shiftEmployeeCount = (s: ShiftSchedule) => s.employee_count
+
 const toggleDay = (day: string) => {
   const index = form.applicable_days.indexOf(day)
   if (index > -1) {
@@ -279,28 +318,31 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 </script>
 
 <template>
-  <div class="schedules-page">
+  <main class="page schedules-page">
     <!-- Header -->
-    <header class="page-header">
-      <div class="header-content">
-        <NuxtLink to="/hr" class="back-link">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <header class="page-header rise">
+      <div>
+        <NuxtLink to="/hr" class="eyebrow back-link">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="m15 18-6-6 6-6" />
           </svg>
           人資管理
         </NuxtLink>
-        <h1 class="text-headline">班表管理</h1>
-        <p class="text-body text-secondary">設定員工上下班時間與加班規則</p>
+        <h1 class="page-header__title">班表管理</h1>
+        <p class="page-header__subtitle">設定員工上下班時間與加班規則</p>
       </div>
-      <div class="header-actions">
-        <select v-model="selectedBranch" class="input filter-select">
-          <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
-          <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-            {{ branch.name }}
-          </option>
-        </select>
+      <div class="page-header__actions">
+        <label class="field-inline">
+          分店
+          <select v-model="selectedBranch" class="select">
+            <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
+            <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+              {{ branch.name }}
+            </option>
+          </select>
+        </label>
         <button class="btn btn-primary" @click="openCreateModal">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <path d="M5 12h14" /><path d="M12 5v14" />
           </svg>
           新增班表
@@ -311,110 +353,150 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
     <!-- Loading State -->
     <div v-if="isShiftLoading" class="loading-state">
       <div class="loading-spinner-large" />
-      <p class="text-secondary mt-md">{{ MESSAGES.ACTIONS.LOADING }}</p>
+      <p class="caption mt-md">{{ MESSAGES.ACTIONS.LOADING }}</p>
     </div>
 
     <!-- Empty State -->
     <div v-else-if="filteredSchedules.length === 0" class="empty-state card">
-      <div class="empty-icon">
-        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+      <div class="empty-state__art">
+        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />
           <line x1="16" x2="16" y1="2" y2="6" />
           <line x1="8" x2="8" y1="2" y2="6" />
           <line x1="3" x2="21" y1="10" y2="10" />
         </svg>
       </div>
-      <h3>尚無班表</h3>
-      <p class="text-secondary">建立班表以設定員工的工作時間</p>
-      <button class="btn btn-primary mt-lg" @click="openCreateModal">新增班表</button>
+      <h3 class="empty-state__title">尚無班表</h3>
+      <p class="empty-state__desc">建立班表以設定員工的工作時間</p>
+      <button class="btn btn-primary" @click="openCreateModal">新增班表</button>
     </div>
 
-    <!-- Schedules Grid -->
-    <div v-else class="schedules-grid">
-      <div
-        v-for="schedule in filteredSchedules"
-        :key="schedule.id"
-        class="schedule-card card"
-      >
-        <div class="schedule-header">
-          <div class="schedule-title">
-            <h3>{{ schedule.name }}</h3>
-            <span v-if="schedule.is_default" class="badge badge-accent">預設</span>
-          </div>
-          <div class="schedule-actions">
-            <button class="action-btn action-btn-primary" title="指派員工" @click="openAssignModal(schedule)">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <line x1="19" x2="19" y1="8" y2="14" />
-                <line x1="22" x2="16" y1="11" y2="11" />
-              </svg>
-            </button>
-            <button class="action-btn" title="編輯" @click="openEditModal(schedule)">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-              </svg>
-            </button>
-            <button class="action-btn action-btn-danger" title="刪除" @click="confirmDelete(schedule)">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-              </svg>
-            </button>
+    <template v-else>
+      <!-- Day timetable -->
+      <section class="card tt rise" style="--i: 1">
+        <div class="tt__head">
+          <h2 class="card__title">一日班次總覽</h2>
+          <span class="caption">06:00 – 24:00 · 斜線為休息時間<template v-if="nowLeft !== null"> · 紅線為現在</template></span>
+        </div>
+        <div class="tt__scroll">
+          <div class="tt__grid">
+            <div />
+            <div class="axis">
+              <span v-for="(h, i) in axisHours" :key="h" :style="{ left: `${(i / 9) * 100}%` }">{{ String(h).padStart(2, '0') }}</span>
+            </div>
+            <div class="eyebrow tt__days-head">適用日</div>
+            <div v-for="row in timetableRows" :key="row.schedule.id" class="tt__row">
+              <div class="tt__name">
+                <b>
+                  {{ row.schedule.name }}
+                  <span v-if="row.schedule.is_default" class="badge badge-accent">預設</span>
+                </b>
+                <small>
+                  <!-- employee_count: only rendered when the list API returns it -->
+                  <template v-if="shiftEmployeeCount(row.schedule) != null">{{ shiftEmployeeCount(row.schedule) }} 位員工 · </template>
+                  {{ (row.schedule.branch as { name: string } | undefined)?.name }}
+                </small>
+              </div>
+              <div class="track">
+                <span v-if="nowLeft !== null" class="now" :style="{ left: `${nowLeft}%` }" />
+                <div
+                  class="block"
+                  :style="{ left: `${row.left}%`, width: `${row.width}%`, background: `var(--pastel-${row.pastel})`, color: `var(--pastel-${row.pastel}-ink)` }"
+                >
+                  <b>{{ formatTime(row.schedule.start_time) }} – {{ formatTime(row.schedule.end_time) }}</b>
+                  <span v-if="row.brk">休息 {{ formatTime(row.schedule.break_start!) }}–{{ formatTime(row.schedule.break_end!) }}</span>
+                  <i v-if="row.brk" class="brk" :style="{ left: `${row.brk.left}%`, width: `${row.brk.width}%` }" />
+                </div>
+              </div>
+              <div class="tt__days" :title="getDayLabels(row.schedule.applicable_days)">
+                <span
+                  v-for="day in weekdays"
+                  :key="day.value"
+                  class="dd"
+                  :class="{ on: row.schedule.applicable_days?.includes(day.value) }"
+                >{{ day.label }}</span>
+              </div>
+            </div>
           </div>
         </div>
+        <div class="tt__foot"><span>共 {{ filteredSchedules.length }} 個班表</span></div>
+      </section>
 
-        <div class="schedule-time">
-          <div class="time-block">
-            <span class="time-label">上班</span>
-            <span class="time-value">{{ formatTime(schedule.start_time) }}</span>
+      <div class="section-header"><h2>班表設定</h2></div>
+      <div class="bento">
+        <section
+          v-for="(row, index) in timetableRows"
+          :key="row.schedule.id"
+          class="card card-pad sc span-6 rise"
+          :style="{ '--i': index + 2 }"
+        >
+          <div class="sc__top">
+            <div class="sc__title">
+              <h3>{{ row.schedule.name }}</h3>
+              <span v-if="row.schedule.is_default" class="badge badge-accent">預設</span>
+            </div>
+            <div class="sc__acts schedule-actions">
+              <button class="icon-btn icon-btn--sm primary" title="指派員工" aria-label="指派員工" @click="openAssignModal(row.schedule)">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <line x1="19" x2="19" y1="8" y2="14" />
+                  <line x1="22" x2="16" y1="11" y2="11" />
+                </svg>
+              </button>
+              <button class="icon-btn icon-btn--sm" title="編輯" aria-label="編輯" @click="openEditModal(row.schedule)">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                </svg>
+              </button>
+              <button class="icon-btn icon-btn--sm danger" title="刪除" aria-label="刪除" @click="confirmDelete(row.schedule)">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                </svg>
+              </button>
+            </div>
           </div>
-          <div class="time-separator">→</div>
-          <div class="time-block">
-            <span class="time-label">下班</span>
-            <span class="time-value">{{ formatTime(schedule.end_time) }}</span>
-          </div>
-        </div>
 
-        <div class="schedule-details">
-          <div class="detail-row">
-            <span class="detail-label">休息時間</span>
-            <span class="detail-value">
-              {{ schedule.break_start && schedule.break_end
-                ? `${formatTime(schedule.break_start)} - ${formatTime(schedule.break_end)}`
-                : '無' }}
+          <div class="sc__time" :style="{ background: `var(--pastel-${row.pastel})`, color: `var(--pastel-${row.pastel}-ink)` }">
+            <div><span>上班</span><b>{{ formatTime(row.schedule.start_time) }}</b></div>
+            <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg>
+            <div class="sc__time-end"><span>下班</span><b>{{ formatTime(row.schedule.end_time) }}</b></div>
+          </div>
+
+          <dl class="dl">
+            <div>
+              <dt>休息時間</dt>
+              <dd>
+                {{ row.schedule.break_start && row.schedule.break_end
+                  ? `${formatTime(row.schedule.break_start)} - ${formatTime(row.schedule.break_end)}`
+                  : '無' }}
+              </dd>
+            </div>
+            <div><dt>遲到寬限</dt><dd>{{ row.schedule.grace_period_minutes }} 分鐘</dd></div>
+            <div><dt>早退寬限</dt><dd>{{ row.schedule.early_leave_minutes }} 分鐘</dd></div>
+            <div><dt>加班起算</dt><dd>{{ row.schedule.overtime_start_after ? formatTime(row.schedule.overtime_start_after) : '不計' }}</dd></div>
+            <div class="dl__wide"><dt>適用日</dt><dd>{{ getDayLabels(row.schedule.applicable_days) }}</dd></div>
+          </dl>
+
+          <div class="sc__foot">
+            <span v-if="row.schedule.branch">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+              </svg>
+              {{ (row.schedule.branch as { name: string }).name }}
             </span>
+            <!-- employee_count: only rendered when the list API returns it -->
+            <span v-if="shiftEmployeeCount(row.schedule) != null">{{ shiftEmployeeCount(row.schedule) }} 位員工</span>
           </div>
-          <div class="detail-row">
-            <span class="detail-label">遲到寬限</span>
-            <span class="detail-value">{{ schedule.grace_period_minutes }} 分鐘</span>
-          </div>
-          <div class="detail-row">
-            <span class="detail-label">早退寬限</span>
-            <span class="detail-value">{{ schedule.early_leave_minutes }} 分鐘</span>
-          </div>
-          <div class="detail-row">
-            <span class="detail-label">加班起算</span>
-            <span class="detail-value">{{ schedule.overtime_start_after ? formatTime(schedule.overtime_start_after) : '不計' }}</span>
-          </div>
-          <div class="detail-row">
-            <span class="detail-label">適用日</span>
-            <span class="detail-value">{{ getDayLabels(schedule.applicable_days) }}</span>
-          </div>
-        </div>
-
-        <div v-if="schedule.branch" class="schedule-branch">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-          </svg>
-          {{ (schedule.branch as { name: string }).name }}
-        </div>
+        </section>
       </div>
-    </div>
+    </template>
+
 
     <!-- Create/Edit Modal -->
     <Teleport to="body">
       <div v-if="showModal" class="modal-overlay" @click.self="showModal = false">
-        <div class="modal-content glass-card">
+        <div class="modal-content modal">
           <h3 class="modal-title">{{ isEditing ? '編輯班表' : '新增班表' }}</h3>
 
           <form @submit.prevent="handleSubmit">
@@ -506,7 +588,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
     <!-- Delete Confirmation Modal -->
     <Teleport to="body">
       <div v-if="showDeleteModal" class="modal-overlay" @click.self="showDeleteModal = false">
-        <div class="modal-content glass-card modal-small">
+        <div class="modal-content modal modal-small">
           <div class="modal-icon modal-icon-danger">
             <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
@@ -527,7 +609,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
     <!-- Employee Assignment Modal -->
     <Teleport to="body">
       <div v-if="showAssignModal" class="modal-overlay" @click.self="showAssignModal = false">
-        <div class="modal-content glass-card modal-wide">
+        <div class="modal-content modal modal-wide">
           <div class="modal-header-assign">
             <div>
               <h3 class="modal-title">指派員工至班表</h3>
@@ -658,60 +740,37 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
         </div>
       </div>
     </Teleport>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.schedules-page {
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-/* Header */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-xl);
-  animation: fadeInUp 0.6s var(--ease-out) backwards;
-}
-
-@keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.back-link {
+.schedules-page .back-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
-  color: var(--color-accent);
-  font-size: 14px;
-  font-weight: 500;
+  gap: 2px;
   text-decoration: none;
-  margin-bottom: var(--space-sm);
+  color: var(--color-accent);
 }
 
 .back-link:hover {
   text-decoration: underline;
 }
 
-.header-content h1 {
-  margin-bottom: var(--space-xs);
-}
-
-.header-actions {
+.field-inline {
   display: flex;
-  gap: var(--space-md);
   align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
 }
 
-.filter-select {
-  min-width: 160px;
+.field-inline .select {
+  width: 160px;
 }
 
-/* Loading & Empty States */
-.loading-state,
-.empty-state {
+/* Loading */
+.loading-state {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -733,164 +792,280 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
   to { transform: rotate(360deg); }
 }
 
-.empty-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-tertiary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-tertiary);
+/* Timetable */
+.tt {
+  padding: 0;
+  overflow: hidden;
   margin-bottom: var(--space-lg);
 }
 
-/* Schedules Grid */
-.schedules-grid {
+.tt__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 20px 24px 12px;
+}
+
+.tt__scroll {
+  overflow-x: auto;
+  padding: 0 24px;
+}
+
+.tt__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: var(--space-lg);
+  grid-template-columns: 132px minmax(360px, 1fr) 176px;
+  column-gap: 20px;
 }
 
-.schedule-card {
-  padding: var(--space-lg);
-  animation: cardAppear 0.5s var(--ease-out) backwards;
+.axis {
+  position: relative;
+  height: 22px;
 }
 
-@keyframes cardAppear {
-  from { opacity: 0; transform: translateY(20px); }
+.axis span {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.schedule-header {
+.axis span:first-child { transform: none; }
+.axis span:last-child { transform: translateX(-100%); }
+
+.tt__days-head {
+  align-self: end;
+  padding-bottom: 4px;
+}
+
+.tt__row { display: contents; }
+
+.tt__name {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 72px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.tt__name b {
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tt__name small {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.track {
+  position: relative;
+  height: 72px;
+  border-top: 1px solid var(--color-divider);
+  background-image: repeating-linear-gradient(90deg, var(--color-divider) 0 1px, transparent 1px calc(100% / 9));
+}
+
+.block {
+  position: absolute;
+  top: 12px;
+  height: 48px;
+  border-radius: 14px;
+  padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transform-origin: left;
+  animation: grow 700ms var(--ease-out) both 150ms;
+}
+
+.block b {
+  font: 700 14px/1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.block span {
+  font-size: 11px;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.brk {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.7) 0 4px, rgba(255, 255, 255, 0.25) 4px 8px);
+}
+
+.now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-error);
+  z-index: 2;
+  border-radius: 2px;
+}
+
+.now::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-error);
+}
+
+.tt__days {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 72px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.dd {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+}
+
+.dd.on {
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+}
+
+.tt__foot {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  padding: 14px 24px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  border-top: 1px solid var(--color-divider);
+}
+
+@keyframes grow {
+  from { transform: scaleX(0); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .block { animation: none; }
+}
+
+/* Schedule cards */
+.sc {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sc__top {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  margin-bottom: var(--space-lg);
 }
 
-.schedule-title {
+.sc__title {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 8px;
 }
 
-.schedule-title h3 {
-  font-size: 18px;
+.sc__title h3 {
+  font-size: 17px;
   font-weight: 600;
   margin: 0;
 }
 
-.badge-accent {
-  background: var(--color-accent-light);
-  color: var(--color-accent);
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-}
-
-.schedule-actions {
+.sc__acts {
   display: flex;
-  gap: var(--space-xs);
+  gap: 4px;
 }
 
-.action-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
+.sc__acts .icon-btn { background: transparent; }
+.sc__acts .icon-btn:hover { background: var(--color-bg-tertiary); }
+.sc__acts .icon-btn.primary { color: var(--color-accent); }
+.sc__acts .icon-btn.primary:hover { background: var(--color-accent-light); }
+.sc__acts .icon-btn.danger:hover {
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
+}
+
+.sc__time {
+  border-radius: 18px;
+  padding: 18px 22px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
+  justify-content: space-between;
 }
 
-.action-btn:hover {
-  background: var(--color-bg-tertiary);
-  color: var(--color-accent);
-}
-
-.action-btn-primary {
-  color: var(--color-accent);
-}
-
-.action-btn-primary:hover {
-  background: var(--color-accent-light);
-}
-
-.action-btn-danger:hover {
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error);
-}
-
-/* Schedule Time */
-.schedule-time {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  margin-bottom: var(--space-lg);
-}
-
-.time-block {
-  text-align: center;
-}
-
-.time-label {
+.sc__time div span {
   display: block;
   font-size: 12px;
-  color: var(--color-text-tertiary);
-  margin-bottom: var(--space-xs);
+  opacity: 0.8;
+  margin-bottom: 2px;
 }
 
-.time-value {
-  font-size: 24px;
-  font-weight: 600;
-  font-family: var(--font-mono);
-  color: var(--color-text-primary);
+.sc__time div b {
+  font: 700 32px/1 var(--font-display);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
 }
 
-.time-separator {
-  color: var(--color-text-tertiary);
-  font-size: 18px;
+.sc__time-end { text-align: right; }
+.sc__time svg { opacity: 0.5; }
+
+.dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 20px;
+  margin: 0;
 }
 
-/* Schedule Details */
-.schedule-details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-md);
+.dl__wide { grid-column: span 2; }
+
+.dl dt {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-bottom: 2px;
 }
 
-.detail-row {
-  display: flex;
-  justify-content: space-between;
+.dl dd {
+  margin: 0;
   font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-.detail-label {
+.sc__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-divider);
+  font-size: 13px;
   color: var(--color-text-secondary);
 }
 
-.detail-value {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.schedule-branch {
+.sc__foot span {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-divider);
+  gap: 6px;
 }
 
 /* Modal */
@@ -981,8 +1156,8 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
   width: 40px;
   height: 40px;
   border-radius: var(--radius-full);
-  border: 1px solid var(--color-border-strong);
-  background: transparent;
+  border: 0;
+  background: var(--color-bg-tertiary);
   color: var(--color-text-secondary);
   font-size: 14px;
   font-weight: 500;
@@ -991,7 +1166,6 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 }
 
 .weekday-btn:hover {
-  border-color: var(--color-accent);
   color: var(--color-accent);
 }
 
@@ -1266,24 +1440,9 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
   animation: spin 0.8s linear infinite;
 }
 
-/* Responsive */
 @media (max-width: 768px) {
-  .page-header {
-    flex-direction: column;
-    gap: var(--space-md);
-  }
-
-  .header-actions {
-    width: 100%;
-    flex-direction: column;
-  }
-
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .schedules-grid {
-    grid-template-columns: 1fr;
-  }
+  .page-header { flex-direction: column; align-items: stretch; }
+  .page-header__actions { flex-direction: column; align-items: stretch; }
+  .form-grid { grid-template-columns: 1fr; }
 }
 </style>

@@ -45,6 +45,7 @@ export interface Booking {
   }
   booking_status: 'CONFIRMED' | 'WAITLISTED' | 'CANCELLED' | 'NO_SHOW' | 'ATTENDED'
   waitlist_position?: number | null
+  waitlist_total?: number | null
   booked_at: string
   cancelled_at?: string | null
   attended_at?: string | null
@@ -77,6 +78,7 @@ export interface ApiBooking {
   contractId: string | null
   bookingStatus: ApiBookingStatus
   waitlistPosition: number | null
+  waitlistTotal?: number | null
   bookedAt: string | null
   cancelledAt?: string | null
   attendedAt?: string | null
@@ -109,6 +111,7 @@ export function toBooking(b: ApiBooking, memberId: string): Booking {
     contract_id: b.contractId ?? undefined,
     booking_status: toBookingStatus(b.bookingStatus),
     waitlist_position: b.waitlistPosition,
+    waitlist_total: b.waitlistTotal ?? null,
     booked_at: b.bookedAt ?? '',
     cancelled_at: b.cancelledAt ?? null,
     attended_at: b.attendedAt ?? null,

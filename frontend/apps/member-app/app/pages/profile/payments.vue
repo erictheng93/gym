@@ -1,9 +1,5 @@
 <script lang="ts">
-const paymentDateFormatter = new Intl.DateTimeFormat('zh-TW', {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric'
-})
+const shortDateFormatter = new Intl.DateTimeFormat('zh-TW', { month: '2-digit', day: '2-digit' })
 
 const currencyFormatter = new Intl.NumberFormat('zh-TW', {
   style: 'currency',
@@ -44,16 +40,16 @@ onMounted(() => {
   loadFirstPage()
 })
 
-const formatDate = (dateStr: string | null) => {
+const formatAmount = (amount: number, type: PaymentType) => {
+  const formatted = currencyFormatter.format(amount)
+  return type === 'REFUND' ? `−${formatted}` : formatted
+}
+
+const formatShortDate = (dateStr: string | null) => {
   if (!dateStr) return '-'
   const d = new Date(dateStr)
   if (Number.isNaN(d.getTime())) return '-'
-  return paymentDateFormatter.format(d)
-}
-
-const formatAmount = (amount: number, type: PaymentType) => {
-  const formatted = currencyFormatter.format(amount)
-  return type === 'REFUND' ? `-${formatted}` : formatted
+  return shortDateFormatter.format(d)
 }
 
 const methodLabels = PAYMENT_METHOD_LABELS
@@ -64,7 +60,7 @@ const groupedPayments = computed(() => {
 
   for (const payment of payments.value) {
     const date = payment.paymentDate ? new Date(payment.paymentDate) : new Date()
-    const monthKey = `${date.getFullYear()}年${date.getMonth() + 1}月`
+    const monthKey = `${date.getFullYear()} 年 ${date.getMonth() + 1} 月`
 
     const group = groups[monthKey]
     if (group) {
@@ -82,354 +78,119 @@ const groupedPayments = computed(() => {
 </script>
 
 <template>
-  <div class="payments-page">
-    <header class="page-header">
-      <NuxtLink to="/profile" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <main class="page--mobile">
+    <div class="topbar">
+      <NuxtLink to="/profile" class="icon-btn back-btn" aria-label="返回個人資料">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 18 9 12 15 6" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">付款紀錄</h1>
-    </header>
+    </div>
+    <h1 class="ptitle">付款紀錄</h1>
 
     <div v-if="isLoading && payments.length === 0" class="loading">
       <p>載入中...</p>
     </div>
 
     <div v-else-if="payments.length === 0" class="empty-state">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-        <rect x="1" y="4" width="22" height="16" rx="2" />
-        <line x1="1" y1="10" x2="23" y2="10" />
-      </svg>
-      <p>目前沒有付款紀錄</p>
+      <div class="empty-state__art">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="1" y="4" width="22" height="16" rx="2" />
+          <line x1="1" y1="10" x2="23" y2="10" />
+        </svg>
+      </div>
+      <p class="empty-state__title">目前沒有付款紀錄</p>
     </div>
 
     <template v-else>
-      <!-- Summary Card -->
-      <div class="summary-card">
-        <div class="summary-row">
-          <span class="summary-label">累計支付</span>
-          <span class="summary-value income">
-            {{ formatAmount(summary.totalPaid, 'INCOME') }}
-          </span>
+      <section class="card--ink hero" aria-label="累計支付">
+        <span class="eyebrow">累計支付</span>
+        <span class="display-number">{{ formatAmount(summary.totalPaid, 'INCOME') }}</span>
+        <div v-if="summary.totalRefunded > 0" class="hero__split">
+          <span>退款金額</span>
+          <b>{{ formatAmount(summary.totalRefunded, 'REFUND') }}</b>
         </div>
-        <div v-if="summary.totalRefunded > 0" class="summary-row">
-          <span class="summary-label">退款金額</span>
-          <span class="summary-value refund">
-            {{ formatAmount(summary.totalRefunded, 'REFUND') }}
-          </span>
+      </section>
+
+      <template v-for="group in groupedPayments" :key="group.month">
+        <div class="sec">
+          <h2>{{ group.month }}</h2>
+          <span class="footnote">{{ group.items.length }} 筆</span>
         </div>
-      </div>
-
-      <!-- Payment List -->
-      <div class="payment-list">
-        <div v-for="group in groupedPayments" :key="group.month" class="month-group">
-          <h3 class="month-header">{{ group.month }}</h3>
-
-          <div class="payment-items">
-            <div
-              v-for="payment in group.items"
-              :key="payment.id"
-              class="payment-card"
-            >
-              <div class="payment-icon" :class="payment.type.toLowerCase()">
-                <svg v-if="payment.type === 'INCOME'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <line x1="12" y1="19" x2="12" y2="5" />
-                  <polyline points="5 12 12 5 19 12" />
-                </svg>
-                <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <polyline points="19 12 12 19 5 12" />
-                </svg>
-              </div>
-
-              <div class="payment-info">
-                <div class="payment-plan">
-                  {{ payment.planName || '其他款項' }}
-                </div>
-                <div class="payment-details">
-                  <span class="payment-date">{{ formatDate(payment.paymentDate) }}</span>
-                  <span v-if="payment.paymentMethod" class="payment-method">
-                    {{ methodLabels[payment.paymentMethod] || payment.paymentMethod }}
-                  </span>
-                </div>
-              </div>
-
-              <div class="payment-side">
-                <div
-                  class="payment-amount"
-                  :class="[payment.type.toLowerCase(), { inactive: payment.status !== 'COMPLETED' }]"
-                >
-                  {{ formatAmount(payment.amount, payment.type) }}
-                </div>
-                <span
-                  class="status-badge"
-                  :class="getPaymentStatusDisplay(payment.status, payment.type).tone"
-                  data-testid="payment-status"
-                >
-                  {{ getPaymentStatusDisplay(payment.status, payment.type).label }}
-                </span>
-              </div>
-            </div>
+        <div class="list pl">
+          <div v-for="payment in group.items" :key="payment.id" class="list-row">
+            <span class="tile" :class="payment.type === 'INCOME' ? 'tile--mint' : 'tile--red'">
+              <svg v-if="payment.type === 'INCOME'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="5 12 12 5 19 12" />
+              </svg>
+              <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <polyline points="19 12 12 19 5 12" />
+              </svg>
+            </span>
+            <span class="list-row__main">
+              <span class="t">{{ payment.planName || '其他款項' }}</span>
+              <span class="sub">
+                {{ formatShortDate(payment.paymentDate) }}<template v-if="payment.paymentMethod"> · {{ methodLabels[payment.paymentMethod] || payment.paymentMethod }}</template>
+              </span>
+            </span>
+            <span class="side">
+              <span
+                class="amt"
+                :class="{ ref: payment.type === 'REFUND', off: payment.status !== 'COMPLETED' }"
+              >{{ payment.type === 'INCOME' ? '+' : '' }}{{ formatAmount(payment.amount, payment.type) }}</span>
+              <span
+                class="badge badge--dot"
+                :class="`badge-${getPaymentStatusDisplay(payment.status, payment.type).tone}`"
+                data-testid="payment-status"
+              >
+                {{ getPaymentStatusDisplay(payment.status, payment.type).label }}
+              </span>
+            </span>
           </div>
         </div>
+      </template>
 
-        <button
-          v-if="hasMore"
-          class="load-more-btn"
-          :disabled="isLoading"
-          @click="loadNextPage"
-        >
-          {{ isLoading ? '載入中...' : '載入更多' }}
-        </button>
-      </div>
+      <button
+        v-if="hasMore"
+        type="button"
+        class="btn btn-tinted-gray btn-large btn-block more-btn"
+        :disabled="isLoading"
+        @click="loadNextPage"
+      >
+        {{ isLoading ? '載入中...' : '載入更多' }}
+      </button>
     </template>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.payments-page {
-  padding: 16px;
-  padding-bottom: calc(80px + env(safe-area-inset-bottom));
-}
+.topbar { display: flex; align-items: center; padding: 14px 0 4px; }
+.back-btn { width: 44px; height: 44px; background: var(--color-bg-primary); box-shadow: var(--shadow-sm); color: var(--color-text-primary); }
+.ptitle { font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; margin: 8px 0 16px; }
+.loading { display: flex; justify-content: center; padding: 48px; color: var(--color-text-secondary); }
 
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-}
+.hero { padding: 24px; margin-bottom: 6px; }
+.eyebrow { font-size: 14px; font-weight: 600; color: rgba(245, 245, 247, 0.78); }
+.hero .display-number { display: block; font-size: 56px; margin: 14px 0 18px; }
+.hero__split { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.14); font-size: 14px; color: rgba(245, 245, 247, 0.78); }
+.hero__split b { font-size: 17px; font-weight: 600; color: #ff9a92; font-variant-numeric: tabular-nums; }
 
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  color: var(--color-text);
-  text-decoration: none;
-}
+.sec { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 0 12px; }
+.sec h2 { font-size: 22px; font-weight: 600; }
+.footnote { font-size: 13px; color: var(--color-text-secondary); }
 
-.page-title {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-.loading {
-  display: flex;
-  justify-content: center;
-  padding: 48px;
-  color: var(--color-text-secondary);
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 64px 24px;
-  background-color: var(--color-surface);
-  border-radius: 16px;
-  border: 1px solid var(--color-border);
-  text-align: center;
-}
-
-.empty-state svg {
-  color: var(--color-text-secondary);
-}
-
-.empty-state p {
-  color: var(--color-text-secondary);
-  font-size: 14px;
-}
-
-.summary-card {
-  background: linear-gradient(135deg, var(--color-primary) 0%, #059669 100%);
-  border-radius: 16px;
-  padding: 20px;
-  margin-bottom: 24px;
-}
-
-.summary-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.summary-row:not(:last-child) {
-  margin-bottom: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.summary-label {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.summary-value {
-  font-size: 20px;
-  font-weight: 700;
-  color: white;
-}
-
-.summary-value.refund {
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 16px;
-}
-
-.payment-list {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.month-group {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.month-header {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  padding-left: 4px;
-}
-
-.payment-items {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.payment-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border-radius: 12px;
-  border: 1px solid var(--color-border);
-}
-
-.payment-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-
-.payment-icon.income {
-  background-color: rgba(16, 185, 129, 0.1);
-  color: var(--color-primary);
-}
-
-.payment-icon.refund {
-  background-color: rgba(239, 68, 68, 0.1);
-  color: var(--color-error);
-}
-
-.payment-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.payment-plan {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin-bottom: 4px;
-}
-
-.payment-details {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.payment-method::before {
-  content: '·';
-  margin-right: 8px;
-}
-
-.payment-side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.payment-amount {
-  font-size: 16px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.payment-amount.inactive {
-  color: var(--color-text-tertiary);
-  text-decoration: line-through;
-}
-
-.status-badge {
-  padding: 2px 10px;
-  border-radius: 9999px;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.status-badge.success {
-  color: var(--color-success);
-  background-color: color-mix(in srgb, var(--color-success) 14%, transparent);
-}
-
-.status-badge.warning {
-  color: var(--color-warning);
-  background-color: color-mix(in srgb, var(--color-warning) 14%, transparent);
-}
-
-.status-badge.error {
-  color: var(--color-error);
-  background-color: color-mix(in srgb, var(--color-error) 14%, transparent);
-}
-
-.payment-amount.income {
-  color: var(--color-primary);
-}
-
-.payment-amount.refund {
-  color: var(--color-error);
-}
-
-.load-more-btn {
-  width: 100%;
-  padding: 14px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text);
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-}
-
-.load-more-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.load-more-btn:not(:disabled):active {
-  background-color: var(--color-border);
-}
+.pl { --divider-inset: 64px; }
+.pl .list-row { min-height: 68px; padding: 12px 16px; gap: 14px; }
+.tile { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; }
+.tile--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.tile--red { background: var(--color-error-light); color: var(--color-error-ink); }
+.t { display: block; font-size: 16px; font-weight: 600; }
+.sub { display: block; font-size: 13px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.amt { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.amt.ref { color: var(--color-error-ink); }
+.amt.off { color: var(--color-text-secondary); text-decoration: line-through; font-weight: 600; }
+.more-btn { margin-top: 18px; }
 </style>

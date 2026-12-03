@@ -10,6 +10,9 @@ const props = defineProps<{
   metric: 'weight' | 'body_fat' | 'muscle_mass' | 'bmi'
   label: string
   unit: string
+  /** Large hero card with axis; otherwise compact tile with sparkline */
+  featured?: boolean
+  color?: string
 }>()
 
 // Get the last N measurements for the chart
@@ -59,23 +62,29 @@ const trendColor = computed(() => {
     (props.metric === 'weight' && change.value < 0) ||
     (props.metric === 'muscle_mass' && change.value > 0)
   )
-  return isGoodTrend ? 'text-success' : change.value === 0 ? '' : 'text-warning'
+  return isGoodTrend ? 'delta--up' : change.value === 0 ? 'delta--flat' : 'delta--down'
 })
 
-// Generate SVG path
-const pathD = computed(() => {
-  if (chartData.value.length < 2) return ''
+const W = computed(() => (props.featured ? 310 : 140))
+const H = computed(() => (props.featured ? 168 : 50))
+const padL = computed(() => (props.featured ? 34 : 4))
+const top = computed(() => (props.featured ? 16 : 8))
+const bottom = computed(() => (props.featured ? 146 : 42))
+const stroke = computed(() => props.color || 'var(--color-accent)')
+const gradId = computed(() => `g-${props.metric}-${props.featured ? 'f' : 'm'}`)
 
-  const width = 100
-  const height = 50
-  const points = chartData.value.map((d, i) => {
-    const x = (i / (chartData.value.length - 1)) * width
-    const y = height - ((d.value - minValue.value) / range.value) * height
-    return `${x},${y}`
-  })
+const points = computed(() => chartData.value.map((d, i) => ({
+  x: padL.value + (i / (chartData.value.length - 1)) * (W.value - 10 - padL.value),
+  y: bottom.value - ((d.value - minValue.value) / range.value) * (bottom.value - top.value),
+})))
+const pathD = computed(() => points.value.length < 2 ? '' : 'M ' + points.value.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L '))
+const areaD = computed(() => pathD.value ? `${pathD.value} L ${points.value.at(-1)!.x.toFixed(1)},${bottom.value} L ${padL.value},${bottom.value} Z` : '')
+const lastPt = computed(() => points.value.at(-1))
+const ticks = computed(() => [0, 1, 2].map((i) => {
+  const y = top.value + ((bottom.value - top.value) * i) / 2
+  return { y, label: (maxValue.value - (range.value * i) / 2).toFixed(1) }
+}))
 
-  return `M ${points.join(' L ')}`
-})
 
 const formatDate = (dateStr: string) => {
   const date = new Date(dateStr)
@@ -84,137 +93,65 @@ const formatDate = (dateStr: string) => {
 </script>
 
 <template>
-  <div class="measurement-chart">
+  <section class="card measurement-chart" :class="featured ? 'mc' : 'mini'">
     <div class="chart-header">
       <div class="chart-info">
-        <span class="chart-label">{{ label }}</span>
-        <span v-if="latestValue !== null" class="chart-value">
-          {{ latestValue.toFixed(1) }}
-          <small>{{ unit }}</small>
-        </span>
+        <span :class="featured ? 'eyebrow' : 'stat__label'">{{ label }}</span>
+        <span v-if="featured && latestValue !== null" class="display-number">{{ latestValue.toFixed(1) }}<small>{{ unit }}</small></span>
       </div>
-      <span v-if="change !== null" class="chart-change" :class="trendColor">
-        <svg v-if="change > 0" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
-          <polyline points="18 15 12 9 6 15" />
+      <span v-if="change !== null" class="delta" :class="trendColor">
+        <svg v-if="change > 0" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" />
         </svg>
-        <svg v-else-if="change < 0" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
-          <polyline points="6 9 12 15 18 9" />
+        <svg v-else-if="change < 0" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" />
         </svg>
-        {{ change > 0 ? '+' : '' }}{{ change.toFixed(1) }}
+        {{ change > 0 ? '+' : '' }}{{ change.toFixed(1) }}{{ featured ? ` ${unit}` : '' }}
       </span>
     </div>
+    <div v-if="!featured && latestValue !== null" class="stat__value">{{ latestValue.toFixed(1) }}<small>{{ unit }}</small></div>
 
-    <!-- Chart -->
-    <div v-if="chartData.length >= 2" class="chart-container">
-      <svg viewBox="0 0 100 50" preserveAspectRatio="none" class="chart-svg">
-        <!-- Grid lines -->
-        <line x1="0" y1="0" x2="100" y2="0" stroke="currentColor" stroke-width="0.5" opacity="0.1" />
-        <line x1="0" y1="25" x2="100" y2="25" stroke="currentColor" stroke-width="0.5" opacity="0.1" />
-        <line x1="0" y1="50" x2="100" y2="50" stroke="currentColor" stroke-width="0.5" opacity="0.1" />
-        <!-- Line -->
-        <path :d="pathD" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        <!-- Points -->
-        <circle
-          v-for="(d, i) in chartData"
-          :key="d.date"
-          :cx="(i / (chartData.length - 1)) * 100"
-          :cy="50 - ((d.value - minValue) / range) * 50"
-          r="2"
-          fill="var(--color-primary)"
-        />
-      </svg>
-      <div class="chart-dates">
-        <span>{{ chartData[0]?.date ? formatDate(chartData[0].date) : '' }}</span>
-        <span>{{ chartData.at(-1)?.date ? formatDate(chartData.at(-1)!.date) : '' }}</span>
-      </div>
-    </div>
-
+    <svg v-if="chartData.length >= 2" class="chart" :viewBox="`0 0 ${W} ${H}`" width="100%" role="img" :aria-label="`${label}趨勢圖`">
+      <defs>
+        <linearGradient :id="gradId" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" :stop-color="stroke" stop-opacity=".22" />
+          <stop offset="1" :stop-color="stroke" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <template v-if="featured">
+        <g v-for="t in ticks" :key="t.y">
+          <line :x1="padL" :x2="W - 10" :y1="t.y" :y2="t.y" class="grid" />
+          <text :x="padL - 8" :y="t.y + 4" text-anchor="end" class="tick">{{ t.label }}</text>
+        </g>
+        <text :x="padL" y="164" text-anchor="start" class="tick">{{ formatDate(chartData[0]!.date) }}</text>
+        <text :x="W - 10" y="164" text-anchor="end" class="tick">{{ formatDate(chartData.at(-1)!.date) }}</text>
+      </template>
+      <path class="chart-area" :d="areaD" :fill="`url(#${gradId})`" />
+      <path class="chart-line" :d="pathD" pathLength="1" style="--len: 1" fill="none" :stroke="stroke" :stroke-width="featured ? 2.5 : 2" stroke-linecap="round" stroke-linejoin="round" />
+      <template v-if="lastPt">
+        <circle class="chart-dot" :cx="lastPt.x" :cy="lastPt.y" r="9" :fill="stroke" fill-opacity=".16" />
+        <circle class="chart-dot" :cx="lastPt.x" :cy="lastPt.y" r="4.5" fill="var(--color-bg-primary)" :stroke="stroke" stroke-width="2.5" />
+      </template>
+    </svg>
     <p v-else class="chart-empty">需要至少 2 筆數據才能顯示趨勢圖</p>
-  </div>
+  </section>
 </template>
 
 <style scoped>
-.measurement-chart {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
-  padding: 16px;
-}
-
-.chart-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.chart-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.chart-label {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.chart-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-.chart-value small {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  margin-left: 2px;
-}
-
-.chart-change {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-}
-
-.text-success {
-  color: #22c55e;
-}
-
-.text-warning {
-  color: #f59e0b;
-}
-
-.chart-container {
-  position: relative;
-}
-
-.chart-svg {
-  width: 100%;
-  height: 60px;
-  color: var(--color-text);
-}
-
-.chart-dates {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 4px;
-}
-
-.chart-dates span {
-  font-size: 10px;
-  color: var(--color-text-tertiary);
-}
-
-.chart-empty {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-  text-align: center;
-  padding: 16px 0;
-  margin: 0;
-}
+.mc { padding: 20px; }
+.mini { padding: 16px 16px 12px; min-width: 0; }
+.chart-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.chart-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mc .display-number { font-size: 56px; margin-top: 2px; }
+.mc .display-number small { font-size: 0.3em; }
+.mini .stat__value { font-size: 28px; }
+.chart { display: block; margin: 6px -2px 0; }
+.grid { stroke: var(--color-divider); stroke-dasharray: 2 5; }
+.tick { font-size: 11px; fill: var(--color-text-secondary); }
+.chart-line { animation: draw 1100ms var(--ease-out) both 150ms; }
+.chart-area { animation: fade 700ms ease-out both 500ms; }
+.chart-dot { animation: fade 400ms ease-out both 1000ms; }
+@keyframes fade { from { opacity: 0; } }
+.delta--flat { color: var(--color-text-secondary); background: var(--color-bg-tertiary); }
+.chart-empty { margin: 8px 0 0; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 </style>

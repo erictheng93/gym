@@ -120,10 +120,12 @@ const getAchievementClass = (achievement: string) => {
 </script>
 
 <template>
-  <div class="branch-comparison-container">
-    <div class="table-header">
-      <h3 class="table-title">分店比較</h3>
-      <span class="table-subtitle">各分店績效對比</span>
+  <div class="branch-comparison-container table-card">
+    <div class="table-toolbar">
+      <div>
+        <h3 class="card__title">分店比較</h3>
+        <p class="footnote table-subtitle">各分店績效對比</p>
+      </div>
     </div>
 
     <div v-if="loading" class="table-loading">
@@ -141,15 +143,15 @@ const getAchievementClass = (achievement: string) => {
     </div>
 
     <div v-else class="table-wrapper">
-      <table class="comparison-table">
+      <table class="table comparison-table">
         <thead>
           <tr>
             <th class="col-branch">分店</th>
-            <th class="col-number">營收</th>
-            <th class="col-number">會員數</th>
-            <th class="col-number">今日入場</th>
-            <th class="col-number">本月目標</th>
-            <th class="col-number">達成率</th>
+            <th class="col-num">營收</th>
+            <th class="col-num">會員數</th>
+            <th class="col-num">今日入場</th>
+            <th class="col-num">本月目標</th>
+            <th class="col-num">達成率</th>
           </tr>
         </thead>
         <tbody>
@@ -161,17 +163,17 @@ const getAchievementClass = (achievement: string) => {
             <td class="col-branch">
               <span class="branch-name">{{ branch.branch_name }}</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span class="revenue-value">{{ formatCurrency(branch.revenue) }}</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span class="member-count">{{ branch.members }}</span>
-              <span class="active-count">({{ branch.active_members }} 活躍)</span>
+              <span class="active-count">· {{ branch.active_members }} 活躍</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span class="checkin-count">{{ branch.checkins }}</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <div v-if="editingBranchId === branch.branch_id" class="target-edit">
                 <input
                   v-model="editingAmount"
@@ -184,8 +186,8 @@ const getAchievementClass = (achievement: string) => {
                   @keyup.enter="submitEdit(branch.branch_id)"
                   @keyup.esc="cancelEdit"
                 >
-                <button type="button" class="target-btn primary" @click="submitEdit(branch.branch_id)">儲存</button>
-                <button type="button" class="target-btn" @click="cancelEdit">取消</button>
+                <button type="button" class="btn btn-small btn-primary target-btn" @click="submitEdit(branch.branch_id)">儲存</button>
+                <button type="button" class="btn btn-small btn-tinted-gray target-btn" @click="cancelEdit">取消</button>
               </div>
               <template v-else>
                 <span v-if="branch.target > 0" class="target-value">{{ formatCurrency(branch.target) }}</span>
@@ -193,18 +195,18 @@ const getAchievementClass = (achievement: string) => {
                 <button
                   v-if="canEditTargets"
                   type="button"
-                  class="target-btn"
+                  class="btn btn-small btn-tinted-gray target-btn"
                   @click="startEdit(branch.branch_id, branch.target)"
                 >
                   {{ branch.target > 0 ? '修改' : '設定' }}
                 </button>
               </template>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span v-if="branch.target <= 0" class="target-empty">—</span>
               <div v-else class="achievement-cell">
-                <div class="achievement-bar">
-                  <div
+                <div class="progress achievement-bar">
+                  <span
                     class="achievement-fill"
                     :style="{ width: `${Math.min(parseFloat(branch.achievement), 100)}%` }"
                     :class="getAchievementClass(branch.achievement)"
@@ -222,19 +224,19 @@ const getAchievementClass = (achievement: string) => {
             <td class="col-branch">
               <span class="total-label">總計</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span class="revenue-value total">{{ formatCurrency(totals.revenue) }}</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span class="member-count total">{{ totals.members }}</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span class="checkin-count total">{{ totals.checkins }}</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span class="total-label">—</span>
             </td>
-            <td class="col-number">
+            <td class="col-num">
               <span class="total-label">—</span>
             </td>
           </tr>
@@ -243,224 +245,47 @@ const getAchievementClass = (achievement: string) => {
     </div>
   </div>
 </template>
-
 <style scoped>
-.branch-comparison-container {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: var(--space-xl);
-  display: flex;
-  flex-direction: column;
-}
-
-.table-header {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-}
-
-.table-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.table-subtitle {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-.table-wrapper {
-  overflow-x: auto;
-}
-
-.comparison-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.comparison-table th,
-.comparison-table td {
-  padding: var(--space-md);
-  text-align: left;
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.comparison-table th {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.col-branch {
-  min-width: 120px;
-}
-
-.col-number {
-  text-align: right;
-  min-width: 100px;
-}
-
-.data-row:hover {
-  background: var(--color-bg-tertiary);
-}
-
-.branch-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.revenue-value {
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.member-count {
-  color: var(--color-text-primary);
-}
-
-.active-count {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  margin-left: 4px;
-}
-
-.checkin-count {
-  color: var(--color-text-primary);
-}
-
-.achievement-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  justify-content: flex-end;
-}
-
-.achievement-bar {
-  width: 60px;
-  height: 6px;
-  background: var(--color-bg-tertiary);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.achievement-fill {
-  height: 100%;
-  border-radius: 3px;
-  transition: width 0.3s ease;
-}
-
-.achievement-fill.achievement-success {
-  background: var(--color-success);
-}
-
-.achievement-fill.achievement-warning {
-  background: var(--color-warning);
-}
-
-.achievement-fill.achievement-low {
-  background: var(--color-error);
-}
-
-.achievement-text {
-  font-size: 13px;
-  font-weight: 500;
-  min-width: 45px;
-  text-align: right;
-}
-
-.achievement-text.achievement-success {
-  color: var(--color-success);
-}
-
-.achievement-text.achievement-warning {
-  color: var(--color-warning);
-}
-
-.achievement-text.achievement-low {
-  color: var(--color-error);
-}
-
-.target-value {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.target-empty {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-.target-edit {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  justify-content: flex-end;
-}
-
+.table-subtitle { margin: 2px 0 0; }
+.table-wrapper { overflow-x: auto; }
+.table td { white-space: normal; }
+.branch-name { font-weight: 600; }
+.revenue-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.revenue-value.total { color: var(--color-accent); }
+.active-count, .target-empty { color: var(--color-text-secondary); font-size: var(--fs-footnote); }
+.target-btn { margin-left: 6px; }
+.total-row td { font-weight: 700; background: var(--color-bg-quaternary); height: 52px; }
+.achievement-cell { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.achievement-bar { width: 80px; }
+.achievement-fill { animation: none; }
+.achievement-fill.achievement-success { background: var(--color-success); }
+.achievement-fill.achievement-warning { background: var(--color-warning); }
+.achievement-fill.achievement-low { background: var(--color-error); }
+.achievement-text { min-width: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.achievement-text.achievement-success { color: var(--color-success-ink); }
+.achievement-text.achievement-warning { color: var(--color-warning-ink); }
+.achievement-text.achievement-low { color: var(--color-error-ink); }
+.target-edit { display: inline-flex; align-items: center; gap: 6px; }
 .target-input {
-  width: 110px;
-  padding: 6px 12px;
-  border: none;
-  border-radius: 9999px;
+  width: 120px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-full);
   background: var(--color-bg-tertiary);
   color: var(--color-text-primary);
-  font-size: 13px;
-  text-align: right;
+  font-size: var(--fs-footnote);
 }
-
-.target-btn {
-  margin-left: var(--space-sm);
-  padding: 4px 12px;
-  border: none;
-  border-radius: 9999px;
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  transition: background-color 0.2s ease-out;
-}
-
-.target-btn.primary {
-  background: var(--color-accent);
-  color: #fff;
-}
-
-.total-row {
-  background: var(--color-bg-tertiary);
-}
-
-.total-row td {
-  border-bottom: none;
-}
-
-.total-label {
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.revenue-value.total,
-.member-count.total,
-.checkin-count.total {
-  font-weight: 700;
-  color: var(--color-accent);
-}
-
-.table-loading,
-.table-empty {
+.target-input:focus-visible { outline: 2px solid var(--color-accent); }
+.table-loading, .table-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--space-md);
-  color: var(--color-text-tertiary);
-  padding: var(--space-2xl);
+  min-height: 160px;
+  color: var(--color-text-secondary);
 }
-
 .loading-spinner {
   width: 32px;
   height: 32px;
@@ -468,32 +293,5 @@ const getAchievementClass = (achievement: string) => {
   border-top-color: var(--color-accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.table-empty svg {
-  opacity: 0.5;
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-  .comparison-table th,
-  .comparison-table td {
-    padding: var(--space-sm);
-    font-size: 13px;
-  }
-
-  .active-count {
-    display: none;
-  }
-
-  .achievement-bar {
-    display: none;
-  }
 }
 </style>

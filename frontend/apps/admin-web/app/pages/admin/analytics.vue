@@ -18,7 +18,10 @@ const hasAccess = computed(() => {
 })
 
 const {
+  tenantInfo,
   tenantQuota,
+  planTypeText,
+  tenantStatusText,
   fetchTenantInfo,
   fetchTenantQuota,
   getQuotaUsagePercent,
@@ -42,13 +45,33 @@ onMounted(async () => {
   }
 })
 
+const quotaCards = computed(() => {
+  const q = tenantQuota.value
+  if (!q) return []
+  const items = [
+    { key: 'members', label: '會員數', current: q.members.current, limit: q.members.limit, unit: '' },
+    { key: 'employees', label: '員工數', current: q.employees.current, limit: q.employees.limit, unit: '' },
+    { key: 'branches', label: '分店數', current: q.branches.current, limit: q.branches.limit, unit: '' },
+    { key: 'storage', label: '存儲空間', current: Math.round(q.storage.current), limit: q.storage.limit, unit: ' MB' }
+  ] as const
+  return items.map(i => ({
+    ...i,
+    percent: getQuotaUsagePercent(i.key),
+    near: isQuotaNearLimit(i.key)
+  }))
+})
+const nearCards = computed(() => quotaCards.value.filter(c => c.near))
+
+const RING_C = 2 * Math.PI * 36
+const ringOffset = (percent: number) => RING_C * (1 - Math.min(Math.max(percent, 0), 100) / 100)
+
 // 格式化數字
 const formatNumber = (num: number) => {
   return analyticsNumberFormatter.format(num)
 }
 </script>
 <template>
-  <div class="analytics-page">
+  <div class="page">
     <!-- Access Denied -->
     <div v-if="!hasAccess" class="access-denied">
       <div class="access-denied-icon">
@@ -63,135 +86,128 @@ const formatNumber = (num: number) => {
     </div>
 
     <!-- Page Content -->
-    <div v-else>
-      <!-- 頁面標題 -->
-      <div class="page-header">
-        <h1>系統分析</h1>
-        <p class="page-subtitle">配額使用情況與 API 使用統計</p>
-      </div>
+    <template v-else>
+      <header class="page-header rise">
+        <div>
+          <p class="eyebrow">僅限管理員與店長</p>
+          <h1 class="page-header__title">系統分析</h1>
+          <p class="page-header__subtitle">配額使用情況與 API 使用統計</p>
+        </div>
+      </header>
 
-      <!-- 載入狀態 -->
       <div v-if="isLoading" class="loading-container">
         <div class="spinner" />
         <p>載入分析數據中...</p>
       </div>
 
-      <!-- 主要內容 -->
-      <div v-else class="analytics-content">
-        <!-- 第一行：租戶配額卡片 -->
-        <div class="quota-section">
-          <h2 class="section-title">配額使用情況</h2>
-          <TenantQuotaCard />
+      <div v-else class="bento">
+        <!-- 租戶身分 -->
+        <section v-if="tenantInfo" class="card--ink hero span-4 rise" style="--i: 1">
+          <div>
+            <span class="eyebrow">目前租戶</span>
+            <h2 class="tenant-name">{{ tenantInfo.name }}</h2>
+            <div class="tenant-badges">
+              <span class="badge badge--on-ink">{{ planTypeText }}</span>
+              <span class="badge badge--dot badge--trial">{{ tenantStatusText }}</span>
+            </div>
+          </div>
+          <div v-if="tenantInfo.status === 'trial' && tenantInfo.trialEndsAt" class="trial">
+            試用至 {{ new Date(tenantInfo.trialEndsAt).toLocaleDateString('zh-TW') }}
+          </div>
+        </section>
+
+        <!-- 配額圓環 -->
+        <div v-if="quotaCards.length" class="span-8 quotas">
+          <section
+            v-for="(c, i) in quotaCards"
+            :key="c.key"
+            class="card card-pad rise"
+            :class="{ 'card--warn': c.near }"
+            :style="{ '--i': i + 2 }"
+          >
+            <div class="cap-row">
+              <span class="stat__label">{{ c.label }}</span>
+              <span v-if="c.near" class="badge badge-warning badge--dot">即將用完</span>
+            </div>
+            <div class="quota-body">
+              <div class="ring-center">
+                <svg class="ring" viewBox="0 0 84 84" style="--size: 84px; --stroke: 9px" aria-hidden="true">
+                  <circle class="ring-track" cx="42" cy="42" r="36" />
+                  <circle
+                    class="ring-fill"
+                    cx="42"
+                    cy="42"
+                    r="36"
+                    transform="rotate(-90 42 42)"
+                    :stroke="c.near ? 'var(--color-warning)' : 'var(--color-primary)'"
+                    :stroke-dasharray="RING_C"
+                    :stroke-dashoffset="ringOffset(c.percent)"
+                    style="animation: none"
+                  />
+                </svg>
+                <span>{{ c.percent }}%</span>
+              </div>
+              <div>
+                <div class="stat__value">{{ formatNumber(c.current) }}</div>
+                <span class="caption">/ {{ formatNumber(c.limit) }}{{ c.unit }}</span>
+              </div>
+            </div>
+          </section>
         </div>
 
-        <!-- 第二行：API 使用統計 (no backend endpoint yet; never show placeholder zeros as data) -->
-        <div class="api-stats-section">
-          <div class="section-header">
-            <h2 class="section-title">API 使用統計</h2>
+        <!-- 配額警告 -->
+        <section v-if="tenantQuota" class="card card-pad span-7 rise" style="--i: 6">
+          <div class="card__header">
+            <h2 class="card__title">配額警告</h2>
+            <span v-if="nearCards.length" class="badge badge-warning">{{ nearCards.length }} 項</span>
           </div>
-          <div class="not-available">
-            <span class="not-available-badge">尚未開放</span>
-            <p>API 請求量、速率限制與回應時間統計尚未提供</p>
-          </div>
-        </div>
-
-        <!-- 第三行：配額警告區域 -->
-        <div v-if="tenantQuota" class="warnings-section">
-          <h2 class="section-title">配額警告</h2>
-          <div class="warnings-list">
-            <!-- 會員配額警告 -->
-            <div v-if="isQuotaNearLimit('members')" class="warning-card">
-              <div class="warning-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                  <path d="M12 9v4" />
-                  <path d="M12 17h.01" />
-                </svg>
-              </div>
-              <div class="warning-content">
-                <h4>會員數即將達到上限</h4>
-                <p>
-                  目前使用 {{ getQuotaUsagePercent('members') }}%
-                  ({{ formatNumber(tenantQuota.members.current) }} / {{ formatNumber(tenantQuota.members.limit) }})
-                </p>
-                <button class="upgrade-button">升級方案</button>
-              </div>
-            </div>
-
-            <!-- 員工配額警告 -->
-            <div v-if="isQuotaNearLimit('employees')" class="warning-card">
-              <div class="warning-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                  <path d="M12 9v4" />
-                  <path d="M12 17h.01" />
-                </svg>
-              </div>
-              <div class="warning-content">
-                <h4>員工數即將達到上限</h4>
-                <p>
-                  目前使用 {{ getQuotaUsagePercent('employees') }}%
-                  ({{ formatNumber(tenantQuota.employees.current) }} / {{ formatNumber(tenantQuota.employees.limit) }})
-                </p>
-                <button class="upgrade-button">升級方案</button>
-              </div>
-            </div>
-
-            <!-- 分店配額警告 -->
-            <div v-if="isQuotaNearLimit('branches')" class="warning-card">
-              <div class="warning-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                  <path d="M12 9v4" />
-                  <path d="M12 17h.01" />
-                </svg>
-              </div>
-              <div class="warning-content">
-                <h4>分店數即將達到上限</h4>
-                <p>
-                  目前使用 {{ getQuotaUsagePercent('branches') }}%
-                  ({{ formatNumber(tenantQuota.branches.current) }} / {{ formatNumber(tenantQuota.branches.limit) }})
-                </p>
-                <button class="upgrade-button">升級方案</button>
-              </div>
-            </div>
-
-            <!-- 存儲配額警告 -->
-            <div v-if="isQuotaNearLimit('storage')" class="warning-card">
-              <div class="warning-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                  <path d="M12 9v4" />
-                  <path d="M12 17h.01" />
-                </svg>
-              </div>
-              <div class="warning-content">
-                <h4>存儲空間即將用完</h4>
-                <p>
-                  目前使用 {{ getQuotaUsagePercent('storage') }}%
-                  ({{ tenantQuota.storage.current.toFixed(2) }} / {{ tenantQuota.storage.limit }} MB)
-                </p>
-                <button class="upgrade-button">升級方案</button>
-              </div>
-            </div>
-
-            <!-- 無警告 -->
-            <div v-if="!isQuotaNearLimit('members') && !isQuotaNearLimit('employees') && !isQuotaNearLimit('branches') && !isQuotaNearLimit('storage')" class="no-warnings">
-              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                <polyline points="22 4 12 14.01 9 11.01" />
+          <div v-for="c in nearCards" :key="c.key" class="warnrow">
+            <span class="ico">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
               </svg>
-              <p>目前沒有配額警告，一切正常</p>
+            </span>
+            <div class="warnrow__text">
+              <div class="warnrow__title">{{ c.label }}即將達到上限</div>
+              <div class="footnote">
+                目前使用 {{ c.percent }}%（{{ formatNumber(c.current) }} / {{ formatNumber(c.limit) }}{{ c.unit }}）
+              </div>
             </div>
+            <button class="btn btn-small btn-secondary">升級方案</button>
           </div>
-        </div>
+          <div v-if="!nearCards.length" class="no-warnings">
+            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+            <p>目前沒有配額警告，一切正常</p>
+          </div>
+        </section>
+
+        <!-- API 使用統計 (no backend endpoint yet; never show placeholder zeros as data) -->
+        <section class="card card-pad span-5 rise" style="--i: 7">
+          <div class="card__header">
+            <h2 class="card__title">API 使用統計</h2>
+          </div>
+          <div class="empty-state compact">
+            <span class="empty-state__art">
+              <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+                <path d="m19 9-5 5-4-4-3 3" />
+              </svg>
+            </span>
+            <span class="badge">尚未開放</span>
+            <p class="empty-state__desc">API 請求量、速率限制與回應時間統計尚未提供</p>
+          </div>
+        </section>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-/* Access Denied */
 .access-denied {
   display: flex;
   flex-direction: column;
@@ -206,8 +222,8 @@ const formatNumber = (num: number) => {
   width: 80px;
   height: 80px;
   border-radius: var(--radius-full);
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error);
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -222,36 +238,9 @@ const formatNumber = (num: number) => {
 
 .access-denied p {
   margin: 0;
-  font-size: 15px;
   color: var(--color-text-secondary);
 }
 
-
-.analytics-page {
-  padding: var(--space-xl);
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-/* 頁面標題 */
-.page-header {
-  margin-bottom: var(--space-xl);
-}
-
-.page-header h1 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.page-subtitle {
-  margin: var(--space-xs) 0 0;
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-/* 載入狀態 */
 .loading-container {
   display: flex;
   flex-direction: column;
@@ -259,7 +248,7 @@ const formatNumber = (num: number) => {
   justify-content: center;
   padding: var(--space-4xl);
   gap: var(--space-md);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .spinner {
@@ -271,153 +260,130 @@ const formatNumber = (num: number) => {
   animation: spin 0.8s linear infinite;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* 主要內容 */
-.analytics-content {
+.hero {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xl);
-}
-
-/* 區塊標題 */
-.section-title {
-  margin: 0 0 var(--space-md);
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.subsection-title {
-  margin: 0 0 var(--space-md);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-/* API 統計區塊 */
-.api-stats-section {
-  background: var(--color-bg-glass);
-  backdrop-filter: blur(var(--blur-heavy));
-  border: 0.5px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-}
-
-.section-header {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-lg);
+  min-height: 320px;
+  padding: 24px;
 }
 
-/* Not available yet (no backend endpoint) */
-.not-available {
+.tenant-name {
+  margin: 10px 0 0;
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+
+.tenant-badges {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  min-height: 160px;
-  text-align: center;
+  gap: 8px;
+  margin-top: 16px;
 }
 
-.not-available-badge {
-  padding: 4px 12px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
+.badge--on-ink {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.badge--trial {
+  background: rgba(255, 214, 10, 0.18);
+  color: #ffd60a;
+}
+
+.trial {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 214, 10, 0.16);
+  color: #ffd60a;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
-.not-available p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-text-tertiary);
+.quotas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--card-gap);
 }
 
-/* 配額警告區塊 */
-.warnings-section {
-  background: var(--color-bg-glass);
-  backdrop-filter: blur(var(--blur-heavy));
-  border: 0.5px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
+.card--warn {
+  background: linear-gradient(180deg, var(--color-bg-primary), var(--color-warning-light));
 }
 
-.warnings-list {
+.cap-row {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.warning-card {
+.quota-body {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-md);
-  padding: var(--space-lg);
-  background: rgba(255, 149, 0, 0.05);
-  border: 1px solid rgba(255, 149, 0, 0.2);
-  border-radius: var(--radius-md);
+  align-items: center;
+  gap: 18px;
+  margin-top: 12px;
 }
 
-.warning-icon {
+.ring-center {
+  position: relative;
+  flex-shrink: 0;
+  width: 84px;
+  height: 84px;
+}
+
+.ring-center span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ring-fill {
+  transition: stroke-dashoffset 600ms var(--ease-out);
+}
+
+.warnrow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+}
+
+.warnrow + .warnrow {
+  border-top: 1px solid var(--color-divider);
+}
+
+.warnrow .ico {
   width: 40px;
   height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 149, 0, 0.1);
-  border-radius: var(--radius-md);
-  color: #ff9500;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--pastel-peach);
+  color: var(--pastel-peach-ink);
   flex-shrink: 0;
 }
 
-.warning-content {
+.warnrow__text {
   flex: 1;
+  min-width: 0;
 }
 
-.warning-content h4 {
-  margin: 0 0 var(--space-xs);
-  font-size: 15px;
+.warnrow__title {
   font-weight: 600;
-  color: var(--color-text-primary);
 }
 
-.warning-content p {
-  margin: 0 0 var(--space-md);
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.upgrade-button {
-  padding: 8px 16px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #fff;
-  background: linear-gradient(135deg, #ff9500, #ffcc00);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: transform 0.2s var(--ease-out);
-}
-
-.upgrade-button:hover {
-  transform: translateY(-1px);
-}
-
-/* 無警告狀態 */
 .no-warnings {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   padding: var(--space-2xl);
   gap: var(--space-md);
-  color: #34c759;
+  color: var(--color-success-ink);
 }
 
 .no-warnings p {
@@ -425,5 +391,16 @@ const formatNumber = (num: number) => {
   font-size: 14px;
   font-weight: 500;
   color: var(--color-text-secondary);
+}
+
+.compact {
+  padding: 12px 8px;
+}
+
+@media (max-width: 1024px) {
+  .hero,
+  .quotas {
+    grid-column: 1 / -1;
+  }
 }
 </style>

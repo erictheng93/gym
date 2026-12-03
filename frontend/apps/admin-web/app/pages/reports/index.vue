@@ -8,6 +8,9 @@ import { MESSAGES, PAGES } from '~/constants'
 import { useReports } from '~/composables/useReports'
 import type { RevenueReport, MemberGrowthReport, ExpiringContract, MemberActivityReport, RevenueTrendPoint, ExportableReport, ExportFormat } from '~/composables/useReports'
 import { toLocalDateString } from '~/utils/date'
+import { Chart } from 'chart.js'
+import '~/composables/useCharts' // registers chart.js parts
+import { withAlpha, chartColors, softChartOptions, roundedBar, valueLabels } from '~/utils/chartTheme'
 
 const { branches, fetchBranches } = useBranches()
 const {
@@ -170,15 +173,46 @@ const PERIOD_TABS = [
   { value: 'year', label: MESSAGES.TIME.THIS_YEAR },
 ] as const
 
-const formatPercent = (value: number) => {
-  const prefix = value > 0 ? '+' : ''
-  return `${prefix}${value.toFixed(1)}%`
-}
+const deltaClass = (v: number) => (v >= 0 ? 'delta--up' : 'delta--down')
+const deltaText = (v: number) => `${v >= 0 ? '↑' : '↓'} ${Math.abs(v).toFixed(1)}%`
 
-const maxRevenue = computed(() => {
-  if (revenueByMonth.value.length === 0) return 1
-  return Math.max(1, ...revenueByMonth.value.map(m => m.revenue))
-})
+// 營收趨勢 chart sits on the ink card: light labels, last month in accent gradient, others faded
+const trendCanvas = ref<HTMLCanvasElement | null>(null)
+let trendChart: Chart | null = null
+const INK_TEXT = 'rgba(245, 245, 247, 0.62)'
+const wan = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}萬` : formatNumber(v))
+
+const renderTrend = () => {
+  trendChart?.destroy()
+  trendChart = null
+  const ctx = trendCanvas.value?.getContext('2d')
+  if (!ctx || revenueByMonth.value.length === 0) return
+  const c = chartColors()
+  const last = revenueByMonth.value.length - 1
+  trendChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: revenueByMonth.value.map(m => m.month),
+      datasets: [{
+        label: PAGES.REPORTS.REVENUE,
+        data: revenueByMonth.value.map(m => m.revenue),
+        ...roundedBar(10),
+        backgroundColor: revenueByMonth.value.map((_, i) => i === last ? c.primary : withAlpha('#ffffff', 0.22))
+      }]
+    },
+    options: softChartOptions({
+      plugins: { tooltip: { callbacks: { label: (i: any) => formatCurrency(i.parsed.y) } } },
+      scales: {
+        x: { ticks: { color: INK_TEXT } },
+        y: { display: false, grid: { display: false }, beginAtZero: true }
+      }
+    }),
+    // direct value labels above bars (萬), always visible
+    plugins: [valueLabels(wan, false, i => i === last ? '#fff' : INK_TEXT)]
+  } as any)
+}
+watch(revenueByMonth, () => nextTick(renderTrend))
+onUnmounted(() => trendChart?.destroy())
 
 watch([selectedBranch, selectedPeriod], () => {
   loadReports()
@@ -189,40 +223,42 @@ onMounted(async () => {
     fetchBranches(),
     loadReports()
   ])
+  await nextTick()
+  renderTrend()
 })
 </script>
 
 <template>
-  <div class="reports-page">
-    <!-- Header -->
-    <div class="page-header">
-      <div class="header-content">
-        <h1>{{ PAGES.REPORTS.TITLE }}</h1>
-        <p>{{ PAGES.REPORTS.DESCRIPTION }}</p>
+  <div class="page reports-page">
+    <header class="page-header rise">
+      <div>
+        <p class="eyebrow">{{ currentWindow.startDate }} – {{ currentWindow.endDate }}</p>
+        <h1 class="page-header__title">{{ PAGES.REPORTS.TITLE }}</h1>
+        <p class="page-header__subtitle">{{ PAGES.REPORTS.DESCRIPTION }}</p>
       </div>
-      <div class="header-actions">
-        <select v-model="selectedBranch" class="filter-select">
+      <div class="page-header__actions header-actions">
+        <select v-model="selectedBranch" class="select select--pill" aria-label="分店">
           <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
           <option v-for="branch in branches" :key="branch.id" :value="branch.id">
             {{ branch.name }}
           </option>
         </select>
-        <div class="period-tabs">
+        <div class="segmented">
           <button
             v-for="period in PERIOD_TABS"
             :key="period.value"
-            :class="{ active: selectedPeriod === period.value }"
+            type="button"
+            :aria-pressed="selectedPeriod === period.value"
             @click="selectedPeriod = period.value"
           >
             {{ period.label }}
           </button>
         </div>
       </div>
-    </div>
+    </header>
 
-    <!-- Key Metrics -->
-    <section v-if="route.query.tab === 'contract-expiry'" class="chart-card" aria-label="即將到期合約">
-      <h2>{{ EXPIRY_DAYS }} 天內到期合約</h2>
+    <section v-if="route.query.tab === 'contract-expiry'" class="card card-pad expiry-card" aria-label="即將到期合約">
+      <h2 class="card__title">{{ EXPIRY_DAYS }} 天內到期合約</h2>
       <p v-if="loading">載入中…</p>
       <p v-else-if="expiringContracts === null">無法載入到期合約</p>
       <p v-else-if="!expiringContracts.length">目前沒有即將到期的合約</p>
@@ -233,520 +269,130 @@ onMounted(async () => {
         </li>
       </ul>
     </section>
-    <div class="metrics-grid">
-      <div class="metric-card">
-        <div class="metric-header">
-          <div class="metric-icon blue">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-            </svg>
-          </div>
-          <span class="metric-change" :class="stats.revenueChange > 0 ? 'positive' : 'negative'">
-            {{ formatPercent(stats.revenueChange) }}
-          </span>
-        </div>
-        <div class="metric-value">{{ formatCurrency(stats.revenue) }}</div>
-        <div class="metric-label">{{ PAGES.REPORTS.REVENUE }}</div>
-      </div>
 
-      <div class="metric-card">
-        <div class="metric-header">
-          <div class="metric-icon green">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <div class="bento">
+      <section class="card--ink hero span-7 rise" style="--i: 1">
+        <div>
+          <div class="cap-row">
+            <span class="eyebrow ink-eyebrow">{{ PAGES.REPORTS.REVENUE }} · {{ PERIOD_TABS.find(p => p.value === selectedPeriod)?.label }}</span>
+            <span class="caption ink-caption">對比上期</span>
+          </div>
+          <div class="hero-number">
+            <span class="display-number">{{ formatNumber(stats.revenue) }}<small>TWD</small></span>
+            <span :class="['delta', deltaClass(stats.revenueChange)]">{{ deltaText(stats.revenueChange) }}</span>
+          </div>
+        </div>
+        <div class="hero-chart">
+          <p class="eyebrow ink-eyebrow">{{ PAGES.REPORTS.REVENUE_TREND }} · {{ MESSAGES.TIME.RECENT_6_MONTHS }}</p>
+          <div class="chart-box">
+            <canvas ref="trendCanvas" />
+          </div>
+        </div>
+      </section>
+
+      <div class="span-5 side rise" style="--i: 2">
+        <section class="card mini">
+          <span class="stat__icon mini-icon" style="background: var(--color-success-light); color: var(--color-success-ink)">
+            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
             </svg>
-          </div>
-          <span class="metric-change" :class="stats.newMembersChange > 0 ? 'positive' : 'negative'">
-            {{ formatPercent(stats.newMembersChange) }}
           </span>
-        </div>
-        <div class="metric-value">{{ stats.newMembers }}</div>
-        <div class="metric-label">{{ PAGES.REPORTS.NEW_MEMBERS }}</div>
-      </div>
+          <div class="grow">
+            <span class="stat__label">{{ PAGES.REPORTS.NEW_MEMBERS }}</span>
+            <div class="stat__value">{{ stats.newMembers }}</div>
+          </div>
+          <span :class="['delta', deltaClass(stats.newMembersChange)]">{{ deltaText(stats.newMembersChange) }}</span>
+        </section>
 
-      <div class="metric-card">
-        <div class="metric-header">
-          <div class="metric-icon purple">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <section class="card mini warn-card">
+          <span class="stat__icon mini-icon" style="background: var(--color-warning-light); color: var(--color-warning-ink)">
+            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" />
             </svg>
+          </span>
+          <div class="grow">
+            <span class="stat__label">{{ EXPIRY_DAYS }} 天內到期合約</span>
+            <div class="stat__value" style="color: var(--color-warning-ink)">{{ stats.expiringContracts }}</div>
           </div>
-        </div>
-        <div class="metric-value">{{ stats.expiringContracts }}</div>
-        <div class="metric-label">{{ EXPIRY_DAYS }} 天內到期合約</div>
-      </div>
+          <NuxtLink class="btn btn-small btn-secondary" to="/reports?tab=contract-expiry">檢視</NuxtLink>
+        </section>
 
-      <div class="metric-card">
-        <div class="metric-header">
-          <div class="metric-icon orange">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <section class="card mini">
+          <span class="stat__icon mini-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
             </svg>
-          </div>
-          <span class="metric-change" :class="stats.checkinsChange > 0 ? 'positive' : 'negative'">
-            {{ formatPercent(stats.checkinsChange) }}
           </span>
-        </div>
-        <div class="metric-value">{{ formatNumber(stats.checkins) }}</div>
-        <div class="metric-label">{{ PAGES.REPORTS.CHECKINS }}</div>
+          <div class="grow">
+            <span class="stat__label">{{ PAGES.REPORTS.CHECKINS }}</span>
+            <div class="stat__value">{{ formatNumber(stats.checkins) }}</div>
+          </div>
+          <span :class="['delta', deltaClass(stats.checkinsChange)]">{{ deltaText(stats.checkinsChange) }}</span>
+        </section>
       </div>
-    </div>
 
-    <!-- Charts Section -->
-    <div class="charts-grid">
-      <!-- Revenue Chart -->
-      <div class="chart-card revenue-chart">
-        <div class="chart-header">
-          <h3>{{ PAGES.REPORTS.REVENUE_TREND }}</h3>
-          <span class="chart-subtitle">{{ MESSAGES.TIME.RECENT_6_MONTHS }}</span>
+      <!-- Exports (files generated by GET /api/reports/<type>/export) -->
+      <section class="card exp span-7 rise" style="--i: 3">
+        <div class="card__header export-head">
+          <h2 class="card__title">{{ PAGES.REPORTS.EXPORT_REPORTS }}</h2>
+          <span class="caption">下載 Excel 或 CSV</span>
         </div>
-        <div class="bar-chart">
-          <div
-            v-for="(item, index) in revenueByMonth"
-            :key="index"
-            class="bar-item"
-          >
-            <div class="bar-container">
-              <div
-                class="bar"
-                :style="{ height: `${(item.revenue / maxRevenue) * 100}%` }"
-              >
-                <span class="bar-value">{{ formatCurrency(item.revenue) }}</span>
-              </div>
-            </div>
-            <span class="bar-label">{{ item.month }}</span>
+        <div v-for="item in EXPORTS" :key="item.type" class="list-row export-row">
+          <span class="list-row__main"><span class="list-row__title">{{ item.label }}</span></span>
+          <div class="btns">
+            <button type="button" class="btn btn-small btn-secondary" :disabled="!!downloading" @click="handleDownload(item.type, 'xlsx')">Excel</button>
+            <button type="button" class="btn btn-small btn-tinted-gray" :disabled="!!downloading" @click="handleDownload(item.type, 'csv')">CSV</button>
           </div>
         </div>
-      </div>
+      </section>
 
       <!-- Top Plans: no backend aggregate for plan sales yet -->
-      <div class="chart-card top-plans">
-        <div class="chart-header">
-          <h3>{{ PAGES.REPORTS.POPULAR_PLANS }}</h3>
-          <span class="chart-subtitle">{{ PAGES.REPORTS.SORT_BY_SALES }}</span>
+      <section class="card card-pad span-5 rise" style="--i: 4">
+        <div class="card__header">
+          <h2 class="card__title">{{ PAGES.REPORTS.POPULAR_PLANS }}</h2>
+          <span class="caption">{{ PAGES.REPORTS.SORT_BY_SALES }}</span>
         </div>
-        <div class="not-available">
-          <span class="not-available-badge">尚未開放</span>
-          <p>方案銷售統計尚未提供</p>
+        <div class="empty-state compact-empty">
+          <span class="badge">尚未開放</span>
+          <p class="empty-state__desc">方案銷售統計尚未提供</p>
         </div>
-      </div>
-    </div>
-
-    <!-- Exports (files generated by GET /api/reports/<type>/export) -->
-    <div class="quick-actions">
-      <h3>{{ PAGES.REPORTS.EXPORT_REPORTS }}</h3>
-      <div class="actions-grid">
-        <div v-for="item in EXPORTS" :key="item.type" class="export-wrapper">
-          <p class="export-label">{{ item.label }}</p>
-          <div class="legacy-actions">
-            <button
-              type="button"
-              class="legacy-btn"
-              :disabled="!!downloading"
-              @click="handleDownload(item.type, 'xlsx')"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" />
-              </svg>
-              Excel
-            </button>
-            <button
-              type="button"
-              class="legacy-btn"
-              :disabled="!!downloading"
-              @click="handleDownload(item.type, 'csv')"
-            >
-              CSV
-            </button>
-          </div>
-        </div>
-      </div>
+      </section>
     </div>
   </div>
 </template>
 
 <style scoped>
-.reports-page {
-  max-width: 1400px;
-  margin: 0 auto;
-}
+.header-actions { align-items: center; flex-wrap: wrap; }
+.select--pill { width: auto; min-width: 132px; height: 40px; border-radius: var(--radius-full); font-size: var(--fs-callout); font-weight: 500; }
+.expiry-card { margin-bottom: var(--card-gap); }
+.expiry-card ul { list-style: none; margin: var(--space-sm) 0 0; padding: 0; }
+.expiry-card li { display: flex; justify-content: space-between; gap: var(--space-md); padding: 8px 0; }
 
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-xl);
-  flex-wrap: wrap;
-  gap: var(--space-lg);
-}
+.hero { display: flex; flex-direction: column; justify-content: space-between; min-height: 360px; }
+.cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ink-eyebrow, .ink-caption { color: rgba(245, 245, 247, 0.62); }
+.hero .display-number { font-size: clamp(48px, 5.4vw, 76px); }
+.hero-number { display: flex; align-items: flex-end; gap: 16px; margin-top: 10px; flex-wrap: wrap; }
+.hero-number .delta { margin-bottom: 8px; }
+.hero-chart { margin-top: 22px; }
+.chart-box { position: relative; height: 170px; }
+.hero .delta--up { background: rgba(48, 209, 88, 0.16); color: #30d158; }
+.hero .delta--down { background: rgba(255, 105, 97, 0.16); color: #ff6961; }
 
-.header-content h1 {
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-xs) 0;
-}
+.side { display: grid; grid-template-rows: repeat(3, 1fr); gap: var(--card-gap); }
+.mini { display: flex; align-items: center; gap: 16px; padding: 20px; }
+.mini .grow { flex: 1; min-width: 0; }
+.mini .stat__value { font-size: 36px; }
+.mini-icon { width: 44px; height: 44px; border-radius: 14px; flex-shrink: 0; }
+.warn-card { background: linear-gradient(180deg, var(--color-bg-primary), var(--color-warning-light)); }
 
-.header-content p {
-  color: var(--color-text-secondary);
-  margin: 0;
-}
+.exp { padding: 20px 0 8px; }
+.export-head { padding: 0 20px; }
+.export-row { min-height: 64px; padding-inline: 20px; --divider-inset: 20px; }
+.btns { display: flex; gap: 8px; }
+.compact-empty { padding: 20px 8px; }
 
-.header-actions {
-  display: flex;
-  gap: var(--space-md);
-  align-items: center;
-}
-
-.filter-select {
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  font-size: 14px;
-  outline: none;
-  cursor: pointer;
-}
-
-.period-tabs {
-  display: flex;
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: 4px;
-}
-
-.period-tabs button {
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.period-tabs button.active {
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  box-shadow: var(--shadow-sm);
-}
-
-/* Metrics Grid */
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-lg);
-  margin-bottom: var(--space-xl);
-}
-
-.metric-card {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-  padding: var(--space-lg);
-}
-
-.metric-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-md);
-}
-
-.metric-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.metric-icon.blue {
-  background: rgba(0, 122, 255, 0.1);
-  color: var(--color-accent);
-}
-
-.metric-icon.green {
-  background: rgba(52, 199, 89, 0.1);
-  color: var(--color-success);
-}
-
-.metric-icon.purple {
-  background: rgba(175, 82, 222, 0.1);
-  color: #af52de;
-}
-
-.metric-icon.orange {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.metric-change {
-  font-size: 13px;
-  font-weight: 500;
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-full);
-}
-
-.metric-change.positive {
-  background: rgba(52, 199, 89, 0.1);
-  color: var(--color-success);
-}
-
-.metric-change.negative {
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error);
-}
-
-.metric-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-xs);
-}
-
-.metric-label {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-/* Charts Grid */
-.charts-grid {
-  display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: var(--space-lg);
-  margin-bottom: var(--space-xl);
-}
-
-.chart-card {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-  padding: var(--space-lg);
-}
-
-.chart-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-lg);
-}
-
-.chart-header h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.chart-subtitle {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-/* Bar Chart */
-.bar-chart {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  height: 250px;
-  gap: var(--space-md);
-}
-
-.bar-item {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100%;
-}
-
-.bar-container {
-  flex: 1;
-  width: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.bar {
-  width: 60%;
-  background: linear-gradient(180deg, var(--color-accent), rgba(0, 122, 255, 0.6));
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  position: relative;
-  min-height: 20px;
-  transition: all var(--duration-normal) var(--ease-out);
-}
-
-.bar:hover {
-  background: var(--color-accent);
-}
-
-.bar-value {
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  padding-bottom: var(--space-xs);
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-
-.bar:hover .bar-value {
-  opacity: 1;
-}
-
-.bar-label {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin-top: var(--space-sm);
-}
-
-/* Not available yet (no backend endpoint) */
-.not-available {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  min-height: 160px;
-  text-align: center;
-}
-
-.not-available-badge {
-  padding: 4px 12px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.not-available p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-.legacy-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-/* Quick Actions */
-.quick-actions {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-  padding: var(--space-lg);
-}
-
-.quick-actions h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-lg) 0;
-}
-
-.actions-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-lg);
-  margin-bottom: var(--space-lg);
-}
-
-.export-wrapper {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.export-label {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin: 0;
-  text-align: center;
-}
-
-.legacy-exports {
-  margin-top: var(--space-xl);
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-border);
-}
-
-.section-subtitle {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0 0 var(--space-md) 0;
-}
-
-.legacy-actions {
-  display: flex;
-  gap: var(--space-sm);
-  flex-wrap: wrap;
-}
-
-.legacy-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.legacy-btn:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-  background: var(--color-bg-primary);
-}
-
-@media (max-width: 1200px) {
-  .metrics-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .charts-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .actions-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 768px) {
-  .metrics-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .page-header {
-    flex-direction: column;
-  }
-
-  .header-actions {
-    width: 100%;
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .actions-grid {
-    grid-template-columns: 1fr;
-  }
+@media (max-width: 1100px) {
+  .bento > * { grid-column: 1 / -1; }
 }
 </style>

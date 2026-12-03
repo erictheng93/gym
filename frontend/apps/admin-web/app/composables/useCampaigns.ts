@@ -31,6 +31,8 @@ export interface ApiCampaign {
   endDate: string
   targetAudience: string | null
   budget: string | null
+  /** Contract §2: decimal string, null until recorded */
+  actualCost?: string | null
   discountType: CampaignDiscountType | null
   discountValue: string | null
   isActive: boolean | null
@@ -43,6 +45,25 @@ export interface ApiCampaign {
   createdBy?: { id: string | null; fullName: string | null } | null
 }
 
+/** GET /api/campaigns/:id/results (backend contract §2). Every field may be missing while the backend is rolling out. */
+export interface CampaignRoi {
+  campaignId: string
+  name: string
+  budget: number | null
+  actualCost: number | null
+  cost: number
+  leads: number
+  conversions: number
+  couponRedemptions: number
+  revenue: number
+  /** ratio: 1.5 = 150%; null when cost = 0 */
+  roi: number | null
+  costPerLead: number | null
+  costPerConversion: number | null
+  /** 0..1 */
+  conversionRate: number | null
+}
+
 /** Body of POST /api/campaigns (createCampaignSchema) */
 export interface CreateCampaignInput {
   name: string
@@ -52,6 +73,7 @@ export interface CreateCampaignInput {
   endDate: string
   targetAudience?: string
   budget?: number | string
+  actualCost?: number | string
   discountType?: CampaignDiscountType
   discountValue?: number | string
   branchId?: string
@@ -182,6 +204,16 @@ export const useCampaigns = () => {
     }
   }
 
+  /** Campaign results (contract §2). Returns null when unavailable; never toasts, the section just hides. */
+  const getCampaignResults = async (id: string): Promise<CampaignRoi | null> => {
+    try {
+      const { data } = await apiFetch<CampaignRoi>(`/campaigns/${id}/results`)
+      return data ?? null
+    } catch {
+      return null
+    }
+  }
+
   /** Returns null on failure, after showing the backend's reason; never throws. */
   const createCampaign = async (input: CreateCampaignInput): Promise<ApiCampaign | null> => {
     try {
@@ -270,6 +302,7 @@ export const useCampaigns = () => {
     fetchCampaigns,
     fetchCampaign,
     getCampaign,
+    getCampaignResults,
     createCampaign,
     updateCampaign,
     deleteCampaign,

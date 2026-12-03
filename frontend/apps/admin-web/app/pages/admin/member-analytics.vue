@@ -32,6 +32,7 @@ import { toLocalDateString } from '@gym-nexus/shared/utils'
  */
 
 import { Chart, registerables } from 'chart.js'
+import { areaFill, chartColors, roundedBar, softChartOptions, valueLabels, withAlpha } from '~/utils/chartTheme'
 
 definePageMeta({
   middleware: 'auth'
@@ -70,13 +71,20 @@ const topPlans = ref<any[]>([])
 // Chart refs
 const memberGrowthChartRef = ref<HTMLCanvasElement | null>(null)
 const memberStatusChartRef = ref<HTMLCanvasElement | null>(null)
-const contractTypeChartRef = ref<HTMLCanvasElement | null>(null)
 const revenueTrendChartRef = ref<HTMLCanvasElement | null>(null)
 const ageDistributionChartRef = ref<HTMLCanvasElement | null>(null)
-const genderChartRef = ref<HTMLCanvasElement | null>(null)
 
 // Chart instances
 const charts: Record<string, Chart | null> = {}
+
+const timeRanges = [
+  { value: '7d', label: '7 天' },
+  { value: '30d', label: '30 天' },
+  { value: '90d', label: '90 天' },
+  { value: '1y', label: '1 年' }
+] as const
+const timeRangeLabel = computed(() => ({ '7d': '最近 7 天', '30d': '最近 30 天', '90d': '最近 90 天', '1y': '最近 1 年' })[timeRange.value])
+const RING_C = 2 * Math.PI * 36
 
 const getDays = () => {
   const mapping: Record<string, number> = {
@@ -200,160 +208,125 @@ const loadAnalytics = async () => {
   }
 }
 
+const INK_TEXT = 'rgba(245, 245, 247, 0.62)'
+const INK_GRID = 'rgba(255, 255, 255, 0.1)'
+
+// y axis follows the data range so small growth stays visible (not forced to start at 0)
+const paddedRange = (values: number[]) => {
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const pad = Math.max((max - min) * 0.4, max * 0.01, 1)
+  return { min: Math.max(0, Math.floor(min - pad)), max: Math.ceil(max + pad * 0.5) }
+}
+
+const lineChart = (
+  canvas: HTMLCanvasElement,
+  labels: string[],
+  values: number[],
+  label: string,
+  color: string,
+  format: (v: number) => string,
+  ink = false
+) => {
+  const range = paddedRange(values)
+  const c = chartColors()
+  const tick = ink ? INK_TEXT : c.text
+  return new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label,
+        data: values,
+        borderColor: color,
+        borderWidth: 2.5,
+        backgroundColor: areaFill(color, ink ? 0.4 : 0.28),
+        fill: true,
+        tension: 0.35,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        pointBackgroundColor: color
+      }]
+    },
+    options: softChartOptions({
+      scales: {
+        x: { ticks: { color: tick, maxTicksLimit: 6 } },
+        y: { min: range.min, max: range.max, grid: { color: ink ? INK_GRID : c.grid }, ticks: { color: tick, callback: (v: any) => format(Number(v)) } }
+      }
+    }),
+    plugins: [valueLabels(format, true)]
+  } as any)
+}
+
 const renderCharts = () => {
   // Destroy existing charts
   Object.values(charts).forEach(chart => chart?.destroy())
+  const c = chartColors()
 
-  // Member Growth Line Chart
   if (memberGrowthChartRef.value && memberGrowthData.value.length > 0) {
-    charts.memberGrowth = new Chart(memberGrowthChartRef.value, {
-      type: 'line',
-      data: {
-        labels: memberGrowthData.value.map(d => formatDate(d.date)),
-        datasets: [{
-          label: '會員總數',
-          data: memberGrowthData.value.map(d => d.total),
-          borderColor: '#007aff',
-          backgroundColor: 'rgba(0, 122, 255, 0.1)',
-          tension: 0.3,
-          fill: true
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false }
-        },
-        scales: {
-          y: { beginAtZero: false }
-        }
-      }
-    })
+    charts.memberGrowth = lineChart(
+      memberGrowthChartRef.value,
+      memberGrowthData.value.map(d => formatDate(d.date)),
+      memberGrowthData.value.map(d => Number(d.total) || 0),
+      '會員總數',
+      '#5ac8fa',
+      v => formatNumber(v),
+      true
+    )
   }
 
-  // Member Status Doughnut Chart
-  if (memberStatusChartRef.value && memberStatusData.value.length > 0) {
-    const statusColors: Record<string, string> = {
-      'ACTIVE': '#34c759',
-      'SUSPENDED': '#ff9500',
-      'EXPIRED': '#ff3b30',
-      'BANNED': '#8e8e93'
-    }
-
+  if (memberStatusChartRef.value && memberStatusList.value.length > 0) {
     charts.memberStatus = new Chart(memberStatusChartRef.value, {
       type: 'doughnut',
       data: {
-        labels: memberStatusData.value.map(d => getStatusLabel(d.status)),
+        labels: memberStatusList.value.map(d => d.name),
         datasets: [{
-          data: memberStatusData.value.map(d => parseInt(d.count)),
-          backgroundColor: memberStatusData.value.map(d => statusColors[d.status] || '#8e8e93')
+          data: memberStatusList.value.map(d => d.count),
+          backgroundColor: memberStatusList.value.map(d => statusColor(d.key, c)),
+          borderWidth: 0,
+          borderRadius: 8,
+          spacing: 3
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'right' }
-        }
+        cutout: '72%',
+        plugins: { legend: { display: false } }
       }
     })
   }
 
-  // Contract Type Bar Chart
-  if (contractTypeChartRef.value && contractTypeData.value.length > 0) {
-    charts.contractType = new Chart(contractTypeChartRef.value, {
-      type: 'bar',
-      data: {
-        labels: contractTypeData.value.map(d => getContractTypeLabel(d.contract_type)),
-        datasets: [{
-          label: '合約數量',
-          data: contractTypeData.value.map(d => parseInt(d.count)),
-          backgroundColor: '#5856d6'
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false }
-        }
-      }
-    })
-  }
-
-  // Revenue Trend Line Chart
   if (revenueTrendChartRef.value && revenueTrendData.value.length > 0) {
-    charts.revenueTrend = new Chart(revenueTrendChartRef.value, {
-      type: 'line',
-      data: {
-        labels: revenueTrendData.value.map(d => d.date),
-        datasets: [{
-          label: '營收',
-          data: revenueTrendData.value.map(d => d.amount),
-          borderColor: '#34c759',
-          backgroundColor: 'rgba(52, 199, 89, 0.1)',
-          tension: 0.3,
-          fill: true
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false }
-        }
-      }
-    })
+    charts.revenueTrend = lineChart(
+      revenueTrendChartRef.value,
+      revenueTrendData.value.map(d => d.date),
+      revenueTrendData.value.map(d => d.amount),
+      '營收',
+      c.success,
+      v => formatCompactMoney(v)
+    )
   }
 
-  // Age Distribution Bar Chart
   if (ageDistributionChartRef.value && ageDistributionData.value.length > 0) {
+    const counts = ageDistributionData.value.map(d => parseInt(d.count) || 0)
+    const maxIdx = counts.indexOf(Math.max(...counts))
     charts.ageDistribution = new Chart(ageDistributionChartRef.value, {
       type: 'bar',
       data: {
         labels: ageDistributionData.value.map(d => d.age_group),
         datasets: [{
           label: '會員數',
-          data: ageDistributionData.value.map(d => parseInt(d.count)),
-          backgroundColor: '#ff9500'
+          data: counts,
+          backgroundColor: counts.map((_, i) => i === maxIdx ? c.primary : withAlpha(c.primary, 0.28)),
+          ...roundedBar(12)
         }]
       },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false }
-        }
-      }
-    })
-  }
-
-  // Gender Pie Chart
-  if (genderChartRef.value && genderDistributionData.value.length > 0) {
-    const genderColors: Record<string, string> = {
-      'MALE': '#007aff',
-      'FEMALE': '#ff2d55',
-      'OTHER': '#8e8e93'
-    }
-
-    charts.gender = new Chart(genderChartRef.value, {
-      type: 'pie',
-      data: {
-        labels: genderDistributionData.value.map(d => getGenderLabel(d.gender)),
-        datasets: [{
-          data: genderDistributionData.value.map(d => parseInt(d.count)),
-          backgroundColor: genderDistributionData.value.map(d => genderColors[d.gender] || '#8e8e93')
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'right' }
-        }
-      }
-    })
+      options: softChartOptions({
+        scales: { y: { display: false, grid: { display: false } } }
+      }),
+      plugins: [valueLabels(v => formatNumber(v))]
+    } as any)
   }
 }
 
@@ -408,46 +381,69 @@ const formatDate = (dateStr: string) => {
   return analyticsDateFormatter.format(d)
 }
 
+const statusColor = (key: string, c: ReturnType<typeof chartColors>) =>
+  ({ ACTIVE: c.success, SUSPENDED: c.warning, EXPIRED: c.error }[key] || c.muted)
+
+const formatCompactMoney = (v: number) => (v >= 10000 ? `${+(v / 10000).toFixed(1)} 萬` : formatNumber(v))
+
+const toList = (rows: any[], key: string, labelOf: (k: string) => string, colorOf: (k: string, i: number) => string) => {
+  const items = rows.map(r => ({ key: r[key], name: labelOf(r[key]), count: parseInt(r.count) || 0 }))
+  const total = items.reduce((s, i) => s + i.count, 0)
+  return items.map((i, idx) => ({ ...i, color: colorOf(i.key, idx), pct: total ? ((i.count / total) * 100).toFixed(1) : '0.0' }))
+}
+
+const memberStatusList = computed(() => toList(memberStatusData.value, 'status', getStatusLabel,
+  k => ({ ACTIVE: 'var(--color-success)', SUSPENDED: 'var(--color-warning)', EXPIRED: 'var(--color-error)' }[k] || 'var(--color-text-tertiary)')))
+const contractTypeList = computed(() => toList(contractTypeData.value, 'contract_type', getContractTypeLabel,
+  (_, i) => (i === 0 ? 'var(--color-purple)' : 'color-mix(in srgb, var(--color-purple) 30%, transparent)')))
+const genderList = computed(() => toList(genderDistributionData.value, 'gender', getGenderLabel,
+  k => ({ MALE: 'var(--color-primary)', FEMALE: 'var(--color-purple)' }[k] || 'var(--color-text-tertiary)')))
+
+const maxPlanCount = computed(() => Math.max(1, ...topPlans.value.map(p => p.memberCount)))
+
+// charts are drawn imperatively: redraw when the theme flips
+let themeObserver: InstanceType<typeof window.MutationObserver> | null = null
+
 watch(timeRange, () => {
   loadAnalytics()
 })
 
 onMounted(() => {
   loadAnalytics()
+  themeObserver = new window.MutationObserver(() => renderCharts())
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
 })
 
 onUnmounted(() => {
+  themeObserver?.disconnect()
   // Cleanup charts
   Object.values(charts).forEach(chart => chart?.destroy())
 })
 </script>
 
 <template>
-  <div class="member-analytics-page">
-    <div class="page-header">
-      <div class="header-content">
-        <h1>會員分析</h1>
-        <p class="subtitle">深度了解會員結構與行為</p>
+  <div class="page">
+    <header class="page-header rise">
+      <div>
+        <p class="eyebrow">會員分析</p>
+        <h1 class="page-header__title">會員分析</h1>
+        <p class="page-header__subtitle">深度了解會員結構與行為</p>
       </div>
-      <div class="header-actions">
-        <select v-model="timeRange" class="time-range-select">
-          <option value="7d">最近 7 天</option>
-          <option value="30d">最近 30 天</option>
-          <option value="90d">最近 90 天</option>
-          <option value="1y">最近 1 年</option>
-        </select>
-        <div class="export-dropdown">
-          <button class="btn-secondary" @click="exportData('csv')">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" x2="12" y1="15" y2="3" />
-            </svg>
-            匯出 CSV
+      <div class="page-header__actions header-actions">
+        <div class="segmented" role="group" aria-label="時間範圍">
+          <button
+            v-for="r in timeRanges"
+            :key="r.value"
+            type="button"
+            :aria-pressed="timeRange === r.value"
+            @click="timeRange = r.value"
+          >
+            {{ r.label }}
           </button>
         </div>
+        <button class="btn btn-primary" @click="exportData('csv')">匯出 CSV</button>
       </div>
-    </div>
+    </header>
 
     <div v-if="loading" class="loading-state">
       <div class="loading-spinner" />
@@ -455,468 +451,215 @@ onUnmounted(() => {
     </div>
 
     <div v-else-if="error" class="error-state">
-      <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+      <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10" />
         <line x1="12" x2="12" y1="8" y2="12" />
         <line x1="12" x2="12.01" y1="16" y2="16" />
       </svg>
       <span>{{ error }}</span>
-      <button class="btn-primary" @click="loadAnalytics">重試</button>
+      <button class="btn btn-primary" @click="loadAnalytics">重試</button>
     </div>
 
-    <div v-else class="content">
-      <!-- Summary Cards -->
-      <div class="summary-cards">
-        <div class="card">
-          <div class="card-header">
-            <h3>總會員數</h3>
-            <span class="icon members">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-            </span>
+    <div v-else class="bento">
+      <!-- 總會員數 + 成長趨勢 -->
+      <section class="card--ink hero span-7 rise" style="--i: 1">
+        <div class="cap-row">
+          <span class="eyebrow">總會員數 · {{ timeRangeLabel }}</span>
+          <span class="delta" :class="summary.memberGrowth >= 0 ? 'delta--up' : 'delta--down'">
+            {{ summary.memberGrowth >= 0 ? '↑' : '↓' }} {{ Math.abs(summary.memberGrowth) }}% 成長
+          </span>
+        </div>
+        <div class="hero__num">
+          <span class="display-number">{{ formatNumber(summary.totalMembers) }}</span>
+        </div>
+        <div class="hero__chart">
+          <p class="eyebrow">會員成長趨勢</p>
+          <div class="chart-body chart-body--ink">
+            <canvas ref="memberGrowthChartRef" role="img" aria-label="會員成長趨勢圖" />
           </div>
-          <div class="card-body">
-            <div class="value">{{ formatNumber(summary.totalMembers) }}</div>
-            <div class="change" :class="summary.memberGrowth >= 0 ? 'positive' : 'negative'">
-              {{ summary.memberGrowth >= 0 ? '+' : '' }}{{ summary.memberGrowth }}% 成長
+        </div>
+      </section>
+
+      <div class="span-5 stack rise" style="--i: 2">
+        <section class="card card-pad grow">
+          <span class="stat__label">
+            <span class="stat__icon stat__icon--success">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="m9 11 3 3L22 4" /></svg>
+            </span>
+            活躍會員
+          </span>
+          <div class="active-body">
+            <div class="ring-center">
+              <svg class="ring" viewBox="0 0 84 84" style="--size: 84px; --stroke: 9px" aria-hidden="true">
+                <circle class="ring-track" cx="42" cy="42" r="36" />
+                <circle
+                  class="ring-fill"
+                  cx="42"
+                  cy="42"
+                  r="36"
+                  transform="rotate(-90 42 42)"
+                  stroke="var(--color-success)"
+                  :stroke-dasharray="RING_C"
+                  :stroke-dashoffset="RING_C * (1 - Math.min(summary.activeRate, 100) / 100)"
+                  style="animation: none"
+                />
+              </svg>
+              <span>{{ Math.round(summary.activeRate) }}%</span>
+            </div>
+            <div>
+              <div class="big">{{ formatNumber(summary.activeMembers) }}</div>
+              <span class="caption">{{ summary.activeRate }}% 活躍率</span>
+            </div>
+          </div>
+        </section>
+        <div class="duo grow">
+          <section class="card card-pad">
+            <span class="stat__label">
+              <span class="stat__icon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" x2="19" y1="8" y2="14" /><line x1="22" x2="16" y1="11" y2="11" /></svg>
+              </span>
+              新增會員
+            </span>
+            <div>
+              <div class="big">{{ formatNumber(summary.newMembers) }}</div>
+              <span class="caption">本期新增</span>
+            </div>
+          </section>
+          <section class="card card-pad">
+            <span class="stat__label">
+              <span class="stat__icon stat__icon--error">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="17" x2="22" y1="11" y2="11" /></svg>
+              </span>
+              流失率
+            </span>
+            <div>
+              <div class="big big--error">{{ summary.churnRate }}%</div>
+              <span class="caption">{{ formatNumber(summary.churnedMembers) }} 流失</span>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- 營收趨勢 -->
+      <section class="card card-pad span-7 rise" style="--i: 3">
+        <div class="card__header">
+          <h2 class="card__title">營收趨勢</h2>
+          <span class="caption">單位：NT$</span>
+        </div>
+        <div class="chart-body">
+          <canvas ref="revenueTrendChartRef" role="img" aria-label="營收趨勢圖" />
+        </div>
+      </section>
+
+      <!-- 會員狀態分佈 -->
+      <section class="card card-pad span-5 rise" style="--i: 4">
+        <div class="card__header">
+          <h2 class="card__title">會員狀態分佈</h2>
+        </div>
+        <div v-if="memberStatusList.length" class="donut-row">
+          <div class="donut">
+            <canvas ref="memberStatusChartRef" role="img" aria-label="會員狀態分佈圖" />
+          </div>
+          <div class="donut-list">
+            <div v-for="s in memberStatusList" :key="s.key" class="lg">
+              <span class="dot" :style="{ background: s.color }" />
+              <span class="lg__n">{{ s.name }}</span>
+              <b>{{ formatNumber(s.count) }}</b>
+              <span class="lg__p">{{ s.pct }}%</span>
             </div>
           </div>
         </div>
+        <div v-else class="no-data">暫無數據</div>
+      </section>
 
-        <div class="card">
-          <div class="card-header">
-            <h3>活躍會員</h3>
-            <span class="icon active">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                <path d="m9 11 3 3L22 4" />
-              </svg>
-            </span>
-          </div>
-          <div class="card-body">
-            <div class="value">{{ formatNumber(summary.activeMembers) }}</div>
-            <div class="meta">{{ summary.activeRate }}% 活躍率</div>
-          </div>
+      <!-- 合約類型分佈 -->
+      <section class="card card-pad span-4 rise" style="--i: 5">
+        <div class="card__header">
+          <h2 class="card__title">合約類型分佈</h2>
         </div>
+        <template v-if="contractTypeList.length">
+          <div class="split" role="img" aria-label="合約類型分佈">
+            <span v-for="s in contractTypeList" :key="s.key" :style="{ flex: s.count || 0.001, background: s.color }" />
+          </div>
+          <div v-for="s in contractTypeList" :key="s.key" class="lg">
+            <span class="dot" :style="{ background: s.color }" />
+            <span class="lg__n">{{ s.name }}</span>
+            <b>{{ formatNumber(s.count) }}</b>
+            <span class="lg__p">{{ s.pct }}%</span>
+          </div>
+        </template>
+        <div v-else class="no-data">暫無數據</div>
+      </section>
 
-        <div class="card">
-          <div class="card-header">
-            <h3>新增會員</h3>
-            <span class="icon new">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <line x1="19" x2="19" y1="8" y2="14" />
-                <line x1="22" x2="16" y1="11" y2="11" />
-              </svg>
-            </span>
-          </div>
-          <div class="card-body">
-            <div class="value">{{ formatNumber(summary.newMembers) }}</div>
-            <div class="meta">本期新增</div>
-          </div>
+      <!-- 年齡分佈 -->
+      <section class="card card-pad span-4 rise" style="--i: 6">
+        <div class="card__header">
+          <h2 class="card__title">年齡分佈</h2>
         </div>
+        <div class="chart-body chart-body--sm">
+          <canvas ref="ageDistributionChartRef" role="img" aria-label="年齡分佈圖" />
+        </div>
+      </section>
 
-        <div class="card">
-          <div class="card-header">
-            <h3>流失率</h3>
-            <span class="icon churn">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <line x1="17" x2="22" y1="11" y2="11" />
-              </svg>
-            </span>
-          </div>
-          <div class="card-body">
-            <div class="value">{{ summary.churnRate }}%</div>
-            <div class="meta">{{ formatNumber(summary.churnedMembers) }} 流失</div>
-          </div>
+      <!-- 性別分佈 -->
+      <section class="card card-pad span-4 rise" style="--i: 7">
+        <div class="card__header">
+          <h2 class="card__title">性別分佈</h2>
         </div>
-      </div>
+        <template v-if="genderList.length">
+          <div class="split" role="img" aria-label="性別分佈">
+            <span v-for="s in genderList" :key="s.key" :style="{ flex: s.count || 0.001, background: s.color }" />
+          </div>
+          <div v-for="s in genderList" :key="s.key" class="lg">
+            <span class="dot" :style="{ background: s.color }" />
+            <span class="lg__n">{{ s.name }}</span>
+            <b>{{ formatNumber(s.count) }}</b>
+            <span class="lg__p">{{ s.pct }}%</span>
+          </div>
+        </template>
+        <div v-else class="no-data">暫無數據</div>
+      </section>
 
-      <!-- Charts Row 1 -->
-      <div class="charts-row">
-        <!-- Member Growth Chart -->
-        <div class="chart-container">
-          <div class="chart-header">
-            <h3>會員成長趨勢</h3>
-          </div>
-          <div class="chart-body">
-            <canvas ref="memberGrowthChartRef" />
-          </div>
+      <!-- 熱門會籍方案 -->
+      <section class="table-card span-12 rise" style="--i: 8">
+        <div class="table-toolbar">
+          <h2 class="card__title">熱門會籍方案</h2>
         </div>
-
-        <!-- Member Status Distribution -->
-        <div class="chart-container">
-          <div class="chart-header">
-            <h3>會員狀態分佈</h3>
-          </div>
-          <div class="chart-body">
-            <canvas ref="memberStatusChartRef" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Charts Row 2 -->
-      <div class="charts-row">
-        <!-- Contract Type Distribution -->
-        <div class="chart-container">
-          <div class="chart-header">
-            <h3>合約類型分佈</h3>
-          </div>
-          <div class="chart-body">
-            <canvas ref="contractTypeChartRef" />
-          </div>
-        </div>
-
-        <!-- Revenue Trend -->
-        <div class="chart-container">
-          <div class="chart-header">
-            <h3>營收趨勢</h3>
-          </div>
-          <div class="chart-body">
-            <canvas ref="revenueTrendChartRef" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Charts Row 3: Demographics -->
-      <div class="charts-row">
-        <!-- Age Distribution -->
-        <div class="chart-container">
-          <div class="chart-header">
-            <h3>年齡分佈</h3>
-          </div>
-          <div class="chart-body">
-            <canvas ref="ageDistributionChartRef" />
-          </div>
-        </div>
-
-        <!-- Gender Distribution -->
-        <div class="chart-container">
-          <div class="chart-header">
-            <h3>性別分佈</h3>
-          </div>
-          <div class="chart-body">
-            <canvas ref="genderChartRef" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Top Plans Table -->
-      <div class="table-card">
-        <div class="table-header">
-          <h3>熱門會籍方案</h3>
-        </div>
-        <div class="table-body">
-          <table v-if="topPlans.length > 0" class="data-table">
-            <thead>
-              <tr>
-                <th>排名</th>
-                <th>方案名稱</th>
-                <th>會員數</th>
-                <th>佔比</th>
-                <th>總價值</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(plan, index) in topPlans" :key="plan.id">
-                <td class="rank">
-                  <span :class="['rank-badge', `rank-${index + 1}`]">{{ index + 1 }}</span>
-                </td>
-                <td>{{ plan.name }}</td>
-                <td>{{ formatNumber(plan.memberCount) }}</td>
-                <td>{{ plan.percentage }}%</td>
-                <td>{{ formatCurrency(plan.monthlyRevenue) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div v-else class="no-data">暫無方案數據</div>
-        </div>
-      </div>
+        <table v-if="topPlans.length > 0" class="table">
+          <thead>
+            <tr>
+              <th>排名</th>
+              <th>方案名稱</th>
+              <th class="col-num">會員數</th>
+              <th>佔比</th>
+              <th class="col-num">總價值</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(plan, index) in topPlans" :key="plan.id">
+              <td><span class="rank" :class="{ top: index < 3 }">{{ index + 1 }}</span></td>
+              <td class="strong">{{ plan.name }}</td>
+              <td class="col-num">{{ formatNumber(plan.memberCount) }}</td>
+              <td>
+                <div class="share">
+                  <div class="progress"><span :style="{ width: `${(plan.memberCount / maxPlanCount) * 100}%` }" /></div>
+                  <b>{{ plan.percentage }}%</b>
+                </div>
+              </td>
+              <td class="col-num strong">{{ formatCurrency(plan.monthlyRevenue) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div v-else class="no-data">暫無方案數據</div>
+      </section>
     </div>
   </div>
 </template>
 
 <style scoped>
-.member-analytics-page {
-  padding: var(--space-xl);
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-xl);
-  flex-wrap: wrap;
-  gap: var(--space-md);
-}
-
-.header-content h1 {
-  font-size: 24px;
-  font-weight: 600;
-  margin: 0 0 var(--space-xs) 0;
-  color: var(--color-text-primary);
-}
-
-.subtitle {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
 .header-actions {
-  display: flex;
-  gap: var(--space-md);
   align-items: center;
-}
-
-.time-range-select {
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.time-range-select:focus {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
-.btn-secondary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) ease;
-}
-
-.btn-secondary:hover {
-  background: var(--color-bg-tertiary);
-  border-color: var(--color-accent);
-}
-
-.btn-primary {
-  padding: var(--space-sm) var(--space-lg);
-  background: var(--color-accent);
-  color: white;
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.summary-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--space-lg);
-  margin-bottom: var(--space-xl);
-}
-
-.card {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-  border: 1px solid var(--color-border);
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-md);
-}
-
-.card-header h3 {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  margin: 0;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.icon.members {
-  background: rgba(0, 122, 255, 0.1);
-  color: #007aff;
-}
-
-.icon.active {
-  background: rgba(52, 199, 89, 0.1);
-  color: #34c759;
-}
-
-.icon.new {
-  background: rgba(88, 86, 214, 0.1);
-  color: #5856d6;
-}
-
-.icon.churn {
-  background: rgba(255, 59, 48, 0.1);
-  color: #ff3b30;
-}
-
-.card-body .value {
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-xs);
-}
-
-.card-body .change {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.change.positive {
-  color: #34c759;
-}
-
-.change.negative {
-  color: #ff3b30;
-}
-
-.card-body .meta {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-.charts-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-  gap: var(--space-lg);
-  margin-bottom: var(--space-xl);
-}
-
-.chart-container {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-  border: 1px solid var(--color-border);
-}
-
-.chart-header {
-  margin-bottom: var(--space-md);
-}
-
-.chart-header h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.chart-body {
-  position: relative;
-  height: 280px;
-}
-
-.table-card {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-  overflow: hidden;
-}
-
-.table-header {
-  padding: var(--space-lg);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.table-header h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.table-body {
-  padding: var(--space-lg);
-}
-
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.data-table th {
-  background: var(--color-bg-tertiary);
-  padding: var(--space-md);
-  text-align: left;
-  font-weight: 600;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  border-bottom: 2px solid var(--color-border);
-}
-
-.data-table td {
-  padding: var(--space-md);
-  border-bottom: 1px solid var(--color-divider);
-  font-size: 14px;
-  color: var(--color-text-primary);
-}
-
-.rank-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-}
-
-.rank-badge.rank-1 {
-  background: linear-gradient(135deg, #ffd700, #ffb700);
-  color: #7a5c00;
-}
-
-.rank-badge.rank-2 {
-  background: linear-gradient(135deg, #c0c0c0, #a0a0a0);
-  color: #505050;
-}
-
-.rank-badge.rank-3 {
-  background: linear-gradient(135deg, #cd7f32, #b87333);
-  color: white;
-}
-
-.no-data {
-  text-align: center;
-  padding: var(--space-2xl);
-  color: var(--color-text-tertiary);
+  flex-wrap: wrap;
 }
 
 .loading-state,
@@ -927,51 +670,247 @@ onUnmounted(() => {
   justify-content: center;
   gap: var(--space-md);
   padding: var(--space-4xl);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--color-border);
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--color-bg-tertiary);
   border-top-color: var(--color-accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
 .error-state {
-  color: var(--color-error);
+  color: var(--color-error-ink);
 }
 
-.error-state svg {
-  opacity: 0.5;
+.cap-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-/* Responsive */
-@media (max-width: 768px) {
-  .member-analytics-page {
-    padding: var(--space-md);
-  }
+.hero {
+  display: flex;
+  flex-direction: column;
+  min-height: 330px;
+  padding: 24px;
+}
 
-  .page-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
+.hero__num {
+  margin: 10px 0 8px;
+}
 
-  .header-actions {
-    justify-content: space-between;
-  }
+.hero__chart {
+  margin-top: auto;
+}
 
-  .charts-row {
-    grid-template-columns: 1fr;
-  }
+.chart-body {
+  position: relative;
+  height: 220px;
+}
 
-  .card-body .value {
-    font-size: 24px;
+.chart-body--ink {
+  height: 150px;
+}
+
+.chart-body--sm {
+  height: 190px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap);
+}
+
+.grow {
+  flex: 1;
+}
+
+.duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--card-gap);
+}
+
+.duo .card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.stat__icon--success {
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
+}
+
+.stat__icon--error {
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
+}
+
+.big {
+  font: 700 40px/1 var(--font-display);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.big--error {
+  color: var(--color-error-ink);
+}
+
+.active-body {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 10px;
+}
+
+.ring-center {
+  position: relative;
+  flex-shrink: 0;
+  width: 84px;
+  height: 84px;
+}
+
+.ring-center span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ring-fill {
+  transition: stroke-dashoffset 600ms var(--ease-out);
+}
+
+.donut-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.donut {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  flex-shrink: 0;
+}
+
+.donut-list {
+  flex: 1;
+  min-width: 0;
+}
+
+.lg {
+  display: flex;
+  align-items: center;
+  padding: 9px 0;
+  font-size: 14px;
+}
+
+.lg + .lg {
+  border-top: 1px solid var(--color-divider);
+}
+
+.lg__n {
+  flex: 1;
+}
+
+.lg b {
+  font-variant-numeric: tabular-nums;
+}
+
+.lg__p {
+  width: 56px;
+  text-align: right;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+.split {
+  display: flex;
+  height: 14px;
+  gap: 3px;
+  margin: 4px 0 10px;
+}
+
+.split span {
+  display: block;
+  border-radius: 9px;
+}
+
+.rank {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+}
+
+.rank.top {
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+}
+
+.share {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.share .progress {
+  width: 120px;
+  height: 8px;
+}
+
+.share .progress span {
+  background: var(--color-accent);
+}
+
+.share b,
+.strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.table td {
+  height: 58px;
+}
+
+.no-data {
+  padding: var(--space-xl);
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+
+@media (max-width: 1024px) {
+  .hero,
+  .stack {
+    grid-column: 1 / -1;
   }
 }
 </style>

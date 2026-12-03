@@ -53,6 +53,9 @@ const maxWidthMap = {
       <div v-if="modelValue" class="modal-overlay" @click.self="close">
         <div
           class="modal-container"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="title"
           :style="{ maxWidth: maxWidthMap[maxWidth] }"
         >
           <!-- Header -->
@@ -62,8 +65,8 @@ const maxWidthMap = {
                 <h2 v-if="title" class="modal-title">{{ title }}</h2>
               </slot>
             </div>
-            <button class="modal-close" @click="close">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <button class="icon-btn modal-close" type="button" aria-label="關閉" @click="close">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M18 6 6 18" /><path d="m6 6 12 12" />
               </svg>
             </button>
@@ -88,8 +91,8 @@ const maxWidthMap = {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(4px);
+  background: rgba(28, 28, 30, 0.32);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -98,11 +101,11 @@ const maxWidthMap = {
 
 .modal-container {
   background: var(--color-bg-primary);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-2xl);
   width: 90%;
   max-height: 90vh;
   overflow: hidden;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
 }
@@ -111,8 +114,7 @@ const maxWidthMap = {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--space-xl);
-  border-bottom: 1px solid var(--color-divider);
+  padding: 22px 24px 6px;
   flex-shrink: 0;
 }
 
@@ -125,34 +127,20 @@ const maxWidthMap = {
 }
 
 .modal-title {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
   color: var(--color-text-primary);
   margin: 0;
 }
 
 .modal-close {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-secondary);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
 }
 
-.modal-close:hover {
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-primary);
-}
-
 .modal-body {
-  padding: var(--space-xl);
+  padding: 12px 24px 24px;
   overflow-y: auto;
   flex: 1;
 }
@@ -160,10 +148,9 @@ const maxWidthMap = {
 .modal-footer {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-md);
-  padding: var(--space-lg) var(--space-xl);
-  border-top: 1px solid var(--color-divider);
-  background: var(--color-bg-secondary);
+  gap: 8px;
+  padding: 16px 24px 20px;
+  background: var(--color-bg-quaternary);
   flex-shrink: 0;
 }
 
@@ -199,7 +186,8 @@ const maxWidthMap = {
   .modal-header,
   .modal-body,
   .modal-footer {
-    padding: var(--space-lg);
+    padding-left: var(--space-lg);
+    padding-right: var(--space-lg);
   }
 }
 </style>

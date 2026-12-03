@@ -77,7 +77,7 @@ describe('hr/job-titles/new.vue', () => {
     await name!.setValue(' 店長 ')
     await code!.setValue('MANAGER')
     // tick the first permission checkbox
-    await wrapper.find('.action-checkbox input[type="checkbox"]').setValue(true)
+    await wrapper.find('input[data-testid="action-checkbox"]').setValue(true)
     await submit(wrapper)
 
     expect(mockCreateJobTitle).toHaveBeenCalledTimes(1)
@@ -118,7 +118,7 @@ describe('hr/job-titles/[id]/edit.vue', () => {
     mockUpdateJobTitle.mockResolvedValue(stored)
   })
 
-  const permissionBoxes = (w: VueWrapper) => w.findAll('.action-checkbox input[type="checkbox"]')
+  const permissionBoxes = (w: VueWrapper) => w.findAll('input[data-testid="action-checkbox"]')
 
   it('loads the saved camelCase permissionsConfig into the checkboxes', async () => {
     const wrapper = await mountForm(JobTitleEdit)

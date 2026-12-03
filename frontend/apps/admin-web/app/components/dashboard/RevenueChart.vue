@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
  * Revenue Chart Component
- * 營收趨勢折線/長條圖
+ * 營收分佈（分店）長條圖，Chart.js 軟式樣式
  */
 
+import { Chart, type ChartConfiguration } from 'chart.js'
+import '~/composables/useCharts' // registers the chart.js parts
+import { chartColors, roundedBar, softChartOptions, valueLabels, withAlpha } from '~/utils/chartTheme'
 import type { DashboardKPIs } from '~/composables/useDashboard'
 
 interface Props {
@@ -13,80 +16,90 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  chartType: 'line',
+  chartType: 'bar',
   loading: false
 })
 
-const { createLineChart, createBarChart, destroyChart, formatCurrency } = useCharts()
+const formatCurrency = (value: number) => `NT$${value.toLocaleString('zh-TW', { maximumFractionDigits: 0 })}`
+// compact label above each bar, e.g. 51.2萬
+const compact = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}萬` : v.toLocaleString('zh-TW'))
 
 const chartCanvas = ref<HTMLCanvasElement | null>(null)
-const chartId = 'revenue-chart'
+let chart: Chart | null = null
 
-// 生成營收趨勢數據 (基於分店數據)
+// 生成營收分佈數據 (基於分店數據)
 const chartData = computed(() => {
-  if (!props.kpis?.revenue.by_branch) {
-    return { labels: [], data: [] }
-  }
-
-  const branches = props.kpis.revenue.by_branch
   const labels: string[] = []
   const data: number[] = []
-  for (let i = 0; i < branches.length; i++) {
-    const b = branches[i]
-    if (b) {
-      labels.push(b.branch_name)
-      data.push(parseFloat(b.revenue as any) || 0)
-    }
+  for (const b of props.kpis?.revenue.by_branch ?? []) {
+    labels.push(b.branch_name)
+    data.push(parseFloat(b.revenue as any) || 0)
   }
   return { labels, data }
 })
 
-// 渲染圖表
-const renderChart = () => {
-  if (!chartCanvas.value || props.loading) return
-
-  const { labels, data } = chartData.value
-
-  if (labels.length === 0) {
-    destroyChart(chartId)
-    return
-  }
-
-  if (props.chartType === 'bar') {
-    createBarChart(chartCanvas.value, chartId, {
-      labels,
-      datasets: [{
-        label: '營收',
-        data
-      }],
-      showLegend: false
-    })
-  } else {
-    createLineChart(chartCanvas.value, chartId, {
-      labels,
-      datasets: [{
-        label: '營收',
-        data,
-        fill: true
-      }],
-      showLegend: false
-    })
-  }
+const destroy = () => {
+  chart?.destroy()
+  chart = null
 }
 
-watch(() => [props.kpis, props.chartType], renderChart, { deep: true })
+const renderChart = () => {
+  destroy()
+  const canvas = chartCanvas.value
+  const ctx = canvas?.getContext('2d')
+  if (!canvas || !ctx || props.loading) return
+  const { labels, data } = chartData.value
+  if (labels.length === 0) return
+
+  const c = chartColors()
+  const max = Math.max(...data)
+  const isLine = props.chartType === 'line'
+  const dataset = isLine
+    ? {
+        data,
+        borderColor: c.primary,
+        borderWidth: 2.5,
+        tension: 0.4,
+        pointRadius: 0,
+        fill: true,
+        backgroundColor: (cx: any) => {
+          const area = cx.chart.chartArea
+          if (!area) return withAlpha(c.primary, 0.2)
+          const g = cx.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom)
+          g.addColorStop(0, withAlpha(c.primary, 0.28))
+          g.addColorStop(1, withAlpha(c.primary, 0))
+          return g
+        }
+      }
+    : {
+        data,
+        ...roundedBar(10),
+        // highest branch emphasised, the rest faded
+        backgroundColor: data.map(v => (v === max ? c.primary : withAlpha(c.primary, 0.28)))
+      }
+
+  chart = new Chart(ctx, {
+    type: isLine ? 'line' : 'bar',
+    data: { labels, datasets: [{ label: '營收', ...dataset }] },
+    options: softChartOptions({
+      plugins: { tooltip: { callbacks: { label: (i: any) => formatCurrency(i.parsed.y) } } },
+      scales: { y: { display: false, grid: { display: false }, beginAtZero: true } }
+    }),
+    plugins: [valueLabels(compact)]
+  } as ChartConfiguration)
+}
+
+watch(() => [props.kpis, props.chartType, props.loading], () => nextTick(renderChart), { deep: true })
 
 onMounted(() => {
   nextTick(renderChart)
 })
 
-onUnmounted(() => {
-  destroyChart(chartId)
-})
+onUnmounted(destroy)
 </script>
 
 <template>
-  <div class="revenue-chart-container">
+  <div class="revenue-chart-container card">
     <div class="chart-header">
       <h3 class="chart-title">營收分佈</h3>
       <div class="chart-legend">
@@ -117,9 +130,7 @@ onUnmounted(() => {
 
 <style scoped>
 .revenue-chart-container {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: var(--space-xl);
+  padding: 20px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -128,25 +139,27 @@ onUnmounted(() => {
 .chart-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-lg);
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 
 .chart-title {
-  font-size: 16px;
+  font-size: var(--fs-title-3);
   font-weight: 600;
   color: var(--color-text-primary);
   margin: 0;
 }
 
 .total-revenue {
-  font-size: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
 }
 
 .chart-wrapper {
   flex: 1;
-  min-height: 250px;
+  min-height: 240px;
   position: relative;
 }
 

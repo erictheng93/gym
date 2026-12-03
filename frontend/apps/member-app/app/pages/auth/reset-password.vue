@@ -24,7 +24,7 @@ const success = ref(false)
 // 密碼強度檢查
 const passwordStrength = computed(() => {
   const pwd = password.value
-  if (!pwd) return { level: 0, text: '', color: '' }
+  if (!pwd) return { level: 0, text: '' }
 
   let score = 0
   if (pwd.length >= 8) score++
@@ -33,11 +33,13 @@ const passwordStrength = computed(() => {
   if (/[a-z]/.test(pwd) && /[A-Z]/.test(pwd)) score++
   if (/[^a-zA-Z0-9]/.test(pwd)) score++
 
-  if (score <= 1) return { level: 1, text: '弱', color: '#ef4444' }
-  if (score <= 2) return { level: 2, text: '普通', color: '#f59e0b' }
-  if (score <= 3) return { level: 3, text: '良好', color: '#10b981' }
-  return { level: 4, text: '強', color: '#3b82f6' }
+  if (score <= 1) return { level: 1, text: '弱' }
+  if (score <= 2) return { level: 2, text: '普通' }
+  if (score <= 3) return { level: 3, text: '良好' }
+  return { level: 4, text: '強' }
 })
+
+const mismatch = computed(() => !!confirmPassword.value && password.value !== confirmPassword.value)
 
 const handleSubmit = async () => {
   error.value = ''
@@ -84,605 +86,154 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="reset-page">
-    <!-- 背景裝飾 -->
-    <div class="bg-decoration">
-      <div class="bg-gradient" />
-      <div class="bg-pattern" />
-      <div class="bg-glow" />
-    </div>
+  <main class="page--mobile stage">
+    <div class="topbar rise"><span /></div>
 
-    <!-- 主要內容 -->
-    <div class="reset-wrapper">
-      <!-- Header -->
-      <header class="reset-header">
-        <div class="header-content">
-          <div class="header-icon">
-            <svg v-if="!success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-            </svg>
-            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
+    <!-- Token 無效 -->
+    <section v-if="!token" class="card state rise">
+      <span class="state__art bad">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+      </span>
+      <h1>連結無效</h1>
+      <p>此重置連結無效或已過期。</p>
+      <NuxtLink to="/auth/forgot-password" class="btn btn-primary btn-large">重新申請</NuxtLink>
+    </section>
+
+    <!-- 成功狀態 -->
+    <section v-else-if="success" class="card state rise">
+      <span class="state__art ok">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>
+      </span>
+      <h1>密碼已更新</h1>
+      <p>您的密碼已成功重置。</p>
+      <NuxtLink to="/login" class="btn btn-primary btn-large">前往登入</NuxtLink>
+    </section>
+
+    <template v-else>
+      <span class="tile art rise" style="--i: 1">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 7a2 2 0 0 1 2 2m4 0a6 6 0 0 1-7.743 5.743L11 17H9v2H7v2H4a1 1 0 0 1-1-1v-2.586a1 1 0 0 1 .293-.707l5.964-5.964A6 6 0 1 1 21 9z" /></svg>
+      </span>
+      <h1 class="ptitle rise" style="--i: 2">設定新密碼</h1>
+      <p class="psub rise" style="--i: 3">請設定您的新密碼，之後即可用它登入。</p>
+
+      <form class="card cardform rise" style="--i: 4" @submit.prevent="handleSubmit">
+        <div class="field">
+          <label class="field__label" for="password">新密碼</label>
+          <div class="lead-in">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+            <input
+              id="password"
+              v-model="password"
+              class="input"
+              :type="showPassword ? 'text' : 'password'"
+              placeholder="至少 8 個字元"
+              autocomplete="new-password"
+            >
+            <button type="button" class="trail" :aria-label="showPassword ? '隱藏密碼' : '顯示密碼'" @click="showPassword = !showPassword">
+              <svg v-if="!showPassword" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><path d="m1 1 22 22" /></svg>
+            </button>
           </div>
-          <h1>{{ success ? '密碼重置成功' : '設定新密碼' }}</h1>
-          <p>{{ success ? '您現在可以使用新密碼登入' : '請設定您的新密碼' }}</p>
+
+          <!-- 密碼強度 -->
+          <div v-if="password" class="strength">
+            <div class="strength__bars">
+              <i v-for="n in 4" :key="n" :class="{ on: n <= passwordStrength.level }" />
+            </div>
+            <b>{{ passwordStrength.text }}</b>
+          </div>
+
+          <div class="reqs">
+            <span class="req" :class="{ met: password.length >= 8 }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>至少 8 個字元</span>
+            <span class="req" :class="{ met: /\d/.test(password) }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>包含數字</span>
+          </div>
         </div>
-      </header>
 
-      <!-- 表單卡片 -->
-      <main class="reset-card">
-        <!-- Token 無效 -->
-        <div v-if="!token" class="error-state">
-          <div class="error-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="10" />
-              <line x1="15" y1="9" x2="9" y2="15" />
-              <line x1="9" y1="9" x2="15" y2="15" />
-            </svg>
+        <div class="field">
+          <label class="field__label" for="confirmPassword">確認密碼</label>
+          <div class="lead-in">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+            <input
+              id="confirmPassword"
+              v-model="confirmPassword"
+              class="input"
+              :class="{ 'input--invalid': mismatch }"
+              :type="showConfirmPassword ? 'text' : 'password'"
+              placeholder="再次輸入密碼"
+              autocomplete="new-password"
+              :aria-invalid="mismatch"
+            >
+            <button type="button" class="trail" :aria-label="showConfirmPassword ? '隱藏密碼' : '顯示密碼'" @click="showConfirmPassword = !showConfirmPassword">
+              <svg v-if="!showConfirmPassword" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><path d="m1 1 22 22" /></svg>
+            </button>
           </div>
-          <h2>連結無效</h2>
-          <p>此重置連結無效或已過期。</p>
-          <NuxtLink to="/auth/forgot-password" class="action-btn">
-            重新申請
-          </NuxtLink>
+          <span v-if="mismatch" class="field__error" role="alert">密碼不一致</span>
         </div>
 
-        <!-- 成功狀態 -->
-        <div v-else-if="success" class="success-state">
-          <div class="success-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
-          </div>
-          <h2>密碼已更新</h2>
-          <p>您的密碼已成功重置。</p>
-          <NuxtLink to="/login" class="action-btn primary">
-            前往登入
-          </NuxtLink>
-        </div>
+        <p v-if="error && !mismatch" class="alert alert--error" role="alert">{{ error }}</p>
 
-        <!-- 表單 -->
-        <form v-else class="reset-form" @submit.prevent="handleSubmit">
-          <div class="input-group">
-            <label for="password">新密碼</label>
-            <div class="input-wrapper">
-              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              <input
-                id="password"
-                v-model="password"
-                :type="showPassword ? 'text' : 'password'"
-                placeholder="至少 8 個字元"
-                autocomplete="new-password"
-              >
-              <button
-                type="button"
-                class="password-toggle"
-                @click="showPassword = !showPassword"
-              >
-                <svg v-if="!showPassword" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                  <line x1="1" y1="1" x2="23" y2="23" />
-                </svg>
-              </button>
-            </div>
+        <button type="submit" class="btn btn-primary btn-large btn-block" :disabled="isLoading">
+          <span v-if="!isLoading">重置密碼</span>
+          <span v-else class="loading-spinner" />
+        </button>
+      </form>
+    </template>
 
-            <!-- 密碼強度 -->
-            <div v-if="password" class="password-strength">
-              <div class="strength-bar">
-                <div
-                  class="strength-fill"
-                  :style="{
-                    width: `${passwordStrength.level * 25}%`,
-                    backgroundColor: passwordStrength.color
-                  }"
-                />
-              </div>
-              <span class="strength-text" :style="{ color: passwordStrength.color }">
-                {{ passwordStrength.text }}
-              </span>
-            </div>
-          </div>
-
-          <div class="input-group">
-            <label for="confirmPassword">確認密碼</label>
-            <div class="input-wrapper">
-              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              <input
-                id="confirmPassword"
-                v-model="confirmPassword"
-                :type="showConfirmPassword ? 'text' : 'password'"
-                placeholder="再次輸入密碼"
-                autocomplete="new-password"
-              >
-              <button
-                type="button"
-                class="password-toggle"
-                @click="showConfirmPassword = !showConfirmPassword"
-              >
-                <svg v-if="!showConfirmPassword" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                  <line x1="1" y1="1" x2="23" y2="23" />
-                </svg>
-              </button>
-            </div>
-            <div v-if="confirmPassword && password !== confirmPassword" class="match-error">
-              密碼不一致
-            </div>
-          </div>
-
-          <div class="password-requirements">
-            <p>密碼要求：</p>
-            <ul>
-              <li :class="{ met: password.length >= 8 }">至少 8 個字元</li>
-              <li :class="{ met: /\d/.test(password) }">包含數字</li>
-            </ul>
-          </div>
-
-          <p v-if="error" class="error-message">{{ error }}</p>
-
-          <button type="submit" class="submit-btn" :disabled="isLoading">
-            <span v-if="!isLoading">重置密碼</span>
-            <span v-else class="loading-spinner" />
-          </button>
-        </form>
-      </main>
-
-      <!-- Footer -->
-      <footer class="reset-footer">
-        <p>© 2025 Gym Nexus. All rights reserved.</p>
-      </footer>
-    </div>
-  </div>
+    <p class="foot">© 2026 Gym Nexus. All rights reserved.</p>
+  </main>
 </template>
 
 <style scoped>
-/* ============================================
-   DESIGN SYSTEM - Premium Fitness Aesthetic
-   ============================================ */
-
-.reset-page {
-  --accent: #FF6B35;
-  --accent-light: #FF8F66;
-  --accent-dark: #E55A2B;
-  --accent-glow: rgba(255, 107, 53, 0.4);
-
-  --bg-deep: #0A0A0F;
-  --bg-card: #141419;
-  --bg-input: #1C1C24;
-  --bg-hover: #252530;
-
-  --text-primary: #FFFFFF;
-  --text-secondary: #8E8E9A;
-  --text-muted: #5A5A66;
-
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-medium: rgba(255, 255, 255, 0.12);
-
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
-
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+.stage { min-height: 100vh; min-height: 100dvh; padding: 8px 20px 32px; background: var(--color-bg-secondary); }
+.topbar { display: flex; align-items: center; padding: 14px 0 4px; min-height: 58px; }
+.tile {
+  width: 64px; height: 64px; border-radius: 20px; margin: 20px 0 4px;
+  display: grid; place-items: center;
+  background: var(--pastel-lavender); color: var(--pastel-lavender-ink);
 }
-
-/* Base Layout */
-.reset-page {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: var(--bg-deep);
-  position: relative;
-  overflow: hidden;
+.ptitle { font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; margin: 8px 0 6px; }
+.psub { font-size: 15px; color: var(--color-text-secondary); margin: 0 0 20px; line-height: 1.5; }
+.cardform { padding: 24px 20px; display: flex; flex-direction: column; gap: 20px; }
+.lead-in { position: relative; }
+.lead-in > svg:first-child {
+  position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+  color: var(--color-text-secondary); pointer-events: none;
 }
-
-/* Background Decoration */
-.bg-decoration {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.lead-in .input { padding-left: 44px; padding-right: 48px; }
+.lead-in .trail {
+  position: absolute; right: 2px; top: 0; width: 44px; height: 44px;
+  display: grid; place-items: center; border: 0; background: none;
+  color: var(--color-text-secondary); cursor: pointer;
 }
-
-.bg-gradient {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(255, 107, 53, 0.15) 0%, transparent 50%),
-    radial-gradient(ellipse 60% 40% at 100% 100%, rgba(255, 143, 102, 0.08) 0%, transparent 40%);
+.strength { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.strength__bars { display: flex; gap: 4px; flex: 1; }
+.strength__bars i { height: 5px; flex: 1; border-radius: 3px; background: var(--color-bg-tertiary); transition: background 0.25s ease-out; }
+.strength__bars i.on { background: var(--color-accent); }
+.strength b { font-size: 13px; min-width: 32px; color: var(--color-accent); }
+.reqs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.req {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border-radius: 99px; font-size: 13px; font-weight: 500;
+  background: var(--color-bg-tertiary); color: var(--color-text-secondary);
 }
+.req svg { display: none; }
+.req.met { background: var(--color-success-light); color: var(--color-success-ink); }
+.req.met svg { display: block; }
 
-.bg-pattern {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-  background-size: 60px 60px;
-  mask-image: radial-gradient(ellipse at center, black 20%, transparent 70%);
-}
-
-.bg-glow {
-  position: absolute;
-  top: -200px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 600px;
-  height: 600px;
-  background: radial-gradient(circle, var(--accent-glow) 0%, transparent 60%);
-  filter: blur(80px);
-  opacity: 0.5;
-}
-
-/* Content Wrapper */
-.reset-wrapper {
-  width: 100%;
-  max-width: 420px;
-  position: relative;
-  z-index: 1;
-  animation: fade-up 0.6s var(--ease-out) both;
-}
-
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* Header */
-.reset-header {
-  text-align: center;
-  margin-bottom: 24px;
-}
-
-.header-content {
-  padding-top: 8px;
-}
-
-.header-icon {
-  width: 56px;
-  height: 56px;
-  margin: 0 auto 16px;
-  color: var(--accent);
-}
-
-.header-icon svg {
-  width: 100%;
-  height: 100%;
-}
-
-.reset-header h1 {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 8px;
-}
-
-.reset-header p {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-/* Card */
-.reset-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
-  padding: 28px 24px;
-  backdrop-filter: blur(20px);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
-}
-
-/* Form */
-.reset-form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.input-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.input-group label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.input-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.input-icon {
-  position: absolute;
-  left: 14px;
-  width: 20px;
-  height: 20px;
-  color: var(--text-muted);
-  pointer-events: none;
-  transition: color 0.2s;
-}
-
-.input-wrapper:focus-within .input-icon {
-  color: var(--accent);
-}
-
-.input-wrapper input {
-  width: 100%;
-  padding: 14px 46px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  font-size: 16px;
-  color: var(--text-primary);
-  transition: all 0.2s var(--ease-out);
-  outline: none;
-}
-
-.input-wrapper input::placeholder {
-  color: var(--text-muted);
-}
-
-.input-wrapper input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
-}
-
-.password-toggle {
-  position: absolute;
-  right: 12px;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: color 0.2s;
-}
-
-.password-toggle:hover {
-  color: var(--text-secondary);
-}
-
-.password-toggle svg {
-  width: 20px;
-  height: 20px;
-}
-
-/* Password Strength */
-.password-strength {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.strength-bar {
-  flex: 1;
-  height: 4px;
-  background: var(--border-subtle);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.strength-fill {
-  height: 100%;
-  border-radius: 2px;
-  transition: all 0.3s ease;
-}
-
-.strength-text {
-  font-size: 12px;
-  font-weight: 500;
-  min-width: 32px;
-}
-
-.match-error {
-  font-size: 12px;
-  color: #ef4444;
-}
-
-/* Password Requirements */
-.password-requirements {
-  padding: 12px;
-  background: var(--bg-input);
-  border-radius: var(--radius-sm);
-}
-
-.password-requirements p {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin: 0 0 8px;
-}
-
-.password-requirements ul {
-  margin: 0;
-  padding: 0 0 0 16px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.password-requirements li {
-  margin-bottom: 4px;
-  transition: color 0.2s;
-}
-
-.password-requirements li.met {
-  color: #10b981;
-}
-
-.password-requirements li.met::marker {
-  content: '✓ ';
-}
-
-/* Error Message */
-.error-message {
-  font-size: 13px;
-  color: #FF4757;
-  text-align: center;
-  padding: 10px 14px;
-  background: rgba(255, 71, 87, 0.1);
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 71, 87, 0.2);
-  margin: 0;
-}
-
-/* Submit Button */
-.submit-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 16px 24px;
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 16px;
-  font-weight: 600;
-  color: white;
-  cursor: pointer;
-  transition: all 0.2s var(--ease-out);
-  box-shadow: 0 4px 16px rgba(255, 107, 53, 0.3);
-}
-
-.submit-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 24px rgba(255, 107, 53, 0.4);
-}
-
-.submit-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
+.state { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 24px 28px; margin-top: 24px; }
+.state h1 { font-size: 22px; font-weight: 700; }
+.state p { margin: 0; font-size: 15px; color: var(--color-text-secondary); line-height: 1.55; max-width: 300px; }
+.state .btn { margin-top: 16px; min-width: 200px; }
+.state__art { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 8px; }
+.ok { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.bad { background: var(--color-error-light); color: var(--color-error-ink); }
+.foot { text-align: center; font-size: 12px; color: var(--color-text-secondary); margin: 28px 0 0; }
 
 .loading-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.4); border-top-color: #fff;
+  animation: spin 0.7s linear infinite;
 }
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Success/Error States */
-.success-state,
-.error-state {
-  text-align: center;
-  padding: 16px 0;
-}
-
-.success-icon,
-.error-icon {
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 20px;
-}
-
-.success-icon {
-  color: #10b981;
-}
-
-.error-icon {
-  color: #ef4444;
-}
-
-.success-icon svg,
-.error-icon svg {
-  width: 100%;
-  height: 100%;
-}
-
-.success-state h2,
-.error-state h2 {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 12px;
-}
-
-.success-state p,
-.error-state p {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin: 0 0 24px;
-}
-
-.action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 24px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-medium);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-  text-decoration: none;
-  transition: all 0.2s;
-}
-
-.action-btn:hover {
-  background: var(--bg-hover);
-}
-
-.action-btn.primary {
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
-  border: none;
-  color: white;
-}
-
-.action-btn.primary:hover {
-  transform: translateY(-2px);
-}
-
-/* Footer */
-.reset-footer {
-  text-align: center;
-  margin-top: 24px;
-}
-
-.reset-footer p {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-/* Safe Area */
-@supports (padding: env(safe-area-inset-bottom)) {
-  .reset-page {
-    padding-bottom: calc(24px + env(safe-area-inset-bottom));
-  }
-}
+@media (prefers-reduced-motion: reduce) { .loading-spinner { animation: none; } }
 </style>

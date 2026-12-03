@@ -49,442 +49,113 @@ const funnelData = computed(() => {
 const maxFunnelCount = computed(() => {
   return Math.max(...funnelData.value.map(f => f.count), 1)
 })
+
+const pct = (n: number) => (stats.value?.total ? ((n / stats.value.total) * 100).toFixed(1) : '0.0')
+const conversionRate = computed(() => Number(stats.value?.conversionRate ?? 0))
+
+// In-progress stages fade out in blue; outcomes get semantic colours
+const barStyle = (status: string, index: number) => {
+  const color = status === 'CONVERTED' ? 'var(--color-success)' : status === 'LOST' ? 'var(--color-error)' : 'var(--color-primary)'
+  return { background: `linear-gradient(90deg, color-mix(in srgb, ${color} 80%, transparent), ${color})`, opacity: status === 'CONVERTED' || status === 'LOST' ? 1 : 1 - index * 0.13 }
+}
+const countColor = (status: string) => status === 'CONVERTED' ? 'var(--color-success-ink)' : status === 'LOST' ? 'var(--color-error-ink)' : 'inherit'
 </script>
 
 <template>
-  <PageContainer class="analytics-page">
-    <!-- Header -->
-    <header class="page-header">
-      <div class="header-content">
-        <NuxtLink to="/leads" class="back-link">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
+  <div class="page">
+    <header class="page-header rise">
+      <div>
+        <NuxtLink to="/leads" class="crumb">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>
           潛在客戶
         </NuxtLink>
-        <h1 class="text-headline">數據分析</h1>
-        <p class="text-body text-secondary">潛在客戶各階段分佈與轉換率</p>
+        <h1 class="page-header__title">數據分析</h1>
+        <p class="page-header__subtitle">潛在客戶各階段分佈與轉換率</p>
       </div>
-      <div class="header-actions">
-        <select v-model="selectedBranch" class="input period-select">
+      <div class="page-header__actions">
+        <select v-model="selectedBranch" class="select select--pill">
           <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
-          <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-            {{ branch.name }}
-          </option>
+          <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
         </select>
       </div>
     </header>
 
-    <!-- Loading State -->
     <LoadingState v-if="isLoading" />
 
-    <template v-else-if="stats">
-      <!-- Summary Stats -->
-      <section class="stats-section">
-        <div class="stat-card">
-          <div class="stat-icon" style="background: rgba(0, 122, 255, 0.1); color: #007aff;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-          </div>
-          <div class="stat-content">
-            <span class="stat-label">總潛在客戶</span>
-            <span class="stat-value">{{ stats.total }}</span>
-          </div>
+    <div v-else-if="stats" class="bento">
+      <section class="card--ink hero span-5 rise" style="--i: 1">
+        <div class="cap-row">
+          <span class="eyebrow">轉換率</span>
+          <span class="caption">{{ convertedCount }} / {{ stats.total }} 位</span>
         </div>
-
-        <div class="stat-card">
-          <div class="stat-icon" style="background: rgba(52, 199, 89, 0.1); color: #34c759;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </div>
-          <div class="stat-content">
-            <span class="stat-label">已轉換</span>
-            <span class="stat-value">{{ convertedCount }}</span>
-          </div>
-        </div>
-
-        <div class="stat-card">
-          <div class="stat-icon" style="background: rgba(175, 82, 222, 0.1); color: #af52de;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-            </svg>
-          </div>
-          <div class="stat-content">
-            <span class="stat-label">轉換率</span>
-            <span class="stat-value">{{ stats.conversionRate }}%</span>
-          </div>
-        </div>
-
-        <div class="stat-card">
-          <div class="stat-icon" style="background: rgba(255, 149, 0, 0.1); color: #ff9500;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <line x1="15" x2="9" y1="9" y2="15" />
-              <line x1="9" x2="15" y1="9" y2="15" />
-            </svg>
-          </div>
-          <div class="stat-content">
-            <span class="stat-label">已流失</span>
-            <span class="stat-value">{{ lostCount }}</span>
-          </div>
-        </div>
+        <div><span class="display-number">{{ stats.conversionRate }}<small>%</small></span></div>
+        <div class="progress ink-track"><span :style="{ width: `${Math.min(conversionRate, 100)}%` }" /></div>
       </section>
 
-      <!-- Charts Grid -->
-      <div class="charts-grid">
-        <!-- Pipeline Funnel -->
-        <section class="chart-card card full-width">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />
-            </svg>
-            各階段分佈
-          </h3>
-          <div v-if="stats.total > 0" class="funnel-chart">
-            <div
-              v-for="(item, index) in funnelData"
-              :key="item.status"
-              class="funnel-item"
-            >
-              <div class="funnel-label">
-                <span class="funnel-step">{{ index + 1 }}</span>
-                <span>{{ item.label }}</span>
-              </div>
-              <div class="funnel-bar-container">
-                <div
-                  class="funnel-bar"
-                  :style="{ width: `${(item.count / maxFunnelCount) * 100}%` }"
-                ></div>
-              </div>
-              <span class="funnel-count">{{ item.count }}</span>
-            </div>
-          </div>
-          <EmptyState v-else title="暫無資料" icon="chart" />
+      <div class="span-7 trio rise" style="--i: 2">
+        <section class="card card-pad">
+          <span class="stat__label"><span class="stat__icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg></span>總潛在客戶</span>
+          <div class="big">{{ stats.total }}</div>
+        </section>
+        <section class="card card-pad">
+          <span class="stat__label"><span class="stat__icon ok"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg></span>已轉換</span>
+          <div class="big" style="color: var(--color-success-ink)">{{ convertedCount }}</div>
+        </section>
+        <section class="card card-pad">
+          <span class="stat__label"><span class="stat__icon bad"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="15" x2="9" y1="9" y2="15" /><line x1="9" x2="15" y1="9" y2="15" /></svg></span>已流失</span>
+          <div class="big" style="color: var(--color-error-ink)">{{ lostCount }}</div>
         </section>
       </div>
-    </template>
+
+      <section class="card card-pad span-12 rise" style="--i: 3">
+        <div class="card__header" style="margin-bottom: 4px">
+          <h2 class="card__title">各階段分佈</h2>
+          <span class="caption">長條長度為該階段人數，百分比為佔總潛在客戶</span>
+        </div>
+        <template v-if="stats.total > 0">
+          <template v-for="(item, index) in funnelData" :key="item.status">
+            <div v-if="item.status === 'CONVERTED'" class="fn-sep" />
+            <div class="fn">
+              <span class="fn__s">{{ index + 1 }}</span>
+              <span class="fn__label">{{ item.label }}</span>
+              <div class="fn__t">
+                <span :style="{ '--i': index, width: `${(item.count / maxFunnelCount) * 100}%`, ...barStyle(item.status, index) }" />
+              </div>
+              <b :style="{ color: countColor(item.status) }">{{ item.count }}</b>
+              <span class="fn__p">{{ pct(item.count) }}%</span>
+            </div>
+          </template>
+        </template>
+        <EmptyState v-else title="暫無資料" icon="chart" />
+      </section>
+    </div>
     <EmptyState v-else title="無法載入統計資料" icon="chart" />
-  </PageContainer>
+  </div>
 </template>
 
 <style scoped>
-.analytics-page {
-  max-width: 1200px;
-  margin: 0 auto;
-}
-
-/* Header */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-2xl);
-  animation: fadeIn 0.6s var(--ease-out) backwards;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-
-.back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  color: var(--color-accent);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  margin-bottom: var(--space-md);
-  transition: opacity var(--duration-fast);
-}
-
-.back-link:hover {
-  opacity: 0.7;
-}
-
-.period-select {
-  min-width: 140px;
-}
-
-/* Stats Section */
-.stats-section {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-lg);
-  margin-bottom: var(--space-2xl);
-}
-
-.stat-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.stat-card:nth-child(1) { animation-delay: 0.1s; }
-.stat-card:nth-child(2) { animation-delay: 0.15s; }
-.stat-card:nth-child(3) { animation-delay: 0.2s; }
-.stat-card:nth-child(4) { animation-delay: 0.25s; }
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.stat-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.stat-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.stat-label {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.stat-value {
-  font-size: 28px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-/* Charts Grid */
-.charts-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
-}
-
-.chart-card {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) 0.3s backwards;
-}
-
-.chart-card.full-width {
-  grid-column: 1 / -1;
-}
-
-.card-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: var(--space-xl);
-}
-
-.card-title svg {
-  color: var(--color-accent);
-}
-
-/* Source Chart */
-.source-chart {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.source-bar-item {
-  display: grid;
-  grid-template-columns: 120px 1fr 50px;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.source-label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 14px;
-}
-
-.source-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.source-bar {
-  height: 24px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.source-bar-fill {
-  height: 100%;
-  border-radius: var(--radius-md);
-  transition: width 0.5s var(--ease-out);
-}
-
-.source-count {
-  font-size: 14px;
-  font-weight: 600;
-  text-align: right;
-}
-
-/* Funnel Chart */
-.funnel-chart {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.funnel-item {
-  display: grid;
-  grid-template-columns: 120px 1fr 50px;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.funnel-label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 14px;
-}
-
-.funnel-step {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.funnel-bar-container {
-  height: 32px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.funnel-bar {
-  height: 100%;
-  background: linear-gradient(90deg, #007aff, #5856d6);
-  border-radius: var(--radius-md);
-  transition: width 0.5s var(--ease-out);
-}
-
-.funnel-count {
-  font-size: 14px;
-  font-weight: 600;
-  text-align: right;
-}
-
-/* Conversion Table */
-.conversion-table {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-
-.table-header {
-  display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr 1fr 1fr;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-bg-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-}
-
-.table-row {
-  display: grid;
-  grid-template-columns: 1.5fr 1fr 1fr 1fr 1fr;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  border-top: 1px solid var(--color-divider);
-  transition: background var(--duration-fast);
-}
-
-.table-row:hover {
-  background: var(--color-bg-secondary);
-}
-
-.table-cell {
-  display: flex;
-  align-items: center;
-  font-size: 14px;
-}
-
-.source-badge {
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.conversion-rate {
-  font-weight: 600;
-}
-
-.conversion-rate.good {
-  color: #34c759;
-}
-
-/* Responsive */
-@media (max-width: 1024px) {
-  .stats-section {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
+.crumb { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--color-text-secondary); text-decoration: none; }
+.crumb:hover { color: var(--color-text-primary); }
+.select--pill { width: auto; min-width: 132px; height: 40px; border-radius: var(--radius-full); font-size: 14px; font-weight: 500; }
+.cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.hero { display: flex; flex-direction: column; justify-content: space-between; min-height: 250px; }
+.ink-track { background: rgba(255, 255, 255, 0.14); }
+.ink-track > span { background: linear-gradient(90deg, #30d158, #5eead4); }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.trio .card { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+.big { font: 700 44px/1 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.stat__icon.ok { background: var(--color-success-light); color: var(--color-success-ink); }
+.stat__icon.bad { background: var(--color-error-light); color: var(--color-error-ink); }
+.fn { display: grid; grid-template-columns: 36px 76px 1fr 56px 56px; align-items: center; gap: 14px; padding: 11px 0; }
+.fn__s { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+.fn__label { font-weight: 600; font-size: 14px; }
+.fn__t { height: 22px; border-radius: 12px; background: var(--color-bg-tertiary); overflow: hidden; }
+.fn__t > span { display: block; height: 100%; border-radius: 12px; transform-origin: left; animation: grow 800ms var(--ease-out) both; animation-delay: calc(var(--i) * 70ms); }
+.fn b { text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; }
+.fn__p { text-align: right; font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.fn-sep { border-top: 1px dashed var(--color-divider); margin: 6px 0 2px; }
 @media (max-width: 768px) {
-  .page-header {
-    flex-direction: column;
-    gap: var(--space-lg);
-  }
-
-  .stats-section {
-    grid-template-columns: 1fr;
-  }
-
-  .charts-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .source-bar-item,
-  .funnel-item {
-    grid-template-columns: 100px 1fr 40px;
-  }
-
-  .table-header,
-  .table-row {
-    grid-template-columns: 1fr;
-    gap: var(--space-sm);
-  }
-
-  .table-cell::before {
-    content: attr(data-label);
-    font-weight: 600;
-    color: var(--color-text-secondary);
-    margin-right: var(--space-sm);
-  }
+  .trio { grid-template-columns: 1fr; }
+  .fn { grid-template-columns: 28px 64px 1fr 40px 48px; gap: 8px; }
 }
 </style>

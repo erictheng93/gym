@@ -14,10 +14,10 @@ const NOTIFICATION_STATUS_LABEL_MAP: Record<string, string> = {
 }
 
 const NOTIFICATION_STATUS_CLASS_MAP: Record<string, string> = {
-  sent: 'status-success',
-  delivered: 'status-success',
-  failed: 'status-error',
-  pending: 'status-pending',
+  sent: 'badge-success',
+  delivered: 'badge-success',
+  failed: 'badge-error',
+  pending: 'badge-warning',
 }
 
 // Channel icons
@@ -260,7 +260,7 @@ const formatDate = (dateStr: string) => {
 
 // Get status badge class
 const getStatusClass = (status: string) => {
-  return NOTIFICATION_STATUS_CLASS_MAP[status] || 'status-default'
+  return NOTIFICATION_STATUS_CLASS_MAP[status] || ''
 }
 
 // Get status label
@@ -270,96 +270,73 @@ const getStatusLabel = (status: string) => {
 </script>
 
 <template>
-  <div class="notifications-page">
-    <header class="page-header">
-      <NuxtLink to="/profile" class="back-button">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <main class="page--mobile">
+    <div class="topbar">
+      <NuxtLink to="/profile" class="icon-btn back-btn" aria-label="返回個人資料">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M19 12H5M12 19l-7-7 7-7" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">通知設定</h1>
-    </header>
+    </div>
+    <h1 class="ptitle">通知設定</h1>
 
-    <!-- Tabs -->
-    <div class="tabs">
-      <button
-        class="tab-btn"
-        :class="{ active: activeTab === 'settings' }"
-        @click="activeTab = 'settings'"
-      >
-        設定
-      </button>
-      <button
-        class="tab-btn"
-        :class="{ active: activeTab === 'history' }"
-        @click="activeTab = 'history'"
-      >
-        歷史紀錄
-      </button>
+    <div class="segmented tabs" role="group" aria-label="通知設定分頁">
+      <button type="button" :class="{ active: activeTab === 'settings' }" :aria-pressed="activeTab === 'settings'" @click="activeTab = 'settings'">設定</button>
+      <button type="button" :class="{ active: activeTab === 'history' }" :aria-pressed="activeTab === 'history'" @click="activeTab = 'history'">歷史紀錄</button>
     </div>
 
-    <!-- Loading State -->
     <div v-if="isLoading && !preferences" class="loading-state">
       <div class="spinner"></div>
       <p>載入中...</p>
     </div>
 
-    <!-- Settings Tab -->
-    <div v-else-if="activeTab === 'settings'" class="tab-content">
-      <!-- Notification Channels Section -->
-      <section class="section">
-        <h2 class="section-title">通知管道</h2>
-        <p class="section-description">選擇您希望接收通知的方式</p>
+    <div v-else-if="activeTab === 'settings'">
+      <div class="sec">
+        <h2>通知管道</h2>
+        <p>選擇您希望接收通知的方式</p>
+      </div>
 
-        <div class="channels-grid">
-          <!-- LINE Channel -->
-          <div class="channel-card" :class="{ available: availableChannels.line }">
-            <div class="channel-header">
-              <div class="channel-icon line" v-html="channelIcons.line"></div>
-              <div class="channel-info">
-                <h3>LINE</h3>
-                <p v-if="channelDetails?.line.available" class="channel-status connected">
-                  已連結
-                  <span v-if="channelDetails.line.displayName">
-                    ({{ channelDetails.line.displayName }})
-                  </span>
-                </p>
-                <p v-else class="channel-status">未連結</p>
-              </div>
-            </div>
+      <div class="ch">
+        <!-- LINE -->
+        <section class="card chc">
+          <div class="chc__head">
+            <span class="chc__icon line" v-html="channelIcons.line"></span>
+            <h3>LINE</h3>
+          </div>
+          <p v-if="channelDetails?.line.available" class="chc__status ok">
+            已連結<span v-if="channelDetails.line.displayName"> ({{ channelDetails.line.displayName }})</span>
+          </p>
+          <p v-else class="chc__status">未連結</p>
+          <div class="chc__foot">
             <button
               v-if="availableChannels.line"
-              class="toggle-switch"
-              :class="{ active: preferences?.enable_line }"
+              type="button"
+              class="switch"
+              role="switch"
+              aria-label="LINE 通知"
+              :aria-checked="!!preferences?.enable_line"
               :disabled="isSaving"
               @click="handleChannelToggle('line')"
-            >
-              <span class="toggle-knob"></span>
-            </button>
-            <NuxtLink
-              v-else
-              to="/profile/security"
-              class="btn-link"
-            >
-              前往綁定
-            </NuxtLink>
+            ></button>
+            <NuxtLink v-else to="/profile/security" class="btn btn-tinted-gray">前往綁定</NuxtLink>
           </div>
+        </section>
 
-          <!-- Push Channel -->
-          <div class="channel-card" :class="{ available: pushSupported }">
-            <div class="channel-header">
-              <div class="channel-icon push" v-html="channelIcons.push"></div>
-              <div class="channel-info">
-                <h3>推播通知</h3>
-                <p v-if="pushDenied" class="channel-status error">權限已封鎖</p>
-                <p v-else-if="pushSubscribed" class="channel-status connected">已開啟</p>
-                <p v-else-if="!pushSupported" class="channel-status">不支援</p>
-                <p v-else class="channel-status">未開啟</p>
-              </div>
-            </div>
+        <!-- Push -->
+        <section class="card chc">
+          <div class="chc__head">
+            <span class="chc__icon push" v-html="channelIcons.push"></span>
+            <h3>推播通知</h3>
+          </div>
+          <p v-if="pushDenied" class="chc__status bad">權限已封鎖</p>
+          <p v-else-if="pushSubscribed" class="chc__status ok">已開啟</p>
+          <p v-else-if="!pushSupported" class="chc__status">不支援</p>
+          <p v-else class="chc__status">未開啟</p>
+          <div class="chc__foot">
             <button
               v-if="pushCanSubscribe"
-              class="btn-enable"
+              type="button"
+              class="btn btn-primary"
               :disabled="pushLoading"
               @click="handlePushSubscribe"
             >
@@ -367,794 +344,263 @@ const getStatusLabel = (status: string) => {
             </button>
             <button
               v-else-if="pushSubscribed"
-              class="toggle-switch active"
+              type="button"
+              class="switch"
+              role="switch"
+              aria-label="推播通知"
+              aria-checked="true"
               :disabled="pushLoading"
               @click="handlePushUnsubscribe"
-            >
-              <span class="toggle-knob"></span>
-            </button>
-            <span v-else-if="pushDenied" class="status-badge error">
-              已封鎖
-            </span>
+            ></button>
+            <span v-else-if="pushDenied" class="badge badge-error badge--dot">已封鎖</span>
           </div>
+        </section>
 
-          <!-- Email Channel -->
-          <div class="channel-card" :class="{ available: availableChannels.email }">
-            <div class="channel-header">
-              <div class="channel-icon email" v-html="channelIcons.email"></div>
-              <div class="channel-info">
-                <h3>Email</h3>
-                <p v-if="channelDetails?.email.available" class="channel-status connected">
-                  {{ channelDetails.email.address }}
-                </p>
-                <p v-else class="channel-status">未設定</p>
-              </div>
-            </div>
+        <!-- Email -->
+        <section class="card chc">
+          <div class="chc__head">
+            <span class="chc__icon email" v-html="channelIcons.email"></span>
+            <h3>Email</h3>
+          </div>
+          <p v-if="channelDetails?.email.available" class="chc__status ok">{{ channelDetails.email.address }}</p>
+          <p v-else class="chc__status">未設定</p>
+          <div class="chc__foot">
             <button
               v-if="availableChannels.email"
-              class="toggle-switch"
-              :class="{ active: preferences?.enable_email }"
+              type="button"
+              class="switch"
+              role="switch"
+              aria-label="Email 通知"
+              :aria-checked="!!preferences?.enable_email"
               :disabled="isSaving"
               @click="handleChannelToggle('email')"
-            >
-              <span class="toggle-knob"></span>
-            </button>
-            <NuxtLink
-              v-else
-              to="/profile"
-              class="btn-link"
-            >
-              設定 Email
-            </NuxtLink>
+            ></button>
+            <NuxtLink v-else to="/profile" class="btn btn-tinted-gray">設定 Email</NuxtLink>
           </div>
+        </section>
 
-          <!-- SMS Channel -->
-          <div class="channel-card" :class="{ available: availableChannels.sms }">
-            <div class="channel-header">
-              <div class="channel-icon sms" v-html="channelIcons.sms"></div>
-              <div class="channel-info">
-                <h3>簡訊</h3>
-                <p v-if="channelDetails?.sms.available" class="channel-status connected">
-                  {{ channelDetails.sms.phone }}
-                </p>
-                <p v-else class="channel-status">未設定</p>
-              </div>
-            </div>
+        <!-- SMS -->
+        <section class="card chc">
+          <div class="chc__head">
+            <span class="chc__icon sms" v-html="channelIcons.sms"></span>
+            <h3>簡訊</h3>
+          </div>
+          <p v-if="channelDetails?.sms.available" class="chc__status ok">{{ channelDetails.sms.phone }}</p>
+          <p v-else class="chc__status">未設定</p>
+          <div class="chc__foot">
             <button
               v-if="availableChannels.sms"
-              class="toggle-switch"
-              :class="{ active: preferences?.enable_sms }"
+              type="button"
+              class="switch"
+              role="switch"
+              aria-label="簡訊通知"
+              :aria-checked="!!preferences?.enable_sms"
               :disabled="isSaving"
               @click="handleChannelToggle('sms')"
-            >
-              <span class="toggle-knob"></span>
-            </button>
+            ></button>
           </div>
+        </section>
+      </div>
+
+      <template v-if="preferences">
+        <div class="sec">
+          <h2>通知類型</h2>
+          <p>選擇您想要接收的通知類型</p>
         </div>
-      </section>
-
-      <!-- Notification Types Section -->
-      <section v-if="preferences" class="section">
-        <h2 class="section-title">通知類型</h2>
-        <p class="section-description">選擇您想要接收的通知類型</p>
-
-        <div class="preferences-list">
-          <div
-            v-for="option in notificationTypes"
-            :key="option.key"
-            class="preference-item"
-          >
-            <div class="preference-info">
-              <h3 class="preference-label">{{ option.label }}</h3>
-              <p class="preference-description">{{ option.description }}</p>
-            </div>
+        <div class="list tl">
+          <div v-for="option in notificationTypes" :key="option.key" class="list-row">
+            <span class="list-row__main">
+              <span class="list-row__title">{{ option.label }}</span>
+              <span class="list-row__sub sub-block">{{ option.description }}</span>
+            </span>
             <button
-              class="toggle-switch"
-              :class="{ active: preferences[option.key] }"
+              type="button"
+              class="switch"
+              role="switch"
+              :aria-label="option.label"
+              :aria-checked="!!preferences[option.key]"
               :disabled="isSaving"
               @click="handleTypeToggle(option.key)"
-            >
-              <span class="toggle-knob"></span>
-            </button>
+            ></button>
           </div>
         </div>
-      </section>
 
-      <!-- Quiet Hours Section -->
-      <section v-if="preferences" class="section">
-        <h2 class="section-title">勿擾時段</h2>
-        <p class="section-description">在指定時段內暫停非緊急通知</p>
-
-        <div class="quiet-hours-card">
-          <div class="quiet-hours-toggle">
-            <div class="toggle-info">
-              <div class="toggle-icon moon">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
-              </div>
-              <div>
-                <h3 class="toggle-label">勿擾模式</h3>
-                <p class="toggle-description">
-                  {{ preferences.quiet_hours_enabled
-                    ? `${preferences.quiet_hours_start} - ${preferences.quiet_hours_end}`
-                    : '已關閉'
-                  }}
-                </p>
-              </div>
+        <div class="sec">
+          <h2>勿擾時段</h2>
+          <p>在指定時段內暫停非緊急通知</p>
+        </div>
+        <section class="card quiet">
+          <div class="quiet__top">
+            <span class="tile">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            </span>
+            <div class="quiet__text">
+              <b>勿擾模式</b>
+              <span>{{ preferences.quiet_hours_enabled ? `${preferences.quiet_hours_start} - ${preferences.quiet_hours_end}` : '已關閉' }}</span>
             </div>
             <button
-              class="toggle-switch"
-              :class="{ active: preferences.quiet_hours_enabled }"
+              type="button"
+              class="switch"
+              role="switch"
+              aria-label="勿擾模式"
+              :aria-checked="!!preferences.quiet_hours_enabled"
               :disabled="isSaving"
               @click="handleQuietHoursToggle"
-            >
-              <span class="toggle-knob"></span>
-            </button>
+            ></button>
           </div>
-
-          <div v-if="preferences.quiet_hours_enabled" class="quiet-hours-times">
-            <div class="time-picker">
-              <label>開始時間</label>
-              <input
-                v-model="preferences.quiet_hours_start"
-                type="time"
-                @change="handleQuietHoursUpdate"
-              />
+          <div v-if="preferences.quiet_hours_enabled" class="times">
+            <div class="field">
+              <label class="field__label" for="quiet-start">開始時間</label>
+              <input id="quiet-start" v-model="preferences.quiet_hours_start" class="input" type="time" @change="handleQuietHoursUpdate" />
             </div>
-            <div class="time-separator">至</div>
-            <div class="time-picker">
-              <label>結束時間</label>
-              <input
-                v-model="preferences.quiet_hours_end"
-                type="time"
-                @change="handleQuietHoursUpdate"
-              />
+            <span class="sep">至</span>
+            <div class="field">
+              <label class="field__label" for="quiet-end">結束時間</label>
+              <input id="quiet-end" v-model="preferences.quiet_hours_end" class="input" type="time" @change="handleQuietHoursUpdate" />
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- SMS Fallback Section -->
-      <section v-if="preferences && availableChannels.sms" class="section">
-        <h2 class="section-title">備用設定</h2>
-
-        <div class="preferences-list">
-          <div class="preference-item">
-            <div class="preference-info">
-              <h3 class="preference-label">簡訊備用</h3>
-              <p class="preference-description">
-                當 LINE 和推播無法送達時，使用簡訊發送重要通知
-              </p>
-            </div>
-            <button
-              class="toggle-switch"
-              :class="{ active: preferences.sms_fallback_enabled }"
-              :disabled="isSaving"
-              @click="handleSmsFallbackToggle"
-            >
-              <span class="toggle-knob"></span>
-            </button>
+        <template v-if="availableChannels.sms">
+          <div class="sec">
+            <h2>備用設定</h2>
           </div>
-        </div>
+          <div class="list tl">
+            <div class="list-row">
+              <span class="list-row__main">
+                <span class="list-row__title">簡訊備用</span>
+                <span class="list-row__sub sub-block">當 LINE 和推播無法送達時，使用簡訊發送重要通知</span>
+              </span>
+              <button
+                type="button"
+                class="switch"
+                role="switch"
+                aria-label="簡訊備用"
+                :aria-checked="!!preferences.sms_fallback_enabled"
+                :disabled="isSaving"
+                @click="handleSmsFallbackToggle"
+              ></button>
+            </div>
+          </div>
+          <p class="note">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="16" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12.01" y2="8" />
+            </svg>
+            簡訊僅用於重要通知（如 OTP 驗證碼、會籍到期提醒），每日發送有上限
+          </p>
+        </template>
+      </template>
 
-        <p class="info-note">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="16" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12.01" y2="8" />
-          </svg>
-          簡訊僅用於重要通知（如 OTP 驗證碼、會籍到期提醒），每日發送有上限
-        </p>
-      </section>
-
-      <!-- Help Text -->
-      <div class="help-text">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <div class="alert alert--info help">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" class="help__icon">
           <circle cx="12" cy="12" r="10" />
           <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
           <line x1="12" y1="17" x2="12.01" y2="17" />
         </svg>
-        <p>建議開啟 LINE 通知以獲得最佳體驗。若未綁定 LINE 帳號，可前往「連結帳號」頁面進行綁定。</p>
+        <span>建議開啟 LINE 通知以獲得最佳體驗。若尚未綁定 LINE 帳號，可前往「安全設定」進行綁定。</span>
       </div>
     </div>
 
-    <!-- History Tab -->
-    <div v-else-if="activeTab === 'history'" class="tab-content">
+    <div v-else-if="activeTab === 'history'">
       <div v-if="isLoading && history.length === 0" class="loading-state">
         <div class="spinner"></div>
         <p>載入中...</p>
       </div>
 
       <div v-else-if="history.length === 0" class="empty-state">
-        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-        </svg>
-        <p>尚無通知紀錄</p>
+        <div class="empty-state__art">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+        </div>
+        <p class="empty-state__title">尚無通知紀錄</p>
       </div>
 
       <div v-else class="history-list">
-        <div
-          v-for="item in history"
-          :key="item.id"
-          class="history-item"
-        >
+        <div v-for="item in history" :key="item.id" class="card history-item">
           <div class="history-header">
             <span class="history-type">{{ getNotificationTypeLabel(item.notification_type) }}</span>
             <span class="history-date">{{ formatDate(item.date_created) }}</span>
           </div>
-          <div class="history-body">
-            <p v-if="item.title" class="history-title">{{ item.title }}</p>
-            <p v-if="item.body" class="history-text">{{ item.body }}</p>
-          </div>
+          <p v-if="item.title" class="history-title">{{ item.title }}</p>
+          <p v-if="item.body" class="history-text">{{ item.body }}</p>
           <div class="history-footer">
             <span v-if="item.successful_channel" class="history-channel">
               透過 {{ getChannelLabel(item.successful_channel) }}
             </span>
-            <span
-              class="status-badge"
-              :class="getStatusClass(item.overall_status)"
-            >
+            <span class="badge" :class="getStatusClass(item.overall_status)">
               {{ getStatusLabel(item.overall_status) }}
             </span>
           </div>
         </div>
 
-        <button
-          v-if="hasMoreHistory"
-          class="btn-load-more"
-          :disabled="isLoading"
-          @click="loadMoreHistory"
-        >
+        <button v-if="hasMoreHistory" type="button" class="btn btn-tinted-gray btn-large" :disabled="isLoading" @click="loadMoreHistory">
           {{ isLoading ? '載入中...' : '載入更多' }}
         </button>
       </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.notifications-page {
-  padding: 16px;
-  padding-bottom: 100px;
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-.back-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  background-color: var(--color-surface);
-  border-radius: 12px;
-  color: var(--color-text);
-  text-decoration: none;
-}
-
-.page-title {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-/* Tabs */
-.tabs {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 24px;
-  background-color: var(--color-surface);
-  padding: 4px;
-  border-radius: 12px;
-}
-
-.tab-btn {
-  flex: 1;
-  padding: 12px 16px;
-  border: none;
-  background: transparent;
-  border-radius: 8px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.tab-btn.active {
-  background-color: var(--color-primary);
-  color: white;
-}
-
-/* Loading State */
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  color: var(--color-text-secondary);
-}
-
-.spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: 16px;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Section */
-.section {
-  margin-bottom: 32px;
-}
-
-.section-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin-bottom: 4px;
-}
-
-.section-description {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin-bottom: 16px;
-}
-
-/* Channels Grid */
-.channels-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.channel-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  opacity: 0.6;
-  transition: all 0.2s ease;
-}
-
-.channel-card.available {
-  opacity: 1;
-}
-
-.channel-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.channel-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.channel-icon svg {
-  width: 22px;
-  height: 22px;
-}
-
-.channel-icon.line {
-  background-color: #06C755;
-  color: white;
-}
-
-.channel-icon.push {
-  background-color: var(--color-primary);
-  color: white;
-}
-
-.channel-icon.email {
-  background-color: #EA4335;
-  color: white;
-}
-
-.channel-icon.sms {
-  background-color: #5865F2;
-  color: white;
-}
-
-.channel-info h3 {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0 0 4px 0;
-}
-
-.channel-status {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  margin: 0;
-}
-
-.channel-status.connected {
-  color: var(--color-primary);
-}
-
-.channel-status.error {
-  color: var(--color-error);
-}
-
-.btn-link {
-  padding: 8px 16px;
-  background-color: var(--color-surface-secondary);
-  color: var(--color-primary);
-  border-radius: 20px;
-  font-size: 13px;
-  font-weight: 500;
-  text-decoration: none;
-  text-align: center;
-}
-
-.btn-enable {
-  padding: 8px 16px;
-  background-color: var(--color-primary);
-  color: white;
-  border: none;
-  border-radius: 20px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.btn-enable:disabled {
-  opacity: 0.6;
-}
-
-/* Preferences List */
-.preferences-list {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.preference-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-}
-
-.preference-item:not(:last-child) {
-  border-bottom: 1px solid var(--color-border);
-}
-
-.preference-info {
-  flex: 1;
-  padding-right: 16px;
-}
-
-.preference-label {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-text);
-  margin: 0 0 4px 0;
-}
-
-.preference-description {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-  margin: 0;
-}
-
-/* Toggle Switch */
-.toggle-switch {
-  position: relative;
-  width: 52px;
-  height: 32px;
-  background-color: var(--color-border);
-  border-radius: 16px;
-  border: none;
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-  padding: 0;
-  flex-shrink: 0;
-}
-
-.toggle-switch.active {
-  background-color: var(--color-primary);
-}
-
-.toggle-switch:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.toggle-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 28px;
-  height: 28px;
-  background-color: white;
-  border-radius: 50%;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-  transition: transform 0.2s ease;
-}
-
-.toggle-switch.active .toggle-knob {
-  transform: translateX(20px);
-}
-
-/* Quiet Hours */
-.quiet-hours-card {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.quiet-hours-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 20px;
-}
-
-.toggle-info {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.toggle-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.toggle-icon.moon {
-  background-color: #6366f1;
-  color: white;
-}
-
-.toggle-label {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0 0 4px 0;
-}
-
-.toggle-description {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
-.quiet-hours-times {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--color-border);
-  background-color: var(--color-surface-secondary);
-}
-
-.time-picker {
-  flex: 1;
-}
-
-.time-picker label {
-  display: block;
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  margin-bottom: 6px;
-}
-
-.time-picker input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background-color: var(--color-surface);
-  color: var(--color-text);
-  font-size: 16px;
-}
-
-.time-separator {
-  padding-top: 20px;
-  color: var(--color-text-secondary);
-  font-size: 14px;
-}
-
-/* Info Note */
-.info-note {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.info-note svg {
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-/* Status Badge */
-.status-badge {
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.status-badge.error {
-  background-color: color-mix(in srgb, var(--color-error) 15%, transparent);
-  color: var(--color-error);
-}
-
-.status-badge.status-success {
-  background-color: color-mix(in srgb, var(--color-primary) 15%, transparent);
-  color: var(--color-primary);
-}
-
-.status-badge.status-error {
-  background-color: color-mix(in srgb, var(--color-error) 15%, transparent);
-  color: var(--color-error);
-}
-
-.status-badge.status-pending {
-  background-color: color-mix(in srgb, var(--color-warning) 15%, transparent);
-  color: var(--color-warning);
-}
-
-/* Help Text */
-.help-text {
-  display: flex;
-  gap: 12px;
-  padding: 16px;
-  background-color: var(--color-surface-secondary);
-  border-radius: 12px;
-}
-
-.help-text svg {
-  flex-shrink: 0;
-  color: var(--color-text-tertiary);
-}
-
-.help-text p {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-  margin: 0;
-  line-height: 1.5;
-}
-
-/* Empty State */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  color: var(--color-text-tertiary);
-}
-
-.empty-state svg {
-  margin-bottom: 16px;
-  opacity: 0.5;
-}
-
-.empty-state p {
-  font-size: 15px;
-}
-
-/* History List */
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.history-item {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  padding: 16px;
-}
-
-.history-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.history-type {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-primary);
-  text-transform: uppercase;
-}
-
-.history-date {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.history-body {
-  margin-bottom: 12px;
-}
-
-.history-title {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-text);
-  margin: 0 0 4px 0;
-}
-
-.history-text {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0;
-  line-height: 1.4;
-}
-
-.history-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.history-channel {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.btn-load-more {
-  padding: 14px 24px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-text);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-load-more:active:not(:disabled) {
-  background-color: var(--color-surface-secondary);
-}
-
-.btn-load-more:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* Responsive */
-@media (max-width: 360px) {
-  .channels-grid {
-    grid-template-columns: 1fr;
-  }
-}
+.topbar { display: flex; align-items: center; padding: 14px 0 4px; }
+.back-btn { width: 44px; height: 44px; background: var(--color-bg-primary); box-shadow: var(--shadow-sm); color: var(--color-text-primary); }
+.ptitle { font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; margin: 8px 0 14px; }
+.tabs { display: flex; width: 100%; margin-bottom: 4px; }
+.tabs button { flex: 1; height: 40px; }
+
+.loading-state { display: flex; flex-direction: column; align-items: center; padding: 60px 20px; color: var(--color-text-secondary); }
+.spinner { width: 32px; height: 32px; border: 3px solid var(--color-bg-tertiary); border-top-color: var(--color-accent); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 16px; }
+
+.sec { margin: 26px 0 4px; }
+.sec h2 { font-size: 22px; font-weight: 600; }
+.sec p { margin: 2px 0 12px; font-size: 14px; color: var(--color-text-secondary); }
+.sec:has(h2:only-child) { margin-bottom: 12px; }
+
+.ch { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.chc { padding: 16px; display: flex; flex-direction: column; gap: 6px; min-height: 132px; }
+.chc__head { display: flex; align-items: center; gap: 8px; }
+.chc__head h3 { font-size: 16px; font-weight: 600; }
+.chc__icon { display: inline-flex; flex-shrink: 0; color: var(--color-accent); }
+.chc__icon.line { color: var(--color-success-ink); }
+.chc__icon.email { color: var(--pastel-peach-ink); }
+.chc__icon.sms { color: var(--pastel-lavender-ink); }
+.chc__icon :deep(svg) { width: 20px; height: 20px; }
+.chc__status { margin: 0; font-size: 13px; line-height: 1.4; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.chc__status.ok { color: var(--color-success-ink); }
+.chc__status.bad { color: var(--color-error-ink); }
+.chc__foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; min-height: 44px; }
+.chc__foot .btn { height: 36px; }
+
+.tl { --divider-inset: 16px; }
+.tl .list-row { min-height: 68px; padding: 12px 16px; gap: 16px; }
+.sub-block { display: block; line-height: 1.4; }
+
+.quiet { padding: 16px; }
+.quiet__top { display: flex; align-items: center; gap: 14px; }
+.tile { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.quiet__text { flex: 1; min-width: 0; }
+.quiet__text b { display: block; font-size: 17px; font-weight: 600; }
+.quiet__text span { font-size: 14px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.times { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-divider); }
+.times .sep { height: 44px; display: grid; place-items: center; color: var(--color-text-secondary); font-size: 14px; }
+.times .input { font-variant-numeric: tabular-nums; text-align: center; }
+
+.note { display: flex; gap: 8px; margin: 10px 4px 0; font-size: 13px; color: var(--color-text-secondary); line-height: 1.5; }
+.note svg { flex: none; margin-top: 2px; }
+.help { margin-top: 18px; align-items: flex-start; }
+.help__icon { flex: none; margin-top: 2px; }
+
+.history-list { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.history-item { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.history-header, .history-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.history-type { font-size: 13px; font-weight: 600; color: var(--color-accent); }
+.history-date, .history-channel { font-size: 13px; color: var(--color-text-secondary); }
+.history-title { font-weight: 600; color: var(--color-text-primary); }
+.history-text { font-size: 14px; color: var(--color-text-secondary); line-height: 1.5; }
 </style>

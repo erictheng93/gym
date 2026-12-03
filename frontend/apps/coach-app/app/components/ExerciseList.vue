@@ -1,93 +1,28 @@
 <template>
-  <div class="space-y-2">
-    <div
-      v-for="(exercise, idx) in modelValue"
-      :key="idx"
-      class="bg-gray-50 dark:bg-gray-700 rounded-lg p-3"
-    >
-      <div class="flex justify-between items-start mb-2">
-        <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
-          動作 {{ idx + 1 }}
-        </span>
-        <button
-          type="button"
-          class="p-1 text-red-600 hover:bg-red-50 rounded"
-          @click="removeExercise(idx)"
-        >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
+  <div class="el">
+    <div v-for="(exercise, idx) in modelValue" :key="idx" class="el__item">
+      <div class="el__head">
+        <span class="el__title">動作 {{ idx + 1 }}</span>
+        <button type="button" class="el__del" :aria-label="`刪除動作 ${idx + 1}`" @click="removeExercise(idx)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12" /></svg>
         </button>
       </div>
 
-      <div class="space-y-2">
-        <!-- Exercise Name -->
-        <input
-          v-model="exercise.name"
-          type="text"
-          placeholder="動作名稱"
-          class="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"
-        />
-
-        <!-- Sets & Reps Row -->
-        <div class="flex gap-2">
-          <div class="flex-1">
-            <input
-              v-model.number="exercise.sets"
-              type="number"
-              min="1"
-              placeholder="組數"
-              class="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"
-            />
-          </div>
-          <div class="flex-1">
-            <input
-              v-model="exercise.reps"
-              type="text"
-              placeholder="次數 (如: 10-12)"
-              class="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"
-            />
-          </div>
+      <div class="el__fields">
+        <input v-model="exercise.name" type="text" class="input" placeholder="動作名稱" aria-label="動作名稱" />
+        <div class="el__row">
+          <input v-model.number="exercise.sets" type="number" min="1" class="input" placeholder="組數" aria-label="組數" />
+          <input v-model="exercise.reps" type="text" class="input" placeholder="次數 (如: 10-12)" aria-label="次數" />
         </div>
-
-        <!-- Weight & Rest Row -->
-        <div class="flex gap-2">
-          <div class="flex-1">
-            <input
-              v-model="exercise.weight"
-              type="text"
-              placeholder="重量 (如: 20kg)"
-              class="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"
-            />
-          </div>
-          <div class="flex-1">
-            <input
-              v-model="exercise.rest_seconds"
-              type="text"
-              placeholder="休息秒數"
-              class="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"
-            />
-          </div>
+        <div class="el__row">
+          <input v-model="exercise.weight" type="text" class="input" placeholder="重量 (如: 20kg)" aria-label="重量" />
+          <input v-model="exercise.rest_seconds" type="text" class="input" placeholder="休息秒數" aria-label="休息秒數" />
         </div>
-
-        <!-- Notes -->
-        <input
-          v-model="exercise.notes"
-          type="text"
-          placeholder="備註 (選填)"
-          class="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white"
-        />
+        <input v-model="exercise.notes" type="text" class="input" placeholder="備註 (選填)" aria-label="備註" />
       </div>
     </div>
 
-    <!-- Add Exercise Button -->
-    <button
-      type="button"
-      class="w-full py-2 border-2 border-dashed border-gray-300 dark:border-gray-600 text-gray-500 dark:text-gray-400 rounded-lg hover:border-blue-500 hover:text-blue-500 transition-colors"
-      @click="addExercise"
-    >
-      + 新增動作
-    </button>
+    <button type="button" class="el__add" @click="addExercise">+ 新增動作</button>
   </div>
 </template>
 
@@ -120,3 +55,16 @@ const removeExercise = (idx: number) => {
   emit('update:modelValue', updated)
 }
 </script>
+
+<style scoped>
+.el { display: flex; flex-direction: column; gap: 12px; }
+.el__item { padding: 12px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); }
+.el__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.el__title { font-size: 14px; font-weight: 600; color: var(--color-text-secondary); }
+.el__del { width: 44px; height: 44px; margin: -8px -8px -8px 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--color-error-ink); }
+.el__fields { display: flex; flex-direction: column; gap: 8px; }
+.el__row { display: flex; gap: 8px; }
+.el__row .input { flex: 1; min-width: 0; }
+.el .input { font-size: 16px; }
+.el__add { height: 48px; border: 1.5px dashed var(--color-border-strong); border-radius: var(--radius-full); background: transparent; font: 600 14px/1 var(--font-body); color: var(--color-accent); }
+</style>

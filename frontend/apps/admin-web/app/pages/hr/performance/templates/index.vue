@@ -94,6 +94,9 @@ const resetForm = () => {
   }
 }
 
+const kpiPalette = ['var(--color-accent)', 'var(--color-success)', 'var(--color-warning)', 'var(--color-purple, #af52de)', 'var(--color-teal)', 'var(--color-error)']
+const kpiColor = (i: number) => kpiPalette[i % kpiPalette.length]
+
 // Delete template
 const handleDelete = async (templateId: string) => {
   const confirmed = await confirm({
@@ -116,7 +119,7 @@ const handleDelete = async (templateId: string) => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="page">
     <PageHeader
       title="KPI 範本管理"
       description="建立與管理績效考核 KPI 範本"
@@ -141,12 +144,22 @@ const handleDelete = async (templateId: string) => {
 
     <LoadingState v-else-if="isLoading" />
 
-    <div v-else-if="kpiTemplates.length" class="templates-grid">
-      <div v-for="template in kpiTemplates" :key="template.id" class="template-card">
+    <div v-else-if="kpiTemplates.length" class="bento">
+      <section
+        v-for="(template, ti) in kpiTemplates"
+        :key="template.id"
+        class="card card-pad span-4 rise"
+        :style="{ '--i': ti }"
+      >
         <div class="template-header">
           <h3 class="template-name">{{ template.name }}</h3>
-          <button v-if="canManagePayroll" class="btn-icon delete" @click="handleDelete(template.id)">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button
+            v-if="canManagePayroll"
+            class="icon-btn icon-btn--sm icon-btn--danger"
+            :aria-label="`刪除範本 ${template.name}`"
+            @click="handleDelete(template.id)"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
               <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
             </svg>
@@ -155,16 +168,25 @@ const handleDelete = async (templateId: string) => {
 
         <p v-if="template.description" class="template-desc">{{ template.description }}</p>
 
-        <div class="kpi-list">
-          <div v-for="kpi in template.kpis" :key="kpi.id" class="kpi-item">
-            <span class="kpi-name">{{ kpi.name }}</span>
-            <div class="kpi-meta">
-              <span class="kpi-weight">{{ kpi.weight }}%</span>
-              <span v-if="kpi.target" class="kpi-target">目標: {{ kpi.target }}</span>
-            </div>
-          </div>
+        <div class="weight-bar" aria-hidden="true">
+          <span
+            v-for="(kpi, i) in template.kpis"
+            :key="kpi.id"
+            :style="{ flex: Math.max(kpi.weight || 0, 0.5), background: kpiColor(i) }"
+          />
         </div>
-      </div>
+
+        <ul class="kpi-list">
+          <li v-for="(kpi, i) in template.kpis" :key="kpi.id" class="kpi-item">
+            <span class="kpi-dot" :style="{ background: kpiColor(i) }" />
+            <span class="kpi-main">
+              <span class="kpi-name">{{ kpi.name }}</span>
+              <span v-if="kpi.target" class="kpi-target">目標 {{ kpi.target }}</span>
+            </span>
+            <span class="kpi-weight">{{ kpi.weight }}%</span>
+          </li>
+        </ul>
+      </section>
     </div>
 
     <EmptyState
@@ -198,11 +220,14 @@ const handleDelete = async (templateId: string) => {
         <div class="kpi-section">
           <div class="kpi-header">
             <span class="section-title">KPI 項目</span>
-            <span :class="['weight-total', { valid: totalWeight === 100 }]">
+            <span :class="['badge', totalWeight === 100 ? 'badge-success badge--dot' : 'badge-warning']">
               權重總計: {{ totalWeight }}%
             </span>
           </div>
 
+          <div class="kpi-form-row kpi-form-head" aria-hidden="true">
+            <span>KPI 名稱</span><span>權重</span><span>目標值</span><span />
+          </div>
           <div v-for="(kpi, index) in newTemplate.kpis" :key="kpi.id" class="kpi-form-row">
             <FormInput
               v-model="kpi.name"
@@ -228,7 +253,8 @@ const handleDelete = async (templateId: string) => {
             />
             <button
               type="button"
-              class="btn-icon remove"
+              class="icon-btn icon-btn--sm"
+              aria-label="移除此 KPI"
               :disabled="newTemplate.kpis.length === 1"
               @click="removeKPI(index)"
             >
@@ -256,151 +282,34 @@ const handleDelete = async (templateId: string) => {
 </template>
 
 <style scoped>
-/* Templates Grid */
-.templates-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: var(--space-lg);
-}
+.template-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.template-name { font-size: var(--fs-title-3); font-weight: 600; margin: 0; }
+.template-desc { font-size: 14px; color: var(--color-text-secondary); margin: 0 0 var(--space-md); }
 
-.template-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-}
+.icon-btn--danger { color: var(--color-error-ink); }
+.weight-bar { display: flex; gap: 3px; height: 8px; margin-bottom: 8px; }
+.weight-bar span { border-radius: 4px; }
 
-.template-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-sm);
-}
-
-.template-name {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.template-desc {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0 0 var(--space-lg) 0;
-}
-
-/* KPI List */
-.kpi-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.kpi-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-md);
-}
-
-.kpi-name {
-  font-size: 14px;
-  color: var(--color-text-primary);
-}
-
-.kpi-meta {
-  display: flex;
-  gap: var(--space-md);
-}
-
-.kpi-weight {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-accent);
-}
-
-.kpi-target {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-/* Button Icons */
-.btn-icon {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--color-text-tertiary);
-  cursor: pointer;
-  transition: all var(--duration-fast);
-}
-
-.btn-icon:hover {
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-}
-
-.btn-icon.delete:hover {
-  background: rgba(255, 59, 48, 0.1);
-  color: #ff3b30;
-}
-
-.btn-icon.remove:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
-}
+.kpi-list { list-style: none; margin: 0; padding: 0; }
+.kpi-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.kpi-item + .kpi-item { border-top: 1px solid var(--color-divider); }
+.kpi-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.kpi-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kpi-name { font-size: 14px; font-weight: 500; }
+.kpi-target { font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.kpi-weight { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* Modal Form */
-.modal-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.kpi-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.kpi-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.section-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.weight-total {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-.weight-total.valid {
-  color: #34c759;
-  font-weight: 500;
-}
-
+.modal-form { display: flex; flex-direction: column; gap: var(--space-lg); }
+.kpi-section { display: flex; flex-direction: column; gap: var(--space-md); }
+.kpi-header { display: flex; justify-content: space-between; align-items: center; }
+.section-title { font-size: 14px; font-weight: 600; }
 .kpi-form-row {
   display: grid;
   grid-template-columns: 1fr 80px 80px 32px;
   gap: var(--space-sm);
   align-items: flex-start;
 }
-
-.btn-sm {
-  padding: var(--space-sm) var(--space-md);
-  font-size: 13px;
-}
+.kpi-form-head { font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }
+.btn-sm { padding: var(--space-sm) var(--space-md); font-size: 13px; }
 </style>

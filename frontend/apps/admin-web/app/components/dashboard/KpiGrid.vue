@@ -45,6 +45,7 @@ const formatPercent = (value: number) => {
       :change="kpis?.revenue.change"
       change-label="較上期"
       icon="revenue"
+      hero
       :loading="loading"
       :live="showLive"
     />
@@ -81,21 +82,8 @@ const formatPercent = (value: number) => {
 </template>
 
 <style scoped>
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-lg);
-}
-
-@media (max-width: 1200px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 768px) {
-  .kpi-grid {
-    grid-template-columns: 1fr;
-  }
-}
+/* revenue hero gets extra width; collapses on narrow screens */
+.kpi-grid { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: var(--card-gap); }
+@media (max-width: 1200px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 768px) { .kpi-grid { grid-template-columns: 1fr; } }
 </style>
