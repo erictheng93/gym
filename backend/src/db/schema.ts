@@ -579,7 +579,9 @@ export const leads = pgTable('leads', {
   expectedBudget: decimal('expected_budget', { precision: 10, scale: 2 }),
   convertedMemberId: uuid('converted_member_id').references(() => members.id),
   convertedAt: timestamp('converted_at', { withTimezone: true }),
+  campaignId: uuid('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
 }, (table) => [
+  index('idx_leads_campaign').on(table.campaignId),
   index('idx_leads_branch').on(table.branchId),
   index('idx_leads_status').on(table.leadStatus),
   index('idx_leads_assigned').on(table.assignedToId),
@@ -606,6 +608,7 @@ export const campaigns = pgTable('campaigns', {
   endDate: date('end_date').notNull(),
   targetAudience: text('target_audience'),
   budget: decimal('budget', { precision: 10, scale: 2 }),
+  actualCost: decimal('actual_cost', { precision: 12, scale: 2 }),
   discountType: varchar('discount_type', { length: 30 }).$type<typeof DISCOUNT_TYPE[number]>(),
   discountValue: decimal('discount_value', { precision: 10, scale: 2 }),
   isActive: boolean('is_active').default(true),
@@ -1010,7 +1013,7 @@ export const bookingsRelations = relations(bookings, ({ one }) => ({
 // LEAD ACTIVITIES (潛在客戶活動記錄)
 // =============================================================================
 
-export const LEAD_ACTIVITY_TYPE = ['CALL', 'EMAIL', 'VISIT', 'TRIAL', 'FOLLOW_UP', 'NOTE', 'OTHER'] as const;
+export const LEAD_ACTIVITY_TYPE = ['CALL', 'EMAIL', 'VISIT', 'TRIAL', 'FOLLOW_UP', 'NOTE', 'OTHER', 'STATUS_CHANGE', 'ASSIGNMENT'] as const;
 
 export const leadActivities = pgTable('lead_activities', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1023,6 +1026,8 @@ export const leadActivities = pgTable('lead_activities', {
   scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
   completedAt: timestamp('completed_at', { withTimezone: true }),
   outcome: text('outcome'),
+  oldValue: varchar('old_value', { length: 100 }),
+  newValue: varchar('new_value', { length: 100 }),
   tenantId: uuid('tenant_id').references(() => tenants.id),
 }, (table) => [
   index('idx_lead_activities_lead').on(table.leadId),
@@ -1274,6 +1279,29 @@ export const issueReports = pgTable('issue_reports', {
   index('idx_issue_reports_member').on(table.memberId),
   index('idx_issue_reports_branch').on(table.branchId),
   index('idx_issue_reports_status').on(table.status),
+]);
+
+export const issueStatusLogs = pgTable('issue_status_logs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  issueId: uuid('issue_id').notNull().references(() => issueReports.id, { onDelete: 'cascade' }),
+  fromStatus: varchar('from_status', { length: 20 }).$type<typeof ISSUE_STATUS[number]>(),
+  toStatus: varchar('to_status', { length: 20 }).notNull().$type<typeof ISSUE_STATUS[number]>(),
+  note: text('note'),
+  changedBy: uuid('changed_by').references(() => employees.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_issue_status_logs_issue').on(table.issueId, table.createdAt),
+]);
+
+// Per-member weekly workout targets (member-app /fitness). No row = defaults (3 days / 150 min).
+export const memberWeeklyTargets = pgTable('member_weekly_targets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  memberId: uuid('member_id').notNull().references(() => members.id, { onDelete: 'cascade' }),
+  targetDays: integer('target_days').notNull().default(3),
+  targetMinutes: integer('target_minutes').notNull().default(150),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('uq_member_weekly_targets_member').on(table.memberId),
 ]);
 
 // =============================================================================

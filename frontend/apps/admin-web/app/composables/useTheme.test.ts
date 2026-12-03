@@ -32,6 +32,10 @@ describe('useTheme', () => {
 
     // useState is a process-wide store in the test setup; reset to the default.
     useTheme().setTheme('dark')
+    // Fresh, empty storage per test: watch is mocked, so setTheme never persists, and a value
+    // left by an earlier mount would be restored (CI has a global localStorage, local runs may not)
+    const store: Record<string, string> = {}
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v }, removeItem: (k: string) => { delete store[k] } })
     setAttributeSpy.mockClear()
     mockWatch.mockClear()
     onUnmountedCallbacks = []
@@ -112,6 +116,22 @@ describe('useTheme', () => {
       setTheme('system')
       toggleTheme()
       expect(userTheme.value).toBe('dark')
+    })
+  })
+
+  describe('persistence', () => {
+    it('restores the saved theme on mount and saves changes', () => {
+      const store: Record<string, string> = { 'gym-nexus-theme': 'dark' }
+      vi.stubGlobal('localStorage', { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v } })
+      useTheme().setTheme('light')
+      useState('theme-restored').value = false // a fresh page load
+      setAttributeSpy.mockClear()
+
+      const { userTheme } = useTheme()
+
+      expect(userTheme.value).toBe('dark')
+      expect(setAttributeSpy).toHaveBeenCalledWith('data-theme', 'dark')
+      expect(store['gym-nexus-theme']).toBe('dark')
     })
   })
 

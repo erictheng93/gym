@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { db, classes, classSchedules, classSessions, branches, employees } from '../db/index.js';
-import { eq, and, gte, lte, inArray } from 'drizzle-orm';
+import { eq, and, gte, lte, inArray, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
@@ -135,12 +135,13 @@ app.get('/', async (c) => {
 
   const branchIds = await getTenantBranchIds(tenantId);
 
+  const emptyPagination = { total: 0, page: 1, limit: 0, totalPages: 0 };
   if (branchIds.length === 0) {
-    return c.json({ success: true, data: [] });
+    return c.json({ success: true, data: [], pagination: emptyPagination });
   }
 
   if (branchId && !branchIds.includes(branchId)) {
-    return c.json({ success: true, data: [] });
+    return c.json({ success: true, data: [], pagination: emptyPagination });
   }
 
   const branchCondition = branchId
@@ -149,13 +150,23 @@ app.get('/', async (c) => {
 
   const condition = and(branchCondition, eq(classes.status, 'active'));
 
-  const result = await db
+  // Pagination is opt-in (?page=): other callers rely on getting the full list.
+  const paginated = c.req.query('page') !== undefined;
+  const page = Math.max(1, Number.parseInt(c.req.query('page') ?? '1', 10) || 1);
+  const limit = Math.min(200, Math.max(1, Number.parseInt(c.req.query('limit') ?? '20', 10) || 20));
+
+  const listQuery = db
     .select(CLASS_WITH_RELATIONS_SELECT)
     .from(classes)
     .leftJoin(employees, eq(classes.instructorId, employees.id))
     .leftJoin(branches, eq(classes.branchId, branches.id))
     .where(condition)
-    .orderBy(classes.name);
+    .orderBy(classes.name, classes.id);
+  const [result, [countRow]] = await Promise.all([
+    paginated ? listQuery.limit(limit).offset((page - 1) * limit) : listQuery,
+    db.select({ count: sql<number>`count(*)` }).from(classes).where(condition),
+  ]);
+  const total = Number(countRow?.count || 0);
 
   const data = new Array(result.length);
   for (let i = 0; i < result.length; i++) {
@@ -170,6 +181,9 @@ app.get('/', async (c) => {
   return c.json({
     success: true,
     data,
+    pagination: paginated
+      ? { total, page, limit, totalPages: Math.ceil(total / limit) }
+      : { total, page: 1, limit: total, totalPages: total ? 1 : 0 },
   });
 });
 

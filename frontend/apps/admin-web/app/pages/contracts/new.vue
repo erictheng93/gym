@@ -5,11 +5,10 @@ const contractDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   day: 'numeric'
 })
 
-const contractNumberFormatter = new Intl.NumberFormat('zh-TW')
 </script>
 
 <script setup lang="ts">
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { toLocalDateString, formatCurrency } from '@gym-nexus/shared/utils'
 import { useMemberPicker } from '~/composables/useMemberPicker'
 import { MESSAGES, PAGES, LABELS } from '~/constants'
 // Validation rules are auto-imported from @gym-nexus/ui/composables/useFormValidation
@@ -128,9 +127,6 @@ const formatDate = (dateStr: string | undefined | null) => {
   return contractDateFormatter.format(d)
 }
 
-const formatNumber = (num: number | undefined | null) => {
-  return contractNumberFormatter.format(num ?? 0)
-}
 
 const handleSubmit = async () => {
   if (!validateStep(3)) return
@@ -171,7 +167,7 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="contract-form-page">
+  <div class="page contract-form-page">
     <!-- Loading State -->
     <div v-if="isLoading" class="loading-container">
       <div class="loading-spinner-large" />
@@ -191,14 +187,6 @@ const handleSubmit = async () => {
 
       <!-- Form Hero -->
       <div class="form-hero">
-        <div class="hero-icon">
-          <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-            <path d="M12 18v-6" />
-            <path d="M9 15h6" />
-          </svg>
-        </div>
         <h1 class="text-headline">{{ PAGES.CONTRACTS.CREATE_TITLE }}</h1>
         <p class="text-body text-secondary">{{ PAGES.CONTRACTS.CREATE_CONTRACT }}</p>
       </div>
@@ -209,9 +197,12 @@ const handleSubmit = async () => {
           v-for="step in totalSteps"
           :key="step"
           class="step"
-          :class="{ active: currentStep >= step, current: currentStep === step }"
+          :class="{ active: currentStep >= step, current: currentStep === step, done: currentStep > step }"
         >
-          <div class="step-number">{{ step }}</div>
+          <div class="step-number">
+            <svg v-if="currentStep > step" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+            <template v-else>{{ step }}</template>
+          </div>
           <span class="step-label">
             {{ step === 1 ? PAGES.CONTRACTS.STEP_SELECT_PLAN : step === 2 ? PAGES.CONTRACTS.STEP_CONFIRM : PAGES.CONTRACTS.STEP_SIGN }}
           </span>
@@ -224,7 +215,7 @@ const handleSubmit = async () => {
       <!-- Form -->
       <form class="contract-form" @submit.prevent="handleSubmit">
         <!-- Step 1: Select Plan -->
-        <section v-if="currentStep === 1" class="form-step glass-card">
+        <section v-if="currentStep === 1" class="form-step card">
           <h2 class="section-title">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect width="20" height="14" x="2" y="5" rx="2" /><path d="M2 10h20" />
@@ -236,7 +227,7 @@ const handleSubmit = async () => {
             <div class="input-group required full-width">
               <label class="input-label">{{ PAGES.CONTRACTS.SELECT_MEMBER }}</label>
               <input v-model="memberQuery" type="search" class="input" aria-label="搜尋會員" placeholder="搜尋姓名、會員編號或電話" />
-              <select v-model="form.member_id" class="input" :class="{ 'input-error': errors.member_id }">
+              <select v-model="form.member_id" class="input select" :class="{ 'input-error': errors.member_id }">
                 <option value="">{{ PAGES.CONTRACTS.SELECT_MEMBER_PLACEHOLDER }}</option>
                 <option v-for="member in members" :key="member.id" :value="member.id">
                   {{ member.fullName }} ({{ member.memberCode }})
@@ -247,10 +238,10 @@ const handleSubmit = async () => {
 
             <div class="input-group required">
               <label class="input-label">{{ PAGES.CONTRACTS.SELECT_PLAN }}</label>
-              <select v-model="form.plan_id" class="input" :class="{ 'input-error': errors.plan_id }">
+              <select v-model="form.plan_id" class="input select" :class="{ 'input-error': errors.plan_id }">
                 <option value="">{{ PAGES.CONTRACTS.SELECT_PLAN_PLACEHOLDER }}</option>
                 <option v-for="plan in plans" :key="plan.id" :value="plan.id">
-                  {{ plan.name }} - NT$ {{ formatNumber(plan.price) }}
+                  {{ plan.name }} - {{ formatCurrency(plan.price ?? 0) }}
                 </option>
               </select>
               <span v-if="errors.plan_id" class="error-text">{{ errors.plan_id }}</span>
@@ -258,7 +249,7 @@ const handleSubmit = async () => {
 
             <div class="input-group required">
               <label class="input-label">{{ PAGES.CONTRACTS.SELECT_BRANCH }}</label>
-              <select v-model="form.branch_id" class="input" :class="{ 'input-error': errors.branch_id }">
+              <select v-model="form.branch_id" class="input select" :class="{ 'input-error': errors.branch_id }">
                 <option value="">{{ PAGES.CONTRACTS.SELECT_BRANCH_PLACEHOLDER }}</option>
                 <option v-for="branch in branches" :key="branch.id" :value="branch.id">
                   {{ branch.name }}
@@ -313,7 +304,7 @@ const handleSubmit = async () => {
         </section>
 
         <!-- Step 2: Confirm Info -->
-        <section v-if="currentStep === 2" class="form-step glass-card">
+        <section v-if="currentStep === 2" class="form-step card">
           <h2 class="section-title">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
@@ -380,14 +371,14 @@ const handleSubmit = async () => {
           </div>
 
           <!-- Total Amount Display -->
-          <div class="total-amount-card">
+          <div class="total-amount-card card--ink">
             <span class="total-label">{{ PAGES.CONTRACTS.TOTAL_AMOUNT }}</span>
-            <span class="total-value">NT$ {{ formatNumber(form.total_amount) }}</span>
+            <span class="total-value display-number">{{ formatCurrency(form.total_amount ?? 0) }}</span>
           </div>
         </section>
 
         <!-- Step 3: Signature -->
-        <section v-if="currentStep === 3" class="form-step glass-card">
+        <section v-if="currentStep === 3" class="form-step card">
           <h2 class="section-title">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
@@ -409,7 +400,7 @@ const handleSubmit = async () => {
               <h4>{{ PAGES.CONTRACTS.CONTRACT_TERMS }}</h4>
               <ul>
                 <li>本合約自 {{ formatDate(form.start_date) }} 起生效，至 {{ formatDate(calculatedEndDate) }} 止。</li>
-                <li>合約金額為 NT$ {{ formatNumber(form.total_amount) }}。</li>
+                <li>合約金額為 {{ formatCurrency(form.total_amount ?? 0) }}。</li>
                 <li v-if="selectedPlan?.allowPause">{{ PAGES.CONTRACTS.PAUSE_HINT }}</li>
                 <li v-if="selectedPlan?.allowTransfer">本方案允許轉讓給其他會員。</li>
                 <li>{{ PAGES.CONTRACTS.SIGN_LEGAL_NOTE }}</li>
@@ -514,24 +505,12 @@ const handleSubmit = async () => {
 /* Form Hero */
 .form-hero {
   text-align: center;
-  padding: var(--space-xl) 0;
+  padding: var(--space-md) 0 var(--space-lg);
   animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
 }
 
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(20px); }
-}
-
-.hero-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-2xl);
-  background: linear-gradient(135deg, #007aff, #00c7be);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
 }
 
 /* Progress Steps */
@@ -559,7 +538,7 @@ const handleSubmit = async () => {
   height: 40px;
   border-radius: var(--radius-full);
   background: var(--color-bg-tertiary);
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -574,12 +553,16 @@ const handleSubmit = async () => {
 }
 
 .step.current .step-number {
-  box-shadow: 0 0 0 4px var(--color-accent-light);
+  box-shadow: var(--shadow-accent);
+}
+
+.step.done .step-number {
+  background: var(--color-success);
 }
 
 .step-label {
   font-size: 13px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   font-weight: 500;
   transition: color var(--duration-fast) var(--ease-out);
 }
@@ -641,7 +624,7 @@ const handleSubmit = async () => {
 
 .input-group.required .input-label::after {
   content: ' *';
-  color: var(--color-error);
+  color: var(--color-error-ink);
 }
 
 .input-error {
@@ -650,14 +633,15 @@ const handleSubmit = async () => {
 
 .error-text {
   font-size: 13px;
-  color: var(--color-error);
+  color: var(--color-error-ink);
 }
 
 /* Plan Preview */
 .plan-preview {
   margin-top: var(--space-xl);
   padding: var(--space-lg);
-  background: var(--color-bg-secondary);
+  background: var(--pastel-sky);
+  color: var(--pastel-sky-ink);
   border-radius: var(--radius-lg);
 }
 
@@ -695,15 +679,16 @@ const handleSubmit = async () => {
 }
 
 .preview-label {
-  color: var(--color-text-secondary);
+  color: inherit;
+  opacity: 0.8;
 }
 
 .preview-value {
   font-weight: 500;
 }
 
-.text-success { color: var(--color-success); }
-.text-error { color: var(--color-error); }
+.text-success { color: var(--color-success-ink); }
+.text-error { color: var(--color-error-ink); }
 
 /* Contract Summary */
 .contract-summary {
@@ -716,8 +701,6 @@ const handleSubmit = async () => {
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
   margin-bottom: var(--space-md);
 }
 
@@ -757,9 +740,7 @@ const handleSubmit = async () => {
   justify-content: space-between;
   align-items: center;
   padding: var(--space-xl);
-  background: linear-gradient(135deg, #007aff, #00c7be);
   border-radius: var(--radius-lg);
-  color: white;
   margin-top: var(--space-xl);
 }
 
@@ -769,9 +750,7 @@ const handleSubmit = async () => {
 }
 
 .total-value {
-  font-size: 28px;
-  font-weight: 700;
-  font-family: var(--font-mono);
+  font-size: 40px;
 }
 
 /* Signature Section */
@@ -789,7 +768,7 @@ const handleSubmit = async () => {
 /* Contract Terms */
 .contract-terms {
   padding: var(--space-lg);
-  background: var(--color-bg-secondary);
+  background: var(--color-bg-tertiary);
   border-radius: var(--radius-lg);
 }
 
@@ -818,9 +797,9 @@ const handleSubmit = async () => {
   gap: var(--space-sm);
   padding: var(--space-md);
   margin-top: var(--space-lg);
-  background: rgba(255, 59, 48, 0.1);
+  background: var(--color-error-light);
   border-radius: var(--radius-md);
-  color: var(--color-error);
+  color: var(--color-error-ink);
   font-size: 14px;
 }
 
@@ -829,7 +808,8 @@ const handleSubmit = async () => {
   display: flex;
   justify-content: space-between;
   gap: var(--space-md);
-  padding-top: var(--space-xl);
+  margin-top: var(--space-lg);
+  border-radius: var(--radius-xl);
 }
 
 .btn-spinner {
@@ -848,10 +828,6 @@ const handleSubmit = async () => {
 
   .progress-steps {
     padding: 0;
-  }
-
-  .step-label {
-    display: none;
   }
 
   .progress-line {

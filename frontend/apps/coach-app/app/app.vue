@@ -6,13 +6,8 @@ const { fullBrandName } = useBranding('coach')
 const isAppReady = ref(false)
 
 onMounted(() => {
-  // Initialize theme (default to dark)
-  const savedTheme = localStorage.getItem('theme')
-  if (savedTheme === 'light') {
-    document.documentElement.classList.remove('dark')
-  } else {
-    document.documentElement.classList.add('dark')
-  }
+  // Initialize theme (light by default; dark only when chosen)
+  document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark')
 
   // Hide launch screen after minimum display time
   const minDisplayTime = 400

@@ -186,7 +186,7 @@ describe('contracts/new.vue', () => {
       expect(summary).toContain('年卡方案')
       expect(summary).toContain(`${fmt('2024-11-15')} ~ ${fmt('2025-11-15')}`)
       expect((wrapper.find('input[type="number"]').element as HTMLInputElement).value).toBe('30000')
-      expect(wrapper.find('.total-value').text()).toBe('NT$ 30,000')
+      expect(wrapper.find('.total-value').text()).toBe('NT$30,000')
     })
 
     it('updates the amount when the plan changes', async () => {
@@ -194,7 +194,7 @@ describe('contracts/new.vue', () => {
       await fillStep1(wrapper, 'plan-year')
       await selects(wrapper).plan.setValue('plan-month')
       await nextButton(wrapper).trigger('click')
-      expect(wrapper.find('.total-value').text()).toBe('NT$ 3,000')
+      expect(wrapper.find('.total-value').text()).toBe('NT$3,000')
     })
 
     it('rejects a non-positive amount', async () => {

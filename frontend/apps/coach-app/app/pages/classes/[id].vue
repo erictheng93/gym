@@ -1,139 +1,112 @@
 <template>
-  <div class="class-detail-page">
-    <!-- Header with Back -->
-    <div class="detail-header">
-      <button class="back-button" @click="router.back()">
-        <svg class="back-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-        </svg>
-        <span>返回</span>
-      </button>
-    </div>
+  <div class="page--mobile">
+    <button class="back rise" @click="router.back()">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>返回
+    </button>
 
-    <!-- Loading -->
-    <div v-if="loading" class="loading-container">
+    <div v-if="loading" class="state-box">
       <div class="apple-spinner" />
     </div>
 
-    <!-- Not Found -->
     <div v-else-if="!classData" class="empty-state">
-      <div class="empty-icon">📅</div>
-      <p>找不到課程資料</p>
+      <div class="empty-state__art">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+      </div>
+      <p class="empty-state__title">找不到課程資料</p>
     </div>
 
-    <!-- Class Detail -->
-    <div v-else class="detail-content">
-      <!-- Status Banner -->
-      <div class="status-banner" :class="getStatusBannerClass(classData.status)">
-        <div class="status-icon">{{ getStatusIcon(classData.status) }}</div>
-        <div class="status-info">
-          <span class="status-label">{{ getStatusText(classData.status) }}</span>
-          <span class="status-time">{{ formatDateTime(classData.scheduled_at) }}</span>
+    <template v-else>
+      <section class="card--ink hero rise" style="--i: 1">
+        <div class="hero__top">
+          <span class="eyebrow">{{ heroDate }}</span>
+          <span class="badge badge-ink badge--dot">{{ getStatusText(classData.status) }}</span>
         </div>
+        <span class="display-number">{{ heroStart }}<small v-if="heroEnd">– {{ heroEnd }}</small></span>
+        <h1>{{ classData.class_name || '課程詳情' }}</h1>
+        <span v-if="classCategory" class="badge badge-ink">{{ CLASS_CATEGORY_LABELS[classCategory as ClassCategoryCode] ?? classCategory }}</span>
+        <div class="hero__grid">
+          <div>
+            <span class="caption">時長</span>
+            <b>{{ classData.duration_minutes }} 分鐘</b>
+          </div>
+          <div v-if="classData.room">
+            <span class="caption">教室</span>
+            <b>{{ classData.room }}</b>
+          </div>
+        </div>
+      </section>
+
+      <div class="sec rise" style="--i: 2">
+        <h2>學員點名</h2>
+        <span class="caption">{{ classData.bookings.length }} 位學員</span>
+      </div>
+      <p v-if="!classData.bookings.length" class="muted">尚無學員預約</p>
+      <div v-for="(booking, idx) in classData.bookings" :key="booking.id" class="card stu rise" role="group" :aria-label="booking.member_name" :style="{ '--i': idx + 3 }">
+        <div class="stu__h">
+          <span class="avatar avatar--peach">{{ booking.member_name?.charAt(0) }}</span>
+          <div class="list-row__main">
+            <b>{{ booking.member_name }}</b>
+            <span class="num">{{ booking.member_code }} · {{ getStatusText(booking.booking_status) }}</span>
+          </div>
+          <a v-if="booking.member_phone" class="icon-btn ph" :href="`tel:${booking.member_phone}`" :aria-label="`撥打 ${booking.member_phone}`">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
+          </a>
+          <a v-if="booking.member_email" class="icon-btn mail" :href="`mailto:${booking.member_email}`" :aria-label="`寄信 ${booking.member_email}`">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6" /></svg>
+          </a>
+        </div>
+        <div v-if="booking.record?.coach_notes || booking.record?.next_plan" class="note">
+          <div v-if="booking.record?.coach_notes"><small>教練筆記</small>{{ booking.record.coach_notes }}</div>
+          <div v-if="booking.record?.next_plan"><small>下次計畫</small>{{ booking.record.next_plan }}</div>
+        </div>
+        <template v-if="classData.status === 'SCHEDULED' && classData.scheduled_at.slice(0, 10) <= taipeiDate.format(new Date()) && ['CONFIRMED', 'ATTENDED', 'NO_SHOW'].includes(booking.booking_status)">
+          <span v-if="pendingAttendance.has(booking.id)" class="pend">點名待同步</span>
+          <div class="att">
+            <button v-if="booking.booking_status !== 'ATTENDED'" :disabled="submitting || pendingAttendance.has(booking.id)" class="btn btn-ok" @click="openAttendance(booking.id, 'attended')">已出席</button>
+            <button v-if="booking.booking_status !== 'NO_SHOW'" :disabled="submitting || pendingAttendance.has(booking.id)" class="btn btn-danger" @click="openAttendance(booking.id, 'no_show')">未到</button>
+          </div>
+        </template>
       </div>
 
-      <!-- Class Info Card -->
-      <div class="info-card">
-        <h2 class="card-section-title">課程資訊</h2>
-        <div class="info-list">
-          <div class="info-row">
-            <span class="info-icon">⏱</span>
-            <div class="info-detail">
-              <span class="info-label">時長</span>
-              <span class="info-value">{{ classData.duration_minutes }} 分鐘</span>
+      <template v-if="classData.lesson_plan">
+        <div class="sec rise" style="--i: 5"><h2>教案</h2></div>
+        <div class="card card-pad rise" style="--i: 6">
+          <div class="lp">
+            <span class="ic tone-lav">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+            </span>
+            <b>{{ classData.lesson_plan.title }}</b>
+          </div>
+          <template v-if="classData.lesson_plan.objectives?.length">
+            <p class="eyebrow" style="margin: 12px 0 4px">目標</p>
+            <div v-for="(obj, idx) in classData.lesson_plan.objectives" :key="idx" class="goal">
+              <i>{{ idx + 1 }}</i><span>{{ obj }}</span>
             </div>
-          </div>
-          <div v-if="classData.room" class="info-row">
-            <span class="info-label">教室</span>
-            <span class="info-value">{{ classData.room }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="member-card">
-        <h2 class="card-section-title">學員點名</h2>
-        <p v-if="!classData.bookings.length">尚無學員預約</p>
-        <div v-for="booking in classData.bookings" :key="booking.id" class="member-profile">
-          <div class="member-info">
-            <p class="member-name">{{ booking.member_name }}</p>
-            <p class="member-code">{{ booking.member_code }} · {{ getStatusText(booking.booking_status) }}</p>
-            <a v-if="booking.member_phone" :href="`tel:${booking.member_phone}`">{{ booking.member_phone }}</a>
-            <a v-if="booking.member_email" :href="`mailto:${booking.member_email}`">{{ booking.member_email }}</a>
-            <p v-if="booking.record?.coach_notes">教練筆記 {{ booking.record.coach_notes }}</p>
-            <p v-if="booking.record?.next_plan">下次計畫 {{ booking.record.next_plan }}</p>
-          </div>
-          <template v-if="classData.status === 'SCHEDULED' && classData.scheduled_at.slice(0, 10) <= taipeiDate.format(new Date()) && ['CONFIRMED', 'ATTENDED', 'NO_SHOW'].includes(booking.booking_status)">
-            <span v-if="pendingAttendance.has(booking.id)">點名待同步</span>
-            <button v-if="booking.booking_status !== 'ATTENDED'" :disabled="submitting || pendingAttendance.has(booking.id)" class="action-btn attended" @click="openAttendance(booking.id, 'attended')">已出席</button>
-            <button v-if="booking.booking_status !== 'NO_SHOW'" :disabled="submitting || pendingAttendance.has(booking.id)" class="action-btn no-show" @click="openAttendance(booking.id, 'no_show')">未到</button>
           </template>
         </div>
-      </div>
+      </template>
+    </template>
 
-      <!-- Lesson Plan Card -->
-      <div v-if="classData.lesson_plan" class="lesson-plan-card">
-        <h2 class="card-section-title">教案</h2>
-        <div class="lesson-plan-header">
-          <span class="lesson-plan-icon">📚</span>
-          <p class="lesson-plan-title">{{ classData.lesson_plan.title }}</p>
-        </div>
-        <div v-if="classData.lesson_plan.objectives?.length" class="lesson-plan-objectives">
-          <p class="objectives-label">目標</p>
-          <ul class="objectives-list">
-            <li v-for="(obj, idx) in classData.lesson_plan.objectives" :key="idx" class="objective-item">
-              {{ obj }}
-            </li>
-          </ul>
-        </div>
-      </div>
+    <div v-if="classData?.status === 'SCHEDULED'" class="dock">
+      <button class="btn btn-danger btn-xl btn-block" @click="showCancelModal = true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12" /></svg>取消課程
+      </button>
     </div>
 
-    <Transition name="slide-up">
-      <div v-if="classData?.status === 'SCHEDULED'" class="bottom-actions">
-        <div class="actions-container">
-          <button class="action-btn cancel" @click="showCancelModal = true">
-            <svg class="btn-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-            </svg>
-            取消
-          </button>
-        </div>
-      </div>
-    </Transition>
-
-    <!-- Attendance Modal -->
     <Transition name="sheet">
       <div v-if="showAttendanceModal" class="sheet-overlay" @click="showAttendanceModal = false">
-        <div class="sheet-container" @click.stop>
-          <div class="sheet-handle" />
-          <div class="sheet-header">
-            <div class="sheet-icon" :class="attendanceType === 'attended' ? 'green' : 'red'">
-              {{ attendanceType === 'attended' ? '✓' : '✕' }}
-            </div>
-            <h3 class="sheet-title">
-              {{ attendanceType === 'attended' ? '確認出席' : '確認未到' }}
-            </h3>
-          </div>
+        <div class="sheet" @click.stop>
+          <h3 class="sheet-title">{{ attendanceType === 'attended' ? '確認出席' : '確認未到' }}</h3>
           <form @submit.prevent="handleAttendance">
-            <div class="form-group">
-              <label class="form-label">備註（選填）</label>
-              <textarea
-                v-model="attendanceNotes"
-                class="form-textarea"
-                rows="3"
-                placeholder="課程記錄或備註..."
-              />
+            <div class="field">
+              <label class="field__label" for="attendance-notes">備註（選填）</label>
+              <textarea id="attendance-notes" v-model="attendanceNotes" class="textarea" rows="3" placeholder="課程記錄或備註..." />
             </div>
             <div class="sheet-actions">
-              <button type="button" class="btn-cancel" @click="showAttendanceModal = false">
-                取消
-              </button>
-              <button
-                type="submit"
-                class="btn-submit"
-                :class="attendanceType === 'attended' ? 'green' : 'red'"
-                :disabled="submitting"
-              >
+              <button type="button" class="btn btn-secondary btn-xl" @click="showAttendanceModal = false">取消</button>
+              <button type="submit" class="btn btn-xl" :class="attendanceType === 'attended' ? 'btn-ok' : 'btn-solid-danger'" :disabled="submitting">
                 {{ submitting ? '處理中...' : '確認' }}
               </button>
             </div>
@@ -142,31 +115,18 @@
       </div>
     </Transition>
 
-    <!-- Cancel Modal -->
     <Transition name="sheet">
       <div v-if="showCancelModal" class="sheet-overlay" @click="showCancelModal = false">
-        <div class="sheet-container" @click.stop>
-          <div class="sheet-handle" />
-          <div class="sheet-header">
-            <div class="sheet-icon orange">⚠</div>
-            <h3 class="sheet-title">取消課程</h3>
-          </div>
+        <div class="sheet" @click.stop>
+          <h3 class="sheet-title">取消課程</h3>
           <form @submit.prevent="handleCancel">
-            <div class="form-group">
-              <label class="form-label">取消原因</label>
-              <textarea
-                v-model="cancelReason"
-                class="form-textarea"
-                rows="3"
-                placeholder="請輸入取消原因..."
-                required
-              />
+            <div class="field">
+              <label class="field__label" for="cancel-reason">取消原因</label>
+              <textarea id="cancel-reason" v-model="cancelReason" class="textarea" rows="3" placeholder="請輸入取消原因..." required />
             </div>
             <div class="sheet-actions">
-              <button type="button" class="btn-cancel" @click="showCancelModal = false">
-                返回
-              </button>
-              <button type="submit" class="btn-submit red" :disabled="submitting">
+              <button type="button" class="btn btn-secondary btn-xl" @click="showCancelModal = false">返回</button>
+              <button type="submit" class="btn btn-solid-danger btn-xl" :disabled="submitting">
                 {{ submitting ? '處理中...' : '確認取消' }}
               </button>
             </div>
@@ -178,31 +138,8 @@
 </template>
 
 <script lang="ts">
-const classDateTimeFormatter = new Intl.DateTimeFormat('zh-TW', {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-  weekday: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-
-const STATUS_BANNER_CLASSES: Record<string, string> = {
-  SCHEDULED: 'blue',
-  COMPLETED: 'green',
-  MEMBER_CANCELLED: 'gray',
-  COACH_CANCELLED: 'gray',
-  NO_SHOW: 'red',
-}
-
-const STATUS_ICONS: Record<string, string> = {
-  SCHEDULED: '📅',
-  COMPLETED: '✅',
-  MEMBER_CANCELLED: '🚫',
-  COACH_CANCELLED: '🚫',
-  NO_SHOW: '❌',
-}
-
+const classDateFormatter = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' })
+const classTimeFormatter = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
 const STATUS_TEXTS: Record<string, string> = {
   SCHEDULED: '待上課',
   CONFIRMED: '已預約',
@@ -218,6 +155,7 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import { CLASS_CATEGORY_LABELS, type ClassCategoryCode } from '@gym-nexus/shared/utils'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 
 definePageMeta({
@@ -249,6 +187,8 @@ watch([pendingCount, isSyncing], async ([, syncing], [, wasSyncing]) => {
 const loading = ref(true)
 const classData = ref<Awaited<ReturnType<typeof getClass>>>(null)
 const submitting = ref(false)
+// class_category is in contract §14 but not yet typed in the composable
+const classCategory = computed(() => (classData.value as { class_category?: string | null } | null)?.class_category ?? '')
 
 const showAttendanceModal = ref(false)
 const attendanceType = ref<'attended' | 'no_show'>('attended')
@@ -257,20 +197,13 @@ const attendanceNotes = ref('')
 const showCancelModal = ref(false)
 const cancelReason = ref('')
 
-const formatDateTime = (dateStr: string) => {
-  if (!dateStr) return '—'
-  const date = new Date(dateStr)
-  if (Number.isNaN(date.getTime())) return dateStr
-  return classDateTimeFormatter.format(date)
-}
-
-const getStatusBannerClass = (status: string) => {
-  return STATUS_BANNER_CLASSES[status] || 'gray'
-}
-
-const getStatusIcon = (status: string) => {
-  return STATUS_ICONS[status] || '📅'
-}
+const heroDate = computed(() => classDateFormatter.format(new Date(classData.value?.scheduled_at ?? '')))
+const heroStart = computed(() => classTimeFormatter.format(new Date(classData.value?.scheduled_at ?? '')))
+const heroEnd = computed(() => {
+  const d = classData.value
+  if (!d?.scheduled_at || !d.duration_minutes) return ''
+  return classTimeFormatter.format(new Date(new Date(d.scheduled_at).getTime() + d.duration_minutes * 60000))
+})
 
 const getStatusText = (status: string) => {
   return STATUS_TEXTS[status] || status
@@ -327,646 +260,51 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.class-detail-page {
-  min-height: 100vh;
-  padding-bottom: calc(160px + env(safe-area-inset-bottom));
-}
-
-/* Header */
-.detail-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  padding: 12px 16px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-}
-
-.back-button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--apple-blue);
-  background: transparent;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.back-button:active {
-  background: rgba(0, 122, 255, 0.1);
-}
-
-.back-icon {
-  width: 20px;
-  height: 20px;
-}
-
-/* Loading */
-.loading-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 200px;
-}
-
-/* Empty State */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 300px;
-  color: var(--text-secondary);
-}
-
-.empty-icon {
-  font-size: 48px;
-  margin-bottom: 12px;
-}
-
-/* Detail Content */
-.detail-content {
-  padding: 0 16px 24px;
-}
-
-/* Status Banner */
-.status-banner {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 20px;
-  border-radius: 20px;
-  margin-bottom: 16px;
-}
-
-.status-banner.blue {
-  background: linear-gradient(135deg, rgba(0, 122, 255, 0.15), rgba(90, 200, 250, 0.15));
-}
-
-.status-banner.green {
-  background: linear-gradient(135deg, rgba(52, 199, 89, 0.15), rgba(48, 209, 88, 0.15));
-}
-
-.status-banner.red {
-  background: linear-gradient(135deg, rgba(255, 59, 48, 0.15), rgba(255, 69, 58, 0.15));
-}
-
-.status-banner.gray {
-  background: var(--bg-secondary);
-}
-
-.status-icon {
-  font-size: 32px;
-}
-
-.status-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.status-label {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.status-time {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-/* Cards Base */
-.info-card,
-.member-card,
-.contract-card,
-.notes-card,
-.lesson-plan-card,
-.record-card {
-  background: var(--card-bg);
-  border-radius: 16px;
-  padding: 20px;
-  margin-bottom: 12px;
-  box-shadow: var(--shadow-sm);
-}
-
-.card-section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 16px;
-}
-
-/* Info Card */
-.info-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.info-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.info-icon {
-  font-size: 20px;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-secondary);
-  border-radius: 10px;
-}
-
-.info-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.info-label {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-.info-value {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-/* Member Card */
-.member-profile {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.member-avatar-ring {
-  padding: 2px;
-  background: linear-gradient(135deg, var(--apple-blue), var(--apple-purple));
-  border-radius: 50%;
-}
-
-.member-avatar {
-  width: 56px;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--card-bg);
-  border-radius: 50%;
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--apple-blue);
-}
-
-.member-info {
-  flex: 1;
-}
-
-.member-name {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 2px;
-}
-
-.member-code {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-.member-actions {
-  display: flex;
-  gap: 10px;
-}
-
-.member-action-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  border-radius: 12px;
-  text-decoration: none;
-  transition: all 0.2s var(--ease-apple);
-}
-
-.member-action-btn:active {
-  transform: scale(0.97);
-}
-
-.member-action-btn.call {
-  background: rgba(52, 199, 89, 0.12);
-  color: var(--apple-green);
-}
-
-.member-action-btn.email {
-  background: rgba(0, 122, 255, 0.12);
-  color: var(--apple-blue);
-}
-
-.action-btn-icon {
-  width: 18px;
-  height: 18px;
-}
-
-/* Contract Card */
-.contract-content {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.contract-main {
-  flex: 1;
-}
-
-.contract-plan {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-
-.contract-no {
-  font-size: 13px;
-  color: var(--text-tertiary);
-}
-
-.contract-count {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 12px 20px;
-  background: linear-gradient(135deg, rgba(255, 149, 0, 0.12), rgba(255, 159, 10, 0.12));
-  border-radius: 14px;
-}
-
-.count-number {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--apple-orange);
-  line-height: 1;
-}
-
-.count-label {
-  font-size: 11px;
-  color: var(--apple-orange);
-  margin-top: 4px;
-}
-
-/* Notes Card */
-.notes-text {
-  font-size: 15px;
-  color: var(--text-primary);
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
-
-/* Lesson Plan Card */
-.lesson-plan-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.lesson-plan-icon {
-  font-size: 24px;
-}
-
-.lesson-plan-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.lesson-plan-objectives {
-  padding-top: 12px;
-  border-top: 1px solid var(--border-color);
-}
-
-.objectives-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-tertiary);
-  margin-bottom: 8px;
-}
-
-.objectives-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.objective-item {
-  position: relative;
-  padding-left: 20px;
-  font-size: 14px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-  margin-bottom: 6px;
-}
-
-.objective-item::before {
-  content: '•';
-  position: absolute;
-  left: 4px;
-  color: var(--apple-blue);
-  font-weight: bold;
-}
-
-/* Record Card */
-.record-section {
-  margin-bottom: 16px;
-}
-
-.record-section:last-child {
-  margin-bottom: 0;
-}
-
-.record-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-tertiary);
-  margin-bottom: 6px;
-}
-
-.record-text {
-  font-size: 15px;
-  color: var(--text-primary);
-  line-height: 1.5;
-}
-
-/* Bottom Actions */
-.bottom-actions {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  border-top: 0.5px solid var(--border-color);
-  padding: 16px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom));
-}
-
-.actions-container {
-  display: flex;
-  gap: 10px;
-  max-width: 500px;
-  margin: 0 auto;
-}
-
-.action-btn {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 14px 8px;
-  font-size: 13px;
-  font-weight: 600;
-  border: none;
-  border-radius: 14px;
-  cursor: pointer;
-  transition: all 0.2s var(--ease-apple);
-}
-
-.action-btn:active {
-  transform: scale(0.96);
-}
-
-.action-btn.attended {
-  background: var(--apple-green);
-  color: white;
-}
-
-.action-btn.no-show {
-  background: var(--apple-red);
-  color: white;
-}
-
-.action-btn.cancel {
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-}
-
-.btn-icon {
-  width: 22px;
-  height: 22px;
-}
-
-/* Sheet Modal */
-.sheet-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 210;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: flex-end;
-}
-
-.sheet-container {
-  width: 100%;
-  max-height: 85vh;
-  background: var(--card-bg);
-  border-radius: 20px 20px 0 0;
-  padding: 12px 20px 24px;
-  padding-bottom: calc(24px + env(safe-area-inset-bottom));
-  overflow-y: auto;
-}
-
-.sheet-handle {
-  width: 36px;
-  height: 5px;
-  background: var(--border-color);
-  border-radius: 3px;
-  margin: 0 auto 16px;
-}
-
-.sheet-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.sheet-icon {
-  width: 56px;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28px;
-  font-weight: 600;
-  border-radius: 50%;
-}
-
-.sheet-icon.green {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--apple-green);
-}
-
-.sheet-icon.red {
-  background: rgba(255, 59, 48, 0.15);
-  color: var(--apple-red);
-}
-
-.sheet-icon.orange {
-  background: rgba(255, 149, 0, 0.15);
-  color: var(--apple-orange);
-}
-
-.sheet-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.form-group {
-  margin-bottom: 20px;
-}
-
-.form-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
-}
-
-.form-textarea {
-  width: 100%;
-  padding: 14px;
-  font-size: 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  color: var(--text-primary);
-  resize: none;
-  transition: border-color 0.2s;
-}
-
-.form-textarea:focus {
-  outline: none;
-  border-color: var(--apple-blue);
-}
-
-.sheet-actions {
-  display: flex;
-  gap: 12px;
-}
-
-.btn-cancel {
-  flex: 1;
-  padding: 16px;
-  font-size: 16px;
-  font-weight: 600;
-  background: var(--bg-secondary);
-  border: none;
-  border-radius: 14px;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.btn-submit {
-  flex: 1;
-  padding: 16px;
-  font-size: 16px;
-  font-weight: 600;
-  border: none;
-  border-radius: 14px;
-  color: white;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-
-.btn-submit.green {
-  background: var(--apple-green);
-}
-
-.btn-submit.red {
-  background: var(--apple-red);
-}
-
-.btn-submit:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* Sheet Transition */
-.sheet-enter-active,
-.sheet-leave-active {
-  transition: opacity 0.3s;
-}
-
-.sheet-enter-active .sheet-container,
-.sheet-leave-active .sheet-container {
-  transition: transform 0.3s var(--ease-spring);
-}
-
-.sheet-enter-from,
-.sheet-leave-to {
-  opacity: 0;
-}
-
-.sheet-enter-from .sheet-container,
-.sheet-leave-to .sheet-container {
-  transform: translateY(100%);
-}
-
-/* Slide Up Transition */
-.slide-up-enter-active,
-.slide-up-leave-active {
-  transition: transform 0.3s var(--ease-apple), opacity 0.3s;
-}
-
-.slide-up-enter-from,
-.slide-up-leave-to {
-  transform: translateY(100%);
-  opacity: 0;
-}
-
-/* Dark Mode */
-:root.dark .info-card,
-:root.dark .member-card,
-:root.dark .contract-card,
-:root.dark .notes-card,
-:root.dark .lesson-plan-card,
-:root.dark .record-card,
-:root.dark .sheet-container {
-  background: var(--card-bg);
-}
-
-/* Responsive */
-@media (min-width: 768px) {
-  .detail-content {
-    max-width: 600px;
-    margin: 0 auto;
-  }
-
-  .actions-container {
-    max-width: 400px;
-  }
-}
+.back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }
+.state-box { display: flex; justify-content: center; padding: 80px 20px; }
+.muted { color: var(--color-text-secondary); }
+
+.hero { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 22px; }
+.hero__top { display: flex; justify-content: space-between; align-items: center; align-self: stretch; }
+.hero .display-number { font-size: 60px; }
+.hero .display-number small { font-size: 22px; }
+.hero h1 { font-size: var(--fs-title-2); font-weight: 700; color: #fff; }
+.hero__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-self: stretch; }
+.hero__grid div { padding: 12px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.1); display: flex; flex-direction: column; gap: 2px; }
+.hero__grid b { font-size: 17px; font-weight: 600; }
+.badge-ink { background: rgba(10, 132, 255, 0.28); color: #bcdcff; }
+
+.stu { padding: 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 14px; }
+.stu__h { display: flex; align-items: center; gap: 12px; }
+.stu__h b { font-size: 17px; font-weight: 600; display: block; }
+.stu__h .num { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.stu__h .icon-btn { width: 44px; height: 44px; text-decoration: none; }
+.ph { color: var(--color-success-ink); background: var(--color-success-light); }
+.mail { color: var(--color-accent); background: var(--color-accent-light); }
+.note { padding: 12px 14px; border-radius: 14px; background: var(--color-bg-quaternary); font-size: var(--fs-callout); display: flex; flex-direction: column; gap: 8px; }
+.note small { display: block; font-size: var(--fs-caption); font-weight: 600; color: var(--color-text-secondary); margin-bottom: 1px; }
+.att { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.att .btn { height: 52px; font-size: 16px; }
+.att .btn:only-child { grid-column: 1 / -1; }
+.btn-ok { background: var(--color-success-ink); color: #fff; }
+.pend { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-footnote); font-weight: 600; color: var(--color-warning-ink); background: var(--color-warning-light); padding: 6px 12px; border-radius: var(--radius-full); align-self: flex-start; }
+.pend::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.lp { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.lp .ic { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; }
+.lp b { font-size: var(--fs-title-3); font-weight: 600; }
+.goal { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; }
+.goal + .goal { border-top: 1px solid var(--color-divider); }
+.goal i { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-style: normal; font-size: var(--fs-footnote); font-weight: 700; background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+
+
+.sheet-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-end; }
+.sheet { width: 100%; max-height: 85vh; overflow-y: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.sheet-title { font-size: var(--fs-title-2); font-weight: 700; margin-bottom: 16px; }
+.sheet-actions { display: flex; gap: 10px; margin-top: 20px; }
+.sheet-actions .btn { flex: 1; }
+.sheet-enter-active, .sheet-leave-active { transition: opacity var(--duration-normal) var(--ease-out); }
+.sheet-enter-active .sheet, .sheet-leave-active .sheet { transition: transform var(--duration-normal) var(--ease-out); }
+.sheet-enter-from, .sheet-leave-to { opacity: 0; }
+.sheet-enter-from .sheet, .sheet-leave-to .sheet { transform: translateY(100%); }
 </style>

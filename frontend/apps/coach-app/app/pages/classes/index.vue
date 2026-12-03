@@ -1,108 +1,82 @@
 <template>
-  <div class="apple-page">
-    <!-- Page Header -->
-    <header class="page-header">
-      <h1 class="page-title">課程管理</h1>
-      <p class="page-subtitle">{{ getDateLabel() }}</p>
+  <div class="page--mobile">
+    <header class="lt rise">
+      <div>
+        <h1>課程管理</h1>
+        <p>{{ getDateLabel() }}</p>
+      </div>
     </header>
 
-    <!-- Date Strip Calendar -->
-    <div class="date-strip-section">
-      <div class="date-strip">
-        <button
-          v-for="day in weekDays"
-          :key="day.date"
-          class="date-item"
-          :class="{
-            active: day.date === selectedDate,
-            today: day.isToday,
-          }"
-          @click="selectDate(day.date)"
-        >
-          <span class="date-weekday">{{ day.weekday }}</span>
-          <span class="date-day">{{ day.day }}</span>
-          <span v-if="day.isToday" class="today-dot" />
-        </button>
-      </div>
+    <div class="dates rise" style="--i: 1" role="group" aria-label="日期">
+      <button
+        v-for="day in weekDays"
+        :key="day.date"
+        class="dt"
+        :class="{ on: day.date === selectedDate }"
+        :aria-pressed="day.date === selectedDate"
+        :aria-current="day.isToday ? 'date' : undefined"
+        @click="selectDate(day.date)"
+      >
+        <span>{{ day.weekday }}</span>
+        <b>{{ day.day }}</b>
+        <i v-if="day.isToday" />
+      </button>
     </div>
 
-    <!-- Status Filter Pills -->
-    <div class="filter-section">
-      <div class="filter-scroll">
-        <button
-          v-for="status in statusOptions"
-          :key="status.value"
-          class="filter-pill"
-          :class="{ active: selectedStatus === status.value }"
-          @click="setStatusFilter(status.value)"
-        >
-          <span v-if="status.dot" class="filter-dot" :class="status.dot" />
-          {{ status.label }}
-        </button>
-      </div>
+    <div class="chips rise" style="--i: 2" role="group" aria-label="課程狀態">
+      <button
+        v-for="status in statusOptions"
+        :key="status.value"
+        class="chip"
+        :aria-pressed="selectedStatus === status.value"
+        @click="setStatusFilter(status.value)"
+      >
+        <i v-if="status.dot" :class="status.dot" />
+        {{ status.label }}
+      </button>
     </div>
 
-    <!-- Loading State -->
-    <div v-if="loading" class="loading-state">
+    <div v-if="loading" class="state-box">
       <div class="apple-spinner" />
       <p>載入課程中...</p>
     </div>
 
-    <!-- Empty State -->
     <div v-else-if="classes.length === 0" class="empty-state">
-      <div class="empty-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <div class="empty-state__art">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
         </svg>
       </div>
-      <h3>沒有找到課程</h3>
-      <p>這天沒有排定的課程</p>
+      <h3 class="empty-state__title">沒有找到課程</h3>
+      <p class="empty-state__desc">這天沒有排定的課程</p>
     </div>
 
-    <!-- Classes List -->
-    <div v-else class="classes-list">
-      <div class="list-card">
-        <div
-          v-for="(classItem, index) in classes"
-          :key="classItem.id"
-          class="class-item stagger-item"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-          @click="goToClass(classItem.id)"
-        >
-          <!-- Time Block -->
-          <div class="time-block" :class="getTimeBlockClass(classItem.status)">
-            <span class="time-display">{{ formatTime(classItem.scheduled_at) }}</span>
-            <span class="time-duration">{{ classItem.duration_minutes }}分</span>
-          </div>
-
-          <!-- Content -->
-          <div class="class-content">
-            <div class="class-header">
-              <h3 class="member-name">{{ classItem.class_name }}</h3>
-              <span class="status-badge" :class="getStatusBadgeClass(classItem.status)">
-                {{ getStatusText(classItem.status) }}
-              </span>
-            </div>
-            <p class="plan-info">{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</p>
-          </div>
-
-          <!-- Actions / Chevron -->
-          <div class="class-actions">
-            <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M9 18l6-6-6-6" />
-            </svg>
-          </div>
-        </div>
+    <div v-else class="list rise" style="--i: 3; margin-top: 8px">
+      <div
+        v-for="classItem in classes"
+        :key="classItem.id"
+        class="list-row list-row--interactive"
+        @click="goToClass(classItem.id)"
+      >
+        <span class="tb" :class="getTimeBlockClass(classItem.status)">
+          <b>{{ formatTime(classItem.scheduled_at) }}</b>
+          <small>{{ classItem.duration_minutes }} 分</small>
+        </span>
+        <span class="list-row__main">
+          <span class="list-row__title">{{ classItem.class_name }}</span>
+          <span class="list-row__sub ellipsis">{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
+        </span>
+        <span class="badge badge--dot" :class="getStatusBadgeClass(classItem.status)">
+          {{ getStatusText(classItem.status) }}
+        </span>
+        <svg class="list-row__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
       </div>
     </div>
 
-    <!-- Load More -->
-    <div v-if="classes.length > 0 && classes.length < total" class="load-more">
-      <button class="load-more-button" :disabled="loading" @click="loadMore">
-        <span>載入更多</span>
-        <span class="load-more-count">{{ classes.length }} / {{ total }}</span>
-      </button>
-    </div>
+    <button v-if="classes.length > 0 && classes.length < total" class="loadmore" :disabled="loading" @click="loadMore">
+      載入更多
+      <span>{{ classes.length }} / {{ total }}</span>
+    </button>
   </div>
 </template>
 
@@ -116,29 +90,30 @@ const dateLabelFormatter = new Intl.DateTimeFormat('zh-TW', {
 const timeFormatter = new Intl.DateTimeFormat('zh-TW', {
   hour: '2-digit',
   minute: '2-digit',
+  hour12: false,
 })
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部', dot: null },
-  { value: 'SCHEDULED', label: '待上課', dot: 'booked' },
-  { value: 'COMPLETED', label: '已完成', dot: 'completed' },
-  { value: 'CANCELLED', label: '已取消', dot: 'cancelled' },
+  { value: 'SCHEDULED', label: '待上課', dot: 'dot-accent' },
+  { value: 'COMPLETED', label: '已完成', dot: 'dot-success' },
+  { value: 'CANCELLED', label: '已取消', dot: 'dot-gray' },
 ]
 
 const TIME_BLOCK_CLASSES: Record<string, string> = {
-  SCHEDULED: 'time-booked',
-  COMPLETED: 'time-completed',
-  CANCELLED: 'time-cancelled',
-  COACH_CANCELLED: 'time-cancelled',
-  NO_SHOW: 'time-no-show',
+  SCHEDULED: 'tone-sky',
+  COMPLETED: 'tone-mint',
+  CANCELLED: 'tone-gray',
+  COACH_CANCELLED: 'tone-gray',
+  NO_SHOW: 'tone-rose',
 }
 
 const STATUS_BADGE_CLASSES: Record<string, string> = {
-  SCHEDULED: 'badge-blue',
-  COMPLETED: 'badge-green',
+  SCHEDULED: 'badge-accent',
+  COMPLETED: 'badge-success',
   CANCELLED: 'badge-gray',
   COACH_CANCELLED: 'badge-gray',
-  NO_SHOW: 'badge-red',
+  NO_SHOW: 'badge-error',
 }
 
 const STATUS_TEXTS: Record<string, string> = {
@@ -237,7 +212,7 @@ const formatTime = (dateStr: string) => {
 }
 
 const getTimeBlockClass = (status: string) => {
-  return TIME_BLOCK_CLASSES[status] || 'time-default'
+  return TIME_BLOCK_CLASSES[status] || 'tone-gray'
 }
 
 const getStatusBadgeClass = (status: string) => {
@@ -258,473 +233,35 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* ============================================
-   APPLE-STYLE CLASSES PAGE
-   ============================================ */
+.lt { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 0 18px; }
+.lt h1 { font-size: var(--fs-large-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+.lt p { margin-top: 4px; font-size: var(--fs-body); color: var(--color-text-secondary); }
+
+.dates { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 18px; }
+.dt { position: relative; height: 68px; border: 0; border-radius: 16px; background: var(--color-bg-primary); box-shadow: var(--shadow-xs); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-family: inherit; cursor: pointer; transition: transform var(--duration-fast); }
+.dt:active { transform: scale(0.95); }
+.dt span { font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }
+.dt b { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+.dt.on { background: var(--color-accent); box-shadow: var(--shadow-accent); }
+.dt.on span, .dt.on b { color: #fff; }
+.dt i { position: absolute; bottom: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--color-accent); }
+.dt.on i { background: #fff; }
+
+.chips { margin: 0 -20px; padding: 2px 20px 6px; gap: 6px; }
+.chip { height: 44px; padding: 0 15px; font-size: var(--fs-callout); }
+.chip i { width: 8px; height: 8px; border-radius: 50%; }
+.dot-accent { background: var(--color-accent); }
+.dot-success { background: var(--color-success); }
+.dot-gray { background: var(--color-text-tertiary); }
+
+.state-box { display: flex; flex-direction: column; align-items: center; padding: 80px 20px; color: var(--color-text-secondary); }
+.state-box p { margin-top: 16px; }
+
+.list .list-row { min-height: 84px; padding: 12px 16px; gap: 14px; --divider-inset: 90px; }
+.list-row__title { font-size: 16px; font-weight: 600; }
+.ellipsis { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb { width: 60px; height: 60px; border-radius: 16px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tb b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.tb small { font-size: 12px; font-weight: 500; }
 
-.apple-page {
-  min-height: 100vh;
-  background: var(--bg-primary);
-  animation: fadeIn 0.6s var(--ease-apple);
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-/* Page Header */
-.page-header {
-  padding: 20px 20px 0 20px;
-}
-
-.page-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 4px 0;
-  letter-spacing: -0.02em;
-}
-
-.page-subtitle {
-  font-size: 15px;
-  color: var(--text-tertiary);
-  margin: 0;
-}
-
-/* Date Strip Section */
-.date-strip-section {
-  padding: 16px 0;
-}
-
-.date-strip {
-  display: flex;
-  justify-content: space-around;
-  padding: 0 12px;
-  gap: 4px;
-}
-
-.date-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 10px 14px;
-  border: none;
-  border-radius: var(--radius-lg);
-  background: transparent;
-  cursor: pointer;
-  transition: all 0.2s var(--ease-apple);
-  min-width: 44px;
-}
-
-.date-item:hover {
-  background: var(--fill-quaternary);
-}
-
-.date-item:active {
-  transform: scale(0.95);
-}
-
-.date-item.active {
-  background: var(--apple-blue);
-}
-
-.date-item.active .date-weekday,
-.date-item.active .date-day {
-  color: white;
-}
-
-.date-weekday {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-tertiary);
-  margin-bottom: 4px;
-}
-
-.date-day {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.today-dot {
-  position: absolute;
-  bottom: 4px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--apple-blue);
-}
-
-.date-item.active .today-dot {
-  background: white;
-}
-
-/* Filter Section */
-.filter-section {
-  padding: 0 20px 16px 20px;
-}
-
-.filter-scroll {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-
-.filter-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.filter-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: var(--radius-pill);
-  font-size: 14px;
-  font-weight: 500;
-  white-space: nowrap;
-  border: none;
-  cursor: pointer;
-  background: var(--fill-tertiary);
-  color: var(--text-secondary);
-  transition: all 0.2s var(--ease-apple);
-}
-
-.filter-pill:active {
-  transform: scale(0.96);
-}
-
-.filter-pill.active {
-  background: var(--apple-blue);
-  color: white;
-}
-
-.filter-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.filter-dot.booked {
-  background: var(--apple-blue);
-}
-
-.filter-dot.completed {
-  background: var(--apple-green);
-}
-
-.filter-dot.no-show {
-  background: var(--apple-red);
-}
-
-.filter-dot.cancelled {
-  background: var(--text-tertiary);
-}
-
-.filter-pill.active .filter-dot {
-  background: white;
-}
-
-/* Loading State */
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 80px 20px;
-  text-align: center;
-}
-
-.loading-state p {
-  margin-top: 16px;
-  color: var(--text-tertiary);
-  font-size: 15px;
-}
-
-/* Empty State */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 80px 20px;
-  text-align: center;
-}
-
-.empty-icon {
-  width: 64px;
-  height: 64px;
-  margin-bottom: 16px;
-  color: var(--text-quaternary);
-}
-
-.empty-state h3 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 8px 0;
-}
-
-.empty-state p {
-  font-size: 15px;
-  color: var(--text-tertiary);
-  margin: 0;
-}
-
-/* Classes List */
-.classes-list {
-  padding: 0 20px;
-}
-
-.list-card {
-  background: var(--bg-secondary);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--separator);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-}
-
-.class-item {
-  display: flex;
-  align-items: center;
-  padding: 12px 16px;
-  cursor: pointer;
-  transition: background-color 0.15s var(--ease-apple);
-}
-
-.class-item:not(:last-child) {
-  border-bottom: 0.5px solid var(--separator);
-}
-
-.class-item:hover {
-  background: var(--fill-quaternary);
-}
-
-.class-item:active {
-  background: var(--fill-tertiary);
-}
-
-/* Time Block */
-.time-block {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 56px;
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  margin-right: 14px;
-}
-
-.time-block.time-booked {
-  background: rgba(0, 122, 255, 0.12);
-}
-
-.time-block.time-completed {
-  background: rgba(52, 199, 89, 0.12);
-}
-
-.time-block.time-cancelled {
-  background: var(--fill-tertiary);
-}
-
-.time-block.time-no-show {
-  background: rgba(255, 59, 48, 0.12);
-}
-
-.time-display {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.2;
-}
-
-.time-duration {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  margin-top: 2px;
-}
-
-/* Content */
-.class-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.class-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.member-name {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0;
-  line-height: 1.3;
-}
-
-.status-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-}
-
-.status-badge.badge-blue {
-  background: rgba(0, 122, 255, 0.12);
-  color: var(--apple-blue);
-}
-
-.status-badge.badge-green {
-  background: rgba(52, 199, 89, 0.12);
-  color: var(--apple-green);
-}
-
-.status-badge.badge-red {
-  background: rgba(255, 59, 48, 0.12);
-  color: var(--apple-red);
-}
-
-.status-badge.badge-gray {
-  background: var(--fill-tertiary);
-  color: var(--text-tertiary);
-}
-
-.plan-info {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.remaining-info {
-  font-size: 12px;
-  color: var(--apple-orange);
-  margin: 4px 0 0 0;
-  font-weight: 500;
-}
-
-/* Actions */
-.class-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 12px;
-}
-
-.action-button {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.2s var(--ease-apple);
-}
-
-.action-button:active {
-  transform: scale(0.9);
-}
-
-.action-button.success {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--apple-green);
-}
-
-.action-button.success:hover {
-  background: rgba(52, 199, 89, 0.25);
-}
-
-.action-button.danger {
-  background: rgba(255, 59, 48, 0.15);
-  color: var(--apple-red);
-}
-
-.action-button.danger:hover {
-  background: rgba(255, 59, 48, 0.25);
-}
-
-.action-button svg {
-  width: 18px;
-  height: 18px;
-}
-
-.chevron-icon {
-  width: 20px;
-  height: 20px;
-  color: var(--text-quaternary);
-}
-
-/* Load More */
-.load-more {
-  padding: 20px;
-}
-
-.load-more-button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 14px;
-  background: var(--fill-tertiary);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--apple-blue);
-  cursor: pointer;
-  transition: all 0.2s var(--ease-apple);
-}
-
-.load-more-button:hover {
-  background: var(--fill-secondary);
-}
-
-.load-more-button:active {
-  transform: scale(0.98);
-}
-
-.load-more-count {
-  font-size: 13px;
-  color: var(--text-tertiary);
-  font-weight: 400;
-}
-
-/* Dark mode */
-.dark .list-card {
-  background: var(--bg-secondary);
-}
-
-/* Responsive */
-@media (min-width: 768px) {
-  .page-header {
-    padding: 24px 24px 0 24px;
-  }
-
-  .filter-section {
-    padding: 0 24px 20px 24px;
-  }
-
-  .classes-list {
-    padding: 0 24px;
-  }
-
-  .load-more {
-    padding: 24px;
-  }
-
-  .date-strip {
-    padding: 0 24px;
-  }
-}
 </style>

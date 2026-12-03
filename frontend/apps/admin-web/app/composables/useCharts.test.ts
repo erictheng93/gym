@@ -766,23 +766,21 @@ describe('useCharts', () => {
         const { formatCurrency } = useCharts()
 
         const result = formatCurrency(50000)
-        expect(result).toContain('50,000')
-        // Should contain TWD currency symbol or NT$
-        expect(result).toMatch(/\$|NT/)
+        expect(result).toBe('NT$50,000')
       })
 
       it('應該不顯示小數', () => {
         const { formatCurrency } = useCharts()
 
         const result = formatCurrency(50000.99)
-        expect(result).toContain('50,001')
+        expect(result).toBe('NT$50,001')
       })
 
       it('應該處理大金額', () => {
         const { formatCurrency } = useCharts()
 
         const result = formatCurrency(1000000)
-        expect(result).toContain('1,000,000')
+        expect(result).toBe('NT$1,000,000')
       })
     })
 

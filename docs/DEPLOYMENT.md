@@ -122,7 +122,7 @@ curl https://api.imfinethankyouandyou.com/health
 4. 設定：
    - **Project name:** `gym-admin`
    - **Production branch:** `main`
-   - **Build command:** `cd frontend && pnpm install && pnpm build:admin`
+   - **Build command:** `cd frontend && bun install --frozen-lockfile && bun run build:admin`
    - **Build output directory:** `frontend/apps/admin-web/.output/public`
 5. **Environment variables:**
    ```
@@ -135,7 +135,7 @@ curl https://api.imfinethankyouandyou.com/health
 
 重複上述步驟，但設定：
 - **Project name:** `gym-member`
-- **Build command:** `cd frontend && pnpm install && pnpm build:member`
+- **Build command:** `cd frontend && bun install --frozen-lockfile && bun run build:member`
 - **Build output directory:** `frontend/apps/member-app/.output/public`
 - **Custom domain:** `app.imfinethankyouandyou.com`
 
@@ -143,7 +143,7 @@ curl https://api.imfinethankyouandyou.com/health
 
 重複上述步驟，但設定：
 - **Project name:** `gym-coach`
-- **Build command:** `cd frontend && pnpm install && pnpm build:coach`
+- **Build command:** `cd frontend && bun install --frozen-lockfile && bun run build:coach`
 - **Build output directory:** `frontend/apps/coach-app/.output/public`
 - **Custom domain:** `coach.imfinethankyouandyou.com`
 
@@ -151,29 +151,29 @@ curl https://api.imfinethankyouandyou.com/health
 
 ```bash
 # 安裝 Wrangler
-npm install -g wrangler
+bun add -g wrangler
 
 # 登入
 wrangler login
 
 # 建構並部署 Admin Web
 cd frontend
-pnpm install
-pnpm build:admin
+bun install --frozen-lockfile
+bun run build:admin
 cd apps/admin-web
-npx wrangler pages deploy .output/public --project-name=gym-admin
+bunx wrangler pages deploy .output/public --project-name=gym-admin
 
 # 建構並部署 Member App
 cd ../..
-pnpm build:member
+bun run build:member
 cd apps/member-app
-npx wrangler pages deploy .output/public --project-name=gym-member
+bunx wrangler pages deploy .output/public --project-name=gym-member
 
 # 建構並部署 Coach App
 cd ../..
-pnpm build:coach
+bun run build:coach
 cd apps/coach-app
-npx wrangler pages deploy .output/public --project-name=gym-coach
+bunx wrangler pages deploy .output/public --project-name=gym-coach
 ```
 
 ---
@@ -251,7 +251,7 @@ docker compose exec database pg_dump -U gym_nexus gym_nexus > backup.sql
 # 或觸發 Git push 自動部署
 
 # CLI 部署
-pnpm build:admin && cd apps/admin-web && npx wrangler pages deploy .output/public
+bun run build:admin && cd apps/admin-web && bunx wrangler pages deploy .output/public
 ```
 
 ---
@@ -274,6 +274,6 @@ echo $TUNNEL_TOKEN
 
 ### Pages 建構失敗
 
-1. 確認 `pnpm-lock.yaml` 已 commit
-2. 確認 Node.js 版本相容 (使用 Node 20+)
+1. 確認 `frontend/bun.lock` 已 commit（建構指令使用 `--frozen-lockfile`，lockfile 與 package.json 不一致會失敗）
+2. 確認 Bun 版本相容（Pages 建構環境需支援 bun）
 3. 檢查建構日誌中的錯誤訊息

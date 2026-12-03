@@ -53,3 +53,6 @@ export type {
   AppColors,
   ThemeSelector
 } from './branding-css'
+
+export { CLASS_CATEGORIES, CLASS_CATEGORY_LABELS } from './class-categories'
+export type { ClassCategoryCode } from './class-categories'

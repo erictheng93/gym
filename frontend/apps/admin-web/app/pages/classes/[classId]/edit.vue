@@ -41,10 +41,17 @@ const handleSubmit = async (input: ClassInput) => {
 </script>
 
 <template>
-  <PageContainer>
-    <PageHeader :title="PAGES.CLASSES.EDIT_CLASS" :description="classItem?.name" />
-    <div v-if="isLoading" class="state-text">載入中…</div>
-    <div v-else-if="!classItem" class="state-text">找不到此課程</div>
+  <div class="page">
+    <PageHeader :title="PAGES.CLASSES.EDIT_CLASS" :description="classItem?.name" :back-to="`/classes/${classId}`" back-label="課程詳情" />
+    <div v-if="isLoading" class="card card-pad loading" role="status" aria-label="載入中">
+      <div class="skeleton" style="height: 24px; width: 30%" />
+      <div class="skeleton" style="height: 44px" />
+      <div class="skeleton" style="height: 44px" />
+    </div>
+    <div v-else-if="!classItem" class="card empty-state">
+      <h2 class="empty-state__title">找不到此課程</h2>
+      <NuxtLink to="/classes" class="btn btn-secondary">返回課程管理</NuxtLink>
+    </div>
     <ClassForm
       v-else
       :initial="classItem"
@@ -53,12 +60,14 @@ const handleSubmit = async (input: ClassInput) => {
       :cancel-to="`/classes/${classId}`"
       @submit="handleSubmit"
     />
-  </PageContainer>
+  </div>
 </template>
 
 <style scoped>
-.state-text {
-  padding: var(--space-xl);
-  color: var(--color-text-secondary);
+.loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  max-width: 860px;
 }
 </style>

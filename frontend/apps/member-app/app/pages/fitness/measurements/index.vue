@@ -32,8 +32,12 @@ const navigateToNew = () => {
   router.push('/fitness/measurements/new')
 }
 
-const handleDelete = async (id: string) => {
-  if (!confirm('確定要刪除此記錄嗎？')) return
+const pendingDeleteId = ref<string | null>(null)
+
+const handleDelete = async () => {
+  const id = pendingDeleteId.value
+  pendingDeleteId.value = null
+  if (!id) return
 
   const result = await deleteMeasurement(id)
   if (result.success) {
@@ -45,350 +49,135 @@ const handleDelete = async (id: string) => {
 </script>
 
 <template>
-  <div class="measurements-page">
-    <!-- Header -->
-    <div class="page-header">
-      <NuxtLink to="/fitness" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <main class="page--mobile">
+    <div class="nav-row">
+      <NuxtLink to="/fitness" class="nav-btn" aria-label="返回">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 18 9 12 15 6" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">體態記錄</h1>
-      <button class="add-btn" @click="navigateToNew">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button class="nav-btn nav-btn--accent" aria-label="記錄體態" @click="navigateToNew">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <line x1="12" y1="5" x2="12" y2="19" />
           <line x1="5" y1="12" x2="19" y2="12" />
         </svg>
       </button>
     </div>
+    <h1 class="large-title">體態記錄</h1>
+    <p class="lede">過去 {{ selectedPeriod }} 天的變化趨勢</p>
 
-    <!-- Loading State -->
-    <div v-if="isLoading" class="loading-state">
-      <div class="loading-spinner" />
-      <p>載入中...</p>
+    <div v-if="isLoading" class="empty-state">
+      <div class="loading-spinner spin" aria-hidden="true" />
+      <p class="empty-state__desc">載入中...</p>
     </div>
 
     <template v-else>
-      <!-- Period Selector -->
-      <div class="period-selector">
+      <div class="segmented seg-full" role="group" aria-label="期間">
         <button
-          v-for="(label, days) in { '7': '7天', '30': '30天', '90': '90天' }"
+          v-for="(label, days) in { '7': '7 天', '30': '30 天', '90': '90 天' }"
           :key="days"
-          class="period-btn"
-          :class="{ active: selectedPeriod === days }"
+          type="button"
+          :aria-pressed="selectedPeriod === days"
           @click="selectedPeriod = days"
         >
           {{ label }}
         </button>
       </div>
 
-      <!-- Charts Section -->
-      <div v-if="measurements.length > 0" class="charts-section">
+      <div v-if="measurements.length > 0" class="charts">
         <MeasurementChart
           v-if="measurements.some(m => m.weight)"
+          featured
           :measurements="measurements"
           metric="weight"
           label="體重"
           unit="kg"
         />
-        <MeasurementChart
-          v-if="measurements.some(m => m.body_fat)"
-          :measurements="measurements"
-          metric="body_fat"
-          label="體脂率"
-          unit="%"
-        />
-        <MeasurementChart
-          v-if="measurements.some(m => m.muscle_mass)"
-          :measurements="measurements"
-          metric="muscle_mass"
-          label="肌肉量"
-          unit="kg"
-        />
+        <div class="mini-grid">
+          <MeasurementChart
+            v-if="measurements.some(m => m.body_fat)"
+            :measurements="measurements"
+            metric="body_fat"
+            label="體脂率"
+            unit="%"
+            color="var(--pastel-lavender-ink)"
+          />
+          <MeasurementChart
+            v-if="measurements.some(m => m.muscle_mass)"
+            :measurements="measurements"
+            metric="muscle_mass"
+            label="肌肉量"
+            unit="kg"
+            color="var(--pastel-mint-ink)"
+          />
+        </div>
       </div>
 
-      <!-- Empty State -->
       <div v-if="measurements.length === 0" class="empty-state">
-        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-        </svg>
-        <h3>還沒有體態記錄</h3>
-        <p>開始追蹤你的體態變化</p>
-        <button class="btn-primary" @click="navigateToNew">
+        <div class="empty-state__art">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+          </svg>
+        </div>
+        <h3 class="empty-state__title">還沒有體態記錄</h3>
+        <p class="empty-state__desc">開始追蹤你的體態變化</p>
+        <button class="btn btn-primary" @click="navigateToNew">
           記錄第一筆數據
         </button>
       </div>
 
-      <!-- History List -->
-      <section v-else class="section">
-        <h2 class="section-title">歷史記錄</h2>
-        <div class="history-list">
-          <div
-            v-for="m in measurements"
-            :key="m.id"
-            class="history-item"
-          >
-            <div class="history-header">
-              <span class="history-date">{{ formatDate(m.date) }}</span>
-              <button class="delete-btn" @click="handleDelete(m.id)">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
-              </button>
-            </div>
-            <div class="history-values">
-              <div v-if="m.weight" class="history-value">
-                <span class="value-label">體重</span>
-                <span class="value-text">{{ m.weight }} kg</span>
-              </div>
-              <div v-if="m.body_fat" class="history-value">
-                <span class="value-label">體脂</span>
-                <span class="value-text">{{ m.body_fat }}%</span>
-              </div>
-              <div v-if="m.muscle_mass" class="history-value">
-                <span class="value-label">肌肉</span>
-                <span class="value-text">{{ m.muscle_mass }} kg</span>
-              </div>
-              <div v-if="m.bmi" class="history-value">
-                <span class="value-label">BMI</span>
-                <span class="value-text">{{ m.bmi }}</span>
+      <section v-else class="sec">
+        <h2 class="sec-title">歷史記錄</h2>
+        <div class="list">
+          <div v-for="m in measurements" :key="m.id" class="list-row hist-row">
+            <div class="list-row__main">
+              <div class="list-row__title hist-date">{{ formatDate(m.date) }}</div>
+              <div class="hist-vals">
+                <div v-if="m.weight"><b>{{ m.weight }}</b><span>體重 kg</span></div>
+                <div v-if="m.body_fat"><b>{{ m.body_fat }}%</b><span>體脂</span></div>
+                <div v-if="m.muscle_mass"><b>{{ m.muscle_mass }}</b><span>肌肉 kg</span></div>
+                <div v-if="m.bmi"><b>{{ m.bmi }}</b><span>BMI</span></div>
               </div>
             </div>
+            <button class="hist-del" :aria-label="`刪除 ${formatDate(m.date)} 紀錄`" @click="pendingDeleteId = m.id">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+              </svg>
+            </button>
           </div>
         </div>
       </section>
     </template>
-  </div>
+
+    <AccessibleModal :show="pendingDeleteId !== null" title="刪除記錄" description="確定要刪除此記錄嗎？" size="sm" position="center" @close="pendingDeleteId = null">
+      <p class="confirm-text">確定要刪除此記錄嗎？</p>
+      <template #footer>
+        <button class="btn btn-secondary" @click="pendingDeleteId = null">取消</button>
+        <button class="btn btn-solid-danger" @click="handleDelete">刪除</button>
+      </template>
+    </AccessibleModal>
+  </main>
 </template>
 
 <style scoped>
-.measurements-page {
-  padding: 16px;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  color: var(--color-text);
-  transition: background-color 0.2s;
-}
-
-.back-btn:active {
-  background-color: var(--color-border);
-}
-
-.page-title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.add-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background-color: var(--color-primary);
-  border: none;
-  color: white;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.add-btn:active {
-  background-color: #059669;
-}
-
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 48px 16px;
-  color: var(--color-text-secondary);
-}
-
-.loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.period-selector {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.period-btn {
-  flex: 1;
-  padding: 10px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.period-btn.active {
-  background-color: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-}
-
-.charts-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 48px 16px;
-  text-align: center;
-}
-
-.empty-state svg {
-  color: var(--color-text-tertiary);
-}
-
-.empty-state h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.empty-state p {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
-.btn-primary {
-  margin-top: 8px;
-  padding: 12px 24px;
-  background-color: var(--color-primary);
-  border: none;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 600;
-  color: white;
-  cursor: pointer;
-}
-
-.btn-primary:active {
-  background-color: #059669;
-}
-
-.section {
-  margin-bottom: 24px;
-}
-
-.section-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0 0 12px;
-}
-
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.history-item {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  padding: 14px 16px;
-}
-
-.history-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.history-date {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.delete-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: none;
-  border: none;
-  color: var(--color-text-tertiary);
-  cursor: pointer;
-}
-
-.delete-btn:active {
-  background-color: var(--color-border);
-  color: var(--color-error);
-}
-
-.history-values {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-
-.history-value {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.value-label {
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-}
-
-.value-text {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text);
-}
+.nav-row { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+.nav-btn { width: 44px; height: 44px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm); text-decoration: none; cursor: pointer; }
+.nav-btn--accent { background: var(--color-accent); color: #fff; box-shadow: var(--shadow-accent); }
+.lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
+.seg-full { display: flex; width: 100%; margin-bottom: 20px; }
+.seg-full button { flex: 1; min-width: 0; height: 38px; }
+.charts { display: flex; flex-direction: column; gap: 12px; }
+.mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sec { margin-top: 28px; }
+.sec-title { font-size: var(--fs-title-2); font-weight: 600; margin: 0 4px 8px; }
+.hist-row { align-items: flex-start; padding: 14px 8px 14px 16px; gap: 8px; }
+.hist-date { font-weight: 600; }
+.hist-vals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.hist-vals div { display: flex; flex-direction: column; }
+.hist-vals b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hist-vals span { font-size: 12px; color: var(--color-text-secondary); }
+.hist-del { width: 44px; height: 44px; border: 0; background: transparent; border-radius: 50%; display: grid; place-items: center; color: var(--color-text-secondary); flex-shrink: 0; margin-top: -8px; cursor: pointer; }
+.loading-spinner { width: 32px; height: 32px; border: 3px solid var(--color-divider); border-top-color: var(--color-accent); border-radius: 50%; }
+.confirm-text { margin: 0; color: var(--color-text-primary); }
 </style>

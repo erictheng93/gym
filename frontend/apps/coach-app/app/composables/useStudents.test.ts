@@ -286,7 +286,7 @@ describe('useStudents', () => {
       expect(mockFetch).toHaveBeenCalledWith(
         'http://localhost:8056/api/coach/students/student-1/notes/note-1',
         expect.objectContaining({
-          method: 'PUT',
+          method: 'PATCH',
           body: { content: 'Updated content' },
         })
       )

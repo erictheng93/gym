@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { db, issueReports, branches, employees } from '../db/index.js';
-import { eq, and, desc, count } from 'drizzle-orm';
+import { db, issueReports, issueStatusLogs, branches, employees } from '../db/index.js';
+import { eq, and, desc, asc, count } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 
@@ -205,15 +205,19 @@ app.post(
       }, 404);
     }
 
-    const [issue] = await db.insert(issueReports).values({
-      memberId: memberInfo.id,
-      branchId: data.branchId,
-      type: data.type,
-      title: data.title,
-      content: data.content,
-      attachments: data.attachments || [],
-      status: 'SUBMITTED',
-    }).returning(ISSUE_INSERT_RETURNING);
+    const issue = await db.transaction(async (tx) => {
+      const [created] = await tx.insert(issueReports).values({
+        memberId: memberInfo.id,
+        branchId: data.branchId,
+        type: data.type,
+        title: data.title,
+        content: data.content,
+        attachments: data.attachments || [],
+        status: 'SUBMITTED',
+      }).returning(ISSUE_INSERT_RETURNING);
+      await tx.insert(issueStatusLogs).values({ issueId: created.id, fromStatus: null, toStatus: 'SUBMITTED', note: '問題已提交' });
+      return created;
+    });
 
     return c.json({
       success: true,
@@ -258,10 +262,29 @@ app.get('/:id', async (c) => {
     }, 404);
   }
 
+  const history = await db
+    .select({
+      id: issueStatusLogs.id,
+      fromStatus: issueStatusLogs.fromStatus,
+      toStatus: issueStatusLogs.toStatus,
+      note: issueStatusLogs.note,
+      createdAt: issueStatusLogs.createdAt,
+      handlerId: employees.id,
+      handlerName: employees.fullName,
+    })
+    .from(issueStatusLogs)
+    .leftJoin(employees, eq(issueStatusLogs.changedBy, employees.id))
+    .where(eq(issueStatusLogs.issueId, issue.id))
+    .orderBy(asc(issueStatusLogs.createdAt), asc(issueStatusLogs.id));
+
   return c.json({
     success: true,
     data: {
       issue: {
+        statusHistory: history.map(({ handlerId, handlerName, ...h }) => ({
+          ...h,
+          handler: handlerId ? { id: handlerId, name: handlerName } : null,
+        })),
         id: issue.id,
         type: issue.type,
         title: issue.title,

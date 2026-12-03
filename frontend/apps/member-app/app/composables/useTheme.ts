@@ -7,11 +7,11 @@
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 const STORAGE_KEY = 'gym-nexus-theme'
-const DEFAULT_THEME: ThemeMode = 'dark'
+const DEFAULT_THEME: ThemeMode = 'light'
 
 // Global state (shared across components)
 const themeMode = ref<ThemeMode>(DEFAULT_THEME)
-const resolvedTheme = ref<'light' | 'dark'>('dark')
+const resolvedTheme = ref<'light' | 'dark'>('light')
 let isMediaListenerInitialized = false
 
 export function useTheme() {

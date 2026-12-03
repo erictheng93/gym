@@ -102,7 +102,7 @@ describe('auth/complete-profile.vue', () => {
     await reachVerifyStep(wrapper)
 
     await wrapper.find('input[autocomplete="one-time-code"]').setValue('123456')
-    await wrapper.find('input[value="FEMALE"]').setValue(true)
+    await wrapper.findAll('.segmented button').find(b => b.text() === '女')!.trigger('click')
     await wrapper.find('input[type="date"]').setValue('1990-01-02')
     await wrapper.find('input[placeholder="聯絡人姓名"]').setValue(' 媽媽 ')
     await wrapper.findAll('input[type="tel"]').at(-1)!.setValue('0911-222-333')

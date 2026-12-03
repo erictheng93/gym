@@ -81,167 +81,58 @@ const goToLogin = () => {
 </script>
 
 <template>
-  <div class="callback-page">
-    <div class="callback-container">
+  <main class="callback-page" aria-live="polite">
+    <section class="card state rise">
       <!-- 處理中 -->
-      <div v-if="status === 'processing'" class="callback-content">
-        <div class="spinner" />
-        <p class="callback-text">
-          正在登入...
-        </p>
-      </div>
+      <template v-if="status === 'processing'">
+        <div class="logo">
+          <svg class="o" viewBox="0 0 76 76" aria-hidden="true">
+            <circle cx="38" cy="38" r="35" fill="none" stroke="var(--color-bg-tertiary)" stroke-width="3" />
+            <circle class="spin" cx="38" cy="38" r="35" fill="none" stroke="var(--color-accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="60 160" />
+          </svg>
+          <span class="mark">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11" /></svg>
+          </span>
+        </div>
+        <h1>正在登入…</h1>
+        <p>請稍候，正在確認您的帳號</p>
+      </template>
 
       <!-- 成功 -->
-      <div v-else-if="status === 'success'" class="callback-content">
-        <div class="success-icon">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-            <polyline points="22 4 12 14.01 9 11.01" />
-          </svg>
-        </div>
-        <p class="callback-text success">
-          登入成功！
-        </p>
-        <p class="callback-subtext">
-          正在前往首頁...
-        </p>
-      </div>
+      <template v-else-if="status === 'success'">
+        <span class="art ok"><svg class="o" viewBox="0 0 80 80" aria-hidden="true"><circle class="draw" cx="40" cy="40" r="37" /></svg><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg></span>
+        <h1>登入成功！</h1>
+        <p>正在前往首頁…</p>
+      </template>
 
       <!-- 錯誤 -->
-      <div v-else class="callback-content">
-        <div class="error-icon">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10" />
-            <line x1="15" y1="9" x2="9" y2="15" />
-            <line x1="9" y1="9" x2="15" y2="15" />
-          </svg>
+      <template v-else>
+        <span class="art bad"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg></span>
+        <h1 class="err-title">{{ errorMessage }}</h1>
+        <div class="btnrow">
+          <button type="button" class="btn btn-primary btn-large" @click="goToLogin">返回登入頁面</button>
         </div>
-        <p class="callback-text error">
-          {{ errorMessage }}
-        </p>
-        <button class="btn btn-primary" @click="goToLogin">
-          返回登入頁面
-        </button>
-      </div>
-    </div>
-  </div>
+      </template>
+    </section>
+  </main>
 </template>
 
 <style scoped>
-.callback-page {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-}
-
-.callback-container {
-  width: 100%;
-  max-width: 360px;
-  background-color: #ffffff;
-  border-radius: 24px;
-  padding: 48px 24px;
-  text-align: center;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.1);
-}
-
-.callback-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20px;
-}
-
-/* Spinner */
-.spinner {
-  width: 48px;
-  height: 48px;
-  border: 3px solid #e5e7eb;
-  border-top-color: #10b981;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Text styles */
-.callback-text {
-  font-size: 18px;
-  font-weight: 500;
-  color: #111827;
-  margin: 0;
-}
-
-.callback-text.success {
-  color: #10b981;
-}
-
-.callback-text.error {
-  color: #ef4444;
-}
-
-.callback-subtext {
-  font-size: 14px;
-  color: #6b7280;
-  margin: 0;
-}
-
-/* Icons */
-.success-icon {
-  color: #10b981;
-}
-
-.error-icon {
-  color: #ef4444;
-}
-
-/* Button */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 24px;
-  border-radius: 12px;
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  border: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.btn-primary {
-  background-color: #10b981;
-  color: #ffffff;
-}
-
-.btn-primary:active {
-  transform: scale(0.98);
-  background-color: #059669;
-}
-
-/* Dark mode */
-:root.theme-dark .callback-container {
-  background-color: #1f2937;
-}
-
-:root.theme-dark .callback-text {
-  color: #f9fafb;
-}
-
-:root.theme-dark .callback-subtext {
-  color: #9ca3af;
-}
-
-:root.theme-dark .spinner {
-  border-color: #374151;
-  border-top-color: #10b981;
-}
+.callback-page { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--color-bg-secondary); }
+.state { width: 100%; max-width: 360px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 24px 28px; }
+.state h1 { font-size: 22px; font-weight: 700; }
+.state p { margin: 0; font-size: 15px; color: var(--color-text-secondary); line-height: 1.55; }
+.art { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 8px; position: relative; }
+.art svg.o { position: absolute; inset: -4px; width: 80px; height: 80px; transform: rotate(-90deg); }
+.art.ok { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.art.bad { background: var(--color-error-light); color: var(--color-error-ink); }
+.draw { --len: 176; stroke-dasharray: 176; stroke: var(--color-success); fill: none; stroke-width: 4; stroke-linecap: round; animation: draw 900ms var(--ease-out) both 200ms; }
+.err-title { color: var(--color-error-ink); }
+.btnrow { display: flex; flex-direction: column; gap: 10px; align-self: stretch; margin-top: 16px; }
+.btnrow .btn { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .draw, .spin { animation: none; stroke-dashoffset: 0; } }
+.logo { position: relative; width: 76px; height: 76px; display: grid; place-items: center; margin-bottom: 8px; }
+.logo .o { position: absolute; inset: 0; }
+.logo .spin { transform-origin: 38px 38px; animation: spin 1.2s linear infinite; }
+.mark { width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: linear-gradient(160deg, #2f93ff, #0062cc); }
 </style>

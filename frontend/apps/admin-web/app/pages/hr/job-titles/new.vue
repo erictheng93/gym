@@ -109,135 +109,163 @@ const handleSubmit = async () => {
     isSubmitting.value = false
   }
 }
+
+// 權限矩陣：欄為共通動詞，缺少的動作以「—」佔位
+const matrixActions = [
+  { key: 'create', label: '新增' },
+  { key: 'read', label: '檢視' },
+  { key: 'update', label: '編輯' },
+  { key: 'delete', label: '刪除' }
+] as const
+
+const totalPermissions = PERMISSION_MODULES.reduce((n, m) => n + m.actions.length, 0)
+
+const findAction = (module: (typeof PERMISSION_MODULES)[number], key: string) =>
+  module.actions.find(a => a.key === key)
+
+const isChecked = (moduleKey: string, actionKey: string) =>
+  form.permissions_config[moduleKey]?.[actionKey as 'read'] === true
+
+const setChecked = (moduleKey: string, actionKey: string, value: boolean) => {
+  const modulePerms = form.permissions_config[moduleKey]
+  if (modulePerms) modulePerms[actionKey as 'read'] = value
+}
+
+const moduleCount = (module: (typeof PERMISSION_MODULES)[number]) =>
+  module.actions.filter(a => isChecked(module.key, a.key)).length
+
+const selectedCount = computed(() =>
+  PERMISSION_MODULES.reduce((n, m) => n + moduleCount(m), 0)
+)
 </script>
 
 <template>
-  <div class="form-page">
-    <!-- Header -->
-    <header class="form-page-header">
-      <button class="back-btn" @click="router.back()">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-        返回
-      </button>
+  <div class="page fp">
+    <header class="page-header rise">
+      <div>
+        <button type="button" class="eyebrow back-link" @click="router.back()">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          職位管理
+        </button>
+        <h1 class="page-header__title">新增職位</h1>
+        <p class="page-header__subtitle">建立職位並設定權限</p>
+      </div>
     </header>
 
-    <!-- Hero -->
-    <div class="form-hero">
-      <div class="hero-icon hero-icon--purple">
-        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <rect width="20" height="14" x="2" y="7" rx="2" ry="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-        </svg>
-      </div>
-      <h1 class="text-headline">新增職位</h1>
-      <p class="text-body text-secondary">建立職位並設定權限</p>
-    </div>
-
-    <!-- Form -->
-    <form class="form-container" @submit.prevent="handleSubmit">
-      <!-- Basic Info Section -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect width="20" height="14" x="2" y="7" rx="2" ry="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-          </svg>
-          基本資訊
-        </h2>
-
-        <FormInput
-          v-model="form.name"
-          label="職位名稱"
-          placeholder="例：店長、教練、櫃檯人員"
-          :required="true"
-          :error="errors.name"
-        />
-
-        <FormInput
-          v-model="form.code"
-          label="職位代碼"
-          placeholder="例：MANAGER、COACH"
-          :maxlength="20"
-          :required="true"
-          :error="errors.code"
-        />
+    <form class="card card--flush rise" style="--i: 1" @submit.prevent="handleSubmit">
+      <section class="form-section">
+        <h2 class="form-section__title">基本資訊</h2>
+        <p class="form-section__desc">職位名稱會顯示在員工資料中；代碼用於系統識別，建立後請避免更動。</p>
+        <div class="form-grid">
+          <FormInput
+            v-model="form.name"
+            label="職位名稱"
+            placeholder="例：店長、教練、櫃檯人員"
+            :required="true"
+            :error="errors.name"
+          />
+          <FormInput
+            v-model="form.code"
+            label="職位代碼"
+            placeholder="例：MANAGER、COACH"
+            hint="最多 20 字元，建議使用大寫英文"
+            :maxlength="20"
+            :required="true"
+            :error="errors.code"
+          />
+        </div>
       </section>
 
-      <!-- Permissions Section -->
-      <section class="form-section glass-card">
-        <div class="section-header">
-          <h2 class="section-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      <section class="form-section">
+        <div class="ro">
+          <div>
+            <h2 class="form-section__title">權限設定</h2>
+            <p class="form-section__desc ro__desc">依模組勾選可執行的動作，或使用快速套用。</p>
+          </div>
+          <span class="sum">已選 <b>{{ selectedCount }}</b> / {{ totalPermissions }} 項</span>
+        </div>
+
+        <!-- Quick Presets -->
+        <div class="chips presets">
+          <button type="button" class="chip" @click="applyFullAccess">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12" />
             </svg>
-            權限設定
-          </h2>
-
-          <!-- Quick Presets -->
-          <div class="permission-presets">
-            <button type="button" class="preset-btn" @click="applyFullAccess">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2v20M2 12h20" />
-              </svg>
-              全部權限
-            </button>
-            <button type="button" class="preset-btn" @click="applyReadOnly">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
-              </svg>
-              僅檢視
-            </button>
-            <button type="button" class="preset-btn" @click="clearAllPermissions">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-              </svg>
-              清除全部
-            </button>
-          </div>
+            全部權限
+          </button>
+          <button type="button" class="chip" @click="applyReadOnly">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
+            </svg>
+            僅檢視
+          </button>
+          <button type="button" class="chip" @click="clearAllPermissions">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" />
+            </svg>
+            清除全部
+          </button>
         </div>
 
-        <!-- Permission Modules -->
-        <div class="permissions-grid">
-          <div
-            v-for="module in PERMISSION_MODULES"
-            :key="module.key"
-            class="permission-module"
-          >
-            <div class="module-header">
-              <div class="module-info">
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    :checked="isModuleFullyEnabled(module.key)"
-                    :indeterminate="isModulePartiallyEnabled(module.key)"
-                    @change="toggleModuleAll(module.key, ($event.target as HTMLInputElement).checked)"
+        <div class="matrix-wrap">
+          <table class="matrix">
+            <thead>
+              <tr>
+                <th>模組</th>
+                <th class="all-col">全選</th>
+                <th v-for="col in matrixActions" :key="col.key">{{ col.label }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="module in PERMISSION_MODULES" :key="module.key">
+                <td>
+                  <b class="mod-name">{{ module.label }}</b>
+                  <span class="mod-desc">{{ module.description }}</span>
+                </td>
+                <td>
+                  <label
+                    class="ck"
+                    :class="{ on: isModuleFullyEnabled(module.key), part: isModulePartiallyEnabled(module.key) }"
                   >
-                  <span class="module-name">{{ module.label }}</span>
-                </label>
-                <p class="module-description">{{ module.description }}</p>
-              </div>
-            </div>
-
-            <div class="module-actions">
-              <label
-                v-for="action in module.actions"
-                :key="action.key"
-                class="action-checkbox"
-              >
-                <input
-                  v-model="(form.permissions_config[module.key] as Record<string, boolean>)[action.key]"
-                  type="checkbox"
-                >
-                <span>{{ action.label }}</span>
-              </label>
-            </div>
-          </div>
+                    <input
+                      type="checkbox"
+                      :aria-label="`${module.label} 全選`"
+                      :checked="isModuleFullyEnabled(module.key)"
+                      :indeterminate="isModulePartiallyEnabled(module.key)"
+                      @change="toggleModuleAll(module.key, ($event.target as HTMLInputElement).checked)"
+                    >
+                    <svg v-if="isModulePartiallyEnabled(module.key)" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="5" x2="19" y1="12" y2="12" /></svg>
+                    <svg v-else xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                  </label>
+                  <span class="mbadge" :class="{ on: moduleCount(module) > 0 }">{{ moduleCount(module) }} / {{ module.actions.length }}</span>
+                </td>
+                <td v-for="col in matrixActions" :key="col.key">
+                  <label
+                    v-if="findAction(module, col.key)"
+                    class="ck"
+                    :class="{ on: isChecked(module.key, col.key) }"
+                  >
+                    <input
+                      type="checkbox"
+                      :aria-label="findAction(module, col.key)?.label"
+                      data-testid="action-checkbox"
+                      :checked="isChecked(module.key, col.key)"
+                      @change="setChecked(module.key, col.key, ($event.target as HTMLInputElement).checked)"
+                    >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                  </label>
+                  <span v-else class="na" aria-hidden="true">—</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
-      <!-- Actions -->
       <div class="form-actions">
-        <button type="button" class="btn btn-ghost" @click="router.back()">
+        <button type="button" class="btn btn-tinted-gray" @click="router.back()">
           取消
         </button>
         <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
@@ -251,238 +279,185 @@ const handleSubmit = async () => {
   </div>
 </template>
 
+
 <style scoped>
-.form-page {
-  max-width: 900px;
+.fp {
+  max-width: 960px;
   margin: 0 auto;
 }
 
-/* Header */
-.form-page-header {
-  margin-bottom: var(--space-xl);
-  animation: fadeDown 0.5s var(--ease-out);
-}
-
-@keyframes fadeDown {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-
-.back-btn {
-  display: flex;
+.back-link {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: none;
+  gap: 2px;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--color-accent);
-  font-size: 15px;
-  font-weight: 500;
   cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
+  font-family: inherit;
 }
 
-.back-btn:hover {
-  background: var(--color-accent-light);
-}
-
-/* Hero */
-.form-hero {
-  text-align: center;
-  padding: var(--space-2xl) 0;
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.hero-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-2xl);
-  color: white;
+.ro {
   display: flex;
+  gap: 12px;
   align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
+  flex-wrap: wrap;
 }
 
-.hero-icon--purple {
-  background: linear-gradient(135deg, #8b5cf6, #a78bfa);
+.ro__desc {
+  margin-bottom: 0;
 }
 
-/* Form Sections */
-.form-container {
+.sum {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sum b {
+  color: var(--color-text-primary);
+  font-size: 15px;
+}
+
+.presets {
+  margin: 18px 0 20px;
+}
+
+.form-skeleton {
   display: flex;
   flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.form-section {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.form-section:nth-child(1) { animation-delay: 0.15s; }
-.form-section:nth-child(2) { animation-delay: 0.2s; }
-
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-xl);
-  flex-wrap: wrap;
   gap: var(--space-md);
-}
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 17px;
-  font-weight: 600;
-  margin: 0;
-}
-
-.section-title svg {
-  color: var(--color-accent);
-}
-
-/* Permission Presets */
-.permission-presets {
-  display: flex;
-  gap: var(--space-sm);
-  flex-wrap: wrap;
-}
-
-.preset-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.preset-btn:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-  background: var(--color-accent-light);
-}
-
-/* Permissions Grid */
-.permissions-grid {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.permission-module {
   padding: var(--space-lg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  transition: all var(--duration-fast) var(--ease-out);
 }
 
-.permission-module:hover {
-  border-color: var(--color-accent-light);
-  background: var(--color-surface-hover);
+.matrix-wrap {
+  overflow-x: auto;
 }
 
-.module-header {
-  margin-bottom: var(--space-md);
+.matrix {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
-.module-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
+.matrix th {
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-align: center;
+  background: var(--color-bg-quaternary);
 }
 
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  cursor: pointer;
-  user-select: none;
+.matrix th:first-child {
+  text-align: left;
+  border-radius: 12px 0 0 12px;
+  padding-left: 16px;
 }
 
-.module-name {
+.matrix th:last-child {
+  border-radius: 0 12px 12px 0;
+}
+
+.matrix td {
+  padding: 14px 12px;
+  text-align: center;
+  border-top: 1px solid var(--color-divider);
+}
+
+.matrix tbody tr:first-child td {
+  border-top: 0;
+}
+
+.matrix td:first-child {
+  text-align: left;
+  padding-left: 16px;
+}
+
+.mod-name {
+  display: block;
   font-size: 15px;
   font-weight: 600;
-  color: var(--color-text);
 }
 
-.module-description {
-  margin: 0;
-  padding-left: 28px;
-  font-size: 13px;
+.mod-desc {
+  font-size: 12px;
   color: var(--color-text-secondary);
 }
 
-.module-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: var(--space-md);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-border);
+.all-col {
+  width: 92px;
 }
 
-.action-checkbox {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 14px;
-  color: var(--color-text-secondary);
+.ck {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--color-bg-tertiary);
+  color: transparent;
   cursor: pointer;
-  user-select: none;
+  transition: background var(--duration-fast), transform var(--duration-fast) var(--ease-out);
 }
 
-.action-checkbox input:checked + span {
+.ck input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ck:hover {
+  background: var(--color-separator, var(--color-bg-tertiary));
+}
+
+.ck:active {
+  transform: scale(0.92);
+}
+
+.ck:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.ck.on {
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.ck.part {
+  background: var(--color-accent-light);
   color: var(--color-accent);
-  font-weight: 500;
 }
 
-/* Form Actions */
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-  animation: fadeUp 0.6s var(--ease-out) 0.3s backwards;
+.na {
+  color: var(--color-text-tertiary);
 }
 
-/* Responsive */
-@media (max-width: 768px) {
-  .section-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+.mbadge {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
 
-  .permission-presets {
-    width: 100%;
-  }
+.mbadge.on {
+  color: var(--color-accent);
+}
+.btn-spinner {
+  animation: jt-spin 0.8s linear infinite;
+}
 
-  .preset-btn {
-    flex: 1;
-  }
-
-  .module-actions {
-    grid-template-columns: 1fr;
-  }
-
-  .form-actions {
-    flex-direction: column-reverse;
-  }
-
-  .form-actions .btn {
-    width: 100%;
-  }
+@keyframes jt-spin {
+  to { transform: rotate(360deg); }
 }
 </style>

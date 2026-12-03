@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumber } from '@gym-nexus/shared/utils'
 /**
  * Workouts List Page
  * View workout history
@@ -37,88 +38,70 @@ const navigateToNew = () => {
 </script>
 
 <template>
-  <div class="workouts-page">
-    <!-- Header -->
-    <div class="page-header">
-      <NuxtLink to="/fitness" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <div class="page--mobile">
+    <div class="nav-row">
+      <NuxtLink to="/fitness" class="nav-btn" aria-label="返回">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 18 9 12 15 6" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">運動紀錄</h1>
-      <button class="add-btn" @click="navigateToNew">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button class="nav-btn nav-btn--accent" aria-label="記錄運動" @click="navigateToNew">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <line x1="12" y1="5" x2="12" y2="19" />
           <line x1="5" y1="12" x2="19" y2="12" />
         </svg>
       </button>
     </div>
+    <h1 class="large-title">運動紀錄</h1>
+    <p class="lede">訓練日誌<template v-if="totalWorkouts"> · 共 {{ totalWorkouts }} 筆</template></p>
 
-    <!-- Loading State -->
     <div v-if="isLoading" class="loading-state">
-      <div class="loading-spinner" />
+      <div class="spin loading-spinner" />
       <p>載入中...</p>
     </div>
 
     <template v-else>
-      <!-- Period Selector -->
-      <div class="period-selector">
-        <button
-          class="period-btn"
-          :class="{ active: selectedPeriod === 'week' }"
-          @click="selectedPeriod = 'week'"
-        >
-          本週
-        </button>
-        <button
-          class="period-btn"
-          :class="{ active: selectedPeriod === 'month' }"
-          @click="selectedPeriod = 'month'"
-        >
-          本月
-        </button>
+      <div class="segmented seg-full" role="group" aria-label="統計期間">
+        <button type="button" :aria-pressed="selectedPeriod === 'week'" @click="selectedPeriod = 'week'">本週</button>
+        <button type="button" :aria-pressed="selectedPeriod === 'month'" @click="selectedPeriod = 'month'">本月</button>
       </div>
 
-      <!-- Stats Cards -->
-      <div v-if="stats" class="stats-grid">
-        <div class="stat-card">
-          <span class="stat-value">{{ stats.total_workouts }}</span>
-          <span class="stat-label">運動次數</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-value">{{ stats.workout_days }}</span>
-          <span class="stat-label">運動天數</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-value">{{ stats.total_duration }}</span>
-          <span class="stat-label">總時長 (分鐘)</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-value">{{ stats.total_calories }}</span>
-          <span class="stat-label">消耗卡路里</span>
-        </div>
+      <div v-if="stats" class="wstats">
+        <section class="card card-pad wide rise" style="--i: 0">
+          <div>
+            <span class="eyebrow">運動次數</span>
+            <div class="display-number">{{ stats.total_workouts }}<small>次</small></div>
+          </div>
+          <div class="side">
+            <span class="caption">運動天數</span>
+            <b>{{ stats.workout_days }}<small class="caption">天</small></b>
+          </div>
+        </section>
+        <section class="card card-pad rise" style="--i: 1">
+          <div class="stat">
+            <span class="stat__label">總時長</span>
+            <span class="stat__value">{{ stats.total_duration }}<small>分鐘</small></span>
+          </div>
+        </section>
+        <section class="card card-pad rise" style="--i: 2">
+          <div class="stat">
+            <span class="stat__label">消耗卡路里</span>
+            <span class="stat__value">{{ formatNumber(stats.total_calories) }}<small>大卡</small></span>
+          </div>
+        </section>
       </div>
 
-      <!-- Empty State -->
       <div v-if="workouts.length === 0" class="empty-state">
-        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <line x1="18" y1="6" x2="6" y2="18" />
-          <circle cx="6" cy="6" r="3" />
-          <circle cx="18" cy="18" r="3" />
-        </svg>
-        <h3>還沒有運動紀錄</h3>
-        <p>開始記錄你的每次運動</p>
-        <button class="btn-primary" @click="navigateToNew">
-          記錄第一次運動
-        </button>
+        <h3 class="empty-state__title">還沒有運動紀錄</h3>
+        <p class="empty-state__desc">開始記錄你的每次運動</p>
+        <button class="btn btn-primary" @click="navigateToNew">記錄第一次運動</button>
       </div>
 
-      <!-- Workouts List -->
-      <section v-else class="section">
-        <h2 class="section-title">
-          歷史紀錄
-          <span class="total-count">共 {{ totalWorkouts }} 筆</span>
-        </h2>
+      <section v-else class="sec">
+        <div class="sec-head">
+          <h2>歷史紀錄</h2>
+          <span class="caption">共 {{ totalWorkouts }} 筆</span>
+        </div>
         <div class="workouts-list">
           <WorkoutCard
             v-for="workout in workouts"
@@ -133,202 +116,28 @@ const navigateToNew = () => {
 </template>
 
 <style scoped>
-.workouts-page {
-  padding: 16px;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
+.nav-row { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+.nav-btn {
+  width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm);
+  text-decoration: none; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out);
 }
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  color: var(--color-text);
-  transition: background-color 0.2s;
-}
-
-.back-btn:active {
-  background-color: var(--color-border);
-}
-
-.page-title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.add-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background-color: var(--color-primary);
-  border: none;
-  color: white;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.add-btn:active {
-  background-color: #059669;
-}
-
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 48px 16px;
-  color: var(--color-text-secondary);
-}
-
-.loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.period-selector {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.period-btn {
-  flex: 1;
-  padding: 10px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.period-btn.active {
-  background-color: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-  margin-bottom: 24px;
-}
-
-.stat-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-}
-
-.stat-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-primary);
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 48px 16px;
-  text-align: center;
-}
-
-.empty-state svg {
-  color: var(--color-text-tertiary);
-}
-
-.empty-state h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.empty-state p {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
-.btn-primary {
-  margin-top: 8px;
-  padding: 12px 24px;
-  background-color: var(--color-primary);
-  border: none;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 600;
-  color: white;
-  cursor: pointer;
-}
-
-.btn-primary:active {
-  background-color: #059669;
-}
-
-.section {
-  margin-bottom: 24px;
-}
-
-.section-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0 0 12px;
-}
-
-.total-count {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--color-text-secondary);
-}
-
-.workouts-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
+.nav-btn:active { transform: scale(0.92); }
+.nav-btn--accent { background: linear-gradient(180deg, #1a86ff, #007aff); color: #fff; box-shadow: var(--shadow-accent); }
+.large-title { margin: 0; }
+.lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
+.loading-state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 16px; color: var(--color-text-secondary); }
+.loading-spinner { width: 32px; height: 32px; border: 3px solid var(--color-divider); border-top-color: var(--color-accent); border-radius: 50%; }
+.seg-full { display: flex; width: 100%; margin-bottom: 20px; }
+.seg-full button { flex: 1; min-width: 0; height: 38px; }
+.wstats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.wstats > .card { min-width: 0; }
+.wstats .wide { grid-column: 1 / -1; display: flex; align-items: flex-end; justify-content: space-between; }
+.wstats .wide .display-number { font-size: 64px; margin-top: 6px; }
+.side { text-align: right; display: flex; flex-direction: column; gap: 2px; }
+.side b { font-family: var(--font-display); font-size: 22px; letter-spacing: -0.02em; }
+.sec { margin-top: 28px; }
+.sec-head { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 12px; }
+.sec-head h2 { font-size: var(--fs-title-2); font-weight: 600; }
+.workouts-list { display: flex; flex-direction: column; gap: 12px; }
 </style>

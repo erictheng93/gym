@@ -8,7 +8,10 @@ import {
   TEST_MEMBER_ID,
   TEST_BRANCH_ID,
   TEST_MEMBER_B_ID,
+  TEST_USER_ID,
 } from './helpers.js';
+import { eq } from 'drizzle-orm';
+import { db, users, members } from '../src/db/index.js';
 
 describe('Members API', () => {
   let authToken: string;
@@ -353,6 +356,18 @@ describe('Members API', () => {
 
       const getData = await getRes.json();
       expect(getData.data.status).toBe('SUSPENDED');
+    });
+
+    it('refuses staff (front desk) and leaves the member active', async () => {
+      await db.update(users).set({ role: 'staff' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        const response = await authRequest(`/api/members/${TEST_MEMBER_ID}`, { method: 'DELETE', token: authToken });
+        expect(response.status).toBe(403);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
+      const [row] = await db.select({ status: members.status }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+      expect(row!.status).not.toBe('SUSPENDED');
     });
 
     it('should return 404 when deleting non-existent member', async () => {

@@ -14,23 +14,12 @@
 
 import { useFetch } from '~/composables/core/useFetch'
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
-
-export const CLASS_CATEGORIES = ['YOGA', 'CARDIO', 'STRENGTH', 'DANCE', 'SPINNING', 'PILATES', 'BOXING', 'SWIMMING', 'OTHER'] as const
-export type ClassCategoryCode = typeof CLASS_CATEGORIES[number]
+import { CLASS_CATEGORIES, CLASS_CATEGORY_LABELS, type ClassCategoryCode } from '@gym-nexus/shared/utils'
+export { CLASS_CATEGORIES, CLASS_CATEGORY_LABELS }
+export type { ClassCategoryCode }
 export type DifficultyLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED'
 export type SessionStatus = 'SCHEDULED' | 'CANCELLED' | 'COMPLETED'
 
-export const CLASS_CATEGORY_LABELS: Record<ClassCategoryCode, string> = {
-  YOGA: '瑜珈',
-  CARDIO: '有氧',
-  STRENGTH: '重訓',
-  DANCE: '舞蹈',
-  SPINNING: '飛輪',
-  PILATES: '皮拉提斯',
-  BOXING: '拳擊',
-  SWIMMING: '游泳',
-  OTHER: '其他'
-}
 
 export const getCategoryLabel = (category: string | null | undefined) =>
   category ? (CLASS_CATEGORY_LABELS[category as ClassCategoryCode] ?? category) : '—'

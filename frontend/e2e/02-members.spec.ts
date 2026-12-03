@@ -1,7 +1,8 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { login, TEST_USERS, goto } from './fixtures/auth'
 
-const searchInput = 'input.input-search'
+const searchInput = (page: Page) => page.getByRole('textbox', { name: '搜尋會員' })
+const memberRow = (page: Page, text: string) => page.getByRole('row').filter({ hasText: text })
 
 test.describe('會員管理', () => {
   test.beforeEach(async ({ page }) => {
@@ -12,9 +13,9 @@ test.describe('會員管理', () => {
     await goto(page, '/members')
     await expect(page.getByRole('heading', { level: 1, name: '會員管理' })).toBeVisible()
 
-    await page.locator(searchInput).fill('趙小明')
-    await expect(page.locator('.member-row').filter({ hasText: '趙小明' })).toBeVisible()
-    await expect(page.locator('.member-row').filter({ hasText: '錢美美' })).toHaveCount(0)
+    await searchInput(page).fill('趙小明')
+    await expect(memberRow(page, '趙小明')).toBeVisible()
+    await expect(memberRow(page, '錢美美')).toHaveCount(0)
   })
 
   test('新增會員必填欄位未填時顯示驗證錯誤並停留在表單', async ({ page }) => {
@@ -37,7 +38,7 @@ test.describe('會員管理', () => {
     await page.locator('button[type="submit"]').click()
 
     await expect(page).toHaveURL('/members')
-    await page.locator(searchInput).fill(name)
-    await expect(page.locator('.member-row').filter({ hasText: name })).toBeVisible()
+    await searchInput(page).fill(name)
+    await expect(memberRow(page, name)).toBeVisible()
   })
 })

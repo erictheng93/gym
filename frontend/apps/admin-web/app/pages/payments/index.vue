@@ -194,141 +194,101 @@ const setDateRange = (range: string) => {
 
 // Table columns config
 const columns = [
-  { key: 'paymentDate', label: PAGES.PAYMENTS.DATE },
-  { key: 'type', label: PAGES.PAYMENTS.TYPE },
-  { key: 'status', label: PAGES.PAYMENTS.STATUS },
-  { key: 'member', label: PAGES.PAYMENTS.MEMBER },
-  { key: 'contract', label: PAGES.PAYMENTS.CONTRACT_NO },
-  { key: 'paymentMethod', label: PAGES.PAYMENTS.PAYMENT_METHOD },
-  { key: 'branch', label: PAGES.PAYMENTS.BRANCH },
-  { key: 'amount', label: PAGES.PAYMENTS.AMOUNT }
+  { key: 'paymentDate', slot: 'cell-paymentDate', label: PAGES.PAYMENTS.DATE },
+  { key: 'type', slot: 'cell-type', label: PAGES.PAYMENTS.TYPE },
+  { key: 'status', slot: 'cell-status', label: PAGES.PAYMENTS.STATUS },
+  { key: 'member', slot: 'cell-member', label: PAGES.PAYMENTS.MEMBER },
+  { key: 'contract', slot: 'cell-contract', label: PAGES.PAYMENTS.CONTRACT_NO },
+  { key: 'paymentMethod', slot: 'cell-paymentMethod', label: PAGES.PAYMENTS.PAYMENT_METHOD },
+  { key: 'branch', slot: 'cell-branch', label: PAGES.PAYMENTS.BRANCH },
+  { key: 'amount', slot: 'cell-amount', label: PAGES.PAYMENTS.AMOUNT }
 ]
 </script>
 
 <template>
-  <PageContainer>
-    <!-- Header -->
+  <div class="page">
     <PageHeader
       :title="PAGES.PAYMENTS.TITLE"
       :description="PAGES.PAYMENTS.DESCRIPTION"
       :action-label="PAGES.PAYMENTS.ADD_PAYMENT"
       action-to="/payments/new"
-      action-icon="dollar"
+      action-icon="plus"
     />
 
-    <!-- Stats Cards (Bento Grid) -->
-    <div class="stats-grid">
-      <div class="stat-card glass-card stat-income">
-        <div class="stat-icon">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-          </svg>
+    <div class="bento stats">
+      <section class="card--ink pnet span-6">
+        <div class="stat">
+          <span class="stat__label">{{ PAGES.PAYMENTS.NET_PAYMENT }}</span>
+          <span class="display-number" data-testid="stat-net" :class="{ negative: stats.netIncome < 0 }">{{ formatCurrency(stats.netIncome) }}</span>
         </div>
-        <div class="stat-content">
-          <span class="stat-number" data-testid="stat-income">{{ formatCurrency(stats.totalIncome) }}</span>
-          <span class="stat-label">{{ PAGES.PAYMENTS.TOTAL_PAYMENT }}</span>
+        <div class="pnet__row">
+          <div><span class="caption">{{ PAGES.PAYMENTS.COMPLETED_ENTRIES }}</span><strong>{{ stats.paymentCount }} {{ PAGES.PAYMENTS.ENTRIES }}</strong></div>
         </div>
-      </div>
-
-      <div class="stat-card glass-card stat-refund">
-        <div class="stat-icon">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 7 9 13 3 19" />
-            <line x1="21" x2="9" y1="13" y2="13" />
-          </svg>
+      </section>
+      <section class="card card-pad span-3">
+        <div class="stat">
+          <span class="stat__label">{{ PAGES.PAYMENTS.TOTAL_PAYMENT }}</span>
+          <span class="stat__value mono income" data-testid="stat-income">{{ formatCurrency(stats.totalIncome) }}</span>
+          <span class="caption">{{ PAGES.PAYMENTS.STATS_COMPLETED_ONLY }}</span>
         </div>
-        <div class="stat-content">
-          <span class="stat-number" data-testid="stat-refund">{{ formatCurrency(stats.totalRefund) }}</span>
-          <span class="stat-label">{{ PAGES.PAYMENTS.TOTAL_REFUND }}</span>
+      </section>
+      <section class="card card-pad span-3">
+        <div class="stat">
+          <span class="stat__label">{{ PAGES.PAYMENTS.TOTAL_REFUND }}</span>
+          <span class="stat__value mono refund" data-testid="stat-refund">{{ formatCurrency(stats.totalRefund) }}</span>
+          <span class="caption">{{ PAGES.PAYMENTS.STATS_COMPLETED_ONLY }}</span>
         </div>
-      </div>
-
-      <div class="stat-card glass-card stat-net">
-        <div class="stat-icon">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="12" x2="12" y1="2" y2="22" />
-            <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-          </svg>
-        </div>
-        <div class="stat-content">
-          <span class="stat-number" data-testid="stat-net" :class="{ negative: stats.netIncome < 0 }">
-            {{ formatCurrency(stats.netIncome) }}
-          </span>
-          <span class="stat-label">{{ PAGES.PAYMENTS.NET_PAYMENT }} ({{ PAGES.PAYMENTS.COMPLETED_ENTRIES }} {{ stats.paymentCount }} {{ PAGES.PAYMENTS.ENTRIES }})</span>
-        </div>
-      </div>
+      </section>
     </div>
 
-    <!-- Filters -->
-    <div class="filters-bar glass-card">
-      <div class="filters-row">
-        <div class="search-box">
-          <input
-            v-model="search"
-            type="text"
-            class="input input-search"
-            placeholder="搜尋會員姓名、合約編號..."
-            @input="handleSearch"
-          />
+    <section class="card toolbar-card">
+      <div class="table-toolbar">
+        <div class="search search-wide">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+          <input v-model="search" type="text" class="input" placeholder="搜尋會員姓名、合約編號..." aria-label="搜尋收款" @input="handleSearch">
         </div>
-        <div class="date-filters">
-          <div class="date-shortcuts">
-            <button class="shortcut-btn" :class="{ active: !startDate && !endDate }" @click="setDateRange('all')">{{ PAGES.PAYMENTS.DATE_RANGE_ALL }}</button>
-            <button class="shortcut-btn" @click="setDateRange('today')">{{ PAGES.PAYMENTS.DATE_RANGE_TODAY }}</button>
-            <button class="shortcut-btn" @click="setDateRange('week')">{{ PAGES.PAYMENTS.DATE_RANGE_WEEK }}</button>
-            <button class="shortcut-btn" @click="setDateRange('month')">{{ PAGES.PAYMENTS.DATE_RANGE_MONTH }}</button>
-          </div>
-          <div class="date-inputs">
-            <input v-model="startDate" type="date" class="input input-date" />
-            <span class="date-separator">—</span>
-            <input v-model="endDate" type="date" class="input input-date" />
-          </div>
+        <div class="segmented" role="group" aria-label="日期快捷">
+          <button type="button" :aria-pressed="!startDate && !endDate" @click="setDateRange('all')">{{ PAGES.PAYMENTS.DATE_RANGE_ALL }}</button>
+          <button type="button" aria-pressed="false" @click="setDateRange('today')">{{ PAGES.PAYMENTS.DATE_RANGE_TODAY }}</button>
+          <button type="button" aria-pressed="false" @click="setDateRange('week')">{{ PAGES.PAYMENTS.DATE_RANGE_WEEK }}</button>
+          <button type="button" aria-pressed="false" @click="setDateRange('month')">{{ PAGES.PAYMENTS.DATE_RANGE_MONTH }}</button>
+        </div>
+        <div class="dates">
+          <input v-model="startDate" type="date" class="input" aria-label="起始日期">
+          <span class="sep">—</span>
+          <input v-model="endDate" type="date" class="input" aria-label="結束日期">
         </div>
       </div>
-
-      <div class="filter-group">
-        <select v-model="selectedBranch" class="input filter-select">
+      <div class="tb2">
+        <select v-model="selectedBranch" class="select sm-sel" aria-label="分店">
           <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
-          <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-            {{ branch.name }}
-          </option>
+          <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
         </select>
-
-        <select v-model="selectedType" class="input filter-select" data-testid="filter-type">
-          <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
+        <select v-model="selectedType" class="select sm-sel" data-testid="filter-type" aria-label="類型">
+          <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </select>
-
-        <select v-model="selectedStatus" class="input filter-select" data-testid="filter-status">
-          <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
+        <select v-model="selectedStatus" class="select sm-sel" data-testid="filter-status" aria-label="狀態">
+          <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </select>
-
+        <span class="spacer" />
         <button
           type="button"
-          class="export-btn"
+          class="btn btn-tinted-gray"
           data-testid="export-payments"
           :disabled="isExporting"
           @click="handleExport"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" />
           </svg>
           {{ PAGES.PAYMENTS.EXPORT }}
         </button>
+        <span class="footnote"><b class="mono">{{ totalCount }}</b> {{ MESSAGES.COMMON.MATCHES }}</span>
       </div>
-      <p class="stats-hint text-caption text-tertiary">{{ PAGES.PAYMENTS.STATS_COMPLETED_ONLY }}</p>
-    </div>
+    </section>
 
-    <!-- Stats Bar -->
-    <StatsBar :count="totalCount" :label="MESSAGES.COMMON.MATCHES" />
-
-    <!-- Loading State -->
     <LoadingState v-if="isLoading" :message="MESSAGES.ACTIONS.LOADING" />
 
-    <!-- Empty State -->
     <div v-else-if="payments.length === 0" class="card">
       <EmptyState
         :title="PAGES.PAYMENTS.NO_PAYMENTS"
@@ -339,10 +299,9 @@ const columns = [
       />
     </div>
 
-    <!-- Payments Table -->
     <DataTable v-else :columns="columns" :data="payments" row-key="id">
       <template #cell-paymentDate="{ row }">
-        <span class="date-cell">{{ formatDate(row.paymentDate) }}</span>
+        <span class="mono date-cell">{{ formatDate(row.paymentDate) }}</span>
       </template>
 
       <template #cell-type="{ row }">
@@ -361,20 +320,18 @@ const columns = [
       </template>
 
       <template #cell-member="{ row }">
-        <div class="member-cell">
+        <div class="person">
           <AppAvatar :name="row.member?.fullName || '?'" size="sm" />
-          <div class="member-info">
-            <span class="member-name">{{ row.member?.fullName || '—' }}</span>
-            <span class="member-code text-caption text-tertiary">{{ row.member?.memberCode }}</span>
-          </div>
+          <span>
+            <b>{{ row.member?.fullName || '—' }}</b>
+            <small>{{ row.member?.memberCode }}</small>
+          </span>
         </div>
       </template>
 
       <template #cell-contract="{ row }">
-        <NuxtLink v-if="row.contract?.contractNo" :to="`/contracts/${row.contract.id}`" class="contract-code">
-          {{ row.contract.contractNo }}
-        </NuxtLink>
-        <span v-else class="text-tertiary">—</span>
+        <NuxtLink v-if="row.contract?.contractNo" :to="`/contracts/${row.contract.id}`" class="code-tag">{{ row.contract.contractNo }}</NuxtLink>
+        <span v-else class="muted">—</span>
       </template>
 
       <template #cell-paymentMethod="{ row }">
@@ -386,270 +343,63 @@ const columns = [
       </template>
 
       <template #cell-amount="{ row }">
-        <span class="amount" :class="amountClass(row)" data-testid="payment-amount">
+        <span class="amount mono" :class="amountClass(row)" data-testid="payment-amount">
           {{ row.status === 'COMPLETED' && row.type === 'REFUND' ? '-' : '' }}{{ formatCurrency(row.amount) }}
         </span>
       </template>
     </DataTable>
 
-    <!-- Pagination -->
     <DataPagination
       v-if="totalPages > 1"
       v-model="currentPage"
       :total-pages="totalPages"
+      :total="totalCount"
     />
-  </PageContainer>
+  </div>
 </template>
 
 <style scoped>
-/* Stats Grid (Bento) */
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-md);
-  margin-bottom: var(--space-xl);
-}
-
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  padding: var(--space-xl);
-}
-
-.stat-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.stat-income .stat-icon {
-  background: rgba(52, 199, 89, 0.15);
-  color: var(--color-success);
-}
-
-.stat-refund .stat-icon {
-  background: rgba(255, 159, 10, 0.15);
-  color: var(--color-warning);
-}
-
-.stat-net .stat-icon {
+.stats { margin-bottom: var(--space-md); }
+.toolbar-card { padding: 16px 0 0; margin-bottom: var(--space-md); }
+.pnet { padding: 24px; }
+.pnet .display-number { font-size: 64px; }
+.pnet .negative { color: var(--color-error); }
+.pnet__row { display: flex; gap: 36px; margin-top: 22px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.pnet__row div { display: flex; flex-direction: column; gap: 2px; }
+.pnet__row strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.income { color: var(--color-success-ink); }
+.refund { color: var(--color-warning-ink); }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.search-wide { flex: 1; max-width: 340px; }
+.tb2 { display: flex; align-items: center; gap: 12px; padding: 0 20px 16px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.dates { display: flex; align-items: center; gap: 8px; }
+.dates .input { width: 150px; height: 40px; border-radius: 99px; padding: 0 14px; font-size: 14px; }
+.sep { color: var(--color-text-tertiary); }
+.sm-sel { width: auto; height: 40px; border-radius: 99px; font-size: 14px; min-width: 128px; }
+.date-cell { color: var(--color-text-secondary); }
+.muted { color: var(--color-text-tertiary); }
+.person { display: flex; align-items: center; gap: 10px; }
+.person span { display: flex; flex-direction: column; }
+.person b { font-weight: 500; color: var(--color-text-primary); font-size: 14px; }
+.person small { font-size: 12px; color: var(--color-text-secondary); }
+.code-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
   background: var(--color-accent-light);
   color: var(--color-accent);
-}
-
-.stat-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.stat-number {
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  font-family: var(--font-mono);
-}
-
-.stat-number.negative {
-  color: var(--color-error);
-}
-
-.stat-label {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-/* Filters */
-.filters-bar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  margin-bottom: var(--space-xl);
-}
-
-.filters-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  flex-wrap: wrap;
-}
-
-.search-box {
-  flex: 0 0 280px;
-}
-
-.input-search {
-  width: 100%;
-}
-
-.date-filters {
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  flex: 1;
-}
-
-.date-shortcuts {
-  display: flex;
-  gap: var(--space-xs);
-}
-
-.shortcut-btn {
-  padding: 6px 14px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.shortcut-btn:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.shortcut-btn.active {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: white;
-}
-
-.date-inputs {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.input-date {
-  width: 150px;
-}
-
-.date-separator {
-  color: var(--color-text-tertiary);
-}
-
-.filter-group {
-  display: flex;
-  gap: var(--space-md);
-}
-
-.filter-select {
-  min-width: 140px;
-}
-
-/* Member Cell */
-.member-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.member-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.member-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-  font-size: 14px;
-}
-
-/* Contract Code */
-.contract-code {
-  text-decoration: none;
   font-family: var(--font-mono);
   font-size: 12px;
-  padding: 2px 8px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
+  text-decoration: none;
 }
-
-/* Amount */
-.amount {
-  font-weight: 600;
-  font-family: var(--font-mono);
-  font-size: 15px;
-}
-
-.amount-income {
-  color: var(--color-success);
-}
-
-.amount-refund {
-  color: var(--color-warning);
-}
-
+.amount { font-weight: 700; font-size: 15px; }
+.amount-income { color: var(--color-success-ink); }
+.amount-refund { color: var(--color-warning-ink); }
 /* Open (PENDING) or failed (FAILED) gateway checkouts are not money received */
-.amount-muted {
-  color: var(--color-text-tertiary);
-}
+.amount-muted { color: var(--color-text-secondary); }
 
-/* Export */
-.export-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin-left: auto;
-  padding: 8px 16px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: var(--color-accent-light);
-  color: var(--color-accent);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
-}
-
-.export-btn:hover:not(:disabled) {
-  background: var(--color-accent);
-  color: white;
-}
-
-.export-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.stats-hint {
-  margin: 0;
-}
-
-/* Responsive */
 @media (max-width: 1024px) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .filters-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .search-box {
-    flex: none;
-    width: 100%;
-  }
-
-  .date-filters {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .filter-group {
-    flex-direction: column;
-  }
+  .stats > * { grid-column: 1 / -1; }
 }
 </style>

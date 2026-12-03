@@ -3,20 +3,28 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { computed, watch, onMounted, nextTick } from 'vue'
+import { computed, watch, onMounted, onUnmounted, ref, nextTick } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import RevenueChart from './RevenueChart.vue'
 import type { DashboardKPIs } from '~/composables/useDashboard'
 
-const createLineChart = vi.fn()
-const createBarChart = vi.fn()
-const destroyChart = vi.fn()
-const formatCurrency = vi.fn((value: number) => `NT$${value.toLocaleString()}`)
+const chartInstances = vi.hoisted(() => [] as Array<{ config: any, destroy: ReturnType<typeof vi.fn> }>)
+vi.mock('chart.js', () => {
+  class MockChart {
+    static register = vi.fn()
+    destroy = vi.fn()
+    constructor(_ctx: unknown, public config: any) { chartInstances.push(this) }
+  }
+  return { Chart: MockChart, BarController: {}, LineController: {} }
+})
+vi.mock('~/composables/useCharts', () => ({}))
 
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('watch', watch)
 vi.stubGlobal('onMounted', onMounted)
-vi.stubGlobal('useCharts', () => ({ createLineChart, createBarChart, destroyChart, formatCurrency }))
+vi.stubGlobal('onUnmounted', onUnmounted)
+vi.stubGlobal('ref', ref)
+vi.stubGlobal('nextTick', nextTick)
 
 type ByBranch = DashboardKPIs['revenue']['by_branch']
 
@@ -76,32 +84,31 @@ const mountChart = async (props: { kpis: DashboardKPIs | null, chartType?: 'line
   return wrapper
 }
 
+const last = () => chartInstances[chartInstances.length - 1]!.config as any
+
 describe('RevenueChart', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    chartInstances.length = 0
+    HTMLCanvasElement.prototype.getContext = (() => ({})) as any
   })
 
-  it('draws a line chart per branch by default and shows the total revenue', async () => {
+  it('draws a bar chart by default and shows the total revenue', async () => {
     const wrapper = await mountChart({ kpis: makeKPIs(branches) })
 
     expect(wrapper.find('canvas').exists()).toBe(true)
     expect(wrapper.find('.total-revenue').text()).toBe('總營收：NT$150,000')
-    expect(createBarChart).not.toHaveBeenCalled()
-    expect(createLineChart).toHaveBeenCalledTimes(1)
-    const [canvas, id, config] = createLineChart.mock.calls[0]!
-    expect(canvas).toBeInstanceOf(HTMLCanvasElement)
-    expect(id).toBe('revenue-chart')
-    expect(config.labels).toEqual(['台北總店', '台中店', '高雄店'])
-    expect(config.datasets[0].data).toEqual([80000, 50000, 20000])
+    expect(chartInstances).toHaveLength(1)
+    expect(last().type).toBe('bar')
+    expect(last().data.labels).toEqual(['台北總店', '台中店', '高雄店'])
+    expect(last().data.datasets[0].data).toEqual([80000, 50000, 20000])
     wrapper.unmount()
   })
 
-  it('draws a bar chart when chartType is bar', async () => {
-    const wrapper = await mountChart({ kpis: makeKPIs(branches), chartType: 'bar' })
+  it('draws a line chart when chartType is line', async () => {
+    const wrapper = await mountChart({ kpis: makeKPIs(branches), chartType: 'line' })
 
-    expect(createLineChart).not.toHaveBeenCalled()
-    expect(createBarChart).toHaveBeenCalledTimes(1)
-    expect(createBarChart.mock.calls[0]![2].labels).toEqual(['台北總店', '台中店', '高雄店'])
+    expect(last().type).toBe('line')
     wrapper.unmount()
   })
 
@@ -109,7 +116,7 @@ describe('RevenueChart', () => {
     const stringy = branches.map(b => ({ ...b, revenue: String(b.revenue) })) as unknown as ByBranch
     const wrapper = await mountChart({ kpis: makeKPIs(stringy) })
 
-    expect(createLineChart.mock.calls[0]![2].datasets[0].data).toEqual([80000, 50000, 20000])
+    expect(last().data.datasets[0].data).toEqual([80000, 50000, 20000])
     wrapper.unmount()
   })
 
@@ -118,8 +125,7 @@ describe('RevenueChart', () => {
 
     expect(wrapper.find('.chart-empty').text()).toContain('暫無營收數據')
     expect(wrapper.find('canvas').exists()).toBe(false)
-    expect(createLineChart).not.toHaveBeenCalled()
-    expect(createBarChart).not.toHaveBeenCalled()
+    expect(chartInstances).toHaveLength(0)
     wrapper.unmount()
   })
 
@@ -136,17 +142,18 @@ describe('RevenueChart', () => {
 
     expect(wrapper.find('.chart-loading').exists()).toBe(true)
     expect(wrapper.find('canvas').exists()).toBe(false)
-    expect(createLineChart).not.toHaveBeenCalled()
+    expect(chartInstances).toHaveLength(0)
     wrapper.unmount()
   })
 
   it('redraws when chartType changes and destroys the chart on unmount', async () => {
     const wrapper = await mountChart({ kpis: makeKPIs(branches) })
-    await wrapper.setProps({ chartType: 'bar' })
+    await wrapper.setProps({ chartType: 'line' })
     await flushPromises()
-    expect(createBarChart).toHaveBeenCalledTimes(1)
+    expect(chartInstances).toHaveLength(2)
+    expect(chartInstances[0]!.destroy).toHaveBeenCalled()
 
     wrapper.unmount()
-    expect(destroyChart).toHaveBeenCalledWith('revenue-chart')
+    expect(chartInstances[1]!.destroy).toHaveBeenCalled()
   })
 })

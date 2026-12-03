@@ -57,3 +57,6 @@ cookie*.txt
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+
+# Cloudflare wrangler local state (created by builds)
+.wrangler/

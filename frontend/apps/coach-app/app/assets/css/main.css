@@ -6,6 +6,7 @@
    ============================================ */
 
 :root {
+  --tabbar-h: 94px; /* floating tab bar (82px) + 12px gap: keeps sticky bars clear of it */
   /* Apple System Colors */
   --apple-blue: #007AFF;
   --apple-green: #34C759;
@@ -18,17 +19,16 @@
   --apple-yellow: #FFCC00;
   --apple-mint: #00C7BE;
 
-  /* Background Colors */
-  --bg-primary: #F2F2F7;
-  --bg-secondary: #FFFFFF;
-  --bg-tertiary: #F2F2F7;
-  --bg-grouped: #F2F2F7;
-
-  /* Text Colors */
-  --text-primary: #000000;
-  --text-secondary: #3C3C43;
-  --text-tertiary: #8E8E93;
-  --text-quaternary: #C7C7CC;
+  /* Coach token names mapped onto the shared design system (packages/ui main.css),
+     so light/dark both follow the shared palette */
+  --bg-primary: var(--color-bg-secondary);
+  --bg-secondary: var(--color-bg-primary);
+  --bg-tertiary: var(--color-bg-tertiary);
+  --bg-grouped: var(--color-bg-secondary);
+  --text-primary: var(--color-text-primary);
+  --text-secondary: var(--color-text-secondary);
+  --text-tertiary: var(--color-text-tertiary);
+  --text-quaternary: var(--color-text-quaternary);
 
   /* Separator & Fill */
   --separator: rgba(60, 60, 67, 0.12);
@@ -44,12 +44,6 @@
   --glass-blur: 20px;
   --glass-border: rgba(0, 0, 0, 0.08);
 
-  /* Shadows */
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
-  --shadow-lg: 0 8px 25px rgba(0, 0, 0, 0.08);
-  --shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.08);
-
   /* Easing */
   --ease-apple: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -57,44 +51,21 @@
 
   /* Border Radius */
   --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
-  --radius-2xl: 24px;
   --radius-pill: 9999px;
 
-  /* Spacing */
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 12px;
-  --space-lg: 16px;
-  --space-xl: 20px;
-  --space-2xl: 24px;
-  --space-3xl: 32px;
+  /* Spacing comes from the shared scale (packages/ui main.css) */
 
   /* Typography */
-  --font-title: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif;
-  --font-body: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+  --font-title: var(--font-display);
 
   /* Coach App Primary */
-  --color-primary: var(--apple-blue);
-  --color-primary-hover: #0066CC;
-  --color-primary-light: rgba(0, 122, 255, 0.12);
+  --color-primary: var(--color-accent);
+  --color-primary-hover: var(--color-accent-hover);
+  --color-primary-light: var(--color-accent-light);
 }
 
 /* Dark Mode */
 .dark {
-  --bg-primary: #000000;
-  --bg-secondary: #1C1C1E;
-  --bg-tertiary: #2C2C2E;
-  --bg-grouped: #000000;
-
-  --text-primary: #FFFFFF;
-  --text-secondary: rgba(235, 235, 245, 0.6);
-  --text-tertiary: rgba(235, 235, 245, 0.3);
-  --text-quaternary: rgba(235, 235, 245, 0.18);
-
   --separator: rgba(84, 84, 88, 0.65);
   --separator-opaque: #38383A;
   --fill-primary: rgba(120, 120, 128, 0.36);
@@ -106,10 +77,6 @@
   --glass-bg-thick: rgba(28, 28, 30, 0.85);
   --glass-border: rgba(255, 255, 255, 0.08);
 
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 8px 25px rgba(0, 0, 0, 0.5);
-  --shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.6);
 }
 
 /* ============================================
@@ -445,3 +412,6 @@
     border-width: 2px;
   }
 }
+
+/* sticky form bars sit above the fixed tab bar */
+.form-actions { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }

@@ -19,6 +19,10 @@ import { MESSAGES } from '~/constants'
 import { useReports } from '~/composables/useReports'
 import type { CoachPerformanceReport, CoachPerformanceData } from '~/composables/useReports'
 
+definePageMeta({
+  middleware: 'auth'
+})
+
 const { branches, fetchBranches } = useBranches()
 const { getCoachPerformanceReport } = useReports()
 
@@ -91,6 +95,22 @@ const sortedCoaches = computed(() => {
     }))
 })
 
+const avatarTones = ['', 'avatar--lavender', 'avatar--mint', 'avatar--peach', 'avatar--rose', 'avatar--gray']
+const badgeTones = ['badge-accent', 'badge-purple', 'badge-teal']
+const ratingColor = (r: number | null) => {
+  if (r === null) return 'var(--color-text-secondary)'
+  if (r >= 4.5) return 'var(--color-success-ink)'
+  if (r >= 3.5) return 'var(--color-accent-pressed)'
+  return 'var(--color-warning-ink)'
+}
+const attendanceColor = (v: number | null) => {
+  if (v === null) return 'var(--color-text-secondary)'
+  if (v >= 92) return 'var(--color-success-ink)'
+  if (v >= 85) return 'var(--color-accent-pressed)'
+  return 'var(--color-warning-ink)'
+}
+const starFill = (i: number) => (report.value?.summary.average_satisfaction ?? 0) >= i - 0.5
+
 // Get rating color class
 const getRatingClass = (rating: number | null) => {
   if (rating === null) return ''
@@ -113,26 +133,26 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="coach-performance-page">
-    <!-- Header -->
-    <div class="page-header">
-      <div class="header-content">
-        <div class="breadcrumb">
-          <NuxtLink to="/reports" class="breadcrumb-link">報表中心</NuxtLink>
-          <span class="breadcrumb-separator">/</span>
-          <span class="breadcrumb-current">教練績效報表</span>
-        </div>
-        <h1>教練績效報表</h1>
-        <p>追蹤教練授課表現、學員滿意度與各項績效指標</p>
+  <div class="page">
+    <header class="page-header rise">
+      <div>
+        <NuxtLink to="/reports" class="crumb">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+          報表中心
+        </NuxtLink>
+        <h1 class="page-header__title">教練績效報表</h1>
+        <p class="page-header__subtitle">
+          追蹤教練授課表現、學員滿意度與各項績效指標<template v-if="report"> · 報表期間 {{ report.period.start_date }} ~ {{ report.period.end_date }}</template>
+        </p>
       </div>
-      <div class="header-actions">
-        <select v-model="selectedBranch" class="filter-select">
+      <div class="page-header__actions header-actions">
+        <select v-model="selectedBranch" class="select select--pill">
           <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
           <option v-for="branch in branches" :key="branch.id" :value="branch.id">
             {{ branch.name }}
           </option>
         </select>
-        <div class="period-tabs">
+        <div class="segmented">
           <button
             v-for="period in [
               { value: 'month', label: '本月' },
@@ -140,159 +160,111 @@ onMounted(async () => {
               { value: 'year', label: '本年' }
             ]"
             :key="period.value"
-            :class="{ active: selectedPeriod === period.value }"
+            :aria-pressed="selectedPeriod === period.value"
             @click="selectedPeriod = period.value as 'month' | 'quarter' | 'year'"
           >
             {{ period.label }}
           </button>
         </div>
-        <div class="export-buttons">
-          <button class="export-btn" @click="exportReport('excel')">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" />
-            </svg>
-            匯出 Excel
-          </button>
-        </div>
+        <button class="btn btn-primary" @click="exportReport('excel')">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" />
+          </svg>
+          匯出 Excel
+        </button>
       </div>
+    </header>
+
+    <div v-if="loading" class="bento">
+      <div class="skeleton span-5" style="height: 230px; border-radius: var(--radius-xl)" />
+      <div class="skeleton span-7" style="height: 230px; border-radius: var(--radius-xl)" />
     </div>
 
-    <!-- Loading State -->
-    <div v-if="loading" class="loading-state">
-      <div class="spinner"></div>
-      <p>載入報表中...</p>
-    </div>
-
-    <template v-else-if="report">
-      <!-- Summary Cards -->
-      <div class="summary-grid">
-        <div class="summary-card">
-          <div class="summary-icon blue">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" x2="19" y1="8" y2="14" /><line x1="22" x2="16" y1="11" y2="11" />
-            </svg>
-          </div>
-          <div class="summary-content">
-            <span class="summary-label">活躍教練</span>
-            <span class="summary-value">{{ formatNumber(report.summary.total_coaches) }}</span>
-            <span class="summary-subtitle">有授課或帶學員</span>
+    <div v-else-if="report" class="bento">
+      <section class="card--ink hero span-5 rise" style="--i: 1">
+        <div class="cap-row"><span class="eyebrow">平均滿意度</span><span class="caption">滿分 5 分</span></div>
+        <div class="hero-score">
+          <span class="display-number">{{ formatRating(report.summary.average_satisfaction) }}</span>
+          <div class="stars" aria-hidden="true">
+            <svg v-for="i in 5" :key="i" :class="{ off: !starFill(i) }" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" /></svg>
           </div>
         </div>
+      </section>
 
-        <div class="summary-card">
-          <div class="summary-icon green">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" />
-            </svg>
-          </div>
-          <div class="summary-content">
-            <span class="summary-label">總授課堂數</span>
-            <span class="summary-value">{{ formatNumber(report.summary.total_classes_taught) }}</span>
-            <span class="summary-subtitle">已完成課程</span>
-          </div>
-        </div>
-
-        <div class="summary-card">
-          <div class="summary-icon purple">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-          </div>
-          <div class="summary-content">
-            <span class="summary-label">總學員數</span>
-            <span class="summary-value">{{ formatNumber(report.summary.total_students) }}</span>
-            <span class="summary-subtitle">指派學員</span>
-          </div>
-        </div>
-
-        <div class="summary-card">
-          <div class="summary-icon orange">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-            </svg>
-          </div>
-          <div class="summary-content">
-            <span class="summary-label">平均滿意度</span>
-            <span class="summary-value" :class="getRatingClass(report.summary.average_satisfaction)">
-              {{ formatRating(report.summary.average_satisfaction) }}
-            </span>
-            <span class="summary-subtitle">滿分 5 分</span>
-          </div>
-        </div>
+      <div class="span-7 trio rise" style="--i: 2">
+        <section class="card card-pad">
+          <span class="stat__label"><span class="stat__icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg></span>活躍教練</span>
+          <div><div class="big">{{ formatNumber(report.summary.total_coaches) }}</div><span class="caption">有授課或帶學員</span></div>
+        </section>
+        <section class="card card-pad">
+          <span class="stat__label"><span class="stat__icon" style="background: var(--color-success-light); color: var(--color-success-ink)"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="m9 11 3 3L22 4" /></svg></span>總授課堂數</span>
+          <div><div class="big">{{ formatNumber(report.summary.total_classes_taught) }}</div><span class="caption">已完成課程</span></div>
+        </section>
+        <section class="card card-pad">
+          <span class="stat__label"><span class="stat__icon" style="background: rgba(175, 82, 222, 0.12); color: #8944ab"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg></span>總學員數</span>
+          <div><div class="big">{{ formatNumber(report.summary.total_students) }}</div><span class="caption">指派學員</span></div>
+        </section>
       </div>
 
-      <!-- Period Info -->
-      <div class="period-info">
-        <span>報表期間：{{ report.period.start_date }} ~ {{ report.period.end_date }}</span>
-      </div>
-
-      <!-- Coach Cards Grid -->
-      <div class="coach-grid">
-        <div
-          v-for="coach in sortedCoaches"
+      <div v-if="sortedCoaches.length" class="span-12 cgrid">
+        <article
+          v-for="(coach, idx) in sortedCoaches"
           :key="coach.coach_id"
-          class="coach-card"
+          class="card card-pad cc rise"
+          :style="{ '--i': Math.min(idx + 3, 9) }"
           @click="openDetail(coach)"
         >
-          <div class="coach-header">
-            <div class="coach-avatar">
-              {{ coach.coach_name.charAt(0) }}
+          <div class="cc__top">
+            <span class="avatar avatar--md" :class="avatarTones[idx % avatarTones.length]">{{ coach.coach_name.charAt(0) }}</span>
+            <div>
+              <div class="cc__name">{{ coach.coach_name }}</div>
+              <div class="caption">{{ coach.coach_code }} · {{ coach.branch_name }}</div>
             </div>
-            <div class="coach-info">
-              <h4>{{ coach.coach_name }}</h4>
-              <span class="coach-meta">{{ coach.coach_code }} · {{ coach.branch_name }}</span>
-            </div>
-          </div>
-
-          <div class="coach-metrics">
-            <div class="metric">
-              <span class="metric-value">{{ formatNumber(coach.metrics.classes_taught) }}</span>
-              <span class="metric-label">授課堂數</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value">{{ formatNumber(coach.metrics.total_students) }}</span>
-              <span class="metric-label">學員數</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value" :class="getRatingClass(coach.metrics.satisfaction_rating)">
-                {{ formatRating(coach.metrics.satisfaction_rating) }}
-              </span>
-              <span class="metric-label">滿意度</span>
-            </div>
-            <div class="metric">
-              <span class="metric-value">{{ formatPercent(coach.metrics.attendance_rate) }}</span>
-              <span class="metric-label">出席率</span>
+            <div class="cc__score">
+              <b :style="{ color: ratingColor(coach.metrics.satisfaction_rating) }">{{ formatRating(coach.metrics.satisfaction_rating) }}</b>
+              <span>滿意度</span>
             </div>
           </div>
 
-          <div v-if="coach.details.classes_by_category.length > 0" class="coach-categories">
+          <div class="cc__m">
+            <div><b>{{ formatNumber(coach.metrics.classes_taught) }}</b><span>授課堂數</span></div>
+            <div><b>{{ formatNumber(coach.metrics.total_students) }}</b><span>學員數</span></div>
+            <div><b>{{ formatPercent(coach.metrics.attendance_rate) }}</b><span>出席率</span></div>
+          </div>
+
+          <div class="cc__att">
+            出席率
+            <div class="progress"><span :style="{ width: `${Math.min(coach.metrics.attendance_rate ?? 0, 100)}%`, background: attendanceColor(coach.metrics.attendance_rate) }" /></div>
+            <b>{{ formatPercent(coach.metrics.attendance_rate) }}</b>
+          </div>
+
+          <div v-if="coach.details.classes_by_category.length > 0" class="cc__tags">
             <span
-              v-for="cat in coach.topCategories"
+              v-for="(cat, ci) in coach.topCategories"
               :key="cat.category"
-              class="category-tag"
+              class="badge"
+              :class="ci === 0 ? badgeTones[idx % badgeTones.length] : ''"
             >
               {{ getCategoryLabel(cat.category) }} ({{ cat.count }})
             </span>
           </div>
+        </article>
+      </div>
+
+      <div v-else class="span-12 card empty-state">
+        <div class="empty-state__art">
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
         </div>
+        <p class="empty-state__title">此期間內無教練活動紀錄</p>
       </div>
+    </div>
 
-      <!-- Empty Coach State -->
-      <div v-if="sortedCoaches.length === 0" class="empty-coaches">
-        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" x2="19" y1="8" y2="14" /><line x1="22" x2="16" y1="11" y2="11" />
-        </svg>
-        <p>此期間內無教練活動紀錄</p>
+    <div v-else class="empty-state card">
+      <div class="empty-state__art">
+        <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18" /><path d="m19 9-5 5-4-4-3 3" /></svg>
       </div>
-    </template>
-
-    <!-- Empty State -->
-    <div v-else class="empty-state">
-      <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-        <path d="M3 3v18h18" /><path d="m19 9-5 5-4-4-3 3" />
-      </svg>
-      <p>無法載入報表資料</p>
-      <button class="retry-btn" @click="loadReport">重新載入</button>
+      <p class="empty-state__title">無法載入報表資料</p>
+      <button class="btn btn-secondary" @click="loadReport">重新載入</button>
     </div>
 
     <!-- Detail Modal -->
@@ -379,388 +351,39 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.coach-performance-page {
-  max-width: 1400px;
-  margin: 0 auto;
-}
+.crumb { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--color-text-secondary); text-decoration: none; }
+.crumb:hover { color: var(--color-accent); }
+.header-actions { align-items: center; flex-wrap: wrap; }
+.select--pill { width: auto; min-width: 132px; height: 40px; border-radius: var(--radius-full); font-size: 14px; font-weight: 500; }
+.cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.hero { display: flex; flex-direction: column; justify-content: space-between; min-height: 230px; }
+.hero-score { display: flex; align-items: flex-end; gap: 16px; }
+.stars { display: flex; gap: 3px; color: #ffd60a; margin-bottom: 10px; }
+.stars svg { fill: currentColor; }
+.stars .off { fill: none; color: rgba(255, 255, 255, 0.3); }
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.trio .card { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+.big { font-size: 44px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.cgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.cc { display: flex; flex-direction: column; gap: 16px; cursor: pointer; transition: box-shadow var(--duration-normal) var(--ease-out), transform var(--duration-fast) var(--ease-out); }
+.cc:hover { box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+.cc__top { display: flex; align-items: center; gap: 12px; }
+.cc__name { font-weight: 600; }
+.cc__score { margin-left: auto; text-align: right; }
+.cc__score b { display: block; font-size: 30px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; }
+.cc__score span { font-size: 11px; color: var(--color-text-secondary); }
+.cc__m { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; padding: 12px 0; border-top: 1px solid var(--color-divider); border-bottom: 1px solid var(--color-divider); }
+.cc__m div { display: flex; flex-direction: column; }
+.cc__m b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.cc__m span { font-size: 12px; color: var(--color-text-secondary); }
+.cc__att { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--color-text-secondary); }
+.cc__att .progress { flex: 1; height: 8px; }
+.cc__att b { color: var(--color-text-primary); min-width: 36px; text-align: right; }
+.cc__tags { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 1100px) { .cgrid { grid-template-columns: repeat(2, 1fr); } .trio { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .cgrid { grid-template-columns: 1fr; } }
 
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-xl);
-  flex-wrap: wrap;
-  gap: var(--space-lg);
-}
-
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  margin-bottom: var(--space-sm);
-  font-size: 13px;
-}
-
-.breadcrumb-link {
-  color: var(--color-text-tertiary);
-  text-decoration: none;
-}
-
-.breadcrumb-link:hover {
-  color: var(--color-accent);
-}
-
-.breadcrumb-separator {
-  color: var(--color-text-tertiary);
-}
-
-.breadcrumb-current {
-  color: var(--color-text-secondary);
-}
-
-.header-content h1 {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-xs) 0;
-}
-
-.header-content p {
-  color: var(--color-text-secondary);
-  margin: 0;
-  font-size: 14px;
-}
-
-.header-actions {
-  display: flex;
-  gap: var(--space-md);
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.filter-select {
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  font-size: 14px;
-  outline: none;
-  cursor: pointer;
-}
-
-.period-tabs {
-  display: flex;
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: 4px;
-}
-
-.period-tabs button {
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.period-tabs button.active {
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  box-shadow: var(--shadow-sm);
-}
-
-.export-buttons {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.export-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-accent);
-  border: none;
-  border-radius: var(--radius-lg);
-  color: white;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.export-btn:hover {
-  background: var(--color-accent-dark);
-}
-
-/* Loading State */
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-3xl);
-  color: var(--color-text-secondary);
-}
-
-.spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: var(--space-md);
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Summary Grid */
-.summary-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-lg);
-  margin-bottom: var(--space-lg);
-}
-
-.summary-card {
-  display: flex;
-  gap: var(--space-md);
-  padding: var(--space-lg);
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-}
-
-.summary-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.summary-icon.blue {
-  background: rgba(0, 122, 255, 0.1);
-  color: var(--color-accent);
-}
-
-.summary-icon.green {
-  background: rgba(52, 199, 89, 0.1);
-  color: var(--color-success);
-}
-
-.summary-icon.purple {
-  background: rgba(175, 82, 222, 0.1);
-  color: #af52de;
-}
-
-.summary-icon.orange {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-.summary-content {
-  display: flex;
-  flex-direction: column;
-}
-
-.summary-label {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin-bottom: var(--space-xs);
-}
-
-.summary-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-}
-
-.summary-value.excellent {
-  color: var(--color-success);
-}
-
-.summary-value.good {
-  color: #34c759;
-}
-
-.summary-value.average {
-  color: #ff9500;
-}
-
-.summary-value.poor {
-  color: var(--color-error);
-}
-
-.summary-subtitle {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  margin-top: var(--space-xs);
-}
-
-/* Period Info */
-.period-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin-bottom: var(--space-lg);
-}
-
-/* Coach Grid */
-.coach-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: var(--space-lg);
-}
-
-.coach-card {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-  padding: var(--space-lg);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.coach-card:hover {
-  border-color: var(--color-accent);
-  box-shadow: var(--shadow-md);
-}
-
-.coach-header {
-  display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-}
-
-.coach-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(135deg, var(--color-accent), #5856d6);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.coach-info h4 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-xs) 0;
-}
-
-.coach-meta {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.coach-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-sm);
-  margin-bottom: var(--space-md);
-}
-
-.metric {
-  text-align: center;
-}
-
-.metric-value {
-  display: block;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.metric-value.excellent {
-  color: var(--color-success);
-}
-
-.metric-value.good {
-  color: #34c759;
-}
-
-.metric-value.average {
-  color: #ff9500;
-}
-
-.metric-value.poor {
-  color: var(--color-error);
-}
-
-.metric-label {
-  display: block;
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-  margin-top: var(--space-xs);
-}
-
-.coach-categories {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-border);
-}
-
-.category-tag {
-  padding: var(--space-xs) var(--space-sm);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-full);
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-
-/* Empty States */
-.empty-state,
-.empty-coaches {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-3xl);
-  color: var(--color-text-tertiary);
-  text-align: center;
-}
-
-.empty-state svg,
-.empty-coaches svg {
-  margin-bottom: var(--space-md);
-}
-
-.retry-btn {
-  margin-top: var(--space-md);
-  padding: var(--space-sm) var(--space-lg);
-  background: var(--color-accent);
-  border: none;
-  border-radius: var(--radius-lg);
-  color: white;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-/* Modal */
+/* Detail modal */
 .modal-overlay {
   position: fixed;
   inset: 0;

@@ -85,7 +85,8 @@ const charCount = computed(() => props.modelValue?.length || 0)
 
 .textarea {
   width: 100%;
-  min-height: 80px;
+  min-height: 96px;
+  padding-bottom: 28px;
   line-height: 1.6;
 }
 
@@ -94,7 +95,8 @@ const charCount = computed(() => props.modelValue?.length || 0)
   right: var(--space-sm);
   bottom: var(--space-sm);
   font-size: 12px;
-  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
   pointer-events: none;
 }
 </style>

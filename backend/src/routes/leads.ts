@@ -3,7 +3,8 @@ import { generateCsv, exportIds } from '../services/export.js';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { db, leads, branches, employees, members } from '../db/index.js';
+import { db, leads, leadActivities, campaigns, branches, employees, members } from '../db/index.js';
+import { diffLeadChanges, type LeadActivityDraft } from '../services/lead-activity.js';
 import { eq, and, sql, desc, ilike, or, inArray, isNull } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -22,6 +23,7 @@ const leadFieldsSchema = z.object({
   sourceDetail: z.string().optional(),
   branchId: z.string().uuid(),
   assignedToId: z.string().uuid().optional(),
+  campaignId: z.string().uuid().optional(),
   status: z.enum(['NEW', 'CONTACTED', 'QUALIFIED', 'TRIAL', 'NEGOTIATION', 'CONVERTED', 'LOST']),
   notes: z.string().optional(),
   interests: z.array(z.string()).optional(),
@@ -58,6 +60,7 @@ const LEAD_SELECT = {
   expectedBudget: leads.expectedBudget,
   convertedMemberId: leads.convertedMemberId,
   convertedAt: leads.convertedAt,
+  campaignId: leads.campaignId,
 };
 
 const LEAD_RETURNING = LEAD_SELECT;
@@ -111,6 +114,39 @@ const LEAD_STATS_SELECT = {
   status: leads.status,
   count: sql<number>`count(*)`,
 };
+
+const ACTIVITY_TYPES = ['NOTE', 'CALL', 'EMAIL', 'VISIT', 'TRIAL', 'FOLLOW_UP', 'OTHER'] as const;
+const createActivitySchema = z.object({
+  type: z.enum(ACTIVITY_TYPES),
+  content: z.string().trim().min(1).max(2000),
+});
+
+const ACTIVITY_SELECT = {
+  id: leadActivities.id,
+  type: leadActivities.activityType,
+  content: leadActivities.content,
+  oldValue: leadActivities.oldValue,
+  newValue: leadActivities.newValue,
+  createdAt: leadActivities.createdAt,
+  actorId: employees.id,
+  actorName: employees.fullName,
+};
+
+function toActivityItem(r: { id: string; type: string; content: string | null; oldValue: string | null; newValue: string | null; createdAt: Date | null; actorId: string | null; actorName: string | null }) {
+  const { actorId, actorName, ...rest } = r;
+  return { ...rest, actor: actorId ? { id: actorId, fullName: actorName } : null };
+}
+
+function activityRows(leadId: string, tenantId: string, actorId: string | null | undefined, drafts: LeadActivityDraft[]) {
+  return drafts.map((d) => ({ leadId, tenantId, createdBy: actorId ?? null, activityType: d.type, content: d.content ?? null, oldValue: d.oldValue ?? null, newValue: d.newValue ?? null }));
+}
+
+async function employeeNames(ids: (string | null | undefined)[]) {
+  const wanted = [...new Set(ids.filter((x): x is string => !!x))];
+  if (!wanted.length) return new Map<string, string>();
+  const rows = await db.select({ id: employees.id, fullName: employees.fullName }).from(employees).where(inArray(employees.id, wanted));
+  return new Map(rows.map((r) => [r.id, r.fullName]));
+}
 
 // List leads
 const sourceLabels: Record<string, string> = {
@@ -240,6 +276,14 @@ app.get('/:id', async (c) => {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
   }
 
+  const activities = await db
+    .select(ACTIVITY_SELECT)
+    .from(leadActivities)
+    .leftJoin(employees, eq(leadActivities.createdBy, employees.id))
+    .where(eq(leadActivities.leadId, id))
+    .orderBy(desc(leadActivities.createdAt), desc(leadActivities.id))
+    .limit(100);
+
   return c.json({
     success: true,
     data: {
@@ -247,6 +291,7 @@ app.get('/:id', async (c) => {
       branch: result.branch,
       assignedTo: result.assignedTo,
       convertedMember: result.convertedMember,
+      activities: activities.map(toActivityItem),
     },
   });
 });
@@ -261,6 +306,11 @@ app.post('/', zValidator('json', createLeadSchema), async (c) => {
 
   if (!branchIds.includes(data.branchId.toLowerCase())) {
     return c.json({ success: false, error: '無效的分店' }, 400);
+  }
+
+  if (data.campaignId) {
+    const [camp] = await db.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.id, data.campaignId), eq(campaigns.tenantId, tenantId))).limit(1);
+    if (!camp) return c.json({ success: false, error: '無效的行銷活動' }, 400);
   }
 
   const [newLead] = await db.insert(leads).values({
@@ -296,11 +346,21 @@ app.patch('/:id', zValidator('json', updateLeadSchema), async (c) => {
 
   const branchCondition = branchIds.length === 1 ? eq(leads.branchId, branchIds[0]) : inArray(leads.branchId, branchIds);
 
-  const [updated] = await db
-    .update(leads)
-    .set(updateData)
-    .where(and(eq(leads.id, id), branchCondition))
-    .returning(LEAD_RETURNING);
+  if (data.campaignId) {
+    const [camp] = await db.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.id, data.campaignId), eq(campaigns.tenantId, tenantId))).limit(1);
+    if (!camp) return c.json({ success: false, error: '無效的行銷活動' }, 400);
+  }
+
+  const actorId = c.get('user')?.employeeId;
+  const updated = await db.transaction(async (tx) => {
+    const [before] = await tx.select(LEAD_SELECT).from(leads).where(and(eq(leads.id, id), branchCondition)).for('update').limit(1);
+    if (!before) return null;
+    const [row] = await tx.update(leads).set(updateData).where(eq(leads.id, id)).returning(LEAD_RETURNING);
+    const names = await employeeNames([before.assignedToId, row.assignedToId]);
+    const drafts = diffLeadChanges(before, row, names);
+    if (drafts.length) await tx.insert(leadActivities).values(activityRows(id, tenantId, actorId, drafts));
+    return row;
+  });
 
   if (!updated) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
@@ -310,6 +370,26 @@ app.patch('/:id', zValidator('json', updateLeadSchema), async (c) => {
     success: true,
     data: updated,
   });
+});
+
+// Add a manual activity (note / call / ...) to a lead
+app.post('/:id/activities', zValidator('json', createActivitySchema), async (c) => {
+  const id = c.req.param('id');
+  const tenantId = c.get('tenantId')!;
+  const { type, content } = c.req.valid('json');
+  const branchIds = await getTenantBranchIds(tenantId);
+  if (!z.string().uuid().safeParse(id).success || branchIds.length === 0) {
+    return c.json({ success: false, error: '潛在客戶不存在' }, 404);
+  }
+  const [lead] = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.id, id), inArray(leads.branchId, branchIds))).limit(1);
+  if (!lead) return c.json({ success: false, error: '潛在客戶不存在' }, 404);
+
+  const [created] = await db.insert(leadActivities)
+    .values(activityRows(id, tenantId, c.get('user')?.employeeId, [{ type, content }]))
+    .returning({ id: leadActivities.id });
+  const [row] = await db.select(ACTIVITY_SELECT).from(leadActivities)
+    .leftJoin(employees, eq(leadActivities.createdBy, employees.id)).where(eq(leadActivities.id, created.id));
+  return c.json({ success: true, data: toActivityItem(row) }, 201);
 });
 
 // Convert lead to member
@@ -381,6 +461,9 @@ app.post('/:id/convert', async (c) => {
     }).where(and(eq(leads.id, id), isNull(leads.convertedMemberId))).returning(LEAD_DELETE_RETURNING);
 
     if (!converted) throw new AlreadyConvertedError();
+    await tx.insert(leadActivities).values(activityRows(id, tenantId, c.get('user')?.employeeId, [
+      { type: 'STATUS_CHANGE', oldValue: lead.status, newValue: 'CONVERTED', content: '轉換為會員' },
+    ]));
     return member;
   }).catch((error: unknown) => {
     if (error instanceof AlreadyConvertedError) return null;

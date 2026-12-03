@@ -87,305 +87,122 @@ const getInstructor = (session: ClassSession): string => {
 // Format month name
 const monthName = computed(() => {
   const date = new Date(selectedDate.value)
-  return `${date.getFullYear()}年${date.getMonth() + 1}月`
+  return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月`
+})
+
+const todayLabel = computed(() => {
+  const t = weekDates.value[0]
+  return t ? `今天 ${t.month}/${t.dayNumber}` : ''
+})
+
+const selectedLabel = computed(() => {
+  const d = weekDates.value.find(x => x.date === selectedDate.value)
+  return d ? `${d.month} 月 ${d.dayNumber} 日 ${d.dayName}` : ''
 })
 </script>
 
 <template>
   <div class="weekly-schedule">
-    <!-- Month header -->
-    <div class="month-header">
+    <div class="mh">
       <h2>{{ monthName }}</h2>
+      <span class="badge badge-accent">{{ todayLabel }}</span>
     </div>
 
-    <!-- Week day selector -->
-    <div class="week-selector">
+    <div class="days" role="group" aria-label="選擇日期">
       <button
         v-for="day in weekDates"
         :key="day.date"
-        class="day-button"
-        :class="{ active: selectedDate === day.date, today: day.isToday }"
+        type="button"
+        class="day"
+        :class="{ 'day--empty': getSessionCount(day.date) === 0 }"
+        :aria-pressed="selectedDate === day.date"
         @click="selectDate(day.date)"
       >
-        <span class="day-name">{{ day.dayName }}</span>
-        <span class="day-number">{{ day.dayNumber }}</span>
-        <span v-if="getSessionCount(day.date) > 0" class="session-indicator">
-          {{ getSessionCount(day.date) }}
-        </span>
+        <span class="w">{{ day.dayName }}</span>
+        <span class="n">{{ day.dayNumber }}</span>
+        <span class="c">{{ getSessionCount(day.date) > 0 ? `${getSessionCount(day.date)} 堂` : '' }}</span>
       </button>
     </div>
 
-    <!-- Sessions list -->
-    <div class="sessions-container">
-      <div v-if="sessionsForDate.length === 0" class="no-sessions">
-        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-          <line x1="16" y1="2" x2="16" y2="6" />
-          <line x1="8" y1="2" x2="8" y2="6" />
-          <line x1="3" y1="10" x2="21" y2="10" />
-        </svg>
-        <p>當天沒有排定課程</p>
-      </div>
+    <div class="section-header">
+      <h2>{{ selectedLabel }}</h2>
+      <span class="footnote">{{ sessionsForDate.length }} 堂課程</span>
+    </div>
 
-      <div v-else class="sessions-list">
-        <button
-          v-for="session in sessionsForDate"
-          :key="session.id"
-          class="session-item"
-          :class="{
-            booked: hasBookedSession(session.id),
-            full: isSessionFull(session),
-            cancelled: session.session_status === 'CANCELLED'
-          }"
-          @click="emit('select-session', session)"
-        >
-          <div class="session-time">
-            <span class="time-start">{{ getStartTime(session) }}</span>
-            <span class="time-end">{{ getEndTime(session) }}</span>
-          </div>
+    <div v-if="sessionsForDate.length === 0" class="card no-sessions">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </svg>
+      <p>當天沒有排定課程</p>
+    </div>
 
-          <div class="session-info">
-            <span class="session-name">{{ getClassName(session) }}</span>
-            <span v-if="getInstructor(session)" class="session-instructor">
-              {{ getInstructor(session) }}
-            </span>
-          </div>
-
-          <div class="session-status">
-            <span v-if="hasBookedSession(session.id)" class="status booked">已預約</span>
-            <span v-else-if="session.session_status === 'CANCELLED'" class="status cancelled">已取消</span>
-            <span v-else-if="isSessionFull(session)" class="status full">額滿</span>
-            <span v-else class="status available">{{ getAvailableSpots(session) }}位</span>
-          </div>
-        </button>
-      </div>
+    <div v-else class="list">
+      <button
+        v-for="session in sessionsForDate"
+        :key="session.id"
+        type="button"
+        class="list-row list-row--interactive sess"
+        :class="{
+          booked: hasBookedSession(session.id),
+          cancelled: session.session_status === 'CANCELLED'
+        }"
+        @click="emit('select-session', session)"
+      >
+        <span class="tm">
+          <b>{{ getStartTime(session) }}</b>
+          <span>{{ getEndTime(session) }}</span>
+        </span>
+        <span class="list-row__main">
+          <span class="nm">{{ getClassName(session) }}</span>
+          <span v-if="getInstructor(session)" class="in">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+            {{ getInstructor(session) }}
+          </span>
+        </span>
+        <span v-if="hasBookedSession(session.id)" class="badge badge--solid">已預約</span>
+        <span v-else-if="session.session_status === 'CANCELLED'" class="badge">已取消</span>
+        <span v-else-if="isSessionFull(session)" class="badge badge-warning badge--dot">額滿 · 可候補</span>
+        <span v-else class="badge badge-success badge--dot">尚餘 {{ getAvailableSpots(session) }} 位</span>
+      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
-.weekly-schedule {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.weekly-schedule { display: flex; flex-direction: column; }
+.mh { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 12px; }
+.mh h2 { font-size: 22px; font-weight: 600; }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.day {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 76px;
+  padding: 10px 0 8px; border: 0; border-radius: 18px; background: var(--color-bg-primary);
+  box-shadow: var(--shadow-xs); font: inherit; color: var(--color-text-primary); cursor: pointer;
 }
-
-.month-header {
-  padding: 0 4px;
+.day .w { font-size: 12px; color: var(--color-text-secondary); font-weight: 500; }
+.day .n { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.day .c { font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; min-height: 16px; }
+/* quieter, still readable (text-secondary keeps >= 4.5:1) */
+.day--empty { background: transparent; box-shadow: none; }
+.day--empty:not([aria-pressed='true']) .n { font-weight: 500; color: var(--color-text-secondary); }
+.day[aria-pressed='true'] { background: var(--color-accent); box-shadow: var(--shadow-accent); color: #fff; }
+.day[aria-pressed='true'] .w, .day[aria-pressed='true'] .c { color: rgba(255, 255, 255, 0.86); }
+.section-header { display: flex; align-items: baseline; justify-content: space-between; margin: 24px 0 12px; }
+.section-header h2 { font-size: 20px; font-weight: 600; }
+.no-sessions { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 24px; color: var(--color-text-secondary); }
+.no-sessions p { margin: 0; font-size: 15px; }
+.sess {
+  --divider-inset: 88px; width: 100%; min-height: 76px; padding: 12px 16px; gap: 14px;
+  border: 0; background: none; text-align: left; font: inherit; color: inherit;
 }
-
-.month-header h2 {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.week-selector {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 4px 0;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-
-.week-selector::-webkit-scrollbar {
-  display: none;
-}
-
-.day-button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 56px;
-  padding: 12px 8px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  position: relative;
-}
-
-.day-button:active {
-  transform: scale(0.95);
-}
-
-.day-button.active {
-  background-color: var(--color-primary);
-  border-color: var(--color-primary);
-}
-
-.day-button.active .day-name,
-.day-button.active .day-number {
-  color: white;
-}
-
-.day-button.today:not(.active) {
-  border-color: var(--color-primary);
-}
-
-.day-name {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  margin-bottom: 4px;
-}
-
-.day-number {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.session-indicator {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  background-color: var(--color-primary);
-  color: white;
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.day-button.active .session-indicator {
-  background-color: white;
-  color: var(--color-primary);
-}
-
-.sessions-container {
-  min-height: 200px;
-}
-
-.no-sessions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 48px 24px;
-  text-align: center;
-  color: var(--color-text-tertiary);
-}
-
-.no-sessions svg {
-  margin-bottom: 16px;
-  opacity: 0.5;
-}
-
-.no-sessions p {
-  margin: 0;
-  font-size: 14px;
-}
-
-.sessions-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.session-item {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 16px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  text-align: left;
-  width: 100%;
-}
-
-.session-item:active {
-  transform: scale(0.98);
-}
-
-.session-item.booked {
-  border-color: var(--color-primary);
-  background-color: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface));
-}
-
-.session-item.cancelled {
-  opacity: 0.5;
-}
-
-.session-time {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 48px;
-}
-
-.time-start {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.time-end {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.session-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.session-name {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.session-instructor {
-  display: block;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin-top: 2px;
-}
-
-.session-status {
-  flex-shrink: 0;
-}
-
-.status {
-  font-size: 12px;
-  font-weight: 500;
-  padding: 4px 12px;
-  border-radius: 12px;
-}
-
-.status.available {
-  background-color: color-mix(in srgb, var(--color-primary) 15%, transparent);
-  color: var(--color-primary);
-}
-
-.status.booked {
-  background-color: var(--color-primary);
-  color: white;
-}
-
-.status.full {
-  background-color: color-mix(in srgb, var(--color-warning) 15%, transparent);
-  color: var(--color-warning);
-}
-
-.status.cancelled {
-  background-color: var(--color-surface-secondary);
-  color: var(--color-text-tertiary);
-}
+.sess .tm { width: 52px; flex: none; display: flex; flex-direction: column; align-items: flex-start; }
+.sess .tm b { font-size: 17px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sess .tm span { font-size: 13px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.sess .list-row__main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sess .nm { font-size: 16px; font-weight: 600; line-height: 1.3; }
+.sess .in { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 14px; color: var(--color-text-secondary); }
+.sess.booked { background: var(--color-accent-light); }
+.sess.cancelled .nm { text-decoration: line-through; color: var(--color-text-secondary); }
+.badge--solid { background: var(--color-accent); color: #fff; }
+.sess .badge { height: 26px; padding: 0 11px; font-size: 13px; white-space: nowrap; }
 </style>

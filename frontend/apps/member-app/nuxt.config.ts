@@ -103,7 +103,7 @@ export default defineNuxtConfig({
       // This runs synchronously before CSS loads to set the correct theme class
       script: [
         {
-          innerHTML: `(function(){try{var t=localStorage.getItem('gym-nexus-theme')||'dark';var r=t==='system'?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;document.documentElement.classList.add('theme-'+r);document.documentElement.style.colorScheme=r;}catch(e){}})()`,
+          innerHTML: `(function(){try{var t=localStorage.getItem('gym-nexus-theme')||'light';var r=t==='system'?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;document.documentElement.classList.add('theme-'+r);document.documentElement.style.colorScheme=r;}catch(e){}})()`,
           tagPosition: 'head'
         }
       ],

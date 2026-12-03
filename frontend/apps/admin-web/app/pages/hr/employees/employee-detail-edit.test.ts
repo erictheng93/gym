@@ -96,7 +96,7 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
 
     expect(inputs).toContain('張三')
     expect(inputs).toContain('E00001')
-    expect(inputs).toContain('45000')
+    expect(inputs).toContain('45,000')
   })
 
   it('PATCHes updateEmployeeSchema fields incl. the saved customPermissions, and no supervisor', async () => {
@@ -126,7 +126,7 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
 
   it('turning custom permissions off sends customPermissions: null so the override is cleared', async () => {
     const wrapper = await mountPage(EmployeeEdit)
-    await wrapper.find('.toggle-switch input').setValue(false)
+    await wrapper.find('[role="switch"]').trigger('click')
     await submit(wrapper)
 
     expect(mockUpdateEmployee.mock.calls[0]![1].customPermissions).toBeNull()
@@ -150,8 +150,8 @@ describe('hr/employees/[employeeId]/index.vue', () => {
   })
 
   const confirmDelete = async (w: VueWrapper) => {
-    await w.find('.header-actions .btn-danger, .btn-ghost.btn-danger').trigger('click')
-    await w.find('.modal-overlay .btn.btn-danger').trigger('click')
+    await w.find('.page-header__actions .btn-danger').trigger('click')
+    await w.find('[role="dialog"] .btn-solid-danger').trigger('click')
     await flushPromises()
   }
 

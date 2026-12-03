@@ -166,246 +166,94 @@ const providerName = computed(() => {
 </script>
 
 <template>
-  <div class="callback-page">
-    <div class="callback-container">
-      <!-- 處理中 -->
-      <div v-if="status === 'processing'" class="callback-content">
-        <div class="spinner" />
-        <p class="callback-text">
-          正在處理 {{ providerName }} 登入...
-        </p>
+  <main class="callback-page" aria-live="polite">
+    <section v-if="status === 'needs_registration'" class="card state rise" data-testid="needs-binding">
+      <span class="art info"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg></span>
+      <span class="badge badge-accent pv-badge"><span class="pv">{{ providerName }}</span></span>
+      <h1>此帳號尚未綁定會員</h1>
+      <p>會員資料由場館於簽約時建立，無法自行註冊。</p>
+      <ul class="steps2">
+        <li><b>1</b><span>以手機或 Email 驗證碼登入</span></li>
+        <li><b>2</b><span>到「個人資料 › 安全設定」綁定 {{ providerName }}</span></li>
+      </ul>
+      <p class="note">尚未成為會員？請洽櫃台辦理。</p>
+      <div class="btnrow">
+        <button type="button" class="btn btn-primary btn-large" @click="goToOtpLogin">以手機/Email 驗證碼登入</button>
       </div>
+    </section>
+
+    <section v-else class="card state rise">
+      <!-- 處理中 -->
+      <template v-if="status === 'processing'">
+        <div class="logo">
+          <svg class="o" viewBox="0 0 76 76" aria-hidden="true">
+            <circle cx="38" cy="38" r="35" fill="none" stroke="var(--color-bg-tertiary)" stroke-width="3" />
+            <circle class="spin" cx="38" cy="38" r="35" fill="none" stroke="var(--color-accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="60 160" />
+          </svg>
+          <span class="mark">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11" /></svg>
+          </span>
+        </div>
+        <h1>正在處理 {{ providerName }} 登入…</h1>
+      </template>
 
       <!-- 成功 -->
-      <div v-else-if="status === 'success'" class="callback-content">
-        <div class="success-icon">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-            <polyline points="22 4 12 14.01 9 11.01" />
-          </svg>
-        </div>
-        <p class="callback-text success">
-          登入成功！
-        </p>
-        <p class="callback-subtext">
-          正在前往首頁...
-        </p>
-      </div>
+      <template v-else-if="status === 'success'">
+        <span class="art ok"><svg class="o" viewBox="0 0 80 80" aria-hidden="true"><circle class="draw" cx="40" cy="40" r="37" /></svg><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg></span>
+        <h1>登入成功！</h1>
+        <p>正在前往首頁…</p>
+      </template>
 
       <!-- 綁定成功 -->
-      <div v-else-if="status === 'linked'" class="callback-content">
-        <div class="success-icon">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-            <polyline points="22 4 12 14.01 9 11.01" />
-          </svg>
+      <template v-else-if="status === 'linked'">
+        <span class="art ok"><svg class="o" viewBox="0 0 80 80" aria-hidden="true"><circle class="draw" cx="40" cy="40" r="37" /></svg><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg></span>
+        <h1>已綁定 {{ providerName }} 帳號</h1>
+        <p>下次即可使用 {{ providerName }} 快速登入。</p>
+        <div class="btnrow">
+          <NuxtLink to="/profile/security" class="btn btn-tinted-gray btn-large">前往安全設定</NuxtLink>
         </div>
-        <p class="callback-text success">
-          已綁定 {{ providerName }} 帳號
-        </p>
-      </div>
-
-      <!-- 尚未綁定會員 -->
-      <div v-else-if="status === 'needs_registration'" class="callback-content" data-testid="needs-binding">
-        <div class="info-icon">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="16" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12.01" y2="8" />
-          </svg>
-        </div>
-        <p class="callback-text info">
-          此 {{ providerName }} 帳號尚未綁定會員
-        </p>
-        <p class="callback-subtext">
-          會員資料由場館於簽約時建立，無法自行註冊。<br>
-          若您已是會員，請先以手機或 Email 驗證碼登入，再到「個人資料 &gt; 安全設定」綁定 {{ providerName }}；
-          尚未成為會員請洽櫃台辦理。
-        </p>
-        <button class="btn btn-primary" @click="goToOtpLogin">
-          以手機/Email 驗證碼登入
-        </button>
-      </div>
+      </template>
 
       <!-- 錯誤 -->
-      <div v-else class="callback-content">
-        <div class="error-icon">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10" />
-            <line x1="15" y1="9" x2="9" y2="15" />
-            <line x1="9" y1="9" x2="15" y2="15" />
-          </svg>
+      <template v-else>
+        <span class="art bad"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg></span>
+        <h1 class="err-title">{{ errorMessage }}</h1>
+        <div class="btnrow">
+          <button v-if="restartLogin" type="button" class="btn btn-primary btn-large" :disabled="!!loadingProvider" @click="restartProviderLogin">
+            重新使用 {{ providerName }} 登入
+          </button>
+          <button type="button" class="btn btn-large" :class="restartLogin ? 'btn-tinted-gray' : 'btn-primary'" @click="goToLogin">返回登入頁面</button>
         </div>
-        <p class="callback-text error">
-          {{ errorMessage }}
-        </p>
-        <button v-if="restartLogin" class="btn btn-primary" :disabled="!!loadingProvider" @click="restartProviderLogin">
-          重新使用 {{ providerName }} 登入
-        </button>
-        <button class="btn btn-primary" @click="goToLogin">
-          返回登入頁面
-        </button>
-      </div>
-    </div>
-  </div>
+      </template>
+    </section>
+  </main>
 </template>
 
 <style scoped>
-.callback-page {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-}
+.callback-page { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--color-bg-secondary); }
+.state { width: 100%; max-width: 360px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 24px 28px; }
+.state h1 { font-size: 22px; font-weight: 700; }
+.state p { margin: 0; font-size: 15px; color: var(--color-text-secondary); line-height: 1.55; }
+.art { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 8px; position: relative; }
+.art svg.o { position: absolute; inset: -4px; width: 80px; height: 80px; transform: rotate(-90deg); }
+.art.ok { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.art.bad { background: var(--color-error-light); color: var(--color-error-ink); }
+.draw { --len: 176; stroke-dasharray: 176; stroke: var(--color-success); fill: none; stroke-width: 4; stroke-linecap: round; animation: draw 900ms var(--ease-out) both 200ms; }
+.err-title { color: var(--color-error-ink); }
+.btnrow { display: flex; flex-direction: column; gap: 10px; align-self: stretch; margin-top: 16px; }
+.btnrow .btn { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .draw, .spin { animation: none; stroke-dashoffset: 0; } }
+.logo { position: relative; width: 76px; height: 76px; display: grid; place-items: center; margin-bottom: 8px; }
+.logo .o { position: absolute; inset: 0; }
+.logo .spin { transform-origin: 38px 38px; animation: spin 1.2s linear infinite; }
+.mark { width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: linear-gradient(160deg, #2f93ff, #0062cc); }
 
-.callback-container {
-  width: 100%;
-  max-width: 360px;
-  background-color: #ffffff;
-  border-radius: 24px;
-  padding: 48px 24px;
-  text-align: center;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.1);
-}
-
-.callback-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20px;
-}
-
-/* Spinner */
-.spinner {
-  width: 48px;
-  height: 48px;
-  border: 3px solid #e5e7eb;
-  border-top-color: #10b981;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Text styles */
-.callback-text {
-  font-size: 18px;
-  font-weight: 500;
-  color: #111827;
-  margin: 0;
-}
-
-.callback-text.success {
-  color: #10b981;
-}
-
-.callback-text.error {
-  color: #ef4444;
-}
-
-.callback-text.info {
-  color: #3b82f6;
-}
-
-.callback-subtext {
-  font-size: 14px;
-  color: #6b7280;
-  margin: 0;
-  line-height: 1.5;
-}
-
-/* Social info */
-.social-info {
-  background-color: #f3f4f6;
-  border-radius: 12px;
-  padding: 12px 16px;
-  width: 100%;
-}
-
-.social-info p {
-  margin: 0;
-  font-size: 14px;
-  color: #374151;
-}
-
-.social-email {
-  color: #6b7280 !important;
-  font-size: 13px !important;
-  margin-top: 4px !important;
-}
-
-/* Icons */
-.success-icon {
-  color: #10b981;
-}
-
-.error-icon {
-  color: #ef4444;
-}
-
-.info-icon {
-  color: #3b82f6;
-}
-
-/* Button */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 24px;
-  border-radius: 12px;
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  border: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.btn-primary {
-  background-color: #10b981;
-  color: #ffffff;
-}
-
-.btn-primary:active {
-  transform: scale(0.98);
-  background-color: #059669;
-}
-
-/* Dark mode */
-:root.theme-dark .callback-container {
-  background-color: #1f2937;
-}
-
-:root.theme-dark .callback-text {
-  color: #f9fafb;
-}
-
-:root.theme-dark .callback-subtext {
-  color: #9ca3af;
-}
-
-:root.theme-dark .spinner {
-  border-color: #374151;
-  border-top-color: #10b981;
-}
-
-:root.theme-dark .social-info {
-  background-color: #374151;
-}
-
-:root.theme-dark .social-info p {
-  color: #f3f4f6;
-}
-
-:root.theme-dark .social-email {
-  color: #9ca3af !important;
-}
+.art.info { background: var(--color-accent-light); color: var(--color-accent); }
+.pv-badge { margin-bottom: 6px; }
+.pv { display: inline-flex; align-items: center; gap: 6px; }
+.pv::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #06c755; }
+.steps2 { align-self: stretch; text-align: left; margin: 12px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.steps2 li { list-style: none; display: flex; gap: 12px; align-items: center; font-size: 14px; line-height: 1.5; color: var(--color-text-primary); background: var(--color-bg-quaternary); padding: 12px 14px; border-radius: 14px; }
+.steps2 b { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--color-accent-light); color: var(--color-accent); display: grid; place-items: center; font-size: 13px; }
+.note { font-size: 13px !important; }
 </style>

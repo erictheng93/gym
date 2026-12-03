@@ -87,75 +87,77 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="form-page">
-    <!-- Header -->
-    <header class="form-page-header">
-      <button class="back-btn" @click="router.back()">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-        {{ MESSAGES.ACTIONS.BACK }}
-      </button>
+  <div class="page">
+    <div class="crumb">
+      <NuxtLink to="/branches" class="pill-link">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+        {{ PAGES.BRANCHES.TITLE }}
+      </NuxtLink>
+    </div>
+    <header class="page-header rise" style="align-items: center">
+      <div class="title-row">
+        <span class="bicon bicon--br"><svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></svg></span>
+        <div>
+          <p class="eyebrow">分店</p>
+          <h1 class="page-header__title">{{ PAGES.BRANCHES.ADD_BRANCH }}</h1>
+          <p class="page-header__subtitle">{{ PAGES.BRANCHES.DESCRIPTION }}</p>
+        </div>
+      </div>
     </header>
 
-    <!-- Hero -->
-    <div class="form-hero">
-      <div class="hero-icon hero-icon--teal">
-        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-        </svg>
-      </div>
-      <h1 class="text-headline">{{ PAGES.BRANCHES.ADD_BRANCH }}</h1>
-      <p class="text-body text-secondary">{{ PAGES.BRANCHES.DESCRIPTION }}</p>
-    </div>
-
-    <!-- Form -->
-    <form class="form-container" @submit.prevent="handleSubmit">
-      <!-- Basic Info Section -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-          </svg>
-          {{ PAGES.BRANCHES.BASIC_INFO }}
-        </h2>
-
+    <form class="card card--flush rise branch-form" style="--i: 1" @submit.prevent="handleSubmit">
+      <div class="form-section">
+        <h2 class="form-section__title">{{ PAGES.BRANCHES.BASIC_INFO }}</h2>
+        <p class="form-section__desc">名稱、類型與營運狀態。</p>
         <div class="form-grid">
-          <FormInput
-            v-model="form.name"
-            :label="PAGES.BRANCHES.BRANCH_NAME"
-            :placeholder="PAGES.BRANCHES.BRANCH_NAME_PLACEHOLDER"
-            :required="true"
-            :error="errors.name"
-          />
+          <div class="full">
+            <FormInput
+              v-model="form.name"
+              :label="PAGES.BRANCHES.BRANCH_NAME"
+              :placeholder="PAGES.BRANCHES.BRANCH_NAME_PLACEHOLDER"
+              :required="true"
+              :error="errors.name"
+            />
+          </div>
 
-          <FormRadioGroup
-            v-model="form.type"
-            :label="PAGES.BRANCHES.BRANCH_TYPE"
-            :options="branchTypeOptions"
-            :required="true"
-            :error="errors.type"
-          />
+          <div class="field">
+            <span id="branch-type-label" class="field__label">{{ PAGES.BRANCHES.BRANCH_TYPE }} <span class="req">*</span></span>
+            <div class="segmented" role="group" aria-labelledby="branch-type-label">
+              <button
+                v-for="opt in branchTypeOptions"
+                :key="opt.value"
+                type="button"
+                :aria-pressed="form.type === opt.value"
+                @click="form.type = opt.value as typeof form.type"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+            <span v-if="errors.type" class="field__error">{{ errors.type }}</span>
+          </div>
 
-          <FormRadioGroup
-            v-model="form.status"
-            :label="PAGES.BRANCHES.STATUS"
-            :options="statusOptions"
-          />
+          <div class="field">
+            <span id="branch-status-label" class="field__label">{{ PAGES.BRANCHES.STATUS }}</span>
+            <div class="segmented" role="group" aria-labelledby="branch-status-label">
+              <button
+                v-for="opt in statusOptions"
+                :key="opt.value"
+                type="button"
+                :aria-pressed="form.status === opt.value"
+                @click="form.status = opt.value as typeof form.status"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
         </div>
-      </section>
+      </div>
 
-      <!-- Contact Section -->
-      <section class="form-section glass-card">
-        <h2 class="section-title">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-          </svg>
-          {{ PAGES.BRANCHES.CONTACT_INFO }}
-        </h2>
-
+      <div class="form-section">
+        <h2 class="form-section__title">{{ PAGES.BRANCHES.CONTACT_INFO }}</h2>
+        <p class="form-section__desc">顯示於分店列表與會員端的聯絡方式。</p>
         <div class="form-grid">
-          <div class="full-width">
+          <div class="full">
             <FormInput
               v-model="form.address"
               :label="PAGES.BRANCHES.ADDRESS"
@@ -163,7 +165,6 @@ const handleSubmit = async () => {
               :error="errors.address"
             />
           </div>
-
           <FormInput
             v-model="form.phone"
             :label="PAGES.BRANCHES.PHONE"
@@ -171,34 +172,22 @@ const handleSubmit = async () => {
             :placeholder="PAGES.BRANCHES.PHONE_PLACEHOLDER"
             :error="errors.phone"
           />
-
           <FormInput
             v-model="form.tax_id"
             :label="PAGES.BRANCHES.TAX_ID"
             :placeholder="PAGES.BRANCHES.TAX_ID_PLACEHOLDER"
             :maxlength="8"
+            hint="8 碼數字"
             :error="errors.tax_id"
           />
         </div>
-      </section>
-
-      <!-- Error Message -->
-      <div v-if="errors.submit" class="submit-error">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" />
-        </svg>
-        {{ errors.submit }}
       </div>
 
-      <!-- Actions -->
+      <div v-if="errors.submit" data-testid="submit-error" class="alert alert--error branch-alert" role="alert">{{ errors.submit }}</div>
+
       <div class="form-actions">
-        <button type="button" class="btn btn-ghost" @click="router.back()">
-          {{ MESSAGES.FORM.CANCEL }}
-        </button>
-        <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
-          <svg v-if="isSubmitting" class="btn-spinner" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-          </svg>
+        <button type="button" data-testid="cancel-btn" class="btn btn-tinted-gray" @click="router.back()">{{ MESSAGES.FORM.CANCEL }}</button>
+        <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
           {{ isSubmitting ? MESSAGES.ACTIONS.CREATING : PAGES.BRANCHES.ADD_BRANCH }}
         </button>
       </div>
@@ -207,146 +196,25 @@ const handleSubmit = async () => {
 </template>
 
 <style scoped>
-.form-page {
-  max-width: 800px;
-  margin: 0 auto;
+.page { max-width: 880px; }
+.crumb { margin-bottom: 8px; }
+.pill-link {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; margin-left: -10px;
+  border-radius: 99px; font-size: 14px; font-weight: 600; color: var(--color-accent); text-decoration: none;
+  transition: background-color var(--duration-fast);
 }
-
-/* Header */
-.form-page-header {
-  margin-bottom: var(--space-xl);
-  animation: fadeDown 0.5s var(--ease-out);
-}
-
-@keyframes fadeDown {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-accent);
-  font-size: 15px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.back-btn:hover {
-  background: var(--color-accent-light);
-}
-
-/* Hero */
-.form-hero {
-  text-align: center;
-  padding: var(--space-2xl) 0;
-  animation: fadeUp 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-}
-
-.hero-icon {
-  width: 80px;
-  height: 80px;
-  border-radius: var(--radius-2xl);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--space-lg);
-}
-
-.hero-icon--teal {
-  background: linear-gradient(135deg, #007aff, #00c7be);
-}
-
-/* Form Sections */
-.form-container {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.form-section {
-  padding: var(--space-xl);
-  animation: fadeUp 0.6s var(--ease-out) backwards;
-}
-
-.form-section:nth-child(1) { animation-delay: 0.15s; }
-.form-section:nth-child(2) { animation-delay: 0.2s; }
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: var(--space-xl);
-}
-
-.section-title svg {
-  color: var(--color-accent);
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-lg);
-}
-
-.full-width {
-  grid-column: 1 / -1;
-}
-
-/* Submit Error */
-.submit-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  background: rgba(255, 59, 48, 0.1);
-  border-radius: var(--radius-md);
-  color: var(--color-error);
-  font-size: 14px;
-}
-
-/* Form Actions */
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-  animation: fadeUp 0.6s var(--ease-out) 0.3s backwards;
-}
-
-.btn-spinner {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Responsive */
+.pill-link:hover { background: var(--color-accent-light); }
+.title-row { display: flex; gap: 16px; align-items: center; }
+.bicon { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; flex-shrink: 0; }
+.bicon--hq { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.bicon--br { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.page-header__title { font-size: 28px; }
+.page-header__subtitle { margin-top: 2px; }
+.req { color: var(--color-error-ink); }
+.branch-alert { margin: 0 var(--space-lg) var(--space-md); }
+.not-found, .loading { max-width: 880px; }
+.loading { display: flex; flex-direction: column; gap: var(--space-md); }
 @media (max-width: 768px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .form-actions {
-    flex-direction: column-reverse;
-  }
-
-  .form-actions .btn {
-    width: 100%;
-  }
+  .branch-form :deep(.form-grid) { grid-template-columns: 1fr; }
 }
 </style>

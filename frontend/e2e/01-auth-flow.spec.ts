@@ -1,7 +1,7 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { TEST_USERS, login, goto } from './fixtures/auth'
 
-const sidebar = '.sidebar'
+const sidebar = (page: Page) => page.getByRole('navigation', { name: '主選單' })
 const SESSION_KEY = 'gn_sess_ctx'
 
 test.describe('登入流程', () => {
@@ -9,8 +9,8 @@ test.describe('登入流程', () => {
     await login(page, TEST_USERS.admin)
 
     await expect(page).toHaveURL('/')
-    await expect(page.locator(sidebar)).toBeVisible()
-    await expect(page.locator('.user-email')).toHaveText(TEST_USERS.admin.email)
+    await expect(sidebar(page)).toBeVisible()
+    await expect(page.getByText(TEST_USERS.admin.email, { exact: true })).toBeVisible()
   })
 
   test('空白送出顯示必填錯誤', async ({ page }) => {
@@ -46,7 +46,7 @@ test.describe('登入流程', () => {
     await login(page, TEST_USERS.admin)
     expect(await page.evaluate(k => sessionStorage.getItem(k), SESSION_KEY)).toBeTruthy()
 
-    await page.locator('.logout-btn').click()
+    await page.getByRole('button', { name: '登出' }).click()
 
     await expect(page).toHaveURL('/login')
     await expect(page.locator('#email')).toBeVisible()
@@ -66,7 +66,7 @@ test.describe('登入流程', () => {
     await page.reload({ waitUntil: 'domcontentloaded' })
     expect(page.url()).not.toContain('/login')
 
-    await expect(page.locator(sidebar)).toBeVisible()
+    await expect(sidebar(page)).toBeVisible()
     await expect(page).toHaveURL('/')
   })
 

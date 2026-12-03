@@ -310,14 +310,14 @@ const setRating = (value: number) => {
 
 .comment-input:focus {
   outline: none;
-  border-color: var(--color-primary);
+  border-color: var(--color-accent);
 }
 
 .char-count {
   display: block;
   text-align: right;
   font-size: 12px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-top: 4px;
 }
 
@@ -366,7 +366,7 @@ const setRating = (value: number) => {
 }
 
 .btn-primary {
-  background-color: var(--color-primary);
+  background-color: var(--color-accent);
   color: white;
 }
 

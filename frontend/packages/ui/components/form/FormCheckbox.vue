@@ -119,20 +119,20 @@ const toggle = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-primary);
+  border-radius: 7px;
+  background: var(--color-bg-tertiary);
+  box-shadow: inset 0 0 0 1.5px var(--color-border-strong);
   transition: all var(--duration-fast) var(--ease-out);
 }
 
 .size-sm .checkbox-box {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 
 .size-md .checkbox-box {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
 }
 
 .size-lg .checkbox-box {
@@ -141,16 +141,16 @@ const toggle = () => {
 }
 
 .form-checkbox:hover:not(.is-disabled) .checkbox-box {
-  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1.5px var(--color-accent);
 }
 
 .form-checkbox.is-checked .checkbox-box {
   background: var(--color-accent);
-  border-color: var(--color-accent);
+  box-shadow: none;
 }
 
 .form-checkbox.is-error .checkbox-box {
-  border-color: var(--color-error);
+  box-shadow: inset 0 0 0 1.5px var(--color-error);
 }
 
 .checkbox-icon {
@@ -175,19 +175,19 @@ const toggle = () => {
 
 .checkbox-label.required::after {
   content: ' *';
-  color: var(--color-error);
+  color: var(--color-error-ink);
 }
 
 .checkbox-description {
   font-size: 13px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   line-height: 1.4;
 }
 
 .checkbox-error {
   margin: var(--space-xs) 0 0 calc(20px + var(--space-md));
-  font-size: 13px;
-  color: var(--color-error);
+  font-size: 12px;
+  color: var(--color-error-ink);
 }
 
 .size-sm .checkbox-error {

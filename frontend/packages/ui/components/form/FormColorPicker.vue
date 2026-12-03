@@ -159,13 +159,14 @@ function selectPreset(color: string) {
 }
 
 .color-swatch {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
-  border: 2px solid var(--color-border);
+  border: 0;
   border-radius: var(--radius-md);
   cursor: pointer;
   background: none;
+  box-shadow: inset 0 0 0 1px var(--color-border);
   flex-shrink: 0;
 }
 
@@ -179,7 +180,7 @@ function selectPreset(color: string) {
 }
 
 .color-swatch:hover:not(:disabled) {
-  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-accent-light);
 }
 
 .color-swatch:disabled {
@@ -190,21 +191,22 @@ function selectPreset(color: string) {
 .color-text-input {
   flex: 1;
   min-width: 100px;
-  height: 40px;
-  padding: 0 var(--space-md);
-  border: 1px solid var(--color-border);
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
+  background: var(--color-bg-tertiary);
   color: var(--color-text-primary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 14px;
+  font-size: 15px;
   text-transform: uppercase;
+  transition: background-color var(--duration-fast), box-shadow var(--duration-normal) var(--ease-out);
 }
 
 .color-text-input:focus {
   outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px var(--color-primary-alpha);
+  background: var(--color-bg-primary);
+  box-shadow: inset 0 0 0 1.5px var(--color-accent), var(--ring-focus);
 }
 
 .color-text-input:disabled {
@@ -219,11 +221,12 @@ function selectPreset(color: string) {
 }
 
 .preset-swatch {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  border: 2px solid transparent;
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
   cursor: pointer;
   transition: transform 0.15s ease, border-color 0.15s ease;
 }
@@ -233,7 +236,7 @@ function selectPreset(color: string) {
 }
 
 .preset-swatch.active {
-  border-color: var(--color-text-primary);
+  box-shadow: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-accent);
 }
 
 .preset-swatch:disabled {

@@ -1,24 +1,16 @@
 <template>
-  <div class="space-y-2">
-    <div
-      v-for="(exercise, idx) in exercises"
-      :key="idx"
-      class="flex items-start gap-3 py-2 border-b border-gray-100 dark:border-gray-700 last:border-0"
-    >
-      <span class="flex-shrink-0 w-6 h-6 bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300 rounded-full flex items-center justify-center text-sm font-medium">
-        {{ idx + 1 }}
-      </span>
-      <div class="flex-1">
-        <p class="font-medium text-gray-900 dark:text-white">{{ exercise.name }}</p>
-        <div class="flex flex-wrap gap-2 mt-1 text-sm text-gray-500">
+  <div class="ex-list">
+    <div v-for="(exercise, idx) in exercises" :key="idx" class="ex">
+      <span class="ex__n">{{ idx + 1 }}</span>
+      <div class="ex__body">
+        <p class="ex__name">{{ exercise.name }}</p>
+        <div class="ex__meta">
           <span v-if="exercise.sets">{{ exercise.sets }}組</span>
           <span v-if="exercise.reps">{{ exercise.reps }}次</span>
           <span v-if="exercise.weight">{{ exercise.weight }}</span>
           <span v-if="exercise.rest_seconds">休息{{ exercise.rest_seconds }}秒</span>
         </div>
-        <p v-if="exercise.notes" class="mt-1 text-sm text-gray-400 italic">
-          {{ exercise.notes }}
-        </p>
+        <p v-if="exercise.notes" class="ex__notes">{{ exercise.notes }}</p>
       </div>
     </div>
   </div>
@@ -31,3 +23,13 @@ defineProps<{
   exercises: Exercise[]
 }>()
 </script>
+
+<style scoped>
+.ex { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; }
+.ex + .ex { border-top: 1px solid var(--color-divider); }
+.ex__n { width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent-pressed); }
+.ex__body { flex: 1; min-width: 0; }
+.ex__name { margin: 0; font-size: 16px; font-weight: 600; color: var(--color-text-primary); }
+.ex__meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 14px; color: var(--color-text-secondary); }
+.ex__notes { margin: 4px 0 0; font-size: 14px; font-style: italic; color: var(--color-text-secondary); }
+</style>

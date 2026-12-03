@@ -100,26 +100,30 @@ export function formatRelativeTime(
 }
 
 /**
- * 格式化貨幣
+ * 格式化貨幣（新台幣固定顯示為 NT$，不留空格）
  *
  * @example
- * formatCurrency(1000) // 'NT$ 1,000'
- * formatCurrency(1000, { currency: 'USD' }) // 'US$ 1,000'
+ * formatCurrency(1000) // 'NT$1,000'
+ * formatCurrency('-500.00') // '-NT$500' (API numeric strings accepted)
+ * formatCurrency(1000, { currency: 'USD' }) // 'US$1,000'
  */
 export function formatCurrency(
-  amount: number | null | undefined,
+  amount: number | string | null | undefined,
   options: { currency?: string; locale?: string } = {}
 ): string {
-  if (amount == null) return '—'
+  const value = typeof amount === 'string' ? Number(amount) : amount
+  if (value == null || Number.isNaN(value)) return '—'
 
   const { currency = 'TWD', locale = 'zh-TW' } = options
 
-  return getCachedNumberFormat(locale, {
+  const parts = getCachedNumberFormat(locale, {
     style: 'currency',
     currency,
     minimumFractionDigits: 0,
     maximumFractionDigits: 0
-  }).format(amount)
+  }).formatToParts(value)
+  // zh-TW renders TWD as a bare "$", which reads as US dollars
+  return parts.map(p => (p.type === 'currency' && currency === 'TWD' ? 'NT$' : p.value)).join('')
 }
 
 /**

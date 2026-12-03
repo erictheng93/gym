@@ -13,19 +13,19 @@ test.describe('Member Profile', () => {
 
   test('should display profile header with member info', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: '趙小明' })).toBeVisible()
-    await expect(page.locator('.profile-code')).toHaveText('MEM001')
-    await expect(page.locator('.status-badge')).toBeVisible()
+    await expect(page.getByText('MEM001', { exact: true })).toBeVisible()
+    await expect(page.getByText('有效會員', { exact: true })).toBeVisible()
   })
 
   test('should display member details', async ({ page }) => {
-    const card = page.locator('.info-card')
-    await expect(card.locator('.info-row').filter({ hasText: '姓名' })).toContainText('趙小明')
-    await expect(card.locator('.info-row').filter({ hasText: '手機' })).toContainText('0911-111-111')
-    await expect(card.locator('.info-row').filter({ hasText: 'Email' })).toContainText('member1@example.com')
+    const row = (label: string) => page.locator('.list-row').filter({ hasText: label })
+    await expect(row('姓名')).toContainText('趙小明')
+    await expect(row('手機')).toContainText('0911-111-111')
+    await expect(row('Email')).toContainText('member1@example.com')
   })
 
   test('should display stats card', async ({ page }) => {
-    const stats = page.locator('.stats-card')
+    const stats = page.getByRole('region', { name: '會員概況' })
     await expect(stats.getByText('會員年資')).toBeVisible()
     await expect(stats.getByText('合約狀態')).toBeVisible()
     await expect(stats.getByText('所屬分店')).toBeVisible()
@@ -41,7 +41,7 @@ test.describe('Member Profile', () => {
 
     await page.getByRole('button', { name: '取消' }).click()
 
-    await expect(page.locator('.info-card')).toBeVisible()
+    await expect(page.getByRole('button', { name: '編輯' })).toBeVisible()
     await expect(page.locator('#edit-name')).toBeHidden()
   })
 
@@ -57,7 +57,7 @@ test.describe('Member Profile', () => {
     await expect(page.locator('#change-phone-error')).toContainText('請輸入有效的手機號碼')
 
     await page.getByRole('button', { name: '取消' }).click()
-    await expect(page.locator('.info-card')).toBeVisible()
+    await expect(page.getByRole('button', { name: '編輯' })).toBeVisible()
     await expect(page.locator('#change-phone')).toHaveCount(0)
   })
 

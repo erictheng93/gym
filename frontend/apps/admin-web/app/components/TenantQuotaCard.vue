@@ -171,7 +171,6 @@ const formatDate = (dateStr: string | null) => {
 .tenant-quota-card {
   background: var(--color-bg-glass);
   backdrop-filter: blur(var(--blur-heavy));
-  border: 0.5px solid var(--color-border);
   border-radius: var(--radius-lg);
   padding: var(--space-lg);
   display: flex;
@@ -185,7 +184,6 @@ const formatDate = (dateStr: string | null) => {
   flex-direction: column;
   gap: var(--space-sm);
   padding-bottom: var(--space-md);
-  border-bottom: 0.5px solid var(--color-divider);
 }
 
 .tenant-name {
@@ -218,18 +216,18 @@ const formatDate = (dateStr: string | null) => {
 }
 
 .tenant-status.status-trial {
-  background: rgba(255, 204, 0, 0.1);
-  color: #ff9500;
+  background: var(--color-warning-light);
+  color: var(--color-warning-ink);
 }
 
 .tenant-status.status-active {
-  background: rgba(52, 199, 89, 0.1);
-  color: #34c759;
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
 }
 
 .tenant-status.status-suspended {
-  background: rgba(255, 59, 48, 0.1);
-  color: #ff3b30;
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
 }
 
 .trial-notice {
@@ -290,15 +288,15 @@ const formatDate = (dateStr: string | null) => {
 }
 
 .quota-progress.progress-success {
-  background: linear-gradient(90deg, #34c759, #30d158);
+  background: var(--color-success);
 }
 
 .quota-progress.progress-warning {
-  background: linear-gradient(90deg, #ff9500, #ffcc00);
+  background: var(--color-warning);
 }
 
 .quota-progress.progress-error {
-  background: linear-gradient(90deg, #ff3b30, #ff6961);
+  background: var(--color-error);
 }
 
 .quota-warning {
@@ -307,7 +305,7 @@ const formatDate = (dateStr: string | null) => {
   gap: var(--space-xs);
   font-size: 12px;
   font-weight: 500;
-  color: #ff9500;
+  color: var(--color-warning-ink);
   margin-top: 2px;
 }
 

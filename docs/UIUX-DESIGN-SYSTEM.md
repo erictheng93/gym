@@ -81,7 +81,7 @@
 
 ### 3.1 圓角規範
 
-- **卡片容器**：`20px - 24px`（Tailwind: `rounded-2xl` 至 `rounded-3xl`）— 使用平滑 Squircle 曲線  
+- **卡片容器**：`20px`（`--radius-xl`）；主卡 / ink 卡 / Modal `24px`（`--radius-2xl`）  
 - **嵌套內部卡片**：`12px - 16px`（Tailwind: `rounded-xl` 至 `rounded-2xl`）  
 - **按鈕 / 標籤 / 分頁切換器**：完全膠囊形（Tailwind: `rounded-full`）  
 - **進度條**：完全圓角（Tailwind: `rounded-full`）  
@@ -104,8 +104,9 @@
 | 背景底色 | `#F2F2F7` / `#F6F6F9` | `bg-gray-50` / 自定義 | 整體頁面底色，iOS 系統灰 |
 | 卡片背景 | `#FFFFFF` | `bg-white` | 所有內容卡片 |
 | 主要文字 | `#1C1C1E` | `text-gray-900` | 標題、重要資訊（避免純黑 `#000`） |
-| 次要文字 | `#8E8E93` | `text-gray-400` | 輔助說明、時間、地點 |
-| 三級文字 | `#AEAEB2` | `text-gray-300` | 佔位符、禁用文字 |
+| 次要文字 | `#6E6E73` | `text-gray-500` | 輔助說明、時間、地點（對白底 5.0:1，符合 WCAG AA） |
+| 三級文字 | `#8E8E93` | `text-gray-400` | 非必要的裝飾性文字、佔位符（不可承載必讀資訊） |
+| 四級文字 | `#AEAEB2` | `text-gray-300` | 禁用文字、分隔用小字 |
 
 ### 4.2 功能色（語義色）
 
@@ -139,9 +140,11 @@
 | 層級 | CSS 值 | Tailwind | 用途 |
 | :---- | :---- | :---- | :---- |
 | Level 0 | 無陰影 | — | 背景、嵌入式元素 |
-| Level 1 | `0 2px 8px rgba(0,0,0,0.04)` | `shadow-sm` 或自定義 | 小型卡片、Widget 預覽 |
-| Level 2 | `0 4px 16px rgba(0,0,0,0.06)` | `shadow-md` 或自定義 | 主要內容卡片（預設） |
-| Level 3 | `0 8px 30px rgba(0,0,0,0.08)` | `shadow-lg` 或自定義 | 懸浮卡片、底部 Sheet、手機 Mockup |
+| Level 1 | `0 1px 2px rgba(0,0,0,.03), 0 2px 8px rgba(0,0,0,.04)` | `--shadow-sm` | 小型卡片、列表 |
+| Level 2 | `0 1px 3px rgba(0,0,0,.03), 0 4px 16px rgba(0,0,0,.06)` | `--shadow-md` | 主要內容卡片（預設） |
+| Level 3 | `0 2px 6px rgba(0,0,0,.04), 0 12px 32px rgba(0,0,0,.08)` | `--shadow-lg` | 懸浮卡片、Hover、Sheet |
+
+陰影一律為「接觸陰影 + 環境陰影」雙層，每一層透明度 ≤ 8%。
 
 ### 5.2 陰影原則
 
@@ -156,15 +159,18 @@
 
 ### 6.1 字體選擇
 
-- **英文 / 數字**：SF Pro（iOS）或 Inter（Web fallback）  
-- **中文**：SF Pro TC（iOS）或 Noto Sans TC（Web fallback）  
-- **等寬數字**：使用 `font-variant-numeric: tabular-nums` 對齊數字列
+- **英文 / 數字**：SF Pro（Apple 裝置）或 Inter（其他平台，由 main.css 載入）  
+- **中文**：PingFang TC（Apple 裝置）或 Noto Sans TC（其他平台，由 main.css 載入）  
+- **等寬數字**：所有數據（表格、金額、統計）一律 `font-variant-numeric: tabular-nums`  
+- **字距**：中文內文字距為 0（負字距會讓中文擠在一起）；只有大標題與大數字使用負字距  
+- **行高**：內文 1.55（中文需要比拉丁字更多的行距）
 
 ### 6.2 字體層級
 
 | 角色 | 字重 | 字號 | Tailwind | 色彩 |
 | :---- | :---- | :---- | :---- | :---- |
 | 頁面大標題 | Bold (700) | 34px | `text-3xl font-bold` | `text-gray-900` |
+| 主視覺數字（`.display-number`） | Bold (700) | 48–72px | — | 依卡片 |
 | 區塊標題 | Semibold (600) | 22px | `text-xl font-semibold` | `text-gray-900` |
 | 卡片標題 | Bold (700) | 17px | `text-base font-bold` | `text-gray-900` |
 | 正文 | Regular (400) | 15px | `text-sm` | `text-gray-700` |
@@ -304,12 +310,24 @@
 
 ---
 
+## 9.3 招牌元素 (Signature Elements)
+
+讓介面有記憶點，但不犧牲 CRM 的效率：
+
+- **一頁一個焦點**：每頁最多一張 `.card--ink`（深色卡＋柔和藍綠光暈），只給最重要的指標或狀態（營收、下一堂課、入場證）。表單與單純列表通常不使用。  
+- **主視覺數字**：`.display-number`（48–72px、-0.045em、tabular）用於主卡上的核心數據。  
+- **不對稱 Bento**：`.bento` 12 欄格線，以 `span-6 + span-3 + span-3`、`span-7 + span-5` 等組合建立 1 主多輔的層級，而非等寬卡片排排站。  
+- **粉彩識別**：頭像（`.avatar--*`）與分類（課程類別、班別）使用四款粉彩漸層；狀態徽章用 `.badge--dot`。  
+- **語義色整面使用的例外**：只在需要「一眼判斷」的情境（櫃檯入場結果）使用整面綠／紅。
+
 ## 10\. 動效與過場 (Motion & Transitions)
 
 ### 10.1 原則
 
 - 遵循 iOS 原生動效感：**流暢、有彈性、不突兀**  
-- 持續時間：200-350ms  
+- 持續時間：150ms（按壓）／250ms（狀態）／350ms（進場），進度環描繪 900ms  
+- 列表與卡片進場：`.rise` + `--i` 每項 50ms 延遲，整頁總長 < 0.5s  
+- 必須尊重 `prefers-reduced-motion`（main.css 已全域處理）  
 - 緩動函數：`ease-out`（進入）、`ease-in`（退出）、`spring`（彈性交互）
 
 ### 10.2 常見動效
@@ -400,6 +418,8 @@
 
 ## 14\. 樣式快速參考 (Quick Reference)
 
+> 共用類別（`.page`、`.page-header`、`.bento`、`.card`、`.card--ink`、`.display-number`、`.stat`、`.btn-*`、`.segmented`、`.chips`、`.badge--dot`、`.field`、`.input`、`.list-row`、`.table-card`、`.avatar--*`、`.progress`、`.ring`、`.empty-state`、`.rise` 等）已定義在 main.css，頁面應優先使用。注意：`.card` 本身不帶內距，需要時加 `.card-pad`。
+>
 > 專案**未安裝 Tailwind CSS**。樣式一律以純 CSS 寫在 Vue SFC 的 `<style scoped>` 中，數值優先使用設計 Token（CSS 自訂屬性），定義於 `packages/ui/assets/css/main.css`（共用，coach-app 透過 `@import` 載入）與 admin-web 的 `assets/css/main.css`。member-app 以別名方式定義相同的 Token 名稱（對應其自有 Token），三端 App 皆可直接使用。本文件其他章節出現的 Tailwind class 名稱（如 `rounded-2xl`、`gap-4`）僅作為數值速記，不代表可直接使用。
 
 ### 14.1 常用組合
@@ -477,7 +497,9 @@
 | 次要 / 三級文字 | `--color-text-secondary` / `--color-text-tertiary` | `#8E8E93` / `#AEAEB2` |
 | 強調色 | `--color-accent` | `#007AFF` |
 | 狀態色 | `--color-success` / `--color-warning` / `--color-error` | `#34C759` / `#FF9500` / `#FF3B30` |
-| 圓角 | `--radius-xl` / `--radius-2xl` / `--radius-full` | 20px / 24px+ / 膠囊 |
+| 圓角 | `--radius-xl` / `--radius-2xl` / `--radius-full` | 20px / 24px / 膠囊 |
+| 字級 | `--fs-large-title` … `--fs-caption`、`--fs-metric` | 34 / 28 / 22 / 17 / 15 / 14 / 13 / 12、34 |
+| 焦點 | `--ring-focus` | 4px 藍色光暈 |
 | 間距 | `--space-sm` / `--space-md` / `--space-lg` | 8px / 16px / 24px |
 
 ---
@@ -492,6 +514,10 @@
 - [ ] 按鈕和標籤是否使用膠囊形（rounded-full）？  
 - [ ] 陰影是否足夠柔和（opacity ≤ 8%）？  
 - [ ] 文字是否避免了純黑色（使用 \#1C1C1E 代替）？  
+- [ ] 必讀文字對比是否 ≥ 4.5:1（次要文字用 `--color-text-secondary`，不用 tertiary）？  
+- [ ] 這一頁的焦點是什麼？是否最多只有一張 ink 卡？  
+- [ ] 數字是否 tabular-nums、金額是否右對齊？  
+- [ ] 深色模式下是否全部使用 Token（沒有寫死 #fff / #1c1c1e）？  
 - [ ] 標題與正文是否有足夠的層級對比？  
 - [ ] 元素之間是否有充足的留白和呼吸空間？  
 - [ ] 功能色使用是否正確（藍=主要、綠=成功、橘=警告、紅=錯誤）？  

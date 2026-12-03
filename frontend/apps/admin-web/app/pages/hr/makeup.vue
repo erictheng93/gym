@@ -7,11 +7,15 @@ const MAKEUP_TYPE_LABEL_MAP: Record<string, string> = {
   BOTH: PAGES.HR.MAKEUP.BOTH,
 }
 
-const MAKEUP_TYPE_COLOR_MAP: Record<string, string> = {
-  CHECK_IN: '#34c759',
-  CHECK_OUT: '#ff9500',
-  BOTH: '#007aff',
+const MAKEUP_TYPE_BADGE_MAP: Record<string, string> = {
+  CHECK_IN: 'badge-success',
+  CHECK_OUT: 'badge-warning',
+  BOTH: 'badge-accent',
 }
+
+const AVATAR_TONES = ['', 'avatar--lavender', 'avatar--peach', 'avatar--mint']
+
+const makeupWeekdayFormatter = new Intl.DateTimeFormat('zh-TW', { weekday: 'short' })
 
 const STATUS_BADGE_CONFIG_MAP: Record<string, { label: string; variant: 'success' | 'warning' | 'error' | 'default' }> = {
   PENDING: { label: PAGES.HR.MAKEUP.PENDING_APPROVAL, variant: 'warning' },
@@ -138,8 +142,24 @@ const getMakeupTypeLabel = (type: string) => {
   return MAKEUP_TYPE_LABEL_MAP[type] || type
 }
 
-const getMakeupTypeColor = (type: string) => {
-  return MAKEUP_TYPE_COLOR_MAP[type] || '#8e8e93'
+const getMakeupTypeBadge = (type: string) => {
+  return MAKEUP_TYPE_BADGE_MAP[type] || ''
+}
+
+// 'YYYY-MM-DD' -> local Date (avoids UTC shift)
+const parseTargetDate = (dateStr: string) => {
+  const [y, m, d] = (dateStr || '').slice(0, 10).split('-').map(Number)
+  return y && m && d ? new Date(y, m - 1, d) : null
+}
+
+const formatShortDate = (dateStr: string) => {
+  const d = parseTargetDate(dateStr)
+  return d ? `${d.getMonth() + 1}/${d.getDate()}` : '—'
+}
+
+const formatWeekday = (dateStr: string) => {
+  const d = parseTargetDate(dateStr)
+  return d ? makeupWeekdayFormatter.format(d) : ''
 }
 
 // 取得狀態 Badge
@@ -311,53 +331,49 @@ const getActionLabel = (action: string) => {
 </script>
 
 <template>
-  <PageContainer class="makeup-page">
+  <PageContainer class="page makeup-page">
     <!-- Header -->
-    <header class="page-header">
-      <div class="header-content">
-        <NuxtLink to="/hr" class="back-link">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <header class="page-header rise">
+      <div>
+        <NuxtLink to="/hr" class="eyebrow back-link">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="m15 18-6-6 6-6" />
           </svg>
           {{ PAGES.HR.TITLE }}
         </NuxtLink>
-        <h1 class="text-headline">{{ PAGES.HR.MAKEUP.TITLE }}</h1>
-        <p class="text-body text-secondary">{{ PAGES.HR.MAKEUP.DESCRIPTION }}</p>
+        <h1 class="page-header__title">{{ PAGES.HR.MAKEUP.TITLE }}</h1>
+        <p class="page-header__subtitle">{{ PAGES.HR.MAKEUP.DESCRIPTION }}</p>
       </div>
-      <button class="btn btn-primary" @click="showApplyModal = true">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" x2="12" y1="5" y2="19" />
-          <line x1="5" x2="19" y1="12" y2="12" />
-        </svg>
-        {{ PAGES.HR.MAKEUP.APPLY_MAKEUP }}
-      </button>
+      <div class="page-header__actions">
+        <button class="btn btn-primary" @click="showApplyModal = true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" x2="12" y1="5" y2="19" />
+            <line x1="5" x2="19" y1="12" y2="12" />
+          </svg>
+          {{ PAGES.HR.MAKEUP.APPLY_MAKEUP }}
+        </button>
+      </div>
     </header>
 
     <!-- Tabs -->
-    <div class="tabs-container">
-      <div class="tabs">
-        <button
-          :class="['tab', { active: activeTab === 'my-requests' }]"
-          @click="activeTab = 'my-requests'"
-        >
+    <div class="queue-bar rise" style="--i: 1">
+      <div class="segmented">
+        <button :aria-pressed="activeTab === 'my-requests'" @click="activeTab = 'my-requests'">
           {{ PAGES.HR.MAKEUP.MY_REQUESTS }}
         </button>
-        <button
-          v-if="pendingMakeupApprovals.length > 0"
-          :class="['tab', { active: activeTab === 'approve' }]"
-          @click="activeTab = 'approve'"
-        >
+        <button :aria-pressed="activeTab === 'approve'" @click="activeTab = 'approve'">
           {{ PAGES.HR.MAKEUP.PENDING_APPROVAL }}
           <span class="tab-badge">{{ pendingMakeupApprovals.length }}</span>
         </button>
       </div>
+      <span v-if="activeTab === 'approve'" class="q-count">共 <b>{{ pendingMakeupApprovals.length }}</b> 筆待您審核</span>
     </div>
 
     <!-- My Requests Tab -->
     <div v-if="activeTab === 'my-requests'" class="tab-content">
       <!-- Filters -->
       <div class="filters-bar">
-        <select v-model="selectedStatus" class="input filter-select">
+        <select v-model="selectedStatus" class="input select filter-select">
           <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
             {{ opt.label }}
           </option>
@@ -386,9 +402,9 @@ const getActionLabel = (action: string) => {
           :style="{ animationDelay: `${index * 0.05}s` }"
         >
           <div class="request-header">
-            <div class="request-type-badge" :style="{ background: getMakeupTypeColor(request.makeup_type) }">
+            <span class="badge" :class="getMakeupTypeBadge(request.makeup_type)">
               {{ getMakeupTypeLabel(request.makeup_type) }}
-            </div>
+            </span>
             <AppBadge
               :label="getStatusBadgeConfig(request.request_status).label"
               :variant="getStatusBadgeConfig(request.request_status).variant"
@@ -471,63 +487,79 @@ const getActionLabel = (action: string) => {
         icon="check"
       />
 
-      <div v-else class="requests-list">
-        <div
-          v-for="(request, index) in pendingMakeupApprovals"
-          :key="request.id"
-          class="request-card approval-card"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-        >
-          <div class="request-header">
-            <div class="applicant-info">
-              <div class="applicant-avatar">
-                {{ ((request.employee as { full_name: string })?.full_name || '?')[0] }}
-              </div>
-              <div class="applicant-details">
-                <span class="applicant-name">{{ (request.employee as { full_name: string })?.full_name }}</span>
-                <span class="applicant-code">{{ (request.employee as { employee_code: string })?.employee_code }}</span>
-              </div>
-            </div>
-            <div class="request-type-badge" :style="{ background: getMakeupTypeColor(request.makeup_type) }">
-              {{ getMakeupTypeLabel(request.makeup_type) }}
-            </div>
-          </div>
-
-          <div class="request-body">
-            <div class="request-date">
-              <div class="date-label">{{ PAGES.HR.MAKEUP.TARGET_DATE }}</div>
-              <div class="date-value">{{ formatDate(request.target_date) }}</div>
-            </div>
-
-            <div class="request-times">
-              <div v-if="request.makeup_type === 'CHECK_IN' || request.makeup_type === 'BOTH'" class="time-item">
-                <span class="time-label">{{ PAGES.HR.MAKEUP.REQUESTED_CHECK_IN }}</span>
-                <span class="time-value">{{ formatTime(request.requested_check_in) }}</span>
-              </div>
-              <div v-if="request.makeup_type === 'CHECK_OUT' || request.makeup_type === 'BOTH'" class="time-item">
-                <span class="time-label">{{ PAGES.HR.MAKEUP.REQUESTED_CHECK_OUT }}</span>
-                <span class="time-value">{{ formatTime(request.requested_check_out) }}</span>
-              </div>
-            </div>
-
-            <p class="request-reason">{{ request.reason }}</p>
-          </div>
-
-          <div class="approval-actions">
-            <button class="btn btn-success" @click="openReviewModal(request, 'APPROVE')">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              {{ PAGES.HR.MAKEUP.APPROVE }}
-            </button>
-            <button class="btn btn-error-outline" @click="openReviewModal(request, 'REJECT')">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" x2="6" y1="6" y2="18" />
-                <line x1="6" x2="18" y1="6" y2="18" />
-              </svg>
-              {{ PAGES.HR.MAKEUP.REJECT }}
-            </button>
-          </div>
+      <div v-else class="table-card rise" style="--i: 2">
+        <div class="table-scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>申請人</th>
+                <th>{{ PAGES.HR.MAKEUP.TARGET_DATE }}</th>
+                <th>申請時間</th>
+                <th>{{ PAGES.HR.MAKEUP.REASON }}</th>
+                <th class="col-num">審核</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(request, index) in pendingMakeupApprovals" :key="request.id" class="approval-card">
+                <td class="row-tall">
+                  <div class="q-who">
+                    <span class="avatar" :class="AVATAR_TONES[index % AVATAR_TONES.length]">
+                      {{ ((request.employee as { full_name: string })?.full_name || '?')[0] }}
+                    </span>
+                    <div>
+                      <b>{{ (request.employee as { full_name: string })?.full_name }}</b>
+                      <span class="sub">{{ (request.employee as { employee_code: string })?.employee_code }}</span>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="range">{{ formatShortDate(request.target_date) }}</div>
+                  <div class="wk">{{ formatWeekday(request.target_date) }}</div>
+                </td>
+                <td>
+                  <div class="type-row">
+                    <span class="badge" :class="getMakeupTypeBadge(request.makeup_type)">
+                      {{ getMakeupTypeLabel(request.makeup_type) }}
+                    </span>
+                  </div>
+                  <div class="tm">
+                    <div :class="{ na: !(request.makeup_type === 'CHECK_IN' || request.makeup_type === 'BOTH') }">
+                      <span>上班</span>
+                      <b>{{ request.makeup_type === 'CHECK_IN' || request.makeup_type === 'BOTH' ? formatTime(request.requested_check_in) : '—' }}</b>
+                    </div>
+                    <div :class="{ na: !(request.makeup_type === 'CHECK_OUT' || request.makeup_type === 'BOTH') }">
+                      <span>下班</span>
+                      <b>{{ request.makeup_type === 'CHECK_OUT' || request.makeup_type === 'BOTH' ? formatTime(request.requested_check_out) : '—' }}</b>
+                    </div>
+                  </div>
+                </td>
+                <td class="reason-cell">
+                  <p class="q-reason">{{ request.reason }}</p>
+                </td>
+                <td>
+                  <div class="q-act">
+                    <button class="btn btn-reject" @click="openReviewModal(request, 'REJECT')">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" x2="6" y1="6" y2="18" />
+                        <line x1="6" x2="18" y1="6" y2="18" />
+                      </svg>
+                      {{ PAGES.HR.MAKEUP.REJECT }}
+                    </button>
+                    <button class="btn btn-approve" @click="openReviewModal(request, 'APPROVE')">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                      {{ PAGES.HR.MAKEUP.APPROVE }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer">
+          <span>只能補打過去日期的考勤紀錄；核准後會更新當日考勤</span>
+          <span>已審核申請可在「我的申請」查看歷程</span>
         </div>
       </div>
     </div>
@@ -717,7 +749,7 @@ const getActionLabel = (action: string) => {
             <div class="modal-footer">
               <button class="btn btn-ghost" @click="showReviewModal = false">取消</button>
               <button
-                :class="['btn', reviewData.action === 'APPROVE' ? 'btn-success' : 'btn-error']"
+                :class="['btn', reviewData.action === 'APPROVE' ? 'btn-approve' : 'btn-error']"
                 :disabled="isReviewing"
                 @click="submitReview"
               >
@@ -733,36 +765,13 @@ const getActionLabel = (action: string) => {
 </template>
 
 <style scoped>
-.makeup-page {
-  max-width: 1000px;
-  margin: 0 auto;
-}
-
 /* Header */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-xl);
-  animation: fadeIn 0.6s var(--ease-out) backwards;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-}
-
 .back-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: 2px;
   color: var(--color-accent);
-  font-size: 14px;
-  font-weight: 500;
   text-decoration: none;
-  margin-bottom: var(--space-md);
   transition: opacity var(--duration-fast);
 }
 
@@ -770,63 +779,37 @@ const getActionLabel = (action: string) => {
   opacity: 0.7;
 }
 
-.header-content h1 {
-  margin-bottom: var(--space-xs);
-}
-
-/* Tabs */
-.tabs-container {
-  margin-bottom: var(--space-xl);
-  animation: sectionAppear 0.6s var(--ease-out) 0.1s backwards;
-}
-
-@keyframes sectionAppear {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-}
-
-.tabs {
-  display: flex;
-  gap: var(--space-sm);
-  background: var(--color-bg-secondary);
-  padding: var(--space-xs);
-  border-radius: var(--radius-lg);
-}
-
-.tab {
+/* Queue bar / tabs */
+.queue-bar {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-md);
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.tab:hover {
-  color: var(--color-text-primary);
-}
-
-.tab.active {
-  background: var(--color-bg-primary);
-  color: var(--color-text-primary);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
 }
 
 .tab-badge {
-  background: var(--color-error);
-  color: white;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 6px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
   border-radius: var(--radius-full);
+  background: var(--color-error);
+  color: #fff;
+  font-size: 11px;
+}
+
+.q-count {
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.q-count b {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Tab Content */
@@ -849,7 +832,12 @@ const getActionLabel = (action: string) => {
 }
 
 .filter-select {
-  min-width: 140px;
+  width: auto;
+  min-width: 160px;
+}
+
+.result-count {
+  white-space: nowrap;
 }
 
 .result-count {
@@ -865,8 +853,8 @@ const getActionLabel = (action: string) => {
 
 .request-card {
   background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
   padding: var(--space-lg);
   animation: cardAppear 0.4s var(--ease-out) backwards;
 }
@@ -885,14 +873,6 @@ const getActionLabel = (action: string) => {
   margin-bottom: var(--space-md);
 }
 
-.request-type-badge {
-  padding: var(--space-xs) var(--space-md);
-  border-radius: var(--radius-full);
-  font-size: 12px;
-  font-weight: 600;
-  color: white;
-}
-
 .request-body {
   margin-bottom: var(--space-md);
 }
@@ -903,13 +883,13 @@ const getActionLabel = (action: string) => {
 
 .date-label {
   font-size: 12px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   margin-bottom: var(--space-xs);
 }
 
 .date-value {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
   color: var(--color-text-primary);
 }
 
@@ -927,23 +907,27 @@ const getActionLabel = (action: string) => {
 
 .time-label {
   font-size: 12px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .time-value {
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-primary);
 }
 
-.request-reason {
+.request-reason,
+.q-reason {
   font-size: 14px;
+  line-height: 1.5;
   color: var(--color-text-secondary);
+  padding-left: 14px;
+  border-left: 3px solid var(--color-bg-tertiary);
+}
+
+.request-reason {
   margin-bottom: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-md);
 }
 
 .request-meta {
@@ -956,7 +940,7 @@ const getActionLabel = (action: string) => {
   align-items: center;
   gap: var(--space-xs);
   font-size: 12px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 
 .request-actions {
@@ -986,74 +970,134 @@ const getActionLabel = (action: string) => {
 }
 
 .action-btn.danger:hover {
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--color-error);
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
 }
 
-/* Approval Card */
-.approval-card .request-header {
-  flex-wrap: wrap;
-  gap: var(--space-md);
+/* Approval table */
+.table-scroll {
+  overflow-x: auto;
 }
 
-.applicant-info {
+.table td.row-tall {
+  height: 96px;
+}
+
+.approval-card td {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.q-who {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  gap: 12px;
+  min-width: 0;
 }
 
-.applicant-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  background: linear-gradient(135deg, #5856d6, #af52de);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
+.q-who b {
+  display: block;
   font-weight: 600;
+  font-size: 15px;
 }
 
-.applicant-details {
-  display: flex;
-  flex-direction: column;
-}
-
-.applicant-name {
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.applicant-code {
+.q-who .sub {
   font-size: 12px;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.approval-actions {
+.range {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.wk {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+}
+
+.type-row {
+  margin-bottom: 8px;
+}
+
+.tm {
   display: flex;
-  gap: var(--space-md);
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-divider);
+  gap: 10px;
 }
 
-.btn-success {
-  background: #34c759;
-  color: white;
+.tm div {
+  min-width: 76px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--color-bg-quaternary);
 }
 
-.btn-success:hover {
-  background: #30d158;
+.tm span {
+  display: block;
+  font-size: 11px;
+  color: var(--color-text-secondary);
 }
 
-.btn-error-outline {
+.tm b {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm .na {
   background: transparent;
-  border: 1px solid var(--color-error);
-  color: var(--color-error);
+  box-shadow: inset 0 0 0 1px var(--color-divider);
 }
 
-.btn-error-outline:hover {
-  background: rgba(255, 59, 48, 0.1);
+.tm .na b {
+  color: var(--color-text-quaternary);
+  font-weight: 500;
+}
+
+.reason-cell {
+  white-space: normal;
+  max-width: 300px;
+}
+
+.reason-cell .q-reason {
+  margin: 0;
+}
+
+.q-act {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.q-act .btn {
+  height: 44px;
+  padding: 0 20px;
+}
+
+.btn-approve {
+  color: #fff;
+  background: linear-gradient(180deg, #3dd164 0%, #2fb855 100%);
+  box-shadow: 0 1px 2px rgba(36, 138, 61, 0.25), 0 6px 14px rgba(52, 199, 89, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.btn-approve:hover {
+  background: linear-gradient(180deg, #34c75a 0%, #29a84d 100%);
+}
+
+.btn-reject {
+  color: var(--color-error-ink);
+  background: var(--color-error-light);
+}
+
+.btn-reject:hover {
+  background: rgba(255, 59, 48, 0.16);
 }
 
 /* Modal */
@@ -1171,9 +1215,10 @@ const getActionLabel = (action: string) => {
 }
 
 .type-option.active {
-  background: var(--type-color);
-  border-color: var(--type-color);
-  color: white;
+  background: var(--color-accent-light);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: 600;
 }
 
 .time-inputs {
@@ -1371,7 +1416,7 @@ const getActionLabel = (action: string) => {
 @media (max-width: 640px) {
   .page-header {
     flex-direction: column;
-    gap: var(--space-lg);
+    align-items: stretch;
   }
 
   .page-header .btn {
@@ -1386,14 +1431,6 @@ const getActionLabel = (action: string) => {
   .request-meta {
     flex-direction: column;
     gap: var(--space-sm);
-  }
-
-  .approval-actions {
-    flex-direction: column;
-  }
-
-  .approval-actions .btn {
-    width: 100%;
   }
 
   .time-inputs {

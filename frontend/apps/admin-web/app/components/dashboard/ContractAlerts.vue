@@ -28,11 +28,13 @@ const displayedAlerts = computed(() => {
   return props.alerts.alerts.slice(0, props.limit)
 })
 
+const AVATARS = ['', 'avatar--lavender', 'avatar--mint', 'avatar--peach']
+
 const getUrgencyClass = (urgency: string) => {
   switch (urgency) {
-    case 'URGENT': return 'urgency-urgent'
-    case 'SOON': return 'urgency-soon'
-    default: return 'urgency-upcoming'
+    case 'URGENT': return 'urgency-urgent badge-error'
+    case 'SOON': return 'urgency-soon badge-warning'
+    default: return 'urgency-upcoming badge-info'
   }
 }
 
@@ -52,7 +54,7 @@ const formatDays = (days: number) => {
 </script>
 
 <template>
-  <div class="alerts-container">
+  <div class="alerts-container card">
     <div class="alerts-header">
       <div class="header-left">
         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="alert-icon">
@@ -64,8 +66,8 @@ const formatDays = (days: number) => {
       </div>
       <div class="header-right">
         <div v-if="alerts?.summary" class="summary-badges">
-          <span class="badge badge-urgent">{{ alerts.summary.urgent }} 緊急</span>
-          <span class="badge badge-soon">{{ alerts.summary.soon }} 即將</span>
+          <span class="badge badge-error badge-urgent">{{ alerts.summary.urgent }} 緊急</span>
+          <span class="badge badge-warning badge-soon">{{ alerts.summary.soon }} 即將</span>
         </div>
       </div>
     </div>
@@ -85,15 +87,16 @@ const formatDays = (days: number) => {
 
     <ul v-else class="alerts-list">
       <li
-        v-for="alert in displayedAlerts"
+        v-for="(alert, i) in displayedAlerts"
         :key="alert.contract_id"
         class="alert-item"
         @click="emit('view-contract', alert.contract_id)"
       >
+        <span :class="['avatar', AVATARS[i % AVATARS.length]]">{{ alert.member_name?.charAt(0) }}</span>
         <div class="alert-content">
           <div class="alert-main">
             <span class="member-name">{{ alert.member_name }}</span>
-            <span :class="['urgency-badge', getUrgencyClass(alert.urgency)]">
+            <span :class="['badge badge--dot urgency-badge', getUrgencyClass(alert.urgency)]">
               {{ getUrgencyLabel(alert.urgency) }}
             </span>
           </div>
@@ -113,7 +116,7 @@ const formatDays = (days: number) => {
 
     <button
       v-if="alerts && alerts.summary.total > limit"
-      class="view-all-btn"
+      class="btn btn-secondary btn-block view-all-btn"
       @click="emit('view-all')"
     >
       查看全部 {{ alerts.summary.total }} 筆警示
@@ -122,197 +125,25 @@ const formatDays = (days: number) => {
 </template>
 
 <style scoped>
-.alerts-container {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: var(--space-xl);
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.alerts-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-lg);
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.alert-icon {
-  color: var(--color-warning);
-}
-
-.alerts-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.summary-badges {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-}
-
-.badge-urgent {
-  background: rgba(255, 59, 48, 0.1);
-  color: #ff3b30;
-}
-
-.badge-soon {
-  background: rgba(255, 159, 10, 0.1);
-  color: #ff9500;
-}
-
-.alerts-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  flex: 1;
-  overflow-y: auto;
-}
-
-.alert-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-md);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background var(--duration-fast) ease;
-}
-
-.alert-item:hover {
-  background: var(--color-bg-tertiary);
-}
-
-.alert-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.alert-main {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: 4px;
-}
-
-.member-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.urgency-badge {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  flex-shrink: 0;
-}
-
-.urgency-urgent {
-  background: rgba(255, 59, 48, 0.1);
-  color: #ff3b30;
-}
-
-.urgency-soon {
-  background: rgba(255, 159, 10, 0.1);
-  color: #ff9500;
-}
-
-.urgency-upcoming {
-  background: rgba(0, 122, 255, 0.1);
-  color: #007aff;
-}
-
-.alert-details {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.separator {
-  opacity: 0.5;
-}
-
-.expiry-date {
-  color: var(--color-text-secondary);
-}
-
-.alert-action {
-  color: var(--color-text-tertiary);
-  flex-shrink: 0;
-  margin-left: var(--space-sm);
-}
-
-.view-all-btn {
-  margin-top: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) ease;
-}
-
-.view-all-btn:hover {
-  background: var(--color-bg-tertiary);
-  color: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
-.alerts-loading,
-.alerts-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-  color: var(--color-text-tertiary);
-}
-
-.loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.alerts-empty svg {
-  opacity: 0.5;
-  color: var(--color-success);
-}
+.alerts-container { padding: 20px; display: flex; flex-direction: column; height: 100%; }
+.alerts-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-md); flex-wrap: wrap; gap: var(--space-sm); }
+.header-left { display: flex; align-items: center; gap: var(--space-sm); }
+.alert-icon { color: var(--color-warning-ink); }
+.alerts-title { font-size: var(--fs-title-3); font-weight: 600; margin: 0; }
+.summary-badges { display: flex; gap: 6px; }
+.alerts-list { list-style: none; margin: 0; padding: 0; flex: 1; }
+.alert-item { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 0; cursor: pointer; position: relative; border-radius: var(--radius-md); transition: background-color var(--duration-fast); }
+.alert-item + .alert-item::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--color-divider); }
+.alert-item:hover { background: var(--color-bg-quaternary); }
+.alert-content { flex: 1; min-width: 0; }
+.alert-main { display: flex; align-items: center; gap: var(--space-sm); }
+.member-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.urgency-badge { margin-left: auto; flex-shrink: 0; }
+.alert-details { font-size: var(--fs-footnote); color: var(--color-text-secondary); display: flex; align-items: center; gap: var(--space-xs); }
+.separator { opacity: 0.5; }
+.alert-action { color: var(--color-text-quaternary); flex-shrink: 0; }
+.view-all-btn { margin-top: var(--space-md); }
+.alerts-loading, .alerts-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-md); color: var(--color-text-secondary); min-height: 160px; }
+.loading-spinner { width: 32px; height: 32px; border: 3px solid var(--color-border); border-top-color: var(--color-accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.alerts-empty svg { opacity: 0.5; }
 </style>

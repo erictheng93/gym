@@ -44,7 +44,7 @@ interface Role {
   name: string
   description: string
   userCount: number
-  color: string
+  tone: 'lavender' | 'peach' | 'mint' | 'sky'
   permissions: RolePermissions
 }
 
@@ -55,7 +55,7 @@ const roles = ref<Role[]>([
     name: '管理員',
     description: '完整系統權限，可管理所有功能和用戶',
     userCount: 2,
-    color: '#ef4444',
+    tone: 'lavender',
     permissions: {
       members: { read: true, create: true, update: true, delete: true },
       contracts: { read: true, create: true, update: true, delete: true },
@@ -72,7 +72,7 @@ const roles = ref<Role[]>([
     name: '經理',
     description: '分店管理權限，可管理分店內所有資料',
     userCount: 5,
-    color: '#f59e0b',
+    tone: 'peach',
     permissions: {
       members: { read: true, create: true, update: true, delete: false },
       contracts: { read: true, create: true, update: true, delete: false },
@@ -89,7 +89,7 @@ const roles = ref<Role[]>([
     name: '教練',
     description: '教練專屬功能，可查看自己的會員和課程',
     userCount: 12,
-    color: '#10b981',
+    tone: 'mint',
     permissions: {
       members: { read: true, create: false, update: false, delete: false },
       contracts: { read: true, create: false, update: false, delete: false },
@@ -106,7 +106,7 @@ const roles = ref<Role[]>([
     name: '員工',
     description: '基本存取權限，可處理日常業務',
     userCount: 8,
-    color: '#6366f1',
+    tone: 'sky',
     permissions: {
       members: { read: true, create: true, update: true, delete: false },
       contracts: { read: true, create: true, update: false, delete: false },
@@ -138,431 +138,178 @@ const hasPermission = (moduleKey: string, permKey: string): boolean => {
   if (!modulePerms) return false
   return modulePerms[permKey as keyof PermissionSet] ?? false
 }
+
+const totalPerms = permissionModules.length * permissionTypes.length
+const grantedCount = (role: Role) =>
+  Object.values(role.permissions).reduce((sum, p) => sum + Object.values(p).filter(Boolean).length, 0)
+const moduleGrants = (role: Role, moduleKey: string) =>
+  Object.values(role.permissions[moduleKey] ?? {}).filter(Boolean).length
 </script>
 
 <template>
-  <div class="roles-page">
-    <!-- Header -->
-    <header class="page-header">
-      <div class="header-content">
-        <h1>角色權限管理</h1>
-        <p class="header-description">管理系統角色及其權限設定</p>
+  <main class="page">
+    <header class="page-header rise">
+      <div>
+        <p class="eyebrow">系統管理</p>
+        <h1 class="page-header__title">角色權限管理</h1>
+        <p class="page-header__subtitle">檢視系統角色及其權限設定</p>
       </div>
     </header>
 
-    <div class="roles-layout">
-      <!-- Roles List -->
-      <div class="roles-list">
-        <div class="list-header">
-          <h2>系統角色</h2>
-          <span class="role-count">{{ roles.length }} 個角色</span>
+    <div class="roles-grid2">
+      <div class="rise" style="--i: 1">
+        <div class="section-header roles-head">
+          <h2 class="title-3">系統角色</h2>
+          <span class="caption">{{ roles.length }} 個角色</span>
         </div>
-
-        <div class="roles-grid">
+        <div class="list">
           <div
             v-for="role in roles"
             :key="role.id"
-            class="role-card"
-            :class="{ selected: selectedRole === role.id }"
+            class="list-row list-row--interactive role-row"
+            :class="{ 'is-on': selectedRole === role.id }"
+            style="--divider-inset: 68px"
+            role="button"
+            tabindex="0"
+            :aria-pressed="selectedRole === role.id"
             @click="selectRole(role.id)"
+            @keydown.enter.prevent="selectRole(role.id)"
+            @keydown.space.prevent="selectRole(role.id)"
           >
-            <div class="role-header">
-              <div class="role-badge" :style="{ backgroundColor: role.color }">
-                {{ role.name[0] }}
-              </div>
-              <div class="role-info">
-                <h3 class="role-name">{{ role.name }}</h3>
-                <p class="role-description">{{ role.description }}</p>
-              </div>
-            </div>
-            <div class="role-footer">
-              <span class="user-count">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                </svg>
-                {{ role.userCount }} 位使用者
+            <span class="avatar role-av" :class="`avatar--${role.tone}`">{{ role.name[0] }}</span>
+            <span class="list-row__main">
+              <span class="list-row__title">{{ role.name }}</span>
+              <span class="list-row__sub role-desc">{{ role.description }}</span>
+              <span class="role-meta">
+                <span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                  </svg>
+                  {{ role.userCount }} 位使用者
+                </span>
+                <span class="num">{{ grantedCount(role) }}/{{ totalPerms }} 項權限</span>
               </span>
-              <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </div>
+            </span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="list-row__chevron" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </div>
         </div>
-
-        <div class="list-note">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+        <p class="note">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="10" />
-            <path d="M12 16v-4" />
-            <path d="M12 8h.01" />
+            <path d="M12 16v-4M12 8h.01" />
           </svg>
-          <span>系統預設角色無法刪除，但可以調整權限</span>
+          <span>系統預設角色無法刪除；目前僅供檢視，尚無法在此調整權限</span>
+        </p>
+      </div>
+
+      <div v-if="getSelectedRole" class="table-card rise" style="--i: 2">
+        <div class="matrix-head">
+          <span class="avatar" :class="`avatar--${getSelectedRole.tone}`">{{ getSelectedRole.name[0] }}</span>
+          <div>
+            <h2>{{ getSelectedRole.name }}</h2>
+            <p>{{ getSelectedRole.description }}</p>
+          </div>
+          <div class="matrix-total">
+            <strong>{{ grantedCount(getSelectedRole) }}<small>/{{ totalPerms }}</small></strong>
+            <span>已授權項目</span>
+          </div>
+        </div>
+        <div class="legend">
+          <span><span class="dot dot--on legend__dot"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span>允許</span>
+          <span><span class="dot legend__dot" />未授權</span>
+        </div>
+        <table class="table matrix">
+          <thead>
+            <tr>
+              <th>功能模組</th>
+              <th v-for="perm in permissionTypes" :key="perm.key" class="col-c">{{ perm.label }}</th>
+              <th>授權程度</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="module in permissionModules" :key="module.key">
+              <td class="mod">{{ module.label }}</td>
+              <td v-for="perm in permissionTypes" :key="perm.key" class="col-c">
+                <span
+                  v-if="hasPermission(module.key, perm.key)"
+                  class="dot dot--on"
+                  role="img"
+                  aria-label="允許"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                </span>
+                <span v-else class="dot" role="img" aria-label="未授權" />
+              </td>
+              <td class="lvl">
+                <span class="lvl__bar" aria-hidden="true">
+                  <i v-for="i in permissionTypes.length" :key="i" :class="{ on: i <= moduleGrants(getSelectedRole, module.key) }" />
+                </span>
+                <span class="num lvl__t" :class="{ none: !moduleGrants(getSelectedRole, module.key) }">{{ moduleGrants(getSelectedRole, module.key) }}/{{ permissionTypes.length }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="table-footer matrix-foot">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" /></svg>
+          <span>此頁僅供檢視，權限內容無法在此修改</span>
         </div>
       </div>
 
-      <!-- Permissions Panel -->
-      <div class="permissions-panel" :class="{ visible: selectedRole }">
-        <template v-if="getSelectedRole">
-          <div class="panel-header">
-            <div class="panel-title">
-              <div class="role-badge-lg" :style="{ backgroundColor: getSelectedRole.color }">
-                {{ getSelectedRole.name[0] }}
-              </div>
-              <div>
-                <h2>{{ getSelectedRole.name }}</h2>
-                <p>{{ getSelectedRole.description }}</p>
-              </div>
-            </div>
+      <div v-else class="table-card rise" style="--i: 2">
+        <div class="empty-state">
+          <div class="empty-state__art">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" /></svg>
           </div>
-
-          <div class="permissions-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>功能模組</th>
-                  <th v-for="perm in permissionTypes" :key="perm.key">{{ perm.label }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="module in permissionModules" :key="module.key">
-                  <td class="module-name">{{ module.label }}</td>
-                  <td v-for="perm in permissionTypes" :key="perm.key">
-                    <span
-                      class="permission-badge"
-                      :class="hasPermission(module.key, perm.key) ? 'allowed' : 'denied'"
-                    >
-                      <svg v-if="hasPermission(module.key, perm.key)" viewBox="0 0 24 24" fill="currentColor" width="14" height="14">
-                        <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z" />
-                      </svg>
-                      <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-                        <path d="M18 6 6 18M6 6l12 12" />
-                      </svg>
-                    </span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="panel-footer">
-            <p class="footer-note">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
-              </svg>
-              權限變更將即時生效，請謹慎操作
-            </p>
-          </div>
-        </template>
-
-        <div v-else class="empty-panel">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48">
-            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-            <polyline points="10 17 15 12 10 7" />
-            <line x1="15" x2="3" y1="12" y2="12" />
-          </svg>
-          <p>選擇一個角色查看權限詳情</p>
+          <p class="empty-state__title">選擇一個角色</p>
+          <p class="empty-state__desc">選擇左側角色以查看權限詳情</p>
         </div>
       </div>
     </div>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.roles-page {
-  padding: var(--space-lg);
-  max-width: 1400px;
-  margin: 0 auto;
-}
+.roles-grid2 { display: grid; grid-template-columns: 352px minmax(0, 1fr); gap: 16px; align-items: start; }
+.roles-head { margin-top: 0; }
+.role-row { min-height: 92px; align-items: flex-start; padding: 16px; }
+.role-row.is-on { background: var(--color-accent-light); }
+.role-row.is-on .list-row__chevron { color: var(--color-accent); }
+.role-av { width: 40px; height: 40px; font-size: 16px; margin-top: 2px; }
+.role-desc { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; margin-top: 1px; white-space: normal; }
+.role-meta { display: flex; gap: 12px; margin-top: 8px; font-size: 12px; color: var(--color-text-secondary); }
+.role-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+.role-row .list-row__chevron { align-self: center; }
+.note { display: flex; gap: 8px; align-items: flex-start; padding: 12px 8px 0; font-size: 13px; color: var(--color-text-secondary); }
+.note svg { flex-shrink: 0; margin-top: 2px; }
 
-.page-header {
-  margin-bottom: var(--space-xl);
-}
+.matrix-head { display: flex; align-items: center; gap: 16px; padding: 24px 24px 20px; }
+.matrix-head h2 { font-size: var(--fs-title-2); font-weight: 600; }
+.matrix-head p { font-size: var(--fs-callout); color: var(--color-text-secondary); margin-top: 2px; }
+.matrix-head .avatar { width: 56px; height: 56px; font-size: 22px; }
+.matrix-total { margin-left: auto; text-align: right; flex-shrink: 0; }
+.matrix-total strong { display: block; font-size: 30px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.matrix-total strong small { font-size: 15px; font-weight: 600; color: var(--color-text-secondary); }
+.matrix-total span { font-size: 12px; color: var(--color-text-secondary); }
+.legend { display: flex; gap: 16px; padding: 0 24px 14px; font-size: 12px; color: var(--color-text-secondary); }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.legend__dot { width: 18px; height: 18px; }
+.matrix th.col-c, .matrix td.col-c { text-align: center; width: 88px; }
+.matrix td { height: 56px; }
+.matrix .mod { font-weight: 600; }
+.matrix tbody tr:nth-child(even) td { background: var(--color-bg-quaternary); }
+.dot { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; vertical-align: middle; position: relative; }
+.dot:not(.dot--on)::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--color-text-quaternary); opacity: 0.6; }
+.dot--on { background: var(--color-success-light); color: var(--color-success-ink); box-shadow: inset 0 0 0 1px rgba(36, 138, 61, 0.18); }
+.lvl { width: 150px; }
+.lvl__bar { display: inline-flex; gap: 3px; vertical-align: middle; }
+.lvl__bar i { width: 14px; height: 6px; border-radius: 3px; background: var(--color-bg-tertiary); }
+.lvl__bar i.on { background: var(--color-success); }
+.lvl__t { margin-left: 10px; font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
+.lvl__t.none { color: var(--color-text-secondary); font-weight: 500; }
+.matrix-foot { display: flex; align-items: center; gap: 8px; justify-content: flex-start; }
 
-.header-content h1 {
-  margin: 0 0 var(--space-xs);
-  font-size: 1.5rem;
-  font-weight: 600;
-}
-
-.header-description {
-  margin: 0;
-  color: var(--color-text-secondary);
-}
-
-.roles-layout {
-  display: grid;
-  grid-template-columns: 400px 1fr;
-  gap: var(--space-xl);
-}
-
-/* Roles List */
-.roles-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.list-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.list-header h2 {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.role-count {
-  font-size: 0.75rem;
-  color: var(--color-text-tertiary);
-}
-
-.roles-grid {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.role-card {
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-md);
-  cursor: pointer;
-  transition: all var(--duration-fast) ease;
-}
-
-.role-card:hover {
-  border-color: var(--color-text-tertiary);
-}
-
-.role-card.selected {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px var(--color-accent-light);
-}
-
-.role-header {
-  display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-sm);
-}
-
-.role-badge {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-weight: 600;
-  font-size: 1rem;
-  flex-shrink: 0;
-}
-
-.role-badge-lg {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-weight: 600;
-  font-size: 1.25rem;
-  flex-shrink: 0;
-}
-
-.role-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.role-name {
-  margin: 0 0 2px;
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.role-description {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
-  line-height: 1.4;
-}
-
-.role-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: var(--space-sm);
-  border-top: 1px solid var(--color-border);
-  margin-top: var(--space-sm);
-}
-
-.user-count {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: 0.75rem;
-  color: var(--color-text-tertiary);
-}
-
-.chevron {
-  color: var(--color-text-tertiary);
-  transition: transform var(--duration-fast) ease;
-}
-
-.role-card.selected .chevron {
-  color: var(--color-accent);
-}
-
-.list-note {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-md);
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
-}
-
-/* Permissions Panel */
-.permissions-panel {
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  display: flex;
-  flex-direction: column;
-  min-height: 500px;
-}
-
-.panel-header {
-  padding: var(--space-lg);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.panel-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.panel-title h2 {
-  margin: 0 0 2px;
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-
-.panel-title p {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--color-text-secondary);
-}
-
-.permissions-table {
-  flex: 1;
-  padding: var(--space-lg);
-  overflow-x: auto;
-}
-
-.permissions-table table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.permissions-table th,
-.permissions-table td {
-  padding: var(--space-sm) var(--space-md);
-  text-align: center;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.permissions-table th {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.permissions-table th:first-child,
-.permissions-table td:first-child {
-  text-align: left;
-}
-
-.module-name {
-  font-weight: 500;
-}
-
-.permission-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-full);
-}
-
-.permission-badge.allowed {
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
-}
-
-.permission-badge.denied {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-}
-
-.panel-footer {
-  padding: var(--space-md) var(--space-lg);
-  border-top: 1px solid var(--color-border);
-}
-
-.footer-note {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--color-text-tertiary);
-}
-
-.empty-panel {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-  color: var(--color-text-tertiary);
-}
-
-.empty-panel p {
-  margin: 0;
-  font-size: 0.875rem;
-}
-
-@media (max-width: 1024px) {
-  .roles-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .permissions-panel {
-    display: none;
-  }
-
-  .permissions-panel.visible {
-    display: flex;
-  }
-}
-
-@media (max-width: 768px) {
-  .roles-page {
-    padding: var(--space-md);
-  }
+@media (max-width: 1100px) {
+  .roles-grid2 { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

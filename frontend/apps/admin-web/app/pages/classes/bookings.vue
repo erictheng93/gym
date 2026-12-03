@@ -2,19 +2,12 @@
 import { MESSAGES, PAGES } from '~/constants'
 
 const statusOptions = [
-  { value: '', label: MESSAGES.COMMON.ALL_STATUS },
+  { value: '', label: '全部狀態' },
   { value: 'CONFIRMED', label: PAGES.CLASS_BOOKINGS.CONFIRMED },
   { value: 'WAITLIST', label: PAGES.CLASS_BOOKINGS.WAITLIST },
   { value: 'ATTENDED', label: PAGES.CLASS_BOOKINGS.ATTENDED },
   { value: 'NO_SHOW', label: PAGES.CLASS_BOOKINGS.NO_SHOW },
   { value: 'CANCELLED', label: PAGES.CLASS_BOOKINGS.CANCELLED }
-]
-
-const columns = [
-  { key: 'member', label: PAGES.CLASS_BOOKINGS.MEMBER, slot: 'member' },
-  { key: 'session', label: PAGES.CLASS_BOOKINGS.SESSION, slot: 'session' },
-  { key: 'bookedAt', label: PAGES.CLASS_BOOKINGS.BOOKING_TIME, slot: 'bookedAt', hideOnMobile: true },
-  { key: 'bookingStatus', label: '狀態', slot: 'status' }
 ]
 </script>
 
@@ -69,6 +62,20 @@ onMounted(() => {
   loadBookings()
 })
 
+// Chip counts come from the per-date stats; 全部/已取消 carry no count
+const statusCounts: Record<string, () => number | null> = {
+  CONFIRMED: () => stats.value.confirmed,
+  WAITLIST: () => stats.value.waitlist,
+  ATTENDED: () => stats.value.attended,
+  NO_SHOW: () => stats.value.noShow
+}
+
+const avatarTones = ['', 'lavender', 'peach', 'mint'] as const
+const avatarTone = (name: string | undefined) => {
+  const tone = avatarTones[(name?.codePointAt(0) ?? 0) % avatarTones.length]
+  return tone ? `avatar--${tone}` : ''
+}
+
 const handleCancelBooking = async (booking: ApiBooking) => {
   const confirmed = await confirm({
     title: PAGES.CLASS_BOOKINGS.CANCEL_BOOKING,
@@ -122,348 +129,229 @@ const viewMember = (memberId: string | undefined) => {
 </script>
 
 <template>
-  <PageContainer>
-    <PageHeader
-      :title="PAGES.CLASS_BOOKINGS.TITLE"
-      :description="PAGES.CLASS_BOOKINGS.DESCRIPTION"
-    />
-
-    <!-- Quick Links -->
-    <div class="quick-links">
-      <NuxtLink to="/classes" class="quick-link">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
-        </svg>
-        回到課程列表（於課程詳情新增預約）
-      </NuxtLink>
-    </div>
+  <div class="page">
+    <header class="page-header rise">
+      <div>
+        <p class="eyebrow">課程</p>
+        <h1 class="page-header__title">{{ PAGES.CLASS_BOOKINGS.TITLE }}</h1>
+        <p class="page-header__subtitle">{{ PAGES.CLASS_BOOKINGS.DESCRIPTION }}</p>
+      </div>
+      <div class="page-header__actions">
+        <NuxtLink to="/classes" class="btn btn-tinted-gray">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>
+          回到課程列表
+        </NuxtLink>
+      </div>
+    </header>
+    <p class="footnote hint">新增預約請至課程詳情的場次列表操作。</p>
 
     <!-- Stats -->
-    <div class="stats-cards">
-      <div class="stat-card stat-confirmed">
-        <span class="stat-value">{{ stats.confirmed }}</span>
-        <span class="stat-label">{{ PAGES.CLASS_BOOKINGS.CONFIRMED_COUNT }}</span>
+    <section class="card card-pad rise" style="--i: 1; margin-bottom: 16px">
+      <div class="stat4">
+        <div class="stat">
+          <span class="stat__label"><span class="dot" style="background: var(--color-success)" />{{ PAGES.CLASS_BOOKINGS.CONFIRMED_COUNT }}</span>
+          <span class="display-number">{{ stats.confirmed }}</span>
+        </div>
+        <div class="stat">
+          <span class="stat__label"><span class="dot" style="background: var(--color-warning)" />{{ PAGES.CLASS_BOOKINGS.WAITLIST_COUNT }}</span>
+          <span class="display-number">{{ stats.waitlist }}</span>
+        </div>
+        <div class="stat">
+          <span class="stat__label"><span class="dot" style="background: var(--color-accent)" />{{ PAGES.CLASS_BOOKINGS.ATTENDED_COUNT }}</span>
+          <span class="display-number">{{ stats.attended }}</span>
+        </div>
+        <div class="stat">
+          <span class="stat__label"><span class="dot" style="background: var(--color-error)" />{{ PAGES.CLASS_BOOKINGS.NO_SHOW_COUNT }}</span>
+          <span class="display-number">{{ stats.noShow }}</span>
+        </div>
       </div>
-      <div class="stat-card stat-waitlist">
-        <span class="stat-value">{{ stats.waitlist }}</span>
-        <span class="stat-label">{{ PAGES.CLASS_BOOKINGS.WAITLIST_COUNT }}</span>
+      <div class="dist" aria-hidden="true">
+        <span :style="{ flex: stats.confirmed, background: 'var(--color-success)' }" />
+        <span :style="{ flex: stats.waitlist, background: 'var(--color-warning)' }" />
+        <span :style="{ flex: stats.attended, background: 'var(--color-accent)' }" />
+        <span :style="{ flex: stats.noShow, background: 'var(--color-error)' }" />
       </div>
-      <div class="stat-card stat-attended">
-        <span class="stat-value">{{ stats.attended }}</span>
-        <span class="stat-label">{{ PAGES.CLASS_BOOKINGS.ATTENDED_COUNT }}</span>
-      </div>
-      <div class="stat-card stat-noshow">
-        <span class="stat-value">{{ stats.noShow }}</span>
-        <span class="stat-label">{{ PAGES.CLASS_BOOKINGS.NO_SHOW_COUNT }}</span>
-      </div>
-    </div>
+    </section>
 
-    <!-- Filters -->
-    <FilterBar>
-      <template #filters>
-        <input v-model="selectedDate" type="date" class="input filter-select" aria-label="課程日期">
-        <select v-model="selectedStatus" class="input filter-select">
-          <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
+    <section class="table-card rise" style="--i: 2">
+      <div class="toolbar">
+        <div class="field date-field">
+          <label class="field__label" for="booking-date">課程日期</label>
+          <input id="booking-date" v-model="selectedDate" class="input" type="date">
+        </div>
+        <span class="divider-v" />
+        <div class="chips" role="group" aria-label="預約狀態">
+          <button
+            v-for="opt in statusOptions"
+            :key="opt.value"
+            type="button"
+            class="chip"
+            :aria-pressed="selectedStatus === opt.value"
+            @click="selectedStatus = opt.value as BookingStatus | ''"
+          >
             {{ opt.label }}
-          </option>
-        </select>
-      </template>
-    </FilterBar>
-
-    <StatsBar :count="totalCount" :label="MESSAGES.COMMON.MATCHES" />
-
-    <DataTable
-      :data="bookings"
-      :columns="columns"
-      :loading="isLoading"
-      :loading-message="MESSAGES.ACTIONS.LOADING"
-      :empty-title="PAGES.CLASS_BOOKINGS.NO_BOOKINGS"
-      :empty-description="PAGES.CLASS_BOOKINGS.NO_BOOKINGS_HINT"
-      empty-icon="calendar"
-      show-actions
-    >
-      <template #member="{ row }">
-        <div class="member-cell" @click="viewMember(row.member?.id)">
-          <AppAvatar :name="row.member?.fullName || ''" size="md" variant="blue" />
-          <div class="member-info">
-            <span class="member-name">{{ row.member?.fullName }}</span>
-            <code class="member-code">{{ row.member?.memberCode }}</code>
-          </div>
+            <span v-if="statusCounts[opt.value]" class="chip__count">{{ statusCounts[opt.value]!() }}</span>
+          </button>
         </div>
-      </template>
+      </div>
 
-      <template #session="{ row }">
-        <div class="session-cell">
-          <span class="session-name">{{ row.class?.name }}</span>
-          <span class="session-time text-caption text-tertiary">
-            {{ row.session?.sessionDate }} {{ row.session?.startTime?.substring(0, 5) }}
-          </span>
-        </div>
-      </template>
+      <div v-if="isLoading" class="state-block" role="status">
+        <div v-for="n in 5" :key="n" class="skeleton" style="height: 44px" />
+      </div>
+      <div v-else-if="bookings.length === 0" class="empty-state">
+        <h2 class="empty-state__title">{{ PAGES.CLASS_BOOKINGS.NO_BOOKINGS }}</h2>
+        <p class="empty-state__desc">{{ PAGES.CLASS_BOOKINGS.NO_BOOKINGS_HINT }}</p>
+      </div>
+      <div v-else class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ PAGES.CLASS_BOOKINGS.MEMBER }}</th>
+              <th>{{ PAGES.CLASS_BOOKINGS.SESSION }}</th>
+              <th class="hide-mobile">{{ PAGES.CLASS_BOOKINGS.BOOKING_TIME }}</th>
+              <th>狀態</th>
+              <th><span class="sr-only">操作</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in bookings" :key="row.id">
+              <td>
+                <div class="cell member-cell" @click="viewMember(row.member?.id)">
+                  <span class="avatar" :class="avatarTone(row.member?.fullName)" aria-hidden="true">{{ row.member?.fullName?.slice(0, 1) }}</span>
+                  <span class="cell__main">
+                    <span class="cell__title">{{ row.member?.fullName }}</span>
+                    <span class="cell__sub mono">{{ row.member?.memberCode }}</span>
+                  </span>
+                </div>
+              </td>
+              <td>
+                <div class="cell__main">
+                  <span class="cell__title">{{ row.class?.name }}</span>
+                  <span class="cell__sub num">{{ row.session?.sessionDate ? formatDate(row.session.sessionDate) : '' }} {{ row.session?.startTime?.substring(0, 5) }}</span>
+                </div>
+              </td>
+              <td class="num text-secondary hide-mobile">
+                {{ row.bookedAt ? formatDate(row.bookedAt) : '—' }}
+                <span v-if="row.waitlistPosition" class="badge badge-warning waitlist-position">候補 #{{ row.waitlistPosition }}</span>
+              </td>
+              <td>
+                <AppBadge
+                  :label="getBookingStatusBadge(row.bookingStatus).label"
+                  :variant="getBookingStatusBadge(row.bookingStatus).variant"
+                />
+              </td>
+              <td>
+                <div class="row-actions">
+                  <button
+                    v-if="canMarkAttendance(row) && ['CONFIRMED', 'NO_SHOW'].includes(row.bookingStatus ?? '')"
+                    type="button"
+                    class="act act--ok"
+                    title="簽到"
+                    aria-label="簽到"
+                    @click="handleAttendClass(row, true)"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                      <polyline points="22 4 12 14.01 9 11.01" />
+                    </svg>
+                  </button>
 
-      <template #bookedAt="{ row }">
-        <span class="booked-time">{{ row.bookedAt ? formatDate(row.bookedAt) : '—' }}</span>
-        <span v-if="row.waitlistPosition" class="waitlist-position">
-          候補 #{{ row.waitlistPosition }}
+                  <button
+                    v-if="canMarkAttendance(row) && ['CONFIRMED', 'ATTENDED'].includes(row.bookingStatus ?? '')"
+                    type="button"
+                    class="act act--warn"
+                    title="標記未出席"
+                    aria-label="標記未出席"
+                    @click="handleAttendClass(row, false)"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="10" />
+                      <line x1="12" x2="12" y1="8" y2="12" />
+                      <line x1="12" x2="12.01" y1="16" y2="16" />
+                    </svg>
+                  </button>
+
+                  <button
+                    v-if="row.bookingStatus === 'CONFIRMED' || row.bookingStatus === 'WAITLIST'"
+                    type="button"
+                    class="act act--bad"
+                    title="取消預約"
+                    aria-label="取消預約"
+                    @click="handleCancelBooking(row)"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+                    </svg>
+                  </button>
+
+                  <NuxtLink :to="`/members/${row.member?.id}`" class="act" title="查看會員" aria-label="查看會員">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </NuxtLink>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-footer">
+        <span>共 <strong class="num">{{ totalCount }}</strong> 筆符合條件</span>
+        <span class="pager">
+          <button type="button" class="btn btn-ghost btn-small" :disabled="currentPage <= 1" @click="currentPage--">{{ MESSAGES.ACTIONS.PREV_PAGE }}</button>
+          <span class="num">第 {{ currentPage }} / {{ totalPages }} 頁</span>
+          <button type="button" class="btn btn-secondary btn-small" :disabled="currentPage >= totalPages" @click="currentPage++">{{ MESSAGES.ACTIONS.NEXT_PAGE }}</button>
         </span>
-      </template>
-
-      <template #status="{ row }">
-        <AppBadge
-          :label="getBookingStatusBadge(row.bookingStatus).label"
-          :variant="getBookingStatusBadge(row.bookingStatus).variant"
-        />
-      </template>
-
-      <template #actions="{ row }">
-        <div class="actions-row">
-          <button
-            v-if="canMarkAttendance(row) && ['CONFIRMED', 'NO_SHOW'].includes(row.bookingStatus ?? '')"
-            type="button"
-            class="action-btn action-btn-success"
-            title="簽到"
-            @click="handleAttendClass(row, true)"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
-          </button>
-
-          <button
-            v-if="canMarkAttendance(row) && ['CONFIRMED', 'ATTENDED'].includes(row.bookingStatus ?? '')"
-            type="button"
-            class="action-btn"
-            title="標記未出席"
-            @click="handleAttendClass(row, false)"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <line x1="12" x2="12" y1="8" y2="12" />
-              <line x1="12" x2="12.01" y1="16" y2="16" />
-            </svg>
-          </button>
-
-          <button
-            v-if="row.bookingStatus === 'CONFIRMED' || row.bookingStatus === 'WAITLIST'"
-            type="button"
-            class="action-btn action-btn-danger"
-            title="取消預約"
-            @click="handleCancelBooking(row)"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-            </svg>
-          </button>
-
-          <NuxtLink :to="`/members/${row.member?.id}`" class="action-btn" title="查看會員">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-          </NuxtLink>
-        </div>
-      </template>
-
-      <template #footer>
-        <DataPagination
-          v-model="currentPage"
-          :total-pages="totalPages"
-          :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
-          :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
-        />
-      </template>
-    </DataTable>
-  </PageContainer>
+      </div>
+    </section>
+  </div>
 </template>
 
 <style scoped>
-.filter-select {
-  min-width: 140px;
+.hint { margin: -12px 0 20px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.stat4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+.stat4 .stat { position: relative; }
+.stat4 .stat + .stat::before { content: ''; position: absolute; left: -12px; top: 6px; bottom: 6px; width: 1px; background: var(--color-divider); }
+.stat4 .display-number { font-size: 52px; }
+.dist { display: flex; height: 10px; border-radius: 99px; overflow: hidden; gap: 3px; margin-top: 20px; }
+.dist span { display: block; height: 100%; border-radius: 99px; transform-origin: left; animation: grow 700ms var(--ease-out) both; }
+
+.toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 20px; }
+.date-field { flex-direction: row; align-items: center; }
+.date-field .input { width: auto; border-radius: 99px; height: 40px; }
+.divider-v { width: 1px; height: 20px; background: var(--color-divider); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.member-cell { cursor: pointer; }
+.cell__main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cell__title { font-weight: 600; line-height: 1.3; }
+.cell__sub { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.mono { font-family: var(--font-mono); font-size: 12px; }
+.waitlist-position { margin-left: 8px; }
+
+.row-actions { display: flex; gap: 2px; justify-content: flex-end; }
+.act {
+  width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: transparent;
+  color: var(--color-text-secondary); cursor: pointer; text-decoration: none;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
 }
+.act:hover { background: var(--color-accent-light); color: var(--color-accent); }
+.act--ok:hover { background: var(--color-success-light); color: var(--color-success-ink); }
+.act--warn:hover { background: var(--color-warning-light); color: var(--color-warning-ink); }
+.act--bad:hover { background: var(--color-error-light); color: var(--color-error-ink); }
 
-/* Quick Links */
-.quick-links {
-  display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-  flex-wrap: wrap;
-}
+.table-scroll { overflow-x: auto; }
+.state-block { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.pager { display: flex; align-items: center; gap: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.quick-link {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  color: var(--color-text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.quick-link:hover {
-  background: var(--color-accent-light);
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-/* Stats Cards */
-.stats-cards {
-  display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-  flex-wrap: wrap;
-}
-
-.stat-card {
-  flex: 1;
-  min-width: 120px;
-  padding: var(--space-lg);
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.stat-card.stat-confirmed { border-left: 3px solid var(--color-success); }
-.stat-card.stat-waitlist { border-left: 3px solid var(--color-warning); }
-.stat-card.stat-attended { border-left: 3px solid var(--color-info, #3b82f6); }
-.stat-card.stat-noshow { border-left: 3px solid var(--color-error); }
-
-.stat-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-  margin-top: var(--space-xs);
-}
-
-/* Member Cell */
-.member-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  cursor: pointer;
-}
-
-.member-cell:hover .member-name {
-  color: var(--color-accent);
-}
-
-.member-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.member-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-  transition: color var(--duration-fast) var(--ease-out);
-}
-
-.member-code {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 1px 4px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-tertiary);
-}
-
-/* Session Cell */
-.session-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.session-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.session-time,
-.session-branch {
-  font-size: 12px;
-}
-
-/* Booked At */
-.booked-time {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.waitlist-position {
-  display: block;
-  font-size: 11px;
-  color: var(--color-warning);
-  margin-top: 2px;
-}
-
-/* Actions */
-.actions-row {
-  display: flex;
-  gap: var(--space-xs);
-}
-
-.action-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-secondary);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.action-btn:hover:not(:disabled) {
-  background: var(--color-accent-light);
-  color: var(--color-accent);
-}
-
-.action-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.action-btn-success:hover {
-  background: color-mix(in srgb, var(--color-success) 15%, transparent);
-  color: var(--color-success);
-}
-
-.action-btn-warning:hover {
-  background: color-mix(in srgb, var(--color-warning) 15%, transparent);
-  color: var(--color-warning);
-}
-
-.action-btn-danger:hover {
-  background: color-mix(in srgb, var(--color-error) 15%, transparent);
-  color: var(--color-error);
-}
-
-/* Responsive */
 @media (max-width: 768px) {
-  .stats-cards {
-    flex-wrap: wrap;
-  }
-
-  .stat-card {
-    min-width: calc(50% - var(--space-sm));
-  }
+  .stat4 { grid-template-columns: repeat(2, 1fr); }
+  .stat4 .stat + .stat::before { display: none; }
+  .hide-mobile { display: none; }
 }
 </style>

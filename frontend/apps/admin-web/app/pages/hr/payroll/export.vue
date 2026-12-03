@@ -1,8 +1,9 @@
 <script lang="ts">
 const formatOptions = [
-  { value: 'csv', label: 'CSV (Excel 相容)' },
-  { value: 'xlsx', label: 'Excel (.xlsx)' }
-]
+  { value: 'csv', label: 'CSV', desc: 'Excel 相容，適合進一步處理或匯入其他系統' },
+  { value: 'xlsx', label: 'Excel (.xlsx)', desc: '標準試算表，適合列印存檔或簽核' }
+] as const
+const reportColumns = ['底薪', '加班時數', '加班費', '業績獎金', '扣款項目', '實發金額']
 </script>
 
 <script setup lang="ts">
@@ -47,6 +48,9 @@ const periodOptions = computed(() => {
   return options
 })
 
+const periodLabel = computed(() => periodOptions.value.find(o => o.value === exportForm.value.period)?.label ?? exportForm.value.period)
+const formatLabel = computed(() => formatOptions.find(f => f.value === exportForm.value.format)?.label ?? '')
+
 onMounted(fetchBranches)
 
 // Handle export
@@ -80,11 +84,12 @@ const handleExport = async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="page">
     <PageHeader
       title="匯出薪資報表"
       description="匯出薪資資料供會計或人資使用"
       back-to="/hr/payroll"
+      back-label="薪資管理"
     />
 
     <EmptyState
@@ -96,150 +101,140 @@ const handleExport = async () => {
       action-to="/hr/payroll"
     />
 
-    <div v-else class="export-container">
-      <div class="export-card">
-        <h2 class="card-title">匯出設定</h2>
+    <template v-else>
+      <ol class="stepper" aria-label="進度">
+        <li class="step is-done">
+          <span class="step__dot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
+          <span><b>薪資期間</b><small>{{ periodLabel }}</small></span>
+        </li>
+        <li class="step-line is-done" aria-hidden="true" />
+        <li class="step is-done">
+          <span class="step__dot"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
+          <span><b>分店與格式</b><small>{{ formatLabel }}</small></span>
+        </li>
+        <li class="step-line is-done" aria-hidden="true" />
+        <li class="step is-current" aria-current="step">
+          <span class="step__dot">3</span>
+          <span><b>匯出報表</b><small>下載檔案</small></span>
+        </li>
+      </ol>
 
-        <FormSelect
-          v-model="exportForm.period"
-          label="薪資期間"
-          required
-        >
-          <option v-for="opt in periodOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </FormSelect>
+      <div class="gen">
+        <div class="card rise">
+          <section class="sec">
+            <h2 class="sec__title">薪資期間與分店</h2>
+            <p class="sec__desc">選擇要匯出的月份，並可限定單一分店</p>
+            <div class="grid2">
+              <FormSelect v-model="exportForm.period" label="薪資期間" required>
+                <option v-for="opt in periodOptions" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </FormSelect>
+              <FormSelect v-model="exportForm.branch_id" label="分店">
+                <option value="">全部分店</option>
+                <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+                  {{ branch.name }}
+                </option>
+              </FormSelect>
+            </div>
+          </section>
 
-        <FormSelect
-          v-model="exportForm.branch_id"
-          label="分店"
-        >
-          <option value="">全部分店</option>
-          <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-            {{ branch.name }}
-          </option>
-        </FormSelect>
+          <section class="sec">
+            <h2 class="sec__title">檔案格式</h2>
+            <p class="sec__desc">依後續用途選擇</p>
+            <div class="fmt" role="radiogroup" aria-label="檔案格式">
+              <button
+                v-for="f in formatOptions"
+                :key="f.value"
+                type="button"
+                class="choice"
+                role="radio"
+                :aria-checked="exportForm.format === f.value"
+                @click="exportForm.format = f.value"
+              >
+                <b>{{ f.label }}</b>
+                <span>{{ f.desc }}</span>
+              </button>
+            </div>
+          </section>
 
-        <FormSelect
-          v-model="exportForm.format"
-          label="檔案格式"
-          :options="formatOptions"
-        />
+          <section class="sec">
+            <h2 class="sec__title">報表內容</h2>
+            <p class="sec__desc">每位員工一列，固定包含以下欄位</p>
+            <div class="cols"><span v-for="c in reportColumns" :key="c">{{ c }}</span></div>
+          </section>
 
-        <div class="export-actions">
-          <button
-            class="btn btn-primary btn-lg"
-            :disabled="isExporting"
-            @click="handleExport"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" x2="12" y1="15" y2="3" />
-            </svg>
-            {{ isExporting ? '匯出中...' : '匯出報表' }}
-          </button>
+          <div class="sec sec--actions">
+            <button class="btn btn-primary btn-large" :disabled="isExporting" @click="handleExport">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" x2="12" y1="15" y2="3" />
+              </svg>
+              {{ isExporting ? '匯出中...' : '匯出報表' }}
+            </button>
+          </div>
         </div>
-      </div>
 
-      <!-- Export Info -->
-      <div class="info-card">
-        <h3 class="info-title">匯出說明</h3>
-        <ul class="info-list">
-          <li>
-            <strong>CSV 格式：</strong>
-            可直接用 Excel 開啟，適合進一步處理或匯入其他系統
-          </li>
-          <li>
-            <strong>Excel 格式：</strong>
-            標準試算表，適合列印存檔或簽核
-          </li>
-          <li>
-            <strong>報表內容：</strong>
-            包含底薪、加班時數、加班費、業績獎金、扣款項目與實發金額
-          </li>
-        </ul>
+        <aside class="card card-pad summary rise">
+          <h2 class="card__title">匯出說明</h2>
+          <ul class="how">
+            <li>
+              <b>CSV 格式</b>
+              <p>可直接用 Excel 開啟，適合進一步處理或匯入其他系統</p>
+            </li>
+            <li>
+              <b>Excel 格式</b>
+              <p>標準試算表，適合列印存檔或簽核</p>
+            </li>
+            <li>
+              <b>報表內容</b>
+              <p>包含底薪、加班時數、加班費、業績獎金、扣款項目與實發金額</p>
+            </li>
+          </ul>
+        </aside>
       </div>
-    </div>
+    </template>
   </PageContainer>
 </template>
 
 <style scoped>
-.export-container {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-xl);
-  max-width: 1000px;
-}
+.stepper { display: flex; align-items: center; gap: 14px; list-style: none; margin: 0 auto var(--card-gap); max-width: 1040px; padding: 16px 24px; background: var(--color-bg-primary); border-radius: var(--radius-xl); box-shadow: var(--shadow-md); }
+.step { display: flex; align-items: center; gap: 12px; flex: none; }
+.step__dot { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; background: var(--color-bg-tertiary); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.step b { display: block; font-size: var(--fs-callout); font-weight: 600; line-height: 1.25; color: var(--color-text-secondary); }
+.step small { display: block; font-size: 12px; color: var(--color-text-secondary); }
+.step.is-done .step__dot { background: var(--color-success-light); color: var(--color-success-ink); }
+.step.is-done b, .step.is-current b { color: var(--color-text-primary); }
+.step.is-current .step__dot { background: var(--color-accent); color: #fff; box-shadow: var(--ring-focus); }
+.step-line { flex: 1; height: 2px; border-radius: 2px; background: var(--color-bg-tertiary); min-width: 24px; }
+.step-line.is-done { background: var(--color-success); }
+.gen { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--card-gap); align-items: start; max-width: 1040px; margin: 0 auto; }
+.sec { padding: 24px; }
+.sec + .sec { border-top: 1px solid var(--color-divider); }
+.sec__title { margin: 0; font-size: var(--fs-title-3); font-weight: 600; }
+.sec__desc { margin: 2px 0 16px; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.fmt { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.choice { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 0; text-align: left; font: inherit; color: inherit; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); box-shadow: inset 0 0 0 1.5px transparent; cursor: pointer; transition: all var(--duration-normal) var(--ease-out); }
+.choice:hover { background: var(--color-bg-tertiary); }
+.choice b { font-size: var(--fs-body); font-weight: 600; }
+.choice span { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.choice[aria-checked='true'] { background: var(--color-accent-light); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
+.cols { display: flex; flex-wrap: wrap; gap: 8px; }
+.cols span { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: var(--radius-full); background: var(--color-bg-tertiary); font-size: 13px; font-weight: 500; }
+.sec--actions { display: flex; justify-content: flex-end; }
+.sec--actions .btn { min-width: 200px; gap: 8px; }
+.summary { position: sticky; top: 20px; }
+.summary .card__title { margin: 0 0 14px; }
+.how { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+.how b { display: block; font-size: var(--fs-callout); font-weight: 600; }
+.how p { margin: 2px 0 0; font-size: 13px; color: var(--color-text-secondary); }
 
-.export-card {
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
-
-.card-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.export-actions {
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-border-light);
-}
-
-.btn-lg {
-  width: 100%;
-  padding: var(--space-md) var(--space-xl);
-  font-size: 16px;
-  gap: var(--space-sm);
-}
-
-/* Info Card */
-.info-card {
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-  height: fit-content;
-}
-
-.info-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0 0 var(--space-lg) 0;
-}
-
-.info-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.info-list li {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  line-height: 1.6;
-}
-
-.info-list li strong {
-  color: var(--color-text-primary);
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-  .export-container {
-    grid-template-columns: 1fr;
-  }
+@media (max-width: 900px) {
+  .stepper { flex-wrap: wrap; }
+  .gen { grid-template-columns: 1fr; }
+  .summary { position: static; }
+  .grid2, .fmt { grid-template-columns: 1fr; }
 }
 </style>

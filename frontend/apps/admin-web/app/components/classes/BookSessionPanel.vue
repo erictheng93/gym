@@ -117,13 +117,17 @@ const submit = async (override = false) => {
     </ul>
 
     <div v-if="selected" class="selected-member">
-      <p>
-        會員：<strong>{{ selected.fullName }}</strong>（{{ selected.memberCode }}）
-        <button type="button" class="link-btn" @click="selected = null">更換</button>
-      </p>
-      <label class="contract-label">
+      <div class="member-chip">
+        <span class="avatar avatar--lavender" aria-hidden="true">{{ selected.fullName.slice(0, 1) }}</span>
+        <span class="member-chip__main">
+          <strong>{{ selected.fullName }}</strong>
+          <span class="mono">{{ selected.memberCode }}</span>
+        </span>
+        <button type="button" class="btn btn-ghost btn-small" @click="selected = null">更換會員</button>
+      </div>
+      <label class="contract-label field__label">
         扣堂合約
-        <select v-model="contractId" class="input">
+        <select v-model="contractId" class="select">
           <option value="">自動選擇有效合約</option>
           <option v-for="c in contracts" :key="c.id" :value="c.id">
             {{ c.contractNo }} · {{ c.plan?.name ?? '—' }}{{ c.remainingCounts !== null ? `（剩 ${c.remainingCounts} 堂）` : '' }}
@@ -137,7 +141,7 @@ const submit = async (override = false) => {
       <div v-if="needsOverride" class="override-box" data-testid="booking-override">
         <p class="override-title">此會員沒有有效合約</p>
         <p class="override-hint">主管可建立「例外預約（體驗/補課）」：不綁定合約、到課時不扣堂，原因與核准人會留下紀錄。</p>
-        <label class="contract-label">
+        <label class="contract-label field__label">
           例外原因（必填）
           <input v-model="overrideReason" type="text" class="input" maxlength="200" placeholder="例如：體驗課、補課" />
         </label>
@@ -157,10 +161,9 @@ const submit = async (override = false) => {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
-  padding: var(--space-lg);
-  margin-top: var(--space-sm);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-xl);
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-bg-quaternary);
+  border-radius: var(--radius-lg);
 }
 
 .panel-header {
@@ -197,8 +200,10 @@ const submit = async (override = false) => {
 
 .member-option {
   width: 100%;
+  min-height: 44px;
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: var(--space-md);
   padding: var(--space-sm) var(--space-md);
   background: var(--color-bg-primary);
@@ -221,16 +226,29 @@ const submit = async (override = false) => {
   font-size: 14px;
 }
 
-.selected-member p {
-  margin: 0;
+.member-chip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.member-chip__main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-text-secondary);
 }
 
 .contract-label {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
-  font-size: 13px;
-  color: var(--color-text-secondary);
+  gap: 6px;
 }
 
 .override-box {
@@ -244,7 +262,7 @@ const submit = async (override = false) => {
 
 .override-title {
   font-weight: 600;
-  color: var(--color-warning, #ff9500);
+  color: var(--color-warning-ink);
 }
 
 .override-hint {
@@ -255,13 +273,5 @@ const submit = async (override = false) => {
 .override-actions {
   display: flex;
   gap: var(--space-sm);
-}
-
-.link-btn {
-  border: none;
-  background: none;
-  color: var(--color-accent);
-  cursor: pointer;
-  font-size: 13px;
 }
 </style>

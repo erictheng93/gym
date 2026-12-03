@@ -75,12 +75,11 @@ CORS_ORIGIN=https://admin.gym-nexus.com,https://member.gym-nexus.com,https://coa
 TRUST_PROXY=1
 
 # Email (Amazon SES recommended)
-EMAIL_TRANSPORT=smtp
-EMAIL_FROM=Gym Nexus <noreply@gym-nexus.com>
-EMAIL_SMTP_HOST=email-smtp.ap-northeast-1.amazonaws.com
-EMAIL_SMTP_PORT=587
-EMAIL_SMTP_USER=<ses-smtp-username>
-EMAIL_SMTP_PASSWORD=<ses-smtp-password>
+SMTP_FROM=Gym Nexus <noreply@gym-nexus.com>
+SMTP_HOST=email-smtp.ap-northeast-1.amazonaws.com
+SMTP_PORT=587
+SMTP_USER=<ses-smtp-username>
+SMTP_PASSWORD=<ses-smtp-password>
 
 # Push Notifications
 VAPID_PUBLIC_KEY=<generated-vapid-public-key>
@@ -96,11 +95,10 @@ MITAKE_USERNAME=<username>
 MITAKE_PASSWORD=<password>
 
 # File Storage (Cloudflare R2)
-S3_BUCKET=gym-nexus-files
-S3_REGION=auto
-S3_ACCESS_KEY=<r2-access-key>
-S3_SECRET_KEY=<r2-secret-key>
-S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
+R2_ACCOUNT_ID=<account-id>
+R2_BUCKET=gym-nexus-files
+R2_ACCESS_KEY_ID=<r2-access-key>
+R2_SECRET_ACCESS_KEY=<r2-secret-key>
 R2_PUBLIC_URL=https://files.gym-nexus.com
 
 # Payment (if using)
@@ -324,6 +322,21 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0005_booking_an
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0006_booking_operations.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0007_cron_job_slots.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0008_shared_hr_columns.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0009_ui_redesign_data.sql
+#    0009 also links users.employee_id to employees and converts flat job-title
+#    permissions ({"members": true}) to { module: { action: true } }. Re-run safe.
+#    A flat module `true` becomes create/read/update WITHOUT delete; only {"all": true}
+#    gets delete. Before running, review what each title has today:
+#      psql "$DATABASE_URL" -c "SELECT name, permissions_config FROM job_titles ORDER BY level DESC;"
+#    and afterwards grant delete per title in 職位管理 where it is wanted.
+
+# Tenant management (/admin/tenants) is platform-only: role super_admin.
+# Existing admin accounts are tenant admins and will see 「需要平台管理員權限」.
+# Promote the platform operator's own account (never run db:seed on a live DB;
+# it refuses under NODE_ENV=production and its demo accounts have public passwords):
+psql "$DATABASE_URL" -c "UPDATE users SET role = 'super_admin' WHERE email = '<operator email>';"
+#    Then sign out and back in. Suspending a gym (tenant_status suspended/cancelled)
+#    now blocks its staff, coach and member logins and API calls; super_admin is exempt.
 
 # 3. Apply the schema. One db:push covers every schema change since the old version:
 #    - members/contracts/payments.tenant_id NOT NULL      (#116)

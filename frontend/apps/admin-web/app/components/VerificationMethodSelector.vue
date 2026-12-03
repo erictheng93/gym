@@ -79,24 +79,21 @@ const getSvgIcon = (iconName: string) => {
 
 <template>
   <div class="verification-selector">
-    <label class="selector-label">驗證方式</label>
-    <div class="methods-grid" :class="`color-${color}`">
+    <p class="eyebrow selector-label">驗證方式</p>
+    <div class="vms" :class="`color-${color}`" role="group" aria-label="驗證方式">
       <button
         v-for="method in methods"
         :key="method.value"
         type="button"
-        class="method-btn"
-        :class="{
-          active: modelValue === method.value,
-          disabled: !method.available || disabled,
-          unavailable: !method.available
-        }"
+        class="vm"
+        :class="{ 'is-on': modelValue === method.value, unavailable: !method.available }"
+        :aria-pressed="modelValue === method.value"
         :disabled="!method.available || disabled"
         @click="selectMethod(method.value, method.available)"
       >
-        <div class="method-icon" v-html="getSvgIcon(method.icon)"></div>
-        <span class="method-label">{{ method.label }}</span>
-        <span v-if="!method.available" class="coming-soon">即將推出</span>
+        <span class="vm__icon" aria-hidden="true" v-html="getSvgIcon(method.icon)"></span>
+        <span class="vm__label">{{ method.label }}</span>
+        <em v-if="!method.available">即將推出</em>
       </button>
     </div>
   </div>
@@ -108,102 +105,75 @@ const getSvgIcon = (iconName: string) => {
 }
 
 .selector-label {
-  display: block;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  margin-bottom: var(--space-sm);
+  margin-bottom: 10px;
 }
 
-.methods-grid {
+.vms {
+  --vm-accent: var(--color-accent);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: var(--space-sm);
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
 }
 
-.method-btn {
-  position: relative;
+.vms.color-indigo {
+  --vm-accent: var(--color-staff, #5856d6);
+}
+
+.vm {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-md);
-  background: var(--color-bg-secondary);
-  border: 2px solid var(--color-border);
+  justify-content: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 8px;
+  border: 0;
   border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-  min-height: 100px;
-}
-
-.method-btn:hover:not(.disabled) {
-  border-color: var(--color-accent);
   background: var(--color-bg-tertiary);
-  transform: translateY(-2px);
-}
-
-.method-btn.disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.method-btn.unavailable {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-/* Green theme (Member check-in) */
-.methods-grid.color-green .method-btn.active {
-  border-color: #34C759;
-  background: rgba(52, 199, 89, 0.1);
-}
-
-.methods-grid.color-green .method-btn.active .method-icon {
-  color: #34C759;
-}
-
-/* Indigo theme (Staff attendance) */
-.methods-grid.color-indigo .method-btn.active {
-  border-color: #5856D6;
-  background: rgba(88, 86, 214, 0.1);
-}
-
-.methods-grid.color-indigo .method-btn.active .method-icon {
-  color: #5856D6;
-}
-
-.method-icon {
-  width: 32px;
-  height: 32px;
-  color: var(--color-text-tertiary);
-  transition: color var(--duration-fast) var(--ease-out);
-}
-
-.method-btn.active .method-icon {
-  transform: scale(1.1);
-}
-
-.method-label {
-  font-size: 13px;
-  font-weight: 500;
   color: var(--color-text-primary);
-  text-align: center;
+  font: 600 14px var(--font-body);
+  cursor: pointer;
+  transition: box-shadow var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
 }
 
-.coming-soon {
-  position: absolute;
-  top: var(--space-xs);
-  right: var(--space-xs);
-  font-size: 10px;
-  padding: 2px 6px;
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-  border-radius: var(--radius-sm);
-  font-weight: 500;
+.vm.is-on {
+  background: var(--color-bg-primary);
+  box-shadow: inset 0 0 0 2px var(--vm-accent), var(--shadow-sm);
+  color: var(--vm-accent);
 }
 
-@media (max-width: 640px) {
-  .methods-grid {
+.vm:disabled {
+  cursor: not-allowed;
+}
+
+.vm.unavailable {
+  flex-direction: column;
+  gap: 0;
+  line-height: 1.2;
+  opacity: 0.55;
+}
+
+.vm.unavailable .vm__icon {
+  display: none;
+}
+
+.vm__icon {
+  display: inline-flex;
+}
+
+.vm__icon :deep(svg) {
+  width: 22px;
+  height: 22px;
+}
+
+.vm em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-warning-ink);
+}
+
+@media (max-width: 900px) {
+  .vms {
     grid-template-columns: repeat(2, 1fr);
   }
 }

@@ -1,27 +1,34 @@
 # Member App (apps/member-app) Documentation
 
-**上次更新時間:** 2026-01-29
+**上次更新時間:** 2026-12-03
 **狀態:** 已完成核心功能開發，支援 PWA (Production Ready)
 
 ## 1. 專案概述
 `member-app` 是 Gym Nexus 的會員端應用程式，採用 **Mobile-First** 設計，支援 PWA (Progressive Web App) 安裝。會員可透過此 App 進行課程預約、查看合約、QR Code 入場及管理個人資料。
 
 ### 技術棧
-- **Framework:** Nuxt 4.2.1 (Vue 3.5.25, Vite)
+- **Framework:** Nuxt 4.2 (Vue 3.5, Vite)
 - **Language:** TypeScript (Strict Mode)
-- **Styling:** Tailwind CSS (Mobile Optimized)
-- **State Management:** Composables (Vue 3 Composition API)
-- **Validation:** Zod
-- **QR Code:** qrcode (v1.5.4)
+- **Styling:** 純 CSS（`<style scoped>`）+ 設計 token（CSS custom properties，與 `packages/ui/assets/css/main.css` 同名，member-app 以自己的 token 別名定義）；未安裝 Tailwind。設計規範見 `docs/UIUX-DESIGN-SYSTEM.md`
+- **State Management:** Composables + `useState`
+- **API:** 自有 composables（`useSessionFetch` 包裝 `@gym-nexus/shared` 的 `createSessionFetch`）呼叫 Hono.js 後端 `/api/member/*`
+- **Validation:** Zod（`app/schemas/`）
+- **QR Code:** qrcode
 - **Error Monitoring:** Sentry
 - **PWA:** @vite-pwa/nuxt (Workbox)
 
 ### PWA 功能
-- 可安裝至手機主畫面
-- 離線存取支援（IndexedDB + Service Worker）
-- 背景同步（3600 秒週期）
-- 推播通知
-- App Icons (192x192, 512x512, maskable)
+- 可安裝至手機主畫面（App Icons 192x192、512x512、maskable）
+- 離線佇列（IndexedDB `gym-nexus-member`，`useOfflineSync`）：離線時的取消預約等寫入請求排入佇列，網路恢復後自動重送（附 `Idempotency-Key`）；登出時清除佇列與快取
+- Service Worker：靜態資源預快取；`/api/*` 一律 `NetworkOnly`（不快取 API 回應）；圖片、字型 CacheFirst；每 3600 秒檢查更新
+- 推播通知（`push-events.js`）
+- 入場 QR 無法離線產生，離線時顯示提示
+
+### 認證機制（會員 JWT）
+- 以 `X-Member-Token` 標頭帶 JWT access token；token 存於 cookie（`member_access_token` 24 小時、`member_refresh_token` 7 天，`SameSite=Lax`，正式環境 `Secure`）。
+- 401 時 `useSessionFetch` 透過 refresh token 自動刷新（同一 refresh token 的併發刷新合併為一次，裝置 session 採 refresh rotation，詳見 `docs/SECURITY.md`）；刷新失敗則清除狀態並導向 `/login`。
+- `middleware/auth.ts`：僅 client 端執行，`/login` 公開；`/auth/forgot-password`、`/auth/reset-password`、`/auth/complete-profile` 以 `middleware: []` 略過守衛。
+- 登入方式：Email/密碼、手機 OTP；社群登入（Google、LINE、Apple）**僅綁定既有會員，不開放自助註冊**（`docs/product-decisions.md` #8）。
 
 ## 2. 核心功能模組 (Functional Modules)
 
@@ -46,10 +53,9 @@
 - **路徑:** `/contracts`
 - **功能:**
   - 查看所有合約（含方案詳情）
-  - 合約狀態顯示（DRAFT, ACTIVE, PAUSED, EXPIRED, TERMINATED）
+  - 合約狀態顯示（DRAFT, ACTIVE, PAUSED, EXPIRED, CANCELLED, TRANSFERRED）
   - 剩餘點數/堂數顯示（COUNT_BASED）
-  - **暫停合約**（輸入暫停原因）
-  - **恢復合約**
+  - 唯讀：會員無法自行暫停或恢復合約，頁面提示「如需暫停或恢復合約，請洽櫃檯協助」，由櫃台/店長操作（`docs/product-decisions.md` #1）
   - 繳費狀態追蹤
 
 ### 2.4 個人中心 (Profile)
@@ -93,6 +99,8 @@
 - 分頁載入
 
 #### 2.4.4 帳號安全 (`/profile/security`)
+- 綁定 / 解除綁定社群帳號（Google、LINE、Apple），以 OTP 登入後於此綁定
+- 變更手機 / Email（OTP 驗證，`PhoneChangeCard`、`EmailChangeCard`）
 - 修改密碼功能
 - **密碼強度指示器**
 - 密碼規則驗證（8+ 字元、含數字）
@@ -103,23 +111,26 @@
 - **FAQ 常見問題**（7 題預設）
 - **問題回報表單**
 - 問題類別：預約、合約、付款、App、設施、服務、其他
+- 問題回報列表與詳情 (`/profile/issues`, `/profile/issues/new`, `/profile/issues/[id]`)
+
+### 2.4a 健身紀錄 (`/fitness`)
+- 目標 (`/fitness/goals`, `/new`, `/[id]`)
+- 身體數據 (`/fitness/measurements`, `/new`)
+- 訓練紀錄 (`/fitness/workouts`, `/new`, `/[id]`)
 
 ### 2.5 認證與授權 (Auth)
 
 #### 登入頁面 (`/login`)
 - Email / 密碼登入
-- **手機 OTP 驗證碼登入**（含倒數計時）
-- **社交登入**：
-  - LINE
-  - Google
-  - Apple
+- **手機 OTP 驗證碼登入**（`/api/member/otp/send`、`/otp/verify`，含倒數計時）
+- **社交登入**（Google、LINE、Apple）：僅限已綁定的既有會員。流程 `/api/member/oauth/:provider/init` → 供應商授權 → `/auth/callback/[provider]` → `/api/member/oauth/:provider/callback`。未綁定的社群帳號會看到「此帳號尚未綁定會員」，導引以 OTP 登入後至 `/profile/security` 綁定（`link-init` → `/api/member/oauth/link`）；不會建立新會員
 - 表單驗證與錯誤訊息
 
 #### 認證流程頁面 (`/auth/*`)
 | 路徑 | 說明 |
 |------|------|
-| `/auth/callback` | OAuth 社交登入回調 |
-| `/auth/complete-profile` | 新用戶資料補填 |
+| `/auth/callback/[provider]` | OAuth 社交登入回調 |
+| `/auth/complete-profile` | 補填資料（驗證手機 OTP 後送出，需會員登入） |
 | `/auth/forgot-password` | 忘記密碼 |
 | `/auth/reset-password` | 重設密碼 |
 
@@ -128,6 +139,10 @@
 | 元件 | 說明 |
 |------|------|
 | `AccessibleModal.vue` | 無障礙 Modal 容器 |
+| `PhoneChangeCard.vue` / `EmailChangeCard.vue` | 變更手機 / Email（OTP） |
+| `GoalCard`、`GoalProgressBar`、`MeasurementChart`、`WorkoutCard`、`ExerciseForm` | 健身紀錄元件 |
+| `IssueCard.vue` / `IssueStatusBadge.vue` | 問題回報 |
+| `SkeletonLoader.vue` | 載入骨架 |
 | `BookingCard.vue` | 預約卡片 |
 | `ClassSessionCard.vue` | 課程時段卡片 |
 | `ErrorBoundary.vue` | 錯誤邊界處理 |
@@ -141,49 +156,32 @@
 
 ## 4. Composables (狀態管理)
 
-應用程式使用 **Composables** 進行狀態管理，共 16 個。
-
 ### 認證相關
 | Composable | 說明 |
 |------------|------|
-| `useMemberAuth()` | 會員認證 |
-| `useAuthSession()` | Session 管理 |
-| `useAuthTokens()` | Token 存取 |
-| `useAuthMethods()` | 認證方式 |
-| `useSocialAuth()` | 社交登入 |
+| `useMemberAuth()` | 會員認證（對外入口） |
+| `useAuthSession()` | Session / `GET /api/member/me` |
+| `useAuthTokens()` | Token cookie 存取與刷新 |
+| `useAuthMethods()` | 密碼、OTP、變更手機/Email |
+| `useSocialAuth()` | 社群登入與綁定 |
+| `useSessionFetch()` | 帶 `X-Member-Token` 並自動刷新的 fetch |
 
 ### 業務功能
-| Composable | 說明 |
-|------------|------|
-| `useBookings()` | 預約操作 |
-| `useClasses()` | 課程資料 |
-| `useReviews()` | 課程評價 |
-| `useNotificationPreferences()` | 通知偏好 |
-| `usePushNotifications()` | 推播管理 |
+`useBookings`、`useClasses`、`useReviews`、`useMemberContracts`（唯讀）、`useMemberProfile`、`usePayments`、`useCheckIns`、`useCheckInQr`、`useWorkouts`、`useGoals`、`useMeasurements`、`useIssues`、`useNotificationPreferences`、`usePushNotifications`
 
 ### 工具類
-| Composable | 說明 |
-|------------|------|
-| `useApiError()` | API 錯誤處理 |
-| `useFormValidation()` | 表單驗證 |
-| `useFocusTrap()` | 焦點陷阱（無障礙） |
-| `useOfflineSync()` | 離線同步 |
-| `useToast()` | Toast 通知 |
-| `useSentry()` | 錯誤監控 |
+`useApiError`、`useFormValidation`、`useFocusTrap`（無障礙）、`useOfflineSync`、`useToast`、`useTheme`、`useSentry`
 
 ## 5. 特色功能
 
 ### 5.1 QR Code 入場
-- 整合於首頁
-- 動態生成（含會員代碼、時間戳、合約 ID）
-- **30 秒自動刷新**（含倒數計時器）
-- 手動刷新按鈕
-- 警告狀態（剩餘 < 10 秒）
-- 無障礙標籤支援
+- 整合於首頁；QR 內容為後端簽發的 **HMAC 簽章 token**（`GET /api/member/check-in/qr-token`，效期 30 秒、綁定會員與租戶），櫃台掃描時由後端驗證
+- 每 25 秒自動刷新（頁面可見時），含倒數；token 過期即清除；離線顯示提示（不快取）
+- 手動刷新、剩餘時間警告、無障礙標籤
 
 ### 5.2 離線同步
-- **IndexedDB** 本地資料儲存
-- Service Worker 背景同步
+- **IndexedDB** 寫入請求佇列（見 PWA 功能）
+- Service Worker 預快取與更新檢查
 - 離線狀態指示器
 - 網路恢復自動同步
 
@@ -203,52 +201,17 @@
 ```
 apps/member-app/app/
 ├── assets/             # CSS 與靜態資源
-├── components/         # Mobile UI 元件 (11 個)
-├── composables/        # 邏輯複用 (16 個)
-├── layouts/            # Mobile 佈局（含底部導航欄）
-├── middleware/         # 路由守衛
-│   └── auth.ts         # 認證中介層
-├── pages/              # 應用程式路由 (14 個)
-│   ├── index.vue       # 首頁（QR Code）
-│   ├── login.vue       # 登入頁
-│   ├── bookings.vue    # 預約頁面
-│   ├── contracts.vue   # 合約頁面
-│   ├── profile.vue     # 個人中心
-│   ├── profile/
-│   │   ├── checkins.vue
-│   │   ├── checkins/[id].vue
-│   │   ├── notifications.vue
-│   │   ├── payments.vue
-│   │   ├── security.vue
-│   │   └── support.vue
-│   └── auth/
-│       ├── callback.vue
-│       ├── complete-profile.vue
-│       ├── forgot-password.vue
-│       └── reset-password.vue
-├── plugins/            # 插件
-│   ├── directus.client.ts
-│   ├── offline-sync.client.ts
-│   └── sentry.client.ts
+├── components/         # Mobile UI 元件
+├── composables/        # 邏輯複用
+├── layouts/default.vue # Mobile 佈局（含底部導航欄）
+├── middleware/auth.ts  # 認證守衛
+├── pages/              # index、login、bookings、contracts、auth/、fitness/、profile/
+├── plugins/            # offline-sync.client.ts、sentry.client.ts、theme.client.ts
 ├── schemas/            # Zod 驗證 Schema
-├── types/              # TypeScript 定義
-└── utils/              # 工具函數
+├── types/
+└── utils/
 ```
 
-## 7. 統計摘要
+## 7. 安全性設定
 
-| 類別 | 數量 |
-|------|------|
-| Vue 頁面 | 14 |
-| Composables | 16 |
-| 元件 | 11 |
-| 插件 | 3 |
-| 中介層 | 1 |
-
-## 8. 安全性設定
-
-應用程式配置了以下安全標頭：
-- Content-Security-Policy (CSP)
-- X-Frame-Options
-- X-Content-Type-Options
-- Referrer-Policy
+`nuxt.config.ts` 的 `routeRules` 設定安全標頭：Content-Security-Policy (CSP)、X-Frame-Options (DENY)、X-Content-Type-Options (nosniff)、Referrer-Policy (strict-origin-when-cross-origin)。

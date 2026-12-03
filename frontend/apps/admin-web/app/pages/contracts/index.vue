@@ -19,7 +19,7 @@ const columns = [
   { key: 'member.fullName', label: PAGES.CONTRACTS.MEMBER, slot: 'member' },
   { key: 'plan.name', label: PAGES.CONTRACTS.PLAN },
   { key: 'startDate', label: PAGES.CONTRACTS.PERIOD, slot: 'period', hideOnMobile: true },
-  { key: 'totalAmount', label: PAGES.CONTRACTS.AMOUNT, slot: 'amount', hideOnMobile: true },
+  { key: 'totalAmount', label: PAGES.CONTRACTS.AMOUNT, slot: 'amount', align: 'right' as const, hideOnMobile: true },
   { key: 'paymentStatus', label: PAGES.CONTRACTS.PAYMENT_STATUS, slot: 'paymentStatus' },
   { key: 'status', label: PAGES.CONTRACTS.CONTRACT_STATUS, slot: 'contractStatus' }
 ]
@@ -55,13 +55,6 @@ const stats = ref({ active: 0, expired: 0, draft: 0 })
 
 // Batch selection state
 const selectedIds = ref<string[]>([])
-
-// Stats configuration for StatsGrid
-const statsConfig = computed(() => [
-  { label: PAGES.CONTRACTS.ACTIVE_CONTRACTS, value: stats.value.active, icon: 'check' as const, variant: 'success' as const },
-  { label: PAGES.CONTRACTS.EXPIRED_CONTRACTS, value: stats.value.expired, icon: 'alert' as const, variant: 'error' as const },
-  { label: PAGES.CONTRACTS.DRAFT_CONTRACTS, value: stats.value.draft, icon: 'file' as const, variant: 'default' as const }
-])
 
 // Load contracts
 const loadContracts = async () => {
@@ -120,7 +113,7 @@ const handleExport = async (selected = false) => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="page">
     <!-- Header -->
     <PageHeader
       :title="PAGES.CONTRACTS.TITLE"
@@ -130,34 +123,78 @@ const handleExport = async (selected = false) => {
       action-icon="file-plus"
     />
 
-    <!-- Stats Grid -->
-    <StatsGrid :stats="statsConfig" />
+    <!-- Stats -->
+    <div class="bento stats-bento">
+      <section class="card card-pad span-6">
+        <div class="stat">
+          <span class="stat__label">
+            <span class="stat__icon stat__icon--success">
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="m9 11 3 3L22 4" /></svg>
+            </span>
+            {{ PAGES.CONTRACTS.ACTIVE_CONTRACTS }}
+          </span>
+          <span class="display-number">{{ stats.active }}</span>
+        </div>
+      </section>
+      <section class="card card-pad span-3">
+        <div class="stat">
+          <span class="stat__label">
+            <span class="stat__icon stat__icon--error">
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>
+            </span>
+            {{ PAGES.CONTRACTS.EXPIRED_CONTRACTS }}
+          </span>
+          <span class="stat__value">{{ stats.expired }}</span>
+        </div>
+      </section>
+      <section class="card card-pad span-3">
+        <div class="stat">
+          <span class="stat__label">
+            <span class="stat__icon">
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /></svg>
+            </span>
+            {{ PAGES.CONTRACTS.DRAFT_CONTRACTS }}
+          </span>
+          <span class="stat__value">{{ stats.draft }}</span>
+        </div>
+      </section>
+    </div>
 
     <!-- Filters -->
-    <FilterBar>
+    <FilterBar class="contracts-filter">
       <template #search>
         <input
           v-model="search"
           type="text"
           class="input input-search"
           placeholder="搜尋合約編號、會員姓名..."
+          aria-label="搜尋合約"
           @input="handleSearch"
         />
       </template>
       <template #filters>
-        <select v-model="selectedBranch" class="input filter-select">
+        <select v-model="selectedBranch" class="input filter-select" aria-label="分店">
           <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
           <option v-for="branch in branches" :key="branch.id" :value="branch.id">
             {{ branch.name }}
           </option>
         </select>
-        <select v-model="selectedStatus" class="input filter-select">
-          <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
       </template>
-      <button type="button" class="btn btn-secondary" @click="handleExport()">匯出全部篩選結果</button>
+      <div class="chips status-chips" role="group" aria-label="合約狀態">
+        <button
+          v-for="opt in statusOptions"
+          :key="opt.value"
+          type="button"
+          class="chip"
+          :aria-pressed="selectedStatus === opt.value"
+          @click="selectedStatus = opt.value as ContractStatus | ''"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+      <template #actions>
+        <button type="button" class="btn btn-tinted-gray" @click="handleExport()">匯出全部篩選結果</button>
+      </template>
     </FilterBar>
 
     <!-- Data Table -->
@@ -231,6 +268,7 @@ const handleExport = async (selected = false) => {
       <!-- Payment Status Cell -->
       <template #paymentStatus="{ row }">
         <AppBadge
+          class="badge--dot"
           :label="getPaymentStatusBadge(row.paymentStatus).label"
           :variant="getPaymentStatusBadge(row.paymentStatus).variant"
         />
@@ -239,6 +277,7 @@ const handleExport = async (selected = false) => {
       <!-- Contract Status Cell -->
       <template #contractStatus="{ row }">
         <AppBadge
+          class="badge--dot"
           :label="getContractStatusBadge(row.status).label"
           :variant="getContractStatusBadge(row.status).variant"
         />
@@ -264,13 +303,37 @@ const handleExport = async (selected = false) => {
   min-width: 160px;
 }
 
+.stats-bento {
+  margin-bottom: var(--space-lg);
+}
+
+.stat__icon--success {
+  background: var(--color-success-light);
+  color: var(--color-success-ink);
+}
+
+.stat__icon--error {
+  background: var(--color-error-light);
+  color: var(--color-error-ink);
+}
+
+.contracts-filter { flex-wrap: wrap; }
+.contracts-filter :deep(.search-wrapper) { min-width: 260px; }
+.status-chips {
+  flex: 1 0 100%;
+  order: 3;
+}
+.status-chips .chip[aria-pressed='true'] { background: var(--color-text-primary); color: var(--color-bg-primary); }
+.stats-bento .stat { height: 100%; justify-content: space-between; }
+
 .item-code {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  padding: 4px 10px;
+  font: 600 13px/1.4 var(--font-mono);
+  letter-spacing: 0;
+  padding: 3px 10px;
   background: var(--color-bg-tertiary);
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
 /* Member Cell */
@@ -307,7 +370,7 @@ const handleExport = async (selected = false) => {
 /* Amount */
 .amount {
   font-weight: 600;
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Actions */

@@ -1,27 +1,11 @@
 <script lang="ts">
 import { PAGES, MESSAGES } from '~/constants'
-import { CLASS_CATEGORIES, CLASS_CATEGORY_LABELS } from '~/composables/useClasses'
-
-const categoryOptions = [
-  { value: '', label: '全部類別' },
-  ...CLASS_CATEGORIES.map(code => ({ value: code, label: CLASS_CATEGORY_LABELS[code] }))
-]
 
 const difficultyOptions = [
-  { value: '', label: '全部難度' },
+  { value: '', label: '全部' },
   { value: 'BEGINNER', label: PAGES.CLASSES.DIFFICULTY_BEGINNER },
   { value: 'INTERMEDIATE', label: PAGES.CLASSES.DIFFICULTY_INTERMEDIATE },
   { value: 'ADVANCED', label: PAGES.CLASSES.DIFFICULTY_ADVANCED }
-]
-
-// Table columns configuration
-const columns = [
-  { key: 'name', label: PAGES.CLASSES.NAME, slot: 'class' },
-  { key: 'category', label: PAGES.CLASSES.CATEGORY, slot: 'category', hideOnMobile: true },
-  { key: 'durationMinutes', label: PAGES.CLASSES.DURATION, slot: 'duration' },
-  { key: 'maxCapacity', label: PAGES.CLASSES.MAX_CAPACITY, slot: 'capacity', hideOnMobile: true },
-  { key: 'difficultyLevel', label: PAGES.CLASSES.DIFFICULTY, slot: 'difficulty', hideOnMobile: true },
-  { key: 'branch.name', label: PAGES.CLASSES.BRANCH, hideOnMobile: true }
 ]
 
 </script>
@@ -34,8 +18,9 @@ const columns = [
  * 搜尋、類別與難度篩選在前端進行。
  */
 import { PAGINATION } from '~/constants'
+import { categoryTone } from '~/components/classes/categoryTone'
 import { getDifficultyBadge } from '@gym-nexus/shared'
-import { useClasses, filterClasses, getCategoryLabel, type ApiClass, type ClassCategoryCode, type DifficultyLevel } from '~/composables/useClasses'
+import { useClasses, filterClasses, getCategoryLabel, CLASS_CATEGORIES, type ApiClass, type ClassCategoryCode, type DifficultyLevel } from '~/composables/useClasses'
 
 definePageMeta({
   middleware: 'auth'
@@ -76,232 +61,202 @@ onMounted(async () => {
   ])
 })
 
+// Category chips show how many classes each category holds (ignoring the category filter itself)
+const categoryChips = computed(() => {
+  const base = filterClasses(allClasses.value, { search: search.value, category: '', difficulty: selectedDifficulty.value })
+  return [
+    { value: '' as const, label: '全部', count: base.length },
+    ...CLASS_CATEGORIES.map(code => ({
+      value: code,
+      label: getCategoryLabel(code),
+      count: base.filter(c => c.category === code).length
+    }))
+  ]
+})
+
 const handleRowClick = (classItem: ApiClass) => {
   navigateTo(`/classes/${classItem.id}`)
 }
 </script>
 
 <template>
-  <PageContainer>
-    <!-- Header -->
-    <PageHeader
-      :title="PAGES.CLASSES.TITLE"
-      :description="PAGES.CLASSES.DESCRIPTION"
-      :action-label="PAGES.CLASSES.ADD_CLASS"
-      action-to="/classes/new"
-      action-icon="plus"
-    />
+  <div class="page">
+    <header class="page-header rise">
+      <div>
+        <p class="eyebrow">課程</p>
+        <h1 class="page-header__title">{{ PAGES.CLASSES.TITLE }}</h1>
+        <p class="page-header__subtitle">{{ PAGES.CLASSES.DESCRIPTION }}</p>
+      </div>
+      <div class="page-header__actions">
+        <NuxtLink to="/classes/bookings" class="btn btn-tinted-gray">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
+          {{ PAGES.CLASS_BOOKINGS.TITLE }}
+        </NuxtLink>
+        <NuxtLink to="/classes/new" class="btn btn-primary">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          {{ PAGES.CLASSES.ADD_CLASS }}
+        </NuxtLink>
+      </div>
+    </header>
 
-    <!-- Quick Links -->
-    <div class="quick-links">
-      <NuxtLink to="/classes/bookings" class="quick-link">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
-        </svg>
-        {{ PAGES.CLASS_BOOKINGS.TITLE }}
-      </NuxtLink>
-    </div>
-
-    <!-- Filters -->
-    <FilterBar>
-      <template #search>
-        <input
-          v-model="search"
-          type="text"
-          class="input input-search"
-          :placeholder="PAGES.CLASSES.SEARCH_PLACEHOLDER"
-        />
-      </template>
-      <template #filters>
-        <select v-model="selectedBranch" class="input filter-select">
-          <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
-          <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-            {{ branch.name }}
-          </option>
-        </select>
-        <select v-model="selectedCategory" class="input filter-select">
-          <option v-for="opt in categoryOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-        <select v-model="selectedDifficulty" class="input filter-select">
-          <option v-for="opt in difficultyOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-      </template>
-    </FilterBar>
-
-    <!-- Stats -->
-    <StatsBar :count="filtered.length" :label="MESSAGES.COMMON.MATCHES" />
-
-    <!-- Data Table -->
-    <DataTable
-      :data="pageRows"
-      :columns="columns"
-      :loading="isLoading"
-      :loading-message="MESSAGES.ACTIONS.LOADING"
-      :empty-title="PAGES.CLASSES.NO_CLASSES"
-      :empty-description="PAGES.CLASSES.NO_CLASSES_HINT"
-      empty-icon="bookmark"
-      :empty-action-label="PAGES.CLASSES.ADD_CLASS"
-      empty-action-to="/classes/new"
-      row-clickable
-      show-actions
-      @row-click="handleRowClick"
-    >
-      <!-- Class Cell -->
-      <template #class="{ row }">
-        <div class="class-info">
-          <span class="class-name">{{ row.name }}</span>
-          <span v-if="row.instructor?.fullName" class="class-instructor text-caption text-tertiary">
-            {{ row.instructor.fullName }}
-          </span>
+    <section class="table-card rise" style="--i: 1">
+      <div class="toolbar">
+        <div class="toolbar__row">
+          <div class="search">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+            <input v-model="search" type="text" class="input" :placeholder="PAGES.CLASSES.SEARCH_PLACEHOLDER" aria-label="搜尋課程">
+          </div>
+          <select v-model="selectedBranch" class="select" aria-label="分店">
+            <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
+            <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+              {{ branch.name }}
+            </option>
+          </select>
+          <span class="divider-v" />
+          <span class="footnote">{{ PAGES.CLASSES.DIFFICULTY }}</span>
+          <div class="segmented" role="group" :aria-label="PAGES.CLASSES.DIFFICULTY">
+            <button
+              v-for="opt in difficultyOptions"
+              :key="opt.value"
+              type="button"
+              :aria-pressed="selectedDifficulty === opt.value"
+              @click="selectedDifficulty = opt.value as DifficultyLevel | ''"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
         </div>
-      </template>
-
-      <!-- Category Cell -->
-      <template #category="{ row }">
-        <span v-if="row.category" class="category-badge">{{ getCategoryLabel(row.category) }}</span>
-        <span v-else class="text-tertiary">—</span>
-      </template>
-
-      <!-- Duration Cell -->
-      <template #duration="{ row }">
-        <span class="duration-text">{{ row.durationMinutes }} {{ PAGES.CLASSES.DURATION_MINUTES }}</span>
-      </template>
-
-      <!-- Capacity Cell -->
-      <template #capacity="{ row }">
-        <span class="duration-text">{{ row.maxCapacity }} 人</span>
-      </template>
-
-      <!-- Difficulty Cell -->
-      <template #difficulty="{ row }">
-        <AppBadge
-          :label="getDifficultyBadge(row.difficultyLevel).label"
-          :variant="getDifficultyBadge(row.difficultyLevel).variant"
-        />
-      </template>
-
-      <!-- Actions Cell -->
-      <template #actions="{ row }">
-        <div class="actions-row">
-          <NuxtLink :to="`/classes/${row.id}`" class="action-btn" title="查看詳情" @click.stop>
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-          </NuxtLink>
-          <NuxtLink :to="`/classes/${row.id}/edit`" class="action-btn" title="編輯" @click.stop>
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-              <path d="m15 5 4 4" />
-            </svg>
-          </NuxtLink>
+        <div class="chips" role="group" aria-label="課程類別">
+          <button
+            v-for="chip in categoryChips"
+            :key="chip.value"
+            type="button"
+            class="chip"
+            :aria-pressed="selectedCategory === chip.value"
+            @click="selectedCategory = chip.value"
+          >
+            {{ chip.label }} <span class="chip__count">{{ chip.count }}</span>
+          </button>
         </div>
-      </template>
+      </div>
 
-      <!-- Pagination -->
-      <template #footer>
-        <DataPagination
-          v-model="currentPage"
-          :total-pages="totalPages"
-          :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
-          :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
-        />
-      </template>
-    </DataTable>
-  </PageContainer>
+      <div v-if="isLoading" class="state-block" role="status">
+        <div v-for="n in 5" :key="n" class="skeleton" style="height: 44px" />
+      </div>
+      <div v-else-if="pageRows.length === 0" class="empty-state">
+        <h2 class="empty-state__title">{{ PAGES.CLASSES.NO_CLASSES }}</h2>
+        <p class="empty-state__desc">{{ PAGES.CLASSES.NO_CLASSES_HINT }}</p>
+        <NuxtLink to="/classes/new" class="btn btn-primary">{{ PAGES.CLASSES.ADD_CLASS }}</NuxtLink>
+      </div>
+      <div v-else class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ PAGES.CLASSES.NAME }}</th>
+              <th class="hide-mobile">{{ PAGES.CLASSES.CATEGORY }}</th>
+              <th class="col-num">{{ PAGES.CLASSES.DURATION }}</th>
+              <th class="col-num hide-mobile">{{ PAGES.CLASSES.MAX_CAPACITY }}</th>
+              <th class="hide-mobile">{{ PAGES.CLASSES.DIFFICULTY }}</th>
+              <th class="hide-mobile">{{ PAGES.CLASSES.BRANCH }}</th>
+              <th><span class="sr-only">操作</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in pageRows" :key="row.id" class="clickable-row" @click="handleRowClick(row)">
+              <td>
+                <div class="cell">
+                  <span class="thumb" :class="`cat--${categoryTone(row.category)}`" aria-hidden="true">{{ row.name.slice(0, 1) }}</span>
+                  <span class="cell__main">
+                    <span class="cell__title">{{ row.name }}</span>
+                    <span v-if="row.instructor?.fullName" class="cell__sub">{{ row.instructor.fullName }}</span>
+                  </span>
+                </div>
+              </td>
+              <td class="hide-mobile">
+                <span v-if="row.category" class="cat" :class="`cat--${categoryTone(row.category)}`">{{ getCategoryLabel(row.category) }}</span>
+                <span v-else class="text-tertiary">—</span>
+              </td>
+              <td class="col-num">{{ row.durationMinutes }} {{ PAGES.CLASSES.DURATION_MINUTES }}</td>
+              <td class="col-num hide-mobile">{{ row.maxCapacity }} 人</td>
+              <td class="hide-mobile">
+                <AppBadge
+                  :label="getDifficultyBadge(row.difficultyLevel).label"
+                  :variant="getDifficultyBadge(row.difficultyLevel).variant"
+                />
+              </td>
+              <td class="text-secondary hide-mobile">{{ row.branch?.name || '—' }}</td>
+              <td>
+                <div class="row-actions">
+                  <NuxtLink :to="`/classes/${row.id}`" class="act" title="查看詳情" aria-label="查看詳情" @click.stop>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </svg>
+                  </NuxtLink>
+                  <NuxtLink :to="`/classes/${row.id}/edit`" class="act" title="編輯" aria-label="編輯" @click.stop>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                      <path d="m15 5 4 4" />
+                    </svg>
+                  </NuxtLink>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-footer">
+        <span>共 <strong class="num">{{ filtered.length }}</strong> 筆符合條件</span>
+        <span class="pager">
+          <button type="button" class="btn btn-ghost btn-small" :disabled="currentPage <= 1" @click="currentPage--">{{ MESSAGES.ACTIONS.PREV_PAGE }}</button>
+          <span class="num">第 {{ currentPage }} / {{ totalPages }} 頁</span>
+          <button type="button" class="btn btn-secondary btn-small" :disabled="currentPage >= totalPages" @click="currentPage++">{{ MESSAGES.ACTIONS.NEXT_PAGE }}</button>
+        </span>
+      </div>
+    </section>
+  </div>
 </template>
 
 <style scoped>
-.filter-select {
-  min-width: 140px;
-}
+.cat { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cat--lavender { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.cat--peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.cat--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.cat--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 
-/* Quick Links */
-.quick-links {
-  display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-  flex-wrap: wrap;
-}
+.thumb { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 15px; font-weight: 700; flex-shrink: 0; }
+.cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cell__main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cell__title { font-weight: 600; line-height: 1.3; }
+.cell__sub { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 
-.quick-link {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-full);
-  box-shadow: var(--shadow-sm);
-  color: var(--color-text-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  transition: all var(--duration-fast) var(--ease-out);
+.row-actions { display: flex; gap: 2px; justify-content: flex-end; }
+.act {
+  width: 34px; height: 34px; border-radius: 50%; border: 0; display: grid; place-items: center; background: transparent;
+  color: var(--color-text-secondary); cursor: pointer; text-decoration: none;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
 }
+.act:hover { background: var(--color-accent-light); color: var(--color-accent); }
 
-.quick-link:hover {
-  background: var(--color-accent-light);
-  color: var(--color-accent);
-}
+.toolbar { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; }
+.toolbar__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.toolbar .search { flex: 1; min-width: 260px; max-width: 420px; }
+.toolbar .select { width: auto; min-width: 150px; border-radius: 99px; height: 40px; }
+.divider-v { width: 1px; height: 20px; background: var(--color-divider); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.class-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
+.clickable-row { cursor: pointer; }
+.table-scroll { overflow-x: auto; }
+.state-block { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.pager { display: flex; align-items: center; gap: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.class-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-.class-instructor {
-  font-size: 12px;
-}
-
-.category-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  border-radius: var(--radius-full);
-  background: var(--color-accent-light);
-  color: var(--color-accent);
-}
-
-.duration-text {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.actions-row {
-  display: flex;
-  gap: var(--space-xs);
-}
-
-.action-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-secondary);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.action-btn:hover {
-  background: var(--color-accent-light);
-  color: var(--color-accent);
+@media (max-width: 768px) {
+  .hide-mobile { display: none; }
 }
 </style>

@@ -62,7 +62,7 @@ jobs:
           INSERT INTO leave_balances(employee_id, year, leave_type, total_days) SELECT id, 2026, 'ANNUAL', -1 FROM emp;
           SQL
           for pass in 1 2; do
-            for migration in ../drizzle/migrations/000[45678]_*.sql; do
+            for migration in ../drizzle/migrations/000[4-9]_*.sql; do
               psql "$upgrade_url" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
             done
           done

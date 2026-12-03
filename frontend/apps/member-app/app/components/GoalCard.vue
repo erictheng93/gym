@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Goal Card Component
- * Displays a fitness goal with progress
+ * Displays a fitness goal with a progress ring
  */
 import type { Goal } from '../composables/useGoals'
 import { GOAL_TYPES, GOAL_STATUSES } from '../schemas/goal.schema'
@@ -16,22 +16,25 @@ const emit = defineEmits<{
 
 const { calculateProgress } = useGoals()
 
-const progress = computed(() => calculateProgress(props.goal))
+const progress = computed(() => Math.round(Math.min(100, Math.max(0, calculateProgress(props.goal)))))
 
 const goalTypeLabel = computed(() => GOAL_TYPES[props.goal.goal_type] || props.goal.goal_type)
 const statusLabel = computed(() => GOAL_STATUSES[props.goal.status] || props.goal.status)
 
-const statusColor = computed(() => {
-  switch (props.goal.status) {
-    case 'ACHIEVED': return 'success'
-    case 'ABANDONED': return 'muted'
-    default: return 'primary'
-  }
-})
+const TYPE_STYLE: Record<string, { badge: string; color: string }> = {
+  WEIGHT_LOSS: { badge: 'badge-accent', color: 'var(--color-accent)' },
+  MUSCLE_GAIN: { badge: 'badge-purple', color: 'var(--color-purple)' },
+  BODY_SHAPE: { badge: 'badge-teal', color: 'var(--color-teal)' },
+  HEALTH: { badge: 'badge-success', color: 'var(--color-success)' },
+}
+const typeStyle = computed(() => TYPE_STYLE[props.goal.goal_type] ?? { badge: '', color: 'var(--color-text-secondary)' })
+
+const CIRCUMFERENCE = 2 * Math.PI * 25
+const dashOffset = computed(() => CIRCUMFERENCE * (1 - progress.value / 100))
 
 const targetDescription = computed(() => {
   const target = props.goal.target_value
-  return (target?.description as string) || '-'
+  return (target?.description as string) || props.goal.notes || '-'
 })
 
 const handleClick = () => {
@@ -40,122 +43,115 @@ const handleClick = () => {
 </script>
 
 <template>
-  <div class="goal-card" @click="handleClick">
-    <div class="goal-header">
-      <span class="goal-type">{{ goalTypeLabel }}</span>
-      <span class="goal-status" :class="`status-${statusColor}`">
-        {{ statusLabel }}
-      </span>
+  <div
+    class="card card-interactive goal-card"
+    role="button"
+    tabindex="0"
+    @click="handleClick"
+    @keydown.enter.prevent="handleClick"
+    @keydown.space.prevent="handleClick"
+  >
+    <div class="ring-wrap">
+      <svg class="ring" style="--size: 56px; --stroke: 6px" viewBox="0 0 56 56" aria-hidden="true">
+        <circle class="ring-track" cx="28" cy="28" r="25" />
+        <circle
+          class="ring-fill"
+          :style="{ stroke: typeStyle.color, '--len': CIRCUMFERENCE }"
+          cx="28"
+          cy="28"
+          r="25"
+          :stroke-dasharray="CIRCUMFERENCE"
+          :stroke-dashoffset="dashOffset"
+          transform="rotate(-90 28 28)"
+        />
+      </svg>
+      <span class="ring-num">{{ progress }}<small>%</small></span>
     </div>
-    <h3 class="goal-target">{{ targetDescription }}</h3>
-    <GoalProgressBar
-      v-if="goal.status === 'IN_PROGRESS'"
-      :progress="progress"
-      :color="statusColor"
-    />
-    <div class="goal-footer">
-      <span v-if="goal.target_date" class="goal-date">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <div class="goal-main">
+      <div class="goal-meta">
+        <span class="badge" :class="typeStyle.badge">{{ goalTypeLabel }}</span>
+        <span class="badge badge--dot">{{ statusLabel }}</span>
+      </div>
+      <h3 class="goal-target">{{ targetDescription }}</h3>
+      <p v-if="goal.target_date" class="goal-date">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
           <line x1="16" y1="2" x2="16" y2="6" />
           <line x1="8" y1="2" x2="8" y2="6" />
           <line x1="3" y1="10" x2="21" y2="10" />
         </svg>
-        目標日期：{{ goal.target_date }}
-      </span>
-      <svg
-        class="arrow-icon"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-      >
-        <polyline points="9 18 15 12 9 6" />
-      </svg>
+        <span>目標日期 {{ goal.target_date }}</span>
+      </p>
     </div>
+    <svg class="chev" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
   </div>
 </template>
 
 <style scoped>
 .goal-card {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.goal-card:active {
-  background-color: var(--color-border);
-}
-
-.goal-header {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 14px;
+  padding: 16px;
+  min-height: 44px;
+  cursor: pointer;
 }
 
-.goal-type {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-primary);
-  background-color: rgba(16, 185, 129, 0.1);
-  padding: 4px 10px;
-  border-radius: 12px;
+.ring-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
 }
 
-.goal-status {
-  font-size: 11px;
+.ring-num {
+  position: absolute;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+
+.ring-num small {
+  font-size: 9px;
   font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 10px;
-}
-
-.status-primary {
-  background-color: rgba(16, 185, 129, 0.1);
-  color: var(--color-primary);
-}
-
-.status-success {
-  background-color: rgba(34, 197, 94, 0.1);
-  color: #16a34a;
-}
-
-.status-muted {
-  background-color: var(--color-border);
   color: var(--color-text-secondary);
+  margin-left: 1px;
+}
+
+.goal-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.goal-meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .goal-target {
-  font-size: 15px;
+  font-size: var(--fs-body);
   font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
-  line-height: 1.4;
-}
-
-.goal-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 4px;
+  margin: 8px 0 2px;
+  line-height: 1.35;
+  color: var(--color-text-primary);
 }
 
 .goal-date {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text-tertiary);
+  gap: 5px;
+  font-size: var(--fs-footnote);
+  color: var(--color-text-secondary);
+  margin: 0;
 }
 
-.arrow-icon {
-  color: var(--color-text-tertiary);
+.chev {
+  color: var(--color-text-quaternary);
+  flex-shrink: 0;
 }
 </style>

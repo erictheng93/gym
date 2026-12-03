@@ -5,7 +5,7 @@ import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { db, members, contracts, membershipPlans, MEMBER_STATUS } from '../db/index.js';
 import { eq, and, or, ilike, sql, desc, asc, inArray } from 'drizzle-orm';
-import { requireAuth, requireTenant } from '../middleware/index.js';
+import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranchIds, getTenantBranches } from '../utils/tenant-cache.js';
 import { exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
@@ -360,7 +360,8 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
   return c.json({ success: true, data: updatedMember });
 });
 
-app.delete('/:id', async (c) => {
+// Suspends the member; front-desk and coach roles may not
+app.delete('/:id', requireRole('super_admin', 'admin', 'manager'), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 

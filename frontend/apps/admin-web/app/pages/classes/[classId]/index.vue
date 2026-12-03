@@ -11,6 +11,7 @@ import { PAGES } from '~/constants'
 import { getDifficultyBadge } from '@gym-nexus/shared'
 import { getCategoryLabel, type ApiClassDetail, type ApiClassSession } from '~/composables/useClasses'
 import BookSessionPanel from '~/components/classes/BookSessionPanel.vue'
+import { categoryTone } from '~/components/classes/categoryTone'
 
 definePageMeta({
   middleware: 'auth'
@@ -74,6 +75,24 @@ const submitSchedule = async () => {
   }
 }
 
+// Week view runs Monday → Sunday; each cell lists that day's slots
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]
+const weekColumns = computed(() =>
+  WEEK_ORDER.map(day => ({
+    day,
+    label: WEEKDAYS[day],
+    slots: (classItem.value?.schedules ?? []).filter(slot => slot.dayOfWeek === day)
+  }))
+)
+const tone = computed(() => categoryTone(classItem.value?.category))
+
+const sessionDay = (date: string) => {
+  const [y, m, d] = date.split('-').map(Number)
+  return { month: `${m} 月`, day: d, weekday: WEEKDAYS[new Date(y!, (m ?? 1) - 1, d).getDay()] }
+}
+const fillPercent = (session: ApiClassSession) =>
+  session.maxCapacity ? Math.min(100, Math.round(((session.currentCount ?? 0) / session.maxCapacity) * 100)) : 0
+
 const onBooked = async () => {
   bookingSessionId.value = null
   sessions.value = await fetchSessions(classId.value)
@@ -81,27 +100,68 @@ const onBooked = async () => {
 </script>
 
 <template>
-  <PageContainer>
-    <div v-if="isLoading" class="state-text">載入中…</div>
-    <div v-else-if="!classItem" class="state-text">找不到此課程</div>
+  <div class="page">
+    <div v-if="isLoading" class="card card-pad loading" role="status" aria-label="載入中">
+      <div class="skeleton" style="height: 28px; width: 40%" />
+      <div class="skeleton" style="height: 120px" />
+    </div>
+    <div v-else-if="!classItem" class="card empty-state">
+      <h2 class="empty-state__title">找不到此課程</h2>
+      <NuxtLink to="/classes" class="btn btn-secondary">返回課程管理</NuxtLink>
+    </div>
     <template v-else>
-      <PageHeader
-        :title="classItem.name"
-        :description="classItem.description || PAGES.CLASSES.DESCRIPTION"
-        action-label="編輯課程"
-        :action-to="`/classes/${classItem.id}/edit`"
-        action-icon="settings"
-      />
+      <div class="crumb">
+        <NuxtLink to="/classes" class="pill-link">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+          {{ PAGES.CLASSES.TITLE }}
+        </NuxtLink>
+      </div>
 
-      <div class="bento">
+      <header class="page-header rise">
+        <div>
+          <p class="eyebrow">
+            課程
+            <template v-if="classItem.category">
+              · <span class="cat" :class="`cat--${tone}`">{{ getCategoryLabel(classItem.category) }}</span>
+            </template>
+          </p>
+          <h1 class="page-header__title">{{ classItem.name }}</h1>
+          <p class="page-header__subtitle">{{ classItem.description || PAGES.CLASSES.DESCRIPTION }}</p>
+        </div>
+        <div class="page-header__actions">
+          <NuxtLink to="/classes/bookings" class="btn btn-tinted-gray">{{ PAGES.CLASS_BOOKINGS.TITLE }}</NuxtLink>
+          <NuxtLink :to="`/classes/${classItem.id}/edit`" class="btn btn-primary">編輯課程</NuxtLink>
+        </div>
+      </header>
+
+      <div class="bento hero-grid">
         <!-- Info -->
-        <section class="card info-card">
-          <h3 class="card-title">課程資訊</h3>
-          <dl class="info-grid">
-            <dt>類別</dt><dd>{{ getCategoryLabel(classItem.category) }}</dd>
-            <dt>難度</dt><dd>{{ getDifficultyBadge(classItem.difficultyLevel).label }}</dd>
-            <dt>時長</dt><dd>{{ classItem.durationMinutes }} 分鐘</dd>
-            <dt>人數上限</dt><dd>{{ classItem.maxCapacity }} 人</dd>
+        <section class="card span-5 rise" style="--i: 1">
+          <div class="banner" :class="`banner--${tone}`">
+            <div class="banner__pair">
+              <div>
+                <span class="lbl">課程時長</span>
+                <span class="display-number">{{ classItem.durationMinutes }}<small>分鐘</small></span>
+              </div>
+              <div>
+                <span class="lbl">人數上限</span>
+                <span class="display-number">{{ classItem.maxCapacity }}<small>人</small></span>
+              </div>
+            </div>
+          </div>
+          <dl class="dl">
+            <dt>類別</dt>
+            <dd>
+              <span v-if="classItem.category" class="cat" :class="`cat--${tone}`">{{ getCategoryLabel(classItem.category) }}</span>
+              <template v-else>—</template>
+            </dd>
+            <dt>難度</dt>
+            <dd>
+              <AppBadge
+                :label="getDifficultyBadge(classItem.difficultyLevel).label"
+                :variant="getDifficultyBadge(classItem.difficultyLevel).variant"
+              />
+            </dd>
             <dt>分店</dt><dd>{{ classItem.branch?.name || '—' }}</dd>
             <dt>教練</dt><dd>{{ classItem.instructor?.fullName || '未指定' }}</dd>
             <dt>扣堂</dt><dd>{{ classItem.requiresCount ? `每次 ${classItem.countDeduction ?? 1} 堂` : '不扣堂' }}</dd>
@@ -109,254 +169,194 @@ const onBooked = async () => {
         </section>
 
         <!-- Weekly schedule -->
-        <section class="card">
-          <div class="card-head">
-            <h3 class="card-title">{{ PAGES.CLASS_SCHEDULE.TITLE }}</h3>
-            <button type="button" class="btn btn-secondary btn-small" @click="showScheduleForm = !showScheduleForm">
+        <section class="card card-pad span-7 rise" style="--i: 2">
+          <div class="card__header">
+            <h2 class="card__title">{{ PAGES.CLASS_SCHEDULE.TITLE }}</h2>
+            <button type="button" class="btn btn-secondary btn-small" :aria-expanded="showScheduleForm" @click="showScheduleForm = !showScheduleForm">
               {{ PAGES.CLASS_SCHEDULE.ADD_SCHEDULE }}
             </button>
           </div>
 
           <form v-if="showScheduleForm" class="schedule-form" @submit.prevent="submitSchedule">
-            <label>
-              {{ PAGES.CLASS_SCHEDULE.DAY_OF_WEEK }}
-              <select v-model.number="scheduleForm.dayOfWeek" class="input">
+            <label class="field">
+              <span class="field__label">{{ PAGES.CLASS_SCHEDULE.DAY_OF_WEEK }}</span>
+              <select v-model.number="scheduleForm.dayOfWeek" class="select">
                 <option v-for="(label, i) in WEEKDAYS" :key="i" :value="i">{{ label }}</option>
               </select>
             </label>
-            <label>
-              {{ PAGES.CLASS_SCHEDULE.START_TIME }}
+            <label class="field">
+              <span class="field__label">{{ PAGES.CLASS_SCHEDULE.START_TIME }}</span>
               <input v-model="scheduleForm.startTime" type="time" class="input" required />
             </label>
-            <label>
-              {{ PAGES.CLASS_SCHEDULE.END_TIME }}
+            <label class="field">
+              <span class="field__label">{{ PAGES.CLASS_SCHEDULE.END_TIME }}</span>
               <input v-model="scheduleForm.endTime" type="time" class="input" required />
             </label>
-            <label>
-              {{ PAGES.CLASS_SCHEDULE.ROOM }}
+            <label class="field">
+              <span class="field__label">{{ PAGES.CLASS_SCHEDULE.ROOM }}</span>
               <input v-model="scheduleForm.room" type="text" class="input" placeholder="選填" />
             </label>
-            <p v-if="scheduleError" class="form-error">{{ scheduleError }}</p>
+            <p v-if="scheduleError" class="field__error full" role="alert">{{ scheduleError }}</p>
             <div class="schedule-actions">
               <button type="submit" class="btn btn-primary btn-small" :disabled="scheduleSubmitting">儲存排程</button>
             </div>
           </form>
 
-          <ul v-if="classItem.schedules.length" class="slot-list">
-            <li v-for="slot in classItem.schedules" :key="slot.id" class="slot-item">
-              <span class="slot-day">{{ WEEKDAYS[slot.dayOfWeek] }}</span>
-              <span>{{ slot.startTime.slice(0, 5) }}–{{ slot.endTime.slice(0, 5) }}</span>
-              <span v-if="slot.room" class="text-tertiary">{{ slot.room }}</span>
-            </li>
-          </ul>
+          <div v-if="classItem.schedules.length" class="week">
+            <div v-for="col in weekColumns" :key="col.day" class="week__col">
+              <span class="week__day">{{ col.label }}</span>
+              <div v-if="!col.slots.length" class="week__cell" />
+              <div v-for="slot in col.slots" :key="slot.id" class="block" :class="`cat--${tone}`">
+                <div>
+                  <strong>{{ slot.startTime.slice(0, 5) }}</strong>
+                  <span class="block__to">至 {{ slot.endTime.slice(0, 5) }}</span>
+                </div>
+                <span>{{ slot.room }}</span>
+              </div>
+            </div>
+          </div>
           <p v-else class="empty-text">{{ PAGES.CLASS_SCHEDULE.NO_SCHEDULES }}</p>
-          <p class="hint-text">
-            <span class="not-available-badge">尚未開放</span>
+          <p class="hint">
+            <span class="badge">尚未開放</span>
             依排程自動產生場次、修改或刪除排程尚未提供
           </p>
         </section>
       </div>
 
       <!-- Sessions -->
-      <section class="card sessions-card">
-        <div class="card-head">
-          <h3 class="card-title">未來 14 天場次</h3>
-          <NuxtLink to="/classes/bookings" class="btn btn-ghost btn-small">{{ PAGES.CLASS_BOOKINGS.TITLE }}</NuxtLink>
-        </div>
-        <ul v-if="sessions.length" class="session-list">
-          <li v-for="session in sessions" :key="session.id" class="session-item">
-            <div class="session-row">
-              <div class="session-when">
-                <strong>{{ session.sessionDate }}</strong>
-                <span>{{ session.startTime.slice(0, 5) }}–{{ session.endTime.slice(0, 5) }}</span>
-                <span v-if="session.room" class="text-tertiary">{{ session.room }}</span>
-              </div>
-              <div class="session-meta">
-                <span class="text-secondary">{{ session.currentCount ?? 0 }} / {{ session.maxCapacity }} 人</span>
-                <span v-if="session.waitlistCount" class="text-tertiary">候補 {{ session.waitlistCount }}</span>
-                <AppBadge
-                  :label="SESSION_STATUS_LABELS[session.sessionStatus ?? 'SCHEDULED'] ?? session.sessionStatus ?? ''"
-                  :variant="session.sessionStatus === 'CANCELLED' ? 'default' : 'success'"
-                />
-                <button
-                  v-if="session.sessionStatus === 'SCHEDULED'"
-                  type="button"
-                  class="btn btn-secondary btn-small"
-                  @click="bookingSessionId = bookingSessionId === session.id ? null : session.id"
-                >
-                  {{ PAGES.CLASS_BOOKINGS.BOOK_CLASS }}
-                </button>
-              </div>
-            </div>
+      <div class="section-header">
+        <h2>未來 14 天場次</h2>
+        <NuxtLink to="/classes/bookings">{{ PAGES.CLASS_BOOKINGS.TITLE }}</NuxtLink>
+      </div>
+      <section v-if="sessions.length" class="list sess rise" style="--i: 3">
+        <template v-for="session in sessions" :key="session.id">
+          <div class="list-row" :class="{ 'is-cancel': session.sessionStatus === 'CANCELLED' }">
+            <span class="date-tile">
+              <small>{{ sessionDay(session.sessionDate).month }}</small>
+              <b>{{ sessionDay(session.sessionDate).day }}</b>
+            </span>
+            <span class="list-row__main cell__main">
+              <span class="cell__title">{{ sessionDay(session.sessionDate).weekday }} {{ session.startTime.slice(0, 5) }}–{{ session.endTime.slice(0, 5) }}</span>
+              <span class="cell__sub">{{ session.sessionDate }}<template v-if="session.room"> · {{ session.room }}</template></span>
+            </span>
+            <span class="cap">
+              <span class="cap__top">
+                <span><strong>{{ session.currentCount ?? 0 }}</strong> / {{ session.maxCapacity }} 人</span>
+                <span v-if="session.waitlistCount">候補 {{ session.waitlistCount }}</span>
+              </span>
+              <span class="progress" role="progressbar" :aria-valuenow="fillPercent(session)" aria-valuemin="0" aria-valuemax="100" aria-label="預約人數">
+                <span :style="{ width: `${fillPercent(session)}%`, background: fillPercent(session) >= 100 ? 'var(--color-warning)' : 'var(--color-accent)' }" />
+              </span>
+            </span>
+            <AppBadge
+              :label="SESSION_STATUS_LABELS[session.sessionStatus ?? 'SCHEDULED'] ?? session.sessionStatus ?? ''"
+              :variant="session.sessionStatus === 'CANCELLED' ? 'default' : 'success'"
+            />
+            <button
+              v-if="session.sessionStatus === 'SCHEDULED'"
+              type="button"
+              class="btn btn-secondary btn-small book-btn"
+              :aria-expanded="bookingSessionId === session.id"
+              @click="bookingSessionId = bookingSessionId === session.id ? null : session.id"
+            >
+              {{ PAGES.CLASS_BOOKINGS.BOOK_CLASS }}
+            </button>
+            <span v-else class="book-btn" />
+          </div>
+          <div v-if="bookingSessionId === session.id" class="panel-wrap">
             <BookSessionPanel
-              v-if="bookingSessionId === session.id"
               :session="session"
               :class-name="classItem.name"
               @booked="onBooked"
               @close="bookingSessionId = null"
             />
-          </li>
-        </ul>
-        <p v-else class="empty-text">未來 14 天沒有場次</p>
+          </div>
+        </template>
+      </section>
+      <section v-else class="card card-pad">
+        <p class="empty-text">未來 14 天沒有場次</p>
       </section>
     </template>
-  </PageContainer>
+  </div>
 </template>
 
 <style scoped>
-.state-text {
-  padding: var(--space-xl);
-  color: var(--color-text-secondary);
-}
+.loading { display: flex; flex-direction: column; gap: var(--space-md); }
 
-.bento {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
+.crumb { margin-bottom: 8px; }
+.pill-link {
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; margin-left: -10px;
+  border-radius: 99px; font-size: 14px; font-weight: 600; color: var(--color-accent); text-decoration: none;
+  transition: background-color var(--duration-fast);
 }
+.pill-link:hover { background: var(--color-accent-light); }
 
-.card {
-  padding: var(--space-lg);
-  border-radius: var(--radius-2xl, 20px);
-}
+.cat { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.cat--lavender { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.cat--peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.cat--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.cat--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 
-.card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-md);
-  margin-bottom: var(--space-md);
-}
+.cell__main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cell__title { font-weight: 600; line-height: 1.3; }
+.cell__sub { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 
-.card-title {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--color-text-primary);
+.hero-grid { align-items: stretch; margin-bottom: var(--space-md); }
+.banner {
+  padding: 22px 24px 24px; border-radius: var(--radius-xl) var(--radius-xl) 0 0; margin-bottom: 4px;
+  display: flex; justify-content: space-between; gap: 16px; align-items: flex-end;
 }
+.banner--lavender { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.banner--peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.banner--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.banner--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.banner .display-number { font-size: 56px; color: inherit; }
+.banner .display-number small { color: inherit; opacity: 0.8; }
+.banner .lbl { display: block; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.banner__pair { display: flex; gap: 36px; }
 
-.info-card .card-title {
-  margin-bottom: var(--space-md);
-}
-
-.info-grid {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--space-sm) var(--space-lg);
-  margin: 0;
-  font-size: 14px;
-}
-
-.info-grid dt {
-  color: var(--color-text-secondary);
-}
-
-.info-grid dd {
-  margin: 0;
-  color: var(--color-text-primary);
-}
+.dl { display: grid; grid-template-columns: auto 1fr; gap: 0; margin: 0; padding: 0 20px 8px; }
+.dl dt, .dl dd { margin: 0; padding: 12px 0; min-height: 46px; display: flex; align-items: center; }
+.dl dt { padding-right: 24px; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.dl dd { justify-content: flex-end; font-weight: 500; text-align: right; }
+.dl dt:not(:first-of-type), .dl dd:not(:first-of-type) { border-top: 1px solid var(--color-divider); }
 
 .schedule-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm) var(--space-md);
-  margin-bottom: var(--space-md);
-  padding: var(--space-md);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-xl);
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md);
+  margin-bottom: var(--space-md); padding: var(--space-md); background: var(--color-bg-quaternary); border-radius: var(--radius-lg);
 }
+.schedule-form .full { grid-column: 1 / -1; margin: 0; }
+.schedule-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 
-.schedule-form label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.week__col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.week__day { text-align: center; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); }
+.week__cell { height: 132px; border-radius: 14px; background: var(--color-bg-quaternary); }
+.block { height: 132px; border-radius: 14px; padding: 10px 10px 12px; display: flex; flex-direction: column; justify-content: space-between; }
+.block strong { display: block; font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.block span { font-size: 12px; font-weight: 500; }
+.block__to { opacity: 0.85; }
+.hint { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: var(--color-text-secondary); }
+.empty-text { margin: 0; font-size: 14px; color: var(--color-text-secondary); }
 
-.schedule-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: flex-end;
+.sess { --divider-inset: 0px; }
+.sess .list-row { padding: 12px 20px; min-height: 72px; gap: 16px; }
+.date-tile {
+  width: 48px; height: 52px; border-radius: 14px; background: var(--color-bg-tertiary); flex-shrink: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1;
 }
-
-.form-error {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-error);
-}
-
-.slot-list,
-.session-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.slot-item {
-  display: flex;
-  gap: var(--space-md);
-  font-size: 14px;
-  color: var(--color-text-primary);
-}
-
-.slot-day {
-  font-weight: 600;
-  min-width: 40px;
-}
-
-.session-item {
-  padding: var(--space-sm) 0;
-}
-
-.session-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-md);
-  flex-wrap: wrap;
-}
-
-.session-when,
-.session-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  font-size: 14px;
-}
-
-.empty-text {
-  margin: 0;
-  font-size: 14px;
-  color: var(--color-text-tertiary);
-}
-
-.hint-text {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin: var(--space-md) 0 0;
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.not-available-badge {
-  padding: 2px 10px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
+.date-tile b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.date-tile small { font-size: 11px; font-weight: 600; color: var(--color-text-secondary); }
+.cap { width: 160px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cap__top { display: flex; justify-content: space-between; color: var(--color-text-secondary); }
+.cap__top strong { color: var(--color-text-primary); }
+.book-btn { width: 92px; flex-shrink: 0; }
+.sess .list-row.is-cancel .cell__title { color: var(--color-text-secondary); text-decoration: line-through; }
+.panel-wrap { padding: 0 20px 16px; }
 
 @media (max-width: 900px) {
-  .bento {
-    grid-template-columns: 1fr;
-  }
+  .hero-grid > .span-5, .hero-grid > .span-7 { grid-column: 1 / -1; }
+  .week { grid-template-columns: repeat(7, minmax(56px, 1fr)); overflow-x: auto; }
+  .sess .list-row { flex-wrap: wrap; }
 }
 </style>

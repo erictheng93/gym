@@ -209,68 +209,49 @@ const getReviewSessionDate = (booking: Booking | null): string => {
   return formatDateLocal(dateStr)
 }
 
+const isSessionFullNow = computed(() =>
+  (selectedSession.value?.current_count || 0) >= (selectedSession.value?.class?.max_capacity || 0))
+const capacity = computed(() => selectedSession.value?.class?.max_capacity || 0)
+const spotsLeft = computed(() => Math.max(0, capacity.value - (selectedSession.value?.current_count || 0)))
+const capPercent = computed(() => capacity.value ? Math.round((1 - spotsLeft.value / capacity.value) * 100) : 100)
+// 剩餘 <= 20% 轉橘色警示
+const capLow = computed(() => !capacity.value || spotsLeft.value / capacity.value <= 0.2)
+
 const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
 </script>
 
 <template>
-  <div class="bookings-page">
-    <!-- Header -->
-    <header class="page-header">
-      <h1 class="page-title">課程預約</h1>
-    </header>
+  <div class="page--mobile">
+    <header class="hd rise"><h1 class="large-title">課程預約</h1></header>
 
-    <!-- Success Message -->
     <Transition name="slide-down">
-      <div v-if="successMessage" class="success-toast">
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-          <polyline points="22 4 12 14.01 9 11.01" />
-        </svg>
+      <div v-if="successMessage" class="alert success-toast" role="status">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="m22 4-10 10-3-3" /></svg>
         {{ successMessage }}
       </div>
     </Transition>
 
-    <!-- Tab Switcher -->
-    <div class="tab-switcher">
-      <button
-        class="tab-button"
-        :class="{ active: activeTab === 'schedule' }"
-        @click="activeTab = 'schedule'"
-      >
-        課程時間表
-      </button>
-      <button
-        class="tab-button"
-        :class="{ active: activeTab === 'my-bookings' }"
-        @click="activeTab = 'my-bookings'"
-      >
+    <div class="segmented sb rise" style="--i:1" role="tablist">
+      <button type="button" role="tab" :aria-selected="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
+      <button type="button" role="tab" :aria-selected="activeTab === 'my-bookings'" @click="activeTab = 'my-bookings'">
         我的預約
-        <span v-if="upcomingBookings.length > 0" class="badge">
-          {{ upcomingBookings.length }}
-        </span>
+        <span v-if="upcomingBookings.length > 0" class="seg-count">{{ upcomingBookings.length }}</span>
       </button>
     </div>
 
-    <!-- Loading State -->
-    <div v-if="isLoading" class="loading-state">
-      <div class="spinner"></div>
+    <div v-if="isLoading" class="loading-state" role="status">
+      <div class="spin" />
       <p>載入中...</p>
     </div>
 
-    <!-- Schedule Tab -->
     <div v-else-if="activeTab === 'schedule'" class="tab-content">
-      <WeeklySchedule
-        :sessions="upcomingSessions"
-        @select-session="handleSelectSession"
-      />
+      <WeeklySchedule :sessions="upcomingSessions" @select-session="handleSelectSession" />
     </div>
 
-    <!-- My Bookings Tab -->
     <div v-else class="tab-content">
-      <!-- Upcoming Bookings -->
-      <section v-if="upcomingBookings.length > 0" class="section">
-        <h2 class="section-title">即將到來</h2>
-        <div class="booking-list">
+      <template v-if="upcomingBookings.length > 0">
+        <div class="sec"><h2>即將到來</h2><span class="footnote">{{ upcomingBookings.length }} 筆</span></div>
+        <div class="bks">
           <BookingCard
             v-for="booking in upcomingBookings"
             :key="booking.id"
@@ -278,26 +259,16 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
             @cancel="startCancel(booking)"
           />
         </div>
-      </section>
+      </template>
 
-      <!-- No Upcoming Bookings -->
-      <div v-else class="empty-state">
-        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <rect x="3" y="4" width="18" height="18" rx="2" />
-          <line x1="16" y1="2" x2="16" y2="6" />
-          <line x1="8" y1="2" x2="8" y2="6" />
-          <line x1="3" y1="10" x2="21" y2="10" />
-        </svg>
-        <p>目前沒有預約的課程</p>
-        <button class="btn btn-primary" @click="activeTab = 'schedule'">
-          瀏覽課程時間表
-        </button>
+      <div v-else class="card state">
+        <h2>目前沒有預約的課程</h2>
+        <button class="btn btn-primary btn-large" type="button" @click="activeTab = 'schedule'">瀏覽課程時間表</button>
       </div>
 
-      <!-- Past Bookings -->
-      <section v-if="pastBookings.length > 0" class="section">
-        <h2 class="section-title">歷史紀錄</h2>
-        <div class="booking-list">
+      <template v-if="pastBookings.length > 0">
+        <div class="sec"><h2>歷史紀錄</h2><span class="footnote">{{ pastBookings.length }} 筆</span></div>
+        <div class="bks">
           <BookingCard
             v-for="booking in displayedPastBookings"
             :key="booking.id"
@@ -305,112 +276,88 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
             @review="handleReview(booking)"
           />
         </div>
-      </section>
+      </template>
     </div>
 
-    <!-- Session Details Modal -->
+    <!-- Session details sheet -->
     <Teleport to="body">
       <Transition name="modal">
-        <div v-if="showSessionModal" class="modal-overlay" @click.self="closeSessionModal">
-          <div class="modal-content">
-            <button class="modal-close" @click="closeSessionModal">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
+        <div v-if="showSessionModal" class="scrim" @click.self="closeSessionModal">
+          <div class="sheet session-sheet" role="dialog" aria-modal="true" :aria-label="getClassName(selectedSession)">
+            <button class="icon-btn x" type="button" aria-label="關閉" @click="closeSessionModal">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
 
-            <div class="modal-header">
-              <h2>{{ getClassName(selectedSession) }}</h2>
-              <p class="session-datetime">
-                {{ formatDateLocal(selectedSession?.session_date || '') }} · {{ getSessionTime(selectedSession) }}
-              </p>
+            <h2 class="sheet-title">{{ getClassName(selectedSession) }}</h2>
+            <p class="sub">{{ formatDateLocal(selectedSession?.session_date || '') }} · {{ getSessionTime(selectedSession) }}</p>
+
+            <div class="grid2">
+              <div v-if="selectedSession?.instructor?.full_name" class="card--nested info">
+                <span class="tile"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg></span>
+                <span><small>教練</small><b>{{ selectedSession.instructor.full_name }}</b></span>
+              </div>
+              <div v-if="selectedSession?.room" class="card--nested info">
+                <span class="tile tile--lav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 22V12h6v10" /></svg></span>
+                <span><small>教室</small><b>{{ selectedSession.room }}</b></span>
+              </div>
+            </div>
+            <div class="card--nested info mt10">
+              <span class="tile tile--peach"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg></span>
+              <span>
+                <small>課程時長</small>
+                <b class="num">{{ selectedSession?.class?.duration_minutes || selectedSession?.schedule?.class?.duration_minutes || 60 }} 分鐘</b>
+              </span>
             </div>
 
-            <div class="modal-body">
-              <div class="session-details">
-                <div v-if="selectedSession?.instructor?.full_name" class="detail-item">
-                  <span class="detail-label">教練</span>
-                  <span class="detail-value">{{ selectedSession.instructor.full_name }}</span>
-                </div>
-                <div v-if="selectedSession?.room" class="detail-item">
-                  <span class="detail-label">教室</span>
-                  <span class="detail-value">{{ selectedSession.room }}</span>
-                </div>
-                <div class="detail-item">
-                  <span class="detail-label">課程時長</span>
-                  <span class="detail-value">
-                    {{ selectedSession?.class?.duration_minutes || selectedSession?.schedule?.class?.duration_minutes || 60 }} 分鐘
-                  </span>
-                </div>
-                <div class="detail-item">
-                  <span class="detail-label">剩餘名額</span>
-                  <span class="detail-value">
-                    {{ Math.max(0, (selectedSession?.class?.max_capacity || 0) - (selectedSession?.current_count || 0)) }} / {{ selectedSession?.class?.max_capacity || 0 }}
-                  </span>
-                </div>
+            <div class="card--nested cap">
+              <div class="cap__row">
+                <span class="footnote cap__label">剩餘名額</span>
+                <b :class="{ low: capLow }">{{ spotsLeft }} <small>/ {{ capacity }}</small></b>
               </div>
+              <div class="progress"><span :style="{ width: capPercent + '%', background: capLow ? 'var(--color-warning)' : undefined }" /></div>
+              <p v-if="isSessionFullNow" class="footnote cap__note">已額滿，您可以加入候補，有名額時依序遞補</p>
+            </div>
 
-              <div v-if="error" class="error-message">
-                {{ error }}
-              </div>
+            <div v-if="error" class="alert alert--error error-message" role="alert">{{ error }}</div>
 
-              <div class="modal-actions">
-                <template v-if="hasBookedSession(selectedSession?.id || '')">
-                  <div class="already-booked">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                      <polyline points="22 4 12 14.01 9 11.01" />
-                    </svg>
-                    您已預約此課程
-                  </div>
-                </template>
-                <template v-else>
-                  <button class="btn btn-secondary" @click="closeSessionModal">
-                    取消
-                  </button>
-                  <button
-                    class="btn btn-primary"
-                    :disabled="isProcessing"
-                    @click="handleBook"
-                  >
-                    <span v-if="isProcessing" class="btn-spinner"></span>
-                    {{ (selectedSession?.current_count || 0) >= (selectedSession?.class?.max_capacity || 0) ? '加入候補' : '確認預約' }}
-                  </button>
-                </template>
-              </div>
+            <div v-if="hasBookedSession(selectedSession?.id || '')" class="already-booked">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="m22 4-10 10-3-3" /></svg>
+              您已預約此課程
+            </div>
+            <div v-else class="acts2">
+              <button class="btn btn-tinted-gray btn-large" type="button" @click="closeSessionModal">取消</button>
+              <button class="btn btn-primary btn-large" type="button" :disabled="isProcessing" @click="handleBook">
+                <span v-if="isProcessing" class="spin" />
+                {{ isSessionFullNow ? '加入候補' : '確認預約' }}
+              </button>
             </div>
           </div>
         </div>
       </Transition>
     </Teleport>
 
-    <!-- Cancel Confirmation Modal -->
+    <!-- Cancel confirmation -->
     <Teleport to="body">
       <Transition name="modal">
-        <div v-if="showCancelConfirm" class="modal-overlay" @click.self="closeCancelConfirm">
-          <div class="modal-content confirm-modal">
+        <div v-if="showCancelConfirm" class="scrim scrim--center" @click.self="closeCancelConfirm">
+          <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-label="確認取消預約">
+            <span class="state__art">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+            </span>
             <h2>確認取消預約</h2>
             <p>確定要取消以下課程的預約嗎？</p>
 
-            <div v-if="bookingToCancel" class="cancel-details">
-              <strong>{{ bookingToCancel.class_name || bookingToCancel.session?.schedule?.class?.name }}</strong>
+            <div v-if="bookingToCancel" class="card--nested cancel-details">
+              <b>{{ bookingToCancel.class_name || bookingToCancel.session?.schedule?.class?.name }}</b>
               <span>{{ formatDateLocal(bookingToCancel.session_date || bookingToCancel.session?.session_date || '') }}</span>
             </div>
 
-            <div v-if="error" class="error-message">
-              {{ error }}
-            </div>
+            <div v-if="error" class="alert alert--error error-message" role="alert">{{ error }}</div>
 
-            <div class="modal-actions">
-              <button class="btn btn-secondary" @click="closeCancelConfirm">
-                返回
-              </button>
-              <button
-                class="btn btn-danger"
-                :disabled="isProcessing"
-                @click="confirmCancel"
-              >
-                <span v-if="isProcessing" class="btn-spinner"></span>
+            <div class="acts2">
+              <button class="btn btn-tinted-gray btn-large" type="button" @click="closeCancelConfirm">返回</button>
+              <button class="btn btn-large btn-solid-danger" type="button" :disabled="isProcessing" @click="confirmCancel">
+                <span v-if="isProcessing" class="spin" />
                 確認取消
               </button>
             </div>
@@ -419,7 +366,6 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
       </Transition>
     </Teleport>
 
-    <!-- Review Modal - 使用 Lazy 前缀按需加載 -->
     <LazyReviewFormModal
       :show="showReviewModal"
       :booking-id="reviewBooking?.id || ''"
@@ -435,406 +381,75 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
 </template>
 
 <style scoped>
-.bookings-page {
-  padding: 24px 0;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
+.hd { padding: 18px 0 14px; }
+.sb { display: flex; width: 100%; }
+.sb button { flex: 1; height: 44px; }
+.seg-count {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px;
+  border-radius: var(--radius-full); background: #d70015; color: #fff; font-size: 12px; font-weight: 700;
 }
+.success-toast { margin-bottom: 16px; background: var(--color-success-light); color: var(--color-success-ink); }
+.slide-down-enter-active, .slide-down-leave-active { transition: all 0.3s ease; }
+.slide-down-enter-from, .slide-down-leave-to { opacity: 0; transform: translateY(-20px); }
 
-.page-header {
-  padding: 0 16px;
-  margin-bottom: 20px;
+.loading-state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 64px 24px; color: var(--color-text-secondary); }
+.tab-content { min-height: 300px; }
+.sec { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 0 12px; }
+.sec h2 { font-size: 22px; font-weight: 600; }
+.bks { display: flex; flex-direction: column; gap: 12px; }
+.state { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 24px; margin-top: 20px; text-align: center; }
+.state h2 { font-size: 20px; font-weight: 700; }
+.state .btn { margin-top: 12px; }
+
+/* sheet + modal */
+.scrim {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(0, 0, 0, 0.34); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
 }
-
-.page-title {
-  font-size: 34px;
-  font-weight: 700;
-  color: var(--color-text);
-  letter-spacing: -0.4px;
+.scrim--center { align-items: center; padding: 20px; }
+.session-sheet { position: relative; width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.session-sheet .x { position: absolute; right: 16px; top: 20px; width: 44px; height: 44px; }
+.sheet-title { font-size: 24px; font-weight: 700; line-height: 1.25; padding-right: 56px; }
+.sub { margin: 4px 0 18px; font-size: 15px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mt10 { margin-top: 10px; }
+.info { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.tile {
+  width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: none;
+  background: var(--pastel-sky); color: var(--pastel-sky-ink);
 }
-
-/* Success Toast */
-.success-toast {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
-  background-color: var(--color-primary);
-  color: white;
-  border-radius: 16px;
-  margin-bottom: 20px;
-  font-weight: 500;
-}
-
-.slide-down-enter-active,
-.slide-down-leave-active {
-  transition: all 0.3s ease;
-}
-
-.slide-down-enter-from,
-.slide-down-leave-to {
-  opacity: 0;
-  transform: translateY(-20px);
-}
-
-/* iOS Segmented Control */
-.tab-switcher {
-  display: flex;
-  margin: 0 16px 24px;
-  background-color: rgba(118, 118, 128, 0.12);
-  padding: 2px;
-  border-radius: 9px;
-}
-
-:root.theme-dark .tab-switcher {
-  background-color: rgba(118, 118, 128, 0.24);
-}
-
-.tab-button {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 12px;
-  background: none;
-  border: none;
-  border-radius: 7px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.tab-button.active {
-  background-color: var(--color-background);
-  box-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.04),
-    0 3px 8px rgba(0, 0, 0, 0.12),
-    0 3px 1px rgba(0, 0, 0, 0.04);
-}
-
-:root.theme-dark .tab-button.active {
-  background-color: #636366;
-  box-shadow:
-    0 0 0 0.5px rgba(255, 255, 255, 0.04),
-    0 3px 8px rgba(0, 0, 0, 0.3);
-}
-
-.tab-button .badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  background-color: #ff3b30;
-  color: white;
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.tab-button.active .badge {
-  background-color: #ff3b30;
-  color: white;
-}
-
-/* Loading State */
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 64px 24px;
-  color: var(--color-text-secondary);
-}
-
-.spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  margin-bottom: 16px;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Tab Content */
-.tab-content {
-  min-height: 300px;
-}
-
-/* Section */
-.section {
-  margin-bottom: 32px;
-  padding: 0 16px;
-}
-
-.section-title {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: -0.08px;
-  margin-bottom: 8px;
-  padding-left: 4px;
-}
-
-.booking-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* Empty State */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 64px 24px;
-  background-color: var(--color-surface);
-  border-radius: 16px;
-  border: 1px solid var(--color-border);
-  text-align: center;
-}
-
-.empty-state svg {
-  color: var(--color-text-tertiary);
-}
-
-.empty-state p {
-  color: var(--color-text-secondary);
-  font-size: 14px;
-  margin: 0;
-}
-
-/* Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background-color: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  z-index: 1000;
-  padding: 20px;
-}
-
-.modal-content {
-  width: 100%;
-  max-width: 500px;
-  background-color: var(--color-background);
-  border-radius: 24px 24px 0 0;
-  padding: 24px;
-  max-height: 80vh;
-  overflow-y: auto;
-  position: relative;
-}
-
-.confirm-modal {
-  border-radius: 24px;
-  text-align: center;
-}
-
-.modal-close {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  width: 40px;
-  height: 40px;
-  border: none;
-  background-color: var(--color-surface-secondary);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: var(--color-text-secondary);
-}
-
-.modal-header {
-  margin-bottom: 24px;
-  padding-right: 48px;
-}
-
-.modal-header h2 {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--color-text);
-  margin: 0 0 8px 0;
-}
-
-.session-datetime {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
-.modal-body {
-  /* Additional styles if needed */
-}
-
-.session-details {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-  margin-bottom: 24px;
-}
-
-.detail-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.detail-label {
-  font-size: 12px;
-  color: var(--color-text-tertiary);
-}
-
-.detail-value {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--color-text);
-}
-
-.error-message {
-  padding: 12px 16px;
-  background-color: color-mix(in srgb, var(--color-error) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-error) 20%, transparent);
-  border-radius: 12px;
-  color: var(--color-error);
-  font-size: 14px;
-  margin-bottom: 16px;
-}
-
+.tile--lav { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.tile--peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
+.info small { display: block; font-size: 13px; color: var(--color-text-secondary); }
+.info b { font-size: 16px; font-weight: 600; }
+.cap { margin-top: 10px; padding: 14px 16px; }
+.cap__row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.cap__label { font-weight: 600; }
+.cap__row b { font-size: 28px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cap__row b.low { color: var(--color-warning-ink); }
+.cap__row b small { font-size: 15px; color: var(--color-text-secondary); font-weight: 500; }
+.cap__note { margin: 10px 0 0; color: var(--color-warning-ink); }
+.error-message { margin-top: 12px; }
 .already-booked {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 16px;
-  background-color: color-mix(in srgb, var(--color-primary) 10%, transparent);
-  color: var(--color-primary);
-  border-radius: 12px;
-  font-weight: 500;
+  display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; min-height: 50px;
+  border-radius: var(--radius-lg); background: var(--color-success-light); color: var(--color-success-ink); font-weight: 600;
 }
+.acts2 { display: flex; gap: 10px; margin-top: 18px; }
+.acts2 .btn { flex: 1; min-height: 50px; }
+.acts2 .btn:last-child { flex: 2; }
 
-.modal-actions {
-  display: flex;
-  gap: 12px;
+.confirm-modal { width: min(420px, 100%); text-align: center; padding: 28px 20px 20px; }
+.confirm-modal .state__art {
+  width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--color-error-light); color: var(--color-error-ink);
 }
+.confirm-modal h2 { font-size: 22px; font-weight: 700; }
+.confirm-modal p { margin: 6px 0 0; font-size: 15px; color: var(--color-text-secondary); }
+.cancel-details { margin: 16px 0 0; padding: 12px 14px; text-align: left; }
+.cancel-details b { display: block; font-size: 16px; }
+.cancel-details span { font-size: 14px; color: var(--color-text-secondary); }
+.btn-solid-danger { background: #d70015; color: #fff; }
 
-.modal-actions .btn {
-  flex: 1;
-}
-
-.cancel-details {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border-radius: 12px;
-  margin: 16px 0;
-}
-
-.cancel-details strong {
-  font-size: 16px;
-  color: var(--color-text);
-}
-
-.cancel-details span {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-/* Button styles */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 14px 24px;
-  border: none;
-  border-radius: 14px;
-  font-size: 16px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.btn-primary {
-  background-color: var(--color-primary);
-  color: white;
-}
-
-.btn-primary:active:not(:disabled) {
-  background-color: #059669;
-}
-
-.btn-secondary {
-  background-color: var(--color-surface-secondary);
-  color: var(--color-text);
-}
-
-.btn-secondary:active:not(:disabled) {
-  background-color: var(--color-border);
-}
-
-.btn-danger {
-  background-color: var(--color-error);
-  color: white;
-}
-
-.btn-danger:active:not(:disabled) {
-  background-color: #dc2626;
-}
-
-.btn-spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid transparent;
-  border-top-color: currentColor;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-/* Modal Transitions */
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.3s ease;
-}
-
-.modal-enter-active .modal-content,
-.modal-leave-active .modal-content {
-  transition: transform 0.3s ease;
-}
-
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-
-.modal-enter-from .modal-content,
-.modal-leave-to .modal-content {
-  transform: translateY(100%);
-}
-
-.confirm-modal.modal-enter-from,
-.confirm-modal.modal-leave-to {
-  transform: scale(0.9);
-}
+.modal-enter-active, .modal-leave-active { transition: opacity 0.25s ease-out; }
+.modal-enter-from, .modal-leave-to { opacity: 0; }
 </style>

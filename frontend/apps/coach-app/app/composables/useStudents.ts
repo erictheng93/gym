@@ -211,7 +211,7 @@ export const useStudents = () => {
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/students/${studentId}/notes/${noteId}`, {
-        method: 'PUT',
+        method: 'PATCH',
         headers: getAuthHeader(),
         body: data,
       })

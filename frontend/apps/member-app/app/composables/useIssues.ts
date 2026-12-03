@@ -27,6 +27,20 @@ const ISSUE_TYPE_ICONS: Record<IssueType, string> = {
   COMPLAINT: 'alert-triangle',
 }
 
+// Inner SVG markup (static, trusted) + pastel tile per type, rendered via v-html
+const ISSUE_TYPE_SVG: Record<IssueType, string> = {
+  EQUIPMENT: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  SERVICE: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  SUGGESTION: '<line x1="9" y1="18" x2="15" y2="18"/><line x1="10" y1="22" x2="14" y2="22"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/>',
+  COMPLAINT: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+}
+const ISSUE_TYPE_TILES: Record<IssueType, string> = {
+  EQUIPMENT: 'sky',
+  SERVICE: 'mint',
+  SUGGESTION: 'peach',
+  COMPLAINT: 'lavender',
+}
+
 // Reusable date formatter to avoid re-instantiating Intl.DateTimeFormat on each call
 const issueDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   year: 'numeric',
@@ -35,6 +49,15 @@ const issueDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   hour: '2-digit',
   minute: '2-digit',
 })
+
+export interface IssueStatusLog {
+  id: string
+  fromStatus: IssueStatus | null
+  toStatus: IssueStatus
+  note: string | null
+  handler: { id: string; name: string } | null
+  createdAt: string
+}
 
 export interface Issue {
   id: string
@@ -50,9 +73,29 @@ export interface Issue {
   branch_name?: string
   resolution: string | null
   resolved_at: string | null
+  /** Backend contract §4 (camelCase), oldest first; may be absent on older backends */
+  statusHistory?: IssueStatusLog[]
   created_at: string
   updated_at: string
 }
+
+/** API returns camelCase wrapped as data.issue(s) (list rows carry branch{}); older shape is flat snake_case. Accept both. */
+export function toIssue(raw: any): Issue {
+  return {
+    ...raw,
+    created_at: raw.created_at ?? raw.createdAt,
+    updated_at: raw.updated_at ?? raw.updatedAt ?? raw.created_at ?? raw.createdAt,
+    resolved_at: raw.resolved_at ?? raw.resolvedAt ?? null,
+    resolution: raw.resolution ?? null,
+    assigned_to_name: raw.assigned_to_name ?? raw.assignedTo?.name,
+    branch_name: raw.branch_name ?? raw.branch?.name,
+  } as Issue
+}
+
+const unwrapIssues = (data: any): Issue[] =>
+  (Array.isArray(data) ? data : data?.issues ?? []).map(toIssue)
+const unwrapIssue = (data: any): Issue | undefined =>
+  data ? toIssue(data.issue ?? data) : undefined
 
 interface IssueResult {
   success: boolean
@@ -62,7 +105,7 @@ interface IssueResult {
 
 interface IssuesResponse {
   success: boolean
-  data: Issue[]
+  data: Issue[] | { issues: Issue[] }
 }
 
 export const useIssues = () => {
@@ -115,11 +158,12 @@ export const useIssues = () => {
           headers: getAuthHeader(),
         })
 
+        const list = response.success ? unwrapIssues(response.data) : []
         if (response.success) {
-          issues.value = response.data
-          await setCache(cacheKey, response.data, CACHE_TTL)
+          issues.value = list
+          await setCache(cacheKey, list, CACHE_TTL)
         }
-        return response.data
+        return list
       } catch (error) {
         if (!isRetryableError(error)) return []
         // Try cached data on network error
@@ -149,7 +193,16 @@ export const useIssues = () => {
           { headers: getAuthHeader() }
         )
 
-        return response.success ? response.data : null
+        if (!response.success) return null
+        // Contract §4 wraps detail as data.issue in camelCase; older shape is a flat snake_case Issue
+        const raw = ((response.data as unknown as { issue?: Record<string, unknown> }).issue ?? response.data) as Record<string, any>
+        return {
+          ...raw,
+          created_at: raw.created_at ?? raw.createdAt,
+          updated_at: raw.updated_at ?? raw.updatedAt,
+          resolved_at: raw.resolved_at ?? raw.resolvedAt ?? null,
+          assigned_to_name: raw.assigned_to_name ?? raw.assignedTo?.name,
+        } as Issue
       } catch {
         return null
       }
@@ -183,11 +236,10 @@ export const useIssues = () => {
         body: { ...data, branchId },
       })
 
-      if (response.success && response.data) {
-        issues.value.unshift(response.data)
-      }
+      const issue = response.success ? unwrapIssue(response.data) : undefined
+      if (issue) issues.value.unshift(issue)
 
-      return response
+      return { ...response, data: issue }
     } catch (error: unknown) {
       return {
         success: false,
@@ -218,14 +270,15 @@ export const useIssues = () => {
         body: data,
       })
 
-      if (response.success && response.data) {
+      const issue = response.success ? unwrapIssue(response.data) : undefined
+      if (issue) {
         const index = issues.value.findIndex(i => i.id === id)
         if (index !== -1) {
-          issues.value[index] = response.data
+          issues.value[index] = { ...issues.value[index], ...issue }
         }
       }
 
-      return response
+      return { ...response, data: issue }
     } catch (error: unknown) {
       return {
         success: false,
@@ -267,6 +320,9 @@ export const useIssues = () => {
   const getTypeIcon = (type: IssueType): string => {
     return ISSUE_TYPE_ICONS[type] || 'help-circle'
   }
+
+  const getTypeSvg = (type: IssueType): string => ISSUE_TYPE_SVG[type] || ISSUE_TYPE_SVG.COMPLAINT
+  const getTypeTile = (type: IssueType): string => ISSUE_TYPE_TILES[type] || 'sky'
 
   /**
    * Check if issue can be edited
@@ -318,6 +374,8 @@ export const useIssues = () => {
     getStatusColor,
     getTypeLabel,
     getTypeIcon,
+    getTypeSvg,
+    getTypeTile,
     canEdit,
     formatDate,
   }

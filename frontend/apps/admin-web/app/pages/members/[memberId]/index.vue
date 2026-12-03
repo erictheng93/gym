@@ -33,10 +33,10 @@ const memberDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   day: 'numeric'
 })
 
-const memberCurrencyFormatter = new Intl.NumberFormat('zh-TW')
 </script>
 
 <script setup lang="ts">
+import { formatNumber } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
 
@@ -49,6 +49,7 @@ const route = useRoute()
 const router = useRouter()
 const { getMember, deleteMember } = useMembers()
 const { fetchContracts, contracts: memberContracts } = useContracts()
+const { branches, fetchBranches } = useBranches()
 
 const member = ref<Awaited<ReturnType<typeof getMember>> | null>(null)
 const isLoading = ref(true)
@@ -68,7 +69,7 @@ const loadMember = async () => {
       loadError.value = true
       return
     }
-    await fetchContracts({ memberId: memberId.value }, true)
+    await Promise.all([fetchContracts({ memberId: memberId.value }, true), fetchBranches()])
   } finally {
     isLoading.value = false
   }
@@ -81,9 +82,6 @@ const formatDate = (dateStr?: string | null) => {
   return memberDateFormatter.format(new Date(dateStr))
 }
 
-const formatCurrency = (amount?: number | null) => {
-  return memberCurrencyFormatter.format(amount ?? 0)
-}
 
 const getStatusBadge = (status: string) => {
   const normalizedStatus = status?.toUpperCase()
@@ -97,6 +95,12 @@ const getContractStatusBadge = (status: string) => {
 const getGenderLabel = (gender: string | null) => {
   return gender ? GENDER_LABEL_MAP[gender] || gender : '—'
 }
+
+const branchName = computed(() =>
+  branches.value.find(b => b.id === member.value?.branchId)?.name ?? '—'
+)
+const activeContractCount = computed(() => memberContracts.value.filter(c => c.status === 'ACTIVE').length)
+const totalContractAmount = computed(() => memberContracts.value.reduce((sum, c) => sum + (c.totalAmount ?? 0), 0))
 
 const handleDelete = async () => {
   if (!member.value) return
@@ -115,7 +119,7 @@ const handleDelete = async () => {
 </script>
 
 <template>
-  <div class="member-detail-page">
+  <main class="page">
     <!-- Loading State -->
     <div v-if="isLoading" class="loading-container">
       <div class="loading-spinner-large" />
@@ -151,192 +155,118 @@ const handleDelete = async () => {
     </div>
 
     <template v-else-if="member">
-      <!-- Header -->
-      <header class="page-header">
-        <button class="back-btn" @click="router.back()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          返回
-        </button>
-        <div class="header-actions">
+      <button type="button" class="back" @click="router.back()">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+        返回
+      </button>
+      <header class="page-header rise">
+        <div><p class="eyebrow">會員檔案</p></div>
+        <div class="page-header__actions">
           <NuxtLink :to="`/members/${member.id}/edit`" class="btn btn-secondary">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-              <path d="m15 5 4 4" />
-            </svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>
             編輯
           </NuxtLink>
-          <button class="btn btn-ghost btn-danger" @click="showDeleteModal = true">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-            </svg>
+          <button type="button" class="btn btn-danger" @click="showDeleteModal = true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg>
             刪除
           </button>
         </div>
       </header>
 
-      <!-- Profile Hero -->
-      <section class="profile-hero glass-card">
-        <div class="profile-avatar-large">
-          {{ member.fullName?.[0] || '?' }}
-        </div>
-        <div class="profile-info">
-          <div class="profile-header-row">
-            <h1 class="text-display">{{ member.fullName }}</h1>
-            <span :class="['badge badge-large', getStatusBadge(member.status).class]">
-              {{ getStatusBadge(member.status).label }}
-            </span>
-          </div>
-          <div class="profile-meta">
-            <span class="meta-item">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" />
-              </svg>
-              {{ member.memberCode }}
-            </span>
-            <span v-if="member.branchId" class="meta-item">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-              </svg>
-              所屬分店
-            </span>
-            <span v-if="member.joinDate" class="meta-item">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
-              </svg>
-              {{ formatDate(member.joinDate) }} 加入
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <!-- Content Grid -->
-      <div class="content-grid">
-        <!-- Contact Info -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-            </svg>
-            {{ MESSAGES.COMMON.CONTACT_INFO }}
-          </h3>
-          <div class="info-grid">
-            <div class="info-item">
-              <label>電話</label>
-              <span>{{ member.phone || '—' }}</span>
+      <div class="bento">
+        <section class="card--ink card-pad span-12 rise" style="--i: 1">
+          <div class="hero-m">
+            <div class="hero-m__av">{{ member.fullName?.[0] || '?' }}</div>
+            <div>
+              <div class="hero-m__row">
+                <h1>{{ member.fullName }}</h1>
+                <span :class="['badge badge--dot', getStatusBadge(member.status).class]">{{ getStatusBadge(member.status).label }}</span>
+              </div>
+              <div class="hero-m__meta">
+                <span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /></svg><span class="mono">{{ member.memberCode }}</span></span>
+                <span v-if="member.branchId"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></svg>{{ branchName }}</span>
+                <span v-if="member.joinDate"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /></svg>{{ formatDate(member.joinDate) }} 加入</span>
+              </div>
             </div>
-            <div class="info-item">
-              <label>Email</label>
-              <span>{{ member.email || '—' }}</span>
-            </div>
-            <div class="info-item">
-              <label>緊急聯絡人</label>
-              <span>{{ member.emergencyContact || '—' }}</span>
-            </div>
-            <div class="info-item">
-              <label>緊急聯絡電話</label>
-              <span>{{ member.emergencyPhone || '—' }}</span>
+            <div class="hero-m__nums">
+              <div><span class="eyebrow">合約</span><span class="n">{{ memberContracts.length }}</span></div>
+              <div><span class="eyebrow">有效中</span><span class="n">{{ activeContractCount }}</span></div>
+              <div><span class="eyebrow">累計金額</span><span class="n"><small>NT$</small>{{ formatNumber(totalContractAmount) }}</span></div>
             </div>
           </div>
         </section>
 
-        <!-- Personal Info -->
-        <section class="detail-card card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-            </svg>
-            {{ MESSAGES.COMMON.PERSONAL_INFO }}
-          </h3>
-          <div class="info-grid">
-            <div class="info-item">
-              <label>性別</label>
-              <span>{{ getGenderLabel(member.gender) }}</span>
-            </div>
-            <div class="info-item">
-              <label>生日</label>
-              <span>{{ formatDate(member.birthday) }}</span>
-            </div>
-            <div class="info-item">
-              <label>身高</label>
-              <span>{{ member.height ? `${member.height} cm` : '—' }}</span>
-            </div>
-            <div class="info-item">
-              <label>業務</label>
-              <span>{{ member.salesPersonId ? '已指派' : '—' }}</span>
-            </div>
+        <section class="card card-pad span-6 rise" style="--i: 2">
+          <div class="card-title-row">
+            <span class="ic-tile ic-tile--sky"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></svg></span>
+            <h2>{{ MESSAGES.COMMON.CONTACT_INFO }}</h2>
           </div>
+          <dl class="kv">
+            <div><dt>電話</dt><dd class="mono">{{ member.phone || '—' }}</dd></div>
+            <div><dt>Email</dt><dd>{{ member.email || '—' }}</dd></div>
+            <div><dt>緊急聯絡人</dt><dd>{{ member.emergencyContact || '—' }}</dd></div>
+            <div><dt>緊急聯絡電話</dt><dd class="mono">{{ member.emergencyPhone || '—' }}</dd></div>
+          </dl>
         </section>
 
-        <!-- Tags -->
-        <section v-if="member.tags && member.tags.length > 0" class="detail-card card tags-card">
-          <h3 class="card-title">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z" /><path d="M7 7h.01" />
-            </svg>
-            {{ MESSAGES.FORM.TAGS }}
-          </h3>
-          <div class="tags-list">
-            <span v-for="tag in member.tags" :key="tag" class="tag">{{ tag }}</span>
+        <section class="card card-pad span-6 rise" style="--i: 3">
+          <div class="card-title-row">
+            <span class="ic-tile ic-tile--lavender"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg></span>
+            <h2>{{ MESSAGES.COMMON.PERSONAL_INFO }}</h2>
+          </div>
+          <dl class="kv">
+            <div><dt>性別</dt><dd>{{ getGenderLabel(member.gender) }}</dd></div>
+            <div><dt>生日</dt><dd class="mono">{{ formatDate(member.birthday) }}</dd></div>
+            <div><dt>身高</dt><dd class="mono">{{ member.height ? `${member.height} cm` : '—' }}</dd></div>
+            <div><dt>業務</dt><dd>{{ member.salesPersonId ? '已指派' : '—' }}</dd></div>
+          </dl>
+          <div v-if="member.tags && member.tags.length > 0" class="tags-block">
+            <p class="field__label">{{ MESSAGES.FORM.TAGS }}</p>
+            <div class="tags-list">
+              <span v-for="tag in member.tags" :key="tag" class="badge badge-accent tag">{{ tag }}</span>
+            </div>
           </div>
         </section>
       </div>
 
-      <!-- Contracts Section -->
-      <section class="contracts-section">
-        <div class="section-header">
-          <h2 class="text-title-1">{{ PAGES.MEMBERS.CONTRACT_HISTORY }}</h2>
-          <NuxtLink :to="`/contracts/new?member=${member.id}`" class="btn btn-primary btn-small">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 12h14" /><path d="M12 5v14" />
-            </svg>
-            {{ PAGES.CONTRACTS.ADD_CONTRACT }}
-          </NuxtLink>
-        </div>
+      <div class="sec-head rise" style="--i: 4">
+        <h2>{{ PAGES.MEMBERS.CONTRACT_HISTORY }}</h2>
+        <NuxtLink :to="`/contracts/new?member=${member.id}`" class="btn btn-primary btn-small">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
+          {{ PAGES.CONTRACTS.ADD_CONTRACT }}
+        </NuxtLink>
+      </div>
 
-        <div v-if="memberContracts.length === 0" class="empty-contracts card">
-          <div class="empty-icon">
-            <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" />
-            </svg>
+      <div v-if="memberContracts.length === 0" class="empty-state card rise" style="--i: 5">
+        <p class="empty-state__desc">{{ PAGES.MEMBERS.NO_CONTRACTS }}</p>
+      </div>
+
+      <div v-else class="cgrid rise" style="--i: 5">
+        <NuxtLink
+          v-for="contract in memberContracts"
+          :key="contract.id"
+          :to="`/contracts/${contract.id}`"
+          :class="['ccard card card-pad card-interactive', { 'ccard--past': contract.status !== 'ACTIVE' && contract.status !== 'PAUSED' }]"
+        >
+          <div class="ccard__top">
+            <code class="code-tag">{{ contract.contractNo }}</code>
+            <span :class="['badge badge--dot', getContractStatusBadge(contract.status).class]">{{ getContractStatusBadge(contract.status).label }}</span>
           </div>
-          <p class="text-secondary">{{ PAGES.MEMBERS.NO_CONTRACTS }}</p>
-        </div>
-
-        <div v-else class="contracts-grid">
-          <NuxtLink
-            v-for="contract in memberContracts"
-            :key="contract.id"
-            :to="`/contracts/${contract.id}`"
-            class="contract-card card card-interactive"
-          >
-            <div class="contract-header">
-              <code class="contract-no">{{ contract.contractNo }}</code>
-              <span :class="['badge', getContractStatusBadge(contract.status).class]">
-                {{ getContractStatusBadge(contract.status).label }}
-              </span>
-            </div>
-            <h4 class="plan-name">{{ contract.plan?.name || '—' }}</h4>
-            <div class="contract-dates">
-              <span>{{ formatDate(contract.startDate) }}</span>
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
-              </svg>
-              <span>{{ formatDate(contract.endDate) }}</span>
-            </div>
-            <div class="contract-amount">
-              NT$ {{ formatCurrency(contract.totalAmount) }}
-            </div>
-          </NuxtLink>
-        </div>
-      </section>
+          <h3 class="ccard__plan">{{ contract.plan?.name || '—' }}</h3>
+          <div class="ccard__dates mono">
+            {{ formatDate(contract.startDate) }}
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
+            {{ formatDate(contract.endDate) }}
+          </div>
+          <div class="ccard__amt mono"><small>NT$</small> {{ formatNumber(contract.totalAmount) }}</div>
+        </NuxtLink>
+      </div>
     </template>
 
     <!-- Delete Modal -->
     <Teleport to="body">
       <div v-if="showDeleteModal" class="modal-overlay" @click.self="showDeleteModal = false">
-        <div class="modal-content glass-card">
+        <div class="modal-content modal">
           <div class="modal-icon modal-icon-danger">
             <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
@@ -355,7 +285,7 @@ const handleDelete = async () => {
         </div>
       </div>
     </Teleport>
-  </div>
+  </main>
 </template>
 
 <style scoped>
@@ -794,5 +724,124 @@ const handleDelete = async () => {
   .header-actions .btn {
     flex: 1;
   }
+}
+</style>
+
+<style scoped>
+.mono { font-variant-numeric: tabular-nums; }
+.loading-container, .error-container { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-3xl); text-align: center; }
+.error-container { min-height: 400px; }
+.error-icon { width: 80px; height: 80px; border-radius: var(--radius-full); background: var(--color-error-light); display: flex; align-items: center; justify-content: center; color: var(--color-error-ink); margin-bottom: var(--space-lg); }
+.error-title { font-size: 20px; font-weight: 600; margin-bottom: var(--space-sm); }
+.error-desc { font-size: 15px; margin-bottom: var(--space-xl); max-width: 400px; }
+.error-actions { display: flex; gap: var(--space-md); }
+.loading-spinner-large { width: 40px; height: 40px; border: 3px solid var(--color-border); border-top-color: var(--color-accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.back { display: inline-flex; align-items: center; gap: 2px; margin: 0 0 6px -6px; padding: 4px 10px 4px 4px; border: 0; background: transparent; border-radius: var(--radius-full); color: var(--color-accent); font-size: 14px; font-weight: 500; cursor: pointer; }
+.back:hover { background: var(--color-accent-light); }
+.code-tag { font: 500 12px/1.4 var(--font-mono); color: var(--color-text-secondary); background: var(--color-bg-tertiary); padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
+.hero-m { display: grid; grid-template-columns: auto 1fr auto; gap: 28px; align-items: center; }
+.hero-m__av { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font-size: 40px; font-weight: 600; color: #fff; background: linear-gradient(135deg, #0a84ff, #5e5ce6); box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.12); }
+.hero-m h1 { color: #fff; font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+.hero-m__row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.hero-m .badge-success { background: rgba(48, 209, 88, 0.18); color: #30d158; }
+.hero-m__meta { display: flex; flex-wrap: wrap; gap: 6px 20px; color: rgba(245, 245, 247, 0.72); font-size: 14px; }
+.hero-m__meta > span { display: inline-flex; align-items: center; gap: 6px; }
+.hero-m__nums { display: flex; gap: 36px; padding-left: 36px; border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.hero-m__nums div { display: flex; flex-direction: column; gap: 6px; }
+.hero-m__nums .n { font-family: var(--font-display); font-size: 44px; line-height: 1; font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.hero-m__nums .n small { font-size: 0.42em; letter-spacing: 0; opacity: 0.6; margin-right: 3px; font-weight: 600; }
+.card-title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.card-title-row h2 { font-size: 17px; font-weight: 600; }
+.ic-tile { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; }
+.ic-tile--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
+.ic-tile--lavender { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; margin: 0; }
+.kv dt { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 3px; }
+.kv dd { margin: 0; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.tags-block { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-divider); }
+.tags-block .field__label { margin-bottom: 8px; color: var(--color-text-secondary); }
+.tags-list { display: flex; gap: 8px; flex-wrap: wrap; }
+.tag { height: 26px; padding: 0 12px; font-size: 13px; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 0 12px; }
+.sec-head h2 { font-size: 22px; font-weight: 600; }
+.cgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ccard { display: flex; flex-direction: column; gap: 10px; text-decoration: none; color: inherit; }
+.ccard__top { display: flex; justify-content: space-between; align-items: center; }
+.ccard__plan { font-size: 19px; font-weight: 600; }
+.ccard__dates { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); }
+.ccard__amt { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-top: 6px; }
+.ccard__amt small { font-size: 13px; font-weight: 600; color: var(--color-text-secondary); }
+.ccard--past { background: var(--color-bg-quaternary); box-shadow: none; }
+
+/* Modal */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.2s var(--ease-out);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+}
+
+.modal-content {
+  width: 100%;
+  max-width: 400px;
+  padding: var(--space-xl);
+  margin: var(--space-lg);
+  text-align: center;
+  animation: modalIn 0.3s var(--ease-spring);
+}
+
+@keyframes modalIn {
+  from { opacity: 0; transform: scale(0.95); }
+}
+
+.modal-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto var(--space-lg);
+}
+
+.modal-icon-danger {
+  background: rgba(255, 59, 48, 0.15);
+  color: var(--color-error);
+}
+
+.modal-title {
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: var(--space-sm);
+}
+
+.modal-desc {
+  font-size: 15px;
+  margin-bottom: var(--space-xl);
+}
+
+.modal-actions {
+  display: flex;
+  gap: var(--space-md);
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .hero-m { grid-template-columns: auto 1fr; }
+  .hero-m__nums { grid-column: 1 / -1; padding: 16px 0 0; border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+  .cgrid { grid-template-columns: 1fr; }
 }
 </style>

@@ -22,31 +22,37 @@ withDefaults(defineProps<Props>(), {
 
 <template>
   <div class="stats-bar">
-    <div class="stat-item">
-      <span class="stat-number">{{ count }}</span>
-      <span class="stat-label text-caption text-secondary">{{ label }}</span>
-    </div>
+    <b class="stat-number">{{ count }}</b>
+    <span class="stat-label">{{ label }}</span>
     <slot />
   </div>
 </template>
 
 <style scoped>
 .stats-bar {
-  display: flex;
-  gap: var(--space-xl);
-  margin-bottom: var(--space-lg);
-  padding: 0 var(--space-sm);
-}
-
-.stat-item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 16px 0 8px;
+  margin-bottom: var(--space-md);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-primary);
+  box-shadow: var(--shadow-sm);
+  font-size: 14px;
+  color: var(--color-text-secondary);
 }
 
 .stat-number {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--color-text-primary);
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-text-primary);
+  color: var(--color-bg-primary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 </style>

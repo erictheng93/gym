@@ -134,6 +134,7 @@ describe('useBookings', () => {
         contract_id: undefined,
         booking_status: 'CONFIRMED',
         waitlist_position: null,
+        waitlist_total: null,
         booked_at: '2025-01-01T00:00:00Z',
         cancelled_at: null,
         attended_at: null,

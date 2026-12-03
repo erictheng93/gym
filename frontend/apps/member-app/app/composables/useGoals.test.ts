@@ -178,6 +178,22 @@ describe('useGoals', () => {
       expect(isLoading.value).toBe(false)
     })
 
+    it('should parse the real wrapped camelCase API shape', async () => {
+      mockFetch.mockResolvedValueOnce({
+        success: true,
+        data: {
+          goals: [{ id: 'g1', goalType: 'MUSCLE_GAIN', targetValue: { unit: 'kg', value: 37 }, currentValue: null, startDate: '2026-09-01', targetDate: null, status: 'IN_PROGRESS', notes: null, createdAt: 'c', updatedAt: 'u' }],
+          pagination: { total: 1 },
+        },
+      })
+
+      const { fetchGoals, goals } = useGoals()
+      const result = await fetchGoals()
+
+      expect(result[0]).toMatchObject({ goal_type: 'MUSCLE_GAIN', target_value: { unit: 'kg', value: 37 }, start_date: '2026-09-01', created_at: 'c' })
+      expect(goals.value).toHaveLength(1)
+    })
+
     it('should pass filter parameters', async () => {
       mockFetch.mockResolvedValueOnce({ success: true, data: [] })
 

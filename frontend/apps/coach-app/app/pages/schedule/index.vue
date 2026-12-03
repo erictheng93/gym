@@ -1,122 +1,99 @@
 <template>
-  <div class="apple-page">
-    <!-- Page Header -->
-    <header class="page-header">
-      <h1 class="page-title">週行事曆</h1>
-      <p class="page-subtitle">{{ formatWeekRange(currentWeekStart) }}</p>
+  <main class="page--mobile">
+    <header class="lt rise">
+      <div>
+        <h1>週行事曆</h1>
+        <p>{{ formatWeekRange(currentWeekStart) }}</p>
+      </div>
     </header>
 
-    <!-- Week Navigation -->
-    <div class="week-nav-section">
-      <div class="week-nav-card">
-        <button class="nav-button" @click="previousWeek">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M15 19l-7-7 7-7" />
-          </svg>
-        </button>
-
-        <div class="week-display">
-          <span class="week-range">{{ formatWeekLabel(currentWeekStart) }}</span>
-          <button class="today-button" @click="goToToday">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-            今天
-          </button>
-        </div>
-
-        <button class="nav-button" @click="nextWeek">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M9 5l7 7-7 7" />
-          </svg>
-        </button>
-      </div>
+    <div class="wk rise" style="--i: 1">
+      <button class="icon-btn icon-btn--lg" aria-label="上一週" @click="previousWeek">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>
+      </button>
+      <div class="wk__c"><b>{{ formatWeekLabel(currentWeekStart) }}</b></div>
+      <button class="btn btn-secondary btn-small" @click="goToToday">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>今天
+      </button>
+      <button class="icon-btn icon-btn--lg" aria-label="下一週" @click="nextWeek">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+      </button>
     </div>
 
-    <!-- Week Stats Summary -->
-    <div v-if="schedule && !loading" class="stats-section">
-      <div class="stats-grid">
-        <div class="stat-card stat-total">
-          <div class="stat-number">{{ weekStats.total }}</div>
-          <div class="stat-label">本週課程</div>
+    <section v-if="schedule && !loading" class="card sum rise" style="--i: 2" aria-label="本週統計">
+      <div class="stat">
+        <span class="stat__label">本週課程</span>
+        <span class="metric">{{ weekStats.total }}</span>
+      </div>
+      <div class="sum__r">
+        <div class="seg">
+          <i :style="{ flex: weekStats.completed, background: 'var(--color-success)' }"></i>
+          <i :style="{ flex: weekStats.upcoming, background: 'var(--color-accent)' }"></i>
+          <i :style="{ flex: weekStats.other, background: 'var(--color-error)' }"></i>
         </div>
-        <div class="stat-card stat-completed">
-          <div class="stat-number">{{ weekStats.completed }}</div>
-          <div class="stat-label">已完成</div>
-        </div>
-        <div class="stat-card stat-upcoming">
-          <div class="stat-number">{{ weekStats.upcoming }}</div>
-          <div class="stat-label">待上課</div>
+        <div class="legend">
+          <span>已完成<b>{{ weekStats.completed }}</b></span>
+          <span>待上課<b>{{ weekStats.upcoming }}</b></span>
+          <span>未到／取消<b>{{ weekStats.other }}</b></span>
         </div>
       </div>
+    </section>
+
+    <div v-if="loading" class="empty-state">
+      <div class="spin" aria-hidden="true"></div>
+      <p class="text-secondary">載入行事曆中...</p>
     </div>
 
-    <!-- Loading State -->
-    <div v-if="loading" class="loading-state">
-      <div class="apple-spinner" />
-      <p>載入行事曆中...</p>
-    </div>
-
-    <!-- Week Calendar -->
-    <div v-else class="calendar-section">
+    <template v-else>
       <div
-        v-for="(day, index) in weekDays"
+        v-for="day in weekDays"
         :key="day.date"
-        class="day-card stagger-item"
-        :style="{ animationDelay: `${index * 0.05}s` }"
-        :class="{ 'is-today': isToday(day.date) }"
+        class="day rise"
+        :class="{ 'day--today': isToday(day.date) }"
+        role="group"
+        :aria-label="`${formatWeekday(day.date)}${isToday(day.date) ? ' · 今天' : ''}`"
+        :aria-current="isToday(day.date) ? 'date' : undefined"
       >
-        <!-- Day Header -->
-        <div class="day-header" :class="{ today: isToday(day.date) }">
-          <div class="day-info">
-            <span v-if="isToday(day.date)" class="today-indicator" />
-            <span class="day-name">{{ formatDayHeader(day.date) }}</span>
-          </div>
-          <span class="class-count">{{ getClassCount(day.date) }} 堂課</span>
+        <div class="day__h">
+          <span class="day__d">{{ Number(day.date.slice(8)) }}</span>
+          <div><b>{{ formatWeekday(day.date) }}{{ isToday(day.date) ? ' · 今天' : '' }}</b></div>
+          <span class="day__n">{{ getClassCount(day.date) }} 堂課</span>
         </div>
 
-        <!-- Day Content -->
-        <div v-if="getClassesForDay(day.date).length > 0" class="day-content">
-          <div
+        <template v-if="getClassesForDay(day.date).length > 0">
+          <a
             v-for="classItem in getClassesForDay(day.date)"
             :key="classItem.id"
-            class="schedule-item"
+            class="blk"
+            :class="[getTone(classItem.status), { 'blk--x': isCancelled(classItem.status) }]"
+            :style="{ '--d': classItem.duration_minutes }"
+            role="button"
+            tabindex="0"
             @click="goToClass(classItem.id)"
+            @keydown.enter="goToClass(classItem.id)"
           >
-            <div class="item-time-bar" :class="getStatusBarClass(classItem.status)" />
-            <div class="item-content">
-              <div class="item-time">{{ formatTime(classItem.scheduled_at) }}</div>
-              <div class="item-details">
-                <span class="item-name">{{ classItem.class_name }}</span>
-                <span class="item-duration">{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
-                <span class="item-duration">{{ classItem.duration_minutes }}分</span>
-              </div>
-            </div>
-            <span class="item-status" :class="getStatusClass(classItem.status)">
-              {{ getStatusText(classItem.status) }}
+            <span class="blk__t">{{ formatTime(classItem.scheduled_at) }}<small>{{ classItem.duration_minutes }} 分</small></span>
+            <span class="blk__m">
+              <b>{{ classItem.class_name }}</b>
+              <span>{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
             </span>
-          </div>
-        </div>
+            <span class="badge badge--dot">{{ getStatusText(classItem.status) }}</span>
+          </a>
+        </template>
 
-        <!-- Empty Day -->
-        <div v-else class="day-empty">
-          <span>沒有排課</span>
-        </div>
+        <div v-else class="none">沒有排課</div>
       </div>
-    </div>
-  </div>
+    </template>
+  </main>
 </template>
 
 <script lang="ts">
 const weekMonthFormatter = new Intl.DateTimeFormat('zh-TW', { month: 'short' })
-const dayHeaderFormatter = new Intl.DateTimeFormat('zh-TW', {
-  weekday: 'short',
-  month: 'numeric',
-  day: 'numeric',
-})
+const weekdayFormatter = new Intl.DateTimeFormat('zh-TW', { weekday: 'short' })
 const timeFormatter = new Intl.DateTimeFormat('zh-TW', {
   hour: '2-digit',
   minute: '2-digit',
+  hour12: false,
 })
 
 function getMonday(date: Date): Date {
@@ -128,20 +105,12 @@ function getMonday(date: Date): Date {
   return d
 }
 
-const STATUS_BAR_CLASSES: Record<string, string> = {
-  SCHEDULED: 'bar-blue',
-  COMPLETED: 'bar-green',
-  CANCELLED: 'bar-gray',
-  COACH_CANCELLED: 'bar-gray',
-  NO_SHOW: 'bar-red',
-}
-
-const STATUS_CLASSES: Record<string, string> = {
-  SCHEDULED: 'status-blue',
-  COMPLETED: 'status-green',
-  CANCELLED: 'status-gray',
-  COACH_CANCELLED: 'status-gray',
-  NO_SHOW: 'status-red',
+const STATUS_TONES: Record<string, string> = {
+  SCHEDULED: 'tone-sky',
+  COMPLETED: 'tone-mint',
+  CANCELLED: 'tone-gray',
+  COACH_CANCELLED: 'tone-gray',
+  NO_SHOW: 'tone-rose',
 }
 
 const STATUS_TEXTS: Record<string, string> = {
@@ -181,7 +150,7 @@ const weekDays = computed(() => {
 })
 
 const weekStats = computed(() => {
-  if (!schedule.value?.classes) return { total: 0, completed: 0, upcoming: 0 }
+  if (!schedule.value?.classes) return { total: 0, completed: 0, upcoming: 0, other: 0 }
 
   let completed = 0
   let upcoming = 0
@@ -196,6 +165,7 @@ const weekStats = computed(() => {
     total: classes.length,
     completed,
     upcoming,
+    other: classes.length - completed - upcoming,
   }
 })
 
@@ -252,13 +222,6 @@ function formatWeekLabel(start: Date) {
   return `${start.getMonth() + 1}/${start.getDate()} - ${end.getMonth() + 1}/${end.getDate()}`
 }
 
-function formatDayHeader(dateStr: string) {
-  if (!dateStr) return '-'
-  const d = new Date(dateStr)
-  if (Number.isNaN(d.getTime())) return '-'
-  return dayHeaderFormatter.format(d)
-}
-
 function isToday(dateStr: string) {
   return dateStr === toLocalDateString()
 }
@@ -278,12 +241,16 @@ function formatTime(dateStr: string) {
   return timeFormatter.format(d)
 }
 
-function getStatusBarClass(status: string) {
-  return STATUS_BAR_CLASSES[status] || 'bar-gray'
+function getTone(status: string) {
+  return STATUS_TONES[status] || 'tone-gray'
 }
 
-function getStatusClass(status: string) {
-  return STATUS_CLASSES[status] || 'status-gray'
+function isCancelled(status: string) {
+  return status === 'CANCELLED' || status === 'COACH_CANCELLED'
+}
+
+function formatWeekday(dateStr: string) {
+  return weekdayFormatter.format(new Date(dateStr))
 }
 
 function getStatusText(status: string) {
@@ -310,393 +277,37 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* ============================================
-   APPLE-STYLE SCHEDULE PAGE
-   ============================================ */
-
-.apple-page {
-  min-height: 100vh;
-  background: var(--bg-primary);
-  animation: fadeIn 0.6s var(--ease-apple);
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-/* Page Header */
-.page-header {
-  padding: 20px 20px 0 20px;
-}
-
-.page-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 4px 0;
-  letter-spacing: -0.02em;
-}
-
-.page-subtitle {
-  font-size: 15px;
-  color: var(--text-tertiary);
-  margin: 0;
-}
-
-/* Week Navigation */
-.week-nav-section {
-  padding: 16px 20px;
-}
-
-.week-nav-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--bg-secondary);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--separator);
-  padding: 12px 16px;
-  box-shadow: var(--shadow-sm);
-}
-
-.nav-button {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: none;
-  background: var(--fill-tertiary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.2s var(--ease-apple);
-}
-
-.nav-button:hover {
-  background: var(--fill-secondary);
-}
-
-.nav-button:active {
-  transform: scale(0.92);
-}
-
-.nav-button svg {
-  width: 20px;
-  height: 20px;
-  color: var(--text-primary);
-}
-
-.week-display {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-
-.week-range {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.today-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  border: none;
-  background: rgba(0, 122, 255, 0.12);
-  color: var(--apple-blue);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s var(--ease-apple);
-}
-
-.today-button:hover {
-  background: rgba(0, 122, 255, 0.2);
-}
-
-.today-button:active {
-  transform: scale(0.96);
-}
-
-.today-button svg {
-  width: 14px;
-  height: 14px;
-}
-
-/* Stats Section */
-.stats-section {
-  padding: 0 20px 16px 20px;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-
-.stat-card {
-  background: var(--bg-secondary);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--separator);
-  padding: 16px;
-  text-align: center;
-  box-shadow: var(--shadow-sm);
-}
-
-.stat-number {
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1;
-  margin-bottom: 4px;
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-.stat-total .stat-number {
-  color: var(--apple-blue);
-}
-
-.stat-completed .stat-number {
-  color: var(--apple-green);
-}
-
-.stat-upcoming .stat-number {
-  color: var(--apple-orange);
-}
-
-/* Loading State */
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 80px 20px;
-  text-align: center;
-}
-
-.loading-state p {
-  margin-top: 16px;
-  color: var(--text-tertiary);
-  font-size: 15px;
-}
-
-/* Calendar Section */
-.calendar-section {
-  padding: 0 20px 20px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.day-card {
-  background: var(--bg-secondary);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--separator);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-}
-
-.day-card.is-today {
-  border-color: var(--apple-blue);
-  border-width: 2px;
-}
-
-/* Day Header */
-.day-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--fill-quaternary);
-  border-bottom: 0.5px solid var(--separator);
-}
-
-.day-header.today {
-  background: rgba(0, 122, 255, 0.08);
-}
-
-.day-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.today-indicator {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--apple-blue);
-}
-
-.day-name {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.class-count {
-  font-size: 13px;
-  color: var(--text-tertiary);
-}
-
-/* Day Content */
-.day-content {
-  padding: 8px;
-}
-
-.schedule-item {
-  display: flex;
-  align-items: center;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background-color 0.15s var(--ease-apple);
-}
-
-.schedule-item:hover {
-  background: var(--fill-quaternary);
-}
-
-.schedule-item:active {
-  background: var(--fill-tertiary);
-}
-
-.item-time-bar {
-  width: 4px;
-  height: 36px;
-  border-radius: 2px;
-  margin-right: 12px;
-  flex-shrink: 0;
-}
-
-.item-time-bar.bar-blue {
-  background: var(--apple-blue);
-}
-
-.item-time-bar.bar-green {
-  background: var(--apple-green);
-}
-
-.item-time-bar.bar-red {
-  background: var(--apple-red);
-}
-
-.item-time-bar.bar-gray {
-  background: var(--text-tertiary);
-}
-
-.item-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.item-time {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin-bottom: 2px;
-}
-
-.item-details {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.item-name {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.item-duration {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-.item-status {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: var(--radius-xs);
-  margin-left: 8px;
-  flex-shrink: 0;
-}
-
-.item-status.status-blue {
-  background: rgba(0, 122, 255, 0.12);
-  color: var(--apple-blue);
-}
-
-.item-status.status-green {
-  background: rgba(52, 199, 89, 0.12);
-  color: var(--apple-green);
-}
-
-.item-status.status-red {
-  background: rgba(255, 59, 48, 0.12);
-  color: var(--apple-red);
-}
-
-.item-status.status-gray {
-  background: var(--fill-tertiary);
-  color: var(--text-tertiary);
-}
-
-/* Empty Day */
-.day-empty {
-  padding: 24px 16px;
-  text-align: center;
-}
-
-.day-empty span {
-  font-size: 14px;
-  color: var(--text-quaternary);
-}
-
-/* Dark mode */
-.dark .week-nav-card,
-.dark .stat-card,
-.dark .day-card {
-  background: var(--bg-secondary);
-}
-
-/* Responsive */
-@media (min-width: 768px) {
-  .page-header {
-    padding: 24px 24px 0 24px;
-  }
-
-  .week-nav-section {
-    padding: 20px 24px;
-  }
-
-  .stats-section {
-    padding: 0 24px 20px 24px;
-  }
-
-  .calendar-section {
-    padding: 0 24px 24px 24px;
-  }
-
-  .stats-grid {
-    gap: 16px;
-  }
-
-  .stat-card {
-    padding: 20px;
-  }
-
-  .stat-number {
-    font-size: 32px;
-  }
-}
+.lt { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 0 18px; }
+.lt h1 { font-size: var(--fs-large-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+.lt p { margin-top: 4px; font-size: 15px; color: var(--color-text-secondary); }
+.icon-btn--lg { width: 44px; height: 44px; }
+.wk { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.wk__c { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.wk__c b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wk .btn-small { height: 44px; padding: 0 16px; font-size: 14px; }
+.sum { display: flex; gap: 20px; align-items: center; padding: 20px; }
+.sum .metric { font-size: 56px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sum__r { flex: 1; display: flex; flex-direction: column; gap: 12px; }
+.seg { display: flex; height: 8px; border-radius: var(--radius-full); overflow: hidden; gap: 2px; }
+.seg i { display: block; }
+.legend { display: flex; justify-content: space-between; font-size: 13px; color: var(--color-text-secondary); }
+.legend b { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.legend span { display: flex; flex-direction: column; gap: 2px; }
+.day { margin-top: 26px; }
+.day__h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.day__d { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--color-bg-primary); box-shadow: var(--shadow-xs); }
+.day--today .day__d { background: var(--color-accent); color: #fff; box-shadow: var(--shadow-accent); }
+.day__h b { font-size: 17px; font-weight: 700; display: block; line-height: 1.2; }
+.day__n { margin-left: auto; font-size: 13px; color: var(--color-text-secondary); }
+.blk { display: flex; align-items: flex-start; gap: 14px; padding: 14px 14px 14px 16px; margin-bottom: 8px; border-radius: var(--radius-xl); min-height: max(68px, calc(var(--d) * 1.15px)); text-decoration: none; box-shadow: var(--shadow-xs); cursor: pointer; }
+.blk__t { width: 52px; flex-shrink: 0; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.blk__t small { display: block; font-size: 12px; font-weight: 500; opacity: 0.85; }
+.blk__m { flex: 1; min-width: 0; }
+.blk__m b { display: block; font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--color-text-primary); }
+.blk__m span { display: block; font-size: 13px; margin-top: 2px; opacity: 0.92; }
+.blk .badge { background: rgba(255, 255, 255, 0.7); color: inherit; }
+.dark .blk .badge { background: rgba(255, 255, 255, 0.14); }
+.dark .none { border-color: rgba(255, 255, 255, 0.24); }
+.blk--x .blk__m b { text-decoration: line-through; }
+.none { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: var(--radius-xl); border: 1.5px dashed var(--color-border-strong); font-size: 14px; color: var(--color-text-secondary); }
 </style>

@@ -175,45 +175,29 @@ const formatTime = (ts: number) => {
 </template>
 
 <style scoped>
+/* Glass capsule pinned under the safe area so it never covers bottom actions */
 .sync-indicator {
   position: fixed;
-  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 100;
-  border-radius: 16px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  border-radius: 24px;
   overflow: hidden;
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-}
-
-.sync-indicator.offline {
-  border: 0.5px solid var(--apple-red, #ff3b30);
-  background: color-mix(in srgb, var(--apple-red, #ff3b30) 8%, var(--glass-bg, rgba(255, 255, 255, 0.72)));
-}
-
-.sync-indicator.syncing {
-  border: 0.5px solid var(--apple-blue, #007aff);
-  background: color-mix(in srgb, var(--apple-blue, #007aff) 8%, var(--glass-bg, rgba(255, 255, 255, 0.72)));
-}
-
-.sync-indicator.pending {
-  border: 0.5px solid var(--apple-orange, #ff9500);
-  background: color-mix(in srgb, var(--apple-orange, #ff9500) 8%, var(--glass-bg, rgba(255, 255, 255, 0.72)));
-}
-
-.sync-indicator.synced {
-  border: 0.5px solid var(--apple-green, #34c759);
-  background: color-mix(in srgb, var(--apple-green, #34c759) 8%, var(--glass-bg, rgba(255, 255, 255, 0.72)));
+  background: var(--color-bg-elevated);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
 .sync-button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 8px 0 16px;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -227,21 +211,10 @@ const formatTime = (ts: number) => {
   flex-shrink: 0;
 }
 
-.offline .status-icon {
-  color: var(--apple-red, #ff3b30);
-}
-
-.syncing .status-icon {
-  color: var(--apple-blue, #007aff);
-}
-
-.pending .status-icon {
-  color: var(--apple-orange, #ff9500);
-}
-
-.synced .status-icon {
-  color: var(--apple-green, #34c759);
-}
+.offline .status-icon { color: var(--color-error-ink); }
+.syncing .status-icon { color: var(--color-accent); }
+.pending .status-icon { color: var(--color-warning-ink); }
+.synced .status-icon { color: var(--color-success-ink); }
 
 .spinning {
   animation: spin 1s linear infinite;
@@ -253,28 +226,15 @@ const formatTime = (ts: number) => {
 }
 
 .status-text {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.offline .status-text {
-  color: var(--apple-red, #ff3b30);
-}
-
-.syncing .status-text {
-  color: var(--apple-blue, #007aff);
-}
-
-.pending .status-text {
-  color: var(--apple-orange, #ff9500);
-}
-
-.synced .status-text {
-  color: var(--apple-green, #34c759);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 
 .expand-icon {
-  color: var(--text-tertiary, #8e8e93);
+  box-sizing: content-box;
+  padding: 15px;
+  color: var(--color-text-secondary);
   transition: transform 0.2s ease;
   flex-shrink: 0;
 }
@@ -284,17 +244,35 @@ const formatTime = (ts: number) => {
 }
 
 .details-panel {
-  border-top: 0.5px solid var(--glass-border, rgba(0, 0, 0, 0.1));
   overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--color-divider);
 }
 
 .details-content {
   padding: 12px 16px;
 }
 
+.details-content[role='alert'] {
+  margin: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-error) 12%, transparent);
+  color: var(--color-error-ink);
+  font-size: 14px;
+}
+
+.details-content[role='alert'] p {
+  margin: 0 0 8px;
+}
+
+.details-content[role='alert'] .sync-now-btn {
+  background: var(--color-bg-primary);
+  color: var(--color-error-ink);
+}
+
 .detail-message {
-  font-size: 12px;
-  color: var(--text-secondary, #8e8e93);
+  font-size: 14px;
+  color: var(--color-text-secondary);
   margin: 0 0 12px;
   line-height: 1.5;
 }
@@ -302,7 +280,6 @@ const formatTime = (ts: number) => {
 .pending-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   margin-bottom: 12px;
 }
 
@@ -310,28 +287,36 @@ const formatTime = (ts: number) => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 12px;
-  padding: 4px 0;
+  gap: 12px;
+  min-height: 40px;
+  font-size: 14px;
+  box-shadow: inset 0 -1px 0 var(--color-divider);
+}
+
+.pending-item:last-child {
+  box-shadow: none;
 }
 
 .pending-item-desc {
-  color: var(--text-primary, #000);
+  color: var(--color-text-primary);
   font-weight: 500;
 }
 
 .pending-item-time {
-  color: var(--text-tertiary, #8e8e93);
-  font-size: 11px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .sync-now-btn {
   width: 100%;
-  padding: 10px;
-  background-color: var(--apple-blue, #007aff);
-  color: white;
+  min-height: 48px;
+  padding: 0 16px;
+  background-color: var(--color-accent);
+  color: #fff;
   border: none;
-  border-radius: 10px;
-  font-size: 13px;
+  border-radius: var(--radius-full, 999px);
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.2s ease;
@@ -350,7 +335,7 @@ const formatTime = (ts: number) => {
 .slide-up-enter-from,
 .slide-up-leave-to {
   opacity: 0;
-  transform: translateX(-50%) translateY(20px);
+  transform: translateX(-50%) translateY(-20px);
 }
 
 .expand-enter-active,
@@ -366,6 +351,6 @@ const formatTime = (ts: number) => {
 
 .expand-enter-to,
 .expand-leave-from {
-  max-height: 200px;
+  max-height: 320px;
 }
 </style>

@@ -331,7 +331,7 @@ describe('usePayroll', () => {
 
     it('formatCurrency 使用新台幣格式', () => {
       const { formatCurrency } = usePayroll()
-      expect(formatCurrency(45000)).toContain('45,000')
+      expect(formatCurrency(45000)).toBe('NT$45,000')
     })
   })
 })

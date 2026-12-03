@@ -82,81 +82,69 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="new-workout-page">
-    <!-- Header -->
-    <div class="page-header">
-      <NuxtLink to="/fitness/workouts" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <div class="page--mobile">
+    <div class="nav-row">
+      <NuxtLink to="/fitness/workouts" class="nav-btn" aria-label="返回">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 18 9 12 15 6" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">記錄運動</h1>
-      <div class="header-spacer" />
     </div>
+    <h1 class="large-title">記錄運動</h1>
+    <p class="lede">今天練了什麼？寫進訓練日誌</p>
 
-    <!-- Form -->
-    <form class="workout-form" @submit.prevent="handleSubmit">
-      <!-- Date -->
-      <div class="form-group">
-        <label for="date" class="form-label">日期</label>
-        <input
-          id="date"
-          v-model="form.date"
-          type="date"
-          class="form-input"
-          :max="toLocalDateString()"
-        >
-      </div>
-
-      <!-- Duration & Calories Row -->
-      <div class="form-row">
-        <div class="form-group">
-          <label for="duration" class="form-label">
-            時長
-            <span class="unit">(分鐘)</span>
+    <form class="card card--flush rise" @submit.prevent="handleSubmit">
+      <div class="form-section">
+        <h2 class="form-section__title">基本資料</h2>
+        <p class="form-section__desc">日期、時長與消耗熱量</p>
+        <div class="form-grid">
+          <label class="field full">
+            <span class="field__label">日期</span>
+            <input id="date" v-model="form.date" class="input" type="date" :max="toLocalDateString()">
           </label>
-          <input
-            id="duration"
-            v-model.number="form.duration"
-            type="number"
-            class="form-input"
-            inputmode="numeric"
-            min="1"
-            max="480"
-            placeholder="例如：60"
-          >
-        </div>
-        <div class="form-group">
-          <label for="calories" class="form-label">
-            消耗
-            <span class="unit">(大卡)</span>
+          <label class="field">
+            <span class="field__label">時長（分鐘）</span>
+            <input
+              id="duration"
+              v-model.number="form.duration"
+              class="input"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max="480"
+              placeholder="例如：60"
+            >
           </label>
-          <input
-            id="calories"
-            v-model.number="form.calories"
-            type="number"
-            class="form-input"
-            inputmode="numeric"
-            min="0"
-            max="5000"
-            placeholder="例如：300"
-          >
+          <label class="field">
+            <span class="field__label">消耗（大卡）</span>
+            <input
+              id="calories"
+              v-model.number="form.calories"
+              class="input"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              max="5000"
+              placeholder="例如：300"
+            >
+          </label>
         </div>
       </div>
 
-      <!-- Exercises Section -->
-      <div class="exercises-section">
-        <div class="section-header">
-          <h2 class="section-title">運動項目</h2>
-          <button type="button" class="add-exercise-btn" @click="addExercise">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <div class="form-section">
+        <div class="sec-add">
+          <div>
+            <h2 class="form-section__title">運動項目</h2>
+            <p class="form-section__desc">深蹲、跑步等，可新增多項</p>
+          </div>
+          <button type="button" class="btn btn-secondary add-btn" @click="addExercise">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
             新增
           </button>
         </div>
-
         <div v-if="exercises.length > 0" class="exercises-list">
           <ExerciseForm
             v-for="(exercise, index) in exercises"
@@ -167,230 +155,53 @@ const handleSubmit = async () => {
             @remove="removeExercise(index)"
           />
         </div>
-
-        <p v-else class="exercises-hint">
-          點擊「新增」按鈕添加運動項目，如深蹲、跑步等
-        </p>
+        <p v-else class="exercises-hint">點擊「新增」按鈕添加運動項目，如深蹲、跑步等</p>
       </div>
 
-      <!-- Notes -->
-      <div class="form-group">
-        <label for="notes" class="form-label">備註（選填）</label>
-        <textarea
-          id="notes"
-          v-model="form.notes"
-          class="form-textarea"
-          placeholder="今天的感覺、特別的事項..."
-          rows="3"
-          maxlength="1000"
-        />
+      <div class="form-section">
+        <h2 class="form-section__title">備註</h2>
+        <p class="form-section__desc">今天的感覺、特別的事項（選填）</p>
+        <label class="field">
+          <span class="field__label">備註</span>
+          <textarea
+            id="notes"
+            v-model="form.notes"
+            class="textarea"
+            placeholder="今天的感覺、特別的事項..."
+            rows="3"
+            maxlength="1000"
+          />
+          <span class="field__count">{{ form.notes.length }}/1000</span>
+        </label>
       </div>
 
-      <!-- Submit Button -->
-      <button
-        type="submit"
-        class="submit-btn"
-        :disabled="isSubmitting"
-      >
-        <span v-if="!isSubmitting">儲存紀錄</span>
-        <span v-else class="loading-spinner" />
-      </button>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
+          <span v-if="!isSubmitting">儲存紀錄</span>
+          <span v-else class="spin submit-spinner" />
+        </button>
+      </div>
     </form>
   </div>
 </template>
 
 <style scoped>
-.new-workout-page {
-  padding: 16px;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
+.nav-row { display: flex; align-items: center; height: 60px; }
+.nav-btn {
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm); text-decoration: none;
 }
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  color: var(--color-text);
-  transition: background-color 0.2s;
-}
-
-.back-btn:active {
-  background-color: var(--color-border);
-}
-
-.page-title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.header-spacer {
-  width: 36px;
-}
-
-.workout-form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.form-row {
-  display: flex;
-  gap: 12px;
-}
-
-.form-row .form-group {
-  flex: 1;
-}
-
-.form-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.unit {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--color-text-secondary);
-}
-
-.form-input,
-.form-textarea {
-  padding: 14px 16px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 15px;
-  color: var(--color-text);
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.form-input:focus,
-.form-textarea:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
-}
-
-.form-input::placeholder,
-.form-textarea::placeholder {
-  color: var(--color-text-tertiary);
-}
-
-.form-textarea {
-  resize: vertical;
-  min-height: 80px;
-}
-
-.exercises-section {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
-  padding: 16px;
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.section-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.add-exercise-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
-  background-color: var(--color-primary);
-  border: none;
-  border-radius: 20px;
-  font-size: 13px;
-  font-weight: 500;
-  color: white;
-  cursor: pointer;
-}
-
-.add-exercise-btn:active {
-  background-color: #059669;
-}
-
-.exercises-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.exercises-hint {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-  text-align: center;
-  padding: 16px;
-  margin: 0;
-}
-
-.submit-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background-color: var(--color-primary);
-  border: none;
-  border-radius: 14px;
-  font-size: 16px;
-  font-weight: 600;
-  color: white;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  margin-top: 8px;
-}
-
-.submit-btn:active:not(:disabled) {
-  background-color: #059669;
-}
-
-.submit-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.loading-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
+.large-title { margin: 0; }
+.lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
+/* min-width:0 stops number/date inputs from stretching grid cells past 390px */
+.field { min-width: 0; }
+.input, .textarea { min-width: 0; width: 100%; font-size: 16px; }
+.sec-add { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+.sec-add .form-section__desc { margin: 0; }
+.add-btn { height: 44px; flex-shrink: 0; }
+.exercises-list { display: flex; flex-direction: column; gap: 12px; }
+.exercises-hint { font-size: var(--fs-footnote); color: var(--color-text-secondary); text-align: center; padding: 8px 0; margin: 0; }
+.field__count { align-self: flex-end; font-size: var(--fs-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.form-actions .btn { flex: 1; }
+.submit-spinner { width: 20px; height: 20px; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; border-radius: 50%; }
 </style>

@@ -185,7 +185,7 @@ app.get('/', async (c) => {
   return c.json({
     success: true,
     data,
-    ...(paginated ? { meta: { total, page, limit, totalPages: Math.ceil(total / limit) } } : {}),
+    ...(paginated ? { meta: { total, page, limit, totalPages: Math.ceil(total / limit) }, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } } : {}),
   });
 });
 

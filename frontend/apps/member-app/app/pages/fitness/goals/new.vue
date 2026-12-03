@@ -98,277 +98,212 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="new-goal-page">
-    <!-- Header -->
-    <div class="page-header">
-      <NuxtLink to="/fitness/goals" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <main class="page--mobile">
+    <div class="nav-row">
+      <NuxtLink to="/fitness/goals" class="nav-btn" aria-label="返回">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 18 9 12 15 6" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">設定目標</h1>
-      <div class="header-spacer" />
+      <span class="nav-spacer" />
     </div>
+    <h1 class="large-title">設定目標</h1>
+    <p class="lede">寫下想達成的樣子，我們幫你追蹤進度</p>
 
-    <!-- Form -->
-    <form class="goal-form" @submit.prevent="handleSubmit">
-      <!-- Type Selection -->
-      <div class="form-group">
-        <label class="form-label">目標類型</label>
-        <div class="type-options">
+    <form class="card card--flush rise" @submit.prevent="handleSubmit">
+      <div class="form-section">
+        <h2 class="form-section__title">目標類型</h2>
+        <p class="form-section__desc">選擇最接近的方向</p>
+        <div class="type-grid" role="group" aria-label="目標類型">
           <button
-            v-for="goalType in goalTypes"
+            v-for="(goalType, i) in goalTypes"
             :key="goalType.value"
             type="button"
-            class="type-option"
-            :class="{ active: form.goal_type === goalType.value }"
+            class="type-btn"
+            :class="{ 'type-btn--wide': i === goalTypes.length - 1 && goalTypes.length % 2 === 1 }"
+            :aria-pressed="form.goal_type === goalType.value"
             @click="form.goal_type = goalType.value"
           >
             {{ goalType.label }}
           </button>
         </div>
-        <span v-if="errors.goal_type" class="error-text">{{ errors.goal_type }}</span>
+        <span v-if="errors.goal_type" class="field__error">{{ errors.goal_type }}</span>
       </div>
 
-      <!-- Description -->
-      <div class="form-group">
-        <label for="description" class="form-label">目標描述</label>
-        <input
-          id="description"
-          v-model="form.description"
-          type="text"
-          class="form-input"
-          placeholder="例如：減重 5 公斤、體脂率降到 18%"
-        >
-        <span v-if="errors.description" class="error-text">{{ errors.description }}</span>
-      </div>
-
-      <!-- Target Value -->
-      <div class="form-group">
-        <label class="form-label">目標數值（選填）</label>
-        <div class="input-row">
-          <input
-            v-model="form.target_value"
-            type="number"
-            class="form-input"
-            placeholder="數值"
-            inputmode="decimal"
-            step="0.1"
-          >
-          <input
-            v-model="form.target_unit"
-            type="text"
-            class="form-input unit-input"
-            placeholder="單位"
-            :list="unitSuggestions.length > 0 ? 'unit-list' : undefined"
-          >
-          <datalist v-if="unitSuggestions.length > 0" id="unit-list">
-            <option v-for="unit in unitSuggestions" :key="unit" :value="unit" />
-          </datalist>
+      <div class="form-section">
+        <h2 class="form-section__title">目標內容</h2>
+        <p class="form-section__desc">描述必填，數值與單位讓進度更精準</p>
+        <div class="form-grid">
+          <label class="field full">
+            <span class="field__label">目標描述</span>
+            <input
+              id="description"
+              v-model="form.description"
+              type="text"
+              class="input"
+              :class="{ 'input--invalid': errors.description }"
+              placeholder="例如：減重 5 公斤、體脂率降到 18%"
+            >
+            <span v-if="errors.description" class="field__error">{{ errors.description }}</span>
+          </label>
+          <label class="field">
+            <span class="field__label">目標數值（選填）</span>
+            <input
+              v-model="form.target_value"
+              type="number"
+              class="input"
+              placeholder="數值"
+              inputmode="decimal"
+              step="0.1"
+            >
+          </label>
+          <label class="field">
+            <span class="field__label">單位（選填）</span>
+            <input
+              v-model="form.target_unit"
+              type="text"
+              class="input"
+              placeholder="單位"
+              :list="unitSuggestions.length > 0 ? 'unit-list' : undefined"
+            >
+            <datalist v-if="unitSuggestions.length > 0" id="unit-list">
+              <option v-for="unit in unitSuggestions" :key="unit" :value="unit" />
+            </datalist>
+          </label>
+          <label class="field full">
+            <span class="field__label">目標日期（選填）</span>
+            <input
+              id="target_date"
+              v-model="form.target_date"
+              type="date"
+              class="input"
+              :min="toLocalDateString()"
+            >
+          </label>
         </div>
       </div>
 
-      <!-- Target Date -->
-      <div class="form-group">
-        <label for="target_date" class="form-label">目標日期（選填）</label>
-        <input
-          id="target_date"
-          v-model="form.target_date"
-          type="date"
-          class="form-input"
-          :min="toLocalDateString()"
-        >
+      <div class="form-section">
+        <h2 class="form-section__title">備註</h2>
+        <p class="form-section__desc">想提醒自己的事（選填）</p>
+        <label class="field">
+          <span class="field__label">備註</span>
+          <textarea
+            id="notes"
+            v-model="form.notes"
+            class="textarea"
+            placeholder="任何想記錄的內容"
+            rows="3"
+            maxlength="500"
+          />
+          <span class="field__count">{{ form.notes.length }}/500</span>
+        </label>
       </div>
 
-      <!-- Notes -->
-      <div class="form-group">
-        <label for="notes" class="form-label">備註（選填）</label>
-        <textarea
-          id="notes"
-          v-model="form.notes"
-          class="form-textarea"
-          placeholder="任何想記錄的內容"
-          rows="3"
-          maxlength="500"
-        />
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
+          <span v-if="!isSubmitting">建立目標</span>
+          <span v-else>建立中...</span>
+        </button>
       </div>
-
-      <!-- Submit Button -->
-      <button
-        type="submit"
-        class="submit-btn"
-        :disabled="isSubmitting"
-      >
-        <span v-if="!isSubmitting">建立目標</span>
-        <span v-else class="loading-spinner" />
-      </button>
     </form>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.new-goal-page {
-  padding: 16px;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-}
-
-.page-header {
+.nav-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
+  justify-content: space-between;
+  height: 60px;
 }
 
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
+.nav-btn {
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  color: var(--color-text);
-  transition: background-color 0.2s;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-sm);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
-.back-btn:active {
-  background-color: var(--color-border);
+.nav-btn:active {
+  transform: scale(0.92);
 }
 
-.page-title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--color-text);
+.nav-btn--accent {
+  background: var(--color-accent);
+  color: #fff;
+  box-shadow: var(--shadow-accent);
+}
+
+.nav-btn--danger {
+  color: var(--color-error-ink);
+}
+
+.nav-spacer {
+  width: 44px;
+}
+
+.page--mobile > .large-title {
   margin: 0;
 }
 
-.header-spacer {
-  width: 36px;
-}
-
-.goal-form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.form-label {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.type-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.type-option {
-  padding: 10px 16px;
-  background-color: var(--color-surface);
-  border: 2px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 13px;
-  font-weight: 500;
+.lede {
+  margin: 4px 0 20px;
   color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
+  font-size: var(--fs-body);
 }
 
-.type-option.active {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  background-color: rgba(16, 185, 129, 0.05);
-}
-
-.form-input,
-.form-textarea {
-  padding: 14px 16px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 15px;
-  color: var(--color-text);
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.form-input:focus,
-.form-textarea:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
-}
-
-.form-input::placeholder,
-.form-textarea::placeholder {
-  color: var(--color-text-tertiary);
-}
-
-.form-textarea {
-  resize: vertical;
-  min-height: 80px;
-}
-
-.input-row {
-  display: flex;
-  gap: 10px;
-}
-
-.input-row .form-input {
+.form-actions .btn {
   flex: 1;
 }
 
-.unit-input {
-  flex: 0 0 80px !important;
+.input,
+.textarea,
+.field {
+  min-width: 0;
 }
 
-.error-text {
-  font-size: 12px;
-  color: var(--color-error);
+.type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.submit-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background-color: var(--color-primary);
-  border: none;
-  border-radius: 14px;
-  font-size: 16px;
-  font-weight: 600;
-  color: white;
+.type-btn {
+  min-height: 52px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+  font: 500 var(--fs-callout) / 1.2 var(--font-body);
+  padding: 0 14px;
   cursor: pointer;
-  transition: background-color 0.2s;
-  margin-top: 8px;
+  text-align: left;
 }
 
-.submit-btn:active:not(:disabled) {
-  background-color: #059669;
+.type-btn--wide {
+  grid-column: 1 / -1;
 }
 
-.submit-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.type-btn[aria-pressed='true'] {
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+  box-shadow: inset 0 0 0 1.5px var(--color-accent);
+  font-weight: 600;
 }
 
-.loading-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.field__count {
+  align-self: flex-end;
+  font-size: var(--fs-caption);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 </style>

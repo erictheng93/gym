@@ -21,6 +21,8 @@
 | **[docs/README.md](./docs/README.md)** | 技術文件索引與架構規範總覽 | 全端工程師、架構師 |
 | **[docs/testing/E2E-TEST-SETUP.md](./docs/testing/E2E-TEST-SETUP.md)** | Playwright E2E 測試設定與執行手冊 | QA、全端開發者 |
 | **[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)** | 雲端部署指南 (Cloudflare Pages + Dokploy VPS) | DevOps、SRE |
+| **[docs/UIUX-DESIGN-SYSTEM.md](./docs/UIUX-DESIGN-SYSTEM.md)** | Soft Precision 設計系統（前端 UI 必讀）；改版前後對照見 [docs/design-preview/](./docs/design-preview/index.html) | 前端開發者、設計師 |
+| **[docs/product-decisions.md](./docs/product-decisions.md)** | 產品決策紀錄（轉讓、續約、簽名、社群登入等規則以此為準） | PM、全端開發者 |
 
 ---
 
@@ -114,12 +116,12 @@
 gym/
 ├── backend/                    # Hono.js 後端 API (bun)
 │   ├── src/
-│   │   ├── routes/            # API 路由模組 (50+ 個檔案)
-│   │   ├── services/          # 核心業務邏輯 (Email, Push, LINE, SMS, Payment, PDF, Storage...)
+│   │   ├── routes/            # API 路由模組 (57 個檔案)
+│   │   ├── services/          # 核心業務邏輯 (預約、簽到 QR、合約付款、冪等、Email、Push、LINE、SMS、PDF...)
 │   │   ├── middleware/        # 認證、CSRF、Rate Limiting、Tenant 隔離
-│   │   ├── db/                # Drizzle Schema (50+ 張表) 與 Migration
-│   │   ├── hooks/             # 業務事件鉤子 (合約、支付、簽到觸發連動)
-│   │   └── cron/              # 定時排程 (月結帳、日營收統計、RFM 分群、合約到期)
+│   │   ├── db/                # Drizzle Schema (60+ 張表)、Seed 與 Migration
+│   │   ├── auth/              # Lucia 員工認證
+│   │   └── cron/              # 定時排程 (月結帳、日營收統計、RFM 分群、合約到期；多副本只執行一次)
 │   ├── tests/                 # Vitest 後端整合與單元測試套件
 │   ├── docker-compose.yml     # PostgreSQL + PostGIS 本地容器
 │   ├── packages/hr-business-logic/  # 人資共用業務邏輯 (hr-service 依賴)
@@ -136,6 +138,7 @@ gym/
 │   │   ├── shared/            # 共用型別、Composables (離線同步、網路請求)
 │   │   ├── hr-core/           # 人資考勤核心運算邏輯
 │   │   └── hr-composables/    # 人資考勤 Composables
+│   ├── tests/integration/     # 前端整合測試
 │   ├── e2e/                   # Playwright E2E 測試 (admin 主流程 + member-app/ + coach-app/)
 │   ├── package.json           # bun workspaces 管理
 │   └── bun.lock               # bun lockfile
@@ -143,7 +146,8 @@ gym/
 ├── hr-service/                 # 人資 API 服務 (Express, bun)
 ├── rust-backend/               # Rust (Axum) 後端移植 MVP，非正式環境主後端 (Cargo)
 ├── .github/workflows/          # CI 與 CodeQL
-├── docs/                       # 系統技術文件與架構手冊
+├── docs/                       # 系統技術文件、設計系統與 design-preview 對照稿
+├── scripts/                    # check.sh（Claude Code 編輯後自動檢查）與舊版工具腳本
 ├── CLAUDE.md                   # AI 助理開發指南與指令總覽
 └── README.md                   # 本文件
 ```
@@ -217,7 +221,7 @@ COACH_JWT_SECRET=your-coach-jwt-secret
 API_BASE_URL=http://localhost:8056
 ```
 
-其餘整合依需求設定：Email (`EMAIL_*`)、Web Push (`VAPID_*`)、簡訊 (`MITAKE_*`)、金流 (`STRIPE_*`、`ECPAY_*`、`LINEPAY_*`)、社群登入 (`GOOGLE_*`、`LINE_CHANNEL_*`、`APPLE_*`)。
+其餘整合依需求設定：Email (`SMTP_*`)、檔案儲存 (`R2_*`)、LINE 推播 (`LINE_CHANNEL_ACCESS_TOKEN`)、Web Push (`VAPID_*`)、簡訊 (`MITAKE_*`)、金流 (`STRIPE_*`、`ECPAY_*`、`LINEPAY_*`)、社群登入 (`GOOGLE_*`、`LINE_CHANNEL_*`、`APPLE_*`)。
 
 ---
 

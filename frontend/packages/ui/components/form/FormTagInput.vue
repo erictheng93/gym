@@ -168,11 +168,12 @@ const handleKeydown = (e: KeyboardEvent) => {
 .tag {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: 6px 12px;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 6px 4px 12px;
   border-radius: var(--radius-full);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .tag-default {
@@ -187,25 +188,26 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .tag-success {
   background: rgba(52, 199, 89, 0.15);
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .tag-warning {
   background: rgba(255, 159, 10, 0.15);
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .tag-error {
   background: rgba(255, 59, 48, 0.15);
-  color: var(--color-error);
+  color: var(--color-error-ink);
 }
 
 .tag-remove {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
   border: none;
   background: transparent;
   color: currentColor;
@@ -234,7 +236,8 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .tags-count {
   font-size: 12px;
-  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
   margin: 0;
   text-align: right;
 }

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym Nexus — 介面優化提案總覽</title>
+<link rel="stylesheet" href="_shared/compare.css">
+<style>
+.wrap{max-width:1120px;margin:0 auto;padding:56px 32px 96px}
+.kicker{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#6e6e73}
+h1.hero{font-size:56px;line-height:1.05;letter-spacing:-.03em;margin:8px 0 16px}
+.lede{font-size:18px;color:#6e6e73;max-width:720px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:40px}
+.tile{display:flex;flex-direction:column;gap:6px;padding:22px;border-radius:20px;background:#fff;text-decoration:none;color:inherit;box-shadow:0 1px 3px rgba(0,0,0,.03),0 4px 16px rgba(0,0,0,.06);transition:transform .15s,box-shadow .25s}
+.tile:hover{transform:translateY(-2px);box-shadow:0 2px 6px rgba(0,0,0,.04),0 12px 32px rgba(0,0,0,.08)}
+.tile b{font-size:17px}.tile span{font-size:13px;color:#6e6e73}
+.tile .n{font-size:12px;font-weight:600;color:#0062cc}
+.changes{display:grid;grid-template-columns:1fr 1fr;gap:12px 32px;margin-top:48px;padding:28px;border-radius:24px;background:#1c1c1e;color:#f5f5f7}
+.changes h2{grid-column:1/-1;font-size:22px;margin:0 0 4px}
+.changes p{margin:0;font-size:14px;color:rgba(245,245,247,.75)}.changes strong{color:#fff}
+@media(max-width:900px){.grid,.changes{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 class="hero">每一頁，左邊是現在，<br>右邊是提案。</h1>
+  <p class="lede">共 118 頁（Admin 76、Member 28、Coach 14）。左側以原始碼中的 template 與 CSS 重建現況，右側套用新設計基礎 <code>_shared/after.css</code>。同意後再實作到真正的元件與樣式中。</p>
+
+  <div class="changes">
+    <h2>設計系統的主要調整</h2>
+    <p><strong>可讀性：</strong>次要文字 #86868b → #6e6e73（3.6:1 → 5.0:1，達 WCAG AA）；中文移除 −0.022em 負字距，行高 1.47 → 1.55。</p>
+    <p><strong>字體：</strong>補上 Inter + Noto Sans TC 後備字體（Windows 不再退回系統預設中文字型）；數據一律 tabular-nums。</p>
+    <p><strong>層級：</strong>每頁一個焦點：<code>display-number</code> 大數字與至多一張深色 ink 主卡；Bento 12 欄不對稱佈局。</p>
+    <p><strong>質感：</strong>雙層陰影（接觸＋環境，皆 ≤ 8%）、填色輸入框＋聚焦光暈、粉彩頭像與圓點徽章、inset 分隔線。</p>
+    <p><strong>動效：</strong>統一 350ms ease-out＋50ms stagger，進度環描繪、按壓回彈；尊重 reduced-motion。</p>
+    <p><strong>Member App：</strong>現行預設深色＋綠色主色，提案改為設計規範的淺色＋藍色主色（深色模式保留）。</p>
+  </div>
+
+  <div class="grid">
+    <a class="tile" href="00-shell-components.html"><span class="n">00</span><b>全域外框與共用元件</b><span>三端 Layout、Admin 登入、packages/ui 元件</span></a>
+    <a class="tile" href="admin-dashboard.html"><span class="n">01</span><b>Admin · 首頁儀表板</b><span>參考範本</span></a>
+    <a class="tile" href="10-admin-analytics.html"><span class="n">10</span><b>Admin · 儀表板與分析</b><span>戰情室、報表、分析、ROI</span></a>
+    <a class="tile" href="20-admin-members-sales.html"><span class="n">20</span><b>Admin · 會員與銷售</b><span>會員、合約、收款、方案、入場</span></a>
+    <a class="tile" href="30-admin-classes-branches.html"><span class="n">30</span><b>Admin · 課程與分店</b><span>課程、預約、分店、Google 整合</span></a>
+    <a class="tile" href="40-admin-system.html"><span class="n">40</span><b>Admin · 系統管理</b><span>品牌、設定、角色、租戶、使用者</span></a>
+    <a class="tile" href="50-admin-hr-ops.html"><span class="n">50</span><b>Admin · 人資營運</b><span>考勤、休假、補打卡、班表、職位</span></a>
+    <a class="tile" href="60-admin-hr-people.html"><span class="n">60</span><b>Admin · 人資人員</b><span>員工、薪資、績效、異動</span></a>
+    <a class="tile" href="70-admin-marketing.html"><span class="n">70</span><b>Admin · 潛客與行銷</b><span>潛在客戶、優惠券、行銷活動</span></a>
+    <a class="tile" href="80-member-core.html"><span class="n">80</span><b>Member · 核心</b><span>登入、首頁、預約、合約、帳號</span></a>
+    <a class="tile" href="90-member-fitness.html"><span class="n">90</span><b>Member · 健身與服務</b><span>目標、訓練、身體數據、入場、客服</span></a>
+    <a class="tile" href="95-coach-app.html"><span class="n">95</span><b>Coach App</b><span>首頁、課表、學員、課程紀錄、動作庫</span></a>
+  </div>
+</div>
+</body>
+</html>

@@ -1,9 +1,5 @@
-<script lang="ts">
-const contractDateFormatter = new Intl.DateTimeFormat('zh-TW')
-</script>
-
 <script setup lang="ts">
-import { CONTRACT_STATUS_LABELS, CONTRACT_PAYMENT_STATUS_LABELS } from '~/composables/useMemberContracts'
+import { CONTRACT_STATUS_LABELS, CONTRACT_PAYMENT_STATUS_LABELS, type MemberContract } from '~/composables/useMemberContracts'
 
 definePageMeta({
   middleware: 'auth'
@@ -24,249 +20,150 @@ onMounted(() => {
   loadContracts()
 })
 
-const formatDate = (dateStr: string | null) => {
+const fmtDate = (dateStr: string | null) => {
   if (!dateStr) return '-'
   const d = new Date(dateStr)
   if (Number.isNaN(d.getTime())) return '-'
-  return contractDateFormatter.format(d)
+  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`
 }
 
 const statusLabels = CONTRACT_STATUS_LABELS
 const paymentLabels = CONTRACT_PAYMENT_STATUS_LABELS
+
+const DAY_MS = 86_400_000
+const now = Date.now()
+const isLive = (c: MemberContract) => c.status === 'ACTIVE' || c.status === 'PAUSED'
+
+// 有效合約優先；已到期／取消／轉讓排最後
+const ordered = computed(() => [...contracts.value].sort((a, b) => Number(isLive(b)) - Number(isLive(a))))
+const hero = computed(() => ordered.value.find(c => c.status === 'ACTIVE') ?? null)
+const others = computed(() => ordered.value.filter(c => c !== hero.value))
+
+const daysLeft = (c: MemberContract) => Math.max(0, Math.ceil((Date.parse(c.endDate) - now) / DAY_MS))
+const daysTotal = (c: MemberContract) => Math.max(0, Math.ceil((Date.parse(c.endDate) - Date.parse(c.startDate)) / DAY_MS))
+// 環形比例；無總量時回傳 null（只顯示數字）
+const ratio = (c: MemberContract) => {
+  if (c.planType === 'COUNT_BASED') {
+    return c.totalCounts ? Math.min(1, (c.remainingCounts ?? 0) / c.totalCounts) : null
+  }
+  const t = daysTotal(c)
+  return t ? Math.min(1, daysLeft(c) / t) : null
+}
+const offset = (c: MemberContract, len: number) => len * (1 - (ratio(c) ?? 0))
+const statusBadge = (c: MemberContract) =>
+  c.status === 'ACTIVE' ? 'badge-success' : c.status === 'PAUSED' ? 'badge-warning' : ''
+const paymentBadge = (c: MemberContract) =>
+  c.paymentStatus === 'PAID' ? 'badge-success' : c.paymentStatus === 'PARTIAL' ? 'badge-warning' : 'badge-error'
 </script>
 
 <template>
-  <div class="contracts-page">
-    <header class="page-header">
-      <h1 class="page-title">我的合約</h1>
-    </header>
+  <div class="page--mobile">
+    <header class="hd rise"><h1 class="large-title">我的合約</h1></header>
 
-    <div v-if="isLoading" class="loading">
-      <p>載入中...</p>
+    <div v-if="isLoading" class="skeleton-stack" role="status" aria-label="載入中">
+      <div class="skeleton" style="height: 220px; border-radius: 28px" />
+      <div class="skeleton" style="height: 140px; border-radius: 24px" />
     </div>
 
-    <div v-else-if="contracts.length === 0" class="empty-state">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <polyline points="14 2 14 8 20 8" />
-      </svg>
+    <div v-else-if="contracts.length === 0" class="card empty-state">
       <p>目前沒有合約記錄</p>
     </div>
 
-    <div v-else class="contract-list">
-      <div
-        v-for="contract in contracts"
-        :key="contract.id"
-        class="contract-card"
-        :class="{
-          active: contract.status === 'ACTIVE',
-          paused: contract.status === 'PAUSED'
-        }"
-      >
-        <div class="contract-header">
-          <h3 class="contract-plan">{{ contract.planName || '方案' }}</h3>
-          <span class="contract-status" :class="contract.status.toLowerCase()">
-            {{ statusLabels[contract.status] || contract.status }}
-          </span>
+    <template v-else>
+      <section v-if="hero" class="card card--hero hero rise" style="--i:1">
+        <div class="hero__top">
+          <h2 class="hero__plan">{{ hero.planName || '方案' }}</h2>
+          <span class="badge badge--dot" :class="statusBadge(hero)">{{ statusLabels[hero.status] || hero.status }}</span>
         </div>
-
-        <div class="contract-details">
-          <div class="detail-row">
-            <span class="detail-label">合約編號</span>
-            <span class="detail-value">{{ contract.contractNo }}</span>
+        <div class="hero__body">
+          <div class="big-ring">
+            <svg v-if="ratio(hero) !== null" class="ring" viewBox="0 0 128 128" aria-hidden="true">
+              <circle class="ring-track" cx="64" cy="64" r="56" />
+              <circle class="ring-fill" cx="64" cy="64" r="56" stroke-dasharray="351.9" :stroke-dashoffset="offset(hero, 351.9)" style="--len: 351.9" />
+            </svg>
+            <div class="c">
+              <span class="display-number">{{ hero.planType === 'COUNT_BASED' ? (hero.remainingCounts ?? 0) : daysLeft(hero) }}</span>
+              <small>{{ hero.planType === 'COUNT_BASED' ? '次剩餘' : '天剩餘' }}</small>
+            </div>
           </div>
-          <div class="detail-row">
-            <span class="detail-label">有效期間</span>
-            <span class="detail-value">
-              {{ formatDate(contract.startDate) }} ~ {{ formatDate(contract.endDate) }}
-            </span>
-          </div>
-          <div v-if="contract.planType === 'COUNT_BASED'" class="detail-row">
-            <span class="detail-label">剩餘次數</span>
-            <span class="detail-value highlight">{{ contract.remainingCounts }} 次</span>
-          </div>
-          <div class="detail-row">
-            <span class="detail-label">付款狀態</span>
-            <span class="detail-value" :class="'payment-' + contract.paymentStatus.toLowerCase()">
-              {{ paymentLabels[contract.paymentStatus] || contract.paymentStatus }}
-            </span>
-          </div>
+          <dl class="kv">
+            <div><dt>合約編號</dt><dd class="mono">{{ hero.contractNo }}</dd></div>
+            <div><dt>有效期間</dt><dd>{{ fmtDate(hero.startDate) }} ~ {{ fmtDate(hero.endDate) }}</dd></div>
+            <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(hero)">{{ paymentLabels[hero.paymentStatus] || hero.paymentStatus }}</span></dd></div>
+          </dl>
         </div>
+        <p class="tip">如需暫停或恢復合約，請洽櫃檯協助。</p>
+      </section>
 
-        <p v-if="contract.status === 'ACTIVE' || contract.status === 'PAUSED'" class="contract-hint">
-          如需暫停或恢復合約，請洽櫃檯協助。
-        </p>
+      <div v-if="others.length" class="sec rise" style="--i:2">
+        <h2>{{ hero ? '其他合約' : '合約' }}</h2><span class="footnote">{{ others.length }} 份</span>
       </div>
-    </div>
+      <div class="cs">
+        <article v-for="contract in others" :key="contract.id" class="card c2 rise">
+          <div class="c2__top">
+            <h3 class="c2__plan">{{ contract.planName || '方案' }}</h3>
+            <span class="badge badge--dot" :class="statusBadge(contract)">{{ statusLabels[contract.status] || contract.status }}</span>
+          </div>
+          <div v-if="contract.planType === 'COUNT_BASED' && isLive(contract)" class="mini" :class="{ 'mini--paused': contract.status === 'PAUSED' }">
+            <svg v-if="ratio(contract) !== null" class="ring" viewBox="0 0 56 56" aria-hidden="true">
+              <circle class="ring-track" cx="28" cy="28" r="24" />
+              <circle class="ring-fill" cx="28" cy="28" r="24" stroke-dasharray="150.8" :stroke-dashoffset="offset(contract, 150.8)" style="--len: 150.8" />
+            </svg>
+            <div><b>{{ contract.remainingCounts ?? 0 }} 次</b><span>剩餘次數</span></div>
+          </div>
+          <dl class="c2__grid">
+            <div class="w"><dt>有效期間</dt><dd>{{ fmtDate(contract.startDate) }} ~ {{ fmtDate(contract.endDate) }}</dd></div>
+            <div><dt>合約編號</dt><dd class="mono">{{ contract.contractNo }}</dd></div>
+            <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(contract)">{{ paymentLabels[contract.paymentStatus] || contract.paymentStatus }}</span></dd></div>
+          </dl>
+          <p v-if="isLive(contract)" class="tip">如需暫停或恢復合約，請洽櫃檯協助。</p>
+        </article>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.contracts-page {
-  padding: 24px 0;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-}
+.hd { padding: 18px 0 16px; }
+.skeleton-stack { display: flex; flex-direction: column; gap: 12px; }
+.empty-state { padding: 48px 24px; text-align: center; color: var(--color-text-secondary); }
+.empty-state p { margin: 0; font-size: 15px; }
 
-.page-header {
-  padding: 0 16px;
-  margin-bottom: 20px;
+.hero { padding: 22px 20px 0; overflow: hidden; }
+.hero__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.hero__plan { font-size: 22px; font-weight: 700; line-height: 1.2; }
+.hero__body { display: flex; align-items: center; gap: 20px; }
+.big-ring { position: relative; width: 128px; height: 128px; flex: none; }
+.big-ring svg.ring { --size: 128px; --stroke: 11px; width: 128px; height: 128px; transform: rotate(-90deg); }
+.big-ring .ring-fill { stroke: var(--color-accent); }
+.big-ring .c { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.big-ring .display-number { font-size: 42px; }
+.big-ring small { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+.kv { margin: 0; display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; }
+.kv dt { font-size: 12px; color: var(--color-text-secondary); }
+.kv dd { margin: 2px 0 0; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); letter-spacing: 0.06em; font-size: 13px; overflow-wrap: anywhere; }
+.tip {
+  margin: 16px -20px 0; padding: 12px 20px; background: var(--color-bg-quaternary);
+  font-size: 13px; line-height: 1.5; color: var(--color-text-secondary);
 }
-
-.page-title {
-  font-size: 34px;
-  font-weight: 700;
-  color: var(--color-text);
-  letter-spacing: -0.4px;
-}
-
-.loading {
-  display: flex;
-  justify-content: center;
-  padding: 48px 16px;
-  color: var(--color-text-secondary);
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin: 0 16px;
-  padding: 64px 24px;
-  background-color: var(--color-background);
-  border-radius: 12px;
-  text-align: center;
-  box-shadow:
-    0 0 0 0.5px var(--color-border),
-    0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-:root.theme-dark .empty-state {
-  background-color: var(--color-surface);
-}
-
-.empty-state svg {
-  color: var(--color-text-secondary);
-}
-
-.empty-state p {
-  color: var(--color-text-secondary);
-  font-size: 15px;
-}
-
-.contract-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 0 16px;
-}
-
-.contract-card {
-  background-color: var(--color-background);
-  border-radius: 12px;
-  padding: 16px;
-  box-shadow:
-    0 0 0 0.5px var(--color-border),
-    0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-:root.theme-dark .contract-card {
-  background-color: var(--color-surface);
-}
-
-.contract-card.active {
-  box-shadow:
-    0 0 0 2px var(--color-primary),
-    0 2px 8px rgba(52, 199, 89, 0.15);
-}
-
-.contract-card.paused {
-  box-shadow:
-    0 0 0 2px #ff9500,
-    0 2px 8px rgba(255, 149, 0, 0.15);
-}
-
-.contract-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.contract-plan {
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.contract-status {
-  font-size: 12px;
-  font-weight: 500;
-  padding: 4px 10px;
-  border-radius: 12px;
-}
-
-.contract-status.active {
-  background-color: rgba(52, 199, 89, 0.12);
-  color: #34c759;
-}
-
-.contract-status.paused {
-  background-color: rgba(255, 149, 0, 0.12);
-  color: #ff9500;
-}
-
-.contract-status.expired,
-.contract-status.cancelled,
-.contract-status.transferred {
-  background-color: rgba(142, 142, 147, 0.12);
-  color: #8e8e93;
-}
-
-.contract-details {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.detail-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px 0;
-}
-
-.detail-label {
-  font-size: 15px;
-  color: var(--color-text-secondary);
-}
-
-.detail-value {
-  font-size: 15px;
-  font-weight: 400;
-  color: var(--color-text);
-}
-
-.detail-value.highlight {
-  color: var(--color-primary);
-  font-weight: 600;
-}
-
-.payment-paid {
-  color: var(--color-success);
-}
-
-.payment-partial {
-  color: #f59e0b;
-}
-
-.payment-unpaid {
-  color: var(--color-error);
-}
-
-.contract-hint {
-  margin: 12px 0 0;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
+.sec { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 0 12px; }
+.sec h2 { font-size: 22px; font-weight: 600; }
+.cs { display: flex; flex-direction: column; gap: 12px; }
+.c2 { padding: 16px 16px 0; overflow: hidden; }
+.c2__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.c2__plan { font-size: 17px; font-weight: 600; }
+.c2__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 14px 0 0; padding-bottom: 16px; }
+.c2__grid div { min-width: 0; }
+.c2__grid dt { font-size: 12px; color: var(--color-text-secondary); }
+.c2__grid dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.c2__grid .w { grid-column: 1 / -1; }
+.c2 .tip { margin: 0 -16px; padding: 10px 16px; }
+.mini { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-top: 14px; border-radius: 16px; background: var(--color-accent-light); }
+.mini .ring { --size: 56px; --stroke: 7px; width: 56px; height: 56px; transform: rotate(-90deg); flex: none; }
+.mini .ring-fill { stroke: var(--color-accent); }
+.mini b { display: block; font-size: 22px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mini span { font-size: 13px; color: var(--color-text-secondary); }
+.mini--paused { background: var(--color-warning-light); }
+.mini--paused .ring-fill { stroke: var(--color-warning); }
 </style>

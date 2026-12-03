@@ -43,16 +43,20 @@ const showLiveUpdates = ref(false)
 // 熱力圖數據
 const heatmapData = ref<number[][] | undefined>(undefined)
 
+// the session user only exists on the client, so role-gated markup waits for mount (avoids a hydration mismatch)
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
+
 // 權限檢查 - 是否為 HQ
 const isHeadquarter = computed(() => {
   // 管理員或總部用戶
-  return user.value?.role === 'super_admin' || user.value?.role === 'admin' ||
-         user.value?.role === 'manager'
+  return mounted.value && (user.value?.role === 'super_admin' || user.value?.role === 'admin' ||
+         user.value?.role === 'manager')
 })
 
 // 營收目標：僅 admin / super_admin 可設定
 const canEditTargets = computed(() =>
-  user.value?.role === 'admin' || user.value?.role === 'super_admin'
+  mounted.value && (user.value?.role === 'admin' || user.value?.role === 'super_admin')
 )
 
 const saveTarget = async (branchId: string, amount: number) => {
@@ -202,39 +206,35 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="war-room">
-    <!-- Header -->
-    <header class="war-room-header">
-      <div class="header-content">
-        <h1 class="text-display">戰情室</h1>
-        <p class="text-subhead text-secondary">即時掌握營運狀態</p>
+  <div class="page war-room">
+    <header class="page-header rise">
+      <div>
+        <h1 class="page-header__title">戰情室</h1>
+        <p class="page-header__subtitle">即時掌握營運狀態</p>
       </div>
 
-      <div class="header-controls">
-        <!-- Branch Selector (HQ Only) -->
-        <div v-if="isHeadquarter && branches.length > 1" class="control-group">
-          <select v-model="selectedBranch" class="form-select">
-            <option value="">全部分店</option>
-            <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-              {{ branch.name }}
-            </option>
-          </select>
-        </div>
+      <div class="page-header__actions header-controls">
+        <select v-if="isHeadquarter && branches.length > 1" v-model="selectedBranch" class="select select--pill" aria-label="分店">
+          <option value="">全部分店</option>
+          <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+            {{ branch.name }}
+          </option>
+        </select>
 
-        <!-- Period Selector -->
-        <div class="control-group period-selector">
+        <div class="segmented" role="group" aria-label="期間">
           <button
             v-for="option in periodOptions"
             :key="option.value"
-            :class="['period-btn', { active: selectedPeriod === option.value }]"
+            type="button"
+            :aria-pressed="selectedPeriod === option.value"
             @click="selectedPeriod = option.value as any"
           >
             {{ option.label }}
           </button>
         </div>
 
-        <!-- Live Toggle -->
         <button
+          type="button"
           :class="['live-toggle', { active: liveStatus === 'live' }]"
           @click="toggleLiveUpdates"
         >
@@ -242,9 +242,8 @@ onUnmounted(() => {
           {{ { off: '開啟即時更新', connecting: '連線中', live: '即時', retrying: '連線中斷・重試中', paused: '暫停更新', unauthorized: '已停止更新' }[liveStatus] }}
         </button>
 
-        <!-- Export Menu -->
         <div class="export-dropdown">
-          <button class="export-btn" @click="showExportMenu = !showExportMenu">
+          <button type="button" class="btn btn-tinted-gray" @click="showExportMenu = !showExportMenu">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="7 10 12 15 17 10" />
@@ -253,15 +252,14 @@ onUnmounted(() => {
             匯出
           </button>
           <div v-if="showExportMenu" class="export-menu">
-            <button @click="exportData('revenue', 'csv')">營收報表 (CSV)</button>
-            <button @click="exportData('contracts', 'csv')">合約報表 (CSV)</button>
-            <button @click="exportData('checkins', 'csv')">打卡記錄 (CSV)</button>
-            <button @click="exportData('kpis', 'json')">KPI 數據 (JSON)</button>
+            <button type="button" @click="exportData('revenue', 'csv')">營收報表 (CSV)</button>
+            <button type="button" @click="exportData('contracts', 'csv')">合約報表 (CSV)</button>
+            <button type="button" @click="exportData('checkins', 'csv')">打卡記錄 (CSV)</button>
+            <button type="button" @click="exportData('kpis', 'json')">KPI 數據 (JSON)</button>
           </div>
         </div>
 
-        <!-- Refresh Button -->
-        <button class="refresh-btn" :disabled="isLoading" @click="refresh">
+        <button type="button" class="btn btn-tinted-gray icon-btn" aria-label="重新整理" :disabled="isLoading" @click="refresh">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :class="{ spinning: isLoading }">
             <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
             <path d="M21 3v5h-5" />
@@ -270,381 +268,120 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <!-- KPI Grid -->
-    <section class="kpi-section">
-      <LazyDashboardKpiGrid
-        :kpis="kpis"
-        :loading="isLoading"
-        :show-live="liveStatus === 'live'"
-      />
-    </section>
-
-    <!-- Charts Row (Lazy loaded) -->
-    <section class="charts-section">
-      <div class="charts-grid">
-        <!-- Revenue Chart -->
-        <div class="chart-card">
-          <Suspense>
-            <template #default>
-              <LazyDashboardRevenueChart
-                :kpis="kpis"
-                chart-type="bar"
-                :loading="isLoading"
-              />
-            </template>
-            <template #fallback>
-              <div class="chart-loading">
-                <div class="loading-spinner" />
-              </div>
-            </template>
-          </Suspense>
-        </div>
-
-        <!-- Heatmap -->
-        <div class="chart-card">
-          <Suspense>
-            <template #default>
-              <LazyDashboardCheckinHeatmap
-                :data="heatmapData"
-                :loading="isLoading"
-              />
-            </template>
-            <template #fallback>
-              <div class="chart-loading">
-                <div class="loading-spinner" />
-              </div>
-            </template>
-          </Suspense>
-        </div>
+    <div class="bento">
+      <div class="span-12 rise" style="--i: 1">
+        <LazyDashboardKpiGrid
+          :kpis="kpis"
+          :loading="isLoading"
+          :show-live="liveStatus === 'live'"
+        />
       </div>
-    </section>
 
-    <!-- Branch Comparison (HQ Only) - Lazy loaded -->
-    <section v-if="isHeadquarter && !selectedBranch" class="comparison-section">
-      <LazyDashboardBranchComparison
-        :kpis="kpis"
-        :targets="revenueTargets"
-        :can-edit-targets="canEditTargets"
-        :loading="isLoading"
-        @save-target="saveTarget"
-      />
-    </section>
-
-    <!-- Bottom Row -->
-    <section class="bottom-section">
-      <div class="bottom-grid">
-        <!-- Contract Alerts -->
-        <div class="bottom-card">
-          <LazyDashboardContractAlerts
-            :alerts="contractAlerts"
-            :loading="isLoading"
-            :limit="8"
-            @view-contract="handleViewContract"
-            @view-all="handleViewAllAlerts"
-          />
-        </div>
-
-        <!-- Live Feed -->
-        <div class="bottom-card">
-          <LazyDashboardLiveFeed
-            :metrics="liveMetrics"
-            :loading="isLoading && showLiveUpdates"
-          />
-        </div>
+      <div class="span-4 rise" style="--i: 2">
+        <LazyDashboardRevenueChart
+          :kpis="kpis"
+          chart-type="bar"
+          :loading="isLoading"
+        />
       </div>
-    </section>
+
+      <!-- heatmap card hugs its content: align-self start keeps it from stretching to the row height -->
+      <div class="span-8 heatmap-cell-wrap rise" style="--i: 3">
+        <LazyDashboardCheckinHeatmap
+          :data="heatmapData"
+          :loading="isLoading"
+        />
+      </div>
+
+      <div v-if="isHeadquarter && !selectedBranch" class="span-12 rise" style="--i: 4">
+        <LazyDashboardBranchComparison
+          :kpis="kpis"
+          :targets="revenueTargets"
+          :can-edit-targets="canEditTargets"
+          :loading="isLoading"
+          @save-target="saveTarget"
+        />
+      </div>
+
+      <div class="span-6 rise" style="--i: 5">
+        <LazyDashboardContractAlerts
+          :alerts="contractAlerts"
+          :loading="isLoading"
+          :limit="8"
+          @view-contract="handleViewContract"
+          @view-all="handleViewAllAlerts"
+        />
+      </div>
+
+      <div class="span-6 rise" style="--i: 6">
+        <LazyDashboardLiveFeed
+          :metrics="liveMetrics"
+          :loading="isLoading && showLiveUpdates"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.war-room {
-  max-width: 1600px;
-  margin: 0 auto;
-}
-
-/* Header */
-.war-room-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-2xl);
-  flex-wrap: wrap;
-  gap: var(--space-lg);
-}
-
-.header-content h1 {
-  margin-bottom: var(--space-xs);
-}
-
-.header-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  flex-wrap: wrap;
-}
-
-.control-group {
-  display: flex;
-  align-items: center;
-}
-
-.form-select {
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-  font-size: 14px;
-  cursor: pointer;
-  min-width: 140px;
-}
-
-.form-select:focus {
-  outline: none;
-  border-color: var(--color-accent);
-}
-
-.period-selector {
-  display: flex;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-md);
-  padding: 2px;
-}
-
-.period-btn {
-  padding: var(--space-sm) var(--space-md);
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: all var(--duration-fast) ease;
-}
-
-.period-btn:hover {
-  color: var(--color-text-primary);
-}
-
-.period-btn.active {
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
+.header-controls { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.page-header { flex-wrap: wrap; }
+.select--pill { width: auto; min-width: 132px; height: 40px; border-radius: var(--radius-full); font-size: var(--fs-callout); font-weight: 500; }
 
 .live-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-tertiary);
   color: var(--color-text-secondary);
-  font-size: 11px;
-  font-weight: 600;
+  font: 600 var(--fs-footnote) / 1 var(--font-body);
   cursor: pointer;
-  transition: all var(--duration-fast) ease;
+  transition: background-color var(--duration-normal) var(--ease-out), color var(--duration-normal) var(--ease-out);
 }
+.live-toggle.active { background: var(--color-success-light); color: var(--color-success-ink); }
+.live-toggle .live-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.live-toggle.active .live-dot { background: var(--color-success); animation: pulse 2s infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
 
-.live-toggle:hover {
-  border-color: var(--color-success);
-  color: var(--color-success);
-}
-
-.live-toggle.active {
-  border-color: var(--color-success);
-  color: var(--color-success);
-  background: rgba(52, 199, 89, 0.1);
-}
-
-.live-toggle .live-dot {
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-  border-radius: 50%;
-}
-
-.live-toggle.active .live-dot {
-  animation: pulse 2s infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
-.refresh-btn {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all var(--duration-fast) ease;
-}
-
-.refresh-btn:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.refresh-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* Export Dropdown */
-.export-dropdown {
-  position: relative;
-}
-
-.export-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-secondary);
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--duration-fast) ease;
-}
-
-.export-btn:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
+/* the header animates (own stacking context); lift it so the open export menu is not painted under the bento cards */
+.page-header { position: relative; z-index: 2; }
+.export-dropdown { position: relative; }
 .export-menu {
   position: absolute;
   top: 100%;
   right: 0;
   margin-top: var(--space-xs);
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  min-width: 180px;
+  padding: 6px;
+  min-width: 190px;
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   z-index: 100;
-  overflow: hidden;
 }
-
 .export-menu button {
   display: block;
   width: 100%;
-  padding: var(--space-sm) var(--space-md);
-  border: none;
+  min-height: 40px;
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text-primary);
-  font-size: 13px;
+  font-size: var(--fs-callout);
   text-align: left;
   cursor: pointer;
-  transition: background var(--duration-fast) ease;
 }
+.export-menu button:hover { background: var(--color-bg-tertiary); }
 
-.export-menu button:hover {
-  background: var(--color-bg-tertiary);
-}
+svg.spinning { animation: spin 1s linear infinite; }
 
-/* Chart loading fallback */
-.chart-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 280px;
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-}
+.heatmap-cell-wrap { align-self: start; }
 
-.chart-loading .loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.refresh-btn svg.spinning {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Sections */
-.kpi-section {
-  margin-bottom: var(--space-2xl);
-}
-
-.charts-section {
-  margin-bottom: var(--space-2xl);
-}
-
-.charts-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-lg);
-}
-
-.chart-card {
-  min-height: 320px;
-}
-
-.comparison-section {
-  margin-bottom: var(--space-2xl);
-}
-
-.bottom-section {
-  margin-bottom: var(--space-2xl);
-}
-
-.bottom-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-lg);
-}
-
-.bottom-card {
-  min-height: 360px;
-}
-
-/* Responsive */
 @media (max-width: 1200px) {
-  .charts-grid,
-  .bottom-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 768px) {
-  .war-room-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .header-controls {
-    justify-content: space-between;
-  }
-
-  .period-selector {
-    flex: 1;
-    justify-content: center;
-  }
-
-  .period-btn {
-    padding: var(--space-sm);
-    font-size: 12px;
-  }
+  .bento > * { grid-column: 1 / -1; }
 }
 </style>

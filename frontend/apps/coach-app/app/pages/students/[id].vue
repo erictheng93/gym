@@ -1,293 +1,179 @@
 <template>
-  <div class="student-detail-page">
-    <!-- Header with Back -->
-    <div class="detail-header">
-      <button class="back-button" @click="router.back()">
-        <svg class="back-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-        </svg>
-        <span>返回</span>
-      </button>
-    </div>
+  <div class="page--mobile">
+    <button class="back rise" @click="router.back()">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>返回
+    </button>
 
-    <!-- Loading -->
-    <div v-if="loading" class="loading-container">
+    <div v-if="loading" class="state-box">
       <div class="apple-spinner" />
     </div>
 
-    <!-- Not Found -->
     <div v-else-if="!student" class="empty-state">
-      <div class="empty-icon">👤</div>
-      <p>找不到學員資料</p>
+      <div class="empty-state__art">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+      </div>
+      <p class="empty-state__title">找不到學員資料</p>
     </div>
 
-    <!-- Student Detail -->
-    <div v-else class="detail-content">
-      <!-- Hero Card -->
-      <div class="hero-card">
-        <div class="avatar-section">
-          <div class="avatar-ring">
-            <div class="avatar-circle">
-              {{ student.full_name.charAt(0) }}
-            </div>
+    <template v-else>
+      <section class="card--ink hero rise" style="--i: 1">
+        <div class="who">
+          <span class="avatar avatar--lg avatar--peach">{{ student.full_name.charAt(0) }}</span>
+          <div class="who__name">
+            <h1>{{ student.full_name }}</h1>
+            <p>{{ student.member_code }}</p>
           </div>
-          <div class="avatar-info">
-            <h1 class="student-name">{{ student.full_name }}</h1>
-            <p class="student-code">{{ student.member_code }}</p>
-            <div class="role-badge" :class="student.coach_role === 'PRIMARY' ? 'primary' : 'secondary'">
-              {{ student.coach_role === 'PRIMARY' ? '主教練' : '副教練' }}
-            </div>
+          <span class="badge badge-ink badge--dot">{{ student.coach_role === 'PRIMARY' ? '主教練' : '副教練' }}</span>
+        </div>
+        <div v-if="weightChange !== null" class="big">
+          <div class="stat">
+            <span class="stat__label">體重變化 · 自 {{ weightSince }}</span>
+            <span class="display-number">{{ weightChange > 0 ? '+' : '−' }}{{ Math.abs(weightChange).toFixed(1) }}<small>kg</small></span>
           </div>
         </div>
+        <div v-if="firstGoal" class="gp">
+          <div class="caption">
+            <span>目標：{{ getGoalText(firstGoal.goal_type) }} · {{ firstGoal.status === 'IN_PROGRESS' ? '進行中' : '已達成' }}</span>
+            <span v-if="firstGoal.target_date" class="num">{{ formatDate(firstGoal.target_date) }}</span>
+          </div>
+        </div>
+      </section>
 
-        <!-- Quick Actions -->
-        <div class="quick-actions">
-          <a v-if="student.phone" :href="`tel:${student.phone}`" class="action-button call">
-            <svg class="action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-            </svg>
-            <span>電話</span>
-          </a>
-          <a v-if="student.email" :href="`mailto:${student.email}`" class="action-button email">
-            <svg class="action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-            </svg>
-            <span>郵件</span>
-          </a>
-          <button class="action-button note" @click="showNoteForm = true">
-            <svg class="action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-            </svg>
-            <span>筆記</span>
-          </button>
-        </div>
-
-        <!-- Info Grid -->
-        <div class="info-grid">
-          <div class="info-item">
-            <span class="info-label">電話</span>
-            <span class="info-value">{{ student.phone || '-' }}</span>
-          </div>
-          <div class="info-item">
-            <span class="info-label">Email</span>
-            <span class="info-value">{{ student.email || '-' }}</span>
-          </div>
-          <div class="info-item">
-            <span class="info-label">入會日期</span>
-            <span class="info-value">{{ formatDate(student.join_date) }}</span>
-          </div>
-          <div class="info-item">
-            <span class="info-label">指派日期</span>
-            <span class="info-value">{{ formatDate(student.assigned_at) }}</span>
-          </div>
-        </div>
+      <div class="qa3 rise" style="--i: 2">
+        <a v-if="student.phone" class="qb" :href="`tel:${student.phone}`"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></svg>電話</a>
+        <a v-if="student.email" class="qb" :href="`mailto:${student.email}`"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6" /></svg>郵件</a>
+        <button class="qb" @click="showNoteForm = true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>筆記</button>
       </div>
 
-      <!-- Segmented Control -->
-      <div class="segmented-control">
-        <button
-          v-for="tab in tabs"
-          :key="tab.key"
-          class="segment"
-          :class="{ active: activeTab === tab.key }"
-          @click="activeTab = tab.key"
-        >
+      <section class="card info rise" style="--i: 3">
+        <div><small>電話</small><b>{{ student.phone || '-' }}</b></div>
+        <div><small>入會日期</small><b>{{ formatDate(student.join_date) }}</b></div>
+        <div class="info__wide"><small>Email</small><b>{{ student.email || '-' }}</b></div>
+        <div><small>指派日期</small><b>{{ formatDate(student.assigned_at) }}</b></div>
+      </section>
+
+      <div class="segmented seg-lg rise" style="--i: 4">
+        <button v-for="tab in tabs" :key="tab.key" :aria-pressed="activeTab === tab.key" @click="activeTab = tab.key">
           {{ tab.label }}
         </button>
-        <div class="segment-indicator" :style="segmentIndicatorStyle" />
       </div>
 
-      <!-- Tab Content: Contracts -->
       <div v-if="activeTab === 'contracts'" class="tab-content">
-        <div
-          v-for="(contract, index) in student.contracts"
-          :key="contract.id"
-          class="glass-card stagger-item"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-        >
-          <div class="card-header">
-            <div class="card-title-group">
-              <p class="card-title">{{ contract.plan_name }}</p>
-              <p class="card-subtitle">{{ contract.contract_no }}</p>
+        <div v-for="(contract, index) in student.contracts" :key="contract.id" class="card card-pad item rise" :style="{ '--i': index }">
+          <div class="item__head">
+            <div class="item__main">
+              <p class="item__title">{{ contract.plan_name }}</p>
+              <p class="item__sub">{{ contract.contract_no }}</p>
             </div>
-            <span class="status-badge" :class="getContractStatusClass(contract.status)">
-              {{ getContractStatusText(contract.status) }}
-            </span>
+            <span class="badge badge--dot" :class="badgeOf(getContractStatusClass(contract.status))">{{ getContractStatusText(contract.status) }}</span>
           </div>
-          <div class="card-body">
-            <p class="date-range">{{ formatDate(contract.start_date) }} ~ {{ formatDate(contract.end_date) }}</p>
-            <p v-if="contract.plan_type === 'COUNT_BASED'" class="remaining-count">
-              剩餘 {{ contract.remaining_counts }} 堂
-            </p>
-          </div>
+          <p class="item__sub">{{ formatDate(contract.start_date) }} ~ {{ formatDate(contract.end_date) }}</p>
+          <p v-if="contract.plan_type === 'COUNT_BASED'" class="item__strong">剩餘 {{ contract.remaining_counts }} 堂</p>
         </div>
-        <div v-if="student.contracts.length === 0" class="empty-tab">
-          <div class="empty-tab-icon">📋</div>
-          <p>沒有有效合約</p>
-        </div>
+        <p v-if="student.contracts.length === 0" class="muted">沒有有效合約</p>
       </div>
 
-      <!-- Tab Content: Goals -->
       <div v-if="activeTab === 'goals'" class="tab-content">
-        <div
-          v-for="(goal, index) in student.goals"
-          :key="goal.id"
-          class="glass-card stagger-item"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-        >
-          <div class="card-header">
-            <p class="card-title">{{ getGoalText(goal.goal_type) }}</p>
-            <span class="status-badge" :class="goal.status === 'IN_PROGRESS' ? 'blue' : 'green'">
+        <div v-for="(goal, index) in student.goals" :key="goal.id" class="card card-pad item rise" :style="{ '--i': index }">
+          <div class="item__head">
+            <p class="item__title">{{ getGoalText(goal.goal_type) }}</p>
+            <span class="badge badge--dot" :class="goal.status === 'IN_PROGRESS' ? 'badge-accent' : 'badge-success'">
               {{ goal.status === 'IN_PROGRESS' ? '進行中' : '已達成' }}
             </span>
           </div>
-          <div class="card-body">
-            <p class="date-info">開始：{{ formatDate(goal.start_date) }}</p>
-            <p v-if="goal.target_date" class="date-info">目標：{{ formatDate(goal.target_date) }}</p>
-          </div>
+          <p class="item__sub">開始：{{ formatDate(goal.start_date) }}</p>
+          <p v-if="goal.target_date" class="item__sub">目標：{{ formatDate(goal.target_date) }}</p>
         </div>
-        <div v-if="student.goals.length === 0" class="empty-tab">
-          <div class="empty-tab-icon">🎯</div>
-          <p>尚未設定目標</p>
-        </div>
+        <p v-if="student.goals.length === 0" class="muted">尚未設定目標</p>
       </div>
 
-      <!-- Tab Content: Measurements -->
       <div v-if="activeTab === 'measurements'" class="tab-content">
-        <div
-          v-for="(m, index) in student.measurements"
-          :key="m.id"
-          class="glass-card stagger-item"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-        >
-          <div class="card-header">
-            <p class="card-title">{{ formatDate(m.date) }}</p>
-            <span class="source-tag">{{ m.source }}</span>
-          </div>
-          <div class="measurement-grid">
-            <div class="measurement-item">
-              <span class="measurement-label">體重</span>
-              <span class="measurement-value">{{ m.weight ? `${m.weight}kg` : '-' }}</span>
-            </div>
-            <div class="measurement-item">
-              <span class="measurement-label">體脂</span>
-              <span class="measurement-value">{{ m.body_fat ? `${m.body_fat}%` : '-' }}</span>
-            </div>
-            <div class="measurement-item">
-              <span class="measurement-label">肌肉量</span>
-              <span class="measurement-value">{{ m.muscle_mass ? `${m.muscle_mass}kg` : '-' }}</span>
-            </div>
-            <div class="measurement-item">
-              <span class="measurement-label">BMI</span>
-              <span class="measurement-value">{{ m.bmi || '-' }}</span>
+        <template v-if="latest">
+          <div class="sec"><h2>最新數據</h2><span class="caption">{{ formatDate(latest.date) }} · {{ latest.source }}</span></div>
+          <div class="m4">
+            <div v-for="metric in latestMetrics" :key="metric.label" class="card">
+              <span class="caption">{{ metric.label }}</span>
+              <span class="metric">{{ metric.value ?? '-' }}<small v-if="metric.value != null">{{ metric.unit }}</small></span>
+              <span v-if="metric.diff" class="delta" :class="metric.diff < 0 ? 'delta--up' : 'delta--down'">
+                {{ metric.diff < 0 ? '↓' : '↑' }} {{ Math.abs(metric.diff).toFixed(1) }}{{ metric.unit }}
+              </span>
             </div>
           </div>
-        </div>
-        <div v-if="student.measurements.length === 0" class="empty-tab">
-          <div class="empty-tab-icon">📊</div>
-          <p>尚無身體數據記錄</p>
-        </div>
-      </div>
-
-      <!-- Tab Content: Notes -->
-      <div v-if="activeTab === 'notes'" class="tab-content">
-        <button class="add-note-button" @click="showNoteForm = true">
-          <svg class="add-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-          </svg>
-          新增筆記
-        </button>
-
-        <div class="notes-timeline">
-          <div
-            v-for="(note, index) in student.notes"
-            :key="note.id"
-            class="note-item stagger-item"
-            :style="{ animationDelay: `${index * 0.05}s` }"
-          >
-            <div class="note-dot" :class="getNoteTypeColor(note.note_type)" />
-            <div class="note-content">
-              <div class="note-header">
-                <span class="note-type" :class="getNoteTypeColor(note.note_type)">
-                  {{ getNoteTypeText(note.note_type) }}
-                </span>
-                <span class="note-date">{{ formatDate(note.created_at) }}</span>
+          <section v-if="trend" class="card trend">
+            <div class="stat__label"><span>體重走勢</span></div>
+            <svg viewBox="0 0 300 80" fill="none" preserveAspectRatio="none" aria-hidden="true">
+              <path :d="trend.area" fill="currentColor" opacity="0.12" />
+              <path :d="trend.line" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <div class="lbl"><span v-for="pt in trend.labels" :key="pt">{{ pt }}</span></div>
+          </section>
+          <div class="sec"><h2>歷史紀錄</h2><span class="caption">體重 · 體脂 · 肌肉 · BMI</span></div>
+          <div class="list rec">
+            <div v-for="m in sortedMeasurements" :key="m.id" class="list-row">
+              <div class="d"><b>{{ formatDate(m.date) }}</b><span>{{ m.source }}</span></div>
+              <div class="v">
+                <span>{{ m.weight ?? '-' }}</span><span>{{ m.body_fat ?? '-' }}</span><span>{{ m.muscle_mass ?? '-' }}</span><span>{{ m.bmi ?? '-' }}</span>
               </div>
-              <p class="note-text">{{ note.content }}</p>
             </div>
           </div>
-        </div>
-        <div v-if="student.notes.length === 0" class="empty-tab">
-          <div class="empty-tab-icon">📝</div>
-          <p>尚無筆記</p>
-        </div>
+        </template>
+        <p v-else class="muted">尚無身體數據記錄</p>
       </div>
 
-      <!-- Tab Content: History -->
+      <div v-if="activeTab === 'notes'" class="tab-content">
+        <button class="btn btn-secondary btn-block add-note" @click="showNoteForm = true">新增筆記</button>
+        <div v-for="(note, index) in student.notes" :key="note.id" class="card card-pad item rise" :style="{ '--i': index }">
+          <div class="item__head">
+            <span class="badge" :class="badgeOf(getNoteTypeColor(note.note_type))">{{ getNoteTypeText(note.note_type) }}</span>
+            <span class="item__sub">{{ formatDate(note.created_at) }}</span>
+          </div>
+          <p class="note-text">{{ note.content }}</p>
+        </div>
+        <p v-if="student.notes.length === 0" class="muted">尚無筆記</p>
+      </div>
+
       <div v-if="activeTab === 'history'" class="tab-content">
-        <div
-          v-for="(cls, index) in student.class_history"
-          :key="cls.id"
-          class="glass-card stagger-item"
-          :style="{ animationDelay: `${index * 0.05}s` }"
-        >
-          <div class="card-header">
-            <div class="card-title-group">
-              <p class="card-title">{{ formatDateTime(cls.scheduled_at) }}</p>
-              <p class="card-subtitle">{{ cls.duration_minutes }} 分鐘</p>
+        <div v-for="(cls, index) in student.class_history" :key="cls.id" class="card card-pad item rise" :style="{ '--i': index }">
+          <div class="item__head">
+            <div class="item__main">
+              <p class="item__title">{{ formatDateTime(cls.scheduled_at) }}</p>
+              <p class="item__sub">{{ cls.duration_minutes }} 分鐘</p>
             </div>
-            <span class="status-badge" :class="getClassStatusClass(cls.status)">
-              {{ getClassStatusText(cls.status) }}
-            </span>
+            <span class="badge badge--dot" :class="badgeOf(getClassStatusClass(cls.status))">{{ getClassStatusText(cls.status) }}</span>
           </div>
-          <div v-if="cls.coach_notes" class="card-body">
-            <p class="coach-notes">{{ cls.coach_notes }}</p>
-          </div>
+          <p v-if="cls.coach_notes" class="note-text">{{ cls.coach_notes }}</p>
         </div>
-        <div v-if="student.class_history.length === 0" class="empty-tab">
-          <div class="empty-tab-icon">📅</div>
-          <p>尚無課程記錄</p>
-        </div>
+        <p v-if="student.class_history.length === 0" class="muted">尚無課程記錄</p>
       </div>
-    </div>
+    </template>
 
-    <!-- Note Form Sheet -->
     <Transition name="sheet">
       <div v-if="showNoteForm" class="sheet-overlay" @click="showNoteForm = false">
-        <div class="sheet-container" @click.stop>
-          <div class="sheet-handle" />
+        <div class="sheet" @click.stop>
           <h3 class="sheet-title">新增學員筆記</h3>
           <form @submit.prevent="handleCreateNote">
-            <div class="form-group">
-              <label class="form-label">筆記類型</label>
-              <div class="type-selector">
+            <div class="field">
+              <span class="field__label">筆記類型</span>
+              <div class="chips wrap">
                 <button
                   v-for="type in noteTypes"
                   :key="type.value"
                   type="button"
-                  class="type-option"
-                  :class="{ active: noteForm.note_type === type.value, [type.color]: true }"
+                  class="chip"
+                  :aria-pressed="noteForm.note_type === type.value"
                   @click="noteForm.note_type = type.value"
                 >
                   {{ type.label }}
                 </button>
               </div>
             </div>
-            <div class="form-group">
-              <label class="form-label">內容</label>
-              <textarea
-                v-model="noteForm.content"
-                class="form-textarea"
-                rows="4"
-                placeholder="輸入筆記內容..."
-                required
-              />
+            <div class="field" style="margin-top: 16px">
+              <label class="field__label" for="note-content">內容</label>
+              <textarea id="note-content" v-model="noteForm.content" class="textarea" rows="4" placeholder="輸入筆記內容..." required />
             </div>
             <div class="sheet-actions">
-              <button type="button" class="btn-cancel" @click="showNoteForm = false">
-                取消
-              </button>
-              <button type="submit" class="btn-submit" :disabled="noteSubmitting">
+              <button type="button" class="btn btn-secondary btn-xl" @click="showNoteForm = false">取消</button>
+              <button type="submit" class="btn btn-primary btn-xl" :disabled="noteSubmitting">
                 {{ noteSubmitting ? '儲存中...' : '儲存' }}
               </button>
             </div>
@@ -385,12 +271,36 @@ const student = ref<Awaited<ReturnType<typeof getStudent>>>(null)
 const tabs = STUDENT_TABS
 const activeTab = ref('contracts')
 
-const segmentIndicatorStyle = computed(() => {
-  const index = tabs.findIndex(t => t.key === activeTab.value)
-  return {
-    transform: `translateX(${index * 100}%)`,
-    width: `${100 / tabs.length}%`,
-  }
+const BADGE_BY_COLOR: Record<string, string> = { blue: 'badge-accent', green: 'badge-success', red: 'badge-error', purple: 'badge-purple', yellow: 'badge-warning', gray: '' }
+const badgeOf = (color: string) => BADGE_BY_COLOR[color] ?? ''
+
+// Presentational derivations from the already-loaded measurements
+const sortedMeasurements = computed(() => [...(student.value?.measurements ?? [])].sort((a, b) => b.date.localeCompare(a.date)))
+const latest = computed(() => sortedMeasurements.value[0])
+const latestMetrics = computed(() => {
+  const [cur, prev] = sortedMeasurements.value
+  if (!cur) return []
+  const row = (label: string, unit: string, key: 'weight' | 'body_fat' | 'muscle_mass' | 'bmi') => ({
+    label,
+    unit,
+    value: cur[key],
+    diff: cur[key] != null && prev?.[key] != null ? Number(cur[key]) - Number(prev[key]) : 0,
+  })
+  return [row('體重', 'kg', 'weight'), row('體脂', '%', 'body_fat'), row('肌肉量', 'kg', 'muscle_mass'), row('BMI', '', 'bmi')]
+})
+const firstGoal = computed(() => student.value?.goals[0])
+const weights = computed(() => sortedMeasurements.value.filter(m => m.weight != null).reverse())
+const weightChange = computed(() => (weights.value.length > 1 ? Number(weights.value.at(-1)?.weight) - Number(weights.value[0]?.weight) : null))
+const weightSince = computed(() => (weights.value[0] ? formatDate(weights.value[0].date) : ''))
+const trend = computed(() => {
+  const pts = weights.value.slice(-6)
+  if (pts.length < 2) return null
+  const vals = pts.map(m => Number(m.weight))
+  const min = Math.min(...vals)
+  const span = Math.max(...vals) - min || 1
+  const xy = vals.map((v, i) => `${6 + (i * 288) / (vals.length - 1)} ${72 - ((v - min) / span) * 62}`)
+  const line = `M${xy.join(' L')}`
+  return { line, area: `${line} L294 80 L6 80Z`, labels: pts.map(m => `${formatDate(m.date)} · ${m.weight}`) }
 })
 
 const noteTypes = STUDENT_NOTE_TYPES
@@ -474,721 +384,65 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.student-detail-page {
-  min-height: 100vh;
-  padding-bottom: calc(80px + env(safe-area-inset-bottom));
-}
-
-/* Header */
-.detail-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  padding: 12px 16px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-}
-
-.back-button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--apple-blue);
-  background: transparent;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.back-button:active {
-  background: rgba(0, 122, 255, 0.1);
-}
-
-.back-icon {
-  width: 20px;
-  height: 20px;
-}
-
-/* Loading */
-.loading-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 200px;
-}
-
-/* Empty State */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 300px;
-  color: var(--text-secondary);
-}
-
-.empty-icon {
-  font-size: 48px;
-  margin-bottom: 12px;
-}
-
-/* Detail Content */
-.detail-content {
-  padding: 0 16px 24px;
-}
-
-/* Hero Card */
-.hero-card {
-  background: var(--card-bg);
-  border-radius: 20px;
-  padding: 24px;
-  box-shadow: var(--shadow-md);
-  margin-bottom: 20px;
-}
-
-.avatar-section {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-.avatar-ring {
-  padding: 3px;
-  background: linear-gradient(135deg, var(--apple-blue), var(--apple-purple));
-  border-radius: 50%;
-}
-
-.avatar-circle {
-  width: 72px;
-  height: 72px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--card-bg);
-  border-radius: 50%;
-  font-size: 28px;
-  font-weight: 600;
-  color: var(--apple-blue);
-}
-
-.avatar-info {
-  flex: 1;
-}
-
-.student-name {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-
-.student-code {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
-}
-
-.role-badge {
-  display: inline-block;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 12px;
-}
-
-.role-badge.primary {
-  background: rgba(0, 122, 255, 0.12);
-  color: var(--apple-blue);
-}
-
-.role-badge.secondary {
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-}
-
-/* Quick Actions */
-.quick-actions {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 20px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.action-button {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 12px 8px;
-  background: var(--bg-secondary);
-  border: none;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  text-decoration: none;
-  transition: all 0.2s var(--ease-apple);
-}
-
-.action-button:active {
-  transform: scale(0.95);
-}
-
-.action-button.call {
-  color: var(--apple-green);
-}
-
-.action-button.email {
-  color: var(--apple-blue);
-}
-
-.action-button.note {
-  color: var(--apple-orange);
-}
-
-.action-icon {
-  width: 24px;
-  height: 24px;
-}
-
-/* Info Grid */
-.info-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-}
-
-.info-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.info-label {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-.info-value {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-/* Segmented Control */
-.segmented-control {
-  position: relative;
-  display: flex;
-  background: var(--bg-secondary);
-  border-radius: 10px;
-  padding: 3px;
-  margin-bottom: 16px;
-}
-
-.segment {
-  flex: 1;
-  padding: 8px 4px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: transparent;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  position: relative;
-  z-index: 1;
-  transition: color 0.2s;
-  text-align: center;
-}
-
-.segment.active {
-  color: var(--text-primary);
-}
-
-.segment-indicator {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  height: calc(100% - 6px);
-  background: var(--card-bg);
-  border-radius: 8px;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.3s var(--ease-apple);
-  z-index: 0;
-}
-
-/* Tab Content */
-.tab-content {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-/* Glass Card */
-.glass-card {
-  background: var(--card-bg);
-  border-radius: 16px;
-  padding: 16px;
-  box-shadow: var(--shadow-sm);
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.card-title-group {
-  flex: 1;
-  min-width: 0;
-}
-
-.card-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 2px;
-}
-
-.card-subtitle {
-  font-size: 13px;
-  color: var(--text-tertiary);
-}
-
-.card-body {
-  padding-top: 8px;
-}
-
-.date-range {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.remaining-count {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--apple-orange);
-  margin-top: 4px;
-}
-
-.date-info {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.coach-notes {
-  font-size: 14px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-/* Status Badge */
-.status-badge {
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 12px;
-  white-space: nowrap;
-}
-
-.status-badge.green {
-  background: rgba(52, 199, 89, 0.12);
-  color: var(--apple-green);
-}
-
-.status-badge.yellow {
-  background: rgba(255, 149, 0, 0.12);
-  color: var(--apple-orange);
-}
-
-.status-badge.blue {
-  background: rgba(0, 122, 255, 0.12);
-  color: var(--apple-blue);
-}
-
-.status-badge.red {
-  background: rgba(255, 59, 48, 0.12);
-  color: var(--apple-red);
-}
-
-.status-badge.purple {
-  background: rgba(175, 82, 222, 0.12);
-  color: var(--apple-purple);
-}
-
-.status-badge.gray {
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-}
-
-/* Source Tag */
-.source-tag {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  background: var(--bg-tertiary);
-  padding: 2px 8px;
-  border-radius: 6px;
-}
-
-/* Measurement Grid */
-.measurement-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  text-align: center;
-}
-
-.measurement-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.measurement-label {
-  font-size: 11px;
-  color: var(--text-tertiary);
-}
-
-.measurement-value {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-/* Add Note Button */
-.add-note-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 14px;
-  background: transparent;
-  border: 2px dashed var(--border-color);
-  border-radius: 14px;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.add-note-button:hover {
-  border-color: var(--apple-blue);
-  color: var(--apple-blue);
-}
-
-.add-icon {
-  width: 20px;
-  height: 20px;
-}
-
-/* Notes Timeline */
-.notes-timeline {
-  position: relative;
-  padding-left: 24px;
-}
-
-.notes-timeline::before {
-  content: '';
-  position: absolute;
-  left: 7px;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  background: var(--border-color);
-  border-radius: 1px;
-}
-
-.note-item {
-  position: relative;
-  padding: 12px 0;
-}
-
-.note-dot {
-  position: absolute;
-  left: -24px;
-  top: 16px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 3px solid var(--card-bg);
-  box-shadow: 0 0 0 2px var(--border-color);
-}
-
-.note-dot.blue { background: var(--apple-blue); box-shadow: 0 0 0 2px var(--apple-blue); }
-.note-dot.green { background: var(--apple-green); box-shadow: 0 0 0 2px var(--apple-green); }
-.note-dot.red { background: var(--apple-red); box-shadow: 0 0 0 2px var(--apple-red); }
-.note-dot.purple { background: var(--apple-purple); box-shadow: 0 0 0 2px var(--apple-purple); }
-.note-dot.gray { background: var(--text-tertiary); box-shadow: 0 0 0 2px var(--text-tertiary); }
-
-.note-content {
-  background: var(--card-bg);
-  border-radius: 12px;
-  padding: 12px;
-  box-shadow: var(--shadow-sm);
-}
-
-.note-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.note-type {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 8px;
-}
-
-.note-type.blue { background: rgba(0, 122, 255, 0.12); color: var(--apple-blue); }
-.note-type.green { background: rgba(52, 199, 89, 0.12); color: var(--apple-green); }
-.note-type.red { background: rgba(255, 59, 48, 0.12); color: var(--apple-red); }
-.note-type.purple { background: rgba(175, 82, 222, 0.12); color: var(--apple-purple); }
-.note-type.gray { background: var(--bg-tertiary); color: var(--text-secondary); }
-
-.note-date {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-.note-text {
-  font-size: 14px;
-  color: var(--text-primary);
-  line-height: 1.5;
-  white-space: pre-wrap;
-}
-
-/* Empty Tab */
-.empty-tab {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 48px 24px;
-  color: var(--text-tertiary);
-}
-
-.empty-tab-icon {
-  font-size: 36px;
-  margin-bottom: 12px;
-}
-
-/* Sheet Modal */
-.sheet-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: flex-end;
-}
-
-.sheet-container {
-  width: 100%;
-  max-height: 85vh;
-  background: var(--card-bg);
-  border-radius: 20px 20px 0 0;
-  padding: 12px 20px 24px;
-  overflow-y: auto;
-}
-
-.sheet-handle {
-  width: 36px;
-  height: 5px;
-  background: var(--border-color);
-  border-radius: 3px;
-  margin: 0 auto 16px;
-}
-
-.sheet-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-primary);
-  text-align: center;
-  margin-bottom: 20px;
-}
-
-.form-group {
-  margin-bottom: 20px;
-}
-
-.form-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
-}
-
-.type-selector {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.type-option {
-  padding: 8px 14px;
-  font-size: 14px;
-  font-weight: 500;
-  background: var(--bg-secondary);
-  border: 2px solid transparent;
-  border-radius: 10px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.type-option.active.blue {
-  background: rgba(0, 122, 255, 0.12);
-  border-color: var(--apple-blue);
-  color: var(--apple-blue);
-}
-
-.type-option.active.green {
-  background: rgba(52, 199, 89, 0.12);
-  border-color: var(--apple-green);
-  color: var(--apple-green);
-}
-
-.type-option.active.red {
-  background: rgba(255, 59, 48, 0.12);
-  border-color: var(--apple-red);
-  color: var(--apple-red);
-}
-
-.type-option.active.purple {
-  background: rgba(175, 82, 222, 0.12);
-  border-color: var(--apple-purple);
-  color: var(--apple-purple);
-}
-
-.type-option.active.gray {
-  background: var(--bg-tertiary);
-  border-color: var(--text-tertiary);
-  color: var(--text-primary);
-}
-
-.form-textarea {
-  width: 100%;
-  padding: 14px;
-  font-size: 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  color: var(--text-primary);
-  resize: none;
-  transition: border-color 0.2s;
-}
-
-.form-textarea:focus {
-  outline: none;
-  border-color: var(--apple-blue);
-}
-
-.sheet-actions {
-  display: flex;
-  gap: 12px;
-}
-
-.btn-cancel {
-  flex: 1;
-  padding: 14px;
-  font-size: 16px;
-  font-weight: 600;
-  background: var(--bg-secondary);
-  border: none;
-  border-radius: 12px;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.btn-submit {
-  flex: 1;
-  padding: 14px;
-  font-size: 16px;
-  font-weight: 600;
-  background: var(--apple-blue);
-  border: none;
-  border-radius: 12px;
-  color: white;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-
-.btn-submit:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* Sheet Transition */
-.sheet-enter-active,
-.sheet-leave-active {
-  transition: opacity 0.3s;
-}
-
-.sheet-enter-active .sheet-container,
-.sheet-leave-active .sheet-container {
-  transition: transform 0.3s var(--ease-spring);
-}
-
-.sheet-enter-from,
-.sheet-leave-to {
-  opacity: 0;
-}
-
-.sheet-enter-from .sheet-container,
-.sheet-leave-to .sheet-container {
-  transform: translateY(100%);
-}
-
-/* Stagger Animation */
-.stagger-item {
-  animation: fadeInUp 0.5s var(--ease-apple) both;
-}
-
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Dark Mode */
-:root.dark .hero-card,
-:root.dark .glass-card,
-:root.dark .sheet-container,
-:root.dark .note-content {
-  background: var(--card-bg);
-}
-
-/* Responsive */
-@media (min-width: 768px) {
-  .detail-content {
-    max-width: 600px;
-    margin: 0 auto;
-  }
-
-  .info-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
-}
+.back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }
+.state-box { display: flex; justify-content: center; padding: 80px 20px; }
+.muted { padding: 24px 0; text-align: center; color: var(--color-text-secondary); }
+
+.hero { display: flex; flex-direction: column; gap: 18px; padding: 22px; }
+.who { display: flex; align-items: center; gap: 14px; }
+.who__name { flex: 1; min-width: 0; }
+.who h1 { font-size: 24px; font-weight: 700; color: #fff; line-height: 1.2; }
+.who p { font-size: var(--fs-callout); color: rgba(245, 245, 247, 0.7); font-variant-numeric: tabular-nums; }
+.badge-ink { background: rgba(10, 132, 255, 0.28); color: #bcdcff; }
+.big .display-number { font-size: 64px; }
+.big .display-number small { font-size: 22px; }
+.gp .caption { display: flex; justify-content: space-between; }
+
+.qa3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.qb { min-height: 72px; border: 0; border-radius: var(--radius-xl); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font: 600 13px/1 var(--font-body); color: var(--color-text-primary); text-decoration: none; cursor: pointer; }
+.qb svg { color: var(--color-accent); }
+
+.info { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; margin-top: 12px; padding: 18px 20px; }
+.info small { display: block; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.info b { font-size: var(--fs-body); font-weight: 600; word-break: break-all; }
+.info__wide { grid-column: 1 / -1; }
+
+.seg-lg { display: flex; width: 100%; margin: 20px 0 16px; }
+.seg-lg button { flex: 1; height: 44px; padding: 0 4px; font-size: var(--fs-callout); }
+
+.tab-content { display: flex; flex-direction: column; gap: 12px; }
+.item { display: flex; flex-direction: column; gap: 4px; }
+.item p { margin: 0; }
+.item__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.item__main { min-width: 0; }
+.item__title { font-size: var(--fs-title-3); font-weight: 600; }
+.item__sub { font-size: var(--fs-footnote); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.item__strong { font-size: var(--fs-callout); font-weight: 600; color: var(--color-accent); }
+.note-text { font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; }
+.add-note { height: 48px; }
+
+.m4 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.m4 .card { padding: 16px; }
+.m4 .metric { font-size: 30px; font-weight: 700; margin: 6px 0 8px; display: block; font-variant-numeric: tabular-nums; }
+.m4 .metric small { font-size: var(--fs-callout); font-weight: 600; color: var(--color-text-secondary); margin-left: 2px; }
+.trend { padding: 18px 20px; }
+.trend svg { width: 100%; height: 80px; margin-top: 10px; color: var(--color-accent); }
+.trend .lbl { display: flex; justify-content: space-between; font-size: var(--fs-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.rec .list-row { min-height: 76px; padding: 12px 16px; --divider-inset: 16px; }
+.rec .d { width: 76px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.rec .d b { display: block; font-size: var(--fs-body); }
+.rec .d span { font-size: var(--fs-caption); color: var(--color-text-secondary); }
+.rec .v { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); text-align: right; font-size: var(--fs-callout); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.chip { height: 44px; }
+.sheet-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-end; }
+.sheet { width: 100%; max-height: 85vh; overflow-y: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.sheet-title { font-size: var(--fs-title-2); font-weight: 700; margin-bottom: 16px; }
+.sheet-actions { display: flex; gap: 10px; margin-top: 20px; }
+.sheet-actions .btn { flex: 1; }
+.sheet-enter-active, .sheet-leave-active { transition: opacity var(--duration-normal) var(--ease-out); }
+.sheet-enter-active .sheet, .sheet-leave-active .sheet { transition: transform var(--duration-normal) var(--ease-out); }
+.sheet-enter-from, .sheet-leave-to { opacity: 0; }
+.sheet-enter-from .sheet, .sheet-leave-to .sheet { transform: translateY(100%); }
 </style>

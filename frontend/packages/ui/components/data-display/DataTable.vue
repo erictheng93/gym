@@ -182,7 +182,7 @@ const toggleRowSelect = (row: T, event: Event) => {
 </script>
 
 <template>
-  <div class="data-table-wrapper card">
+  <div class="data-table-wrapper table-card">
     <!-- Loading State -->
     <LoadingState
       v-if="loading"
@@ -203,89 +203,94 @@ const toggleRowSelect = (row: T, event: Event) => {
     </EmptyState>
 
     <!-- Batch Actions Toolbar -->
-    <slot v-if="selectable && selected.length > 0" name="batch-actions" :selected="selected" :count="selected.length">
-      <div class="batch-actions-bar">
-        <span class="selected-count">已選擇 {{ selected.length }} 項</span>
-        <button type="button" class="btn btn-ghost btn-small" @click="emit('update:selected', [])">
-          清除選擇
-        </button>
-      </div>
-    </slot>
+    <template v-else>
+      <!-- Batch actions sit above the table; the table must stay visible while rows are selected -->
+      <slot v-if="selectable && selected.length > 0" name="batch-actions" :selected="selected" :count="selected.length">
+        <div class="batch-actions-bar">
+          <span class="selected-count">已選擇 {{ selected.length }} 項</span>
+          <button type="button" class="btn btn-ghost btn-small" @click="emit('update:selected', [])">
+            清除選擇
+          </button>
+        </div>
+      </slot>
 
-    <!-- Data Table -->
-    <table v-else-if="data.length > 0" class="data-table">
-      <thead>
-        <tr>
-          <th v-if="selectable" class="checkbox-cell">
-            <input
-              type="checkbox"
-              class="table-checkbox"
-              :checked="isAllSelected"
-              :indeterminate="isIndeterminate"
-              @change="toggleSelectAll"
-            />
-          </th>
-          <th
-            v-for="column in columns"
-            :key="String(column.key)"
+      <!-- Data Table -->
+      <table class="table data-table">
+        <thead>
+          <tr>
+            <th v-if="selectable" class="checkbox-cell">
+              <input
+                type="checkbox"
+                class="table-checkbox"
+                aria-label="全選"
+                :checked="isAllSelected"
+                :indeterminate="isIndeterminate"
+                @change="toggleSelectAll"
+              />
+            </th>
+            <th
+              v-for="column in columns"
+              :key="String(column.key)"
+              :class="[
+                column.align ? `text-${column.align}` : '',
+                column.hideOnMobile ? 'hide-mobile' : ''
+              ]"
+              :style="column.width ? { width: column.width } : {}"
+            >
+              {{ column.label }}
+            </th>
+            <th v-if="showActions || $slots.actions" class="actions-header" />
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="(row, index) in data"
+            :key="getRowKey(row, index)"
             :class="[
-              column.align ? `text-${column.align}` : '',
-              column.hideOnMobile ? 'hide-mobile' : ''
+              animated ? 'stagger-item' : '',
+              rowClickable ? 'clickable-row' : '',
+              selectable && isRowSelected(row) ? 'selected-row' : ''
             ]"
-            :style="column.width ? { width: column.width } : {}"
+            :style="animated ? { animationDelay: `${index * 0.03}s` } : {}"
+            @click="handleRowClick(row, index)"
           >
-            {{ column.label }}
-          </th>
-          <th v-if="showActions || $slots.actions" class="actions-header" />
-        </tr>
-      </thead>
-      <tbody>
-        <tr
-          v-for="(row, index) in data"
-          :key="getRowKey(row, index)"
-          :class="[
-            animated ? 'stagger-item' : '',
-            rowClickable ? 'clickable-row' : '',
-            selectable && isRowSelected(row) ? 'selected-row' : ''
-          ]"
-          :style="animated ? { animationDelay: `${index * 0.03}s` } : {}"
-          @click="handleRowClick(row, index)"
-        >
-          <td v-if="selectable" class="checkbox-cell" @click.stop>
-            <input
-              type="checkbox"
-              class="table-checkbox"
-              :checked="isRowSelected(row)"
-              @change="(e) => toggleRowSelect(row, e)"
-            />
-          </td>
-          <td
-            v-for="column in columns"
-            :key="String(column.key)"
-            :class="[
-              column.align ? `text-${column.align}` : '',
-              column.hideOnMobile ? 'hide-mobile' : ''
-            ]"
-          >
-            <!-- 使用具名插槽 -->
-            <slot
-              v-if="column.slot"
-              :name="column.slot"
-              :row="row"
-              :value="getCellValue(row, column)"
-              :index="index"
-            />
-            <!-- 預設渲染 -->
-            <template v-else>
-              {{ getCellValue(row, column) }}
-            </template>
-          </td>
-          <td v-if="showActions || $slots.actions" class="actions-cell">
-            <slot name="actions" :row="row" :index="index" />
-          </td>
-        </tr>
-      </tbody>
-    </table>
+            <td v-if="selectable" class="checkbox-cell" @click.stop>
+              <input
+                type="checkbox"
+                class="table-checkbox"
+                aria-label="選取此列"
+                :checked="isRowSelected(row)"
+                @change="(e) => toggleRowSelect(row, e)"
+              />
+            </td>
+            <td
+              v-for="column in columns"
+              :key="String(column.key)"
+              :class="[
+                column.align ? `text-${column.align}` : '',
+                column.hideOnMobile ? 'hide-mobile' : ''
+              ]"
+            >
+              <!-- 使用具名插槽 -->
+              <slot
+                v-if="column.slot"
+                :name="column.slot"
+                :row="row"
+                :value="getCellValue(row, column)"
+                :index="index"
+              />
+              <!-- 預設渲染 -->
+              <template v-else>
+                {{ getCellValue(row, column) }}
+              </template>
+            </td>
+            <td v-if="showActions || $slots.actions" class="actions-cell">
+              <slot name="actions" :row="row" :index="index" />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </template>
 
     <!-- Footer Slot (用於分頁等) -->
     <slot name="footer" />
@@ -294,52 +299,16 @@ const toggleRowSelect = (row: T, event: Event) => {
 
 <style scoped>
 .data-table-wrapper {
-  overflow: hidden;
-  animation: tableAppear 0.6s var(--ease-out) backwards;
-  animation-delay: 0.2s;
-}
-
-@keyframes tableAppear {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-}
-
-/* Data Table */
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
+  animation: rise var(--duration-slow) var(--ease-out) backwards;
 }
 
 .data-table th {
   text-align: left;
-  padding: var(--space-md) var(--space-lg);
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-tertiary);
-  background: var(--color-bg-secondary);
-  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-text-secondary);
 }
 
-.data-table td {
-  padding: var(--space-md) var(--space-lg);
-  border-bottom: 1px solid var(--color-divider);
-  vertical-align: middle;
-}
-
-.data-table tr:last-child td {
+.data-table tbody tr:last-child td {
   border-bottom: none;
-}
-
-.data-table tbody tr {
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.data-table tbody tr:hover {
-  background: var(--color-bg-secondary);
 }
 
 /* Clickable Row */
@@ -347,18 +316,13 @@ const toggleRowSelect = (row: T, event: Event) => {
   cursor: pointer;
 }
 
-/* Actions Cell */
+/* Actions: always visible so touch and keyboard users can reach them */
 .actions-header {
   width: 100px;
 }
 
 .actions-cell {
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-
-.data-table tbody tr:hover .actions-cell {
-  opacity: 1;
+  text-align: right;
 }
 
 /* Batch Actions Bar */
@@ -366,33 +330,58 @@ const toggleRowSelect = (row: T, event: Event) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-accent-light, rgba(0, 122, 255, 0.08));
-  border-bottom: 1px solid var(--color-accent, #007aff);
+  padding: 10px 20px;
+  background: var(--color-accent-light);
 }
 
 .selected-count {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-accent, #007aff);
+  font-size: var(--fs-footnote);
+  font-weight: 600;
+  color: var(--color-accent-pressed);
 }
 
 /* Checkbox Cell */
 .checkbox-cell {
   width: 48px;
+  padding-right: 0;
   text-align: center;
 }
 
 .table-checkbox {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--color-accent, #007aff);
+  appearance: none;
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: 6px;
+  background: var(--color-bg-tertiary);
+  box-shadow: inset 0 0 0 1.5px rgba(60, 60, 67, 0.28);
   cursor: pointer;
+  transition: background-color var(--duration-fast), box-shadow var(--duration-fast);
+}
+
+.table-checkbox:hover {
+  box-shadow: inset 0 0 0 1.5px var(--color-accent);
+}
+
+.table-checkbox:checked,
+.table-checkbox:indeterminate {
+  background: var(--color-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/13px no-repeat;
+  box-shadow: none;
+}
+
+.table-checkbox:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+}
+
+.table-checkbox:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 
 /* Selected Row */
-.selected-row {
-  background: var(--color-accent-light, rgba(0, 122, 255, 0.05)) !important;
+.data-table tbody tr.selected-row td {
+  background: var(--color-accent-light);
 }
 
 /* Alignment */
@@ -403,7 +392,7 @@ const toggleRowSelect = (row: T, event: Event) => {
 /* Stagger Animation */
 .stagger-item {
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(8px);
   animation: staggerIn 0.4s var(--ease-out) forwards;
 }
 
@@ -416,8 +405,7 @@ const toggleRowSelect = (row: T, event: Event) => {
 
 /* Responsive */
 @media (max-width: 1024px) {
-  .data-table {
-    display: block;
+  .data-table-wrapper {
     overflow-x: auto;
   }
 }
@@ -429,7 +417,8 @@ const toggleRowSelect = (row: T, event: Event) => {
 
   .data-table th,
   .data-table td {
-    padding: var(--space-sm) var(--space-md);
+    padding-left: 14px;
+    padding-right: 14px;
   }
 }
 </style>

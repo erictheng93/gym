@@ -18,8 +18,6 @@ const props = withDefaults(defineProps<Props>(), {
   loading: false
 })
 
-const { getHeatmapColor } = useCharts()
-
 const dayLabels = DAY_OF_WEEK_NAMES
 const hourLabels = HOUR_LABELS
 
@@ -40,9 +38,13 @@ const maxValue = computed(() => {
 })
 
 // 獲取單元格顏色
+// single blue scale: opacity follows value
 const getCellColor = (value: number) => {
-  return getHeatmapColor(value, maxValue.value)
+  if (!maxValue.value || value <= 0) return 'var(--color-bg-tertiary)'
+  return `rgba(0, 122, 255, ${(0.12 + 0.88 * (value / maxValue.value)).toFixed(2)})`
 }
+
+const isPeak = (value: number) => value > 0 && value === maxValue.value
 
 // 獲取單元格提示
 const getCellTooltip = (day: number, hour: number) => {
@@ -82,13 +84,15 @@ const peakInfo = computed(() => {
 </script>
 
 <template>
-  <div class="heatmap-container">
+  <div class="heatmap-container card">
     <div class="heatmap-header">
-      <h3 class="heatmap-title">打卡熱力圖</h3>
-      <div v-if="peakInfo" class="peak-info">
-        <span class="peak-label">尖峰時段：</span>
-        <span class="peak-value">{{ peakInfo.day }} {{ peakInfo.hour }}:00 ({{ peakInfo.count }}次)</span>
+      <div>
+        <h3 class="card__title">打卡熱力圖</h3>
+        <p v-if="peakInfo && peakInfo.count > 0" class="footnote peak-info">
+          尖峰 <b class="peak-value">{{ peakInfo.day }} {{ peakInfo.hour }}:00 · {{ peakInfo.count }} 次</b>
+        </p>
       </div>
+      <span class="heat-scale">少<i />多</span>
     </div>
 
     <div v-if="loading" class="heatmap-loading">
@@ -106,242 +110,49 @@ const peakInfo = computed(() => {
       <span>暫無打卡數據</span>
     </div>
 
+    <!-- fluid grid: columns share the card width, so the card hugs its content with no scrollbar -->
     <div v-else class="heatmap-wrapper">
-      <!-- 小時標籤 (頂部) -->
-      <div class="hour-labels">
-        <div class="corner-cell" />
-        <div
-          v-for="hour in hourLabels"
-          :key="`hour-${hour}`"
-          class="hour-label"
-        >
-          {{ hour }}
+      <div class="heatmap-row hour-labels">
+        <div class="day-label" />
+        <div v-for="hour in hourLabels" :key="`hour-${hour}`" class="hour-label">
+          {{ Number(hour) % 3 === 0 ? hour : '' }}
         </div>
       </div>
 
-      <!-- 熱力圖主體 -->
-      <div class="heatmap-body">
+      <div v-for="(dayData, dayIndex) in data" :key="`day-${dayIndex}`" class="heatmap-row">
+        <div class="day-label">{{ dayLabels[dayIndex] }}</div>
         <div
-          v-for="(dayData, dayIndex) in data"
-          :key="`day-${dayIndex}`"
-          class="heatmap-row"
-        >
-          <!-- 星期標籤 -->
-          <div class="day-label">{{ dayLabels[dayIndex] }}</div>
-
-          <!-- 每小時數據 -->
-          <div
-            v-for="(value, hourIndex) in dayData"
-            :key="`cell-${dayIndex}-${hourIndex}`"
-            class="heatmap-cell"
-            :style="{ backgroundColor: getCellColor(value) }"
-            :title="getCellTooltip(dayIndex, hourIndex)"
-          >
-            <span v-if="value > 0" class="cell-value">{{ value }}</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- 圖例 -->
-      <div class="heatmap-legend">
-        <span class="legend-label">少</span>
-        <div class="legend-gradient" />
-        <span class="legend-label">多</span>
+          v-for="(value, hourIndex) in dayData"
+          :key="`cell-${dayIndex}-${hourIndex}`"
+          :class="['heatmap-cell', { 'is-peak': isPeak(value) }]"
+          :style="{ backgroundColor: getCellColor(value) }"
+          :title="getCellTooltip(dayIndex, hourIndex)"
+        />
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.heatmap-container {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: var(--space-xl);
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.heatmap-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-lg);
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-
-.heatmap-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin: 0;
-}
-
-.peak-info {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.peak-label {
-  color: var(--color-text-tertiary);
-}
-
-.peak-value {
-  font-weight: 500;
-  color: var(--color-accent);
-}
-
-.heatmap-wrapper {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  overflow-x: auto;
-}
-
-.hour-labels {
-  display: flex;
-  gap: 2px;
-  padding-left: 48px;
-}
-
-.corner-cell {
-  width: 48px;
-  flex-shrink: 0;
-}
-
-.hour-label {
-  width: 24px;
-  height: 20px;
-  font-size: 10px;
-  color: var(--color-text-tertiary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.heatmap-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.heatmap-row {
-  display: flex;
-  gap: 2px;
-}
-
-.day-label {
-  width: 48px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.heatmap-cell {
-  width: 24px;
-  height: 24px;
-  border-radius: 3px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.15s ease;
-  cursor: default;
-  flex-shrink: 0;
-}
-
-.heatmap-cell:hover {
-  transform: scale(1.2);
-  z-index: 1;
-}
-
-.cell-value {
-  font-size: 9px;
-  font-weight: 600;
-  color: white;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-
-.heatmap-legend {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-sm);
-  margin-top: var(--space-md);
-}
-
-.legend-label {
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-}
-
-.legend-gradient {
-  width: 100px;
-  height: 12px;
-  background: linear-gradient(to right,
-    rgba(0, 122, 255, 0.1),
-    rgba(0, 122, 255, 0.3),
-    rgba(0, 122, 255, 0.5),
-    rgba(0, 122, 255, 0.7),
-    rgba(0, 122, 255, 1)
-  );
-  border-radius: 6px;
-}
-
-.heatmap-loading,
-.heatmap-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-  color: var(--color-text-tertiary);
-  min-height: 200px;
-}
-
-.loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.heatmap-empty svg {
-  opacity: 0.5;
-}
-
-/* Responsive */
+/* height follows content (no height: 100%) */
+.heatmap-container { padding: 20px; }
+.heatmap-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: var(--space-md); gap: var(--space-sm); }
+.peak-info { margin: 2px 0 0; }
+.peak-value { color: var(--color-text-primary); }
+.heat-scale { display: flex; align-items: center; gap: 8px; font-size: var(--fs-caption); color: var(--color-text-secondary); }
+.heat-scale i { display: block; width: 96px; height: 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(0, 122, 255, 0.12), rgba(0, 122, 255, 1)); }
+.heatmap-wrapper { display: flex; flex-direction: column; gap: 3px; }
+.heatmap-row { display: grid; grid-template-columns: 40px repeat(24, minmax(0, 1fr)); gap: 3px; align-items: center; }
+.day-label { font-size: var(--fs-caption); color: var(--color-text-secondary); }
+.hour-label { font-size: 10px; color: var(--color-text-secondary); text-align: center; overflow: visible; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.heatmap-cell { aspect-ratio: 1; min-height: 14px; border-radius: 7px; cursor: default; transition: transform var(--duration-fast) var(--ease-out); }
+.heatmap-cell:hover { transform: scale(1.15); }
+.heatmap-cell.is-peak { box-shadow: 0 0 0 2px var(--color-text-primary); }
+.heatmap-loading, .heatmap-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-md); color: var(--color-text-secondary); min-height: 200px; }
+.loading-spinner { width: 32px; height: 32px; border: 3px solid var(--color-border); border-top-color: var(--color-accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.heatmap-empty svg { opacity: 0.5; }
 @media (max-width: 768px) {
-  .heatmap-cell {
-    width: 16px;
-    height: 16px;
-  }
-
-  .hour-label {
-    width: 16px;
-    font-size: 8px;
-  }
-
-  .day-label {
-    width: 36px;
-    font-size: 10px;
-  }
-
-  .cell-value {
-    display: none;
-  }
+  .heatmap-row { grid-template-columns: 28px repeat(24, minmax(0, 1fr)); gap: 2px; }
+  .heatmap-cell { border-radius: 4px; }
 }
 </style>

@@ -287,6 +287,8 @@ export interface ShiftSchedule {
   overtime_start_after: string | null
   is_default: boolean
   applicable_days: string[]
+  /** Employees assigned to this shift; returned by the list API */
+  employee_count?: number | null
   // Relations
   branch?: Branch
 }

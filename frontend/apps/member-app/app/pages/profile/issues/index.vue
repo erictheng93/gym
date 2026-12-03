@@ -32,245 +32,54 @@ const navigateToNew = () => {
 </script>
 
 <template>
-  <div class="issues-page">
-    <!-- Header -->
-    <div class="page-header">
-      <NuxtLink to="/profile" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
+  <main class="page--mobile">
+    <div class="nav-row">
+      <NuxtLink to="/profile" class="nav-btn" aria-label="返回">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
       </NuxtLink>
-      <h1 class="page-title">問題回報</h1>
-      <button class="add-btn" @click="navigateToNew">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="12" y1="5" x2="12" y2="19" />
-          <line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
+      <button class="nav-btn nav-btn--accent" aria-label="提交問題" @click="navigateToNew">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
       </button>
     </div>
+    <h1 class="large-title">問題回報</h1>
+    <p class="lede">我們會盡快處理並回覆你</p>
 
-    <!-- Tabs -->
-    <div class="tabs">
-      <button
-        class="tab"
-        :class="{ active: activeTab === 'pending' }"
-        @click="activeTab = 'pending'"
-      >
+    <div class="segmented seg-full" role="group" aria-label="問題狀態">
+      <button :aria-pressed="activeTab === 'pending'" @click="activeTab = 'pending'">
         處理中
-        <span v-if="pendingIssues.length > 0" class="tab-badge">{{ pendingIssues.length }}</span>
+        <span v-if="pendingIssues.length > 0" class="seg-count">{{ pendingIssues.length }}</span>
       </button>
-      <button
-        class="tab"
-        :class="{ active: activeTab === 'resolved' }"
-        @click="activeTab = 'resolved'"
-      >
-        已結案
-      </button>
+      <button :aria-pressed="activeTab === 'resolved'" @click="activeTab = 'resolved'">已結案</button>
     </div>
 
-    <!-- Loading State -->
-    <div v-if="isLoading" class="loading-state">
-      <div class="loading-spinner" />
-      <p>載入中...</p>
+    <div v-if="isLoading" class="list">
+      <div v-for="n in 3" :key="n" class="skeleton skel-row" />
     </div>
 
-    <!-- Empty State -->
     <div v-else-if="displayedIssues.length === 0" class="empty-state">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-        <circle cx="12" cy="12" r="10" />
-        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-        <line x1="12" y1="17" x2="12.01" y2="17" />
-      </svg>
-      <h3>{{ activeTab === 'pending' ? '沒有處理中的問題' : '沒有已結案的問題' }}</h3>
-      <p v-if="activeTab === 'pending'">有任何問題或建議嗎？點擊右上角提交</p>
-      <button v-if="activeTab === 'pending'" class="btn-primary" @click="navigateToNew">
-        提交問題
-      </button>
+      <div class="empty-state__art">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+      </div>
+      <h3 class="empty-state__title">{{ activeTab === 'pending' ? '沒有處理中的問題' : '沒有已結案的問題' }}</h3>
+      <p v-if="activeTab === 'pending'" class="empty-state__desc">有任何問題或建議嗎？點擊右上角提交</p>
+      <button v-if="activeTab === 'pending'" class="btn btn-primary" @click="navigateToNew">提交問題</button>
     </div>
 
-    <!-- Issues List -->
-    <div v-else class="issues-list">
-      <IssueCard
-        v-for="issue in displayedIssues"
-        :key="issue.id"
-        :issue="issue"
-        @click="navigateToIssue"
-      />
+    <div v-else class="list rise">
+      <IssueCard v-for="issue in displayedIssues" :key="issue.id" :issue="issue" @click="navigateToIssue" />
     </div>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.issues-page {
-  padding: 16px;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  color: var(--color-text);
-  transition: background-color 0.2s;
-}
-
-.back-btn:active {
-  background-color: var(--color-border);
-}
-
-.page-title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.add-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background-color: var(--color-primary);
-  border: none;
-  color: white;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.add-btn:active {
-  background-color: #059669;
-}
-
-.tabs {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 12px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.tab.active {
-  background-color: var(--color-primary);
-  border-color: var(--color-primary);
-  color: white;
-}
-
-.tab-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  background-color: rgba(255, 255, 255, 0.2);
-  border-radius: 9px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.tab:not(.active) .tab-badge {
-  background-color: var(--color-primary);
-  color: white;
-}
-
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 48px 16px;
-  color: var(--color-text-secondary);
-}
-
-.loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 48px 16px;
-  text-align: center;
-}
-
-.empty-state svg {
-  color: var(--color-text-tertiary);
-}
-
-.empty-state h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.empty-state p {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
-.btn-primary {
-  margin-top: 8px;
-  padding: 12px 24px;
-  background-color: var(--color-primary);
-  border: none;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 600;
-  color: white;
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-
-.btn-primary:active {
-  background-color: #059669;
-}
-
-.issues-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
+.nav-row { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+.nav-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm); text-decoration: none; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out); }
+.nav-btn:active { transform: scale(0.92); }
+.nav-btn--accent { background: linear-gradient(180deg, #1a86ff, #007aff); color: #fff; box-shadow: var(--shadow-accent); }
+.page--mobile > .large-title { margin: 0; }
+.lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
+.seg-full { display: flex; width: 100%; margin-bottom: 20px; }
+.seg-full button { flex: 1; min-width: 0; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.seg-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; background: var(--color-accent); color: #fff; font-size: 11px; font-weight: 700; }
+.skel-row { height: 88px; margin-bottom: 1px; }
 </style>

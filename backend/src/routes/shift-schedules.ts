@@ -45,6 +45,7 @@ const SHIFT_SCHEDULE_SELECT = {
 const SHIFT_SCHEDULE_LIST_SELECT = {
   ...SHIFT_SCHEDULE_SELECT,
   branchName: branches.name,
+  employeeCount: sql<number>`(select count(distinct es.employee_id) from employee_shifts es where es.shift_schedule_id = ${shiftSchedules.id} and es.effective_date <= (now() at time zone 'Asia/Taipei')::date and (es.end_date is null or es.end_date >= (now() at time zone 'Asia/Taipei')::date))`,
 };
 
 const ID_SELECT = { id: shiftSchedules.id };
@@ -85,6 +86,7 @@ type ShiftScheduleRow = {
   isDefault: boolean | null;
   applicableDays: string[] | null;
   branchName?: string | null;
+  employeeCount?: number | string;
 };
 
 function formatShiftSchedule(r: ShiftScheduleRow) {
@@ -104,6 +106,7 @@ function formatShiftSchedule(r: ShiftScheduleRow) {
     overtime_start_after: r.overtimeStartAfter,
     is_default: r.isDefault,
     applicable_days: r.applicableDays,
+    ...(r.employeeCount !== undefined ? { employee_count: Number(r.employeeCount) } : {}),
     ...(r.branchName !== undefined ? { branch: r.branchName ? { name: r.branchName } : null } : {}),
   };
 }

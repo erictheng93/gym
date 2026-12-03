@@ -1,192 +1,147 @@
 # Gym Nexus 安全架構文檔
 
-**更新日期：** 2025-01-14
-**版本：** 1.0.0
+**更新日期：** 2026-12-03
+**版本：** 2.0.0
 
-## 📊 安全概覽
+本文檔描述目前程式碼中實際存在的安全機制（backend：Hono.js + Drizzle + PostgreSQL；frontend：Nuxt 4）。弱點與修補歷史見 [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md)（針對 commit `e043d17` 的稽核快照，部分項目之後已修復，未隨程式碼更新）。
 
-本文檔描述 Gym Nexus 系統的安全架構、已實施的安全措施和最佳實踐指南。
+## 前端安全措施
 
-## 🔒 前端安全措施
+### 1. 安全標頭與 CSP
 
-### 1. Content Security Policy (CSP)
+admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（及 `nitro.routeRules`）設定：
 
-**admin-web 和 member-app** 都已配置完整的 CSP 標頭：
+| 標頭 | 值 |
+|------|-----|
+| X-Frame-Options | DENY |
+| X-Content-Type-Options | nosniff |
+| X-XSS-Protection | 1; mode=block |
+| Referrer-Policy | strict-origin-when-cross-origin |
+| Permissions-Policy | camera=(), microphone=(), geolocation=()（admin-web 為 `geolocation=(self)`） |
+| Content-Security-Policy | `default-src 'self'`、`object-src 'none'`、`base-uri 'self'`、`form-action 'self'`；`script-src` 含 `'unsafe-inline' 'unsafe-eval'` 與 `https://*.sentry.io`（admin-web 另允許 Google 腳本）；`connect-src` 為 `'self'`、localhost、Sentry 與 `API_BASE_URL`（admin-web 另含 Google APIs） |
 
-```javascript
-'Content-Security-Policy': [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.sentry.io",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://*.directus.io https://*.sentry.io",
-  "manifest-src 'self'",
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'"
-].join('; ')
-```
+`script-src` 仍含 `unsafe-inline` / `unsafe-eval`，屬已知的放寬項目。
 
-### 2. 安全標頭
+### 2. 前端憑證儲存
 
-兩個前端應用都配置了以下安全標頭：
-
-| 標頭 | 值 | 用途 |
-|------|-----|------|
-| X-Frame-Options | DENY | 防止 Clickjacking |
-| X-Content-Type-Options | nosniff | 防止 MIME 類型嗅探 |
-| X-XSS-Protection | 1; mode=block | XSS 過濾（舊版瀏覽器） |
-| Referrer-Policy | strict-origin-when-cross-origin | 控制 Referer 標頭 |
-| Permissions-Policy | camera=(), microphone=(), geolocation=() | 禁用不必要的功能 |
+- **admin-web（Staff）：** 後端設定 `gym_session` cookie，前端以 `credentials: 'include'` 呼叫；另將使用者資料備份於 localStorage（`gn_sess_ctx`，24 小時 TTL，僅 base64 編碼、非加密，不含 session 密鑰）以便重新整理後還原畫面。
+- **member-app / coach-app：** JWT 存於 cookie（member：`member_access_token` 24 小時、`member_refresh_token` 7 天，`SameSite=Lax`，正式環境 `Secure`），以 `X-Member-Token` / `X-Coach-Token` 標頭送出；401 時自動 refresh，失敗即清除狀態並導向登入。
 
 ### 3. Sentry 錯誤追蹤
 
-兩個應用統一使用 `@sentry/vue ^10.32.1` 進行錯誤追蹤。
+三個應用皆使用 `@sentry/vue`；admin-web 會略過預期的認證錯誤（`INVALID_TOKEN`、`TOKEN_EXPIRED`、`INVALID_CREDENTIALS`），並遮蔽 Session Replay 文字與媒體。
 
-## 🛡️ 後端安全措施
+## 後端安全措施
 
-### 1. 認證系統
+中介層位於 `backend/src/middleware/`，掛載順序見 `backend/src/app.ts`：CORS → `secureHeaders()` → compress → logger → apiLogger →（公開品牌路由）→ `authMiddleware` → `tenantMiddleware` → 各路由。
 
-- **JWT Bearer Token 認證**：所有 API 請求使用 JWT token
-- **Token 驗證**：`middleware/auth.js` 驗證所有請求的 token
-- **會員專用認證**：`middleware/member-auth.js` 處理會員端認證
-- **管理員認證**：`middleware/admin-auth.js` 處理管理員認證
+### 1. 三種認證
 
-### 2. 安全標頭中間件
+| 類型 | 機制 | 標頭 / Cookie | 位置 |
+|------|------|---------------|------|
+| Staff | Lucia session（資料庫 `sessions`，30 天效期，cookie `gym_session`，`SameSite=Lax`、正式環境 `Secure`） | Cookie，或 `Authorization: Bearer <sessionId>` | `auth/lucia.ts`、`middleware/auth.ts` |
+| Member | 自簽 HS256 JWT（access 1 小時、refresh 7 天，含 `sid` 裝置 session 與 `tokenVersion`） | `X-Member-Token` | `services/member-jwt.ts`、`middleware/member-auth.ts` |
+| Coach | 同 Member 機制（`COACH_JWT_SECRET`），且須為有效教練職稱的在職員工 | `X-Coach-Token` | `services/coach-jwt.ts`、`middleware/coach-auth.ts` |
 
-`middleware/security-headers.js` 為所有 API 回應添加：
+- **Staff：** 密碼以 argon2 雜湊；登入失敗統一回覆「電子郵件或密碼錯誤」。`POST /api/auth/refresh` 建立新 session 並作廢舊的；`POST /api/auth/change-password` 遞增 `users.tokenVersion`、作廢該使用者所有 session 並呼叫 `invalidateAuthChecks()`。`requireAuth` 拒絕停用帳號（403 `ACCOUNT_DISABLED`）；`requireRole(...roles)` 檢查 `user.role`。
+- **Member / Coach：** 中介層驗證 JWT 簽章後，再檢查 (a) 裝置 session 未被撤銷（`isDeviceActive`）、(b) 資料庫中的 `tokenVersion` 相符且帳號有效（會員未 `BANNED`；教練帳號啟用、在職、職稱為教練）。`requireMember` / `requireCoach` 在無有效身分時回 401。
+- **正式環境密鑰檢查：** `MEMBER_JWT_SECRET`、`COACH_JWT_SECRET`、`CHECKIN_QR_SECRET` 在 production 必須設定、長度至少 32 且不得為已知預設值；`CHECKIN_QR_SECRET` 另不得與其他 JWT / session 密鑰相同，否則啟動即失敗。
 
-```javascript
-res.setHeader('X-Content-Type-Options', 'nosniff');
-res.setHeader('X-Frame-Options', 'DENY');
-res.setHeader('X-XSS-Protection', '1; mode=block');
-res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-```
+### 2. 裝置 session 與 refresh rotation（`services/device-sessions.ts`）
 
-### 3. CSRF 保護
+- 每次會員 / 教練登入產生一個裝置 session id（`sid`），access 與 refresh token 共用。
+- Refresh token 一次性：`updateDeviceSession(app, sid, spentJti)` 在 PostgreSQL transaction 內以 advisory lock 序列化同一裝置的 refresh / logout，將 `jti` 寫入 `app_spent_refresh_tokens`；若該 `jti` 已使用（重放或同時雙重 refresh），整個裝置 session 被寫入 `member_revoked_sessions`（偵測到重用即撤銷整個 token 家族，含贏家剛簽發的新 token），要求重新登入（`INVALID_REFRESH_TOKEN`）。
+- 登出同樣撤銷該裝置 session。過期的撤銷 / 已使用紀錄會順帶清理。
+- `isDeviceActive` 每次都讀資料庫、不經快取，因此任一副本上的登出會立即拒絕下一個請求。
 
-`middleware/csrf.js` 提供 CSRF 保護（默認禁用）：
+### 3. 帳號有效性快取與失效通知（`services/auth-cache.ts`）
 
-- 由於使用 JWT Bearer Token（非 Cookie），傳統 CSRF 攻擊已被緩解
-- 可選啟用額外的 CSRF token 驗證層
-- CSRF token 端點：`GET /gym/csrf/token`
+- 只快取「成功」的讀取授權（GET / HEAD），TTL 3 秒、最多 2048 筆；寫入與 token refresh 一律查資料庫。
+- 帳號變更（改密碼、教練改密碼、員工狀態 / 職稱異動、職稱代碼變更等）呼叫 `invalidateAuthChecks()`：清除本地快取並送出 PostgreSQL `pg_notify('gym_auth_changed')`，其他副本收到後同步清除；通知失敗時其他副本最多 3 秒後自行過期。無法建立 LISTEN 時退回每次查詢資料庫。
 
-### 4. 速率限制
+### 4. 會員入場 QR（`services/checkin-qr.ts`）
 
-`middleware/rate-limiter.js` 實現 API 速率限制：
+- 會員 App 呼叫 `GET /api/member/check-in/qr-token` 取得 token：`base64url(payload).base64url(HMAC-SHA256)`，payload 含會員 id、租戶 id、`iat`、`exp = iat + 30 秒`、隨機 `jti`；簽章比對使用 `timingSafeEqual`。
+- 櫃台掃描後送 `POST /api/check-ins`（`qrToken`），由後端驗證簽章與效期（`INVALID_QR` / `QR_EXPIRED`），會員身分取自 token 而非請求內容。
+- 一次性使用：`jti` 保存在記憶體（每個 API 實例各自一份），多實例時重放另由同日重複入場檢查擋下（程式碼內已標註為已知限制）。
 
-- 使用 Redis 作為後端存儲
-- 防止暴力破解和 DDoS 攻擊
-- 可配置的限制閾值
+### 5. OTP（`services/otp.ts`、`routes/member-otp.ts`）
 
-### 5. 多租戶隔離
+- 6 碼驗證碼以 `crypto.randomInt` 產生，效期 5 分鐘，比對使用 `timingSafeEqual`；內容不寫入日誌。
+- `consumeOtp` 先以原子 `UPDATE` 累計嘗試次數（預設最多 3 次）再比對，並以條件更新確保驗證碼只能被消耗一次（防併發繞過）。
+- 變更手機 / Email 的驗證碼綁定會員 id（`member:<id>:...`），與登入驗證碼分開。
+- 簡訊未設定時 production 會失敗（`SMS_UNAVAILABLE`）；僅 development / test 會在回應中回傳驗證碼。
+- 社群登入（Google / LINE / Apple）只綁定既有會員，不自助註冊（`docs/product-decisions.md` #8）。
 
-`middleware/tenant-context.js` 實現租戶隔離：
+### 6. 冪等性（`services/idempotency.ts`）
 
-- 每個請求注入租戶上下文
-- 所有查詢自動過濾租戶 ID
-- 防止跨租戶數據訪問
+`runIdempotent` 讀取 `Idempotency-Key` 標頭（最長 255 字元）：以 `sha256(actor, key)` 為識別、`sha256(method, path, payload)` 為指紋，在 transaction 內以 advisory lock 序列化；相同 key + 相同請求回放已儲存的成功回應（保留 7 天），相同 key 但內容不同回 409。回應與業務寫入同一 transaction 提交。member-app 離線佇列的重送依賴此機制。
 
-### 6. 權限系統
+### 7. 速率限制（`middleware/rate-limiter.ts`、`middleware/client-ip.ts`）
 
-`hooks/permissions.js` 實現細粒度權限控制：
+- **記憶體內** fixed-window 計數（非 Redis），單一行程有效；key 數量上限預設 100,000（`RATE_LIMIT_MAX_KEYS`），滿載時對新 key 拒絕（429），不驅逐既有計數。回應含 `X-RateLimit-*` 與 `Retry-After`。
+- 預設以客戶端 IP 為 key；`authRateLimiter`（Staff 登入）為每 15 分鐘 5 次。會員 / 教練登入、OTP 發送（每分鐘 1 次、每小時 5 次，另有 IP 層級限制）、驗證、重設密碼、OAuth、入場、推播、評價、問題回報等路由各有自己的限制（`limitMax()` 在 test / `RELAX_RATE_LIMITS` 非 production 時放寬為 100）。
+- **客戶端 IP：** `getClientIp` 預設使用 TCP 對端位址，忽略 `X-Forwarded-For`；只有設定 `TRUST_PROXY=<跳數>`（`true` 視為 1）時，才取 `X-Forwarded-For` 由右數第 n 個值（正式環境：Cloudflare edge → cloudflared → API，`TRUST_PROXY=1`）。`isPublicAddress` 用來偵測設定與代理鏈不符。
+- 多個 API 實例時計數不共享（程式碼內已標註）。
 
-- 基於角色的訪問控制 (RBAC)
-- 權限配置存儲在 `job_titles.permissions_config`
-- 支援員工級別的自定義權限覆蓋
+### 8. CSRF（`middleware/csrf.ts`）
 
-### 7. 審計日誌
+`csrfProtection`（double-submit cookie：`csrf_token` cookie 與 `X-CSRF-Token` 標頭比對）已實作並匯出，**但目前沒有在 `app.ts` 掛載**，`extraSecurityHeaders`、`requestId` 亦同。Staff 的 cookie 認證目前依賴 `SameSite=Lax` 與 CORS 白名單（`credentials: true`，來源取自設定的 `CORS_ORIGIN`，正式環境不允許任意 localhost）；Member / Coach 使用自訂標頭 JWT，不受 CSRF 影響。若要對 Staff 寫入端點啟用 CSRF，需掛載該中介層並讓 admin-web 送出 `X-CSRF-Token`。
 
-`routes/audit.js` 提供完整的審計日誌功能：
+### 9. 後端安全標頭與 CORS
 
-- 記錄所有敏感操作
-- 支援按日期、操作類型、資源類型過濾
-- 支援 CSV 導出
-- 自動清理舊日誌
+`app.ts` 使用 Hono `secureHeaders()` 預設標頭與 CORS 允許清單（包含 `X-Member-Token`、`X-Coach-Token`、`Idempotency-Key` 等自訂標頭）。
 
-## 📝 審計日誌 API
+### 10. 多租戶隔離（`middleware/tenant-context.ts`）
 
-### 端點
+`tenantMiddleware` 從 session 使用者設定 `tenantId`（無則為 null），並讀取 `X-Branch-Id` / `branch_id` 作為分店上下文；`requireTenant` 在沒有租戶時回 400。租戶隔離由各路由在查詢與寫入時加上 `tenantId` 條件實現（應用層過濾，**並未**使用資料庫 RLS）；Member / Coach 的租戶來自 JWT 內容。跨租戶 IDOR 是稽核報告中曾出現的類別，新增端點時須逐一確認。
 
-| 方法 | 路徑 | 描述 |
-|------|------|------|
-| GET | /gym/audit/logs | 獲取審計日誌列表 |
-| GET | /gym/audit/logs/:id | 獲取單個日誌詳情 |
-| POST | /gym/audit/logs | 創建審計日誌 |
-| GET | /gym/audit/stats | 獲取統計數據 |
-| GET | /gym/audit/export | 導出日誌 (CSV) |
-| DELETE | /gym/audit/logs/cleanup | 清理舊日誌（僅超級管理員） |
+### 11. 權限（RBAC）
 
-### 記錄的事件
+- 後端強制：以 `requireRole(...)` 依 `users.role` 控管端點，並以租戶條件限制資料範圍。
+- 細粒度權限：`job_titles.permissions_config`（可被員工的自訂權限覆蓋）由 `GET /api/auth/me/permissions` 回傳有效權限，**主要供 admin-web 的 `usePermissions()` 控制介面顯示**；後端各路由目前並未逐一依此設定強制執行，不可把前端的隱藏當成授權。
+- 職稱 / 員工狀態異動會呼叫 `invalidateAuthChecks()`，使教練等依賴職稱的授權即時失效。
 
-- 用戶登入/登出
-- 資料創建/修改/刪除
-- 權限變更
-- 敏感操作（如合約簽署、退款）
+### 12. 審計日誌
 
-## 🔐 安全最佳實踐
+資料庫已有 `audit_logs` 資料表（`AUDIT_ACTION`、`AUDIT_SEVERITY` 定義於 `db/schema.ts`），但目前沒有對外的審計日誌路由，admin-web 也沒有審計頁面；請求記錄由 `middleware/api-logger.ts` 輸出。尚未實作的項目請勿視為已提供。
+
+## 安全最佳實踐
 
 ### 開發階段
 
-1. **不要硬編碼敏感信息**
-   - 使用環境變量存儲 API keys、密碼
-   - 使用 `.env` 文件（已加入 `.gitignore`）
-
-2. **輸入驗證**
-   - 使用 Zod schema 驗證所有用戶輸入
-   - 前端和後端都要驗證
-
-3. **錯誤處理**
-   - 不要在生產環境暴露詳細錯誤信息
-   - 使用 Sentry 追蹤錯誤
+1. **不要硬編碼敏感信息**：使用環境變數（見 `docs/environment-variables.md`），`.env` 已加入 `.gitignore`。
+2. **輸入驗證**：後端以 Zod（`zValidator`）驗證請求；前端表單以 Zod / 自有驗證 composable 驗證，兩邊都要驗證。
+3. **錯誤處理**：不在正式環境暴露詳細錯誤，使用 Sentry 追蹤。
+4. **輸出處理**：寄出的 HTML（如 OTP 郵件）以 `escapeHtml` 跳脫插值；匯出 CSV 須防公式注入。
 
 ### 部署階段
 
-1. **HTTPS**
-   - 所有生產環境必須使用 HTTPS
-   - 使用 Cloudflare 提供的 SSL/TLS
+1. **HTTPS**：正式環境必須使用 HTTPS（Cloudflare），cookie 的 `Secure` 屬性依 `NODE_ENV=production` 啟用。
+2. **環境變數**：正式環境使用強密鑰（JWT / QR 密鑰 ≥ 32 字元且互不相同），並設定 `TRUST_PROXY` 與 `CORS_ORIGIN`；定期輪換密鑰。
+3. **資料庫**：強密碼、限制網路存取、定期備份（見 `docs/disaster-recovery.md`）。
 
-2. **環境變量**
-   - 生產環境使用強密碼
-   - 定期輪換 JWT 密鑰
-
-3. **數據庫**
-   - 使用強密碼
-   - 限制網絡訪問
-   - 定期備份
-
-## 🔧 配置檢查清單
+## 配置檢查清單
 
 ### 前端
-
-- [x] CSP headers 配置
-- [x] X-Frame-Options: DENY
-- [x] X-Content-Type-Options: nosniff
-- [x] Sentry 錯誤追蹤配置
+- [x] CSP 與安全標頭（三個應用）
+- [x] Sentry 錯誤追蹤
 - [x] TypeScript 嚴格模式
+- [ ] 移除 `script-src` 的 `unsafe-inline` / `unsafe-eval`
 
 ### 後端
+- [x] Staff Lucia session、Member / Coach JWT（含裝置 session 撤銷與 refresh rotation）
+- [x] 簽章入場 QR（30 秒、一次性）
+- [x] OTP 原子嘗試次數、一次性消耗
+- [x] 冪等性金鑰
+- [x] 速率限制（單行程記憶體）
+- [x] 租戶隔離（應用層）
+- [x] 正式環境密鑰檢查
+- [ ] CSRF 中介層（已實作、尚未掛載）
+- [ ] 審計日誌 API
+- [ ] 後端依 `permissions_config` 強制細粒度權限
 
-- [x] JWT 認證
-- [x] 安全 headers 中間件
-- [x] 速率限制
-- [x] 多租戶隔離
-- [x] 權限系統
-- [x] 審計日誌
-- [x] CSRF 保護（可選）
-
-### 數據庫
-
-- [x] 100+ 優化索引
-- [x] 行級安全 (RLS) 概念通過租戶隔離實現
-- [x] 敏感數據加密
-
-## 📞 安全事件響應
+## 安全事件響應
 
 如發現安全漏洞，請：
 

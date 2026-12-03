@@ -1,6 +1,6 @@
 # 測試指南
 
-本專案使用 Vitest 作為測試框架。
+本專案單元測試使用 Vitest（`frontend/vitest.config.ts`，測試檔與原始碼同目錄，例如 `apps/admin-web/app/composables/useAuth.test.ts`）；E2E 使用 Playwright。
 
 ## 快速開始
 
@@ -11,16 +11,16 @@
 cd frontend
 
 # 運行所有測試
-pnpm test
+bun run test
 
 # 監聽模式（推薦開發時使用）
-pnpm test -- --watch
+bun run test --watch
 
-# UI 模式（需要額外安裝 @vitest/ui）
-pnpm test:ui
+# UI 模式
+bun run test:ui
 
 # 生成測試覆蓋率報告
-pnpm test:coverage
+bun run test:coverage
 ```
 
 ## 測試結構
@@ -28,7 +28,7 @@ pnpm test:coverage
 測試文件應該與被測試的文件放在同一目錄，並使用 `.test.ts` 或 `.spec.ts` 作為後綴。
 
 ```
-app/
+apps/admin-web/app/
   utils/
     validation.ts          # 被測試的文件
     validation.test.ts     # 測試文件
@@ -74,51 +74,28 @@ describe('MyComponent', () => {
 
 ## Git Hooks
 
-### Pre-commit Hook
-
-在提交代碼之前，會自動運行與變更文件相關的測試。這由 `husky` 和 `lint-staged` 配置實現。
-
-配置位於 `frontend/package.json` 的 `lint-staged` 欄位：
-
-```json
-{
-  "lint-staged": {
-    "**/*.{ts,tsx,vue}": [
-      "vitest related --run"
-    ]
-  }
-}
-```
-
-如果測試失敗，提交會被阻止。
-
-### 跳過 Hook（不推薦）
-
-如果需要跳過 pre-commit hook，可以使用：
+`.husky/pre-commit` 目前是停用狀態（直接 `exit 0`，原因是 Windows symlink 問題），提交時不會自動跑測試或 lint。
+`frontend/package.json` 的 `lint-staged` 設定為 `eslint --fix`（ts/tsx/vue）與 `prettier --write`（json/md），可手動執行：
 
 ```bash
-git commit --no-verify -m "your message"
+cd frontend && bun run lint-staged
 ```
 
 ## CI/CD
 
-### GitHub Actions
+CI 設定於 `.github/workflows/ci.yml`（PR 與 push 時執行）：lint、typecheck、`bunx vitest run`、build，
+PR 另外會執行 Playwright E2E（見 `frontend/e2e/README.md`）。
 
-專案配置了 GitHub Actions 來在 PR 和 push 到 main 分支時自動運行測試。
+## E2E 測試
 
-配置文件位於 `.github/workflows/test.yml`。
-
-CI 會執行：
-1. 安裝依賴
-2. 運行所有測試
-3. 上傳測試覆蓋率報告到 Codecov
+Playwright 測試位於 `frontend/e2e/`，指令為 `bun run test:e2e`，前置條件見 `e2e/README.md` 與 `docs/testing/E2E-TEST-SETUP.md`。
 
 ## 測試覆蓋率
 
 生成覆蓋率報告：
 
 ```bash
-pnpm test:coverage
+bun run test:coverage
 ```
 
 報告會生成在 `frontend/coverage/` 目錄。
@@ -157,7 +134,7 @@ pnpm test:coverage
 考慮使用 `--run` 參數來避免 watch 模式：
 
 ```bash
-pnpm test -- --run
+bun run test --run
 ```
 
 ### 測試找不到模組
@@ -167,8 +144,7 @@ pnpm test -- --run
 ```typescript
 resolve: {
   alias: {
-    '~': fileURLToPath(new URL('./app', import.meta.url)),
-    '@': fileURLToPath(new URL('./app', import.meta.url)),
+    '~': resolve(__dirname, 'apps/admin-web/app'),
   }
 }
 ```

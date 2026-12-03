@@ -118,7 +118,7 @@ const inputValue = computed({
 .input-prefix,
 .input-suffix {
   position: absolute;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   color: var(--color-text-secondary);
   pointer-events: none;

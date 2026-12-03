@@ -18,7 +18,7 @@ test.describe('Lessons List', () => {
   })
 
   test('should display add button linking to /lessons/new', async ({ page }) => {
-    await expect(page.locator('.add-button')).toHaveAttribute('href', '/lessons/new')
+    await expect(page.getByRole('link', { name: '新增教案' })).toHaveAttribute('href', '/lessons/new')
   })
 
   test('should display segmented control and search bar', async ({ page }) => {
@@ -29,7 +29,7 @@ test.describe('Lessons List', () => {
 
   test('should show plan items or empty state', async ({ page }) => {
     await expect(
-      page.locator('.plan-item').first().or(page.getByText('尚未建立教案')),
+      page.getByRole('button', { name: '刪除教案' }).first().or(page.getByText('尚未建立教案')),
     ).toBeVisible()
   })
 
@@ -37,10 +37,10 @@ test.describe('Lessons List', () => {
     const templatesTab = page.getByRole('button', { name: '教案範本' })
     await templatesTab.click()
 
-    await expect(templatesTab).toHaveClass(/active/)
-    await expect(page.getByRole('button', { name: '我的教案' })).not.toHaveClass(/active/)
+    await expect(templatesTab).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: '我的教案' })).toHaveAttribute('aria-pressed', 'false')
     await expect(
-      page.locator('.plan-item').first().or(page.getByText('沒有可用的範本')),
+      page.getByRole('button', { name: '複製此範本' }).first().or(page.getByText('沒有可用的範本')),
     ).toBeVisible()
   })
 })
@@ -52,7 +52,7 @@ test.describe('Create Lesson', () => {
 
   test('should navigate to new lesson page from the add button', async ({ page }) => {
     await goto(page, '/lessons')
-    await page.locator('.add-button').click()
+    await page.getByRole('link', { name: '新增教案' }).click()
 
     await expect(page).toHaveURL(/\/lessons\/new/)
     await expect(page.locator('h1')).toHaveText('新增教案')

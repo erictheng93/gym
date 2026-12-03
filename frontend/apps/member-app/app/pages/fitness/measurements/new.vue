@@ -56,261 +56,86 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <div class="new-measurement-page">
-    <!-- Header -->
-    <div class="page-header">
-      <NuxtLink to="/fitness/measurements" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <main class="page--mobile">
+    <div class="nav-row">
+      <NuxtLink to="/fitness/measurements" class="nav-btn" aria-label="返回">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 18 9 12 15 6" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">記錄體態</h1>
-      <div class="header-spacer" />
     </div>
+    <h1 class="large-title">記錄體態</h1>
+    <p class="lede">每週固定時間量測，趨勢更準確</p>
 
-    <!-- Form -->
-    <form class="measurement-form" @submit.prevent="handleSubmit">
-      <!-- Date -->
-      <div class="form-group">
-        <label for="date" class="form-label">日期</label>
-        <input
-          id="date"
-          v-model="form.date"
-          type="date"
-          class="form-input"
-          :max="toLocalDateString()"
-        >
-      </div>
-
-      <!-- Weight -->
-      <div class="form-group">
-        <label for="weight" class="form-label">
-          體重
-          <span class="unit">(kg)</span>
+    <form class="card card--flush" @submit.prevent="handleSubmit">
+      <div class="form-section">
+        <h2 class="form-section__title">量測日期</h2>
+        <p class="form-section__desc">不能晚於今天</p>
+        <label class="field" for="date">
+          <span class="field__label">日期</span>
+          <input id="date" v-model="form.date" type="date" class="input" :max="toLocalDateString()">
         </label>
-        <input
-          id="weight"
-          v-model.number="form.weight"
-          type="number"
-          class="form-input"
-          inputmode="decimal"
-          step="0.1"
-          min="20"
-          max="300"
-          placeholder="例如：65.5"
-        >
       </div>
 
-      <!-- Body Fat -->
-      <div class="form-group">
-        <label for="body_fat" class="form-label">
-          體脂率
-          <span class="unit">(%)</span>
-        </label>
-        <input
-          id="body_fat"
-          v-model.number="form.body_fat"
-          type="number"
-          class="form-input"
-          inputmode="decimal"
-          step="0.1"
-          min="1"
-          max="60"
-          placeholder="例如：18.5"
-        >
+      <div class="form-section">
+        <h2 class="form-section__title">身體數據</h2>
+        <p class="form-section__desc">有量到的項目填寫即可</p>
+        <div class="form-grid">
+          <label class="field" for="weight">
+            <span class="field__label">體重</span>
+            <div class="input-unit">
+              <input id="weight" v-model.number="form.weight" type="number" class="input" inputmode="decimal" step="0.1" min="20" max="300" placeholder="65.5">
+              <span>kg</span>
+            </div>
+          </label>
+          <label class="field" for="body_fat">
+            <span class="field__label">體脂率</span>
+            <div class="input-unit">
+              <input id="body_fat" v-model.number="form.body_fat" type="number" class="input" inputmode="decimal" step="0.1" min="1" max="60" placeholder="18.5">
+              <span>%</span>
+            </div>
+          </label>
+          <label class="field" for="muscle_mass">
+            <span class="field__label">肌肉量</span>
+            <div class="input-unit">
+              <input id="muscle_mass" v-model.number="form.muscle_mass" type="number" class="input" inputmode="decimal" step="0.1" min="10" max="150" placeholder="28.0">
+              <span>kg</span>
+            </div>
+          </label>
+          <label class="field" for="bmi">
+            <span class="field__label">BMI（選填）</span>
+            <input id="bmi" v-model.number="form.bmi" type="number" class="input" inputmode="decimal" step="0.1" min="10" max="50" placeholder="22.5">
+            <span class="field__hint">留白會自動計算</span>
+          </label>
+        </div>
       </div>
 
-      <!-- Muscle Mass -->
-      <div class="form-group">
-        <label for="muscle_mass" class="form-label">
-          肌肉量
-          <span class="unit">(kg)</span>
-        </label>
-        <input
-          id="muscle_mass"
-          v-model.number="form.muscle_mass"
-          type="number"
-          class="form-input"
-          inputmode="decimal"
-          step="0.1"
-          min="10"
-          max="150"
-          placeholder="例如：28.0"
-        >
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary btn-large" :disabled="isSubmitting">
+          {{ isSubmitting ? '儲存中...' : '儲存記錄' }}
+        </button>
       </div>
-
-      <!-- BMI -->
-      <div class="form-group">
-        <label for="bmi" class="form-label">
-          BMI
-          <span class="unit">(選填，會自動計算)</span>
-        </label>
-        <input
-          id="bmi"
-          v-model.number="form.bmi"
-          type="number"
-          class="form-input"
-          inputmode="decimal"
-          step="0.1"
-          min="10"
-          max="50"
-          placeholder="例如：22.5"
-        >
-      </div>
-
-      <!-- Submit Button -->
-      <button
-        type="submit"
-        class="submit-btn"
-        :disabled="isSubmitting"
-      >
-        <span v-if="!isSubmitting">儲存記錄</span>
-        <span v-else class="loading-spinner" />
-      </button>
     </form>
 
-    <!-- Tip -->
-    <p class="tip">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <div class="alert alert--info tip">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="10" />
         <path d="M12 16v-4M12 8h.01" />
       </svg>
-      建議每週固定時間測量，以獲得更準確的趨勢數據
-    </p>
-  </div>
+      <span>建議每週固定時間測量，以獲得更準確的趨勢數據</span>
+    </div>
+  </main>
 </template>
 
 <style scoped>
-.new-measurement-page {
-  padding: 16px;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  color: var(--color-text);
-  transition: background-color 0.2s;
-}
-
-.back-btn:active {
-  background-color: var(--color-border);
-}
-
-.page-title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.header-spacer {
-  width: 36px;
-}
-
-.measurement-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.form-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.unit {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--color-text-secondary);
-}
-
-.form-input {
-  padding: 14px 16px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  font-size: 16px;
-  color: var(--color-text);
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.form-input:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
-}
-
-.form-input::placeholder {
-  color: var(--color-text-tertiary);
-}
-
-.submit-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background-color: var(--color-primary);
-  border: none;
-  border-radius: 14px;
-  font-size: 16px;
-  font-weight: 600;
-  color: white;
-  cursor: pointer;
-  transition: background-color 0.2s;
-  margin-top: 8px;
-}
-
-.submit-btn:active:not(:disabled) {
-  background-color: #059669;
-}
-
-.submit-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.loading-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.tip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 24px;
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
+.nav-row { display: flex; align-items: center; height: 60px; }
+.nav-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm); text-decoration: none; }
+.lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
+.form-grid { min-width: 0; }
+.field, .input { min-width: 0; }
+.input-unit { position: relative; }
+.input-unit .input { padding-right: 48px; width: 100%; }
+.input-unit span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: var(--fs-footnote); color: var(--color-text-secondary); pointer-events: none; }
+.form-actions .btn { flex: 1; }
+.tip { margin-top: 16px; }
 </style>

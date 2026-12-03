@@ -26,12 +26,15 @@ interface Props {
   variant?: 'default' | 'success' | 'warning' | 'error'
   loading?: boolean
   live?: boolean
+  /** the one ink (dark) hero card per page */
+  hero?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   variant: 'default',
   loading: false,
-  live: false
+  live: false,
+  hero: false
 })
 
 const formattedValue = computed(() => {
@@ -48,17 +51,17 @@ const changeClass = computed(() => {
 </script>
 
 <template>
-  <div :class="['kpi-card', `kpi-card--${variant}`, { 'kpi-card--loading': loading }]">
+  <div :class="['kpi-card card', `kpi-card--${variant}`, { 'kpi-card--loading': loading, 'card--ink kpi-card--hero': hero }]">
     <div class="kpi-header">
       <div v-if="icon" :class="['kpi-icon', `kpi-icon--${icon}`]">
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          width="24"
-          height="24"
+          width="18"
+          height="18"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          stroke-width="1.5"
+          stroke-width="2"
           stroke-linecap="round"
           stroke-linejoin="round"
           v-html="iconComponents[icon]"
@@ -104,199 +107,36 @@ const changeClass = computed(() => {
 </template>
 
 <style scoped>
-.kpi-card {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: var(--space-xl);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  transition: transform var(--duration-fast) var(--ease-out),
-              box-shadow var(--duration-fast) var(--ease-out);
-}
-
-.kpi-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-}
-
-.kpi-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.kpi-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.kpi-icon--revenue {
-  background: rgba(255, 159, 10, 0.1);
-  color: #ff9500;
-}
-
-.kpi-icon--members {
-  background: rgba(0, 122, 255, 0.1);
-  color: #007aff;
-}
-
-.kpi-icon--contracts {
-  background: rgba(88, 86, 214, 0.1);
-  color: #5856d6;
-}
-
-.kpi-icon--checkin {
-  background: rgba(52, 199, 89, 0.1);
-  color: #34c759;
-}
-
-.kpi-icon--alert {
-  background: rgba(255, 59, 48, 0.1);
-  color: #ff3b30;
-}
-
-.kpi-title-wrapper {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.kpi-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-}
-
-.kpi-live-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--color-success);
-  background: rgba(52, 199, 89, 0.1);
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-}
-
-.live-dot {
-  width: 6px;
-  height: 6px;
-  background: var(--color-success);
-  border-radius: 50%;
-  animation: pulse 2s infinite;
-}
-
-@keyframes pulse {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-.kpi-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.kpi-value {
-  font-size: 36px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-  color: var(--color-text-primary);
-}
-
-.kpi-footer {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.kpi-change {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.kpi-change.positive {
-  color: var(--color-success);
-}
-
-.kpi-change.negative {
-  color: var(--color-error);
-}
-
-.kpi-subtitle {
-  font-size: 13px;
-  color: var(--color-text-tertiary);
-}
-
-/* Loading state */
-.kpi-card--loading .kpi-loading {
-  height: 48px;
-}
-
-.loading-skeleton {
-  height: 36px;
-  background: linear-gradient(
-    90deg,
-    var(--color-bg-tertiary) 25%,
-    var(--color-bg-secondary) 50%,
-    var(--color-bg-tertiary) 75%
-  );
-  background-size: 200% 100%;
-  border-radius: var(--radius-sm);
-  animation: shimmer 1.5s infinite;
-}
-
-@keyframes shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
-
-/* Variants */
-.kpi-card--success {
-  border-left: 3px solid var(--color-success);
-}
-
-.kpi-card--warning {
-  border-left: 3px solid var(--color-warning);
-}
-
-.kpi-card--error {
-  border-left: 3px solid var(--color-error);
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-  .kpi-value {
-    font-size: 28px;
-  }
-
-  .kpi-icon {
-    width: 36px;
-    height: 36px;
-  }
-
-  .kpi-icon svg {
-    width: 20px;
-    height: 20px;
-  }
-}
+.kpi-card { padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-md); }
+.kpi-header { display: flex; align-items: center; gap: var(--space-sm); }
+.kpi-icon { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--color-accent-light); color: var(--color-accent); }
+.kpi-icon--revenue { background: var(--color-warning-light); color: var(--color-warning-ink); }
+.kpi-icon--checkin, .kpi-icon--contracts { background: var(--color-accent-light); color: var(--color-accent); }
+.kpi-icon--members { background: var(--color-success-light); color: var(--color-success-ink); }
+.kpi-icon--alert { background: var(--color-warning-light); color: var(--color-warning-ink); }
+.kpi-title-wrapper { display: flex; align-items: center; gap: var(--space-sm); }
+.kpi-title { font-size: var(--fs-footnote); font-weight: 600; color: var(--color-text-secondary); }
+.kpi-live-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; color: var(--color-success-ink); background: var(--color-success-light); padding: 2px 8px; border-radius: var(--radius-full); }
+.live-dot { width: 6px; height: 6px; background: var(--color-success); border-radius: 50%; animation: pulse 2s infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.kpi-body { display: flex; flex-direction: column; gap: var(--space-sm); }
+.kpi-value { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
+.kpi-footer { display: flex; align-items: center; gap: var(--space-sm); }
+.kpi-change { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-footnote); font-weight: 600; }
+.kpi-change.positive { color: var(--color-success-ink); }
+.kpi-change.negative { color: var(--color-error-ink); }
+.kpi-subtitle { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.kpi-card--loading .kpi-loading { height: 48px; }
+.loading-skeleton { height: 40px; border-radius: var(--radius-sm); background: linear-gradient(90deg, var(--color-bg-tertiary) 25%, var(--color-bg-quaternary) 50%, var(--color-bg-tertiary) 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; }
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+/* warning: warm tint + orange number replaces the old left border */
+.kpi-card--warning { background: linear-gradient(180deg, var(--color-bg-primary), var(--color-warning-light)); }
+.kpi-card--warning .kpi-value { color: var(--color-warning-ink); }
+/* hero (ink) */
+.kpi-card--hero .kpi-title, .kpi-card--hero .kpi-subtitle { color: rgba(245, 245, 247, 0.72); }
+.kpi-card--hero .kpi-value { color: #fff; font-size: clamp(44px, 5vw, 64px); }
+.kpi-card--hero .kpi-icon { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.kpi-card--hero .kpi-change.positive { color: #30d158; }
+.kpi-card--hero .kpi-change.negative { color: #ff6961; }
+@media (max-width: 768px) { .kpi-value { font-size: 32px; } }
 </style>

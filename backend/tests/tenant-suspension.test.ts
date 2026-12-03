@@ -1,0 +1,57 @@
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { eq } from 'drizzle-orm';
+import app from '../src/app.js';
+import { db, tenants, users } from '../src/db/index.js';
+import { invalidateAuthChecks } from '../src/services/auth-cache.js';
+import {
+  createTestFixtures, cleanupTestFixtures, getAuthToken, memberAuthRequest,
+  TEST_TENANT_ID, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD,
+} from './helpers.js';
+
+const staffGet = (token: string) => app.request('/api/members', { headers: { Authorization: `Bearer ${token}` } });
+const login = () => app.request('/api/auth/login', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD }),
+});
+const setStatus = async (status: 'active' | 'suspended' | 'cancelled') => {
+  await db.update(tenants).set({ tenantStatus: status }).where(eq(tenants.id, TEST_TENANT_ID));
+  await invalidateAuthChecks();
+};
+
+describe('Suspended tenants lose access', () => {
+  let token: string;
+
+  beforeAll(async () => {
+    await createTestFixtures();
+    token = await getAuthToken();
+  });
+  afterEach(async () => {
+    await setStatus('active');
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+  });
+  afterAll(cleanupTestFixtures);
+
+  it('blocks staff sessions, staff login and member tokens while suspended or cancelled', async () => {
+    expect((await staffGet(token)).status).toBe(200);
+    expect((await memberAuthRequest('/api/member/check-in/stats')).status).toBe(200);
+
+    for (const status of ['suspended', 'cancelled'] as const) {
+      await setStatus(status);
+      const res = await staffGet(token);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { code: string }).code).toBe('TENANT_SUSPENDED');
+      expect((await login()).status).toBe(403);
+      expect((await memberAuthRequest('/api/member/check-in/stats')).status).toBe(401);
+    }
+
+    await setStatus('active');
+    expect((await staffGet(token)).status).toBe(200);
+  });
+
+  it('keeps platform admins in so they can reactivate the gym', async () => {
+    await db.update(users).set({ role: 'super_admin' }).where(eq(users.id, TEST_USER_ID));
+    await setStatus('suspended');
+    expect((await staffGet(token)).status).toBe(200);
+    expect((await login()).status).toBe(200);
+  });
+});

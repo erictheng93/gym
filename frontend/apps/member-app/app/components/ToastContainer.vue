@@ -49,67 +49,56 @@ const getIcon = (type: string) => {
 </template>
 
 <style scoped>
+/* Ink-glass toast, pushed below the sync capsule */
 .toast-container {
   position: fixed;
-  top: 0;
+  top: calc(70px + env(safe-area-inset-top, 0px));
   left: 0;
   right: 0;
   z-index: 9999;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px;
-  padding-top: calc(16px + env(safe-area-inset-top));
+  padding: 0 16px;
   pointer-events: none;
-  gap: 8px;
+  gap: 10px;
 }
 
 .toast {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-width: 280px;
-  max-width: 400px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  backdrop-filter: blur(12px);
-  box-shadow:
-    0 4px 20px rgba(0, 0, 0, 0.15),
-    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  width: min(380px, 100%);
+  padding: 10px 8px 10px 10px;
+  border-radius: 20px;
+  background: rgba(28, 28, 30, 0.92);
+  color: #fff;
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.08);
   pointer-events: auto;
-}
-
-.toast--success {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.95), rgba(5, 150, 105, 0.95));
-  color: white;
-}
-
-.toast--error {
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.95), rgba(220, 38, 38, 0.95));
-  color: white;
-}
-
-.toast--warning {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.95), rgba(217, 119, 6, 0.95));
-  color: white;
-}
-
-.toast--info {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.95), rgba(37, 99, 235, 0.95));
-  color: white;
 }
 
 .toast-icon {
   flex-shrink: 0;
+  box-sizing: content-box;
   width: 20px;
   height: 20px;
+  padding: 6px;
+  border-radius: 11px;
 }
+
+/* Bright tints stay readable on the dark ink surface */
+.toast--success .toast-icon { background: rgba(48, 209, 88, 0.22); color: #30d158; }
+.toast--error .toast-icon { background: rgba(255, 69, 58, 0.22); color: #ff6961; }
+.toast--warning .toast-icon { background: rgba(255, 159, 10, 0.22); color: #ffb340; }
+.toast--info .toast-icon { background: rgba(10, 132, 255, 0.22); color: #64b5ff; }
 
 .toast-message {
   flex: 1;
   font-size: 14px;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .toast-close {
@@ -117,23 +106,23 @@ const getIcon = (type: string) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  background: rgba(255, 255, 255, 0.15);
+  width: 44px;
+  height: 44px;
+  background: transparent;
   border: none;
-  border-radius: 8px;
-  color: white;
+  border-radius: 50%;
+  color: rgba(255, 255, 255, 0.7);
   cursor: pointer;
   transition: background-color 0.2s;
 }
 
 .toast-close:active {
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.15);
 }
 
 .toast-close svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 /* Animations */
@@ -150,24 +139,12 @@ const getIcon = (type: string) => {
 }
 
 @keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(-20px) scale(0.9);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+  from { opacity: 0; transform: translateY(-20px) scale(0.9); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes toast-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-10px) scale(0.95);
-  }
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-10px) scale(0.95); }
 }
 </style>

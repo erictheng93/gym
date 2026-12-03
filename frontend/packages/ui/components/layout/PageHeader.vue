@@ -23,6 +23,10 @@ interface Props {
   actionLabel?: string
   /** 主要操作按鈕連結 */
   actionTo?: string
+  /** 返回連結（顯示於標題上方） */
+  backTo?: string
+  /** 返回連結文字 */
+  backLabel?: string
   /** 主要操作按鈕圖標名稱 */
   actionIcon?: 'user-plus' | 'file-plus' | 'plus' | 'settings' | 'download' | 'upload' | 'megaphone' | 'clipboard-check' | 'ticket' | 'dollar'
 }
@@ -31,6 +35,8 @@ const props = withDefaults(defineProps<Props>(), {
   description: undefined,
   actionLabel: undefined,
   actionTo: undefined,
+  backTo: undefined,
+  backLabel: '返回',
   actionIcon: 'plus'
 })
 
@@ -63,8 +69,12 @@ const iconPaths: Record<string, string> = {
 <template>
   <header class="page-header">
     <div class="header-content">
-      <h1 class="text-headline">{{ title }}</h1>
-      <p v-if="description" class="text-body text-secondary">{{ description }}</p>
+      <NuxtLink v-if="backTo" :to="backTo" class="header-back">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+        {{ backLabel }}
+      </NuxtLink>
+      <h1 class="page-header__title">{{ title }}</h1>
+      <p v-if="description" class="page-header__subtitle">{{ description }}</p>
       <!-- 額外內容插槽 -->
       <slot name="subtitle" />
     </div>
@@ -77,8 +87,8 @@ const iconPaths: Record<string, string> = {
       <NuxtLink v-if="actionTo && actionLabel" :to="actionTo" class="btn btn-primary">
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          width="18"
-          height="18"
+          width="16"
+          height="16"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -94,8 +104,8 @@ const iconPaths: Record<string, string> = {
       <button v-else-if="actionLabel" class="btn btn-primary" @click="handleAction">
         <svg
           xmlns="http://www.w3.org/2000/svg"
-          width="18"
-          height="18"
+          width="16"
+          height="16"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -112,46 +122,37 @@ const iconPaths: Record<string, string> = {
 </template>
 
 <style scoped>
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--space-xl);
-  animation: headerAppear 0.6s var(--ease-out) backwards;
+.header-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 6px;
+  font-size: var(--fs-footnote);
+  font-weight: 600;
+  color: var(--color-accent-pressed);
+  text-decoration: none;
 }
 
-@keyframes headerAppear {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-}
-
-.header-content h1 {
-  margin-bottom: var(--space-xs);
+.header-back:hover {
+  text-decoration: underline;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-sm);
   flex-shrink: 0;
 }
 
-/* Responsive */
 @media (max-width: 768px) {
   .page-header {
     flex-direction: column;
-    gap: var(--space-md);
     align-items: stretch;
   }
 
   .header-actions {
     flex-direction: column;
-  }
-
-  .header-actions .btn {
-    width: 100%;
+    align-items: stretch;
   }
 }
 </style>

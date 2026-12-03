@@ -249,6 +249,11 @@ app.get('/salary-records', async (c) => {
 // GET /api/payroll/salary-records/:id - Get Single Salary Record
 // -----------------------------------------------------------------------------
 
+function previousPeriod(period: string): string {
+  const [y, m] = period.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
 app.get('/salary-records/:id', async (c) => {
   const id = c.req.param('id');
   const branchIds = await getTenantBranchIds(c.get('tenantId')!);
@@ -266,11 +271,23 @@ app.get('/salary-records/:id', async (c) => {
     return c.json({ success: false, error: '找不到薪資記錄' }, 404);
   }
 
+  const prevPeriod = previousPeriod(record.period);
+  const [prev] = await db
+    .select({ netSalary: salaryRecords.netSalary })
+    .from(salaryRecords)
+    .where(and(eq(salaryRecords.employeeId, record.employeeId), eq(salaryRecords.period, prevPeriod), inArray(salaryRecords.branchId, branchIds)))
+    .limit(1);
+  const prevNet = prev ? parseFloat(prev.netSalary) : null;
+  const netSalary = parseFloat(record.netSalary);
+
   return c.json({
     success: true,
     data: {
       id: record.id,
       employee_id: record.employeeId,
+      previous_period: prev ? prevPeriod : null,
+      previous_net_salary: prevNet,
+      net_salary_diff: prevNet === null ? null : Math.round((netSalary - prevNet) * 100) / 100,
       employee: {
         id: record.employeeId,
         full_name: record.employeeName,

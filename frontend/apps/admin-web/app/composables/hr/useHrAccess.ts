@@ -13,10 +13,17 @@ export const HR_ADMIN_ROLES: readonly string[] = ['super_admin', 'admin']
 export const useHrAccess = () => {
   const { user } = useAuth()
 
+  // SSR has no user (auth is client-side), the client restores it before the first render:
+  // the role check would flip the v-if branch and break hydration. Be optimistic until mounted
+  // (the backend enforces the real gate).
+  const mounted = ref(false)
+  if (getCurrentInstance()) onMounted(() => { mounted.value = true })
+  else mounted.value = true
+
   /** Can open the payroll / performance pages at all */
-  const canViewHr = computed(() => HR_READ_ROLES.includes(user.value?.role ?? ''))
+  const canViewHr = computed(() => !mounted.value || HR_READ_ROLES.includes(user.value?.role ?? ''))
   /** Can run the money / approval actions (hide or disable them otherwise) */
-  const canManagePayroll = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
+  const canManagePayroll = computed(() => !mounted.value || HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
 
   return { canViewHr, canManagePayroll }
 }

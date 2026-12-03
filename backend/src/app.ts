@@ -24,6 +24,9 @@ import checkInsRoutes from './routes/check-ins.js';
 import paymentsRoutes from './routes/payments.js';
 import leadsRoutes from './routes/leads.js';
 import campaignsRoutes from './routes/campaigns.js';
+import issueReportsRoutes from './routes/issue-reports.js';
+import { isInvalidInputError } from './utils/pg-error.js';
+import memberFitnessRoutes from './routes/member-fitness.js';
 import couponsRoutes from './routes/coupons.js';
 import notificationsRoutes from './routes/notifications.js';
 import dashboardRoutes from './routes/dashboard.js';
@@ -203,6 +206,7 @@ app.route('/api/payments', paymentsRoutes);
 // Marketing routes
 app.route('/api/leads', leadsRoutes);
 app.route('/api/campaigns', campaignsRoutes);
+app.route('/api/issue-reports', issueReportsRoutes);
 app.route('/api/coupons', couponsRoutes);
 
 // System routes
@@ -236,6 +240,7 @@ app.route('/api/tenant', tenantRoutes);
 app.route('/api/member/otp', memberOtpRoutes);
 app.route('/api/member/auth', memberAuthRoutes);
 app.route('/api/member/me', memberProfileRoutes);
+app.route('/api/member/fitness', memberFitnessRoutes);
 app.route('/api/member/oauth', memberOAuthRoutes);
 app.route('/api/member/push', memberPushRoutes);
 app.route('/api/member/notifications', memberNotificationsRoutes);
@@ -273,6 +278,9 @@ app.notFound((c) => {
 });
 
 app.onError((err, c) => {
+  if (isInvalidInputError(err)) {
+    return c.json({ success: false, error: '無效的參數' }, 400);
+  }
   console.error('[Error]', err);
   return c.json({
     success: false,

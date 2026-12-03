@@ -17,11 +17,42 @@ const formatDate = (dateStr: string | null) => {
   return LEAD_DATE_FORMATTER.format(new Date(dateStr))
 }
 
+const STAGE_ORDER = ['NEW', 'CONTACTED', 'QUALIFIED', 'TRIAL', 'NEGOTIATION', 'CONVERTED']
+
+const STATUS_BADGE: Record<string, string> = {
+  NEW: 'badge-teal',
+  CONTACTED: 'badge-accent',
+  QUALIFIED: 'badge-accent',
+  TRIAL: 'badge-purple',
+  NEGOTIATION: 'badge-warning',
+  CONVERTED: 'badge-success',
+  LOST: ''
+}
+
+const SOURCE_BADGE: Record<string, string> = {
+  SOCIAL_MEDIA: 'src-social',
+  WEBSITE: 'badge-accent',
+  REFERRAL: 'badge-purple',
+  WALK_IN: 'badge-success',
+  EVENT: 'badge-warning',
+  AD: 'src-ad',
+  OTHER: ''
+}
+
+// Filled stage dots: LOST shows none, CONVERTED all six
+const stageDots = (status: string) => {
+  const idx = STAGE_ORDER.indexOf(status)
+  return STAGE_ORDER.map((_, i) => idx >= 0 && i <= idx)
+}
+
+const AVATAR_TONES = ['avatar--lavender', 'avatar--mint', 'avatar--peach', 'avatar--rose']
+const avatarTone = (name: string | undefined) => AVATAR_TONES[(name?.charCodeAt(0) ?? 0) % AVATAR_TONES.length]
+
 const COLUMNS = [
   { key: 'fullName', label: '姓名', slot: 'name' },
   { key: 'phone', label: '電話' },
   { key: 'source', label: '來源', slot: 'source' },
-  { key: 'status', label: '狀態', slot: 'status' },
+  { key: 'status', label: '跟進階段', slot: 'status' },
   { key: 'assignedTo', label: '負責人', slot: 'assignee', hideOnMobile: true },
   { key: 'createdAt', label: '建立日期', format: (v: string) => formatDate(v), hideOnMobile: true }
 ]
@@ -49,7 +80,6 @@ const {
   deleteLead,
   assignLead,
   getStatusLabel,
-  getStatusVariant,
   getSourceLabel
 } = useLeads()
 const { branches, fetchBranches } = useBranches()
@@ -204,7 +234,7 @@ const confirmAssign = async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="page">
     <!-- Header -->
     <PageHeader
       title="潛在客戶管理"
@@ -212,7 +242,25 @@ const confirmAssign = async () => {
       action-label="新增潛在客戶"
       action-to="/leads/new"
       action-icon="user-plus"
-    />
+    >
+      <template #actions>
+        <NuxtLink to="/leads/analytics" class="btn btn-tinted-gray">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3v18h18" />
+            <path d="m19 9-5 5-4-4-3 3" />
+          </svg>
+          數據分析
+        </NuxtLink>
+        <button type="button" class="btn btn-tinted-gray" @click="handleExport()">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" x2="12" y1="15" y2="3" />
+          </svg>
+          匯出全部篩選結果
+        </button>
+      </template>
+    </PageHeader>
 
     <!-- Filters -->
     <FilterBar>
@@ -222,36 +270,34 @@ const confirmAssign = async () => {
           type="text"
           class="input input-search"
           placeholder="搜尋姓名、電話..."
+          aria-label="搜尋姓名、電話"
           @input="handleSearch"
         />
       </template>
       <template #filters>
-        <select v-model="selectedBranch" class="input filter-select">
+        <select v-model="selectedBranch" class="select filter-select" aria-label="分店">
           <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
           <option v-for="branch in branches" :key="branch.id" :value="branch.id">
             {{ branch.name }}
           </option>
         </select>
-        <select v-model="selectedStatus" class="input filter-select">
-          <option v-for="opt in STATUS_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
       </template>
+      <div class="chips" role="group" aria-label="狀態篩選">
+        <button
+          v-for="opt in STATUS_OPTIONS"
+          :key="opt.value"
+          type="button"
+          class="chip"
+          :aria-pressed="selectedStatus === opt.value"
+          @click="selectedStatus = opt.value"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
       <template #actions>
-        <NuxtLink to="/leads/analytics" class="btn btn-secondary">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 3v18h18" />
-            <path d="m19 9-5 5-4-4-3 3" />
-          </svg>
-          數據分析
-        </NuxtLink>
+        <span class="lead-count"><b class="display-count">{{ totalCount.toLocaleString() }}</b> 筆潛在客戶</span>
       </template>
-      <button type="button" class="btn btn-secondary" @click="handleExport()">匯出全部篩選結果</button>
     </FilterBar>
-
-    <!-- Stats -->
-    <StatsBar :count="totalCount" label="筆潛在客戶" />
 
     <!-- Data Table -->
     <DataTable
@@ -272,82 +318,56 @@ const confirmAssign = async () => {
     >
       <!-- Batch Actions -->
       <template #batch-actions="{ count }">
-        <div class="batch-toolbar">
-          <div class="batch-info">
-            <span class="batch-count">已選擇 {{ count }} 項</span>
-            <button type="button" class="btn btn-ghost btn-small" @click="selectedIds = []">
-              清除選擇
-            </button>
-          </div>
-          <div class="batch-actions">
-            <button type="button" class="btn btn-secondary btn-small" @click="handleExport(true)">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" x2="12" y1="15" y2="3" />
-              </svg>
-              匯出
-            </button>
-            <button type="button" class="btn btn-secondary btn-small" @click="openAssignModal">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-              指派
-            </button>
-            <button type="button" class="btn btn-danger btn-small" @click="handleBatchDelete">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-              </svg>
-              刪除
-            </button>
-          </div>
+        <div class="batch-toolbar" role="toolbar" aria-label="批次操作">
+          <span>已選擇 <b>{{ count }}</b> 項</span>
+          <button type="button" class="ghost" @click="selectedIds = []">清除選擇</button>
+          <button type="button" @click="handleExport(true)">匯出</button>
+          <button type="button" @click="openAssignModal">指派</button>
+          <button type="button" class="danger" @click="handleBatchDelete">刪除</button>
         </div>
       </template>
 
       <!-- Name Cell -->
       <template #name="{ row }">
         <div class="lead-cell">
-          <AppAvatar :name="row.fullName" size="md" variant="purple" />
+          <span :class="['avatar', avatarTone(row.fullName)]">{{ row.fullName?.charAt(0) }}</span>
           <div class="lead-info">
             <span class="lead-name">{{ row.fullName }}</span>
-            <span v-if="row.email" class="lead-email text-caption text-tertiary">{{ row.email }}</span>
+            <span v-if="row.email" class="lead-email">{{ row.email }}</span>
           </div>
         </div>
       </template>
 
       <!-- Source Cell -->
       <template #source="{ row }">
-        <span v-if="row.source" class="source-badge" :class="`source-${row.source.toLowerCase().replace('_', '-')}`">
-          {{ getSourceLabel(row.source) }}
-        </span>
-        <span v-else class="text-tertiary">—</span>
+        <span v-if="row.source" :class="['badge', SOURCE_BADGE[row.source]]">{{ getSourceLabel(row.source) }}</span>
+        <span v-else class="muted">—</span>
       </template>
 
       <!-- Status Cell -->
       <template #status="{ row }">
-        <AppBadge
-          :label="getStatusLabel(row.status)"
-          :variant="getStatusVariant(row.status)"
-        />
+        <span class="stage">
+          <span class="stage__dots" :style="{ '--c': row.status === 'CONVERTED' ? 'var(--color-success)' : 'var(--color-accent)' }" aria-hidden="true">
+            <i v-for="(on, i) in stageDots(row.status)" :key="i" :class="{ on }" />
+          </span>
+          <span :class="['badge badge--dot', STATUS_BADGE[row.status]]">{{ getStatusLabel(row.status) }}</span>
+        </span>
       </template>
 
       <!-- Assignee Cell -->
       <template #assignee="{ row }">
         <div v-if="row.assignedTo" class="assignee-cell">
-          <AppAvatar :name="row.assignedTo.fullName" size="sm" variant="blue" />
+          <span class="avatar avatar--mint avatar--sm">{{ row.assignedTo.fullName?.charAt(0) }}</span>
           <span>{{ row.assignedTo.fullName }}</span>
         </div>
-        <span v-else class="text-tertiary">未指派</span>
+        <span v-else class="muted">未指派</span>
       </template>
 
       <!-- Actions Cell -->
       <template #actions="{ row }">
         <div class="actions-row">
-          <NuxtLink :to="`/leads/${row.id}`" class="action-btn" title="查看詳情">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <NuxtLink :to="`/leads/${row.id}`" class="icon-btn icon-btn--sm" aria-label="查看詳情" title="查看詳情">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
               <circle cx="12" cy="12" r="3" />
             </svg>
@@ -368,280 +388,101 @@ const confirmAssign = async () => {
 
     <!-- Assign Modal -->
     <Teleport to="body">
-      <Transition name="modal">
-        <div v-if="showAssignModal" class="modal-overlay" @click.self="showAssignModal = false">
-          <div class="modal-content modal-sm">
-            <div class="modal-header">
-              <h3>指派負責人</h3>
-              <button class="modal-close" @click="showAssignModal = false">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="18" x2="6" y1="6" y2="18" />
-                  <line x1="6" x2="18" y1="6" y2="18" />
-                </svg>
-              </button>
+      <div v-if="showAssignModal" class="assign-overlay" @click.self="showAssignModal = false">
+        <div class="scrim" aria-hidden="true" />
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="assign-title">
+          <div class="modal__head">
+            <h3 id="assign-title">指派負責人</h3>
+            <button type="button" class="icon-btn icon-btn--sm" aria-label="關閉" @click="showAssignModal = false">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" x2="6" y1="6" y2="18" />
+                <line x1="6" x2="18" y1="6" y2="18" />
+              </svg>
+            </button>
+          </div>
+          <div class="modal__body">
+            <div class="form-group">
+              <label class="form-label" for="assign-employee">選擇負責人</label>
+              <select id="assign-employee" v-model="assignEmployeeId" class="select">
+                <option value="">請選擇</option>
+                <option v-for="emp in employees" :key="emp.id" :value="emp.id">
+                  {{ emp.fullName }}
+                </option>
+              </select>
             </div>
-            <div class="modal-body">
-              <div class="form-group">
-                <label class="form-label">選擇負責人</label>
-                <select v-model="assignEmployeeId" class="input">
-                  <option value="">請選擇</option>
-                  <option v-for="emp in employees" :key="emp.id" :value="emp.id">
-                    {{ emp.fullName }}
-                  </option>
-                </select>
-              </div>
-              <p class="assign-hint text-secondary">
-                將 {{ selectedIds.length }} 筆潛在客戶指派給選定的負責人
-              </p>
-            </div>
-            <div class="modal-footer">
-              <button class="btn btn-ghost" @click="showAssignModal = false">取消</button>
-              <button class="btn btn-primary" @click="confirmAssign">確定指派</button>
-            </div>
+            <p class="assign-hint">
+              將 {{ selectedIds.length }} 筆潛在客戶指派給選定的負責人
+            </p>
+          </div>
+          <div class="modal__foot">
+            <button type="button" class="btn btn-ghost" @click="showAssignModal = false">取消</button>
+            <button type="button" class="btn btn-primary" @click="confirmAssign">確定指派</button>
           </div>
         </div>
-      </Transition>
+      </div>
     </Teleport>
   </PageContainer>
 </template>
 
 <style scoped>
-.filter-select {
-  min-width: 140px;
-}
+.filter-select { min-width: 150px; border-radius: var(--radius-full); }
+.chips { flex-wrap: wrap; }
+.lead-count { font-size: var(--fs-footnote); color: var(--color-text-secondary); white-space: nowrap; }
+.display-count { font-size: 24px; font-weight: 700; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
 
-/* Lead Cell */
-.lead-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
+.lead-cell { display: flex; align-items: center; gap: 12px; }
+.lead-info { display: flex; flex-direction: column; }
+.lead-name { font-weight: 600; line-height: 1.3; color: var(--color-text-primary); }
+.lead-email { font-size: var(--fs-caption); color: var(--color-text-secondary); }
+.muted { color: var(--color-text-secondary); }
+.assignee-cell { display: flex; align-items: center; gap: 8px; }
 
-.lead-info {
-  display: flex;
-  flex-direction: column;
-}
+.src-social { background: color-mix(in srgb, var(--color-error-ink) 12%, transparent); color: var(--color-error-ink); }
+.src-ad { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 
-.lead-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
+.stage { display: inline-flex; align-items: center; gap: 10px; }
+.stage__dots { display: inline-flex; gap: 3px; }
+.stage__dots i { width: 12px; height: 5px; border-radius: 3px; background: var(--color-bg-tertiary); }
+.stage__dots i.on { background: var(--c, var(--color-accent)); }
 
-.lead-email {
-  font-size: 12px;
-}
+.actions-row { display: flex; justify-content: flex-end; }
 
-/* Source Badge */
-.source-badge {
-  display: inline-flex;
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.source-social-media {
-  background: rgba(225, 48, 108, 0.15);
-  color: #e1306c;
-}
-
-.source-event {
-  background: rgba(255, 149, 0, 0.15);
-  color: #ff9500;
-}
-
-.source-ad {
-  background: rgba(66, 103, 178, 0.15);
-  color: #4267b2;
-}
-
-.source-other {
-  background: rgba(142, 142, 147, 0.15);
-  color: #636366;
-}
-
-.source-website {
-  background: rgba(0, 122, 255, 0.15);
-  color: #007aff;
-}
-
-.source-walk-in {
-  background: rgba(52, 199, 89, 0.15);
-  color: #34c759;
-}
-
-.source-referral {
-  background: rgba(175, 82, 222, 0.15);
-  color: #af52de;
-}
-
-/* Assignee Cell */
-.assignee-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 14px;
-}
-
-/* Actions */
-.actions-row {
-  display: flex;
-  gap: var(--space-xs);
-}
-
-.action-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-secondary);
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.action-btn:hover {
-  background: var(--color-accent-light);
-  color: var(--color-accent);
-}
-
-/* Batch Toolbar */
+/* Floating batch pill */
 .batch-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-accent-light);
-  border-bottom: 1px solid var(--color-accent);
-}
-
-.batch-info {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-.batch-count {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-accent);
-}
-
-.batch-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.batch-actions .btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.btn-danger {
-  background: var(--color-error);
-  color: white;
-  border: none;
-}
-
-.btn-danger:hover {
-  background: #e53935;
-}
-
-/* Modal */
-.modal-overlay {
   position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 50;
   display: flex;
   align-items: center;
-  justify-content: center;
-  z-index: 100;
-  padding: var(--space-lg);
-}
-
-.modal-content {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-2xl);
-  width: 100%;
-  max-width: 400px;
-  max-height: 90vh;
-  overflow: hidden;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-lg) var(--space-xl);
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.modal-header h3 {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.modal-close {
-  width: 32px;
-  height: 32px;
+  gap: 6px;
+  padding: 7px 8px 7px 20px;
   border-radius: var(--radius-full);
-  border: none;
-  background: var(--color-bg-secondary);
-  color: var(--color-text-secondary);
+  background: rgba(28, 28, 30, 0.94);
+  color: #fff;
+  box-shadow: var(--shadow-xl);
+  font-size: var(--fs-callout);
+  backdrop-filter: blur(12px);
+}
+.batch-toolbar b { font-variant-numeric: tabular-nums; margin-right: 6px; }
+.batch-toolbar button {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: 600 var(--fs-footnote) / 1 var(--font-body);
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
+.batch-toolbar button.ghost { background: transparent; color: rgba(255, 255, 255, 0.72); }
+.batch-toolbar button.danger { background: rgba(255, 69, 58, 0.22); color: #ff8a82; }
 
-.modal-body {
-  padding: var(--space-xl);
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-md);
-  padding: var(--space-lg) var(--space-xl);
-  border-top: 1px solid var(--color-divider);
-}
-
-.form-group {
-  margin-bottom: var(--space-lg);
-}
-
-.form-label {
-  display: block;
-  font-size: 14px;
-  font-weight: 500;
-  margin-bottom: var(--space-sm);
-}
-
-.assign-hint {
-  font-size: 13px;
-}
-
-/* Modal Transitions */
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.3s var(--ease-out);
-}
-
-.modal-enter-active .modal-content,
-.modal-leave-active .modal-content {
-  transition: transform 0.3s var(--ease-out);
-}
-
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-
-.modal-enter-from .modal-content,
-.modal-leave-to .modal-content {
-  transform: scale(0.95) translateY(20px);
-}
+.assign-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: var(--space-lg); }
+.assign-overlay > .scrim { position: absolute; }
+.assign-overlay > .modal { position: relative; }
+.assign-hint { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.form-group { margin-bottom: var(--space-lg); }
+.form-label { display: block; font-size: var(--fs-footnote); font-weight: 600; margin-bottom: var(--space-sm); }
 </style>

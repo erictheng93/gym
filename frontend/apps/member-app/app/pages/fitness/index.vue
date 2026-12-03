@@ -1,21 +1,46 @@
 <script setup lang="ts">
+import { formatNumber } from '@gym-nexus/shared/utils'
 /**
  * Fitness Dashboard Page
  * Overview of goals, measurements, and workouts
  */
+
+import { useSessionFetch } from '../../composables/useSessionFetch'
 
 definePageMeta({
   middleware: 'auth',
 })
 
 const router = useRouter()
+const sessionFetch = useSessionFetch()
+const apiUrl = useRuntimeConfig().public.apiBaseUrl
+const { getAuthHeader } = useMemberAuth()
 const { activeGoals, fetchGoals, isLoading: goalsLoading } = useGoals()
 const { latestMeasurement, fetchLatestMeasurement, stats, fetchStats, isLoading: measurementsLoading } = useMeasurements()
 const { stats: workoutStats, fetchStats: fetchWorkoutStats, hasWorkoutToday, isLoading: workoutsLoading } = useWorkouts()
 
+// Weekly target (contract §9). Falls back to the defaults if the endpoint is unavailable.
+interface WeeklyTarget {
+  targetDays?: number
+  targetMinutes?: number
+  week?: { actualDays?: number; actualMinutes?: number }
+}
+const weeklyTarget = ref<WeeklyTarget | null>(null)
+const fetchWeeklyTarget = async () => {
+  try {
+    const res = await sessionFetch<{ data: WeeklyTarget }>(`${apiUrl}/api/member/fitness/weekly-target`, {
+      headers: getAuthHeader(),
+    })
+    weeklyTarget.value = res.data
+  } catch {
+    weeklyTarget.value = null
+  }
+}
+
 // Load data on mount
 onMounted(async () => {
   await Promise.all([
+    fetchWeeklyTarget(),
     fetchGoals({ status: 'IN_PROGRESS', limit: 3 }),
     fetchLatestMeasurement(),
     fetchStats('30'),
@@ -25,67 +50,130 @@ onMounted(async () => {
 
 const isLoading = computed(() => goalsLoading.value || measurementsLoading.value || workoutsLoading.value)
 const displayedActiveGoals = computed(() => activeGoals.value.slice(0, 2))
+
+const targetDays = computed(() => weeklyTarget.value?.targetDays || 3)
+const targetMinutes = computed(() => weeklyTarget.value?.targetMinutes || 150)
+const actualDays = computed(() => weeklyTarget.value?.week?.actualDays ?? workoutStats.value?.workout_days ?? 0)
+const actualMinutes = computed(() => weeklyTarget.value?.week?.actualMinutes ?? workoutStats.value?.total_duration ?? 0)
+
+const RINGS = [
+  { r: 62, color: 'var(--color-accent)' },
+  { r: 46, color: 'var(--color-success)' },
+  { r: 30, color: 'var(--color-warning)' },
+]
+const rings = computed(() => {
+  const ratios = [
+    actualDays.value / targetDays.value,
+    actualMinutes.value / targetMinutes.value,
+    hasWorkoutToday.value ? 1 : 0,
+  ]
+  return RINGS.map((ring, i) => {
+    const len = 2 * Math.PI * ring.r
+    return { ...ring, len, offset: len * (1 - Math.min(1, Math.max(0, ratios[i] ?? 0))) }
+  })
+})
+
+const todayLabel = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date())
 </script>
 
 <template>
-  <div class="fitness-page">
-    <!-- Header -->
-    <div class="page-header">
-      <NuxtLink to="/profile" class="back-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  <main class="page--mobile">
+    <div class="nav-row">
+      <NuxtLink to="/profile" class="nav-btn" aria-label="返回">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="15 18 9 12 15 6" />
         </svg>
       </NuxtLink>
-      <h1 class="page-title">健身追蹤</h1>
-      <div class="header-spacer" />
+      <span class="nav-spacer" />
     </div>
+    <h1 class="large-title">健身追蹤</h1>
+    <p class="lede">{{ todayLabel }} · 今天也來動一動</p>
 
-    <!-- Loading State -->
-    <div v-if="isLoading" class="loading-state">
-      <div class="loading-spinner" />
+    <div v-if="isLoading" class="loading-state" role="status">
+      <div class="skeleton" style="height: 200px; border-radius: var(--radius-2xl)" />
       <p>載入中...</p>
     </div>
 
     <template v-else>
-      <!-- Quick Stats -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <span class="stat-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-            </svg>
-          </span>
-          <div class="stat-content">
-            <span class="stat-value">{{ workoutStats?.total_workouts || 0 }}</span>
-            <span class="stat-label">本週運動</span>
+      <!-- Weekly activity hero -->
+      <section class="card card--ink hero rise" style="--i: 0">
+        <div class="hero-top">
+          <svg class="ring" style="--size: 136px; --stroke: 12px" viewBox="0 0 136 136" role="img" aria-label="本週活動環">
+            <template v-for="(ring, i) in rings" :key="ring.r">
+              <circle class="ring-track" :style="{ stroke: ring.color, opacity: 0.22 }" cx="68" cy="68" :r="ring.r" />
+              <circle
+                class="ring-fill"
+                :style="{ stroke: ring.color, '--len': ring.len, animationDelay: `${200 + i * 150}ms` }"
+                cx="68"
+                cy="68"
+                :r="ring.r"
+                :stroke-dasharray="ring.len"
+                :stroke-dashoffset="ring.offset"
+                transform="rotate(-90 68 68)"
+              />
+            </template>
+          </svg>
+          <div class="hero-num">
+            <span class="eyebrow">本週運動</span>
+            <div class="display-number">{{ workoutStats?.total_workouts || 0 }}<small>次</small></div>
+            <span v-if="hasWorkoutToday" class="badge badge--dot hero-done">今日已完成</span>
+            <span v-else class="badge badge--dot hero-todo">今日未完成</span>
           </div>
         </div>
-        <div class="stat-card" :class="{ highlight: hasWorkoutToday }">
-          <span class="stat-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-          </span>
-          <div class="stat-content">
-            <span class="stat-value">{{ hasWorkoutToday ? '已完成' : '未完成' }}</span>
-            <span class="stat-label">今日運動</span>
+        <div class="legend">
+          <div class="legend-item">
+            <span class="legend-k"><i style="background: var(--color-accent)" />運動天數</span>
+            <span class="legend-v">{{ actualDays }}<small>/ {{ targetDays }} 天</small></span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-k"><i style="background: var(--color-success)" />運動時間</span>
+            <span class="legend-v">{{ actualMinutes }}<small>/ {{ targetMinutes }} 分</small></span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-k"><i style="background: var(--color-warning)" />消耗熱量</span>
+            <span class="legend-v">{{ formatNumber(workoutStats?.total_calories || 0) }}<small>大卡</small></span>
           </div>
         </div>
+        <NuxtLink to="/fitness/workouts" class="hero-link">
+          運動紀錄
+          <span>
+            查看全部
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </span>
+        </NuxtLink>
+      </section>
+
+      <div class="cta-row rise" style="--i: 1">
+        <NuxtLink to="/fitness/workouts/new" class="btn btn-primary">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+          記錄運動
+        </NuxtLink>
+        <NuxtLink to="/fitness/measurements/new" class="btn btn-secondary">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+          記錄體態
+        </NuxtLink>
       </div>
 
-      <!-- Goals Section -->
-      <section class="section">
-        <div class="section-header">
-          <h2 class="section-title">進行中的目標</h2>
-          <NuxtLink to="/fitness/goals" class="section-link">
+      <!-- Goals -->
+      <section class="sec">
+        <div class="sec-head">
+          <h2>進行中的目標</h2>
+          <NuxtLink to="/fitness/goals" class="sec-link">
             查看全部
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="9 18 15 12 9 6" />
             </svg>
           </NuxtLink>
         </div>
-
-        <div v-if="activeGoals.length > 0" class="goals-list">
+        <div v-if="activeGoals.length > 0" class="stack">
           <GoalCard
             v-for="goal in displayedActiveGoals"
             :key="goal.id"
@@ -93,250 +181,245 @@ const displayedActiveGoals = computed(() => activeGoals.value.slice(0, 2))
             @click="router.push(`/fitness/goals/${goal.id}`)"
           />
         </div>
-        <div v-else class="empty-section">
+        <div v-else class="card empty-section">
           <p>還沒有設定目標</p>
           <NuxtLink to="/fitness/goals/new" class="btn-link">設定第一個目標</NuxtLink>
         </div>
       </section>
 
-      <!-- Body Measurements Section -->
-      <section class="section">
-        <div class="section-header">
-          <h2 class="section-title">體態數據</h2>
-          <NuxtLink to="/fitness/measurements" class="section-link">
+      <!-- Measurements -->
+      <section class="sec">
+        <div class="sec-head">
+          <h2>體態數據</h2>
+          <NuxtLink to="/fitness/measurements" class="sec-link">
             查看更多
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="9 18 15 12 9 6" />
             </svg>
           </NuxtLink>
         </div>
-
-        <div v-if="latestMeasurement" class="measurement-summary">
-          <div v-if="latestMeasurement.weight" class="measurement-item">
-            <span class="measurement-label">體重</span>
-            <span class="measurement-value">{{ latestMeasurement.weight }} kg</span>
-            <span v-if="stats?.weight?.change" class="measurement-change" :class="stats.weight.change < 0 ? 'text-success' : 'text-warning'">
+        <div v-if="latestMeasurement" class="m-grid">
+          <div v-if="latestMeasurement.weight" class="card m-tile rise" style="--i: 4">
+            <div class="caption">體重</div>
+            <div class="stat__value">{{ latestMeasurement.weight }}<small> kg</small></div>
+            <span v-if="stats?.weight?.change" class="delta" :class="stats.weight.change < 0 ? 'delta--up' : 'delta--down'">
               {{ stats.weight.change > 0 ? '+' : '' }}{{ stats.weight.change }} kg
             </span>
           </div>
-          <div v-if="latestMeasurement.body_fat" class="measurement-item">
-            <span class="measurement-label">體脂率</span>
-            <span class="measurement-value">{{ latestMeasurement.body_fat }}%</span>
-            <span v-if="stats?.body_fat?.change" class="measurement-change" :class="stats.body_fat.change < 0 ? 'text-success' : 'text-warning'">
+          <div v-if="latestMeasurement.body_fat" class="card m-tile rise" style="--i: 5">
+            <div class="caption">體脂率</div>
+            <div class="stat__value">{{ latestMeasurement.body_fat }}<small>%</small></div>
+            <span v-if="stats?.body_fat?.change" class="delta" :class="stats.body_fat.change < 0 ? 'delta--up' : 'delta--down'">
               {{ stats.body_fat.change > 0 ? '+' : '' }}{{ stats.body_fat.change }}%
             </span>
           </div>
-          <div v-if="latestMeasurement.muscle_mass" class="measurement-item">
-            <span class="measurement-label">肌肉量</span>
-            <span class="measurement-value">{{ latestMeasurement.muscle_mass }} kg</span>
-            <span v-if="stats?.muscle_mass?.change" class="measurement-change" :class="stats.muscle_mass.change > 0 ? 'text-success' : 'text-warning'">
+          <div v-if="latestMeasurement.muscle_mass" class="card m-tile rise" style="--i: 6">
+            <div class="caption">肌肉量</div>
+            <div class="stat__value">{{ latestMeasurement.muscle_mass }}<small> kg</small></div>
+            <span v-if="stats?.muscle_mass?.change" class="delta" :class="stats.muscle_mass.change > 0 ? 'delta--up' : 'delta--down'">
               {{ stats.muscle_mass.change > 0 ? '+' : '' }}{{ stats.muscle_mass.change }} kg
             </span>
           </div>
         </div>
-        <div v-else class="empty-section">
+        <div v-else class="card empty-section">
           <p>還沒有體態記錄</p>
           <NuxtLink to="/fitness/measurements/new" class="btn-link">記錄第一筆數據</NuxtLink>
         </div>
       </section>
-
-      <!-- Workouts Section -->
-      <section class="section">
-        <div class="section-header">
-          <h2 class="section-title">運動紀錄</h2>
-          <NuxtLink to="/fitness/workouts" class="section-link">
-            查看全部
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </NuxtLink>
-        </div>
-
-        <div v-if="workoutStats && workoutStats.total_workouts > 0" class="workout-summary">
-          <div class="summary-row">
-            <span class="summary-label">本週運動天數</span>
-            <span class="summary-value">{{ workoutStats.workout_days }} 天</span>
-          </div>
-          <div class="summary-row">
-            <span class="summary-label">總運動時間</span>
-            <span class="summary-value">{{ workoutStats.total_duration }} 分鐘</span>
-          </div>
-          <div class="summary-row">
-            <span class="summary-label">總消耗熱量</span>
-            <span class="summary-value">{{ workoutStats.total_calories }} 大卡</span>
-          </div>
-        </div>
-        <div v-else class="empty-section">
-          <p>本週還沒有運動記錄</p>
-          <NuxtLink to="/fitness/workouts/new" class="btn-link">記錄今天的運動</NuxtLink>
-        </div>
-      </section>
-
-      <!-- Quick Actions -->
-      <div class="quick-actions">
-        <NuxtLink to="/fitness/workouts/new" class="action-btn primary">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="5" x2="12" y2="19" />
-            <line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-          記錄運動
-        </NuxtLink>
-        <NuxtLink to="/fitness/measurements/new" class="action-btn secondary">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="5" x2="12" y2="19" />
-            <line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-          記錄體態
-        </NuxtLink>
-      </div>
     </template>
-  </div>
+  </main>
 </template>
 
 <style scoped>
-.fitness-page {
-  padding: 16px;
-  padding-bottom: calc(100px + env(safe-area-inset-bottom));
-}
-
-.page-header {
+.nav-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
+  justify-content: space-between;
+  height: 60px;
 }
 
-.back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
+.nav-btn {
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  color: var(--color-text);
-  transition: background-color 0.2s;
+  display: grid;
+  place-items: center;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-sm);
+  text-decoration: none;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
-.back-btn:active {
-  background-color: var(--color-border);
+.nav-btn:active {
+  transform: scale(0.92);
 }
 
-.page-title {
-  flex: 1;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--color-text);
+.nav-spacer {
+  width: 44px;
+}
+
+.page--mobile > .large-title {
   margin: 0;
 }
 
-.header-spacer {
-  width: 36px;
+.lede {
+  margin: 4px 0 20px;
+  color: var(--color-text-secondary);
+  font-size: var(--fs-body);
 }
 
 .loading-state {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
   gap: 12px;
-  padding: 48px 16px;
   color: var(--color-text-secondary);
+  text-align: center;
 }
 
-.loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+.hero {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.hero-top {
+  display: flex;
+  align-items: center;
+  gap: 20px;
 }
 
-.stats-grid {
+.hero-num {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.hero-num .display-number {
+  font-size: 64px;
+}
+
+.hero-num .display-number small {
+  opacity: 0.7;
+}
+
+.hero-done {
+  background: rgba(48, 209, 88, 0.16);
+  color: #30d158;
+}
+
+.hero-todo {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(245, 245, 247, 0.8);
+}
+
+.legend {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  margin-bottom: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
-}
-
-.stat-card.highlight {
-  background-color: rgba(16, 185, 129, 0.05);
-  border-color: rgba(16, 185, 129, 0.3);
-}
-
-.stat-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  background-color: rgba(16, 185, 129, 0.1);
-  border-radius: 12px;
-  color: var(--color-primary);
-}
-
-.stat-content {
+.legend-item {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
-.stat-value {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-.stat-label {
+.legend-k {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
-  color: var(--color-text-secondary);
+  color: rgba(245, 245, 247, 0.72);
 }
 
-.section {
-  margin-bottom: 24px;
+.legend-k i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
-.section-header {
+.legend-v {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-v small {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.7;
+  margin-left: 2px;
+}
+
+.hero-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.section-title {
-  font-size: 16px;
+  min-height: 44px;
+  margin: -6px 0 -10px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--color-text);
-  margin: 0;
-}
-
-.section-link {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--color-primary);
+  color: #fff;
   text-decoration: none;
 }
 
-.goals-list {
+.hero-link span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: #64b5ff;
+}
+
+.cta-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.cta-row .btn {
+  flex: 1;
+  height: 48px;
+}
+
+.sec {
+  margin-top: 28px;
+}
+
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 4px 4px;
+}
+
+.sec-head h2 {
+  font-size: var(--fs-title-2);
+  font-weight: 600;
+}
+
+.sec-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  font-size: var(--fs-callout);
+  font-weight: 500;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--card-gap);
 }
 
 .empty-section {
@@ -345,139 +428,41 @@ const displayedActiveGoals = computed(() => activeGoals.value.slice(0, 2))
   align-items: center;
   gap: 8px;
   padding: 24px;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
 }
 
 .empty-section p {
-  font-size: 14px;
+  font-size: var(--fs-callout);
   color: var(--color-text-secondary);
   margin: 0;
 }
 
 .btn-link {
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--fs-callout);
   font-weight: 500;
-  color: var(--color-primary);
+  color: var(--color-accent);
   text-decoration: none;
 }
 
-.measurement-summary {
-  display: flex;
-  flex-direction: column;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
-  overflow: hidden;
-}
-
-.measurement-item {
-  display: flex;
-  align-items: center;
-  padding: 14px 16px;
-}
-
-.measurement-item:not(:last-child) {
-  border-bottom: 1px solid var(--color-border);
-}
-
-.measurement-label {
-  flex: 1;
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.measurement-value {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin-right: 12px;
-}
-
-.measurement-change {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 10px;
-}
-
-.text-success {
-  background-color: rgba(34, 197, 94, 0.1);
-  color: #16a34a;
-}
-
-.text-warning {
-  background-color: rgba(245, 158, 11, 0.1);
-  color: #d97706;
-}
-
-.workout-summary {
-  display: flex;
-  flex-direction: column;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
-  overflow: hidden;
-}
-
-.summary-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
-}
-
-.summary-row:not(:last-child) {
-  border-bottom: 1px solid var(--color-border);
-}
-
-.summary-label {
-  font-size: 14px;
-  color: var(--color-text-secondary);
-}
-
-.summary-value {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.quick-actions {
+.m-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.action-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 14px;
-  border-radius: 14px;
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  transition: all 0.2s;
+.m-tile {
+  padding: 16px 14px;
+  min-width: 0;
 }
 
-.action-btn.primary {
-  background-color: var(--color-primary);
-  color: white;
+.m-tile .stat__value {
+  font-size: 26px;
+  margin: 6px 0 8px;
 }
 
-.action-btn.primary:active {
-  background-color: #059669;
-}
-
-.action-btn.secondary {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-border);
-  color: var(--color-text);
-}
-
-.action-btn.secondary:active {
-  background-color: var(--color-border);
+.m-grid .delta {
+  font-size: 12px;
 }
 </style>

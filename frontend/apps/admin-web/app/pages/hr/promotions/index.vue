@@ -13,9 +13,9 @@ const PROMOTION_DATE_FORMATTER = new Intl.DateTimeFormat('zh-TW', {
 })
 
 const TYPE_BADGE_CLASS_MAP: Record<string, string> = {
-  PROMOTION: 'type-promotion',
-  TRANSFER: 'type-transfer',
-  DEMOTION: 'type-demotion'
+  PROMOTION: 'badge-success',
+  TRANSFER: 'badge-accent',
+  DEMOTION: 'badge-warning'
 }
 
 const formatDate = (dateStr: string | null) => {
@@ -33,7 +33,7 @@ const COLUMNS = [
   { key: 'type', label: '異動類型', slot: 'type' },
   { key: 'change', label: '異動內容', slot: 'change' },
   { key: 'effective_date', label: '生效日期', format: (v: string) => formatDate(v) },
-  { key: 'new_base_salary', label: '新底薪', slot: 'salary' }
+  { key: 'new_base_salary', label: '新底薪', slot: 'salary', align: 'right' as const }
 ]
 </script>
 
@@ -94,7 +94,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer class="page">
     <!-- Header -->
     <PageHeader
       title="員工異動紀錄"
@@ -113,18 +113,18 @@ onMounted(async () => {
 
     <template v-else>
       <!-- Filters -->
-      <FilterBar>
-        <template #filters>
-          <select v-model="selectedType" class="input filter-select">
-            <option v-for="opt in TYPE_OPTIONS" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-        </template>
-      </FilterBar>
-
-      <!-- Stats -->
-      <StatsBar :count="promotionCount" label="筆異動紀錄" />
+      <div class="chips promo-chips" role="group" aria-label="異動類型">
+        <button
+          v-for="opt in TYPE_OPTIONS"
+          :key="opt.value"
+          type="button"
+          class="chip"
+          :aria-pressed="selectedType === opt.value"
+          @click="selectedType = opt.value"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
 
       <!-- Data Table -->
       <DataTable
@@ -141,17 +141,17 @@ onMounted(async () => {
         <!-- Employee Cell -->
         <template #employee="{ row }">
           <div class="employee-cell">
-            <AppAvatar :name="row.employee?.full_name || '?'" size="md" variant="blue" />
+            <span class="avatar">{{ (row.employee?.full_name || '?').charAt(0) }}</span>
             <div class="employee-info">
               <span class="employee-name">{{ row.employee?.full_name }}</span>
-              <span class="employee-code text-caption text-tertiary">{{ row.employee?.employee_code }}</span>
+              <span class="employee-code">{{ row.employee?.employee_code }}</span>
             </div>
           </div>
         </template>
 
         <!-- Type Cell -->
         <template #type="{ row }">
-          <span class="type-badge" :class="getTypeBadgeClass(row.type)">
+          <span class="badge badge--dot" :class="getTypeBadgeClass(row.type)">
             {{ getPromotionTypeLabel(row.type) }}
           </span>
         </template>
@@ -160,17 +160,17 @@ onMounted(async () => {
         <template #change="{ row }">
           <div class="change-info">
             <div v-if="row.to_job_title_id" class="change-row">
-              <span class="change-label">職稱：</span>
+              <span class="change-label">職稱</span>
               <span class="change-from">{{ jobTitleName(row.from_job_title_id) }}</span>
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
               </svg>
               <span class="change-to">{{ jobTitleName(row.to_job_title_id) }}</span>
             </div>
             <div v-if="row.to_branch_id" class="change-row">
-              <span class="change-label">分店：</span>
+              <span class="change-label">分店</span>
               <span class="change-from">{{ branchName(row.from_branch_id) }}</span>
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
               </svg>
               <span class="change-to">{{ branchName(row.to_branch_id) }}</span>
@@ -183,17 +183,20 @@ onMounted(async () => {
           <span v-if="row.new_base_salary" class="salary-amount">
             {{ formatCurrency(row.new_base_salary) }}
           </span>
-          <span v-else class="text-tertiary">—</span>
+          <span v-else class="text-secondary">—</span>
         </template>
 
         <!-- Pagination -->
         <template #footer>
-          <DataPagination
-            v-model="currentPage"
-            :total-pages="totalPages"
-            :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
-            :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
-          />
+          <div class="promo-foot">
+            <span>共 <b>{{ promotionCount }}</b> 筆異動紀錄</span>
+            <DataPagination
+              v-model="currentPage"
+              :total-pages="totalPages"
+              :prev-label="MESSAGES.ACTIONS.PREV_PAGE"
+              :next-label="MESSAGES.ACTIONS.NEXT_PAGE"
+            />
+          </div>
         </template>
       </DataTable>
     </template>
@@ -201,85 +204,21 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.filter-select {
-  min-width: 140px;
-}
+.promo-chips { margin-bottom: var(--space-md); }
+.employee-cell { display: flex; align-items: center; gap: var(--space-md); }
+.employee-info { display: flex; flex-direction: column; }
+.employee-name { font-weight: 600; color: var(--color-text-primary); }
+.employee-code { font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 
-/* Employee Cell */
-.employee-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-}
+.change-info { display: flex; flex-direction: column; gap: var(--space-xs); }
+.change-row { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.change-label { color: var(--color-text-secondary); font-size: 12px; min-width: 28px; }
+.change-from { color: var(--color-text-secondary); }
+.change-row svg { color: var(--color-text-secondary); flex-shrink: 0; }
+.change-to { color: var(--color-text-primary); font-weight: 600; }
 
-.employee-info {
-  display: flex;
-  flex-direction: column;
-}
+.salary-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.employee-name {
-  font-weight: 500;
-  color: var(--color-text-primary);
-}
-
-/* Type Badge */
-.type-badge {
-  display: inline-flex;
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.type-promotion {
-  background: rgba(52, 199, 89, 0.1);
-  color: #34c759;
-}
-
-.type-transfer {
-  background: rgba(0, 122, 255, 0.1);
-  color: #007aff;
-}
-
-.type-demotion {
-  background: rgba(255, 149, 0, 0.1);
-  color: #ff9500;
-}
-
-/* Change Info */
-.change-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.change-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: 13px;
-}
-
-.change-label {
-  color: var(--color-text-tertiary);
-}
-
-.change-from {
-  color: var(--color-text-secondary);
-}
-
-.change-row svg {
-  color: var(--color-text-tertiary);
-}
-
-.change-to {
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
-
-/* Salary Amount */
-.salary-amount {
-  font-weight: 500;
-  color: var(--color-accent);
-}
+.promo-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: 14px 20px; border-top: 1px solid var(--color-divider); font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.promo-foot b { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
 </style>

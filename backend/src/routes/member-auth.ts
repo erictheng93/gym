@@ -1,6 +1,7 @@
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
+import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
@@ -296,6 +297,10 @@ app.post(
         error: '帳號已停權',
         code: 'MEMBER_BANNED',
       }, 403);
+    }
+
+    if (await isTenantBlocked(member.tenantId || branch?.tenantId)) {
+      return c.json(TENANT_BLOCKED_RESPONSE, 403);
     }
 
     if (!credentials || !credentials.passwordHash) {

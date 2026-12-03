@@ -3,10 +3,10 @@ const quotaNumberFormatter = new Intl.NumberFormat('zh-TW')
 </script>
 
 <script setup lang="ts">
+// compact: number + thin bar for table cells; default: bar + percent + status label for cards.
 interface Props {
   current: number
   limit: number
-  label?: string
   compact?: boolean
 }
 
@@ -19,38 +19,34 @@ const percentage = computed(() => {
   return Math.min(Math.round((props.current / props.limit) * 100), 100)
 })
 
-const color = computed(() => {
-  if (percentage.value >= 90) return 'error'
-  if (percentage.value >= 80) return 'warning'
-  return 'success'
+// Same 80/90 thresholds as before.
+const level = computed(() => {
+  if (props.limit > 0 && props.current >= props.limit) return { color: 'error', label: '已達上限' }
+  if (percentage.value >= 90) return { color: 'error', label: '接近上限' }
+  if (percentage.value >= 80) return { color: 'warning', label: '偏高' }
+  return { color: 'success', label: '正常' }
 })
 
-const formatNumber = (num: number) => {
-  return quotaNumberFormatter.format(num)
-}
+const formatNumber = (num: number) => quotaNumberFormatter.format(num)
 </script>
 
 <template>
   <div class="quota-bar" :class="{ compact }">
-    <div v-if="!compact" class="quota-info">
-      <span v-if="label" class="quota-label">{{ label }}</span>
-      <span class="quota-value">
-        {{ formatNumber(current) }} / {{ formatNumber(limit) }}
-      </span>
+    <span v-if="compact" class="quota-text">
+      <b>{{ formatNumber(current) }}</b>/{{ formatNumber(limit) }}
+    </span>
+    <div
+      class="progress quota-track"
+      role="progressbar"
+      :aria-valuenow="percentage"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <span :style="{ width: `${percentage}%`, background: `var(--color-${level.color})` }" />
     </div>
-
-    <div class="quota-track">
-      <div
-        class="quota-fill"
-        :class="`quota-${color}`"
-        :style="{ width: `${percentage}%` }"
-      >
-        <span v-if="!compact" class="quota-percent">{{ percentage }}%</span>
-      </div>
-    </div>
-
-    <div v-if="compact" class="quota-compact-label">
-      {{ formatNumber(current) }}/{{ formatNumber(limit) }} ({{ percentage }}%)
+    <div v-if="!compact" class="quota-foot">
+      <span class="quota-percent">{{ percentage }}%</span>
+      <span class="badge" :class="`badge-${level.color}`">{{ level.label }}</span>
     </div>
   </div>
 </template>
@@ -59,81 +55,43 @@ const formatNumber = (num: number) => {
 .quota-bar {
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 .quota-bar.compact {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
+  width: 104px;
+  gap: 6px;
 }
 
-.quota-info {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.quota-text {
   font-size: 13px;
-}
-
-.quota-label {
   color: var(--color-text-secondary);
-  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
-.quota-value {
+.quota-text b {
   color: var(--color-text-primary);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 .quota-track {
   height: 8px;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-  position: relative;
-  min-width: 100px;
-  flex: 1;
+  margin: 14px 0 10px;
 }
 
-.quota-bar.compact .quota-track {
-  height: 6px;
-  max-width: 120px;
+.compact .quota-track {
+  height: 5px;
+  margin: 0;
 }
 
-.quota-fill {
-  height: 100%;
+.quota-foot {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  justify-content: flex-end;
-  padding-right: 8px;
-  transition: width 0.3s var(--ease-out);
-  position: relative;
-}
-
-.quota-success {
-  background: linear-gradient(90deg, #34c759, #30d158);
-}
-
-.quota-warning {
-  background: linear-gradient(90deg, #ff9500, #ffcc00);
-}
-
-.quota-error {
-  background: linear-gradient(90deg, #ff3b30, #ff6961);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .quota-percent {
-  font-size: 10px;
-  font-weight: 600;
-  color: white;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-.quota-compact-label {
-  font-size: 12px;
-  color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 </style>

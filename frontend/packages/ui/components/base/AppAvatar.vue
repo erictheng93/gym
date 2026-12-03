@@ -48,58 +48,39 @@ const sizeMap = {
 
 <style scoped>
 .avatar {
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 600;
-  color: white;
-  flex-shrink: 0;
   overflow: hidden;
 }
 
-.size-sm {
-  font-size: 12px;
-}
+.size-sm { font-size: 12px; }
+.size-md { font-size: 14px; }
+.size-lg { font-size: 18px; }
+.size-xl { font-size: 24px; }
 
-.size-md {
-  font-size: 14px;
-}
-
-.size-lg {
-  font-size: 18px;
-}
-
-.size-xl {
-  font-size: 24px;
-}
-
-.variant-blue {
-  background: linear-gradient(135deg, #007aff, #5856d6);
-}
-
+/* blue = default sky pastel from the global .avatar */
 .variant-green {
-  background: linear-gradient(135deg, #34c759, #30d158);
+  color: var(--pastel-mint-ink);
+  background: var(--pastel-mint);
 }
 
 .variant-purple {
-  background: linear-gradient(135deg, #5856d6, #af52de);
+  color: var(--pastel-lavender-ink);
+  background: var(--pastel-lavender);
 }
 
 .variant-orange {
-  background: linear-gradient(135deg, #ff9500, #ff3b30);
+  color: var(--pastel-peach-ink);
+  background: var(--pastel-peach);
 }
 
-.variant-pink {
-  background: linear-gradient(135deg, #ff2d55, #ff375f);
-}
-
+.variant-pink,
 .variant-red {
-  background: linear-gradient(135deg, #ff3b30, #d70015);
+  color: #8a4a5b;
+  background: linear-gradient(180deg, #f8d7e0 0%, #fdebf0 100%);
 }
 
 .variant-gray {
-  background: linear-gradient(135deg, #8e8e93, #636366);
+  color: #55555a;
+  background: linear-gradient(180deg, #e3e3e8 0%, #f1f1f4 100%);
 }
 
 .avatar-img {

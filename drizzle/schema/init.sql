@@ -130,6 +130,7 @@ CREATE TABLE "campaigns" (
 	"end_date" date NOT NULL,
 	"target_audience" text,
 	"budget" numeric(10, 2),
+	"actual_cost" numeric(12, 2),
 	"discount_type" varchar(30),
 	"discount_value" numeric(10, 2),
 	"is_active" boolean DEFAULT true,
@@ -456,6 +457,16 @@ CREATE TABLE "issue_reports" (
 	"updated_at" timestamp with time zone
 );
 
+CREATE TABLE "issue_status_logs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"issue_id" uuid NOT NULL,
+	"from_status" varchar(20),
+	"to_status" varchar(20) NOT NULL,
+	"note" text,
+	"changed_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "job_titles" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now(),
@@ -494,6 +505,8 @@ CREATE TABLE "lead_activities" (
 	"scheduled_at" timestamp with time zone,
 	"completed_at" timestamp with time zone,
 	"outcome" text,
+	"old_value" varchar(100),
+	"new_value" varchar(100),
 	"tenant_id" uuid
 );
 
@@ -514,7 +527,8 @@ CREATE TABLE "leads" (
 	"interests" jsonb DEFAULT '[]'::jsonb,
 	"expected_budget" numeric(10, 2),
 	"converted_member_id" uuid,
-	"converted_at" timestamp with time zone
+	"converted_at" timestamp with time zone,
+	"campaign_id" uuid
 );
 
 CREATE TABLE "leave_approval_logs" (
@@ -694,6 +708,14 @@ CREATE TABLE "member_social_accounts" (
 	"raw_profile" jsonb,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone
+);
+
+CREATE TABLE "member_weekly_targets" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"member_id" uuid NOT NULL,
+	"target_days" integer DEFAULT 3 NOT NULL,
+	"target_minutes" integer DEFAULT 150 NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "members" (
@@ -1140,6 +1162,8 @@ ALTER TABLE "invoices" ADD CONSTRAINT "invoices_subscription_id_subscriptions_id
 ALTER TABLE "issue_reports" ADD CONSTRAINT "issue_reports_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "issue_reports" ADD CONSTRAINT "issue_reports_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "issue_reports" ADD CONSTRAINT "issue_reports_assigned_to_employees_id_fk" FOREIGN KEY ("assigned_to") REFERENCES "public"."employees"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "issue_status_logs" ADD CONSTRAINT "issue_status_logs_issue_id_issue_reports_id_fk" FOREIGN KEY ("issue_id") REFERENCES "public"."issue_reports"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "issue_status_logs" ADD CONSTRAINT "issue_status_logs_changed_by_employees_id_fk" FOREIGN KEY ("changed_by") REFERENCES "public"."employees"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "job_titles" ADD CONSTRAINT "job_titles_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "kpi_templates" ADD CONSTRAINT "kpi_templates_job_title_id_job_titles_id_fk" FOREIGN KEY ("job_title_id") REFERENCES "public"."job_titles"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "kpi_templates" ADD CONSTRAINT "kpi_templates_created_by_employees_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
@@ -1150,6 +1174,7 @@ ALTER TABLE "lead_activities" ADD CONSTRAINT "lead_activities_tenant_id_tenants_
 ALTER TABLE "leads" ADD CONSTRAINT "leads_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_assigned_to_id_employees_id_fk" FOREIGN KEY ("assigned_to_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_converted_member_id_members_id_fk" FOREIGN KEY ("converted_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_campaign_id_campaigns_id_fk" FOREIGN KEY ("campaign_id") REFERENCES "public"."campaigns"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leave_approval_logs" ADD CONSTRAINT "leave_approval_logs_action_by_employees_id_fk" FOREIGN KEY ("action_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leave_approval_logs" ADD CONSTRAINT "leave_approval_logs_leave_request_id_leave_requests_id_fk" FOREIGN KEY ("leave_request_id") REFERENCES "public"."leave_requests"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leave_balances" ADD CONSTRAINT "leave_balances_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
@@ -1169,6 +1194,7 @@ ALTER TABLE "makeup_requests" ADD CONSTRAINT "makeup_requests_approver_id_employ
 ALTER TABLE "member_credentials" ADD CONSTRAINT "member_credentials_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "member_goals" ADD CONSTRAINT "member_goals_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "member_social_accounts" ADD CONSTRAINT "member_social_accounts_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "member_weekly_targets" ADD CONSTRAINT "member_weekly_targets_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "members" ADD CONSTRAINT "members_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "members" ADD CONSTRAINT "members_sales_person_id_employees_id_fk" FOREIGN KEY ("sales_person_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "membership_plans" ADD CONSTRAINT "membership_plans_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
@@ -1286,12 +1312,14 @@ CREATE INDEX "idx_invoices_status" ON "invoices" USING btree ("status");
 CREATE INDEX "idx_issue_reports_member" ON "issue_reports" USING btree ("member_id");
 CREATE INDEX "idx_issue_reports_branch" ON "issue_reports" USING btree ("branch_id");
 CREATE INDEX "idx_issue_reports_status" ON "issue_reports" USING btree ("status");
+CREATE INDEX "idx_issue_status_logs_issue" ON "issue_status_logs" USING btree ("issue_id","created_at");
 CREATE INDEX "idx_job_titles_tenant" ON "job_titles" USING btree ("tenant_id");
 CREATE INDEX "idx_kpi_templates_job_title" ON "kpi_templates" USING btree ("job_title_id");
 CREATE INDEX "idx_kpi_templates_review_type" ON "kpi_templates" USING btree ("review_type");
 CREATE INDEX "idx_kpi_templates_active" ON "kpi_templates" USING btree ("is_active");
 CREATE INDEX "idx_lead_activities_lead" ON "lead_activities" USING btree ("lead_id");
 CREATE INDEX "idx_lead_activities_type" ON "lead_activities" USING btree ("activity_type");
+CREATE INDEX "idx_leads_campaign" ON "leads" USING btree ("campaign_id");
 CREATE INDEX "idx_leads_branch" ON "leads" USING btree ("branch_id");
 CREATE INDEX "idx_leads_status" ON "leads" USING btree ("lead_status");
 CREATE INDEX "idx_leads_assigned" ON "leads" USING btree ("assigned_to_id");
@@ -1313,6 +1341,7 @@ CREATE INDEX "idx_member_oauth_states_expiry" ON "member_oauth_states" USING btr
 CREATE INDEX "idx_member_revoked_sessions_expiry" ON "member_revoked_sessions" USING btree ("expires_at");
 CREATE INDEX "idx_member_social_member" ON "member_social_accounts" USING btree ("member_id");
 CREATE UNIQUE INDEX "uq_member_social_provider" ON "member_social_accounts" USING btree ("provider","provider_user_id");
+CREATE UNIQUE INDEX "uq_member_weekly_targets_member" ON "member_weekly_targets" USING btree ("member_id");
 CREATE INDEX "idx_members_fullname_trgm" ON "members" USING gin ("full_name" gin_trgm_ops);
 CREATE INDEX "idx_members_membercode_trgm" ON "members" USING gin ("member_code" gin_trgm_ops);
 CREATE INDEX "idx_members_phone_trgm" ON "members" USING gin ("phone" gin_trgm_ops);

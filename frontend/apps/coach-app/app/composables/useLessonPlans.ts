@@ -184,7 +184,7 @@ export const useLessonPlans = () => {
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/lesson-plans/${id}`, {
-        method: 'PUT',
+        method: 'PATCH',
         headers: getAuthHeader(),
         body: data,
       })

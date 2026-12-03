@@ -1,5 +1,7 @@
 # 单元测试指南
 
+> 注意：本文件是 Phase 2 的歷史紀錄。測試檔位於 `frontend/apps/admin-web/app/composables/*.test.ts`（目前共 18 個，另有 member-app 的 `usePayments.test.ts`），`useHR.test.ts` 不存在，下列用例數量為當時統計。目前的使用方式請見 `TESTING.md`。
+
 ## 已实施的测试
 
 Phase 2 核心业务测试已完成实施，涵盖以下 composables：
@@ -29,19 +31,7 @@ Phase 2 核心业务测试已完成实施，涵盖以下 composables：
 
 ### P1 优先级（核心功能）
 
-4. **useHR.test.ts** - 人力资源测试
-   - **考勤管理：**
-     - 上下班打卡
-     - 考勤记录查询
-     - 工作时数计算
-   - **休假管理：**
-     - 休假申请流程
-     - 休假审核（批准/拒绝）
-     - 休假余额管理
-     - 审核历程追踪
-   - 共 29 个测试用例
-
-5. **useMembers.test.ts** - 会员管理测试
+4. **useMembers.test.ts** - 会员管理测试
    - 会员列表获取（搜索、过滤）
    - 会员信息 CRUD 操作
    - 多条件搜索（姓名/编号/电话）
@@ -55,8 +45,6 @@ Phase 2 核心业务测试已完成实施，涵盖以下 composables：
 - ✅ 认证与授权流程
 - ✅ 合约生命周期管理
 - ✅ 财务与支付处理
-- ✅ 考勤打卡系统
-- ✅ 休假申请与审批
 - ✅ 会员资料管理
 - ✅ 错误处理与边界情况
 - ✅ 状态管理与数据同步
@@ -85,7 +73,7 @@ mockNuxtImport('navigateTo', () => mockNavigateTo)
 
 **方案 B：创建测试专用的 plugin**
 
-在 `vitest.config.ts` 中配置 test setup file：
+`frontend/vitest.config.ts` 已設定 `setupFiles: ['./vitest.setup.ts']`（不需要 `app/test-setup.ts`）：
 
 ```typescript
 export default defineConfig({
@@ -125,16 +113,16 @@ vi.stubGlobal('computed', mockComputed)
 ```bash
 # 运行所有单元测试（排除 E2E）
 cd frontend
-pnpm test
+bun run test
 
 # 运行特定测试文件
-pnpm test useAuth.test.ts
+bun run test useAuth.test.ts
 
 # 观察模式
-pnpm test --watch
+bun run test --watch
 
 # 生成覆盖率报告
-pnpm test:coverage
+bun run test:coverage
 ```
 
 ## 后续步骤

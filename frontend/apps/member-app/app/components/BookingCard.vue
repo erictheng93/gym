@@ -73,12 +73,33 @@ const canShowReview = computed(() => {
 })
 
 const hasReview = computed(() => props.booking.has_review || false)
+
+const waitlistTotal = computed(() => props.booking.waitlist_total ?? 0)
+
+const dateParts = computed(() => {
+  const d = new Date(`${sessionDate.value.slice(0, 10)}T00:00:00+08:00`)
+  if (Number.isNaN(d.getTime())) return null
+  return {
+    month: `${d.getMonth() + 1}月`,
+    day: d.getDate(),
+    weekday: new Intl.DateTimeFormat('zh-TW', { weekday: 'short', timeZone: 'Asia/Taipei' }).format(d)
+  }
+})
+
+const upcoming = computed(() => isWaitlisted.value || props.booking.booking_status === 'CONFIRMED')
+const badgeClass = computed(() => ({
+  success: 'badge-success',
+  warning: 'badge-warning',
+  error: 'badge-error',
+  primary: 'badge-accent',
+  muted: ''
+}[getStatusColor(props.booking.booking_status)] ?? ''))
 </script>
 
 <template>
   <article
-    class="booking-card"
-    :class="getStatusColor(booking.booking_status)"
+    class="card bk"
+    :class="{ past: !upcoming, cancelled: booking.booking_status === 'CANCELLED', nofoot: !showCancel && !canShowReview }"
     role="button"
     tabindex="0"
     :aria-label="`${className}，${formattedDate} ${startTime} 至 ${endTime}，狀態：${getStatusLabel(booking.booking_status)}`"
@@ -86,81 +107,55 @@ const hasReview = computed(() => props.booking.has_review || false)
     @keydown.enter="emit('details')"
     @keydown.space.prevent="emit('details')"
   >
-    <div class="booking-date" aria-hidden="true">
-      <span class="date-text">{{ formattedDate }}</span>
-      <span class="time-text">{{ startTime }} - {{ endTime }}</span>
-    </div>
+    <div class="bk__row">
+      <div v-if="dateParts" class="cal" :class="{ 'cal--gray': !upcoming }" aria-hidden="true">
+        <small>{{ dateParts.month }}</small>
+        <b>{{ dateParts.day }}</b>
+        <i>{{ dateParts.weekday }}</i>
+      </div>
 
-    <div class="booking-content">
-      <h3 class="booking-name">{{ className }}</h3>
+      <div class="bk__main">
+        <div class="bk__top">
+          <h3 class="bk__name">{{ className }}</h3>
+          <span class="badge badge--dot" :class="badgeClass" role="status">
+            {{ getStatusLabel(booking.booking_status) }}
+            <template v-if="isWaitlisted && waitlistPosition"> #{{ waitlistPosition }}</template>
+          </span>
+        </div>
+        <div class="bk__time">{{ startTime }} – {{ endTime }}</div>
 
-      <div class="booking-meta">
-        <span v-if="instructor" class="meta-item">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-            <circle cx="12" cy="7" r="4" />
-          </svg>
-          <span class="sr-only">教練：</span>{{ instructor }}
-        </span>
-        <span v-if="room" class="meta-item">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-            <polyline points="9 22 9 12 15 12 15 22" />
-          </svg>
-          <span class="sr-only">教室：</span>{{ room }}
-        </span>
+        <div class="bk__meta">
+          <span v-if="instructor">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+            <span class="sr-only">教練：</span>{{ instructor }}
+          </span>
+          <span v-if="room">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 22V12h6v10" /></svg>
+            <span class="sr-only">教室：</span>{{ room }}
+          </span>
+        </div>
+
+        <p v-if="isWaitlisted && waitlistPosition" class="wl" data-testid="waitlist-position">
+          候補第 {{ waitlistPosition }} 位<template v-if="waitlistTotal >= waitlistPosition">，共 {{ waitlistTotal }} 人候補</template>
+        </p>
       </div>
     </div>
 
-    <div class="booking-status">
-      <span
-        class="status-badge"
-        :class="getStatusColor(booking.booking_status)"
-        role="status"
-      >
-        {{ getStatusLabel(booking.booking_status) }}
-        <template v-if="isWaitlisted && waitlistPosition">
-          #{{ waitlistPosition }}
-        </template>
-      </span>
-
+    <div v-if="showCancel || canShowReview" class="bk__foot">
       <button
         v-if="showCancel"
         type="button"
-        class="btn-cancel"
+        class="btn btn-tinted-gray"
         :aria-label="`取消 ${className} 預約`"
         @click.stop="emit('cancel')"
         @keydown.enter.stop="emit('cancel')"
       >
         取消預約
       </button>
-
       <button
         v-if="canShowReview"
         type="button"
-        class="btn-review"
+        class="btn btn-secondary"
         :aria-label="`${hasReview ? '查看' : '撰寫'} ${className} 評價`"
         @click.stop="emit('review')"
         @keydown.enter.stop="emit('review')"
@@ -172,193 +167,34 @@ const hasReview = computed(() => props.booking.has_review || false)
 </template>
 
 <style scoped>
-/* Screen reader only */
 .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
-
-.booking-card {
-  display: flex;
-  align-items: stretch;
-  gap: 16px;
-  padding: 16px;
-  background-color: var(--color-surface);
-  border-radius: 16px;
-  border: 1px solid var(--color-border);
-  cursor: pointer;
-  transition: all 0.2s ease;
+.bk { padding: 16px 16px 0; overflow: hidden; cursor: pointer; }
+.bk:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.bk.nofoot { padding-bottom: 16px; }
+.bk__row { display: flex; gap: 14px; align-items: flex-start; }
+.cal {
+  width: 56px; height: 64px; border-radius: 16px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; flex: none;
+  background: var(--pastel-sky); color: var(--pastel-sky-ink);
 }
-
-.booking-card:active {
-  transform: scale(0.98);
+.cal--gray { background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+.cal small { font-size: 12px; font-weight: 600; line-height: 1; }
+.cal b { font-size: 24px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.cal i { font-style: normal; font-size: 11px; line-height: 1; font-weight: 600; }
+.bk__main { flex: 1; min-width: 0; }
+.bk__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.bk__name { font-size: 17px; font-weight: 600; line-height: 1.3; }
+.bk__time { font-size: 15px; color: var(--color-text-primary); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.bk__meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 14px; color: var(--color-text-secondary); }
+.bk__meta > span { display: inline-flex; align-items: center; gap: 5px; }
+.bk__foot {
+  display: flex; justify-content: flex-end; gap: 8px; margin: 14px -16px 0;
+  padding: 8px 12px; border-top: 1px solid var(--color-divider);
 }
-
-.booking-card:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-
-.booking-card.success {
-  border-left: 4px solid var(--color-primary);
-}
-
-.booking-card.warning {
-  border-left: 4px solid var(--color-warning);
-}
-
-.booking-card.error {
-  border-left: 4px solid var(--color-error);
-}
-
-.booking-card.primary {
-  border-left: 4px solid #3b82f6;
-}
-
-.booking-card.muted {
-  opacity: 0.6;
-  border-left: 4px solid var(--color-text-tertiary);
-}
-
-.booking-date {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 80px;
-  text-align: center;
-  padding-right: 16px;
-  border-right: 1px solid var(--color-border);
-}
-
-.date-text {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin-bottom: 4px;
-}
-
-.time-text {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.booking-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.booking-name {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-text);
-  margin: 0 0 8px 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.booking-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.meta-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.meta-item svg {
-  flex-shrink: 0;
-}
-
-.booking-status {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.status-badge {
-  font-size: 12px;
-  font-weight: 500;
-  padding: 4px 12px;
-  border-radius: 12px;
-  white-space: nowrap;
-}
-
-.status-badge.success {
-  background-color: color-mix(in srgb, var(--color-primary) 15%, transparent);
-  color: var(--color-primary);
-}
-
-.status-badge.warning {
-  background-color: color-mix(in srgb, var(--color-warning) 15%, transparent);
-  color: var(--color-warning);
-}
-
-.status-badge.error {
-  background-color: color-mix(in srgb, var(--color-error) 15%, transparent);
-  color: var(--color-error);
-}
-
-.status-badge.primary {
-  background-color: color-mix(in srgb, #3b82f6 15%, transparent);
-  color: #3b82f6;
-}
-
-.status-badge.muted {
-  background-color: var(--color-surface-secondary);
-  color: var(--color-text-tertiary);
-}
-
-.btn-cancel {
-  padding: 8px 16px;
-  background-color: var(--color-surface-secondary);
-  color: var(--color-text-secondary);
-  border: none;
-  border-radius: 20px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-cancel:active {
-  background-color: var(--color-border);
-}
-
-.btn-review {
-  padding: 8px 16px;
-  background-color: var(--color-primary);
-  color: white;
-  border: none;
-  border-radius: 20px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-review:active {
-  background-color: #059669;
-}
-
-/* Focus visible for all buttons */
-.btn-cancel:focus-visible,
-.btn-review:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
+.bk__foot .btn { height: 44px; padding: 0 18px; }
+.bk.cancelled .bk__name { text-decoration: line-through; color: var(--color-text-secondary); }
+.wl { margin: 8px 0 0; font-size: 13px; color: var(--color-warning-ink); font-weight: 600; }
 </style>

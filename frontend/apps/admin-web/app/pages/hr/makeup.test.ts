@@ -26,11 +26,11 @@ const mountPage = () => mount(MakeupPage, { global: { stubs: {
   EmptyState: true, LoadingState: true, DataPagination: true
 } } })
 
-it.each([['APPROVE', '.btn-success'], ['REJECT', '.btn-error-outline']])('keeps notes after a failed %s and retries from the same dialog', async (action, selector) => {
+it.each([['APPROVE', '.btn-approve'], ['REJECT', '.btn-reject']])('keeps notes after a failed %s and retries from the same dialog', async (action, selector) => {
   const wrapper = mountPage()
   await flushPromises()
-  await wrapper.findAll('button.tab')[1]!.trigger('click')
-  await wrapper.get('.approval-actions ' + selector).trigger('click')
+  await wrapper.findAll('.segmented button')[1]!.trigger('click')
+  await wrapper.get('.q-act ' + selector).trigger('click')
   await wrapper.get('textarea').setValue('已確認')
   actions.reviewMakeup.mockRejectedValueOnce(new Error('Conflict')).mockResolvedValueOnce(fixture)
   await wrapper.get('.modal-footer button:last-child').trigger('click')
@@ -49,11 +49,11 @@ it.each([['APPROVE', '.btn-success'], ['REJECT', '.btn-error-outline']])('keeps 
 it('dismisses a review without submitting and lets the applicant decline, fail, and retry cancellation', async () => {
   const wrapper = mountPage()
   await flushPromises()
-  await wrapper.findAll('button.tab')[1]!.trigger('click')
-  await wrapper.get('.approval-actions .btn-success').trigger('click')
+  await wrapper.findAll('.segmented button')[1]!.trigger('click')
+  await wrapper.get('.q-act .btn-approve').trigger('click')
   await wrapper.get('.modal-footer .btn-ghost').trigger('click')
   expect(actions.reviewMakeup).not.toHaveBeenCalled()
-  await wrapper.findAll('button.tab')[0]!.trigger('click')
+  await wrapper.findAll('.segmented button')[0]!.trigger('click')
   const cancel = wrapper.get('[title="取消申請"]')
   confirm.mockResolvedValueOnce(false).mockResolvedValue(true)
   await cancel.trigger('click')
