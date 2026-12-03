@@ -59,8 +59,11 @@ const form = reactive({
 const salaryText = computed({
   get: () => (form.basic_salary == null ? '' : formatNumber(form.basic_salary)),
   set: (v: string) => {
-    const digits = v.replace(/\D/g, '')
-    form.basic_salary = digits ? Number(digits) : null
+    // drop grouping commas / NT$ but keep the decimal point (column is numeric(12,2))
+    const cleaned = v.replace(/[^\d.]/g, '')
+    const n = Number(cleaned)
+    if (!cleaned) form.basic_salary = null
+    else if (Number.isFinite(n)) form.basic_salary = Math.round(n * 100) / 100
   }
 })
 
