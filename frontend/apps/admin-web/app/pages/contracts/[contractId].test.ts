@@ -54,7 +54,9 @@ const SignaturePadStub = defineComponent({
 const paymentsState = ref<unknown[]>([])
 const mockFetchPayments = vi.fn()
 const mockCreatePayment = vi.fn()
-vi.stubGlobal('usePayments', () => ({ fetchPayments: mockFetchPayments, payments: paymentsState, createPayment: mockCreatePayment }))
+const mockGetPaymentStats = vi.fn()
+const EMPTY_STATS = { totalIncome: 0, totalRefund: 0, netIncome: 0, paymentCount: 0 }
+vi.stubGlobal('usePayments', () => ({ fetchPayments: mockFetchPayments, payments: paymentsState, createPayment: mockCreatePayment, getPaymentStats: mockGetPaymentStats }))
 
 /** GET /api/contracts/:id exactly as the backend sends it */
 const wire = (overrides: {
@@ -130,7 +132,26 @@ describe('contracts/[contractId].vue', () => {
     paymentsState.value = []
     authUser.value = { role: 'manager' }
     mockFetchPayments.mockResolvedValue(undefined)
+    mockGetPaymentStats.mockResolvedValue(EMPTY_STATS)
     loadAs()
+  })
+
+  describe('已收 / 尚欠', () => {
+    const payText = async () => (await mountPage()).find('.hero-c__pay').text().replace(/\s+/g, '')
+
+    it('totals the whole payment history from the contract-scoped summary, net of refunds', async () => {
+      // the payment list holds only its first page; the totals must not come from it
+      paymentsState.value = [{ id: 'p1', type: 'INCOME', status: 'COMPLETED', amount: '1000.00' }]
+      mockGetPaymentStats.mockResolvedValue({ totalIncome: 21000, totalRefund: 1000, netIncome: 20000, paymentCount: 22 })
+      const text = await payText()
+      expect(mockGetPaymentStats).toHaveBeenCalledWith(undefined, undefined, undefined, CONTRACT_ID)
+      expect(text).toContain('已收NT$20,000')
+    })
+
+    it("falls back to the contract's paidAmount when the summary comes back empty (request failed)", async () => {
+      const text = await payText() // summary all zeros, paidAmount 12000
+      expect(text).toContain('已收NT$12,000')
+    })
   })
 
   it('renders the nested camelCase detail the backend returns', async () => {
