@@ -621,6 +621,7 @@ const KPI_EXPORT_COLUMNS: ExportColumn[] = [
   { header: '數值', key: 'value' },
 ];
 
+// Rows are fetched one past the cap so an oversized export is rejected, never silently cut.
 const EXPORT_ROW_LIMIT = 50_000;
 
 async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantBranchInfo[], window: ReportWindow, today: string) {
@@ -640,7 +641,7 @@ async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantB
         .innerJoin(members, eq(payments.memberId, members.id))
         .where(and(completedIncome(branchList), timestampInDays(payments.paymentDate, start, end)))
         .orderBy(payments.paymentDate)
-        .limit(EXPORT_ROW_LIMIT);
+        .limit(EXPORT_ROW_LIMIT + 1);
       return rows.map(r => ({ ...r, amount: money(r.amount) }));
     }
     case 'contracts': {
@@ -661,7 +662,7 @@ async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantB
         .innerJoin(branches, eq(contracts.branchId, branches.id))
         .where(and(inBranches(contracts.branchId, branchList), ne(contracts.status, 'DRAFT'), timestampInDays(contracts.createdAt, start, end)))
         .orderBy(contracts.createdAt)
-        .limit(EXPORT_ROW_LIMIT);
+        .limit(EXPORT_ROW_LIMIT + 1);
       return rows.map(r => ({ ...r, totalAmount: money(r.totalAmount), paidAmount: money(r.paidAmount) }));
     }
     case 'checkins': {
@@ -678,7 +679,7 @@ async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantB
         .innerJoin(branches, eq(checkIns.branchId, branches.id))
         .where(and(inBranches(checkIns.branchId, branchList), timestampInDays(checkIns.checkInTime, start, end)))
         .orderBy(checkIns.checkInTime)
-        .limit(EXPORT_ROW_LIMIT);
+        .limit(EXPORT_ROW_LIMIT + 1);
       return rows;
     }
     case 'member-analytics': {
@@ -705,6 +706,12 @@ adminDashboardRoutes.get('/export', async (c) => {
   const type = (c.req.query('type') || 'kpis') as ExportType;
   const format = c.req.query('format') || 'csv';
   const days = intParam(c, ['days'], 30, 1, 730);
+  // `period` exports exactly what the dashboard shows (week/month/year to date);
+  // `days` remains for a rolling window.
+  const period = c.req.query('period') as PeriodType | undefined;
+  if (period !== undefined && !PERIOD_TYPES.includes(period)) {
+    return c.json({ success: false, error: 'period 必須為 today、week、month 或 year' }, 400);
+  }
   if (!EXPORT_TYPES.includes(type)) {
     return c.json({ success: false, error: `type 必須為 ${EXPORT_TYPES.join('、')}` }, 400);
   }
@@ -716,12 +723,12 @@ adminDashboardRoutes.get('/export', async (c) => {
   }
 
   const today = localToday();
-  const window = rollingWindow(days, today);
+  const window = period ? periodWindow(period, today) : rollingWindow(days, today);
   const branchList = await scopeBranches(c);
   const filename = `${type}-${today}.${format}`;
 
   if (type === 'kpis') {
-    const kpis = await computeKpis(branchList, 'custom', window, today);
+    const kpis = await computeKpis(branchList, period ?? 'custom', window, today);
     if (format === 'json') return attachment(JSON.stringify(kpis, null, 2), 'application/json; charset=utf-8', filename);
     const rows = [
       ['期間開始', kpis.period.start_date],
@@ -749,6 +756,9 @@ adminDashboardRoutes.get('/export', async (c) => {
   }
 
   const data = await exportRows(type, branchList, window, today);
+  if (data.length > EXPORT_ROW_LIMIT) {
+    return c.json({ success: false, error: `資料超過 ${EXPORT_ROW_LIMIT.toLocaleString()} 筆，請縮小日期範圍或選擇單一分店後再匯出` }, 413);
+  }
   if (format === 'json') {
     return attachment(
       JSON.stringify({ success: true, type, start_date: window.start, end_date: window.end, generated_at: new Date().toISOString(), data }, null, 2),
