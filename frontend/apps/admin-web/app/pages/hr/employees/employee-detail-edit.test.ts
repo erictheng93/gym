@@ -21,6 +21,9 @@ vi.stubGlobal('useRouter', () => ({ push: mockPush, back: vi.fn() }))
 vi.stubGlobal('useRoute', () => ({ params: { employeeId: EMPLOYEE_ID } }))
 vi.stubGlobal('definePageMeta', vi.fn())
 
+const mockUser = ref<{ role: string, employeeId: string | null }>({ role: 'admin', employeeId: 'other-employee' })
+vi.stubGlobal('useAuth', () => ({ user: mockUser }))
+
 const mod = PERMISSION_MODULES[0]!
 const [act0, act1] = [mod.actions[0]!, mod.actions[1]!]
 
@@ -86,6 +89,7 @@ async function submit(w: VueWrapper) {
 describe('hr/employees/[employeeId]/edit.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockUser.value = { role: 'admin', employeeId: 'other-employee' }
     mockGetEmployee.mockResolvedValue(employee)
     mockUpdateEmployee.mockResolvedValue(employee)
   })
@@ -99,7 +103,7 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     expect(inputs).toContain('45,000')
   })
 
-  it('PATCHes updateEmployeeSchema fields incl. the saved customPermissions, and no supervisor', async () => {
+  it('PATCHes updateEmployeeSchema fields but omits unchanged salary / job title / permissions', async () => {
     const wrapper = await mountPage(EmployeeEdit)
     await submit(wrapper)
 
@@ -113,15 +117,57 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
       status: 'ACTIVE',
       employmentType: 'PART_TIME',
       branchId: BRANCH_ID,
-      jobTitleId: JOB_TITLE_ID,
-      hireDate: '2026-01-05',
-      basicSalary: 45000
+      hireDate: '2026-01-05'
     })
-    expect(body.customPermissions[mod.key][act0.key]).toBe(true)
-    expect(body.customPermissions[mod.key][act1.key]).toBe(false)
+    expect(body).not.toHaveProperty('customPermissions')
+    expect(body).not.toHaveProperty('basicSalary')
+    expect(body).not.toHaveProperty('jobTitleId')
     expect(body).not.toHaveProperty('supervisorId')
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.EMPLOYEE_UPDATED)
     expect(mockPush).toHaveBeenCalledWith(`/hr/employees/${EMPLOYEE_ID}`)
+  })
+
+  it('sends salary and customPermissions when they changed', async () => {
+    const wrapper = await mountPage(EmployeeEdit)
+    await wrapper.find('#emp-salary').setValue('50,000')
+    await wrapper.find('.perm__pill:not(.is-on)').trigger('click')
+    await submit(wrapper)
+
+    const body = mockUpdateEmployee.mock.calls[0]![1]
+    expect(body.basicSalary).toBe(50000)
+    expect(body.customPermissions[mod.key][act0.key]).toBe(true)
+    expect(body.customPermissions[mod.key][act1.key]).toBe(true)
+    expect(body).not.toHaveProperty('jobTitleId')
+  })
+
+  it('a manager can edit contact details: permission controls are disabled and not sent', async () => {
+    mockUser.value = { role: 'manager', employeeId: 'other-employee' }
+    const wrapper = await mountPage(EmployeeEdit)
+    expect(wrapper.find('[role="switch"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('僅管理員可調整權限')
+    await wrapper.find('#emp-phone').setValue('0999000111')
+    await submit(wrapper)
+
+    const body = mockUpdateEmployee.mock.calls[0]![1]
+    expect(body.phone).toBe('0999000111')
+    expect(body).not.toHaveProperty('customPermissions')
+    expect(body).not.toHaveProperty('basicSalary')
+    expect(body).not.toHaveProperty('jobTitleId')
+  })
+
+  it('editing yourself locks salary, job title and permissions', async () => {
+    mockUser.value = { role: 'admin', employeeId: EMPLOYEE_ID }
+    const wrapper = await mountPage(EmployeeEdit)
+    expect(wrapper.find('#emp-salary').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('#emp-job').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role="switch"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('不可修改自己的薪資、職稱或權限')
+    await submit(wrapper)
+
+    const body = mockUpdateEmployee.mock.calls[0]![1]
+    expect(body).not.toHaveProperty('customPermissions')
+    expect(body).not.toHaveProperty('basicSalary')
+    expect(body).not.toHaveProperty('jobTitleId')
   })
 
   it('turning custom permissions off sends customPermissions: null so the override is cleared', async () => {

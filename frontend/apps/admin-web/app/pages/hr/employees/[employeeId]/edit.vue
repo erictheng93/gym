@@ -19,6 +19,7 @@ import { MESSAGES } from '~/constants'
 import { formatNumber } from '@gym-nexus/shared/utils'
 import type { ApiJobTitle } from '~/composables/useJobTitles'
 import type { PermissionMatrix, UpdateEmployeeInput } from '~/composables/useEmployees'
+import { HR_ADMIN_ROLES } from '~/composables/hr/useHrAccess'
 
 definePageMeta({
   middleware: 'auth',
@@ -36,6 +37,19 @@ const isSubmitting = ref(false)
 const errors = ref<Record<string, string>>({})
 
 const employeeId = computed(() => route.params.employeeId as string)
+
+// Backend: only super_admin / admin may send customPermissions; nobody may change
+// their own salary, job title or permissions.
+const { user } = useAuth()
+const canEditPermissions = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
+const isSelf = computed(() => !!user.value?.employeeId && user.value.employeeId === employeeId.value)
+const permissionsLocked = computed(() => isSelf.value || !canEditPermissions.value)
+const permissionsLockHint = computed(() =>
+  isSelf.value ? '不可修改自己的薪資、職稱或權限' : '僅管理員可調整權限'
+)
+
+// Loaded values, so only fields that actually changed are sent
+const initial = ref({ jobTitleId: '', basicSalary: null as number | null, customPermissions: 'null' })
 
 // Custom permissions state
 const useCustomPermissions = ref(false)
@@ -75,6 +89,9 @@ const jobTitleOptions = computed(() =>
   jobTitles.value.map(j => ({ value: j.id, label: j.name }))
 )
 
+// null when the override toggle is off
+const effectiveCustomPermissions = () => (useCustomPermissions.value ? form.custom_permissions : null)
+
 const loadEmployee = async () => {
   isLoading.value = true
   try {
@@ -93,6 +110,8 @@ const loadEmployee = async () => {
     form.hire_date = employee.hireDate || ''
     // decimal columns arrive as strings ("45000.00")
     form.basic_salary = employee.basicSalary !== null && employee.basicSalary !== undefined ? Number(employee.basicSalary) : null
+    initial.value.jobTitleId = form.job_title_id
+    initial.value.basicSalary = form.basic_salary || null
 
     // Load custom permissions if exists, overlaid on the full module list so every checkbox has a slot
     const customPerms = employee.customPermissions
@@ -104,6 +123,7 @@ const loadEmployee = async () => {
       form.custom_permissions = merged
       useCustomPermissions.value = true
     }
+    initial.value.customPermissions = JSON.stringify(effectiveCustomPermissions())
 
     // Load job title permissions
     if (employee.jobTitleId) {
@@ -226,14 +246,20 @@ const handleSubmit = async () => {
       phone: form.phone.trim() || null,
       email: form.email.trim() || null,
       status: form.employment_status,
-      employmentType: form.employment_type,
-      // null removes the override and falls back to the job title's permissions
-      customPermissions: useCustomPermissions.value ? form.custom_permissions as PermissionMatrix : null,
-      basicSalary: form.basic_salary ? Number(form.basic_salary) : null
+      employmentType: form.employment_type
     }
 
+    // The backend rejects these keys (even unchanged) for managers and for self edits,
+    // so send each one only when its value changed.
+    // customPermissions null removes the override and falls back to the job title's permissions.
+    if (JSON.stringify(effectiveCustomPermissions()) !== initial.value.customPermissions) {
+      employeeData.customPermissions = useCustomPermissions.value ? form.custom_permissions as PermissionMatrix : null
+    }
+    const salary = form.basic_salary ? Number(form.basic_salary) : null
+    if (salary !== initial.value.basicSalary) employeeData.basicSalary = salary
+    if (form.job_title_id && form.job_title_id !== initial.value.jobTitleId) employeeData.jobTitleId = form.job_title_id
+
     if (form.branch_id) employeeData.branchId = form.branch_id
-    if (form.job_title_id) employeeData.jobTitleId = form.job_title_id
     if (form.hire_date) employeeData.hireDate = form.hire_date
 
     // updateEmployee toasts the backend's reason and returns null on failure
@@ -313,10 +339,11 @@ const handleSubmit = async () => {
             </div>
             <div class="field">
               <label class="field__label" for="emp-job">職位</label>
-              <select id="emp-job" v-model="form.job_title_id" class="select">
+              <select id="emp-job" v-model="form.job_title_id" class="select" :disabled="isSelf">
                 <option value="">請選擇職位</option>
                 <option v-for="jobTitle in jobTitleOptions" :key="jobTitle.value" :value="jobTitle.value">{{ jobTitle.label }}</option>
               </select>
+              <span v-if="isSelf" class="field__hint">不可修改自己的薪資、職稱或權限</span>
             </div>
           </div>
         </section>
@@ -366,8 +393,9 @@ const handleSubmit = async () => {
               <label class="field__label" for="emp-salary">基本薪資</label>
               <div class="affix">
                 <span class="pre">NT$</span>
-                <input id="emp-salary" v-model="salaryText" type="text" inputmode="numeric" class="input" placeholder="請輸入金額" />
+                <input id="emp-salary" v-model="salaryText" type="text" inputmode="numeric" class="input" placeholder="請輸入金額" :disabled="isSelf" />
               </div>
+              <span v-if="isSelf" class="field__hint">不可修改自己的薪資、職稱或權限</span>
             </div>
           </div>
         </section>
@@ -378,6 +406,7 @@ const handleSubmit = async () => {
             <div class="sec-grow">
               <h2 class="form-section__title">自訂權限</h2>
               <p class="form-section__desc">預設沿用職位「{{ currentJobTitle.name }}」的權限，開啟後可逐項覆寫</p>
+              <p v-if="permissionsLocked" class="field__hint">{{ permissionsLockHint }}</p>
             </div>
             <label class="switch-label">
               <span>{{ useCustomPermissions ? '使用自訂權限' : '使用職位預設權限' }}</span>
@@ -387,6 +416,7 @@ const handleSubmit = async () => {
                 role="switch"
                 :aria-checked="useCustomPermissions"
                 aria-label="使用自訂權限"
+                :disabled="permissionsLocked"
                 @click="toggleCustomPermissions"
               />
             </label>
@@ -412,6 +442,7 @@ const handleSubmit = async () => {
                     type="button"
                     class="perm__count num"
                     :title="isModuleFullyEnabled(module.key) ? '全部取消' : '全選'"
+                    :disabled="permissionsLocked"
                     @click="toggleModuleAll(module.key, !isModuleFullyEnabled(module.key))"
                   >
                     {{ moduleOnCount(module) }} / {{ module.actions.length }}
@@ -425,6 +456,7 @@ const handleSubmit = async () => {
                     class="perm__pill"
                     :class="{ 'is-on': isPermOn(module.key, action.key), 'is-custom': isCustomPermission(module.key, action.key) }"
                     :aria-pressed="isPermOn(module.key, action.key)"
+                    :disabled="permissionsLocked"
                     @click="togglePerm(module.key, action.key)"
                   >
                     <svg v-if="isPermOn(module.key, action.key)" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
@@ -476,6 +508,7 @@ const handleSubmit = async () => {
 .perm__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .perm__head b { display: block; font-size: var(--fs-body); font-weight: 600; }
 .perm__head small { color: var(--color-text-secondary); font-size: 12px; }
+.perm__count:disabled, .perm__pill:disabled, .switch:disabled { opacity: 0.5; cursor: not-allowed; }
 .perm__count { border: 0; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); background: var(--color-bg-primary); border-radius: var(--radius-full); padding: 2px 9px; font-variant-numeric: tabular-nums; }
 .perm__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .perm__pill { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-full); background: var(--color-bg-primary); color: var(--color-text-secondary); font: 500 13px/1 var(--font-body); box-shadow: var(--shadow-xs); cursor: pointer; transition: all var(--duration-fast) var(--ease-out); }
