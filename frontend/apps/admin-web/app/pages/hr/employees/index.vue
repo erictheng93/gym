@@ -13,6 +13,7 @@ const statusOptions = [
  *
  * 使用 @gym-nexus/ui 組件庫重構
  */
+import { formatCurrency } from '@shared/utils/formatters'
 import { TIMING } from '~/constants'
 
 definePageMeta({

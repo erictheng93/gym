@@ -41,8 +41,8 @@ export interface Student {
   coach_role: 'PRIMARY' | 'SECONDARY'
   assigned_at: string
   branch_name: string
-  completed_classes: number
-  active_contracts: number
+  completed_classes?: number
+  active_contracts?: number | { plan_name: string; end_date: string; remaining_counts: number | null; status: string }[]
   current_goal?: string
 }
 

@@ -68,7 +68,7 @@ describe('KpiGrid', () => {
   it('renders the four cards in order with their values', () => {
     const { cards } = mountGrid({ kpis: baseKPIs })
     expect(cards.map(c => c.props('title'))).toEqual(['今日營收', '活躍會員', '到期警示', '今日入場'])
-    expect(cards[0]!.find('.kpi-value').text()).toBe('$50,000')
+    expect(cards[0]!.find('.kpi-value').text()).toBe('NT$50,000')
     expect(cards[0]!.props('change')).toBe(12.5)
     expect(cards[1]!.find('.kpi-value').text()).toBe('350')
     expect(cards[1]!.find('.kpi-subtitle').text()).toBe('70.0% 活躍率')

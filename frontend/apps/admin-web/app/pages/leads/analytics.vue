@@ -55,7 +55,7 @@ const conversionRate = computed(() => Number(stats.value?.conversionRate ?? 0))
 
 // In-progress stages fade out in blue; outcomes get semantic colours
 const barStyle = (status: string, index: number) => {
-  const color = status === 'CONVERTED' ? 'var(--color-success)' : status === 'LOST' ? 'var(--color-error)' : 'var(--color-primary)'
+  const color = status === 'CONVERTED' ? 'var(--color-success)' : status === 'LOST' ? 'var(--color-error)' : 'var(--color-accent)'
   return { background: `linear-gradient(90deg, color-mix(in srgb, ${color} 80%, transparent), ${color})`, opacity: status === 'CONVERTED' || status === 'LOST' ? 1 : 1 - index * 0.13 }
 }
 const countColor = (status: string) => status === 'CONVERTED' ? 'var(--color-success-ink)' : status === 'LOST' ? 'var(--color-error-ink)' : 'inherit'

@@ -19,6 +19,8 @@ import {
   type ChartOptions
 } from 'chart.js'
 
+import { formatCurrency as sharedFormatCurrency } from '@gym-nexus/shared/utils'
+
 // 註冊 Chart.js 組件
 Chart.register(
   CategoryScale,
@@ -35,11 +37,6 @@ Chart.register(
 
 // Cached formatters to avoid re-instantiation on every chart render
 const chartNumberFormatter = new Intl.NumberFormat('zh-TW')
-const chartCurrencyFormatter = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  maximumFractionDigits: 0
-})
 
 // ============================================
 // Types
@@ -429,7 +426,7 @@ export const useCharts = () => {
    * 格式化金額
    */
   const formatCurrency = (value: number): string => {
-    return chartCurrencyFormatter.format(value)
+    return sharedFormatCurrency(value)
   }
 
   /**

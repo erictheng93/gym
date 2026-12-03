@@ -11,7 +11,8 @@
     <!-- Configuration Status -->
     <section class="status rise" :class="`status--${statusTone}`" style="--i: 1" role="status">
       <span class="status__icon">
-        <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
+        <svg v-if="configStatus === 'not-configured'" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+        <svg v-else xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
       </span>
       <div>
         <h2>{{ statusTitle }}</h2>
@@ -161,6 +162,10 @@
 import { ref, computed, onMounted } from 'vue'
 import { useGoogleSheets } from '~/utils/googleSheets'
 
+definePageMeta({
+  middleware: 'auth'
+})
+
 const toast = useToast()
 const googleSheets = useGoogleSheets()
 const config = useRuntimeConfig()
@@ -298,7 +303,7 @@ const copyToClipboard = async (text: string) => {
 .stp code { font-family: var(--font-mono); font-size: 12.5px; background: var(--color-bg-tertiary); padding: 1px 6px; border-radius: 6px; color: var(--color-text-primary); }
 
 /* The dark code block is the one intentional dark surface */
-.code { position: relative; margin: 10px 0 2px; padding: 14px 16px; border-radius: var(--radius-md); background: #1c1c1e; color: #e5e5ea; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; overflow: hidden; }
+.code { position: relative; margin: 10px 0 2px; padding: 14px 16px; border-radius: var(--radius-md); background: #0b0b0d; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); color: #e5e5ea; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; overflow: hidden; }
 .code pre { margin: 0; white-space: pre-wrap; word-break: break-all; padding-right: 84px; }
 .code code { background: none; padding: 0; color: inherit; font-size: inherit; }
 .code .copy { position: absolute; top: 10px; right: 10px; height: 30px; padding: 0 12px; border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.14); color: #fff; font: 600 12px/1 var(--font-body); display: flex; align-items: center; gap: 6px; cursor: pointer; }

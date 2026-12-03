@@ -12,7 +12,11 @@ definePageMeta({
 
 // Check if user has admin/manager role
 const { user } = useAuth()
+// the session user only exists on the client: don't render "denied" before mount (hydration mismatch)
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
 const hasAccess = computed(() => {
+  if (!mounted.value) return true
   const role = user.value?.role
   return role === 'admin' || role === 'manager'
 })
@@ -139,7 +143,7 @@ const formatNumber = (num: number) => {
                     cy="42"
                     r="36"
                     transform="rotate(-90 42 42)"
-                    :stroke="c.near ? 'var(--color-warning)' : 'var(--color-primary)'"
+                    :stroke="c.near ? 'var(--color-warning)' : 'var(--color-accent)'"
                     :stroke-dasharray="RING_C"
                     :stroke-dashoffset="ringOffset(c.percent)"
                     style="animation: none"

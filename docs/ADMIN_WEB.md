@@ -1,21 +1,29 @@
 # Admin Web Dashboard (apps/admin-web) Documentation
 
-**上次更新時間:** 2026-01-29
-**狀態:** 已完成 Phase 4 開發，進入維護與優化階段 (Production Ready)
+**上次更新時間:** 2026-12-03
+**狀態:** 維護與優化階段 (Production Ready)；視覺為 Soft Precision 設計系統
 
 ## 1. 專案概述
 `admin-web` 是 Gym Nexus 系統的核心管理後台，專為健身房管理者、教練及櫃檯人員設計。採用 **Nuxt 4** 框架構建，支援多門店 (Multi-Store/Chain) 架構與 SaaS 租戶管理。
 
 ### 技術棧
-- **Framework:** Nuxt 4.2.1 (Vue 3.5.25, Vite)
+- **Framework:** Nuxt 4.2 (Vue 3.5, Vite)
 - **Language:** TypeScript (Strict Mode)
-- **State Management:** Composables (Vue 3 Composition API)
-- **Styling:** Tailwind CSS, Shadcn/UI (via `packages/ui`)
-- **API Client:** Directus SDK (Auto-typed)
+- **State Management:** Composables + `useState`（無 Pinia / stores）
+- **Styling:** 純 CSS（Vue SFC `<style scoped>`）+ 設計 token（CSS custom properties，`packages/ui/assets/css/main.css`，admin-web 保留一份相同副本）；未安裝 Tailwind / Shadcn。設計規範見 `docs/UIUX-DESIGN-SYSTEM.md`
+- **API Client:** 自有 composables（`core/useApi`、`core/useFetch`、`useAuthV2` 內的 `fetch`）呼叫 Hono.js 後端（`runtimeConfig.public.apiBaseUrl`，預設 `http://localhost:8056`）
 - **Validation:** Zod
-- **PDF/Excel:** jsPDF, jspdf-autotable, xlsx
-- **Error Monitoring:** Sentry
+- **圖表 / QR:** Chart.js、jsQR
+- **Workspace 套件:** `@gym-nexus/shared`、`@gym-nexus/hr-core`、`@gym-nexus/hr-composables`；共用樣式與元件來自 `packages/ui`
+- **Error Monitoring:** Sentry（`@sentry/vue`，client plugin）
 - **PWA:** @vite-pwa/nuxt
+
+### 認證流程
+- **Staff 認證：** 後端 Lucia Auth session cookie，所有請求 `credentials: 'include'`，不使用 JWT / Directus token。
+- `useAuth()` 即 `useAuthV2`：`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/refresh`（`/me` 失敗時嘗試刷新後重試）、`POST /api/auth/logout`、`POST /api/auth/change-password`。
+- `middleware/auth.ts`：僅在 client 執行；`/login` 直接放行，其餘路由先用 `utils/session-storage.ts`（localStorage 備份，24 小時 TTL）還原使用者，再背景呼叫 `checkAuth()`，未通過則導向 `/login`。SSR 階段不驗證。
+- `usePermissions()` 讀取 `/api/auth/me/permissions` 的有效權限；`useTenant()` 提供租戶資訊與配額。
+- CSRF 與 Cookie 機制詳見 `docs/SECURITY.md`。
 
 ## 2. 核心功能模組 (Core Modules)
 
@@ -54,26 +62,18 @@
 
 #### 課程管理 (`/classes`)
 - 團課與私教課設定 (`/classes`, `/classes/new`)
-- 課程類別管理 (`/classes/categories`)
-- 課表排程 (`/classes/schedule`)
+- 課程詳情與編輯 (`/classes/[classId]`, `/classes/[classId]/edit`)
 - 預約管理 (`/classes/bookings`)
-
-#### 員工排班 (`/schedules`)
-- 班表管理首頁 (`/schedules`)
-- 排班行事曆 (`/schedules/calendar`)
-- 排班報表 (`/schedules/reports`)
-
-> **注意：** 此模組為員工值班排程，與 `/classes/schedule`（課程排課）和 `/hr/schedules`（HR 出勤排班）為不同功能。
 
 ### 2.4 人力資源 (HRM)
 - **路徑:** `/hr`
 
 #### 員工管理 (`/hr/employees`)
-- 員工列表、新增、編輯、詳情頁
+- 員工列表、新增、編輯、詳情頁 (`/hr/employees`, `/hr/employees/new`, `/hr/employees/[employeeId]`, `/hr/employees/[employeeId]/edit`)
 - 員工檔案與職位資訊
 
 #### 職位管理 (`/hr/job-titles`)
-- 職位列表、新增、編輯
+- 職位列表、新增、編輯 (`/hr/job-titles`, `/hr/job-titles/new`, `/hr/job-titles/[id]/edit`)
 - 權限設定 (`permissions_config`)
 
 #### 出勤管理
@@ -83,6 +83,11 @@
 - HR 排班管理 (`/hr/schedules`)
 - HR 報表統計 (`/hr/reports`)
 
+#### 薪資、績效與晉升
+- 薪資 (`/hr/payroll`, `/hr/payroll/generate`, `/hr/payroll/export`, `/hr/payroll/[recordId]`)
+- 績效考核 (`/hr/performance`, `/hr/performance/new`, `/hr/performance/dashboard`, `/hr/performance/templates`, `/hr/performance/[reviewId]`)
+- 晉升 (`/hr/promotions`, `/hr/promotions/new`)
+
 ### 2.5 財務與報表 (Finance & BI)
 
 #### 支付管理 (`/payments`)
@@ -91,10 +96,15 @@
 - 退款處理
 
 #### BI 報表中心 (`/reports`)
-- 銷售報表 (Sales Report)
-- 消課報表 (Execution Report)
-- 營收與利潤分析
-- 會員增長統計
+- 報表總覽 (`/reports`)
+- 分店績效 (`/reports/branch-performance`)
+- 教練績效 (`/reports/coach-performance`)
+
+#### 行銷與名單 (CRM)
+- 名單 (Leads)：`/leads`, `/leads/new`, `/leads/[leadId]`, `/leads/analytics`
+- 行銷活動：`/marketing/campaigns`（含 `/new`、`/[campaignId]`）
+- 優惠券：`/marketing/coupons`（含 `/new`、`/[couponId]`）
+- 行銷 ROI 報表：`/marketing/reports/roi`
 
 ### 2.6 門店管理 (`/branches`)
 - 分店列表與管理
@@ -104,55 +114,24 @@
 
 ### 2.7 系統設定 (`/settings`)
 
-#### 通知設定 (`/settings/notifications`)
-- 通知偏好設定
-- 通知使用量統計 (`/settings/notifications/usage`)
-
 #### Google 整合 (`/settings/google-integration`)
 - Google Sheets 匯出功能
 - OAuth 授權回調 (`/settings/google-integration/callback`)
 
-## 3. 進階管理功能 (Admin Features - Phase 4)
+## 3. 進階管理功能 (`/admin`)
 
-這些功能位於 `/admin` 路徑下，主要由 HQ 或系統管理員使用。
+主要由 HQ 或系統管理員使用。
 
-### 3.1 SaaS 訂閱與帳單管理
+- **使用者管理** (`/admin/users`, `/admin/users/new`, `/admin/users/[userId]`)
+- **角色權限** (`/admin/roles`)
+- **品牌設定** (`/admin/branding`)
+- **系統設定** (`/admin/settings`)
+- **API 使用統計** (`/admin/analytics`)：API 請求量、錯誤率、配額使用狀況
+- **會員分析** (`/admin/member-analytics`)：成長趨勢、狀態/年齡/合約類型分佈、流失率
+- **租戶管理** (`/admin/tenants`, `/admin/tenants/new`, `/admin/tenants/[tenantId]`)：租戶列表與配額
+- **戰情室** (`/dashboard/war-room`)：即時營運總覽
 
-#### 訂閱管理 (`/admin/subscriptions`)
-- 查看所有租戶的訂閱狀態
-- 建立新訂閱 (`/admin/subscriptions/new`)
-- 訂閱詳情與變更 (`/admin/subscriptions/[subscriptionId]`)
-- 變更方案、取消訂閱
-
-#### 帳單管理 (`/admin/invoices`)
-- 帳單列表
-- 帳單詳情與 PDF 下載 (`/admin/invoices/[invoiceId]`)
-- 逾期帳單追蹤
-
-### 3.2 數據分析與監控
-
-#### 會員分析 (`/admin/member-analytics`)
-- 會員增長趨勢圖
-- 會員狀態分佈、年齡分佈、合約類型分佈
-- 流失率分析 (Churn Rate)
-
-#### API 使用統計 (`/admin/analytics`)
-- 監控 API 請求量、錯誤率、回應時間
-- 流量限制 (Rate Limiting) 記錄
-- 租戶配額使用狀況
-
-### 3.3 安全與審計
-
-#### 審計日誌 (`/admin/audit-logs`)
-- 全面的操作記錄（建立、更新、刪除）
-- 支援 JSON Diff 查看資料變更前後差異
-- 依操作類型、資源、使用者、嚴重程度篩選
-- 匯出 CSV 記錄
-
-### 3.4 租戶管理 (`/admin/tenants`)
-- 租戶列表
-- 新增租戶 (`/admin/tenants/new`)
-- 租戶詳情與配額管理 (`/admin/tenants/[tenantId]`)
+> 審計日誌、SaaS 訂閱與帳單目前沒有前端頁面（`/admin/audit-logs`、`/admin/subscriptions`、`/admin/invoices` 不存在）。
 
 ## 4. 共用元件 (Components)
 
@@ -160,102 +139,53 @@
 |------|------|
 | `ConfirmDialog.vue` | 通用確認對話框 |
 | `ToastContainer.vue` | Toast 通知容器 |
-| `GoogleSheetsExport.vue` | Google Sheets 匯出工具 |
-| `QrScanner.vue` | QR Code 掃描器 |
+| `QrScanner.vue` | QR Code 掃描器（jsQR） |
 | `SignaturePad.vue` | 電子簽名元件 |
 | `VerificationMethodSelector.vue` | 身份驗證方式選擇器 |
 | `NoEmployeeWarning.vue` | 員工資料缺失警告 |
 | `TenantQuotaCard.vue` | 租戶配額顯示卡片 |
-| `admin/HealthBadge.vue` | 健康狀態徽章 |
-| `admin/QuotaBar.vue` | 配額進度條 |
+| `PlanForm.vue` | 方案表單 |
+| `LaunchScreenPreview.vue` | 啟動畫面預覽 |
+| `admin/HealthBadge.vue`, `admin/QuotaBar.vue` | 健康狀態徽章、配額進度條 |
+| `classes/*` | `ClassForm`、`BookSessionPanel` 等課程元件 |
+| `dashboard/*` | `KpiCard`/`KpiGrid`、`RevenueChart`、`CheckinHeatmap`、`ContractAlerts`、`BranchComparison`、`LiveFeed` |
 
 > **注意：** 大部分 UI 元件來自共用套件 `packages/ui` 和 `@gym-nexus/shared`。
 
 ## 5. Composables (狀態管理)
 
-應用程式使用 **Composables** 進行狀態管理，共 38 個。
+使用 Composables 與 `useState` 管理狀態（`app/composables/`）。
 
 ### 核心 Composables
 | Composable | 說明 |
 |------------|------|
-| `useAuth()` | 認證與使用者資料 |
-| `useDirectus()` | Directus SDK 客戶端 |
-| `useApi()` | API 請求封裝 |
-| `useErrorHandler()` | 全域錯誤處理 |
-| `useFormValidation()` | 表單驗證 |
-| `useZodFormValidation()` | Zod Schema 驗證 |
-| `useToast()` | Toast 通知 |
-| `useConfirm()` | 確認對話框 |
-| `useTheme()` | 主題切換 |
+| `useAuth()` | 認證與使用者資料（= `useAuthV2`，Lucia session） |
 | `usePermissions()` | 權限檢查 |
+| `useTenant()` | 租戶資訊與配額 |
+| `useToast()` / `useConfirm()` / `useTheme()` | Toast、確認對話框、主題 |
+| `useFormSubmit()` / `useMemberPicker()` | 表單送出、會員選擇器 |
+| `core/useApi()` / `core/useFetch()` | API 請求封裝（去重、重試、快取） |
+| `core/useErrorHandler()` | 全域錯誤處理 |
+| `core/useFormValidation()` / `core/useZodFormValidation()` | 表單 / Zod 驗證 |
 
 ### 業務 Composables
-| Composable | 說明 |
-|------------|------|
-| `useMembers()` | 會員 CRUD |
-| `useContracts()` | 合約管理 |
-| `usePlans()` | 方案管理 |
-| `usePayments()` | 支付記錄 |
-| `useBranches()` | 門店管理 |
-| `useEmployees()` | 員工管理 |
-| `useJobTitles()` | 職位管理 |
-| `useClasses()` | 課程管理 |
-| `useClassCategories()` | 課程類別 |
-| `useClassBookings()` | 課程預約 |
-| `useClassSchedule()` | 課表排程 |
-| `useCheckin()` | 入場簽到 |
-| `useReports()` | 報表資料 |
-| `useHR()` | HR 通用操作 |
+`useMembers`、`useContracts`、`usePlans`、`usePayments`、`useBranches`、`useUsers`、`useEmployees`、`useJobTitles`、`useClasses`、`useClassBookings`、`useCheckin`、`useLeads`、`useCampaigns`、`useCoupons`、`useReports`、`useDashboard`、`useHomeDashboard`、`useCharts`
 
 ### HR 專用 Composables (`composables/hr/`)
-| Composable | 說明 |
-|------------|------|
-| `useAttendance()` | 出勤追蹤 |
-| `useLeaveRequests()` | 請假管理 |
-| `useMakeupRequests()` | 補休管理 |
-| `useShiftSchedules()` | 排班管理 |
+`useAttendance`、`useLeaveRequests`、`useMakeupRequests`、`useShiftSchedules`、`usePayroll`、`usePerformance`、`useHrAccess`
 
 ## 6. 目錄結構
 ```
 apps/admin-web/app/
-├── components/         # 共用元件 (10 個)
-├── composables/        # 邏輯複用 (38 個)
+├── components/         # 元件 (含 admin/、classes/、dashboard/)
+├── composables/        # 邏輯複用
+│   ├── core/           # useApi、useFetch、錯誤處理、表單驗證
 │   └── hr/             # HR 專用 composables
-├── constants/          # 常數定義
-│   ├── index.ts        # 主要常數
-│   └── permissions.ts  # 權限定義
-├── layouts/            # 頁面佈局
-│   └── default.vue     # 主佈局（含側邊導航）
-├── middleware/         # 路由中介
-│   └── auth.ts         # 認證守衛
-├── pages/              # 路由頁面 (57 個)
-│   ├── admin/          # 進階管理 (SaaS, Analytics, Audit)
-│   ├── branches/       # 門店模組
-│   ├── checkin/        # 簽到模組
-│   ├── classes/        # 課程模組
-│   ├── contracts/      # 合約模組
-│   ├── hr/             # 人資模組
-│   ├── members/        # 會員模組
-│   ├── payments/       # 支付模組
-│   ├── plans/          # 方案模組
-│   ├── reports/        # 報表模組
-│   ├── schedules/      # 排班模組
-│   └── settings/       # 設定模組
-├── plugins/            # 插件 (3 個)
-│   ├── directus.client.ts
-│   ├── sentry.client.ts
-│   └── session-rehydration.client.ts
-├── stores/             # (未使用，採用 composables)
-└── types/              # TypeScript 定義
+├── constants/          # 常數與權限定義
+├── layouts/default.vue # 主佈局（含側邊導航）
+├── middleware/auth.ts  # 認證守衛
+├── pages/              # 路由頁面（約 76 個）
+├── plugins/            # sentry.client.ts、session-rehydration.client.ts
+├── types/              # TypeScript 定義
+└── utils/              # session-storage、日期、驗證、匯出等工具
 ```
-
-## 7. 統計摘要
-
-| 類別 | 數量 |
-|------|------|
-| Vue 頁面 | 57 |
-| Composables | 38 |
-| 元件 | 10 |
-| 插件 | 3 |
-| 中介層 | 1 |
-| 佈局 | 1 |

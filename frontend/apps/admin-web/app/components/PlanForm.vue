@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 /**
  * PlanForm - shared create/edit plan form with live preview card (plans/new, plans/[planId]/edit)
  */
@@ -15,7 +16,6 @@ defineEmits<{ submit: [], cancel: [] }>()
 
 const form = defineModel<PlanBase>('form', { required: true })
 
-const priceFormatter = new Intl.NumberFormat('zh-TW')
 </script>
 
 <template>
@@ -126,7 +126,7 @@ const priceFormatter = new Intl.NumberFormat('zh-TW')
           </div>
           <h3 class="plan__name">{{ form.name || '方案名稱' }}</h3>
           <div class="plan__price">
-            <b>NT$ {{ priceFormatter.format(form.price || 0) }}</b>
+            <b>{{ formatCurrency(form.price || 0) }}</b>
             <span>/ {{ form.plan_type === 'TIME_BASED' ? `${form.duration_months} ${PAGES.PLANS.MONTHS}` : `${form.class_counts} ${PAGES.PLANS.CLASSES}` }}</span>
           </div>
         </div>

@@ -209,7 +209,7 @@ const goBack = () => {
           </div>
         </div>
 
-        <NuxtLink to="/contracts" class="btn btn-tinted btn-large btn-block view-contract">
+        <NuxtLink to="/contracts" class="btn btn-secondary btn-large btn-block view-contract">
           查看合約詳情
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
         </NuxtLink>

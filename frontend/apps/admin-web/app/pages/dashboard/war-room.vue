@@ -43,16 +43,20 @@ const showLiveUpdates = ref(false)
 // 熱力圖數據
 const heatmapData = ref<number[][] | undefined>(undefined)
 
+// the session user only exists on the client, so role-gated markup waits for mount (avoids a hydration mismatch)
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
+
 // 權限檢查 - 是否為 HQ
 const isHeadquarter = computed(() => {
   // 管理員或總部用戶
-  return user.value?.role === 'super_admin' || user.value?.role === 'admin' ||
-         user.value?.role === 'manager'
+  return mounted.value && (user.value?.role === 'super_admin' || user.value?.role === 'admin' ||
+         user.value?.role === 'manager')
 })
 
 // 營收目標：僅 admin / super_admin 可設定
 const canEditTargets = computed(() =>
-  user.value?.role === 'admin' || user.value?.role === 'super_admin'
+  mounted.value && user.value?.role === 'admin' || user.value?.role === 'super_admin'
 )
 
 const saveTarget = async (branchId: string, amount: number) => {

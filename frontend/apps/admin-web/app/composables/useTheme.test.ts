@@ -115,6 +115,21 @@ describe('useTheme', () => {
     })
   })
 
+  describe('persistence', () => {
+    it('restores the saved theme on mount and saves changes', () => {
+      const store: Record<string, string> = { 'gym-nexus-theme': 'dark' }
+      vi.stubGlobal('localStorage', { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v } })
+      useTheme().setTheme('light')
+      setAttributeSpy.mockClear()
+
+      const { userTheme } = useTheme()
+
+      expect(userTheme.value).toBe('dark')
+      expect(setAttributeSpy).toHaveBeenCalledWith('data-theme', 'dark')
+      expect(store['gym-nexus-theme']).toBe('dark')
+    })
+  })
+
   describe('applying theme to the document', () => {
     it('should set data-theme on mount from the current theme', () => {
       useTheme().setTheme('light')

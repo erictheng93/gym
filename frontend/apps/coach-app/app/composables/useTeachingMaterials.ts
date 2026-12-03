@@ -246,9 +246,13 @@ export const useTeachingMaterials = () => {
       description: string
       file_id: string
       video_url: string
+      thumbnail_url: string | null
       muscle_groups: string[]
       equipment: string[]
       difficulty: string
+      instructions: string[]
+      tips: string[]
+      common_mistakes: string[]
       template_content: Record<string, unknown>
       is_active: boolean
     }>
@@ -258,7 +262,7 @@ export const useTeachingMaterials = () => {
         success: boolean
         message: string
       }>(`${apiUrl}/api/coach/teaching-materials/${id}`, {
-        method: 'PUT',
+        method: 'PATCH',
         headers: getAuthHeader(),
         body: data,
       })

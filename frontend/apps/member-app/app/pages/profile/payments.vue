@@ -1,15 +1,9 @@
 <script lang="ts">
 const shortDateFormatter = new Intl.DateTimeFormat('zh-TW', { month: '2-digit', day: '2-digit' })
-
-const currencyFormatter = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 0
-})
 </script>
 
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 import type { MemberPayment, PaymentType } from '~/composables/usePayments'
 import { PAYMENT_METHOD_LABELS, getPaymentStatusDisplay } from '~/composables/usePayments'
 
@@ -41,8 +35,9 @@ onMounted(() => {
 })
 
 const formatAmount = (amount: number, type: PaymentType) => {
-  const formatted = currencyFormatter.format(amount)
-  return type === 'REFUND' ? `−${formatted}` : formatted
+  const formatted = formatCurrency(amount)
+  // member's view: a payment is money out (no sign), a refund comes back to them
+  return type === 'REFUND' ? `+${formatted}` : formatted
 }
 
 const formatShortDate = (dateStr: string | null) => {
@@ -119,14 +114,14 @@ const groupedPayments = computed(() => {
         </div>
         <div class="list pl">
           <div v-for="payment in group.items" :key="payment.id" class="list-row">
-            <span class="tile" :class="payment.type === 'INCOME' ? 'tile--mint' : 'tile--red'">
-              <svg v-if="payment.type === 'INCOME'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="12" y1="19" x2="12" y2="5" />
-                <polyline points="5 12 12 5 19 12" />
+            <span class="tile" :class="payment.type === 'REFUND' ? 'tile--mint' : 'tile--sky'">
+              <svg v-if="payment.type === 'REFUND'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 14 4 9 9 4" />
+                <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
               </svg>
-              <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <polyline points="19 12 12 19 5 12" />
+              <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <line x1="2" y1="10" x2="22" y2="10" />
               </svg>
             </span>
             <span class="list-row__main">
@@ -139,7 +134,7 @@ const groupedPayments = computed(() => {
               <span
                 class="amt"
                 :class="{ ref: payment.type === 'REFUND', off: payment.status !== 'COMPLETED' }"
-              >{{ payment.type === 'INCOME' ? '+' : '' }}{{ formatAmount(payment.amount, payment.type) }}</span>
+              >{{ formatAmount(payment.amount, payment.type) }}</span>
               <span
                 class="badge badge--dot"
                 :class="`badge-${getPaymentStatusDisplay(payment.status, payment.type).tone}`"
@@ -185,12 +180,12 @@ const groupedPayments = computed(() => {
 .pl .list-row { min-height: 68px; padding: 12px 16px; gap: 14px; }
 .tile { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; }
 .tile--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.tile--red { background: var(--color-error-light); color: var(--color-error-ink); }
+.tile--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 .t { display: block; font-size: 16px; font-weight: 600; }
 .sub { display: block; font-size: 13px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .side { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 .amt { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.amt.ref { color: var(--color-error-ink); }
+.amt.ref { color: var(--color-success-ink); }
 .amt.off { color: var(--color-text-secondary); text-decoration: line-through; font-weight: 600; }
 .more-btn { margin-top: 18px; }
 </style>

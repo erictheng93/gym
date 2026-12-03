@@ -219,6 +219,6 @@ onMounted(async () => {
 
 .salary-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.promo-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: 0 var(--space-lg); font-size: var(--fs-footnote); color: var(--color-text-secondary); }
+.promo-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: 14px 20px; border-top: 1px solid var(--color-divider); font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 .promo-foot b { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
 </style>

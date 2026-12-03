@@ -765,11 +765,6 @@ const getActionLabel = (action: string) => {
 </template>
 
 <style scoped>
-.makeup-page {
-  max-width: 1000px;
-  margin: 0 auto;
-}
-
 /* Header */
 .back-link {
   display: inline-flex;
@@ -807,6 +802,7 @@ const getActionLabel = (action: string) => {
 }
 
 .q-count {
+  white-space: nowrap;
   font-size: 13px;
   color: var(--color-text-secondary);
 }
@@ -836,7 +832,12 @@ const getActionLabel = (action: string) => {
 }
 
 .filter-select {
-  min-width: 140px;
+  width: auto;
+  min-width: 160px;
+}
+
+.result-count {
+  white-space: nowrap;
 }
 
 .result-count {

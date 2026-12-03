@@ -40,8 +40,10 @@ const loadJobTitle = async () => {
     // the API sends camelCase `permissionsConfig`; overlay it on the full module list so every checkbox has a slot
     const saved = jobTitle.permissionsConfig ?? {}
     const merged = createEmptyPermissions()
-    for (const [moduleKey, actions] of Object.entries(saved)) {
-      merged[moduleKey] = { ...merged[moduleKey], ...actions } as typeof merged[string]
+    for (const [moduleKey, actions] of Object.entries(saved) as [string, unknown][]) {
+      if (actions && typeof actions === 'object') {
+        merged[moduleKey] = { ...merged[moduleKey], ...actions } as typeof merged[string]
+      }
     }
     form.permissions_config = merged
   } catch (error) {

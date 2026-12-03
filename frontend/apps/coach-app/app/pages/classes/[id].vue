@@ -262,8 +262,6 @@ onMounted(async () => {
 .back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }
 .state-box { display: flex; justify-content: center; padding: 80px 20px; }
 .muted { color: var(--color-text-secondary); }
-.sec { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 0 12px; }
-.sec h2 { font-size: var(--fs-title-2); font-weight: 700; }
 
 .hero { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 22px; }
 .hero__top { display: flex; justify-content: space-between; align-items: center; align-self: stretch; }
@@ -294,13 +292,10 @@ onMounted(async () => {
 .lp { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
 .lp .ic { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; }
 .lp b { font-size: var(--fs-title-3); font-weight: 600; }
-.tone-lav { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
 .goal { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; }
 .goal + .goal { border-top: 1px solid var(--color-divider); }
 .goal i { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-style: normal; font-size: var(--fs-footnote); font-weight: 700; background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
 
-.dock { position: sticky; bottom: 0; z-index: 5; margin: 28px -20px 0; padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 10px; background: var(--color-bg-glass); backdrop-filter: saturate(180%) blur(24px); -webkit-backdrop-filter: saturate(180%) blur(24px); box-shadow: inset 0 0.5px 0 var(--color-border-strong); }
-.btn-xl { height: 52px; padding: 0 24px; font-size: 16px; }
 
 .sheet-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-end; }
 .sheet { width: 100%; max-height: 85vh; overflow-y: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }

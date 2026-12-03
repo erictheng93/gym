@@ -1,5 +1,8 @@
 <script setup lang="ts">
 const { isAuthenticated, isAuthChecking } = useMemberAuth()
+// Server never knows the session; match its loading screen until mounted to avoid a hydration mismatch
+const hydrated = ref(false)
+onMounted(() => { hydrated.value = true })
 
 const navItems = [
   { path: '/', icon: 'qr', label: '入場' },
@@ -17,7 +20,7 @@ const navItems = [
     </ClientOnly>
 
     <!-- Auth Loading Screen (prevents content flash) -->
-    <div v-if="isAuthChecking" class="auth-loading">
+    <div v-if="isAuthChecking || !hydrated" class="auth-loading">
       <div class="auth-loading-content">
         <div class="auth-loading-spinner" />
         <span class="auth-loading-text">載入中...</span>

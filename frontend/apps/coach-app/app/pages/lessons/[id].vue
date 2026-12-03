@@ -50,7 +50,7 @@
               </div>
               <p v-if="ex.notes" class="nt">{{ ex.notes }}</p>
             </div>
-            <div v-if="ex.sets || ex.reps" class="sr">{{ ex.sets || '-' }} × {{ ex.reps || '-' }}<small>組 × 次</small></div>
+            <div v-if="ex.sets || ex.reps" class="sr">{{ ex.sets && ex.reps ? `${ex.sets} × ${ex.reps}` : (ex.sets || ex.reps) }}<small>{{ ex.sets && ex.reps ? '組 × 次' : ex.sets ? '組' : '次' }}</small></div>
           </div>
         </section>
         <section v-if="plan.main_exercises?.length" class="card ph rise">
@@ -68,7 +68,7 @@
               </div>
               <p v-if="ex.notes" class="nt">{{ ex.notes }}</p>
             </div>
-            <div v-if="ex.sets || ex.reps" class="sr">{{ ex.sets || '-' }} × {{ ex.reps || '-' }}<small>組 × 次</small></div>
+            <div v-if="ex.sets || ex.reps" class="sr">{{ ex.sets && ex.reps ? `${ex.sets} × ${ex.reps}` : (ex.sets || ex.reps) }}<small>{{ ex.sets && ex.reps ? '組 × 次' : ex.sets ? '組' : '次' }}</small></div>
           </div>
         </section>
         <section v-if="plan.cooldown_exercises?.length" class="card ph rise">
@@ -86,7 +86,7 @@
               </div>
               <p v-if="ex.notes" class="nt">{{ ex.notes }}</p>
             </div>
-            <div v-if="ex.sets || ex.reps" class="sr">{{ ex.sets || '-' }} × {{ ex.reps || '-' }}<small>組 × 次</small></div>
+            <div v-if="ex.sets || ex.reps" class="sr">{{ ex.sets && ex.reps ? `${ex.sets} × ${ex.reps}` : (ex.sets || ex.reps) }}<small>{{ ex.sets && ex.reps ? '組 × 次' : ex.sets ? '組' : '次' }}</small></div>
           </div>
         </section>
 
@@ -292,8 +292,6 @@ onMounted(async () => {
 .edit { width: 48px; height: 48px; flex-shrink: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--color-accent-light); color: var(--color-accent); cursor: pointer; }
 .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 4px; }
 .meta .badge { height: 26px; padding: 0 12px; font-size: 13px; }
-.sec { margin: 28px 0 12px; }
-.sec h2 { font-size: 22px; font-weight: 700; color: var(--color-text-primary); }
 .goals { padding: 6px 20px; }
 .goal { display: flex; gap: 12px; align-items: flex-start; padding: 14px 0; font-size: 15px; color: var(--color-text-primary); }
 .goal + .goal { border-top: 1px solid var(--color-divider); }
@@ -303,9 +301,6 @@ onMounted(async () => {
 .ph__h i { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; }
 .ph__h b { font-size: 17px; font-weight: 700; color: var(--color-text-primary); }
 .ph__h span { margin-left: auto; font-size: 13px; color: var(--color-text-secondary); }
-.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
-.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.tone-peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
 .xr { display: flex; gap: 14px; padding: 14px 20px; position: relative; }
 .xr + .xr::before { content: ''; position: absolute; top: 0; left: 56px; right: 20px; height: 1px; background: var(--color-divider); }
 .n { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; margin-top: 2px; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent); }
@@ -330,5 +325,4 @@ onMounted(async () => {
 .add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 48px; border: 1.5px dashed var(--color-border-strong); border-radius: var(--radius-full); background: transparent; font: 600 14px/1 var(--font-body); color: var(--color-accent); cursor: pointer; }
 .form-actions { border-radius: 0; justify-content: stretch; }
 .form-actions .btn { flex: 1; }
-.btn-xl { height: 52px; padding: 0 24px; font-size: 16px; }
 </style>

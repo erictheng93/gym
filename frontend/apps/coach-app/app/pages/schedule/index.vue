@@ -90,6 +90,7 @@ const weekdayFormatter = new Intl.DateTimeFormat('zh-TW', { weekday: 'short' })
 const timeFormatter = new Intl.DateTimeFormat('zh-TW', {
   hour: '2-digit',
   minute: '2-digit',
+  hour12: false,
 })
 
 function getMonday(date: Date): Date {
@@ -302,10 +303,8 @@ onMounted(() => {
 .blk__m b { display: block; font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--color-text-primary); }
 .blk__m span { display: block; font-size: 13px; margin-top: 2px; opacity: 0.92; }
 .blk .badge { background: rgba(255, 255, 255, 0.7); color: inherit; }
+.dark .blk .badge { background: rgba(255, 255, 255, 0.14); }
+.dark .none { border-color: rgba(255, 255, 255, 0.24); }
 .blk--x .blk__m b { text-decoration: line-through; }
 .none { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: var(--radius-xl); border: 1.5px dashed var(--color-border-strong); font-size: 14px; color: var(--color-text-secondary); }
-.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
-.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.tone-rose { background: linear-gradient(180deg, #ffd6d2 0%, #ffecea 100%); color: #92403a; }
-.tone-gray { background: linear-gradient(180deg, #e6e6eb 0%, #f2f2f6 100%); color: #5f5f66; }
 </style>

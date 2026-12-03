@@ -1,11 +1,6 @@
 <script lang="ts">
 import { STATUS } from '~/constants'
 
-const dashboardCurrencyFormatter = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  maximumFractionDigits: 0
-})
 
 const dashboardHeaderDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   month: 'long',
@@ -23,6 +18,7 @@ const CONTRACT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }
 </script>
 
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGES } from '~/constants'
 import { useTenant } from '~/composables/useTenant'
 import { useHomeDashboard, EMPTY_HOME_DASHBOARD, type HomeDashboard } from '~/composables/useHomeDashboard'
@@ -46,8 +42,8 @@ const quotaRows = computed(() => {
 
 const dashboard = ref<HomeDashboard>(EMPTY_HOME_DASHBOARD)
 const stats = computed(() => dashboard.value)
-const recentMembers = computed(() => dashboard.value.recentMembers)
-const recentContracts = computed(() => dashboard.value.recentContracts)
+const recentMembers = computed(() => dashboard.value.recentMembers.slice(0, 4))
+const recentContracts = computed(() => dashboard.value.recentContracts.slice(0, 4))
 const isLoading = ref(true)
 
 // Greeting based on time
@@ -79,6 +75,7 @@ onMounted(() => {
 })
 
 const activeRate = computed(() => stats.value.members.total ? Math.round(stats.value.members.active / stats.value.members.total * 100) : 0)
+const newShare = computed(() => stats.value.members.total ? Math.round(stats.value.members.newThisMonth / stats.value.members.total * 100) : 0)
 const RING_LENGTH = 263.9
 const ringOffset = computed(() => RING_LENGTH * (1 - activeRate.value / 100))
 const avatarTones = ['', 'avatar--lavender', 'avatar--mint', 'avatar--peach']
@@ -90,9 +87,6 @@ const formatShortDate = (dateStr: string | null | undefined) => {
 
 const todayFormatted = computed(() => dashboardHeaderDateFormatter.format(new Date()))
 
-const formatCurrency = (amount: number) => {
-  return dashboardCurrencyFormatter.format(amount)
-}
 
 const getStatusBadge = (status: string) => {
   return CONTRACT_STATUS_BADGE_MAP[status] || { label: status, class: '' }
@@ -132,7 +126,7 @@ const getStatusBadge = (status: string) => {
         </div>
       </section>
 
-      <section class="card card-pad span-3 rise" style="--i:2">
+      <section class="card card-pad span-3 rise stat-card" style="--i:2">
         <div class="stat">
           <span class="stat__label">
             <span class="stat__icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg></span>{{ PAGES.DASHBOARD.TOTAL_MEMBERS }}
@@ -140,9 +134,13 @@ const getStatusBadge = (status: string) => {
           <span class="stat__value">{{ stats.members.total }}</span>
           <span><span class="delta delta--up">↑ {{ stats.members.newThisMonth }}</span> <span class="caption">{{ PAGES.DASHBOARD.NEW_THIS_MONTH }}</span></span>
         </div>
+        <div class="member-split">
+          <div class="progress"><span :style="{ width: `${100 - newShare}%` }" /></div>
+          <div class="caption quota-caption"><span>既有 {{ stats.members.total - stats.members.newThisMonth }}</span><span>本月新增 {{ stats.members.newThisMonth }}</span></div>
+        </div>
       </section>
 
-      <section class="card card-pad span-3 rise" style="--i:3">
+      <section class="card card-pad span-3 rise stat-card" style="--i:3">
         <span class="stat__label">
           <span class="stat__icon success-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 11 3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg></span>{{ PAGES.DASHBOARD.ACTIVE_MEMBERS }}
         </span>
@@ -158,7 +156,7 @@ const getStatusBadge = (status: string) => {
         </div>
       </section>
 
-      <section class="card card-pad span-4 rise" style="--i:4">
+      <section class="card card-pad span-4 rise todo-card" style="--i:4">
         <div class="card__header"><h2 class="card__title">待處理</h2></div>
         <div class="todo">
           <NuxtLink to="/contracts" class="list-row list-row--interactive todo-row">
@@ -223,13 +221,17 @@ const getStatusBadge = (status: string) => {
 </template>
 
 <style scoped>
-.hero-revenue { display: flex; flex-direction: column; justify-content: space-between; min-height: 228px; padding: var(--space-xl); }
+.stat-card { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+.member-split { display: flex; flex-direction: column; gap: 6px; }
+.todo-card { display: flex; flex-direction: column; }
+.todo-card .quota-row { margin-top: auto; padding-top: 16px; }
+.hero-revenue { display: flex; flex-direction: column; justify-content: space-between; min-height: 200px; padding: var(--space-xl); }
 .hero-icon { background: rgba(255, 255, 255, 0.12); color: #fff; } /* on the ink card, intentionally light */
 .success-icon { background: var(--color-success-light); color: var(--color-success-ink); }
 .hero-split { display: flex; gap: 40px; padding-top: 16px; margin-top: 20px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
 .hero-split div { display: flex; flex-direction: column; gap: 2px; }
 .hero-split strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ring-wrap { display: flex; align-items: center; gap: 20px; margin-top: 8px; }
+.ring-wrap { display: flex; align-items: center; gap: 20px; margin-block: auto; }
 .ring-center { position: relative; width: 96px; height: 96px; flex-shrink: 0; }
 .ring-center svg { transform: rotate(-90deg); }
 .ring-center span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }

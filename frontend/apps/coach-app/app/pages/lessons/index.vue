@@ -217,16 +217,10 @@ onBeforeUnmount(() => {
 .pl .list-row { min-height: 92px; padding: 14px 8px 14px 16px; --divider-inset: 84px; gap: 8px; }
 .row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .ic { width: 52px; height: 52px; border-radius: 16px; flex-shrink: 0; display: grid; place-items: center; }
-.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
-.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.tone-peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
-.tone-rose { background: linear-gradient(180deg, #ffd6d2 0%, #ffecea 100%); color: #92403a; }
 .t { display: block; font-size: 16px; font-weight: 600; line-height: 1.3; color: var(--color-text-primary); }
 .m { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; font-size: 13px; color: var(--color-text-secondary); }
 .m .badge { height: 20px; font-size: 11px; padding: 0 8px; }
 .o { display: block; margin-top: 4px; font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .act { width: 44px; height: 44px; flex-shrink: 0; background: var(--color-error-light); color: var(--color-error-ink); }
 .act--copy { background: var(--color-accent-light); color: var(--color-accent); }
-.loadmore { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 52px; margin-top: 16px; border: 0; border-radius: var(--radius-full); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); font: 600 15px/1 var(--font-body); color: var(--color-accent); cursor: pointer; }
-.loadmore span { font-weight: 500; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 </style>

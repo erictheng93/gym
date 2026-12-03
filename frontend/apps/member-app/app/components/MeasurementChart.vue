@@ -77,8 +77,19 @@ const points = computed(() => chartData.value.map((d, i) => ({
   x: padL.value + (i / (chartData.value.length - 1)) * (W.value - 10 - padL.value),
   y: bottom.value - ((d.value - minValue.value) / range.value) * (bottom.value - top.value),
 })))
-const pathD = computed(() => points.value.length < 2 ? '' : 'M ' + points.value.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L '))
-const areaD = computed(() => pathD.value ? `${pathD.value} L ${points.value.at(-1)!.x.toFixed(1)},${bottom.value} L ${padL.value},${bottom.value} Z` : '')
+// No chart lib in member-app: Catmull-Rom (tension 1/6) as cubic beziers, same curve as the approved preview
+const pathD = computed(() => {
+  const p = points.value
+  if (p.length < 2) return ''
+  const f = (n: number) => n.toFixed(1)
+  let d = `M${f(p[0]!.x)},${f(p[0]!.y)}`
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[Math.max(i - 1, 0)]!, b = p[i]!, c = p[i + 1]!, e = p[Math.min(i + 2, p.length - 1)]!
+    d += `C${f(b.x + (c.x - a.x) / 6)},${f(b.y + (c.y - a.y) / 6)} ${f(c.x - (e.x - b.x) / 6)},${f(c.y - (e.y - b.y) / 6)} ${f(c.x)},${f(c.y)}`
+  }
+  return d
+})
+const areaD = computed(() => pathD.value ? `${pathD.value}L${points.value.at(-1)!.x.toFixed(1)},${bottom.value} L ${padL.value},${bottom.value} Z` : '')
 const lastPt = computed(() => points.value.at(-1))
 const ticks = computed(() => [0, 1, 2].map((i) => {
   const y = top.value + ((bottom.value - top.value) * i) / 2

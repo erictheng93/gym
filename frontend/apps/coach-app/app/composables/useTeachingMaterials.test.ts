@@ -507,7 +507,7 @@ describe('useTeachingMaterials', () => {
       expect(mockFetch).toHaveBeenCalledWith(
         'http://localhost:8056/api/coach/teaching-materials/mat-1',
         expect.objectContaining({
-          method: 'PUT',
+          method: 'PATCH',
           headers: { 'X-Coach-Token': 'test-token' },
           body: {
             name: '啞鈴側平舉',

@@ -15,7 +15,7 @@ vi.mock('chart.js', () => {
     destroy = vi.fn()
     constructor(_ctx: unknown, public config: any) { chartInstances.push(this) }
   }
-  return { Chart: MockChart }
+  return { Chart: MockChart, BarController: {}, LineController: {} }
 })
 vi.mock('~/composables/useCharts', () => ({}))
 

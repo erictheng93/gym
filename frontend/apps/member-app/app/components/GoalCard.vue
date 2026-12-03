@@ -34,7 +34,7 @@ const dashOffset = computed(() => CIRCUMFERENCE * (1 - progress.value / 100))
 
 const targetDescription = computed(() => {
   const target = props.goal.target_value
-  return (target?.description as string) || '-'
+  return (target?.description as string) || props.goal.notes || '-'
 })
 
 const handleClick = () => {

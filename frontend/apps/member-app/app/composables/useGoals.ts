@@ -26,6 +26,25 @@ export interface Goal {
   updated_at: string
 }
 
+/** API returns camelCase wrapped as data.goal(s); older shape is flat snake_case. Accept both. */
+export function toGoal(raw: any): Goal {
+  return {
+    ...raw,
+    goal_type: raw.goal_type ?? raw.goalType,
+    target_value: raw.target_value ?? raw.targetValue ?? {},
+    current_value: raw.current_value ?? raw.currentValue ?? null,
+    start_date: raw.start_date ?? raw.startDate,
+    target_date: raw.target_date ?? raw.targetDate ?? null,
+    created_at: raw.created_at ?? raw.createdAt,
+    updated_at: raw.updated_at ?? raw.updatedAt,
+  } as Goal
+}
+
+const unwrapGoals = (data: any): Goal[] =>
+  (Array.isArray(data) ? data : data?.goals ?? []).map(toGoal)
+const unwrapGoal = (data: any): Goal | undefined =>
+  data ? toGoal(data.goal ?? data) : undefined
+
 interface GoalResult {
   success: boolean
   message: string
@@ -34,7 +53,7 @@ interface GoalResult {
 
 interface GoalsResponse {
   success: boolean
-  data: Goal[]
+  data: Goal[] | { goals: Goal[] }
 }
 
 export const useGoals = () => {
@@ -86,11 +105,12 @@ export const useGoals = () => {
           headers: getAuthHeader(),
         })
 
+        const list = response.success ? unwrapGoals(response.data) : []
         if (response.success) {
-          goals.value = response.data
-          await setCache(cacheKey, response.data, CACHE_TTL)
+          goals.value = list
+          await setCache(cacheKey, list, CACHE_TTL)
         }
-        return response.data
+        return list
       } catch (error) {
         if (!isRetryableError(error)) return []
         // Try cached data on network error
@@ -119,7 +139,7 @@ export const useGoals = () => {
           headers: getAuthHeader(),
         })
 
-        return response.success ? response.data : null
+        return response.success ? unwrapGoal(response.data) ?? null : null
       } catch {
         return null
       }
@@ -148,11 +168,10 @@ export const useGoals = () => {
         body: data,
       })
 
-      if (response.success && response.data) {
-        goals.value.unshift(response.data)
-      }
+      const goal = response.success ? unwrapGoal(response.data) : undefined
+      if (goal) goals.value.unshift(goal)
 
-      return response
+      return { ...response, data: goal }
     } catch (error: unknown) {
       return {
         success: false,
@@ -185,14 +204,15 @@ export const useGoals = () => {
         body: data,
       })
 
-      if (response.success && response.data) {
+      const goal = response.success ? unwrapGoal(response.data) : undefined
+      if (goal) {
         const index = goals.value.findIndex(g => g.id === id)
         if (index !== -1) {
-          goals.value[index] = response.data
+          goals.value[index] = goal
         }
       }
 
-      return response
+      return { ...response, data: goal }
     } catch (error: unknown) {
       return {
         success: false,

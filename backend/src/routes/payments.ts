@@ -228,7 +228,7 @@ app.get('/', async (c) => {
       .leftJoin(members, eq(payments.memberId, members.id))
       .leftJoin(contracts, eq(payments.contractId, contracts.id))
       .where(whereCondition)
-      .orderBy(desc(payments.createdAt))
+      .orderBy(desc(payments.paymentDate), desc(payments.createdAt))
       .limit(limit)
       .offset(offset),
   ]);

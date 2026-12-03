@@ -4,16 +4,10 @@ const DISCOUNT_TYPE_OPTIONS = [
   { value: 'FIXED', label: '固定金額折扣' }
 ]
 
-const COUPON_PLAN_NUMBER_FORMATTER = new Intl.NumberFormat('zh-TW')
-
-const formatPrice = (price?: number | null) => {
-  if (price === undefined || price === null) return '0'
-  return COUPON_PLAN_NUMBER_FORMATTER.format(price)
-}
 </script>
 
 <script setup lang="ts">
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { toLocalDateString, formatCurrency } from '@gym-nexus/shared/utils'
 /**
  * 新增優惠券頁面
  */
@@ -194,22 +188,23 @@ const handleSubmit = async () => {
               :error="errors.discountValue"
             />
 
-            <FormInput
-              v-model="form.minPurchase"
-              label="最低消費門檻 (NT$)"
-              type="number"
-              placeholder="0 表示無門檻"
-              :min="0"
-            />
+            <div class="field">
+              <label class="field__label" for="minpurchase-f">最低消費門檻</label>
+              <div class="prefix-wrap">
+                <b>NT$</b>
+                <input id="minpurchase-f" :value="form.minPurchase" type="number" class="input" placeholder="0 表示無門檻" min="0" @input="form.minPurchase = Number(($event.target as HTMLInputElement).value)" />
+              </div>
+              <span class="field__hint">0 表示無門檻</span>
+            </div>
 
-            <FormInput
-              v-if="form.discountType === 'PERCENTAGE'"
-              v-model="form.maxDiscount"
-              label="折扣上限 (NT$)"
-              type="number"
-              placeholder="留空表示無上限"
-              :min="0"
-            />
+            <div v-if="form.discountType === 'PERCENTAGE'" class="field">
+              <label class="field__label" for="maxdiscount-f">折扣上限</label>
+              <div class="prefix-wrap">
+                <b>NT$</b>
+                <input id="maxdiscount-f" :value="form.maxDiscount" type="number" class="input" placeholder="留空表示無上限" min="0" @input="form.maxDiscount = ($event.target as HTMLInputElement).value === '' ? null : Number(($event.target as HTMLInputElement).value)" />
+              </div>
+              <span class="field__hint">僅百分比折扣適用，留空表示無上限</span>
+            </div>
           </div>
         </section>
 
@@ -268,7 +263,7 @@ const handleSubmit = async () => {
                 @change="togglePlan(plan.id, ($event.target as HTMLInputElement).checked)"
               />
               <b>{{ plan.name }}</b>
-              <span>NT$ {{ formatPrice(plan.price) }}</span>
+              <span>{{ formatCurrency(plan.price ?? 0) }}</span>
             </label>
           </div>
         </section>
@@ -292,25 +287,16 @@ const handleSubmit = async () => {
 
       <aside class="span-4 side-sticky" aria-label="即時預覽">
         <p class="eyebrow">即時預覽</p>
-        <div class="ticket-wrap">
-          <article class="ticket">
-            <div :class="['stub', { 'stub--fixed': form.discountType !== 'PERCENTAGE' }]">
-              <span v-if="form.discountType === 'PERCENTAGE'" class="display-number">{{ form.discountValue || 0 }}<small>%</small></span>
-              <span v-else class="display-number"><small class="pre">NT$</small>{{ formatPrice(Number(form.discountValue) || 0) }}</span>
-              <span class="stub__cap">{{ form.discountType === 'PERCENTAGE' ? '折扣' : '折抵' }}</span>
-            </div>
-            <div class="ticket__body">
-              <div class="ticket__name">{{ form.name || '優惠券名稱' }}</div>
-              <code class="code">{{ form.code || '—' }}</code>
-              <div class="ticket__foot">
-                <span>{{ previewDate(form.validFrom) }} ~ {{ previewDate(form.validUntil) }}</span>
-              </div>
-            </div>
-          </article>
-        </div>
+        <MarketingCouponTicket size="sm" :discount-type="form.discountType" :discount-value="Number(form.discountValue) || 0">
+          <div class="ticket__name">{{ form.name || '優惠券名稱' }}</div>
+          <code class="code">{{ form.code || '—' }}</code>
+          <div class="ticket__foot">
+            <span>{{ previewDate(form.validFrom) }} ~ {{ previewDate(form.validUntil) }}</span>
+          </div>
+        </MarketingCouponTicket>
         <section class="card card-pad">
           <div class="mini-meta">
-            <div><span>最低消費</span><b>NT$ {{ formatPrice(Number(form.minPurchase) || 0) }}</b></div>
+            <div><span>最低消費</span><b>{{ formatCurrency(Number(form.minPurchase) || 0) }}</b></div>
             <div><span>總使用上限</span><b>{{ form.usageLimit ? `${form.usageLimit} 次` : '無限制' }}</b></div>
             <div><span>每人上限</span><b>{{ form.usageLimitPerMember || 1 }} 次</b></div>
             <div><span>適用方案</span><b>{{ selectedPlanNames }}</b></div>
@@ -323,6 +309,9 @@ const handleSubmit = async () => {
 
 <style scoped>
 .form-wrap { align-items: start; }
+.prefix-wrap { position: relative; }
+.prefix-wrap b { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: var(--fs-callout); color: var(--color-text-secondary); font-weight: 600; pointer-events: none; }
+.prefix-wrap .input { padding-left: 50px; }
 .side-sticky { position: sticky; top: 24px; display: flex; flex-direction: column; gap: var(--card-gap); }
 .field__row { display: flex; gap: 8px; }
 .input.mono { font-family: var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
@@ -352,33 +341,6 @@ const handleSubmit = async () => {
 .mini-meta { display: grid; gap: 10px; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 .mini-meta div { display: flex; justify-content: space-between; gap: 12px; }
 .mini-meta b { color: var(--color-text-primary); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
-
-.ticket-wrap { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 5%)) drop-shadow(0 10px 22px rgb(0 0 0 / 7%)); }
-.ticket {
-  --stub: 120px;
-  --ink: var(--pastel-mint-ink);
-  --bg: var(--pastel-mint);
-  position: relative;
-  display: grid;
-  grid-template-columns: var(--stub) minmax(0, 1fr);
-  min-height: 156px;
-  border-radius: 22px;
-  background: var(--bg) 0 0 / var(--stub) 100% no-repeat, var(--color-bg-primary);
-  mask:
-    radial-gradient(circle 11px at var(--stub) 0, #0000 98%, #000) 0 0 / 100% 51% no-repeat,
-    radial-gradient(circle 11px at var(--stub) 100%, #0000 98%, #000) 0 100% / 100% 51% no-repeat;
-}
-.ticket::after { content: ''; position: absolute; left: var(--stub); top: 18px; bottom: 18px; border-left: 2px dashed var(--color-text-quaternary); transform: translateX(-1px); }
-.stub { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 12px; color: var(--ink); text-align: center; }
-.stub .display-number { font-size: 46px; letter-spacing: -0.05em; }
-.stub .display-number small { opacity: 0.75; margin-left: 2px; }
-.stub .display-number small.pre { display: block; margin: 0 0 4px; font-size: 13px; letter-spacing: 0.06em; opacity: 0.8; }
-.stub--fixed .display-number { font-size: 36px; line-height: 1; }
-.stub__cap { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
-.ticket__body { padding: 18px 20px 16px 24px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ticket__name { font-size: var(--fs-title-3); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
-.code { display: inline-block; align-self: flex-start; font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; padding: 3px 10px; border-radius: 8px; background: var(--color-bg-tertiary); color: var(--color-accent-pressed); }
-.ticket__foot { margin-top: auto; font-size: var(--fs-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1100px) {
   .form-wrap > * { grid-column: 1 / -1; }

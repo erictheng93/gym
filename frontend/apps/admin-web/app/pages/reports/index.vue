@@ -1,16 +1,20 @@
 <script lang="ts">
-const currencyFormatter = new Intl.NumberFormat('zh-TW', { style: 'currency', currency: 'TWD', minimumFractionDigits: 0 })
 const numberFormatter = new Intl.NumberFormat('zh-TW')
 </script>
 
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGES } from '~/constants'
 import { useReports } from '~/composables/useReports'
 import type { RevenueReport, MemberGrowthReport, ExpiringContract, MemberActivityReport, RevenueTrendPoint, ExportableReport, ExportFormat } from '~/composables/useReports'
 import { toLocalDateString } from '~/utils/date'
-import { Chart } from 'chart.js'
+import { Chart, BarController } from 'chart.js'
 import '~/composables/useCharts' // registers chart.js parts
-import { withAlpha, chartColors, softChartOptions, roundedBar, valueLabels } from '~/utils/chartTheme'
+import { withAlpha, chartColors, softChartOptions, roundedBar, valueLabels, onThemeChange } from '~/utils/chartTheme'
+
+definePageMeta({
+  middleware: 'auth'
+})
 
 const { branches, fetchBranches } = useBranches()
 const {
@@ -163,7 +167,6 @@ const handleDownload = async (type: ExportableReport, format: ExportFormat) => {
   }
 }
 
-const formatCurrency = (value: number) => currencyFormatter.format(value)
 
 const formatNumber = (value: number) => numberFormatter.format(value)
 
@@ -178,6 +181,7 @@ const deltaText = (v: number) => `${v >= 0 ? '↑' : '↓'} ${Math.abs(v).toFixe
 
 // 營收趨勢 chart sits on the ink card: light labels, last month in accent gradient, others faded
 const trendCanvas = ref<HTMLCanvasElement | null>(null)
+Chart.register(BarController) // useCharts registers elements/scales only
 let trendChart: Chart | null = null
 const INK_TEXT = 'rgba(245, 245, 247, 0.62)'
 const wan = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}萬` : formatNumber(v))
@@ -212,6 +216,7 @@ const renderTrend = () => {
   } as any)
 }
 watch(revenueByMonth, () => nextTick(renderTrend))
+onThemeChange(() => renderTrend())
 onUnmounted(() => trendChart?.destroy())
 
 watch([selectedBranch, selectedPeriod], () => {
@@ -278,7 +283,7 @@ onMounted(async () => {
             <span class="caption ink-caption">對比上期</span>
           </div>
           <div class="hero-number">
-            <span class="display-number">{{ formatNumber(stats.revenue) }}<small>TWD</small></span>
+            <span class="display-number"><small class="cur">NT$</small>{{ formatNumber(stats.revenue) }}</span>
             <span :class="['delta', deltaClass(stats.revenueChange)]">{{ deltaText(stats.revenueChange) }}</span>
           </div>
         </div>

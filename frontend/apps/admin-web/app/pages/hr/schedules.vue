@@ -903,6 +903,11 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
   background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.7) 0 4px, rgba(255, 255, 255, 0.25) 4px 8px);
 }
 
+:global(.dark) .brk,
+:global([data-theme='dark']) .brk {
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0 4px, rgba(255, 255, 255, 0.08) 4px 8px);
+}
+
 .now {
   position: absolute;
   top: 0;

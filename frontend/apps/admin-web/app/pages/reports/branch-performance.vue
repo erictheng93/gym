@@ -1,14 +1,19 @@
 <script lang="ts">
-const currencyFormatter = new Intl.NumberFormat('zh-TW', { style: 'currency', currency: 'TWD', minimumFractionDigits: 0 })
+const shortName = (n: string) => n.replace(/^Gym Nexus\s*/, '')
 const numberFormatter = new Intl.NumberFormat('zh-TW')
 </script>
 
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 import { MESSAGES } from '~/constants'
 import { useReports } from '~/composables/useReports'
 import type { BranchPerformanceReport } from '~/composables/useReports'
-import { chartColors, withAlpha, roundedBar, softChartOptions, valueLabels } from '~/utils/chartTheme'
+import { chartColors, withAlpha, roundedBar, softChartOptions, valueLabels, onThemeChange } from '~/utils/chartTheme'
 import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip } from 'chart.js'
+
+definePageMeta({
+  middleware: 'auth'
+})
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
 
@@ -33,7 +38,7 @@ const renderChart = () => {
     type: 'bar',
     data: {
       // two-line category label: name + growth vs previous period
-      labels: rows.map(b => [b.branch_name, formatPercent(b.growth.revenue_change)]),
+      labels: rows.map(b => [shortName(b.branch_name), formatPercent(b.growth.revenue_change)]),
       datasets: [{
         label: '營收',
         data: rows.map(b => b.current_period.revenue),
@@ -47,7 +52,7 @@ const renderChart = () => {
       plugins: { tooltip: { callbacks: { label: (ctx: any) => formatCurrency(ctx.parsed.x) } } },
       scales: {
         x: { beginAtZero: true, ticks: { display: false } },
-        y: { grid: { display: false } }
+        y: { grid: { display: false }, ticks: { autoSkip: false } }
       }
     }),
     plugins: [valueLabels(formatCurrency)]
@@ -68,7 +73,6 @@ const loadReport = async () => {
   renderChart()
 }
 
-const formatCurrency = (value: number) => currencyFormatter.format(value)
 
 const formatPercent = (value: number) => {
   const prefix = value > 0 ? '+' : ''
@@ -102,6 +106,7 @@ watch([selectedBranch, selectedPeriod], () => {
   loadReport()
 })
 
+onThemeChange(() => renderChart())
 onBeforeUnmount(() => chart?.destroy())
 
 onMounted(async () => {
@@ -165,7 +170,7 @@ onMounted(async () => {
         <div>
           <span class="eyebrow">總營收</span>
           <div class="hero-number">
-            <span class="display-number">{{ formatNumber(report.summary.total_revenue) }}<small>TWD</small></span>
+            <span class="display-number"><small class="cur">NT$</small>{{ formatNumber(report.summary.total_revenue) }}</span>
           </div>
           <div class="hero-sub">
             <span class="delta" :class="report.summary.total_revenue_growth >= 0 ? 'delta--up' : 'delta--down'">
@@ -210,11 +215,11 @@ onMounted(async () => {
             <tbody>
               <tr v-for="branch in report.data" :key="branch.branch_id">
                 <td><span class="rank" :class="{ top: branch.rank <= 3 }">{{ branch.rank }}</span></td>
-                <td class="strong">{{ branch.branch_name }}</td>
+                <td class="strong">{{ shortName(branch.branch_name) }}</td>
                 <td class="col-num strong">{{ formatCurrency(branch.current_period.revenue) }}</td>
                 <td class="col-num">
-                  <span class="delta" :class="branch.growth.revenue_change >= 0 ? 'delta--up' : 'delta--down'">
-                    {{ branch.growth.revenue_change >= 0 ? '↑' : '↓' }} {{ Math.abs(branch.growth.revenue_change).toFixed(1) }}%
+                  <span class="delta" :class="branch.growth.revenue_change > 0 ? 'delta--up' : branch.growth.revenue_change < 0 ? 'delta--down' : ''">
+                    {{ branch.growth.revenue_change > 0 ? '↑ ' : branch.growth.revenue_change < 0 ? '↓ ' : '' }}{{ Math.abs(branch.growth.revenue_change).toFixed(1) }}%
                   </span>
                 </td>
                 <td class="col-num">{{ formatNumber(branch.current_period.new_members) }}</td>
@@ -232,7 +237,7 @@ onMounted(async () => {
           <p class="eyebrow">{{ group.title }}</p>
           <div v-for="item in group.items" :key="item.branch_id" class="rk__row">
             <span class="medal" :class="`medal--${Math.min(item.rank, 4)}`">{{ item.rank }}</span>
-            <span class="rk__n">{{ item.branch_name }}</span>
+            <span class="rk__n">{{ shortName(item.branch_name) }}</span>
             <b class="num" :class="group.signed ? (item.value >= 0 ? 'pos' : 'neg') : ''">{{ group.format(item.value) }}</b>
           </div>
         </div>

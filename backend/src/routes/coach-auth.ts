@@ -1,6 +1,7 @@
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
+import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { verify, hash } from '@node-rs/argon2';
@@ -178,6 +179,10 @@ app.post(
         message: '帳號已停用',
         code: 'ACCOUNT_INACTIVE',
       }, 403);
+    }
+
+    if (await isTenantBlocked(employee.tenantId)) {
+      return c.json(TENANT_BLOCKED_RESPONSE, 403);
     }
 
     // Get user record for password verification

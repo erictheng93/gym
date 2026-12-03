@@ -65,8 +65,8 @@
           </span>
           <span class="sub">{{ student.member_code }} · {{ formatPhone(student.phone ?? '') }}</span>
           <span class="meta">
-            <span><b>{{ student.completed_classes }}</b> 堂</span>
-            <span><b>{{ student.active_contracts }}</b> 合約</span>
+            <span v-if="student.completed_classes != null"><b>{{ student.completed_classes }}</b> 堂</span>
+            <span v-if="contractLine(student)">{{ contractLine(student) }}</span>
             <span v-if="student.current_goal" class="badge badge-success">{{ getGoalText(student.current_goal) }}</span>
           </span>
         </span>
@@ -166,6 +166,14 @@ const formatPhone = (phone: string) => {
   return phone.replace(/(\d{4})(\d{3})(\d{3})/, '$1-XXX-$3')
 }
 
+const contractLine = (student: { active_contracts?: unknown }) => {
+  const list = student.active_contracts
+  if (!Array.isArray(list) || !list.length) return ''
+  const c = list[0] as { plan_name?: string; end_date?: string; remaining_counts?: number | null }
+  const tail = c.remaining_counts != null ? `剩 ${c.remaining_counts} 堂` : c.end_date ? `${formatDate(c.end_date)} 到期` : ''
+  const extra = list.length > 1 ? `（+${list.length - 1}）` : ''
+  return [c.plan_name, tail].filter(Boolean).join(' · ') + extra
+}
 const getGoalText = (goalType: string) => GOAL_TEXTS[goalType] || goalType
 
 onBeforeUnmount(() => {
@@ -202,6 +210,4 @@ onMounted(() => {
 .meta b { font-weight: 600; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
 .stu .badge { height: 20px; padding: 0 8px; font-size: 11px; }
 
-.loadmore { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 52px; margin-top: 16px; border: 0; border-radius: var(--radius-full); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); font: 600 15px/1 var(--font-body); color: var(--color-accent); cursor: pointer; }
-.loadmore span { font-weight: 500; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 </style>

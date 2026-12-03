@@ -315,7 +315,7 @@ const onBooked = async () => {
 .banner .lbl { display: block; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
 .banner__pair { display: flex; gap: 36px; }
 
-.dl { display: grid; grid-template-columns: auto 1fr; gap: 0 24px; margin: 0; padding: 0 20px 8px; }
+.dl { display: grid; grid-template-columns: auto 1fr; gap: 0; margin: 0; padding: 0 20px 8px; }
 .dl dt, .dl dd { margin: 0; padding: 12px 0; min-height: 46px; display: flex; align-items: center; }
 .dl dt { padding-right: 24px; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 .dl dd { justify-content: flex-end; font-weight: 500; text-align: right; }

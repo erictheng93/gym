@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, watch, onMounted } from 'vue'
-import BranchDetail from './[branchId].vue'
+import BranchDetail from './[branchId]/index.vue'
 import BranchEdit from './[branchId]/edit.vue'
 import FormField from '../../../../../packages/ui/components/form/FormField.vue'
 import FormInput from '../../../../../packages/ui/components/form/FormInput.vue'

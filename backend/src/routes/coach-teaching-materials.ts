@@ -121,6 +121,7 @@ const createMaterialSchema = z.object({
   description: z.string().optional(),
   file_id: z.string().uuid().optional(),
   video_url: z.string().url().optional(),
+  thumbnail_url: z.string().url().max(500).optional(),
   muscle_groups: z.array(z.string()).optional().default([]),
   equipment: z.array(z.string()).optional().default([]),
   difficulty: z.string().optional(),
@@ -135,6 +136,7 @@ const updateMaterialSchema = z.object({
   description: z.string().optional(),
   file_id: z.string().uuid().optional().nullable(),
   video_url: z.string().url().optional().nullable(),
+  thumbnail_url: z.string().url().max(500).optional().nullable(),
   muscle_groups: z.array(z.string()).optional(),
   equipment: z.array(z.string()).optional(),
   difficulty: z.string().optional(),
@@ -569,6 +571,7 @@ app.post(
         description: data.description,
         fileId: data.file_id,
         videoUrl: data.video_url,
+        thumbnailUrl: data.thumbnail_url,
         muscleGroups: data.muscle_groups,
         equipment: data.equipment,
         difficulty: data.difficulty,
@@ -614,6 +617,7 @@ app.patch(
     if (data.description !== undefined) updateData.description = data.description;
     if (data.file_id !== undefined) updateData.fileId = data.file_id;
     if (data.video_url !== undefined) updateData.videoUrl = data.video_url;
+    if (data.thumbnail_url !== undefined) updateData.thumbnailUrl = data.thumbnail_url;
     if (data.muscle_groups !== undefined) updateData.muscleGroups = data.muscle_groups;
     if (data.equipment !== undefined) updateData.equipment = data.equipment;
     if (data.difficulty !== undefined) updateData.difficulty = data.difficulty;

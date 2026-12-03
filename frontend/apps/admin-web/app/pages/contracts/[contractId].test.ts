@@ -142,7 +142,7 @@ describe('contracts/[contractId].vue', () => {
     expect(text).toContain('王小明')
     expect(text).toContain('M0001')
     expect(text).toContain('年卡')
-    expect(text).toContain('NT$ 30,000')
+    expect(text).toContain('NT$30,000')
     expect(text).toContain('信義店')
     expect(text).toContain('林業務')
     expect(text).toContain('12 ' + PAGES.CONTRACTS.MONTHS)
@@ -226,7 +226,7 @@ describe('contracts/[contractId].vue', () => {
     // endDate 2027-11-01 is in the future: the renewal starts the next day, at the plan's current price
     const { message } = mockConfirm.mock.calls[0]![0]
     expect(message).toContain('2027年11月2日')
-    expect(message).toContain('NT$ 30,000')
+    expect(message).toContain('NT$30,000')
     expect(contractsApi.renewContract).toHaveBeenCalledWith(CONTRACT_ID)
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_RENEWED)
     expect(mockPush).toHaveBeenCalledWith('/contracts/renewal-draft')

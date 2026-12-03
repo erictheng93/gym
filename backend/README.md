@@ -4,9 +4,9 @@ Modern REST API for Gym Nexus built with Hono.js and Drizzle ORM.
 
 ## Tech Stack
 
-- **Runtime:** Node.js 22
+- **Runtime:** Node.js 22 (production image); [bun](https://bun.sh/) for package management and scripts
 - **Framework:** [Hono.js](https://hono.dev/) v4.x - Fast, lightweight web framework
-- **ORM:** [Drizzle](https://orm.drizzle.team/) v0.38.x - Type-safe PostgreSQL access
+- **ORM:** [Drizzle](https://orm.drizzle.team/) ^0.45 - Type-safe PostgreSQL access
 - **Auth:** [Lucia](https://lucia-auth.com/) v3.x (staff) + JWT (member/coach)
 - **Database:** PostgreSQL 17 + PostGIS 3.4
 
@@ -14,7 +14,7 @@ Modern REST API for Gym Nexus built with Hono.js and Drizzle ORM.
 
 ```bash
 # Install dependencies
-pnpm install
+bun install
 
 # Copy environment file
 cp .env.example .env
@@ -23,10 +23,10 @@ cp .env.example .env
 docker compose up database -d
 
 # Push schema to database
-pnpm db:push
+bun run db:push
 
 # Start development server
-pnpm dev
+bun run dev
 ```
 
 API will be available at `http://localhost:8056`
@@ -34,19 +34,22 @@ API will be available at `http://localhost:8056`
 ## Development Commands
 
 ```bash
-pnpm dev              # Start with hot reload
-pnpm build            # Build for production
-pnpm start            # Start production server
-pnpm typecheck        # Type check
-pnpm lint             # Lint code
-pnpm test             # Run tests
-pnpm test:coverage    # Run tests with coverage
-pnpm db:generate      # Generate migrations
+bun run dev              # Start with hot reload
+bun run build            # Build for production
+bun run start            # Start production server (node dist/app.js)
+bun run typecheck        # Type check
+bun run lint             # Lint code
+bun run test             # Run tests
+bun run test:coverage    # Run tests with coverage
+bun run db:generate      # Generate migrations
 # Upgrade existing databases using the ordered SQL files and db:push in
 # ../docs/deployment-runbook.md#database-migrations
-pnpm db:push          # Push schema changes
-pnpm db:studio        # Open Drizzle Studio
-pnpm db:seed          # Seed database with test data
+bun run db:push          # Push schema changes
+bun run db:studio        # Open Drizzle Studio
+bun run db:seed          # Seed database with test data
+bun run db:bootstrap-sql  # Export extensions + schema as SQL
+bun run db:backfill-tenant # Backfill tenant_id on existing rows
+bun run typecheck:tests   # Type check tests
 ```
 
 ## Project Structure
@@ -58,51 +61,66 @@ src/
 │   └── lucia.ts        # Lucia auth configuration
 ├── db/
 │   ├── index.ts        # Database connection
-│   ├── schema.ts       # Drizzle schema (51 tables)
-│   └── seed.ts         # Database seeding
-├── routes/             # API routes (46 route files)
+│   ├── schema.ts       # Drizzle schema (65 tables)
+│   ├── seed.ts         # Database seeding
+│   ├── seed-demo.ts    # Demo data seeding
+│   ├── backfill-tenant.ts # Tenant backfill script
+│   └── prepare-extensions.ts # Creates required PG extensions before db:push
+├── routes/             # API routes (57 route files)
 │   ├── auth.ts         # Staff authentication
-│   ├── member-*.ts     # Member app endpoints (9 routes)
-│   ├── coach-*.ts      # Coach app endpoints (5 routes)
+│   ├── member-*.ts     # Member app endpoints (17 routes)
+│   ├── coach-*.ts      # Coach app endpoints (7 routes)
 │   └── ...             # Other API routes
-├── services/           # Business services (9 services)
+├── services/           # Business services (21 services + index)
 │   ├── email.ts        # SMTP email with templates
 │   ├── push.ts         # Web push notifications (VAPID)
 │   ├── line.ts         # LINE Messaging API
 │   ├── sms.ts          # Mitake SMS (Taiwan)
+│   ├── otp.ts          # Member OTP codes
 │   ├── payment.ts      # Multi-gateway payments
-│   ├── pdf.ts          # PDF generation (Puppeteer)
+│   ├── contract-payment.ts # Contract payment settlement
+│   ├── booking.ts      # Class booking rules
+│   ├── checkin-qr.ts   # Signed check-in QR tokens
+│   ├── attendance-timing.ts # Staff attendance timing rules
+│   ├── campaign-roi.ts # Campaign ROI metrics
+│   ├── weekly-target.ts # Member weekly targets
+│   ├── lead-activity.ts # Lead activity logging
+│   ├── idempotency.ts  # Idempotency-key handling
+│   ├── auth-cache.ts   # Auth lookup cache
+│   ├── device-sessions.ts # Member device sessions
+│   ├── export.ts       # Excel export
+│   ├── pdf.ts          # PDF generation
 │   ├── files.ts        # S3/R2 file storage
 │   ├── member-jwt.ts   # Member JWT tokens
 │   └── coach-jwt.ts    # Coach JWT tokens
-├── middleware/         # Middleware (7 middleware)
+├── middleware/         # Middleware (8 middleware)
 │   ├── auth.ts         # Staff auth (Lucia sessions)
 │   ├── member-auth.ts  # Member JWT validation
 │   ├── coach-auth.ts   # Coach JWT validation
 │   ├── tenant-context.ts # Multi-tenant context
+│   ├── client-ip.ts    # Trusted-proxy client IP resolution
 │   ├── rate-limiter.ts # Rate limiting
-│   ├── csrf.ts         # CSRF protection
+│   ├── csrf.ts         # CSRF protection, security headers, request ID
 │   └── api-logger.ts   # Request/response logging
-├── hooks/              # Business event hooks (7 hooks)
-│   ├── contracts.ts    # Contract lifecycle events
-│   ├── payments.ts     # Payment processing
-│   ├── check-ins.ts    # Check-in events
-│   ├── contract-logs.ts # Contract log events
-│   ├── leads.ts        # Lead conversion
-│   ├── notifications.ts # Notification triggers
-│   └── utils.ts        # Hook utilities
-├── cron/               # Scheduled jobs (4 jobs)
-│   ├── billing.ts      # Monthly billing
-│   ├── analytics.ts    # Daily analytics
-│   ├── rfm.ts          # RFM segmentation
-│   └── contract-expiry.ts # Expiry notifications
+├── cron/               # Scheduled jobs (4 jobs + hourly cleanup)
+│   ├── index.ts        # Scheduler (leader-locked, Asia/Taipei)
+│   ├── billing.ts      # Daily billing (03:00)
+│   ├── analytics.ts    # Daily analytics (04:00)
+│   ├── rfm.ts          # RFM segmentation (Sunday 05:00)
+│   └── contract-expiry.ts # Expiry notifications (09:00)
 ├── types/              # TypeScript type definitions
 └── utils/              # Utility functions
 ```
 
-## API Routes (46 routes)
+## API Routes (57 route files)
 
-### Authentication (5 routes)
+### Public
+| Route | Description |
+|-------|-------------|
+| `/api/public/branding` | Tenant branding (no auth) |
+| `/health` | Health check |
+
+### Authentication
 | Route | Auth | Description |
 |-------|------|-------------|
 | `/api/auth` | - | Staff login (Lucia sessions) |
@@ -111,7 +129,7 @@ src/
 | `/api/member/oauth` | - | Member OAuth (Google, LINE, Apple) |
 | `/api/coach/auth` | - | Coach JWT auth |
 
-### Member App (9 routes, X-Member-Token header)
+### Member App (X-Member-Token header)
 | Route | Description |
 |-------|-------------|
 | `/api/member/me` | Profile CRUD |
@@ -121,10 +139,15 @@ src/
 | `/api/member/workouts` | Workout logs |
 | `/api/member/goals` | Fitness goals |
 | `/api/member/measurements` | Body measurements |
+| `/api/member/fitness` | Fitness summary |
 | `/api/member/reviews` | Class reviews |
 | `/api/member/issues` | Support tickets |
+| `/api/member/payments` | Payments |
+| `/api/member/contracts` | Contracts |
+| `/api/member/classes` | Class browsing |
+| `/api/member/bookings` | Class bookings |
 
-### Coach App (5 routes, X-Coach-Token header)
+### Coach App (X-Coach-Token header)
 | Route | Description |
 |-------|-------------|
 | `/api/coach/me` | Profile |
@@ -141,25 +164,32 @@ src/
 | `/api/contracts` | Contract management |
 | `/api/contract-logs` | Contract events |
 | `/api/payments` | Payment processing |
+| `/api/payments/webhook` | Payment gateway webhooks |
 | `/api/branches` | Branch management |
 | `/api/employees` | Employee management |
+| `/api/users` | Staff user management |
 | `/api/job-titles` | Job title configuration |
 | `/api/membership-plans` | Membership plan management |
 | `/api/classes` | Class management |
 | `/api/bookings` | Booking management |
 | `/api/check-ins` | Check-in management |
-| `/api/hr/payroll` | HR payroll |
-| `/api/hr/performance` | Performance reviews |
+| `/api/payroll` | HR payroll |
+| `/api/performance` | Performance reviews |
+| `/api/attendances` | Staff attendance |
+| `/api/shift_schedules`, `/api/employee_shifts` | Shift scheduling |
+| `/api` (hr-requests) | Leave and make-up requests |
 | `/api/leads` | Lead management |
 | `/api/campaigns` | Campaign management |
 | `/api/coupons` | Coupon management |
+| `/api/issue-reports` | Member issue reports |
 | `/api/reports` | Analytics & reports |
 | `/api/dashboard` | Dashboard data |
+| `/api/admin/dashboard`, `/api/admin/analytics`, `/api/admin/reports` | War-room dashboards |
+| `/api/admin/tenants` | Tenant administration |
 | `/api/notifications` | System notifications |
 | `/api/files` | File management |
 | `/api/pdf` | PDF generation |
 | `/api/tenant` | Tenant configuration |
-| `/api/health` | Health check |
 
 ## Docker
 
@@ -179,26 +209,29 @@ See `.env.example` for all available options. Key variables:
 |----------|-------------|
 | `DATABASE_URL` | PostgreSQL connection string |
 | `SESSION_SECRET` | Staff auth session secret |
+| `MEMBER_APP_URL` | Member app base URL (OAuth callbacks, email links); required in production, the app refuses to start without it |
 | `MEMBER_JWT_SECRET` | Member app JWT secret |
 | `COACH_JWT_SECRET` | Coach app JWT secret |
 | `CHECKIN_QR_SECRET` | Signing key for the member check-in QR (distinct from the JWT secrets) |
-| `EMAIL_SMTP_*` | SMTP configuration |
+| `SMTP_*` | SMTP configuration (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`, `SMTP_FROM`) |
 | `VAPID_*` | Web push notification keys |
-| `LINE_*` | LINE Messaging API keys |
+| `LINE_CHANNEL_ID` / `LINE_CHANNEL_SECRET` | LINE Login keys |
 | `STRIPE_*` | Stripe payment keys |
 | `ECPAY_*` | ECPay (Taiwan) keys |
-| `S3_*` or `R2_*` | File storage configuration |
+| `R2_*` | File storage (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`) |
 
 ## Database Schema
 
-The database contains 51 tables organized by domain:
+The database contains 65 tables (`src/db/schema.ts`) organized by domain:
 
-- **Authentication:** users, sessions, tenants
+- **Authentication:** users, sessions, tenants, auditLogs, files
+- **Billing:** subscriptions, invoices, usageRecords, revenueTargets
+- **Infrastructure:** cronJobSlots, idempotencyRequests
 - **Core Business:** branches, employees, jobTitles, membershipPlans, members, contracts, contractLogs, payments
 - **Classes:** classes, classSchedules, classSessions, bookings, checkIns
-- **Member App:** memberCredentials, pushSubscriptions, classReviews, workoutLogs, memberGoals, bodyMeasurements, issueReports
+- **Member App:** memberCredentials, memberSocialAccounts, memberOauthStates, appSpentRefreshTokens, memberRevokedSessions, otpTokens, otpSendLogs, pushSubscriptions, memberWeeklyTargets, classReviews, workoutLogs, memberGoals, bodyMeasurements, issueReports, issueStatusLogs
 - **Coach App:** coachMemberAssignments, coachNotes, lessonPlans, teachingMaterials, classRecords
-- **HR:** attendances, leaveRequests, salaryRecords, performanceReviews, promotionRecords, kpiTemplates
+- **HR:** attendances, leaveRequests, leaveBalances, makeupRequests, leaveApprovalLogs, makeupApprovalLogs, shiftSchedules, employeeShifts, salaryRecords, performanceReviews, promotionRecords, kpiTemplates
 - **Marketing:** leads, leadActivities, campaigns, coupons, couponUsages
 - **Notifications:** notifications, branchNotificationConfig, lineMessageLogs, smsLogs
 
@@ -208,8 +241,7 @@ The database contains 51 tables organized by domain:
 |---------|----------------|
 | Auth | Lucia (staff sessions) + JWT (member/coach) |
 | ORM | Drizzle with type-safe queries |
-| Hooks | Native TypeScript event handlers |
+| Business logic | Route handlers + `services/` modules |
 | File storage | S3/R2 compatible |
 | Notifications | Email, Push, LINE, SMS |
 | Payments | Stripe, ECPay, LINE Pay, Manual |
-| Avg latency | ~50ms |

@@ -394,6 +394,7 @@ const handleSubmit = async () => {
   color: var(--color-success-ink);
 }
 
+
 .form-section {
   padding: 20px;
 }
@@ -552,19 +553,19 @@ const handleSubmit = async () => {
 .tips svg {
   flex: none;
   margin-top: 3px;
-  color: var(--pastel-lavender-ink);
+  color: var(--color-accent);
 }
 
 .form-sec--tips {
-  background: var(--pastel-lavender);
+  background: var(--color-bg-tertiary);
 }
 
 .form-sec--tips .form-section__title {
-  color: var(--pastel-lavender-ink);
+  color: var(--color-text-primary);
 }
 
 .form-sec--tips .tips li {
-  color: var(--pastel-lavender-ink);
+  color: var(--color-text-secondary);
 }
 
 .err-pad {

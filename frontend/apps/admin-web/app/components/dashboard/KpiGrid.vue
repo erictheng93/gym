@@ -1,12 +1,8 @@
 <script lang="ts">
-const kpiGridCurrencyFormatter = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  maximumFractionDigits: 0
-})
 </script>
 
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 /**
  * KPI Grid Component
  * 4 欄 KPI 網格顯示
@@ -27,9 +23,6 @@ withDefaults(defineProps<Props>(), {
   showLive: false
 })
 
-const formatCurrency = (value: number) => {
-  return kpiGridCurrencyFormatter.format(value)
-}
 
 const formatPercent = (value: number) => {
   return `${value.toFixed(1)}%`

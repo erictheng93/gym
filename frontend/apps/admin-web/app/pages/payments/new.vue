@@ -1,5 +1,4 @@
 <script lang="ts">
-const paymentNumberFormatter = new Intl.NumberFormat('zh-TW')
 
 /** YYYY-MM-DD of the viewer's local calendar day */
 const localIsoDate = (date: Date) => {
@@ -9,6 +8,7 @@ const localIsoDate = (date: Date) => {
 </script>
 
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 import { useMemberPicker } from '~/composables/useMemberPicker'
 import { MESSAGES, PAGES, LABELS } from '~/constants'
 import type { PaymentMethod, PaymentType } from '~/types/schema'
@@ -153,9 +153,6 @@ const handleSubmit = async () => {
   }
 }
 
-const formatCurrency = (amount: number) => {
-  return `NT$ ${paymentNumberFormatter.format(amount)}`
-}
 
 // Lucide paths per payment method (replaces emoji)
 const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
@@ -341,9 +338,9 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
 .rem b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rem .hl { background: var(--color-accent-light); }
 .rem .hl b { color: var(--color-accent); font-size: 20px; }
-.amt { display: flex; align-items: baseline; justify-content: center; gap: 10px; padding: 26px 0 22px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); margin-bottom: 16px; }
-.amt .cur { font-size: 22px; font-weight: 600; color: var(--color-text-secondary); }
-.amt input { width: 300px; border: 0; background: transparent; font: 700 64px/1 var(--font-display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--color-success-ink); text-align: center; outline: none; }
+.amt { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 26px 0 22px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); margin-bottom: 16px; }
+.amt .cur { padding-top: 10px; font-size: 22px; font-weight: 600; color: var(--color-text-secondary); }
+.amt input { width: 240px; height: 72px; padding: 0; box-shadow: none; border-radius: 0; border: 0; background: transparent; font: 700 64px/1 var(--font-display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--color-success-ink); text-align: left; outline: none; }
 .amt.refund input { color: var(--color-warning-ink); }
 .methods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .method { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; border-radius: var(--radius-lg); background: var(--color-bg-tertiary); font: 500 14px var(--font-body); color: var(--color-text-primary); cursor: pointer; min-height: 84px; transition: background-color var(--duration-fast), box-shadow var(--duration-normal) var(--ease-out); }

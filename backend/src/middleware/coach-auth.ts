@@ -1,5 +1,6 @@
 import { isDeviceActive } from '../services/device-sessions.js';
 import { validAccount } from '../services/auth-cache.js';
+import { isTenantBlocked } from '../utils/tenant-status.js';
 import { db, employees, users, jobTitles } from '../db/index.js';
 import { eq } from 'drizzle-orm';
 import { MiddlewareHandler } from 'hono';
@@ -64,5 +65,5 @@ export async function getCoachFromToken(token: string | undefined, allowCache = 
       .where(eq(employees.id, info.id)).limit(1);
     return !!row && row.version === info.tokenVersion && row.active === true && row.status === 'ACTIVE' && isCoachJobTitle(row.title);
   });
-  return valid ? info : null;
+  return valid && !await isTenantBlocked(info.tenantId, allowCache) ? info : null;
 }

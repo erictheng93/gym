@@ -368,7 +368,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.ustat { display: flex; align-items: center; gap: 16px; min-height: 96px; }
+.table-scroll :deep(th), .table-scroll :deep(td) { padding-inline: 10px; }
+.table-scroll :deep(th:first-child), .table-scroll :deep(td:first-child) { padding-left: 20px; }
+.table-scroll :deep(th:last-child), .table-scroll :deep(td:last-child) { padding-right: 20px; }
+.ustat { display: flex; align-items: center; gap: 16px; min-height: 96px; padding: 20px; }
 .ustat .stat__icon { width: 44px; height: 44px; border-radius: 14px; }
 .ustat .stat__value { font-size: 32px; }
 .toolbar-gap { flex: 1; }

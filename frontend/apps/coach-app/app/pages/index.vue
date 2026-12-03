@@ -120,6 +120,7 @@ const dateFormatter = new Intl.DateTimeFormat('zh-TW', {
 const timeFormatter = new Intl.DateTimeFormat('zh-TW', {
   hour: '2-digit',
   minute: '2-digit',
+  hour12: false,
 })
 
 const COACH_CLASS_STATUS_CLASSES: Record<string, string> = {
@@ -244,11 +245,7 @@ onMounted(() => {
 .lt { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 0 18px; }
 .lt h1 { margin-top: 6px; font-size: var(--fs-large-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
 .lt .avatar { width: 48px; height: 48px; font-size: 18px; }
-.btn-xl { height: 52px; padding: 0 24px; font-size: 16px; }
 .btn-white { background: #fff; color: #1c1c1e; } /* on the ink card, white in both themes */
-.sec { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 0 12px; }
-.sec h2 { font-size: 22px; font-weight: 700; }
-.sec a { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0; font-size: 15px; font-weight: 500; color: var(--color-accent); text-decoration: none; }
 .next { display: flex; flex-direction: column; gap: 18px; padding: 22px; }
 .next__top { display: flex; align-items: center; justify-content: space-between; }
 .live { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border-radius: var(--radius-full); background: rgba(255, 255, 255, 0.14); font-size: 12px; font-weight: 600; color: #fff; }
@@ -277,9 +274,6 @@ onMounted(() => {
 .qa i { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.72); }
 .qa b { display: block; font-size: 16px; font-weight: 700; color: var(--color-text-primary); }
 .qa span { font-size: 13px; font-weight: 500; color: inherit; }
-.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
-.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.tone-peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
-.tone-lav { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
 .qa i { color: inherit; }
+.dark .qa i { background: rgba(255, 255, 255, 0.12); }
 </style>

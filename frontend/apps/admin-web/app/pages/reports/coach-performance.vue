@@ -19,6 +19,10 @@ import { MESSAGES } from '~/constants'
 import { useReports } from '~/composables/useReports'
 import type { CoachPerformanceReport, CoachPerformanceData } from '~/composables/useReports'
 
+definePageMeta({
+  middleware: 'auth'
+})
+
 const { branches, fetchBranches } = useBranches()
 const { getCoachPerformanceReport } = useReports()
 

@@ -4,6 +4,7 @@
  * 分店比較表格 (HQ Only)
  */
 
+import { formatCurrency } from '@gym-nexus/shared/utils'
 import type { DashboardKPIs, RevenueTarget } from '~/composables/useDashboard'
 
 interface Props {
@@ -43,7 +44,6 @@ const submitEdit = (branchId: string) => {
   editingBranchId.value = null
 }
 
-const { formatCurrency } = useCharts()
 
 // 合併分店數據
 const branchData = computed(() => {
@@ -168,7 +168,7 @@ const getAchievementClass = (achievement: string) => {
             </td>
             <td class="col-num">
               <span class="member-count">{{ branch.members }}</span>
-              <span class="active-count">· {{ branch.active_members }} 活躍</span>
+              <span v-if="branch.active_members !== branch.members" class="active-count"> · {{ branch.active_members }} 活躍</span>
             </td>
             <td class="col-num">
               <span class="checkin-count">{{ branch.checkins }}</span>

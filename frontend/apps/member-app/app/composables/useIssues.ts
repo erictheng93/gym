@@ -79,6 +79,24 @@ export interface Issue {
   updated_at: string
 }
 
+/** API returns camelCase wrapped as data.issue(s) (list rows carry branch{}); older shape is flat snake_case. Accept both. */
+export function toIssue(raw: any): Issue {
+  return {
+    ...raw,
+    created_at: raw.created_at ?? raw.createdAt,
+    updated_at: raw.updated_at ?? raw.updatedAt ?? raw.created_at ?? raw.createdAt,
+    resolved_at: raw.resolved_at ?? raw.resolvedAt ?? null,
+    resolution: raw.resolution ?? null,
+    assigned_to_name: raw.assigned_to_name ?? raw.assignedTo?.name,
+    branch_name: raw.branch_name ?? raw.branch?.name,
+  } as Issue
+}
+
+const unwrapIssues = (data: any): Issue[] =>
+  (Array.isArray(data) ? data : data?.issues ?? []).map(toIssue)
+const unwrapIssue = (data: any): Issue | undefined =>
+  data ? toIssue(data.issue ?? data) : undefined
+
 interface IssueResult {
   success: boolean
   message: string
@@ -87,7 +105,7 @@ interface IssueResult {
 
 interface IssuesResponse {
   success: boolean
-  data: Issue[]
+  data: Issue[] | { issues: Issue[] }
 }
 
 export const useIssues = () => {
@@ -140,11 +158,12 @@ export const useIssues = () => {
           headers: getAuthHeader(),
         })
 
+        const list = response.success ? unwrapIssues(response.data) : []
         if (response.success) {
-          issues.value = response.data
-          await setCache(cacheKey, response.data, CACHE_TTL)
+          issues.value = list
+          await setCache(cacheKey, list, CACHE_TTL)
         }
-        return response.data
+        return list
       } catch (error) {
         if (!isRetryableError(error)) return []
         // Try cached data on network error
@@ -217,11 +236,10 @@ export const useIssues = () => {
         body: { ...data, branchId },
       })
 
-      if (response.success && response.data) {
-        issues.value.unshift(response.data)
-      }
+      const issue = response.success ? unwrapIssue(response.data) : undefined
+      if (issue) issues.value.unshift(issue)
 
-      return response
+      return { ...response, data: issue }
     } catch (error: unknown) {
       return {
         success: false,
@@ -252,14 +270,15 @@ export const useIssues = () => {
         body: data,
       })
 
-      if (response.success && response.data) {
+      const issue = response.success ? unwrapIssue(response.data) : undefined
+      if (issue) {
         const index = issues.value.findIndex(i => i.id === id)
         if (index !== -1) {
-          issues.value[index] = response.data
+          issues.value[index] = { ...issues.value[index], ...issue }
         }
       }
 
-      return response
+      return { ...response, data: issue }
     } catch (error: unknown) {
       return {
         success: false,

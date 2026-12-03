@@ -571,7 +571,7 @@ const getStatusLabel = (status: string) => {
 .chc__icon.email { color: var(--pastel-peach-ink); }
 .chc__icon.sms { color: var(--pastel-lavender-ink); }
 .chc__icon :deep(svg) { width: 20px; height: 20px; }
-.chc__status { margin: 0; font-size: 13px; line-height: 1.4; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.chc__status { margin: 0; font-size: 12px; line-height: 1.4; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .chc__status.ok { color: var(--color-success-ink); }
 .chc__status.bad { color: var(--color-error-ink); }
 .chc__foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; min-height: 44px; }
@@ -593,6 +593,7 @@ const getStatusLabel = (status: string) => {
 
 .note { display: flex; gap: 8px; margin: 10px 4px 0; font-size: 13px; color: var(--color-text-secondary); line-height: 1.5; }
 .note svg { flex: none; margin-top: 2px; }
+
 .help { margin-top: 18px; align-items: flex-start; }
 .help__icon { flex: none; margin-top: 2px; }
 

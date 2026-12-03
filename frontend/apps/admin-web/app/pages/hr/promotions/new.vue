@@ -4,21 +4,13 @@ const TYPE_OPTIONS = [
   { value: 'TRANSFER', label: '調動' },
   { value: 'DEMOTION', label: '降職' }
 ]
-
-const SALARY_NUMBER_FORMATTER = new Intl.NumberFormat('zh-TW')
-
-const formatSalary = (salary: number | string | null | undefined) => {
-  if (salary === null || salary === undefined || salary === '') return '—'
-  const num = Number(salary)
-  if (Number.isNaN(num)) return '—'
-  return `NT$ ${SALARY_NUMBER_FORMATTER.format(num)}`
-}
 </script>
 
 <script setup lang="ts">
 /**
  * 新增員工異動頁面
  */
+import { formatCurrency } from '@shared/utils/formatters'
 import { MESSAGES } from '~/constants'
 import { usePayroll, useHrAccess } from '~/composables/hr'
 import type { PromotionRecord } from '~/composables/hr'
@@ -168,7 +160,7 @@ const handleSubmit = async () => {
             <dl v-if="selectedEmployee" class="card card--nested kv-grid">
               <div><dt>目前職稱</dt><dd>{{ selectedEmployee.jobTitle?.name || '—' }}</dd></div>
               <div><dt>目前分店</dt><dd>{{ selectedEmployee.branch?.name || '—' }}</dd></div>
-              <div><dt>目前底薪</dt><dd>{{ formatSalary(selectedEmployee.basicSalary) }}</dd></div>
+              <div><dt>目前底薪</dt><dd>{{ formatCurrency(selectedEmployee.basicSalary) }}</dd></div>
             </dl>
 
             <div class="two">
@@ -294,9 +286,9 @@ const handleSubmit = async () => {
             <div class="pv__row">
               <span>底薪</span>
               <div v-if="formData.new_base_salary">
-                <span class="pv__old">{{ formatSalary(selectedEmployee.basicSalary) }}</span>
+                <span class="pv__old">{{ formatCurrency(selectedEmployee.basicSalary) }}</span>
                 <div class="pv__new">
-                  {{ formatSalary(formData.new_base_salary) }}
+                  {{ formatCurrency(formData.new_base_salary) }}
                   <span
                     v-if="salaryDelta !== null"
                     class="delta"
@@ -304,7 +296,7 @@ const handleSubmit = async () => {
                   >{{ salaryDelta >= 0 ? '↑' : '↓' }} {{ Math.abs(salaryDelta) }}%</span>
                 </div>
               </div>
-              <div v-else class="pv__new">{{ formatSalary(selectedEmployee.basicSalary) }} <span class="badge">不變</span></div>
+              <div v-else class="pv__new">{{ formatCurrency(selectedEmployee.basicSalary) }} <span class="badge">不變</span></div>
             </div>
           </div>
         </template>

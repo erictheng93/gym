@@ -6,14 +6,14 @@
  * 呼叫失敗（尚未提供）或沒有活動時顯示「尚未開放」空狀態。
  */
 import {
-  Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip
+  Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend
 } from 'chart.js'
 import { useFetch } from '~/composables/core/useFetch'
 import { MESSAGES } from '~/constants'
-import { chartColors, withAlpha, roundedBar, softChartOptions } from '~/utils/chartTheme'
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { chartColors, withAlpha, roundedBar, softChartOptions, onThemeChange } from '~/utils/chartTheme'
+import { toLocalDateString, formatCurrency } from '@gym-nexus/shared/utils'
 
-Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
+Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
 
 definePageMeta({
   middleware: 'auth'
@@ -69,7 +69,7 @@ const load = async () => {
 onMounted(() => Promise.all([load(), fetchBranches()]))
 watch([range, branchId], load)
 
-const money = (n?: number | null) => n == null ? '—' : `NT$ ${Math.round(n).toLocaleString('zh-TW')}`
+const money = (n?: number | null) => formatCurrency(n)
 const pct = (r?: number | null, digits = 0) => r == null ? '—' : `${(r * 100).toFixed(digits)}%`
 
 // Chart: cost vs revenue for the top campaigns
@@ -93,12 +93,13 @@ const renderChart = () => {
     },
     options: softChartOptions({
       plugins: { legend: { display: true, position: 'top', align: 'end', labels: { usePointStyle: true, color: c.text, boxWidth: 8 } } },
-      scales: { y: { ticks: { callback: (v: number | string) => `${Math.round(Number(v) / 1000)}K` } } }
+      scales: { y: { ticks: { callback: (v: number | string) => Number(v) === 0 ? '0' : `${+(Number(v) / 10000).toFixed(1)}萬` } } }
     })
   })
 }
 
 watch(report, () => nextTick(renderChart))
+onThemeChange(() => renderChart())
 onBeforeUnmount(() => chart?.destroy())
 </script>
 

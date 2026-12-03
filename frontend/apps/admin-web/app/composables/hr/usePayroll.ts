@@ -5,6 +5,7 @@
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
 import { useFetch } from '~/composables/core/useFetch'
 import { apiErrorMessage } from '~/utils/api-error'
+import { formatCurrency } from '@shared/utils/formatters'
 
 // =============================================================================
 // Wire format of backend/src/routes/hr-payroll.ts: the salary / promotion routes answer in
@@ -20,9 +21,12 @@ export interface SalaryRecord {
     id: string
     full_name: string
     employee_code: string
-    job_title?: { name: string }
+    job_title?: { name: string } | string | null
     branch?: { name: string }
   }
+  /** Detail endpoint flattens these; the list endpoint nests them under employee */
+  branch_name?: string | null
+  job_title?: string | null
   period: string
   /** Same employee's previous period, for the payslip comparison (detail endpoint only) */
   previous_period?: string | null
@@ -130,12 +134,6 @@ const PROMOTION_TYPE_LABELS: Record<PromotionRecord['type'], string> = {
   TRANSFER: '調動',
   DEMOTION: '降職'
 }
-
-const payrollCurrencyFormatter = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  minimumFractionDigits: 0
-})
 
 export const usePayroll = () => {
   const { apiFetch } = useFetch()
@@ -386,10 +384,6 @@ export const usePayroll = () => {
 
   const getPromotionTypeLabel = (type: PromotionRecord['type']): string => {
     return PROMOTION_TYPE_LABELS[type] || type
-  }
-
-  const formatCurrency = (amount: number): string => {
-    return payrollCurrencyFormatter.format(amount)
   }
 
   // Alias for generateSalaryRecords

@@ -28,3 +28,30 @@ CREATE TABLE IF NOT EXISTS member_weekly_targets (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_member_weekly_targets_member ON member_weekly_targets (member_id);
+
+-- Link staff accounts to their employee record. Approvals, attendance and "my" HR data
+-- read users.employee_id; older data only set employees.user_id.
+UPDATE users u SET employee_id = e.id
+FROM employees e
+WHERE e.user_id = u.id AND u.employee_id IS NULL;
+
+-- Job-title permissions: the admin app reads { module: { create, read, update, delete } }.
+-- Older data stored a flat shape ({"all": true}, {"members": true}), which grants nothing there.
+-- Least privilege: a flat module `true` becomes create/read/update WITHOUT delete; only
+-- {"all": true} (general manager) gets delete. Grant delete afterwards in 職位管理 if needed.
+-- Rows with no boolean at the top level are already in the new shape and are left alone,
+-- so this is safe to run twice.
+UPDATE job_titles j SET permissions_config = (
+    SELECT COALESCE(jsonb_object_agg(m.name,
+        CASE WHEN j.permissions_config->>'all' = 'true'
+             THEN '{"create": true, "read": true, "update": true, "delete": true}'::jsonb
+             ELSE '{"create": true, "read": true, "update": true}'::jsonb END), '{}'::jsonb)
+    FROM (VALUES ('members'), ('contracts'), ('payments'), ('plans'), ('employees'),
+                 ('branches'), ('checkin'), ('hr'), ('reports'), ('settings')) AS m(name)
+    WHERE j.permissions_config->>'all' = 'true'
+       OR j.permissions_config->>m.name = 'true'
+       OR (m.name = 'branches' AND j.permissions_config->>'branch' = 'true')
+       OR (m.name = 'checkin' AND j.permissions_config->>'checkIn' = 'true')
+)
+WHERE jsonb_typeof(j.permissions_config) = 'object'
+  AND EXISTS (SELECT 1 FROM jsonb_each(j.permissions_config) kv WHERE jsonb_typeof(kv.value) = 'boolean');

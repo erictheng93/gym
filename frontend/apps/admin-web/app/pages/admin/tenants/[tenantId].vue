@@ -43,6 +43,7 @@ const tenantId = route.params.tenantId as string
 
 const tenant = ref<any>(null)
 const isLoading = ref(true)
+const forbidden = ref(false)
 const isEditing = ref(false)
 const isSaving = ref(false)
 const isChangingStatus = ref(false)
@@ -72,6 +73,10 @@ const fetchTenantDetails = async () => {
       },
     })
 
+    if (response.status === 403) {
+      forbidden.value = true
+      return
+    }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`)
     }
@@ -79,7 +84,37 @@ const fetchTenantDetails = async () => {
     const result = await response.json()
 
     if (result.success) {
-      tenant.value = result.tenant
+      // GET /api/admin/tenants/:id returns camelCase under `data` (counts only); map to the shape this page renders
+      const d = result.data
+      tenant.value = result.tenant ?? (d && {
+        ...d,
+        plan_type: d.planType,
+        billing_cycle: d.billingCycle,
+        tenant_status: d.tenantStatus,
+        trial_ends_at: d.trialEndsAt,
+        date_created: d.createdAt,
+        max_members: d.maxMembers,
+        max_employees: d.maxEmployees,
+        max_branches: d.maxBranches,
+        branches: (d.branches ?? []).map((b: any) => ({
+          ...b,
+          status: b.status === 'published' ? 'active' : b.status,
+          date_created: b.createdAt,
+        })),
+        recentActivity: (d.recentActivity ?? []).map((m: any) => ({
+          id: m.id,
+          full_name: m.fullName,
+          member_code: m.memberCode,
+          branch_name: m.branchName,
+          date_created: m.createdAt,
+        })),
+        usage: {
+          activeContracts: d.activeContracts ?? 0,
+          members: { current: d.usage?.members ?? 0, limit: d.maxMembers ?? 0 },
+          employees: { current: d.usage?.employees ?? 0, limit: d.maxEmployees ?? 0 },
+          branches: { current: d.usage?.branches ?? 0, limit: d.maxBranches ?? 0 },
+        },
+      })
     }
   } catch (error) {
     console.error('Failed to fetch tenant details:', error)
@@ -221,7 +256,7 @@ const changeStatus = async () => {
       showStatusDialog.value = false
       await fetchTenantDetails()
     } else {
-      useToast().error(result.message || '状态更新失敗')
+      useToast().error(result.message || '狀態更新失敗')
     }
   } catch (error) {
     console.error('Failed to change tenant status:', error)
@@ -276,6 +311,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div class="skeleton skeleton-block" />
       <p class="sec">載入租戶詳情中...</p>
     </div>
+
+    <AdminPlatformOnly v-else-if="forbidden" />
 
     <template v-else-if="tenant">
       <div class="bento">

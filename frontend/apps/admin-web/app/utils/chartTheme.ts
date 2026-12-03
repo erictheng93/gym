@@ -1,8 +1,9 @@
 /**
  * Chart.js theming helpers: colours come from CSS variables at call time so dark mode works.
- * Charts are built imperatively, so re-render them when the theme changes (see watchChartTheme).
+ * Charts are built imperatively, so re-render them when the theme changes (see onThemeChange).
  */
 import type { ChartOptions, Chart, ScriptableContext } from 'chart.js'
+import { onMounted, onUnmounted } from 'vue'
 
 export const cssVar = (name: string, fallback: string): string => {
   if (typeof window === 'undefined') return fallback
@@ -10,7 +11,7 @@ export const cssVar = (name: string, fallback: string): string => {
 }
 
 export const chartColors = () => ({
-  primary: cssVar('--color-primary', '#007aff'),
+  primary: cssVar('--color-accent', '#007aff'),
   success: cssVar('--color-success', '#34c759'),
   warning: cssVar('--color-warning', '#ff9500'),
   error: cssVar('--color-error', '#ff3b30'),
@@ -125,3 +126,16 @@ export const valueLabels = (
     })
   }
 })
+
+/**
+ * Call `redraw` whenever the theme flips (data-theme / class on <html>). Use in <script setup>;
+ * it observes after mount and disconnects on unmount.
+ */
+export const onThemeChange = (redraw: () => void) => {
+  let observer: MutationObserver | null = null
+  onMounted(() => {
+    observer = new MutationObserver(redraw)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
+  })
+  onUnmounted(() => observer?.disconnect())
+}

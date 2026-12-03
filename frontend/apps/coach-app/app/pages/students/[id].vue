@@ -387,8 +387,6 @@ onMounted(async () => {
 .back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }
 .state-box { display: flex; justify-content: center; padding: 80px 20px; }
 .muted { padding: 24px 0; text-align: center; color: var(--color-text-secondary); }
-.sec { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 0 12px; }
-.sec h2 { font-size: var(--fs-title-2); font-weight: 700; }
 
 .hero { display: flex; flex-direction: column; gap: 18px; padding: 22px; }
 .who { display: flex; align-items: center; gap: 14px; }
@@ -413,7 +411,8 @@ onMounted(async () => {
 .seg-lg button { flex: 1; height: 44px; padding: 0 4px; font-size: var(--fs-callout); }
 
 .tab-content { display: flex; flex-direction: column; gap: 12px; }
-.item { display: flex; flex-direction: column; gap: 6px; }
+.item { display: flex; flex-direction: column; gap: 4px; }
+.item p { margin: 0; }
 .item__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .item__main { min-width: 0; }
 .item__title { font-size: var(--fs-title-3); font-weight: 600; }
@@ -437,7 +436,6 @@ onMounted(async () => {
 
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 .chip { height: 44px; }
-.btn-xl { height: 52px; padding: 0 24px; font-size: 16px; }
 .sheet-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-end; }
 .sheet { width: 100%; max-height: 85vh; overflow-y: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .sheet-title { font-size: var(--fs-title-2); font-weight: 700; margin-bottom: 16px; }

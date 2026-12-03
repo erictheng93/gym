@@ -5,7 +5,6 @@ const employeeDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   day: 'numeric'
 })
 
-const employeeCurrencyFormatter = new Intl.NumberFormat('zh-TW')
 
 const EMPLOYEE_STATUS_BADGE_MAP: Record<string, { label: string; class: string }> = {
   ACTIVE: { label: '在職', class: 'badge-success' },
@@ -22,6 +21,7 @@ const EMPLOYEE_EMPLOYMENT_TYPE_BADGE_MAP: Record<string, { label: string; class:
 
 <script setup lang="ts">
 import { validateUUIDParam } from '~/utils/validation'
+import { formatCurrency } from '@shared/utils/formatters'
 import { MESSAGES } from '~/constants'
 
 definePageMeta({
@@ -71,7 +71,7 @@ const formatDate = (dateStr?: string | null) => {
 
 const formatNumber = (amount?: number | string | null) => {
   if (amount === null || amount === undefined) return '—'
-  return employeeCurrencyFormatter.format(Number(amount))
+  return Number(amount).toLocaleString('zh-TW')
 }
 
 // Tenure in whole years + remaining months, from the loaded hireDate.
@@ -181,8 +181,9 @@ const handleDelete = async () => {
           </div>
           <div>
             <p class="caption sal__label">基本薪資（月）</p>
-            <span class="display-number">{{ formatNumber(employee.basicSalary) }}<small>TWD</small></span>
-            <p v-if="employee.basicSalary != null" class="caption sal__year">年薪約 {{ formatNumber(Number(employee.basicSalary) * 12) }}</p>
+            <span v-if="employee.basicSalary != null" class="display-number"><small class="cur">NT$</small>{{ formatNumber(employee.basicSalary) }}</span>
+            <p v-else class="caption">尚未設定基本薪資，可於編輯頁填寫</p>
+            <p v-if="employee.basicSalary != null" class="caption sal__year">年薪約 {{ formatCurrency(Number(employee.basicSalary) * 12) }}</p>
           </div>
         </section>
 

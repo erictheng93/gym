@@ -1,66 +1,36 @@
 # Scripts
 
-Cross-platform testing and utility scripts for Gym Nexus.
+Utility scripts for Gym Nexus (runtime: bun).
 
-## Prerequisites
+## `check.sh` (active)
 
-- Node.js 18+ (for native fetch support)
-- pnpm
-- Docker (for database tests)
+Claude Code `PostToolUse` hook, run after every Edit/Write (see "Auto-Fix Policy" in the root `CLAUDE.md`).
+It reads the hook JSON from stdin, takes `tool_input.file_path`, and:
 
-## Setup
+1. Exits silently unless the file is `.ts`, `.tsx`, `.js`, `.jsx` or `.vue` and its path contains `backend` or `frontend`
+   (that directory becomes the module to check).
+2. Runs `bunx eslint <file>` in the module.
+3. Runs `bun run typecheck` in the module (whole module, not just the file).
+4. Finds a related test and runs it with `bunx vitest run <test>`: the file itself if it is a `*.test|spec.*`,
+   otherwise `<name>.test|spec.ts(x)` in the same directory, or (backend only in practice) `backend/tests/<name>.test|spec.ts`.
 
-```bash
-cd scripts
-pnpm install
-```
-
-## Available Scripts
-
-| Command | Description |
-|---------|-------------|
-| `pnpm test:api` | Basic Directus API connectivity test |
-| `pnpm test:hooks` | Test business logic hooks via API |
-| `pnpm test:hooks:db` | Test hooks by querying database directly |
-
-## Script Details
-
-### `test-directus-api.ts`
-Tests basic Directus API functionality:
-- Server health check
-- Authentication (login)
-- Data retrieval (members)
-
-### `test-hooks-api.ts`
-Tests business logic hooks through the API:
-- Contract pause auto-extension
-- Class usage deduction
-- Contract resume
-- Member status auto-update
-
-### `test-hooks-functionality.ts`
-Tests hooks by querying the database directly via Docker:
-- Verifies data state without API triggers
-- Checks Directus extension loading status
-- Useful for debugging hook behavior
-
-## Running Directly
-
-You can also run scripts directly without pnpm:
+Any errors are printed to stdout (this becomes Claude's context, so it fixes them automatically). The script always exits 0.
+Requires `bun` on PATH. Manual run:
 
 ```bash
-# Using npx
-npx tsx test-directus-api.ts
-
-# Or with node (requires tsx installed globally)
-tsx test-directus-api.ts
+echo '{"tool_input":{"file_path":"/abs/path/to/backend/src/foo.ts"}}' | bash scripts/check.sh
 ```
 
-## Cross-Platform Compatibility
+## Legacy Directus-era scripts (obsolete)
 
-These scripts are designed to work on:
-- Windows (PowerShell, CMD)
-- macOS (Terminal)
-- Linux (Bash)
+> The backend is now Hono.js + Drizzle on port 8056. Directus and `backend/src/hooks` were removed, so the scripts
+> below no longer work against the current stack. They are kept for reference only; do not use them for testing.
+> Use `cd backend && bun run test` and `cd frontend && bun run test:e2e` instead.
 
-No shell-specific syntax is used. All scripts use Node.js native APIs.
+| Command (`cd scripts && bun install`) | File | Original purpose |
+|---------|------|-------------|
+| `bun run test:api` | `test-directus-api.ts` | Directus API connectivity (health, login, members) |
+| `bun run test:hooks` | `test-hooks-api.ts` | Directus business-logic hooks via API (pause extension, class deduction, resume, member status) |
+| `bun run test:hooks:db` | `test-hooks-functionality.ts` | Hooks verified by querying the DB through Docker, Directus extension loading |
+
+The `package.json` scripts still invoke them via `tsx`.

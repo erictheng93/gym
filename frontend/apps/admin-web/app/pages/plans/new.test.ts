@@ -156,7 +156,7 @@ describe('plans/new.vue', () => {
     await wrapper.findAll('button[role="switch"]')[1]!.trigger('click') // allow pause
 
     expect(wrapper.find('.plan__name').text()).toBe('年卡')
-    expect(wrapper.find('.plan__price b').text()).toBe('NT$ 30,000')
+    expect(wrapper.find('.plan__price b').text()).toBe('NT$30,000')
     expect(wrapper.find('.feat').text()).toContain('不可暫停')
   })
 

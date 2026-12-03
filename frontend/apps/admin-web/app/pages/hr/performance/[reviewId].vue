@@ -224,7 +224,7 @@ const typeBadge: Record<string, string> = { MONTHLY: 'badge-info', QUARTERLY: 'b
         <!-- Score -->
         <section class="card--ink rv-ink span-5 rise" style="--i: 1">
           <span v-if="!isEditing" class="ringbox" style="--size: 148px; --stroke: 14px">
-            <svg class="ring" viewBox="0 0 148 148" aria-hidden="true">
+            <svg class="ring" viewBox="0 0 148 148" style="--size: 148px; --stroke: 14px" aria-hidden="true">
               <circle class="ring-track" cx="74" cy="74" r="67" style="stroke: rgba(255, 255, 255, 0.14)" />
               <circle
                 v-if="scoreNum !== null"
@@ -313,7 +313,7 @@ const typeBadge: Record<string, string> = { MONTHLY: 'badge-info', QUARTERLY: 'b
           <div class="kpi-grid">
             <div v-for="k in kpis" :key="k.id || k.name" class="kpi">
               <span class="ringbox" style="--size: 64px; --stroke: 7px">
-                <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
+                <svg class="ring" viewBox="0 0 64 64" style="--size: 64px; --stroke: 7px" aria-hidden="true">
                   <circle class="ring-track" cx="32" cy="32" r="28.5" />
                   <circle
                     v-if="k.has"

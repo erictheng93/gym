@@ -182,7 +182,7 @@ const badgeClass = (type: string) => (type === 'CLASS' ? 'badge-purple' : type =
 .tile--blue { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 .tile--lav { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
 .tile--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.ci-row { min-height: 68px; }
+.ci-row { min-height: 68px; color: var(--color-text-primary); text-decoration: none; }
 .ci__t {
   display: flex; align-items: center; gap: 8px; font-family: var(--font-display);
   font-size: 19px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums;

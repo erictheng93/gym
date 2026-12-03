@@ -325,6 +325,20 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0006_booking_op
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0007_cron_job_slots.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0008_shared_hr_columns.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0009_ui_redesign_data.sql
+#    0009 also links users.employee_id to employees and converts flat job-title
+#    permissions ({"members": true}) to { module: { action: true } }. Re-run safe.
+#    A flat module `true` becomes create/read/update WITHOUT delete; only {"all": true}
+#    gets delete. Before running, review what each title has today:
+#      psql "$DATABASE_URL" -c "SELECT name, permissions_config FROM job_titles ORDER BY level DESC;"
+#    and afterwards grant delete per title in 職位管理 where it is wanted.
+
+# Tenant management (/admin/tenants) is platform-only: role super_admin.
+# Existing admin accounts are tenant admins and will see 「需要平台管理員權限」.
+# Promote the platform operator's own account (never run db:seed on a live DB;
+# it refuses under NODE_ENV=production and its demo accounts have public passwords):
+psql "$DATABASE_URL" -c "UPDATE users SET role = 'super_admin' WHERE email = '<operator email>';"
+#    Then sign out and back in. Suspending a gym (tenant_status suspended/cancelled)
+#    now blocks its staff, coach and member logins and API calls; super_admin is exempt.
 
 # 3. Apply the schema. One db:push covers every schema change since the old version:
 #    - members/contracts/payments.tenant_id NOT NULL      (#116)

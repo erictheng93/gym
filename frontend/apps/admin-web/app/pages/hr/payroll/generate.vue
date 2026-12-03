@@ -2,6 +2,7 @@
 /**
  * 產生薪資頁面
  */
+import { formatCurrency } from '@shared/utils/formatters'
 import { MESSAGES } from '~/constants'
 import { generatePayrollSchema, type GeneratePayrollInput } from '~/schemas/payroll.schema'
 import { useZodFormValidation } from '~/composables/core/useZodFormValidation'
@@ -161,7 +162,6 @@ const scopeEmployees = computed(() =>
       : employees.value
 )
 const estimatedBase = computed(() => scopeEmployees.value.reduce((sum, e) => sum + Number(e.basicSalary || 0), 0))
-const moneyFormatter = new Intl.NumberFormat('zh-TW')
 
 const scopeSummary = computed(() =>
   selectionMode.value === 'selected'
@@ -320,7 +320,7 @@ const scopeSummary = computed(() =>
               <div><dt>薪資期間</dt><dd>{{ periodLabel }}</dd></div>
               <div><dt>範圍</dt><dd>{{ modeLabel }}</dd></div>
               <div><dt>員工數</dt><dd>{{ scopeEmployees.length }} 位</dd></div>
-              <div><dt>預估底薪合計</dt><dd>${{ moneyFormatter.format(estimatedBase) }}</dd></div>
+              <div><dt>預估底薪合計</dt><dd>{{ estimatedBase > 0 ? formatCurrency(estimatedBase) : '尚無底薪資料' }}</dd></div>
             </dl>
             <p class="field__hint">預估值僅加總範圍內員工的底薪；實際金額於明細頁調整後為準。</p>
           </aside>

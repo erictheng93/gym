@@ -1,7 +1,7 @@
 <template>
   <div class="app-layout">
     <!-- Auth Loading Screen -->
-    <div v-if="isAuthChecking" class="auth-loading">
+    <div v-if="isAuthChecking || !hydrated" class="auth-loading">
       <div class="loading-content">
         <div class="apple-spinner" />
         <span class="loading-text">載入中...</span>
@@ -121,6 +121,9 @@
 const route = useRoute()
 const router = useRouter()
 const { coach, isAuthenticated, isAuthChecking, displayName, branchName, logout } = useCoachAuth()
+// Server never knows the session; match its loading screen until mounted to avoid a hydration mismatch
+const hydrated = ref(false)
+onMounted(() => { hydrated.value = true })
 
 const menuOpen = ref(false)
 
@@ -401,7 +404,10 @@ const tabItems = [
   border-radius: 16px;
   --divider-inset: 62px;
   text-decoration: none;
+  color: var(--color-text-primary);
 }
+
+.logout-button svg { width: 20px; height: 20px; flex-shrink: 0; }
 
 .menu-nav .menu-item.active {
   background: var(--color-accent-light);

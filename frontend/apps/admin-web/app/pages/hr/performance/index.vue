@@ -49,6 +49,9 @@ definePageMeta({
 })
 
 const { currentEmployee } = useAuth()
+// the employee is restored client-side only: render the personal tab after mount to keep hydration clean
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
 const { canViewHr } = useHrAccess()
 
 const {
@@ -150,7 +153,7 @@ const handleRowClick = (review: typeof reviews.value[0]) => {
           <div class="segmented" role="group" aria-label="考核範圍">
             <button :aria-pressed="activeTab === 'all'" @click="activeTab = 'all'">全部考核</button>
             <button :aria-pressed="activeTab === 'pending'" @click="activeTab = 'pending'">待審核</button>
-            <button v-if="currentEmployee?.id" :aria-pressed="activeTab === 'mine'" @click="activeTab = 'mine'">我的考核</button>
+            <button v-if="mounted && currentEmployee?.id" :aria-pressed="activeTab === 'mine'" @click="activeTab = 'mine'">我的考核</button>
           </div>
           <select v-model="selectedType" class="select filter-select" aria-label="考核類型">
             <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
@@ -251,7 +254,7 @@ const handleRowClick = (review: typeof reviews.value[0]) => {
 .score-display.poor { --tone: var(--color-error); }
 .score-display small { font-size: 12px; color: var(--color-text-secondary); }
 .ringbox { position: relative; width: 40px; height: 40px; flex-shrink: 0; }
-.ringbox .ring { display: block; transform: rotate(-90deg); }
+.ringbox .ring { display: block; transform: rotate(-90deg); --size: 40px; --stroke: 5px; --len: 110; }
 .ringbox .ring-fill { stroke: var(--tone); }
 .ringbox > span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 </style>

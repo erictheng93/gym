@@ -4,9 +4,10 @@
  * 營收分佈（分店）長條圖，Chart.js 軟式樣式
  */
 
-import { Chart, type ChartConfiguration } from 'chart.js'
+import { formatCurrency } from '@gym-nexus/shared/utils'
+import { Chart, BarController, LineController, type ChartConfiguration } from 'chart.js'
 import '~/composables/useCharts' // registers the chart.js parts
-import { chartColors, roundedBar, softChartOptions, valueLabels, withAlpha } from '~/utils/chartTheme'
+import { chartColors, roundedBar, softChartOptions, valueLabels, withAlpha, onThemeChange } from '~/utils/chartTheme'
 import type { DashboardKPIs } from '~/composables/useDashboard'
 
 interface Props {
@@ -20,11 +21,11 @@ const props = withDefaults(defineProps<Props>(), {
   loading: false
 })
 
-const formatCurrency = (value: number) => `NT$${value.toLocaleString('zh-TW', { maximumFractionDigits: 0 })}`
 // compact label above each bar, e.g. 51.2萬
-const compact = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}萬` : v.toLocaleString('zh-TW'))
+const compact = (v: number) => (v <= 0 ? '' : v >= 10000 ? `${(v / 10000).toFixed(1)}萬` : v.toLocaleString('zh-TW'))
 
 const chartCanvas = ref<HTMLCanvasElement | null>(null)
+Chart.register(BarController, LineController) // useCharts registers elements/scales only
 let chart: Chart | null = null
 
 // 生成營收分佈數據 (基於分店數據)
@@ -32,7 +33,7 @@ const chartData = computed(() => {
   const labels: string[] = []
   const data: number[] = []
   for (const b of props.kpis?.revenue.by_branch ?? []) {
-    labels.push(b.branch_name)
+    labels.push(b.branch_name.replace(/^Gym Nexus\s*/, ''))
     data.push(parseFloat(b.revenue as any) || 0)
   }
   return { labels, data }
@@ -83,13 +84,15 @@ const renderChart = () => {
     data: { labels, datasets: [{ label: '營收', ...dataset }] },
     options: softChartOptions({
       plugins: { tooltip: { callbacks: { label: (i: any) => formatCurrency(i.parsed.y) } } },
-      scales: { y: { display: false, grid: { display: false }, beginAtZero: true } }
+      scales: { x: { ticks: { maxRotation: 0, autoSkip: false } }, y: { display: false, grid: { display: false }, beginAtZero: true } }
     }),
     plugins: [valueLabels(compact)]
   } as ChartConfiguration)
 }
 
 watch(() => [props.kpis, props.chartType, props.loading], () => nextTick(renderChart), { deep: true })
+
+onThemeChange(() => renderChart())
 
 onMounted(() => {
   nextTick(renderChart)

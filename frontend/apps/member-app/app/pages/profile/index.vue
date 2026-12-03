@@ -691,6 +691,8 @@ onMounted(() => {
   min-height: 64px;
   padding: 12px 16px;
   --divider-inset: 68px;
+  text-decoration: none;
+  color: var(--color-text-primary);
 }
 
 .menu .list-row__sub { display: block; }

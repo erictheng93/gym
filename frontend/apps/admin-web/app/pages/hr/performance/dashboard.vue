@@ -48,7 +48,7 @@ const distribution = computed(() => {
   const total = d?.total_reviews || 0
   const rows = [
     { key: 'excellent', label: '優秀', range: '80–100 分', color: 'var(--color-success)', n: d?.score_distribution?.excellent || 0 },
-    { key: 'good', label: '合格', range: '60–79 分', color: 'var(--color-primary)', n: d?.score_distribution?.good || 0 },
+    { key: 'good', label: '合格', range: '60–79 分', color: 'var(--color-accent)', n: d?.score_distribution?.good || 0 },
     { key: 'poor', label: '待改進', range: '< 60 分', color: 'var(--color-warning)', n: d?.score_distribution?.poor || 0 }
   ]
   const max = Math.max(...rows.map(r => r.n), 1)
@@ -102,7 +102,7 @@ const getScoreClass = (score: number | null) => {
               {{ dashboardData.average_score >= 80 ? '優秀' : dashboardData.average_score >= 60 ? '合格' : '待改進' }}
             </span>
           </div>
-          <div><span class="display-number">{{ dashboardData.average_score?.toFixed(1) || '—' }}</span></div>
+          <div><span class="display-number">{{ dashboardData.average_score?.toFixed(1) || '—' }}</span><p v-if="dashboardData.average_score == null" class="caption" style="margin-top: 8px">本期尚無評分</p></div>
           <div class="ink-row">
             <div><span class="caption">考核總數</span><strong>{{ dashboardData.total_reviews || 0 }}</strong></div>
             <div><span class="caption">已完成</span><strong>{{ dashboardData.completed_reviews || 0 }}</strong></div>
@@ -115,7 +115,12 @@ const getScoreClass = (score: number | null) => {
             <h2 class="card__title">分數分布</h2>
             <span class="caption">共 {{ dashboardData.total_reviews || 0 }} 份考核</span>
           </div>
-          <div class="cols">
+          <div v-if="!dashboardData.total_reviews" class="empty-state">
+            <div class="empty-state__art"><svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M7 16v-5M12 16V8M17 16v-3" /></svg></div>
+            <p class="empty-state__title">本期尚無考核</p>
+            <p class="empty-state__desc">所選期間沒有績效考核紀錄，切換其他月份查看。</p>
+          </div>
+          <div v-else class="cols">
             <div v-for="(row, idx) in distribution" :key="row.key" class="col">
               <b>{{ row.n }}</b>
               <i :style="{ height: `${row.h}px`, background: `linear-gradient(180deg, ${row.color}, color-mix(in srgb, ${row.color} 60%, transparent))`, animationDelay: `${idx * 90}ms` }" />
@@ -135,11 +140,11 @@ const getScoreClass = (score: number | null) => {
               <span class="medal" :class="`medal--${Number(index) + 1}`">{{ Number(index) + 1 }}</span>
               <span class="avatar" :class="avatarTones[Number(index) % avatarTones.length]">{{ (performer.full_name || '?').charAt(0) }}</span>
               <span class="pf__name">{{ performer.full_name }}</span>
-              <div class="progress"><span :style="{ width: `${Math.min(performer.score, 100)}%`, background: performer.score >= 80 ? 'var(--color-success)' : 'var(--color-primary)' }" /></div>
-              <b :style="{ color: performer.score >= 80 ? 'var(--color-success-ink)' : 'var(--color-primary)' }">{{ performer.score }}</b>
+              <div class="progress"><span :style="{ width: `${Math.min(performer.score, 100)}%`, background: performer.score >= 80 ? 'var(--color-success)' : 'var(--color-accent)' }" /></div>
+              <b :style="{ color: performer.score >= 80 ? 'var(--color-success-ink)' : 'var(--color-accent)' }">{{ performer.score }}</b>
             </div>
           </template>
-          <p v-else class="empty-text">暫無數據</p>
+          <p v-else class="empty-text">{{ dashboardData.total_reviews ? '暫無數據' : '本期尚無考核，排行將於有考核資料後顯示' }}</p>
         </section>
       </div>
     </template>

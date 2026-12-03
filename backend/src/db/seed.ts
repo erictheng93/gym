@@ -2,6 +2,7 @@ import { localToday } from '../utils/report-dates.js';
 import { db } from './index.js';
 import { tenants, branches, jobTitles, users, employees, members, memberCredentials, membershipPlans, contracts, payments } from './schema.js';
 import { hash } from '@node-rs/argon2';
+import { eq } from 'drizzle-orm';
 import { seedDemo } from './seed-demo.js';
 
 const ARGON2_OPTIONS = {
@@ -11,7 +12,18 @@ const ARGON2_OPTIONS = {
   parallelism: 1,
 };
 
+// Job-title defaults in the shape the admin app reads: { module: { create, read, update, delete } }
+const ACTIONS = { c: 'create', r: 'read', u: 'update', d: 'delete' } as const;
+function perms(spec: Record<string, string>) {
+  return Object.fromEntries(Object.entries(spec).map(([mod, letters]) =>
+    [mod, Object.fromEntries([...letters].map((l) => [ACTIONS[l as keyof typeof ACTIONS], true]))]));
+}
+
 async function seed() {
+  // Demo data with well-known passwords (admin/admin, platform/platform123): never on a live database
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('拒絕在 production 執行種子資料：它會建立密碼公開的示範帳號');
+  }
   console.log('🌱 開始建立種子資料...\n');
 
   // 1. 建立租戶
@@ -69,14 +81,14 @@ async function seed() {
   // 3. 建立職稱
   console.log('👔 建立職稱...');
   const jobTitleData = [
-    { name: '總經理', code: 'GM', level: 100, permissions: { all: true } },
-    { name: '店長', code: 'MGR', level: 80, permissions: { branch: true, members: true, employees: true, reports: true } },
-    { name: '副店長', code: 'AMGR', level: 70, permissions: { branch: true, members: true, employees: false, reports: true } },
-    { name: '教練主管', code: 'CMGR', level: 60, permissions: { classes: true, members: true, coaches: true } },
-    { name: '資深教練', code: 'SRCOACH', level: 50, permissions: { classes: true, members: true } },
-    { name: '教練', code: 'COACH', level: 40, permissions: { classes: true, myMembers: true } },
-    { name: '櫃檯人員', code: 'FRONT', level: 30, permissions: { checkIn: true, members: true } },
-    { name: '清潔人員', code: 'CLEAN', level: 10, permissions: { basic: true } },
+    { name: '總經理', code: 'GM', level: 100, permissions: perms({ members: 'crud', contracts: 'crud', payments: 'crud', plans: 'crud', employees: 'crud', branches: 'crud', checkin: 'crud', hr: 'crud', reports: 'r', settings: 'ru' }) },
+    { name: '店長', code: 'MGR', level: 80, permissions: perms({ members: 'cru', contracts: 'cru', payments: 'cru', plans: 'r', employees: 'cru', branches: 'ru', checkin: 'cru', hr: 'cru', reports: 'r' }) },
+    { name: '副店長', code: 'AMGR', level: 70, permissions: perms({ members: 'cru', contracts: 'cru', payments: 'cr', plans: 'r', employees: 'r', branches: 'r', checkin: 'cru', hr: 'r', reports: 'r' }) },
+    { name: '教練主管', code: 'CMGR', level: 60, permissions: perms({ members: 'ru', contracts: 'r', employees: 'r', checkin: 'cr', hr: 'r' }) },
+    { name: '資深教練', code: 'SRCOACH', level: 50, permissions: perms({ members: 'ru', contracts: 'r', checkin: 'cr' }) },
+    { name: '教練', code: 'COACH', level: 40, permissions: perms({ members: 'r', checkin: 'cr' }) },
+    { name: '櫃檯人員', code: 'FRONT', level: 30, permissions: perms({ members: 'cru', contracts: 'r', payments: 'cr', checkin: 'cru' }) },
+    { name: '清潔人員', code: 'CLEAN', level: 10, permissions: perms({ checkin: 'r' }) },
   ];
 
   const createdJobTitles = await db.insert(jobTitles).values(
@@ -111,7 +123,18 @@ async function seed() {
     isActive: true,
     emailVerified: true,
   }).returning();
-  console.log(`  ✅ 管理員帳號: admin@gym.com / admin\n`);
+  console.log(`  ✅ 管理員帳號: admin@gym.com / admin`);
+
+  // Platform operator: only super_admin may manage tenants (/api/admin/tenants)
+  await db.insert(users).values({
+    email: 'platform@gym.com',
+    passwordHash: await hash('platform123', ARGON2_OPTIONS),
+    role: 'super_admin',
+    tenantId: tenant.id,
+    isActive: true,
+    emailVerified: true,
+  });
+  console.log(`  ✅ 平台管理員帳號: platform@gym.com / platform123\n`);
 
   // 5. 建立員工
   console.log('👥 建立員工...');
@@ -151,7 +174,7 @@ async function seed() {
       userId = newUser.id;
     }
 
-    await db.insert(employees).values({
+    const [newEmployee] = await db.insert(employees).values({
       employeeCode: emp.code,
       fullName: emp.fullName,
       email: emp.email,
@@ -163,7 +186,12 @@ async function seed() {
       employmentType: 'FULL_TIME',
       hireDate: '2024-01-01',
       tenantId: tenant.id,
-    });
+    }).returning({ id: employees.id });
+
+    // Link both ways: approvals, attendance and "my" HR data read users.employee_id
+    if (userId) {
+      await db.update(users).set({ employeeId: newEmployee.id }).where(eq(users.id, userId));
+    }
 
     console.log(`  ✅ ${emp.fullName} - ${emp.jobTitle.name} @ ${emp.branch.name}`);
   }
@@ -331,6 +359,7 @@ async function seed() {
   console.log('─'.repeat(50));
   console.log('【Admin Web - 管理後台】');
   console.log('  👑 總經理: admin@gym.com / admin');
+  console.log('  🛰  平台管理員（租戶管理）: platform@gym.com / platform123');
   console.log('  🏪 台北店長: manager.taipei@gym.com / manager123');
   console.log('  🏪 台中店長: manager.taichung@gym.com / manager123');
   console.log('  💪 教練: coach.chen@gym.com / coach123');

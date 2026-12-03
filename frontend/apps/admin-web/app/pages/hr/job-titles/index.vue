@@ -63,8 +63,8 @@ const getPermissionCount = (jobTitle: ApiJobTitle) => {
     return 0
   }
   let count = 0
-  const permissions = jobTitle.permissionsConfig
-  Object.values(permissions).forEach(module => {
+  const permissions = jobTitle.permissionsConfig as Record<string, unknown>
+  Object.values(permissions).forEach((module) => {
     if (module && typeof module === 'object') {
       Object.values(module).forEach(value => {
         if (value === true) count++

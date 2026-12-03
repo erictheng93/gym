@@ -205,6 +205,22 @@ describe('useIssues', () => {
       expect(mockFetch).not.toHaveBeenCalled()
     })
 
+    it('should parse the real wrapped camelCase API shape', async () => {
+      mockFetch.mockResolvedValueOnce({
+        success: true,
+        data: {
+          issues: [{ id: 'i1', type: 'SERVICE', title: 't', content: 'c', status: 'SUBMITTED', resolution: null, resolvedAt: null, createdAt: '2026-12-02T14:05:00.000Z', branch: { id: 'b', name: '台北總店' } }],
+          pagination: { total: 1 },
+        },
+      })
+
+      const { fetchIssues, issues } = useIssues()
+      const result = await fetchIssues()
+
+      expect(result[0]).toMatchObject({ created_at: '2026-12-02T14:05:00.000Z', branch_name: '台北總店', resolved_at: null })
+      expect(issues.value).toHaveLength(1)
+    })
+
     it('should fetch issues successfully', async () => {
       mockFetch.mockResolvedValueOnce({
         success: true,

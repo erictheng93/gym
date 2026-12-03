@@ -26,7 +26,7 @@ interface Props {
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl'
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   title: undefined,
   maxWidth: 'md'
 })
@@ -37,6 +37,39 @@ const emit = defineEmits<{
 
 const close = () => {
   emit('update:modelValue', false)
+}
+
+// Escape closes, Tab stays inside, focus returns to the trigger on close
+const container = ref<HTMLElement | null>(null)
+let trigger: HTMLElement | null = null
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+
+watch(() => props.modelValue, async (open) => {
+  if (open) {
+    trigger = document.activeElement as HTMLElement | null
+    await nextTick()
+    // skip the header close button so the first field gets focus
+    const els = container.value?.querySelectorAll<HTMLElement>(FOCUSABLE)
+    ;(els?.[1] ?? els?.[0] ?? container.value)?.focus()
+  } else {
+    trigger?.focus?.()
+    trigger = null
+  }
+})
+
+const onKeydown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') {
+    e.stopPropagation()
+    close()
+    return
+  }
+  if (e.key !== 'Tab') return
+  const els = Array.from(container.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
+  if (!els.length) { e.preventDefault(); return }
+  const first = els[0]!
+  const last = els[els.length - 1]!
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === container.value)) { e.preventDefault(); last.focus() }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
 }
 
 const maxWidthMap = {
@@ -52,11 +85,14 @@ const maxWidthMap = {
     <Transition name="modal">
       <div v-if="modelValue" class="modal-overlay" @click.self="close">
         <div
+          ref="container"
+          tabindex="-1"
           class="modal-container"
           role="dialog"
           aria-modal="true"
           :aria-label="title"
           :style="{ maxWidth: maxWidthMap[maxWidth] }"
+          @keydown="onKeydown"
         >
           <!-- Header -->
           <div class="modal-header">
@@ -98,6 +134,8 @@ const maxWidthMap = {
   justify-content: center;
   z-index: 1000;
 }
+
+.modal-container:focus { outline: none; }
 
 .modal-container {
   background: var(--color-bg-primary);

@@ -225,11 +225,6 @@ onMounted(async () => {
 .chips { margin-left: -20px; margin-right: -20px; padding: 2px 20px 6px; gap: 6px; }
 .chips + .chips { margin-top: 2px; }
 .state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 0; color: var(--color-text-secondary); }
-.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
-.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.tone-peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
-.tone-lav { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
-.tone-rose { background: linear-gradient(180deg, #ffd6d2 0%, #ffecea 100%); color: #92403a; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
 .mc { border-radius: var(--radius-xl); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); overflow: hidden; display: flex; flex-direction: column; text-decoration: none; transition: transform var(--duration-fast) var(--ease-out); }
 .mc:active { transform: scale(0.98); }
@@ -237,11 +232,11 @@ onMounted(async () => {
 .mc__t img { width: 100%; height: 100%; object-fit: cover; }
 .mc__t::after { content: ''; position: absolute; width: 120px; height: 120px; border-radius: 50%; right: -36px; bottom: -44px; background: rgba(255, 255, 255, 0.35); pointer-events: none; }
 .mc__t .big { width: 60px; height: 60px; border-radius: 50%; background: rgba(255, 255, 255, 0.75); display: grid; place-items: center; z-index: 1; }
+.dark .mc__t .big { background: rgba(255, 255, 255, 0.16); }
+.dark .mc__t::after { background: rgba(255, 255, 255, 0.06); }
 .mc__t .tp { position: absolute; left: 10px; top: 10px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px 0 7px; border-radius: 99px; background: rgba(255, 255, 255, 0.82); backdrop-filter: blur(8px); font-size: 12px; font-weight: 600; color: #1c1c1e; }
 .mc__b { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
 .mc__b b { font-size: 16px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--color-text-primary); }
 .mc__m { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; font-size: 13px; color: var(--color-text-secondary); }
 .mc__m .badge { height: 22px; }
-.loadmore { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 52px; margin-top: 16px; border: 0; border-radius: var(--radius-full); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); font: 600 15px/1 var(--font-body); color: var(--color-accent); }
-.loadmore span { font-weight: 500; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 </style>

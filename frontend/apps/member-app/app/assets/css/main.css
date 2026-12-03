@@ -7,6 +7,8 @@
 @import '@ui/assets/css/main.css';
 
 :root {
+  color-scheme: light; /* native date pickers, selects and scrollbars follow the theme */
+  --tabbar-h: 94px; /* floating tab bar (82px) + 12px gap: keeps sticky bars clear of it */
   /* Safe Areas */
   --safe-area-top: env(safe-area-inset-top);
   --safe-area-bottom: env(safe-area-inset-bottom);
@@ -31,6 +33,7 @@
 }
 
 :root.theme-dark {
+  color-scheme: dark;
   --color-accent-pressed: #0a84ff;
   --ios-blue: #0a84ff;
   --ios-green: #30d158;
@@ -66,7 +69,7 @@ html, body {
 /* Mobile-first sizing on top of the shared components */
 .btn { min-height: 44px; }
 .btn-large { min-height: 50px; }
-.card { padding: var(--space-md); }
+.card:not(.card--flush) { padding: var(--space-md); }
 
 /* Interactive list rows */
 .list-item {
@@ -79,3 +82,6 @@ html, body {
   .app-header { padding-top: var(--safe-area-top); }
   .app-nav-bottom { padding-bottom: var(--safe-area-bottom); }
 }
+
+/* sticky form bars sit above the fixed tab bar */
+.form-actions { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }

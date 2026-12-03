@@ -363,10 +363,10 @@ const descriptionLength = computed(() => reportForm.description.length)
 .tabs { display: flex; width: 100%; margin-bottom: 18px; }
 .tabs button { flex: 1; height: 44px; }
 
-.id { padding: 20px; margin-bottom: 16px; background: linear-gradient(160deg, #dcecff 0%, #eef6ff 100%); box-shadow: var(--shadow-sm); }
-.id .eyebrow { color: #3d5f80; }
-.id .code { font: 700 30px / 1.15 var(--font-mono); letter-spacing: 0.06em; margin: 8px 0 6px; color: #16314d; overflow-wrap: anywhere; }
-.id p { margin: 0; font-size: 14px; color: #3d5f80; }
+.id { padding: 20px; margin-bottom: 16px; background: var(--color-accent-light); box-shadow: var(--shadow-sm); }
+.id .eyebrow { color: var(--color-text-secondary); }
+.id .code { font: 700 30px / 1.15 var(--font-mono); letter-spacing: 0.06em; margin: 8px 0 6px; color: var(--color-accent); overflow-wrap: anywhere; }
+.id p { margin: 0; font-size: 14px; color: var(--color-text-secondary); }
 
 .cl { --divider-inset: 72px; }
 .contact-row { width: 100%; border: 0; background: var(--color-bg-primary); text-align: left; font: inherit; color: inherit; min-height: 76px; padding: 12px 16px; gap: 14px; }

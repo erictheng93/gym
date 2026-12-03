@@ -423,6 +423,20 @@ describe('Coach Teaching Materials API', () => {
       });
     });
 
+    it('sets and clears the thumbnail', async () => {
+      const url = 'https://cdn.example.com/burpee.jpg';
+      const detail = async () => (await (await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`)).json()).data;
+      const patch = (thumbnail_url: string | null) => makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ thumbnail_url }),
+      });
+
+      expect((await patch(url)).status).toBe(200);
+      expect((await detail()).thumbnail_url).toBe(url);
+      expect((await patch(null)).status).toBe(200);
+      expect((await detail()).thumbnail_url).toBeNull();
+    });
+
     it('should return 404 when updating non-existent material', async () => {
       const response = await makeCoachRequest(`/api/coach/teaching-materials/${MISSING_ID}`, {
         method: 'PATCH',

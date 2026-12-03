@@ -861,10 +861,6 @@ const getActionLabel = (action: string) => {
 </template>
 
 <style scoped>
-.leaves-page {
-  padding: 0;
-}
-
 .back-link {
   display: inline-flex;
   align-items: center;
@@ -963,10 +959,16 @@ const getActionLabel = (action: string) => {
 }
 
 .filter-select {
-  min-width: 140px;
+  width: auto;
+  min-width: 160px;
+}
+
+.result-count {
+  white-space: nowrap;
 }
 
 .q-count {
+  white-space: nowrap;
   font-size: 13px;
   color: var(--color-text-secondary);
 }

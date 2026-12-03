@@ -28,6 +28,14 @@ const {
 } = usePayroll()
 const { canViewHr, canManagePayroll } = useHrAccess()
 
+// list rows nest job title / branch under employee, the detail endpoint returns plain strings
+const jobTitleName = computed(() => {
+  const r = currentSalaryRecord.value
+  const jt = r?.employee?.job_title
+  return (typeof jt === 'string' ? jt : jt?.name) || r?.job_title || ''
+})
+const branchName = computed(() => currentSalaryRecord.value?.branch_name || currentSalaryRecord.value?.employee?.branch?.name || '')
+
 // contract §6: previous-month fields may be absent while the backend lags
 const diffLabel = computed(() => {
   const d = currentSalaryRecord.value?.net_salary_diff
@@ -195,11 +203,11 @@ const handlePaid = async () => {
             </div>
           </div>
           <dl class="slip__info">
-            <div v-if="currentSalaryRecord.employee?.job_title">
-              <dt>職稱</dt><dd>{{ currentSalaryRecord.employee.job_title.name }}</dd>
+            <div v-if="jobTitleName">
+              <dt>職稱</dt><dd>{{ jobTitleName }}</dd>
             </div>
-            <div v-if="currentSalaryRecord.employee?.branch">
-              <dt>分店</dt><dd>{{ currentSalaryRecord.employee.branch.name }}</dd>
+            <div v-if="branchName">
+              <dt>分店</dt><dd>{{ branchName }}</dd>
             </div>
             <div>
               <dt>員工編號</dt><dd class="num">{{ currentSalaryRecord.employee?.employee_code }}</dd>
@@ -208,7 +216,7 @@ const handlePaid = async () => {
           <div class="slip__tear" />
 
           <div class="slip__sec">
-            <div class="slip__label"><span>收入</span><span>金額 (TWD)</span></div>
+            <div class="slip__label"><span>收入</span><span>金額</span></div>
             <div class="slip__row">
               <span>底薪</span>
               <span class="amt">{{ formatCurrency(currentSalaryRecord.base_salary || 0) }}</span>
@@ -262,7 +270,7 @@ const handlePaid = async () => {
         <section class="card--ink rise">
           <span class="eyebrow">實發金額</span>
           <div class="ink-num">
-            <span class="display-number">{{ Math.round(displayNet).toLocaleString('zh-TW') }}<small>TWD</small></span>
+            <span class="display-number"><small class="cur">NT$</small>{{ Math.round(displayNet).toLocaleString('zh-TW') }}</span>
           </div>
           <span v-if="isEditing" class="caption">預覽金額</span>
           <span v-else-if="diffLabel" class="caption">{{ diffLabel }}</span>

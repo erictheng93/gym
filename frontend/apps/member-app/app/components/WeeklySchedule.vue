@@ -97,7 +97,7 @@ const todayLabel = computed(() => {
 
 const selectedLabel = computed(() => {
   const d = weekDates.value.find(x => x.date === selectedDate.value)
-  return d ? `${d.month} 月 ${d.dayNumber} 日 週${d.dayName}` : ''
+  return d ? `${d.month} 月 ${d.dayNumber} 日 ${d.dayName}` : ''
 })
 </script>
 
@@ -114,6 +114,7 @@ const selectedLabel = computed(() => {
         :key="day.date"
         type="button"
         class="day"
+        :class="{ 'day--empty': getSessionCount(day.date) === 0 }"
         :aria-pressed="selectedDate === day.date"
         @click="selectDate(day.date)"
       >
@@ -181,6 +182,9 @@ const selectedLabel = computed(() => {
 .day .w { font-size: 12px; color: var(--color-text-secondary); font-weight: 500; }
 .day .n { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; }
 .day .c { font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; min-height: 16px; }
+/* quieter, still readable (text-secondary keeps >= 4.5:1) */
+.day--empty { background: transparent; box-shadow: none; }
+.day--empty:not([aria-pressed='true']) .n { font-weight: 500; color: var(--color-text-secondary); }
 .day[aria-pressed='true'] { background: var(--color-accent); box-shadow: var(--shadow-accent); color: #fff; }
 .day[aria-pressed='true'] .w, .day[aria-pressed='true'] .c { color: rgba(255, 255, 255, 0.86); }
 .section-header { display: flex; align-items: baseline; justify-content: space-between; margin: 24px 0 12px; }

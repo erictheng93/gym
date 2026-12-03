@@ -5,11 +5,6 @@ const CAMPAIGN_DATE_FORMATTER = new Intl.DateTimeFormat('zh-TW', {
   day: 'numeric'
 })
 
-const CAMPAIGN_CURRENCY_FORMATTER = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  maximumFractionDigits: 0
-})
 
 const formatDate = (dateStr: string | null) => {
   if (!dateStr) return '—'
@@ -29,16 +24,13 @@ const DAY_MS = 86_400_000
 const dayNum = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`)
 const shortDay = (iso: string) => iso.slice(5, 10).replace('-', '/')
 
-const formatCurrency = (amount: number | string) => {
-  return CAMPAIGN_CURRENCY_FORMATTER.format(Number(amount))
-}
 </script>
 
 <script setup lang="ts">
 /**
  * 行銷活動詳情頁面
  */
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { toLocalDateString, formatCurrency, formatNumber } from '@gym-nexus/shared/utils'
 import type { CampaignRoi } from '~/composables/useCampaigns'
 
 definePageMeta({
@@ -225,7 +217,7 @@ const handleDelete = async () => {
           <span class="eyebrow">活動預算</span>
           <div class="ink__num">
             <span class="display-number">
-              <template v-if="currentCampaign.budget">{{ Number(currentCampaign.budget).toLocaleString('zh-TW') }}<small>TWD</small></template>
+              <template v-if="currentCampaign.budget"><small class="cur">NT$</small>{{ formatNumber(Number(currentCampaign.budget)) }}</template>
               <template v-else>—</template>
             </span>
           </div>
@@ -237,18 +229,18 @@ const handleDelete = async () => {
       </section>
 
       <template v-if="period">
-        <section class="card kpi span-3">
+        <section class="card card-pad kpi span-3">
           <span class="kpi__cap">活動天數</span>
           <div><span class="display-number">{{ period.total }}<small>天</small></span></div>
           <span class="kpi__cap num">{{ shortDay(currentCampaign.startDate) }} ~ {{ shortDay(currentCampaign.endDate) }}</span>
         </section>
-        <section class="card kpi span-3">
+        <section class="card card-pad kpi span-3">
           <span class="kpi__cap">剩餘天數</span>
           <div><span class="display-number kpi__remain">{{ period.remaining }}<small>天</small></span></div>
           <span class="kpi__cap">已進行 {{ period.percent }}%</span>
         </section>
 
-        <section class="card span-12">
+        <section class="card card-pad span-12">
           <div class="card__header">
             <h2 class="card__title">活動期間</h2>
             <span class="badge badge-accent">第 {{ period.elapsed }} 天 / {{ period.total }} 天</span>
@@ -266,7 +258,7 @@ const handleDelete = async () => {
         </section>
       </template>
 
-      <section v-if="results" class="card span-12" data-testid="campaign-results">
+      <section v-if="results" class="card card-pad span-12" data-testid="campaign-results">
         <div class="card__header">
           <h2 class="card__title">活動成效</h2>
         </div>
@@ -283,7 +275,7 @@ const handleDelete = async () => {
         </div>
       </section>
 
-      <section class="card span-12">
+      <section class="card card-pad span-12">
         <div class="card__header"><h2 class="card__title">活動資訊</h2></div>
 
         <div v-if="isEditing" class="edit-form">

@@ -14,6 +14,7 @@ const statusOptions = [
 import { MESSAGES, PAGINATION } from '~/constants'
 import { usePayroll, useHrAccess } from '~/composables/hr'
 import { apiErrorMessage } from '~/utils/api-error'
+import { useFetch } from '~/composables/core/useFetch'
 
 definePageMeta({
   middleware: 'auth'
@@ -85,7 +86,7 @@ watch(currentPage, loadRecords)
 
 onMounted(async () => {
   if (!canViewHr.value) return
-  await Promise.all([loadRecords(), fetchBranches()])
+  await Promise.all([loadRecords(), loadStats(), fetchBranches()])
 })
 
 // Row click
@@ -122,19 +123,34 @@ const handleBatchApprove = async () => {
       toast.success(`已核准 ${approved_count} 筆薪資紀錄`)
     }
     selectedIds.value = []
-    await loadRecords()
+    await Promise.all([loadRecords(), loadStats()])
   } catch (error) {
     toast.error(apiErrorMessage(error, '批量核准失敗'))
   }
 }
 
-// Summary stats
+// Summary stats: cover the whole period + branch (not just the current page, not narrowed by the status filter)
+const { apiFetch } = useFetch()
+// shortcut: limit 1000 (one period+branch fits), no server-side summary; upgrade when a period can exceed 1000 records or the API gains a summary endpoint
+const statRows = ref<{ status: string, net_salary?: number | null }[]>([])
+const loadStats = async () => {
+  if (!canViewHr.value) return
+  try {
+    const res = await apiFetch<typeof statRows.value>('/payroll/salary-records', {
+      params: { period: selectedPeriod.value || undefined, branch_id: selectedBranch.value || undefined, limit: 1000, offset: 0 }
+    }) as unknown as { data?: typeof statRows.value }
+    statRows.value = res.data || []
+  } catch {
+    statRows.value = salaryRecords.value
+  }
+}
+watch([selectedPeriod, selectedBranch], loadStats)
 const summaryStats = computed(() => {
   let pending = 0
   let approved = 0
   let paid = 0
   let totalAmount = 0
-  for (const r of salaryRecords.value) {
+  for (const r of statRows.value) {
     if (r.status === 'PENDING') pending++
     else if (r.status === 'APPROVED') approved++
     else if (r.status === 'PAID') paid++
@@ -155,7 +171,7 @@ const columns = [
 const avatarTones = ['', 'avatar--lavender', 'avatar--mint', 'avatar--peach']
 const avatarTone = (name?: string) => avatarTones[(name?.charCodeAt(0) ?? 0) % avatarTones.length]
 
-// Flow bar widths (share of current page's records)
+// Flow bar widths (share of the period's records)
 const flowTotal = computed(() => summaryStats.value.pending + summaryStats.value.approved + summaryStats.value.paid)
 const flowPct = (n: number) => (flowTotal.value ? `${(n / flowTotal.value) * 100}%` : '0%')
 
@@ -339,7 +355,7 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
 .flowlegend b { color: #f5f5f7; font-variant-numeric: tabular-nums; font-size: 14px; }
 .flowlegend i { width: 8px; height: 8px; border-radius: 50%; }
 .flowlegend__total { margin-left: auto; }
-.stat-tile { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 14px; cursor: pointer; text-align: left; border: 0; font: inherit; color: inherit; }
+.stat-tile { padding: 20px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 14px; cursor: pointer; text-align: left; border: 0; font: inherit; color: inherit; }
 .stat-tile .stat__value { font-size: 36px; }
 .stat-tile[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--color-accent), var(--shadow-md); }
 .stat__icon--warning { background: var(--color-warning-light); color: var(--color-warning-ink); }

@@ -94,12 +94,6 @@ onBeforeUnmount(() => {
   if (searchTimeout) clearTimeout(searchTimeout)
 })
 
-// 同一年內省略起日年份
-const periodStart = (c: ContractView) =>
-  String(c.startDate).slice(0, 4) === String(c.endDate).slice(0, 4)
-    ? formatDate(c.startDate, { year: false })
-    : formatDate(c.startDate)
-
 // Row click handler
 const handleRowClick = (contract: ContractView) => {
   navigateTo(`/contracts/${contract.id}`)
@@ -167,7 +161,7 @@ const handleExport = async (selected = false) => {
     </div>
 
     <!-- Filters -->
-    <FilterBar>
+    <FilterBar class="contracts-filter">
       <template #search>
         <input
           v-model="search"
@@ -260,7 +254,7 @@ const handleExport = async (selected = false) => {
       <!-- Period Cell -->
       <template #period="{ row }">
         <div class="date-range">
-          <span>{{ periodStart(row) }}</span>
+          <span>{{ formatDate(row.startDate) }}</span>
           <span class="date-separator">→</span>
           <span>{{ formatDate(row.endDate) }}</span>
         </div>
@@ -323,14 +317,19 @@ const handleExport = async (selected = false) => {
   color: var(--color-error-ink);
 }
 
+.contracts-filter { flex-wrap: wrap; }
+.contracts-filter :deep(.search-wrapper) { min-width: 260px; }
 .status-chips {
   flex: 1 0 100%;
   order: 3;
 }
+.status-chips .chip[aria-pressed='true'] { background: var(--color-text-primary); color: var(--color-bg-primary); }
+.stats-bento .stat { height: 100%; justify-content: space-between; }
 
 .item-code {
-  font: 500 12px/1.4 var(--font-mono);
-  padding: 2px 8px;
+  font: 600 13px/1.4 var(--font-mono);
+  letter-spacing: 0;
+  padding: 3px 10px;
   background: var(--color-bg-tertiary);
   border-radius: 8px;
   color: var(--color-text-secondary);

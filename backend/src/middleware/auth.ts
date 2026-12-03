@@ -2,6 +2,7 @@ import { MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { lucia } from '../auth/lucia.js';
 import type { User, Session } from 'lucia';
+import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
 
 export type AuthVariables = {
   user: User | null;
@@ -53,6 +54,11 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
 
   if (!user.isActive) {
     return c.json({ success: false, error: '帳號已停用', code: 'ACCOUNT_DISABLED' }, 403);
+  }
+
+  // Platform admins stay in so they can reactivate a suspended gym
+  if (user.role !== 'super_admin' && await isTenantBlocked(user.tenantId, c.req.method === 'GET' || c.req.method === 'HEAD')) {
+    return c.json(TENANT_BLOCKED_RESPONSE, 403);
   }
 
   return next();

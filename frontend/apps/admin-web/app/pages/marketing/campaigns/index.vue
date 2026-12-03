@@ -21,11 +21,6 @@ const CAMPAIGN_DATE_FORMATTER = new Intl.DateTimeFormat('zh-TW', {
   day: 'numeric'
 })
 
-const CAMPAIGN_CURRENCY_FORMATTER = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  maximumFractionDigits: 0
-})
 
 const formatDate = (dateStr: string | null) => {
   if (!dateStr) return '—'
@@ -33,9 +28,6 @@ const formatDate = (dateStr: string | null) => {
   return isNaN(d.getTime()) ? '—' : CAMPAIGN_DATE_FORMATTER.format(d)
 }
 
-const formatCurrency = (amount: number | string) => {
-  return CAMPAIGN_CURRENCY_FORMATTER.format(Number(amount))
-}
 
 const PROGRESS_COLOR: Record<string, string> = {
   ACTIVE: 'var(--color-accent)',
@@ -77,7 +69,7 @@ const COLUMNS = [
 /**
  * 行銷活動列表頁面
  */
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { toLocalDateString, formatCurrency } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGINATION } from '~/constants'
 
 definePageMeta({

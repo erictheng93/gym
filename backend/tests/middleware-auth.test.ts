@@ -1,4 +1,4 @@
-import { createCoachTestFixtures, cleanupCoachTestFixtures, TEST_COACH_EMPLOYEE_ID, TEST_MEMBER_ID } from './helpers.js';
+import { createCoachTestFixtures, cleanupCoachTestFixtures, TEST_COACH_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_TENANT_ID } from './helpers.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Hono } from 'hono';
 import { memberAuthMiddleware, requireMember, getMemberFromToken, type MemberVariables } from '../src/middleware/member-auth.js';
@@ -20,7 +20,7 @@ describe('Member Auth Middleware', () => {
     id: TEST_MEMBER_ID,
     memberCode: 'M001',
     branchId: 'branch-001',
-    tenantId: 'tenant-001',
+    tenantId: TEST_TENANT_ID,
   };
 
   describe('memberAuthMiddleware', () => {
@@ -142,7 +142,7 @@ describe('Coach Auth Middleware', () => {
     id: TEST_COACH_EMPLOYEE_ID,
     employeeCode: 'EMP001',
     branchId: 'branch-001',
-    tenantId: 'tenant-001',
+    tenantId: TEST_TENANT_ID,
     jobTitle: 'COACH',
   };
 

@@ -183,9 +183,6 @@ const handleSubmit = async () => {
 .lt h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
 .back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); }
 .state { display: flex; justify-content: center; padding: 48px 0; color: var(--color-accent); }
-.btn-xl { height: 52px; padding: 0 24px; font-size: 16px; }
-.tone-peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
-.tone-rose { background: linear-gradient(180deg, #ffd6d2 0%, #ffecea 100%); color: #92403a; }
 .fx .form-section { padding: 22px 20px; }
 .form-section__desc { margin-bottom: 16px; font-size: 13px; color: var(--color-text-secondary); }
 .fx .input, .fx .textarea { font-size: 16px; }

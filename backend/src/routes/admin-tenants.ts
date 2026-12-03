@@ -1,7 +1,11 @@
 import { Hono } from 'hono';
-import { db, tenants, members, employees, branches } from '../db/index.js';
-import { eq, count, asc } from 'drizzle-orm';
-import { requireAuth } from '../middleware/index.js';
+import { zValidator } from '@hono/zod-validator';
+import { z } from 'zod';
+import { db, tenants, members, employees, branches, contracts, auditLogs } from '../db/index.js';
+import { eq, and, count, asc, desc, sql } from 'drizzle-orm';
+import { requireAuth, requireRole } from '../middleware/index.js';
+import { TENANT_STATUS, TENANT_PLAN, BILLING_CYCLE } from '../db/schema.js';
+import { invalidateAuthChecks } from '../services/auth-cache.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -64,6 +68,154 @@ const COUNT_SELECT = {
 
 // All routes require authentication (super admin only in production)
 app.use('*', requireAuth);
+// shortcut: no separate platform-admin concept exists; 'super_admin' role is the platform gate
+app.use('*', requireRole('super_admin'));
+
+const createTenantSchema = z.object({
+  name: z.string().trim().min(1, '請輸入租戶名稱').max(255),
+  slug: z.string().trim().min(2).max(100).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, '網址代稱只能包含小寫英文、數字與連字號'),
+  email: z.string().trim().email('電子郵件格式不正確').max(255),
+  phone: z.string().trim().max(20).optional().nullable(),
+  plan_type: z.enum(TENANT_PLAN).default('starter'),
+  billing_cycle: z.enum(BILLING_CYCLE).default('monthly'),
+  max_members: z.number().int().min(1),
+  max_employees: z.number().int().min(1),
+  max_branches: z.number().int().min(1),
+  trial_days: z.number().int().min(0).max(365).default(14),
+});
+
+const updateTenantSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  email: z.string().trim().email('電子郵件格式不正確').max(255),
+  phone: z.string().trim().max(20).nullable(),
+  billing_cycle: z.enum(BILLING_CYCLE),
+  max_members: z.number().int().min(1),
+  max_employees: z.number().int().min(1),
+  max_branches: z.number().int().min(1),
+}).partial();
+
+const statusSchema = z.object({ status: z.enum(TENANT_STATUS) });
+
+const isUniqueViolation = (e: unknown) =>
+  (e as { code?: string; cause?: { code?: string } })?.code === '23505' ||
+  (e as { cause?: { code?: string } })?.cause?.code === '23505';
+
+const toListShape = (t: typeof tenants.$inferSelect) => ({
+  id: t.id,
+  name: t.name,
+  slug: t.slug,
+  email: t.email,
+  phone: t.phone,
+  plan_type: t.planType,
+  billing_cycle: t.billingCycle,
+  tenant_status: t.tenantStatus,
+  max_members: t.maxMembers,
+  max_employees: t.maxEmployees,
+  max_branches: t.maxBranches,
+  trial_ends_at: t.trialEndsAt?.toISOString() ?? null,
+  date_created: t.createdAt?.toISOString() ?? null,
+});
+
+/** POST /api/admin/tenants - create tenant + default headquarter branch (no owner user: the form has no password) */
+app.post('/', zValidator('json', createTenantSchema), async (c) => {
+  const b = c.req.valid('json');
+  try {
+    const created = await db.transaction(async (tx) => {
+      const [dupSlug] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, b.slug)).limit(1);
+      if (dupSlug) return { conflict: '此網址代稱已被使用' } as const;
+      const [dupEmail] = await tx.select({ id: tenants.id }).from(tenants)
+        .where(sql`lower(${tenants.email}) = ${b.email.toLowerCase()}`).limit(1);
+      if (dupEmail) return { conflict: '此電子郵件已被使用' } as const;
+
+      const [tenant] = await tx.insert(tenants).values({
+        name: b.name,
+        slug: b.slug,
+        email: b.email,
+        phone: b.phone || null,
+        planType: b.plan_type,
+        billingCycle: b.billing_cycle,
+        maxMembers: b.max_members,
+        maxEmployees: b.max_employees,
+        maxBranches: b.max_branches,
+        tenantStatus: b.trial_days > 0 ? 'trial' : 'active',
+        trialEndsAt: b.trial_days > 0 ? new Date(Date.now() + b.trial_days * 86_400_000) : null,
+        createdBy: c.get('user')?.id,
+        settings: { timezone: 'Asia/Taipei', currency: 'TWD', language: 'zh-TW' },
+      }).returning();
+      await tx.insert(branches).values({
+        name: `${b.name} 總店`,
+        code: 'HQ',
+        type: 'HEADQUARTER',
+        tenantId: tenant!.id,
+      });
+      return { tenant: tenant! } as const;
+    });
+
+    if ('conflict' in created) return c.json({ success: false, error: created.conflict, message: created.conflict }, 409);
+    return c.json({ success: true, tenant: toListShape(created.tenant), data: created.tenant }, 201);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return c.json({ success: false, error: '網址代稱或電子郵件已被使用', message: '網址代稱或電子郵件已被使用' }, 409);
+    }
+    console.error('[Admin Tenants API] Error:', error);
+    return c.json({ success: false, error: '建立租戶失敗', message: '建立租戶失敗' }, 500);
+  }
+});
+
+/** PATCH /api/admin/tenants/:id - partial update of editable fields */
+app.patch('/:id', zValidator('json', updateTenantSchema), async (c) => {
+  const id = c.req.param('id');
+  const b = c.req.valid('json');
+  const values = {
+    ...(b.name !== undefined && { name: b.name }),
+    ...(b.email !== undefined && { email: b.email }),
+    ...(b.phone !== undefined && { phone: b.phone || null }),
+    ...(b.billing_cycle !== undefined && { billingCycle: b.billing_cycle }),
+    ...(b.max_members !== undefined && { maxMembers: b.max_members }),
+    ...(b.max_employees !== undefined && { maxEmployees: b.max_employees }),
+    ...(b.max_branches !== undefined && { maxBranches: b.max_branches }),
+    updatedAt: new Date(),
+  };
+  try {
+    const [row] = await db.update(tenants).set(values).where(eq(tenants.id, id)).returning();
+    if (!row) return c.json({ success: false, error: '找不到租戶', message: '找不到租戶' }, 404);
+    return c.json({ success: true, tenant: toListShape(row), data: row });
+  } catch (error) {
+    console.error('[Admin Tenants API] Error:', error);
+    return c.json({ success: false, error: '更新租戶失敗', message: '更新租戶失敗' }, 500);
+  }
+});
+
+/** PATCH /api/admin/tenants/:id/status */
+app.patch('/:id/status', zValidator('json', statusSchema), async (c) => {
+  const id = c.req.param('id');
+  const { status } = c.req.valid('json');
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [old] = await tx.select({ s: tenants.tenantStatus }).from(tenants).where(eq(tenants.id, id)).limit(1);
+      if (!old) return null;
+      const [row] = await tx.update(tenants).set({ tenantStatus: status, updatedAt: new Date() }).where(eq(tenants.id, id)).returning();
+      await tx.insert(auditLogs).values({
+        tenantId: id,
+        userId: c.get('user')?.id,
+        action: 'config_change',
+        resourceType: 'tenant',
+        resourceId: id,
+        description: `租戶狀態變更：${old.s} → ${status}`,
+        oldValues: { tenantStatus: old.s },
+        newValues: { tenantStatus: status },
+        category: 'tenant_status',
+      });
+      return row!;
+    });
+    if (!result) return c.json({ success: false, error: '找不到租戶', message: '找不到租戶' }, 404);
+    await invalidateAuthChecks(); // suspension takes effect now, not after the read cache expires
+    return c.json({ success: true, tenant: toListShape(result), data: result });
+  } catch (error) {
+    console.error('[Admin Tenants API] Error:', error);
+    return c.json({ success: false, error: '更新租戶狀態失敗', message: '更新租戶狀態失敗' }, 500);
+  }
+});
 
 /**
  * GET /api/admin/tenants
@@ -199,7 +351,7 @@ app.get('/:id', async (c) => {
 
   try {
     // Fetch tenant and usage counts in parallel
-    const [[tenant], memberRows, employeeRows, branchRows] = await Promise.all([
+    const [[tenant], memberRows, employeeRows, branchRows, branchList, contractRows, recentMembers] = await Promise.all([
       db
         .select(TENANT_DETAIL_SELECT)
         .from(tenants)
@@ -217,6 +369,31 @@ app.get('/:id', async (c) => {
         .select(COUNT_SELECT)
         .from(branches)
         .where(eq(branches.tenantId, tenantId)),
+      db
+        .select({
+          id: branches.id, name: branches.name, type: branches.type, status: branches.status,
+          address: branches.address, createdAt: branches.createdAt,
+          memberCount: sql<number>`(select count(*)::int from ${members} where ${members.branchId} = ${branches.id})`,
+        })
+        .from(branches)
+        .where(eq(branches.tenantId, tenantId))
+        .orderBy(asc(branches.createdAt)),
+      db
+        .select(COUNT_SELECT)
+        .from(contracts)
+        .where(and(eq(contracts.tenantId, tenantId), eq(contracts.status, 'ACTIVE'))),
+      // audit_logs is never written by app flows except tenant status changes, so the page's
+      // "recent activity" table (members) is fed with recently joined members instead
+      db
+        .select({
+          id: members.id, fullName: members.fullName, memberCode: members.memberCode,
+          branchName: branches.name, createdAt: members.createdAt,
+        })
+        .from(members)
+        .leftJoin(branches, eq(branches.id, members.branchId))
+        .where(eq(members.tenantId, tenantId))
+        .orderBy(desc(members.createdAt))
+        .limit(10),
     ]);
 
     if (!tenant) {
@@ -239,6 +416,9 @@ app.get('/:id', async (c) => {
           employees: employeeCount,
           branches: branchCount,
         },
+        activeContracts: Number(contractRows[0]?.count || 0),
+        branches: branchList,
+        recentActivity: recentMembers,
       },
     });
   } catch (error) {

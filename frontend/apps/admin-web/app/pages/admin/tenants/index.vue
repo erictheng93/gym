@@ -78,6 +78,8 @@ const stats = ref<TenantStats>({
 
 const tenants = ref<Tenant[]>([])
 const isLoading = ref(true)
+// tenant management is platform-level: the API answers 403 for tenant admins
+const forbidden = ref(false)
 const sortBy = ref<'name' | 'usage' | 'created'>('name')
 const filterStatus = ref<string>('all')
 
@@ -93,6 +95,10 @@ const fetchTenants = async () => {
       },
     })
 
+    if (response.status === 403) {
+      forbidden.value = true
+      return
+    }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`)
     }
@@ -182,18 +188,18 @@ onMounted(() => {
         <p class="page-header__subtitle">監控和管理所有租戶的使用情況</p>
       </div>
       <div class="page-header__actions">
-        <button type="button" class="btn btn-tinted-gray" @click="fetchTenants">
+        <button v-if="!forbidden" type="button" class="btn btn-tinted-gray" @click="fetchTenants">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
             <path d="M21 3v5h-5" />
           </svg>
           重新載入
         </button>
-        <NuxtLink to="/admin/tenants/new" class="btn btn-primary">
+        <NuxtLink v-if="!forbidden" to="/admin/tenants/new" class="btn btn-primary">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />
           </svg>
-          創建租戶
+          建立租戶
         </NuxtLink>
       </div>
     </header>
@@ -202,6 +208,8 @@ onMounted(() => {
       <div class="skeleton skeleton-block" />
       <p class="sec">載入租戶資料中...</p>
     </div>
+
+    <AdminPlatformOnly v-else-if="forbidden" />
 
     <template v-else>
       <div class="bento">
@@ -366,4 +374,5 @@ onMounted(() => {
 @media (max-width: 960px) {
   .span-5, .span-3, .span-4 { grid-column: 1 / -1; }
 }
+
 </style>

@@ -32,7 +32,7 @@ import { toLocalDateString } from '@gym-nexus/shared/utils'
  */
 
 import { Chart, registerables } from 'chart.js'
-import { areaFill, chartColors, roundedBar, softChartOptions, valueLabels, withAlpha } from '~/utils/chartTheme'
+import { areaFill, chartColors, roundedBar, softChartOptions, valueLabels, withAlpha, onThemeChange } from '~/utils/chartTheme'
 
 definePageMeta({
   middleware: 'auth'
@@ -175,8 +175,6 @@ const loadAnalytics = async () => {
       }))
 
       // Renewal rate for churn calculation
-      const renewalRate = parseFloat(data.renewal_rate) || 0
-      summary.value.churnRate = parseFloat((100 - renewalRate).toFixed(1))
     }
 
     if (revenueResponse.success) {
@@ -194,11 +192,10 @@ const loadAnalytics = async () => {
       summary.value.newMembers = growthResponse.data.newMembers || 0
       summary.value.memberGrowth = parseFloat(growthResponse.data.growthRate) || 0
       summary.value.churnedMembers = growthResponse.data.churnedMembers || 0
+      // churn = members lost in the period / current members (renewal_rate is 0 without renewals, so 100 - renewal is misleading)
+      const base = summary.value.totalMembers
+      summary.value.churnRate = base > 0 ? parseFloat(((summary.value.churnedMembers / base) * 100).toFixed(1)) : 0
     }
-
-    // Render charts after data is loaded
-    await nextTick()
-    renderCharts()
 
   } catch (err: any) {
     error.value = err.message || '載入失敗'
@@ -206,6 +203,9 @@ const loadAnalytics = async () => {
   } finally {
     loading.value = false
   }
+  // canvases only exist once the loading state is gone (v-else), so draw after the DOM updates
+  await nextTick()
+  renderCharts()
 }
 
 const INK_TEXT = 'rgba(245, 245, 247, 0.62)'
@@ -251,8 +251,9 @@ const lineChart = (
     options: softChartOptions({
       scales: {
         x: { ticks: { color: tick, maxTicksLimit: 6 } },
-        y: { min: range.min, max: range.max, grid: { color: ink ? INK_GRID : c.grid }, ticks: { color: tick, callback: (v: any) => format(Number(v)) } }
-      }
+        y: { min: range.min, max: range.max, grid: { color: ink ? INK_GRID : c.grid }, ticks: { color: tick, font: { size: 12 }, maxTicksLimit: 4, precision: 0, callback: (v: any) => format(Number(v)) } }
+      },
+      layout: { padding: { top: 18, right: 18 } }
     }),
     plugins: [valueLabels(format, true)]
   } as any)
@@ -314,7 +315,7 @@ const renderCharts = () => {
     charts.ageDistribution = new Chart(ageDistributionChartRef.value, {
       type: 'bar',
       data: {
-        labels: ageDistributionData.value.map(d => d.age_group),
+        labels: ageDistributionData.value.map(d => (d.age_group === 'UNKNOWN' ? '未填寫' : d.age_group)),
         datasets: [{
           label: '會員數',
           data: counts,
@@ -384,7 +385,7 @@ const formatDate = (dateStr: string) => {
 const statusColor = (key: string, c: ReturnType<typeof chartColors>) =>
   ({ ACTIVE: c.success, SUSPENDED: c.warning, EXPIRED: c.error }[key] || c.muted)
 
-const formatCompactMoney = (v: number) => (v >= 10000 ? `${+(v / 10000).toFixed(1)} 萬` : formatNumber(v))
+const formatCompactMoney = (v: number) => (v >= 10000 ? `${+(v / 10000).toFixed(2)} 萬` : formatNumber(v))
 
 const toList = (rows: any[], key: string, labelOf: (k: string) => string, colorOf: (k: string, i: number) => string) => {
   const items = rows.map(r => ({ key: r[key], name: labelOf(r[key]), count: parseInt(r.count) || 0 }))
@@ -397,12 +398,12 @@ const memberStatusList = computed(() => toList(memberStatusData.value, 'status',
 const contractTypeList = computed(() => toList(contractTypeData.value, 'contract_type', getContractTypeLabel,
   (_, i) => (i === 0 ? 'var(--color-purple)' : 'color-mix(in srgb, var(--color-purple) 30%, transparent)')))
 const genderList = computed(() => toList(genderDistributionData.value, 'gender', getGenderLabel,
-  k => ({ MALE: 'var(--color-primary)', FEMALE: 'var(--color-purple)' }[k] || 'var(--color-text-tertiary)')))
+  k => ({ MALE: 'var(--color-accent)', FEMALE: 'var(--color-purple)' }[k] || 'var(--color-text-tertiary)')))
 
 const maxPlanCount = computed(() => Math.max(1, ...topPlans.value.map(p => p.memberCount)))
 
 // charts are drawn imperatively: redraw when the theme flips
-let themeObserver: InstanceType<typeof window.MutationObserver> | null = null
+onThemeChange(() => renderCharts())
 
 watch(timeRange, () => {
   loadAnalytics()
@@ -410,12 +411,9 @@ watch(timeRange, () => {
 
 onMounted(() => {
   loadAnalytics()
-  themeObserver = new window.MutationObserver(() => renderCharts())
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
 })
 
 onUnmounted(() => {
-  themeObserver?.disconnect()
   // Cleanup charts
   Object.values(charts).forEach(chart => chart?.destroy())
 })

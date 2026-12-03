@@ -633,8 +633,8 @@ const openAssignModal = () => {
 .back { display: flex; align-items: center; gap: 14px; }
 .page-header { align-items: center; }
 
-.src-social { background: rgba(225, 48, 108, 0.1); color: #b3205a; }
-.src-ad { background: rgba(66, 103, 178, 0.12); color: #34508f; }
+.src-social { background: color-mix(in srgb, var(--color-error-ink) 12%, transparent); color: var(--color-error-ink); }
+.src-ad { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 
 .hero { padding: 28px 32px 30px; border-radius: var(--radius-2xl); box-shadow: var(--shadow-lg); }
 .hero__top { display: flex; align-items: center; gap: 20px; }

@@ -33,10 +33,10 @@ const memberDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   day: 'numeric'
 })
 
-const memberCurrencyFormatter = new Intl.NumberFormat('zh-TW')
 </script>
 
 <script setup lang="ts">
+import { formatNumber } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
 
@@ -82,9 +82,6 @@ const formatDate = (dateStr?: string | null) => {
   return memberDateFormatter.format(new Date(dateStr))
 }
 
-const formatCurrency = (amount?: number | null) => {
-  return memberCurrencyFormatter.format(amount ?? 0)
-}
 
 const getStatusBadge = (status: string) => {
   const normalizedStatus = status?.toUpperCase()
@@ -194,7 +191,7 @@ const handleDelete = async () => {
             <div class="hero-m__nums">
               <div><span class="eyebrow">合約</span><span class="n">{{ memberContracts.length }}</span></div>
               <div><span class="eyebrow">有效中</span><span class="n">{{ activeContractCount }}</span></div>
-              <div><span class="eyebrow">累計金額</span><span class="n"><small>NT$</small>{{ formatCurrency(totalContractAmount) }}</span></div>
+              <div><span class="eyebrow">累計金額</span><span class="n"><small>NT$</small>{{ formatNumber(totalContractAmount) }}</span></div>
             </div>
           </div>
         </section>
@@ -261,7 +258,7 @@ const handleDelete = async () => {
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
             {{ formatDate(contract.endDate) }}
           </div>
-          <div class="ccard__amt mono"><small>NT$</small> {{ formatCurrency(contract.totalAmount) }}</div>
+          <div class="ccard__amt mono"><small>NT$</small> {{ formatNumber(contract.totalAmount) }}</div>
         </NuxtLink>
       </div>
     </template>

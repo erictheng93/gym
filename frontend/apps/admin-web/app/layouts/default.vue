@@ -202,26 +202,34 @@ const isSubmenuActive = (item: typeof menuItems[0]) => {
   return item.submenu.some(sub => route.path.startsWith(sub.to)) || route.path.startsWith(item.to)
 }
 
+// The session user only exists on the client, so role-gated items appear after mount (no hydration mismatch)
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
+const isSuperAdmin = computed(() => mounted.value && user.value?.role === 'super_admin')
+const visibleMenuItems = computed(() => menuItems.map(item =>
+  item.submenu ? { ...item, submenu: item.submenu.filter(sub => sub.to !== '/admin/tenants' || isSuperAdmin.value) } : item
+))
+
 // Nav groups: an item's `group` starts a new section, items after it inherit it
-const navGroups = (() => {
+const navGroups = computed(() => {
   const groups: { name: string; items: typeof menuItems }[] = []
-  menuItems.forEach(item => {
+  visibleMenuItems.value.forEach(item => {
     const name = (item as { group?: string }).group
     if (name || !groups.length) groups.push({ name: name ?? '', items: [] })
-    groups[groups.length - 1]!.items.push(item)
+    groups[groups.length - 1]!.items.push(item as typeof menuItems[0])
   })
   return groups
-})()
+})
 
 // Flat list of every reachable page, used by the breadcrumb and the jump palette
-const pages = menuItems.flatMap(item =>
+const pages = computed(() => visibleMenuItems.value.flatMap(item =>
   item.submenu
     ? item.submenu.map(sub => ({ label: sub.label, parent: item.label, to: sub.to }))
     : [{ label: item.label, parent: '', to: item.to }]
-)
+))
 
 const breadcrumb = computed(() => {
-  const hit = pages
+  const hit = pages.value
     .filter(p => (p.to === '/' ? route.path === '/' : route.path.startsWith(p.to)))
     .sort((a, b) => b.to.length - a.to.length)[0]
   return hit ? [hit.parent, hit.label].filter(Boolean) : []
@@ -240,7 +248,7 @@ const jumpIndex = ref(0)
 const jumpInput = ref<HTMLInputElement | null>(null)
 const jumpResults = computed(() => {
   const q = jumpQuery.value.trim().toLowerCase()
-  return q ? pages.filter(p => `${p.parent} ${p.label}`.toLowerCase().includes(q)) : pages
+  return q ? pages.value.filter(p => `${p.parent} ${p.label}`.toLowerCase().includes(q)) : pages.value
 })
 watch(jumpQuery, () => { jumpIndex.value = 0 })
 
@@ -461,7 +469,6 @@ const userEmail = computed(() => {
     radial-gradient(60% 34% at 88% 0%, rgba(0, 122, 255, 0.1), transparent 70%),
     radial-gradient(40% 30% at 8% 100%, rgba(175, 82, 222, 0.09), transparent 70%),
     var(--color-bg-secondary);
-  background-attachment: fixed;
 }
 
 .sb {
@@ -541,7 +548,7 @@ const userEmail = computed(() => {
 .jump:focus-visible { outline: none; box-shadow: var(--ring-focus); }
 .jump kbd { margin-left: auto; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 8px; background: var(--color-bg-tertiary); font: 600 12px/1 var(--font-body); color: var(--color-text-secondary); }
 
-.jump-scrim { align-items: flex-start; padding-top: 14vh; }
+.jump-scrim { display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; z-index: 100; }
 .jump-modal { width: min(560px, calc(100vw - 32px)); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .jump-input { height: 48px; }
 .jump-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }

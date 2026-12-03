@@ -437,8 +437,8 @@ const confirmAssign = async () => {
 .muted { color: var(--color-text-secondary); }
 .assignee-cell { display: flex; align-items: center; gap: 8px; }
 
-.src-social { background: rgba(225, 48, 108, 0.1); color: #b3205a; }
-.src-ad { background: rgba(66, 103, 178, 0.12); color: #34508f; }
+.src-social { background: color-mix(in srgb, var(--color-error-ink) 12%, transparent); color: var(--color-error-ink); }
+.src-ad { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 
 .stage { display: inline-flex; align-items: center; gap: 10px; }
 .stage__dots { display: inline-flex; gap: 3px; }

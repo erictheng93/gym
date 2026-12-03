@@ -68,7 +68,7 @@ export default defineNuxtConfig({
     port: Number(process.env.PORT) || 3003
   },
 
-  css: ['~/assets/css/main.css'],
+  css: ['~/assets/css/main.css', '~/assets/css/coach-ui.css'],
 
   runtimeConfig: {
     public: {

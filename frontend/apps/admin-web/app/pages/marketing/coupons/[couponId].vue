@@ -5,11 +5,6 @@ const COUPON_DATE_FORMATTER = new Intl.DateTimeFormat('zh-TW', {
   day: 'numeric'
 })
 
-const COUPON_CURRENCY_FORMATTER = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  minimumFractionDigits: 0
-})
 
 const formatDate = (dateStr: string | null) => {
   if (!dateStr) return '—'
@@ -17,12 +12,10 @@ const formatDate = (dateStr: string | null) => {
   return COUPON_DATE_FORMATTER.format(new Date(`${dateStr.slice(0, 10)}T00:00:00`))
 }
 
-const formatCurrency = (amount: number | string) => {
-  return COUPON_CURRENCY_FORMATTER.format(Number(amount))
-}
 </script>
 
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 /**
  * 優惠券詳情頁面
  */
@@ -169,36 +162,32 @@ const usagePercentage = computed(() => {
       </header>
 
       <!-- Coupon Hero -->
-      <div class="ticket-wrap">
-        <article :class="['ticket', 'big', `ticket--${(couponState || 'active').toLowerCase()}`]">
-          <div class="stub">
-            <span v-if="isPercent" class="display-number">{{ Number(coupon.discountValue) }}<small>%</small></span>
-            <span v-else class="display-number display-number--fixed"><small class="pre">NT$</small>{{ Number(coupon.discountValue).toLocaleString('zh-TW') }}</span>
-            <span class="stub__cap">{{ isPercent ? '折扣' : '折抵' }}</span>
-          </div>
-          <div class="ticket__body">
-            <div class="ticket__top">
-              <code class="code">{{ coupon.code }}</code>
-              <AppBadge
-                v-if="couponState"
-                :label="getStatusLabel(couponState)"
-                :variant="getStatusVariant(couponState)"
-              />
-            </div>
-            <h1 class="ticket__name">{{ coupon.name }}</h1>
-            <div class="meta">
-              <span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M8 2v4" /><path d="M16 2v4" />
-                  <rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
-                </svg>
-                {{ formatDate(coupon.validFrom) }} ~ {{ formatDate(coupon.validUntil) }}
-              </span>
-              <span>{{ formatDiscount }}</span>
-            </div>
-          </div>
-        </article>
-      </div>
+      <MarketingCouponTicket
+        size="lg"
+        :discount-type="coupon.discountType"
+        :discount-value="Number(coupon.discountValue)"
+        :state="couponState || 'ACTIVE'"
+      >
+        <div class="ticket__top">
+          <code class="code">{{ coupon.code }}</code>
+          <AppBadge
+            v-if="couponState"
+            :label="getStatusLabel(couponState)"
+            :variant="getStatusVariant(couponState)"
+          />
+        </div>
+        <h1 class="ticket__name">{{ coupon.name }}</h1>
+        <div class="meta">
+          <span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2v4" /><path d="M16 2v4" />
+              <rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" />
+            </svg>
+            {{ formatDate(coupon.validFrom) }} ~ {{ formatDate(coupon.validUntil) }}
+          </span>
+          <span>{{ formatDiscount }}</span>
+        </div>
+      </MarketingCouponTicket>
 
       <div class="bento detail-bento">
         <!-- Usage Stats -->
@@ -290,35 +279,7 @@ const usagePercentage = computed(() => {
 .back { display: flex; align-items: center; gap: 14px; }
 .detail-bento { margin-top: 24px; }
 
-.ticket-wrap { filter: drop-shadow(0 1px 2px rgb(0 0 0 / 5%)) drop-shadow(0 10px 22px rgb(0 0 0 / 7%)); }
-.ticket {
-  --stub: 300px;
-  --ink: var(--pastel-mint-ink);
-  --bg: var(--pastel-mint);
-  position: relative;
-  display: grid;
-  grid-template-columns: var(--stub) minmax(0, 1fr);
-  min-height: 230px;
-  border-radius: 28px;
-  background: var(--bg) 0 0 / var(--stub) 100% no-repeat, var(--color-bg-primary);
-  mask:
-    radial-gradient(circle 15px at var(--stub) 0, #0000 98%, #000) 0 0 / 100% 51% no-repeat,
-    radial-gradient(circle 15px at var(--stub) 100%, #0000 98%, #000) 0 100% / 100% 51% no-repeat;
-}
-.ticket::after { content: ''; position: absolute; left: var(--stub); top: 24px; bottom: 24px; border-left: 3px dashed var(--color-text-quaternary); transform: translateX(-1px); }
-.ticket--scheduled { --ink: var(--pastel-peach-ink); --bg: var(--pastel-peach); }
-.ticket--expired,
-.ticket--inactive { --ink: var(--color-text-secondary); --bg: linear-gradient(180deg, var(--color-bg-quaternary), var(--color-bg-tertiary)); }
-.stub { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 12px; color: var(--ink); text-align: center; }
-.stub .display-number { font-size: 96px; letter-spacing: -0.05em; }
-.stub .display-number small { font-size: 0.38em; opacity: 0.75; margin-left: 2px; }
-.stub .display-number--fixed { font-size: 72px; line-height: 1; }
-.stub .display-number small.pre { display: block; margin: 0 0 4px; letter-spacing: 0.06em; opacity: 0.8; }
-.stub__cap { font-size: 14px; font-weight: 700; letter-spacing: 0.08em; }
-.ticket__body { padding: 32px 36px 28px 48px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.ticket__top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.ticket__name { font-size: 34px; letter-spacing: -0.01em; line-height: 1.2; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
-.code { display: inline-block; align-self: flex-start; font-family: var(--font-mono); font-size: 14px; font-weight: 600; letter-spacing: 0.08em; padding: 5px 14px; border-radius: 8px; background: var(--color-bg-tertiary); color: var(--color-accent-pressed); }
+.ticket__name { margin: 0; }
 .meta { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin-top: auto; color: var(--color-text-secondary); font-size: var(--fs-callout); }
 .meta span { display: inline-flex; align-items: center; gap: 8px; }
 
@@ -341,11 +302,6 @@ const usagePercentage = computed(() => {
 .plan-tags .badge { height: 28px; padding: 0 14px; font-size: 13px; background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
 
 @media (max-width: 900px) {
-  .ticket { --stub: 190px; }
-  .stub .display-number { font-size: 64px; }
-  .stub .display-number--fixed { font-size: 48px; }
-  .ticket__body { padding: 24px 20px 20px 28px; }
-  .ticket__name { font-size: 26px; }
   .detail-bento > * { grid-column: 1 / -1; }
   .kv2.c3 { grid-template-columns: 1fr; }
 }

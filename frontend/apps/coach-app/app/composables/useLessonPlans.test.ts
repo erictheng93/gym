@@ -265,7 +265,7 @@ describe('useLessonPlans', () => {
       expect(mockFetch).toHaveBeenCalledWith(
         'http://localhost:8056/api/coach/lesson-plans/plan-1',
         expect.objectContaining({
-          method: 'PUT',
+          method: 'PATCH',
           body: {
             title: 'Updated Title',
             objectives: ['New Objective'],

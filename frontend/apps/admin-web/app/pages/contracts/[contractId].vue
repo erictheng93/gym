@@ -7,7 +7,6 @@ const contractDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   day: 'numeric',
 })
 
-const contractCurrencyFormatter = new Intl.NumberFormat('zh-TW')
 
 const CONTRACT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }> = {
   DRAFT: { label: STATUS.CONTRACT.DRAFT, class: '' },
@@ -48,7 +47,7 @@ const LOG_TYPE_LABEL_MAP: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { toLocalDateString, formatCurrency } from '@gym-nexus/shared/utils'
 import type { PaymentMethod } from '~/types/schema'
 import type { ContractDetail } from '~/composables/useContracts'
 import type { ApiMember } from '~/composables/useMembers'
@@ -141,9 +140,6 @@ const formatDate = (dateStr: string | null | undefined) => {
   return contractDateFormatter.format(new Date(dateStr))
 }
 
-const formatCurrency = (amount: number | null) => {
-  return `NT$ ${contractCurrencyFormatter.format(amount || 0)}`
-}
 
 const DAY_MS = 86_400_000
 const daysLeft = computed(() => {
@@ -521,7 +517,7 @@ const openTerminateModal = () => {
               {{ getStatusBadge(contract.status).label }}
             </span>
           </div>
-          <h2 class="hero-title">{{ contract.plan?.name || '—' }}</h2>
+          <h1 class="hero-title">{{ contract.plan?.name || '—' }}</h1>
           <p class="hero-who">
             <span>{{ contract.member?.fullName }}</span>
             <NuxtLink v-if="contract.member?.id" :to="`/members/${contract.member.id}`">{{ PAGES.CONTRACTS.VIEW_MEMBER }}</NuxtLink>
@@ -549,7 +545,7 @@ const openTerminateModal = () => {
       <div class="bento detail-bento">
         <!-- Payments -->
         <section class="card card-pad span-7 payments-section">
-          <div class="section-header">
+          <div class="pay-head">
             <h2 class="section-title">{{ PAGES.CONTRACTS.PAYMENT_RECORDS }}</h2>
             <!-- the payment form loads contracts per member, so it needs both ids -->
             <NuxtLink
@@ -1061,6 +1057,7 @@ const openTerminateModal = () => {
 }
 
 .hero-title {
+  color: inherit;
   font-size: 34px;
   line-height: 1.15;
   font-weight: 700;
@@ -1075,6 +1072,11 @@ const openTerminateModal = () => {
   font-size: 14px;
   color: rgba(245, 245, 247, 0.72);
 }
+
+.payments-section { align-self: start; }
+.hero-c .badge-success { color: #5ee08a; background: rgba(48, 209, 88, 0.18); }
+.hero-c .badge-error { color: #ff8a82; background: rgba(255, 69, 58, 0.22); }
+.hero-c .badge-warning { color: #ffc266; background: rgba(255, 159, 10, 0.2); }
 
 .hero-who a {
   color: #6cb6ff;
@@ -1386,14 +1388,14 @@ const openTerminateModal = () => {
 }
 
 /* Payments Section */
-.section-header {
+.pay-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: var(--space-md);
 }
 
-.section-header .section-title {
+.pay-head .section-title {
   margin-bottom: 0;
 }
 

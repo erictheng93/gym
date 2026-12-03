@@ -34,6 +34,10 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 
+definePageMeta({
+  middleware: 'auth'
+})
+
 const loading = ref(true)
 const error = ref<string | null>(null)
 let closeTimer: ReturnType<typeof setTimeout> | null = null

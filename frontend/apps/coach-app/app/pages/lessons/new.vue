@@ -176,10 +176,6 @@ const handleSubmit = async () => {
 .ph-g + .ph-g { margin-top: 22px; }
 .ph-h { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 15px; font-weight: 700; }
 .ph-h i { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; }
-.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
-.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.tone-peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }
 .form-actions { border-radius: 0; justify-content: stretch; }
 .form-actions .btn { flex: 1; }
-.btn-xl { height: 52px; padding: 0 24px; font-size: 16px; }
 </style>

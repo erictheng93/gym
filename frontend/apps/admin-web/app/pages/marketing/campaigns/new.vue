@@ -18,6 +18,7 @@ const segmentOptions = [
 </script>
 
 <script setup lang="ts">
+import { formatCurrency } from '@gym-nexus/shared/utils'
 /**
  * 新增行銷活動頁面
  */
@@ -70,7 +71,7 @@ const durationDays = computed(() => {
 const typeLabel = computed(() => typeOptions.find(o => o.value === formData.campaignType)?.label ?? '')
 const segmentLabel = computed(() => segmentOptions.find(o => o.value === additionalData.value.targetAudience)?.label ?? '全部會員')
 const branchLabel = computed(() => branches.value.find(b => b.id === additionalData.value.branchId)?.name ?? '全部分店')
-const budgetLabel = computed(() => formData.budget ? `NT$${Number(formData.budget).toLocaleString('zh-TW')}` : '—')
+const budgetLabel = computed(() => formData.budget ? formatCurrency(formData.budget) : '—')
 const formatDay = (iso: string) => iso ? iso.replaceAll('-', '/') : '—'
 
 onMounted(async () => {
@@ -228,7 +229,7 @@ const handleSubmit = async () => {
       </form>
 
       <aside class="span-4 side-sticky">
-        <section class="card dur">
+        <section class="card card-pad dur">
           <p class="eyebrow">活動預覽</p>
           <div class="dur__type"><span class="badge badge--dot badge-warning">{{ typeLabel }}</span></div>
           <div class="title-3 dur__name">{{ formData.name || '未命名活動' }}</div>

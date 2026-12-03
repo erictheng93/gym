@@ -118,7 +118,7 @@ const handleDelete = async () => {
 
 const progress = computed(() => goal.value ? calculateProgress(goal.value) : 0)
 const goalTypeLabel = computed(() => goal.value ? GOAL_TYPES[goal.value.goal_type] : '')
-const targetDescription = computed(() => (goal.value?.target_value?.description as string) || '-')
+const targetDescription = computed(() => (goal.value?.target_value?.description as string) || goal.value?.notes || '-')
 const targetValue = computed(() => {
   if (!goal.value?.target_value?.value) return null
   const val = goal.value.target_value.value as number

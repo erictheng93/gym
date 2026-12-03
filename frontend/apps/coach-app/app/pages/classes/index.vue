@@ -89,6 +89,7 @@ const dateLabelFormatter = new Intl.DateTimeFormat('zh-TW', {
 const timeFormatter = new Intl.DateTimeFormat('zh-TW', {
   hour: '2-digit',
   minute: '2-digit',
+  hour12: false,
 })
 
 const STATUS_OPTIONS = [
@@ -261,11 +262,5 @@ onMounted(() => {
 .tb { width: 60px; height: 60px; border-radius: 16px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .tb b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .tb small { font-size: 12px; font-weight: 500; }
-.tone-sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
-.tone-mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
-.tone-rose { background: var(--pastel-rose, linear-gradient(180deg, #ffd6d2 0%, #ffecea 100%)); color: #92403a; }
-.tone-gray { background: var(--pastel-gray, linear-gradient(180deg, #e6e6eb 0%, #f2f2f6 100%)); color: #5f5f66; }
 
-.loadmore { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 52px; margin-top: 16px; border: 0; border-radius: var(--radius-full); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); font: 600 15px/1 var(--font-body); color: var(--color-accent); cursor: pointer; }
-.loadmore span { font-weight: 500; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 </style>

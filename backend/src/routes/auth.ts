@@ -1,5 +1,6 @@
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
+import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
@@ -83,6 +84,10 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema), async (c) =
   const validPassword = await verify(user.passwordHash, password);
   if (!validPassword) {
     return c.json({ success: false, error: '電子郵件或密碼錯誤' }, 401);
+  }
+
+  if (user.role !== 'super_admin' && await isTenantBlocked(user.tenantId)) {
+    return c.json(TENANT_BLOCKED_RESPONSE, 403);
   }
 
   const [session, , employee] = await Promise.all([

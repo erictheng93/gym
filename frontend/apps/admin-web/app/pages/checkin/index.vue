@@ -46,6 +46,10 @@ import { apiErrorMessage } from '~/utils/api-error'
 import type { ApiMember } from '~/composables/useMembers'
 import type { ActiveContract } from '~/composables/useCheckin'
 
+definePageMeta({
+  middleware: 'auth'
+})
+
 // Tab state
 const activeTab = ref<'member' | 'staff'>('member')
 
@@ -1055,6 +1059,7 @@ const todayCountLabel = computed(() => {
 .today {
   display: flex;
   align-items: flex-end;
+  line-height: 1;
   justify-content: space-between;
   margin-bottom: 6px;
 }
@@ -1089,6 +1094,9 @@ const todayCountLabel = computed(() => {
   color: var(--color-text-secondary);
   font-size: var(--fs-callout);
 }
+
+.rec .list-row__title,
+.rec .list-row__sub { display: block; }
 
 .rec {
   padding-inline: 0;
@@ -1207,6 +1215,7 @@ const todayCountLabel = computed(() => {
 
 .res__who h3 {
   margin: 0;
+  color: inherit;
   font-size: 26px;
   line-height: 1.15;
   font-weight: 700;

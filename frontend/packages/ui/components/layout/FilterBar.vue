@@ -47,6 +47,7 @@ withDefaults(defineProps<Props>(), {
 <style scoped>
 .filter-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-md);
   padding: 12px;
