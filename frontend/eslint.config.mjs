@@ -220,5 +220,10 @@ export default tseslint.config(
       'vue/singleline-html-element-content-newline': 'off',
       'vue/max-attributes-per-line': 'off'
     }
+  },
+  // Tests define inline stub components next to each other on purpose.
+  {
+    files: ['**/*.test.ts', '**/*.spec.ts'],
+    rules: { 'vue/one-component-per-file': 'off' }
   }
 )
