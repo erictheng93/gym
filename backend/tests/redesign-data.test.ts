@@ -26,9 +26,10 @@ describe('campaign ROI', () => {
     expect(computeRoi(5000, 0)).toBeNull();
   });
 
+  // conversionRate counts converted leads only (m1 of 4 leads); the coupon-only member m2 is not a lead
   it('attributes coupon and post-conversion contracts once, prefers actual cost', () => {
     const r = aggregateCampaignRoi(base);
-    expect(r).toMatchObject({ cost: 10000, revenue: 15000, roi: 0.5, leads: 4, conversions: 2, couponRedemptions: 1, conversionRate: 0.5, costPerLead: 2500, costPerConversion: 5000 });
+    expect(r).toMatchObject({ cost: 10000, revenue: 15000, roi: 0.5, leads: 4, conversions: 2, couponRedemptions: 1, conversionRate: 0.25, costPerLead: 2500, costPerConversion: 5000 });
   });
 
   it('does not double count a contract that is both coupon-redeemed and post-conversion', () => {

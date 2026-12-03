@@ -11,7 +11,7 @@
     <section v-if="nextClass" class="card--ink next rise" style="--i: 1">
       <div class="next__top">
         <span class="stat__label">下一堂</span>
-        <span v-if="minutesUntilNext !== null" class="live">{{ minutesUntilNext }} 分鐘後開始</span>
+        <span v-if="minutesUntilNext !== null" class="live">{{ startsIn }}後開始</span>
       </div>
       <div>
         <span class="display-number">{{ formatTime(nextClass.scheduled_at) }}</span>
@@ -172,6 +172,10 @@ const minutesUntilNext = computed(() => {
   if (!nextClass.value) return null
   const diff = Math.round((new Date(nextClass.value.scheduled_at).getTime() - Date.now()) / 60000)
   return diff > 0 ? diff : null
+})
+const startsIn = computed(() => {
+  const m = minutesUntilNext.value ?? 0
+  return m < 60 ? `${m} 分鐘` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}`
 })
 const completedCount = computed(() => todayClasses.value.filter(c => c.status === 'COMPLETED').length)
 const progressPct = computed(() => todayClasses.value.length ? Math.round((completedCount.value / todayClasses.value.length) * 100) : 0)

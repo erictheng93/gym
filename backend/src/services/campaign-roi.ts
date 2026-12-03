@@ -85,7 +85,8 @@ export function aggregateCampaignRoi(i: RoiInput): CampaignRoi {
     roi: computeRoi(revenue, cost),
     costPerLead: per(ratio(cost, i.leadCount)),
     costPerConversion: per(ratio(cost, conversions)),
-    conversionRate: ratio(conversions, i.leadCount),
+    // leads that became members; coupon redeemers were never leads, so they stay out of the rate
+    conversionRate: ratio(new Set(i.convertedLeads.map((l) => l.memberId)).size, i.leadCount),
   };
 }
 
