@@ -554,20 +554,25 @@ app.post('/:id/activate', async (c) => {
     return c.json({ success: false, error: '請先完成會員簽名再啟用合約' }, 400);
   }
 
-  const [[updatedContract]] = await Promise.all([
-    db
+  // Only a still-DRAFT row moves: a cancellation (and refund) committed after the read
+  // above must not be overwritten back to ACTIVE.
+  const updatedContract = await db.transaction(async (tx) => {
+    const [updated] = await tx
       .update(contracts)
       .set({ status: 'ACTIVE', updatedAt: new Date() })
-      .where(eq(contracts.id, id))
-      .returning(CONTRACT_RETURNING),
-    db
+      .where(and(eq(contracts.id, id), eq(contracts.status, 'DRAFT')))
+      .returning(CONTRACT_RETURNING);
+    if (!updated) return null;
+    await tx
       .update(members)
-      .set({
-        status: 'ACTIVE',
-        updatedAt: new Date(),
-      })
-      .where(eq(members.id, contract.memberId)),
-  ]);
+      .set({ status: 'ACTIVE', updatedAt: new Date() })
+      .where(eq(members.id, contract.memberId));
+    return updated;
+  });
+
+  if (!updatedContract) {
+    return c.json({ success: false, error: '合約狀態已變更，請重新整理後再試' }, 409);
+  }
 
   return c.json({ success: true, data: updatedContract });
 });
@@ -601,8 +606,6 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
     (Date.parse(data.endDate) - Date.parse(data.startDate)) / (1000 * 60 * 60 * 24)
   );
 
-  const newEndDate = contract.endDate ? addDays(contract.endDate, daysAffected) : contract.endDate;
-
   // One transaction, and only an ACTIVE contract moves: a concurrent second pause
   // finds no row and can't extend endDate twice or leave an orphan log.
   const updatedContract = await db.transaction(async (tx) => {
@@ -610,7 +613,8 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
       .update(contracts)
       .set({
         status: 'PAUSED',
-        endDate: newEndDate,
+        // Relative to the row as it is now, so a concurrent /extend is not overwritten
+        endDate: sql`${contracts.endDate} + ${daysAffected}::int`,
         updatedAt: new Date(),
       })
       .where(and(eq(contracts.id, id), eq(contracts.status, 'ACTIVE')))
