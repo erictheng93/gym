@@ -5,6 +5,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, contracts, contractLogs, payments, members, membershipPlans, files, users, sessions, bookings, classSessions, notifications } from '../src/db/index.js';
 import { fileService } from '../src/services/files.js';
+import { localToday } from '../src/utils/report-dates.js';
 import { generateContractHtml } from '../src/services/pdf.js';
 import {
   createTestFixtures,
@@ -270,6 +271,25 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
         await db.delete(notifications).where(inArray(notifications.referenceId, created.map(b => b.id)));
         await db.delete(bookings).where(inArray(bookings.sessionId, [held!.id, waited!.id]));
         await db.delete(classSessions).where(inArray(classSessions.id, [held!.id, waited!.id]));
+      }
+    });
+
+    it('leaves bookings of a session that already started today untouched', async () => {
+      const id = await createContract({ status: 'ACTIVE' });
+      const [started] = await db.insert(classSessions).values({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: localToday(), startTime: '00:00', endTime: '00:30',
+        maxCapacity: 5, currentCount: 1,
+      }).returning();
+      const [booking] = await db.insert(bookings).values({ sessionId: started!.id, memberId: TEST_MEMBER_ID, contractId: id,
+        bookingStatus: 'CONFIRMED' as const }).returning();
+      try {
+        expect((await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken)).status).toBe(201);
+        const [after] = await db.select().from(bookings).where(eq(bookings.id, booking!.id));
+        expect(after!.bookingStatus).toBe('CONFIRMED');
+      } finally {
+        await db.delete(notifications).where(eq(notifications.referenceId, booking!.id));
+        await db.delete(bookings).where(eq(bookings.sessionId, started!.id));
+        await db.delete(classSessions).where(eq(classSessions.id, started!.id));
       }
     });
 

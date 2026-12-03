@@ -980,7 +980,9 @@ function openBookings(tx: DbTransaction, contractId: string, today: string) {
     .from(bookings)
     .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
     .where(and(eq(bookings.contractId, contractId), inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST']),
-      eq(classSessions.sessionStatus, 'SCHEDULED'), gte(classSessions.sessionDate, today)))
+      eq(classSessions.sessionStatus, 'SCHEDULED'), gte(classSessions.sessionDate, today),
+      // already-started sessions are left alone: no promotion or cancellation after the class began
+      sql`(${classSessions.sessionDate} + ${classSessions.startTime}) at time zone 'Asia/Taipei' > now()`))
     .orderBy(desc(bookings.bookingStatus), bookings.id);
 }
 
@@ -1073,6 +1075,15 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     const open = await openBookings(tx, id, today);
     if (open.some(b => !sessionIds.includes(b.sessionId))) {
       return { ok: false, status: 409, error: '合約預約剛有異動，請重新操作' } satisfies TxFailure;
+    }
+    // Each cancellation's promoteWaitlist keeps its contract and member locks until commit. Lock every
+    // waitlisted contract of these sessions up front, in promoteWaitlist's order, so no later
+    // iteration waits on a contract while holding a member lock (contracts before members).
+    if (sessionIds.length) {
+      await tx.select({ id: contracts.id }).from(contracts)
+        .where(inArray(contracts.id, tx.select({ id: bookings.contractId }).from(bookings)
+          .where(and(inArray(bookings.sessionId, sessionIds), eq(bookings.bookingStatus, 'WAITLIST')))))
+        .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
     }
     for (const booking of open) {
       const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', ignoreCutoff: true });
