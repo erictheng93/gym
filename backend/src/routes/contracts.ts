@@ -2,8 +2,8 @@ import { addDays, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
-import { eq, and, or, desc, asc, sql, inArray, ilike } from 'drizzle-orm';
+import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
+import { eq, and, or, desc, asc, sql, inArray, ilike, gte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -12,6 +12,7 @@ import { exportIds, generateExcel, generateCsv, contractsColumns, translateStatu
 import { recalculateContractPayment, toCents } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
+import { cancelBooking } from '../services/booking.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -972,6 +973,17 @@ app.post('/:id/extend', zValidator('json', extendContractSchema), async (c) => {
 //      member's status is left alone, as on cancel (they may hold other contracts).
 // Any failure rolls all of it back.
 
+/** Bookings that still hold a seat or waitlist place on an upcoming session; WAITLIST first (see transfer). */
+function openBookings(tx: DbTransaction, contractId: string, today: string) {
+  return tx.select({ id: bookings.id, sessionId: bookings.sessionId, status: bookings.bookingStatus,
+    sessionDate: classSessions.sessionDate, startTime: classSessions.startTime })
+    .from(bookings)
+    .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
+    .where(and(eq(bookings.contractId, contractId), inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST']),
+      eq(classSessions.sessionStatus, 'SCHEDULED'), gte(classSessions.sessionDate, today)))
+    .orderBy(desc(bookings.bookingStatus), bookings.id);
+}
+
 const MANAGER_ROLES = ['super_admin', 'admin', 'manager'] as const;
 const INELIGIBLE_RECIPIENT_STATUSES: ReadonlyArray<string> = ['BANNED', 'SUSPENDED'];
 
@@ -1009,6 +1021,13 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
   const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
+    // Booking paths lock the session before the contract, so lock the sessions of this
+    // contract's open bookings first; taking the contract first would deadlock with them.
+    const sessionIds = [...new Set((await openBookings(tx, id, today)).map(b => b.sessionId))].sort();
+    if (sessionIds.length) {
+      await tx.select({ id: classSessions.id }).from(classSessions)
+        .where(inArray(classSessions.id, sessionIds)).orderBy(classSessions.id).for('no key update');
+    }
     const original = await lockContract(tx, id, tenantId, branchIds);
     if (!original) {
       return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
@@ -1047,6 +1066,27 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     }
 
     const reason = data.reason || '合約轉讓';
+
+    // The original member's open bookings would keep holding seats the TRANSFERRED contract
+    // can no longer pay for. Cancel them while the contract is still ACTIVE, WAITLIST first,
+    // so a freed seat is never promoted to another of this contract's waitlist entries.
+    const open = await openBookings(tx, id, today);
+    if (open.some(b => !sessionIds.includes(b.sessionId))) {
+      return { ok: false, status: 409, error: '合約預約剛有異動，請重新操作' } satisfies TxFailure;
+    }
+    for (const booking of open) {
+      const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', ignoreCutoff: true });
+      if (!cancelled.ok) throw new Error(`Transfer could not cancel booking ${booking.id}: ${cancelled.error}`);
+    }
+    // Includes sessions about to start: the member must not turn up for a booking that is gone.
+    if (open.length) {
+      await tx.insert(notifications).values(open.map(booking => ({
+        tenantId, targetMemberId: original.memberId, notificationType: 'booking_cancelled',
+        title: booking.status === 'WAITLIST' ? '課程候補已取消' : '課程預約已取消',
+        message: `您在 ${booking.sessionDate} ${booking.startTime.slice(0, 5)} 的課程${booking.status === 'WAITLIST' ? '候補' : '預約'}因合約 ${original.contractNo} 已轉讓而取消，如有疑問請洽櫃台。`,
+        referenceType: 'booking', referenceId: booking.id,
+      })));
+    }
 
     const [transferred] = await tx
       .update(contracts)

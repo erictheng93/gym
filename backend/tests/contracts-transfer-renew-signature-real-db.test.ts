@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { hash } from '@node-rs/argon2';
 import { and, eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, contracts, contractLogs, payments, members, membershipPlans, files, users, sessions } from '../src/db/index.js';
+import { db, contracts, contractLogs, payments, members, membershipPlans, files, users, sessions, bookings, classSessions, notifications } from '../src/db/index.js';
 import { fileService } from '../src/services/files.js';
 import { generateContractHtml } from '../src/services/pdf.js';
 import {
@@ -18,6 +18,7 @@ import {
   TEST_PLAN_ID,
   TEST_CONTRACT_B_ID,
   TEST_MEMBER_B_ID,
+  TEST_CLASS_ID,
 } from './helpers.js';
 
 // =============================================================================
@@ -225,6 +226,51 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
 
       const [recipient] = await db.select().from(members).where(eq(members.id, RECIPIENT_ID));
       expect(recipient!.status).toBe('ACTIVE');
+    });
+
+    it("cancels the original member's open bookings and promotes the waitlist they were blocking", async () => {
+      const id = await createContract({ status: 'ACTIVE' });
+      const waiterId = crypto.randomUUID();
+      await db.insert(members).values({ id: waiterId, fullName: '候補會員', phone: '0911000003', memberCode: `PNW${waiterId.slice(0, 6)}`,
+        branchId: TEST_BRANCH_ID, status: 'ACTIVE', joinDate: today(), tenantId: TEST_TENANT_ID });
+      const waiterContract = await createContract({ status: 'ACTIVE', memberId: waiterId });
+      const sessionDate = addDays(today(), 7);
+      // Both sessions are full: the original member holds the seat in one and waits in the other.
+      const [held, waited] = await db.insert(classSessions).values(['10:00', '12:00'].map(startTime => ({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate, startTime, endTime: '13:00',
+        maxCapacity: 1, currentCount: 1, waitlistCount: 1,
+      }))).returning();
+      const created = await db.insert(bookings).values([
+        { sessionId: held!.id, memberId: TEST_MEMBER_ID, contractId: id, bookingStatus: 'CONFIRMED' as const },
+        { sessionId: held!.id, memberId: waiterId, contractId: waiterContract, bookingStatus: 'WAITLIST' as const, waitlistPosition: 1 },
+        { sessionId: waited!.id, memberId: waiterId, contractId: waiterContract, bookingStatus: 'CONFIRMED' as const },
+        { sessionId: waited!.id, memberId: TEST_MEMBER_ID, contractId: id, bookingStatus: 'WAITLIST' as const, waitlistPosition: 1 },
+      ]).returning();
+      const statusOf = async (i: number) => (await db.select().from(bookings).where(eq(bookings.id, created[i]!.id)))[0]!;
+      const countsOf = async (sessionId: string) => (await db.select().from(classSessions).where(eq(classSessions.id, sessionId)))[0]!;
+
+      try {
+        expect((await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken)).status).toBe(201);
+
+        expect(await statusOf(0)).toMatchObject({ bookingStatus: 'CANCELLED', cancelReason: '合約已轉讓' });
+        expect(await statusOf(3)).toMatchObject({ bookingStatus: 'CANCELLED', cancelReason: '合約已轉讓' });
+        expect((await statusOf(1)).bookingStatus).toBe('CONFIRMED');
+        expect(await countsOf(held!.id)).toMatchObject({ currentCount: 1, waitlistCount: 0 });
+        expect(await countsOf(waited!.id)).toMatchObject({ currentCount: 1, waitlistCount: 0 });
+
+        // The original member is told about each cancelled booking, so they do not turn up for it.
+        const notices = await db.select().from(notifications)
+          .where(inArray(notifications.referenceId, [created[0]!.id, created[3]!.id]));
+        expect(notices).toHaveLength(2);
+        expect(notices.every(n => n.targetMemberId === TEST_MEMBER_ID && n.message?.includes('已轉讓'))).toBe(true);
+        // ...and the promoted waitlister is told their booking is now confirmed.
+        const [promotedNotice] = await db.select().from(notifications).where(eq(notifications.referenceId, created[1]!.id));
+        expect(promotedNotice).toMatchObject({ targetMemberId: waiterId, notificationType: 'waitlist_promoted' });
+      } finally {
+        await db.delete(notifications).where(inArray(notifications.referenceId, created.map(b => b.id)));
+        await db.delete(bookings).where(inArray(bookings.sessionId, [held!.id, waited!.id]));
+        await db.delete(classSessions).where(inArray(classSessions.id, [held!.id, waited!.id]));
+      }
     });
 
     it('records no payment without a fee, and the 0-amount contract reads PAID', async () => {
@@ -462,6 +508,19 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect(detail.data.signatureUrl).toBe(`https://r2.test/${file!.storageKey}?signed=1`);
 
       expect((await post(`/api/contracts/${id}/activate`)).status).toBe(200);
+    });
+
+    it('refuses to delete a referenced signature through the generic files API', async () => {
+      const id = await createContract({ status: 'ACTIVE' });
+      expect((await sign(id)).status).toBe(200);
+      const signatureId = (await getContract(id)).digitalSignature!;
+      const [file] = await db.select().from(files).where(eq(files.id, signatureId));
+
+      const res = await authRequest(`/api/files/${signatureId}`, { method: 'DELETE', token: adminToken });
+
+      expect(res.status).toBe(409);
+      expect(await db.select().from(files).where(eq(files.id, signatureId))).toHaveLength(1);
+      expect(r2.objects.has(file!.storageKey)).toBe(true);
     });
 
     it('lets a DRAFT be re-signed', async () => {
