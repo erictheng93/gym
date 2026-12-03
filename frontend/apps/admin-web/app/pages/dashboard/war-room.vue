@@ -8,7 +8,7 @@ const PERIOD_OPTIONS = [
 </script>
 
 <script setup lang="ts">
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
 /**
  * War Room Dashboard
  * 總部戰情室儀表板
@@ -59,9 +59,15 @@ const canEditTargets = computed(() =>
   mounted.value && (user.value?.role === 'admin' || user.value?.role === 'super_admin')
 )
 
+// Reporting month follows the backend's Asia/Taipei calendar, not the browser's timezone
+const taipeiYearMonth = () => {
+  const [y, m] = taipeiDate.format(new Date()).split('-').map(Number)
+  return { year: y!, month: m! }
+}
+
 const saveTarget = async (branchId: string, amount: number) => {
-  const now = new Date()
-  await setRevenueTarget(branchId, now.getFullYear(), now.getMonth() + 1, amount)
+  const { year, month } = taipeiYearMonth()
+  await setRevenueTarget(branchId, year, month, amount)
 }
 
 // 期間選項
@@ -70,11 +76,12 @@ const periodOptions = PERIOD_OPTIONS
 // 載入數據
 const loadData = async () => {
   const branchId = selectedBranch.value || undefined
+  const { year, month } = taipeiYearMonth()
 
   await Promise.all([
     fetchKPIs(selectedPeriod.value, branchId),
     fetchContractAlerts(30, branchId),
-    fetchRevenueTargets(new Date().getFullYear(), branchId, new Date().getMonth() + 1),
+    fetchRevenueTargets(year, branchId, month),
     loadHeatmapData(branchId)
   ])
 }
