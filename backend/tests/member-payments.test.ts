@@ -76,7 +76,8 @@ describe('GET /api/member/payments', () => {
     const base = { memberId: TEST_MEMBER_ID, tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, contractId: TEST_CONTRACT_ID };
     ownIds = [
       await insertPayment({ ...base, amount: '1000', date: '2026-01-01T00:00:00Z', notes: 'staff internal' }),
-      await insertPayment({ ...base, amount: '200', date: '2026-02-01T00:00:00Z', type: 'REFUND' }),
+      // Gateway refunds (processRefund) are stored negative; the member sees the magnitude
+      await insertPayment({ ...base, amount: '-200', date: '2026-02-01T00:00:00Z', type: 'REFUND' }),
       await insertPayment({ ...base, amount: '500', date: '2026-03-01T00:00:00Z', status: 'FAILED' }),
       await insertPayment({ ...base, amount: '300', date: '2026-04-01T00:00:00Z', status: 'PENDING' }),
     ];
@@ -135,6 +136,8 @@ describe('GET /api/member/payments', () => {
     const res = await memberAuthRequest('/api/member/payments');
     const { summary } = (await res.json()).data;
     expect(summary).toEqual({ totalPaid: 1000, totalRefunded: 200 });
+    const { payments: list } = (await (await memberAuthRequest('/api/member/payments')).json()).data;
+    expect(list.find((p: { type: string }) => p.type === 'REFUND').amount).toBe(200);
   });
 
   it('paginates', async () => {
