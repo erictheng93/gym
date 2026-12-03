@@ -286,6 +286,9 @@ app.get('/summary', async (c) => {
     );
   }
 
+  const contractId = c.req.query('contractId');
+  if (contractId) conditions.push(eq(payments.contractId, contractId));
+
   conditions.push(...dateRange);
 
   // Revenue: only payments that were actually received (not open/failed gateway checkouts)

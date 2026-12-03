@@ -51,6 +51,7 @@ import { toLocalDateString, formatCurrency } from '@gym-nexus/shared/utils'
 import type { PaymentMethod } from '~/types/schema'
 import type { ContractDetail } from '~/composables/useContracts'
 import type { ApiMember } from '~/composables/useMembers'
+import type { PaymentSummary } from '~/composables/usePayments'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
 
@@ -75,7 +76,7 @@ const {
 const { confirm } = useConfirm()
 const { user } = useAuth()
 const { searchMembers } = useMembers()
-const { fetchPayments, payments } = usePayments()
+const { fetchPayments, payments, getPaymentStats } = usePayments()
 
 const contract = ref<ContractDetail | null>(null)
 const isLoading = ref(true)
@@ -123,11 +124,14 @@ const loadContract = async () => {
   isLoading.value = true
   try {
     // getContract / fetchPayments show their own error toasts
-    const [contractData] = await Promise.all([
+    const [contractData, , stats] = await Promise.all([
       getContract(contractId.value, true),
-      fetchPayments({ contractId: contractId.value }, true)
+      fetchPayments({ contractId: contractId.value }, true),
+      // totals over the full history; the list above is only its first page
+      getPaymentStats(undefined, undefined, undefined, contractId.value)
     ])
     contract.value = contractData
+    paymentStats.value = stats
   } finally {
     isLoading.value = false
   }
@@ -154,9 +158,12 @@ const periodPct = computed(() => {
   return total > 0 ? Math.min(100, Math.max(0, Math.round(((Date.now() - start) / total) * 100))) : 0
 })
 // 已收 = 已完成的收款 - 已完成的退款
-const paidTotal = computed(() => payments.value
-  .filter(p => p.status === 'COMPLETED')
-  .reduce((sum, p) => sum + (p.type === 'INCOME' ? Number(p.amount) : -Number(p.amount)), 0))
+const paymentStats = ref<PaymentSummary | null>(null)
+// getPaymentStats returns all zeros on failure; then fall back to the server-kept paidAmount
+// (COMPLETED income, refunds not subtracted) instead of showing a paid contract as unpaid
+const paidTotal = computed(() => paymentStats.value?.paymentCount
+  ? paymentStats.value.netIncome
+  : Number(contract.value?.paidAmount || 0))
 const owedTotal = computed(() => Math.max(0, Number(contract.value?.totalAmount || 0) - paidTotal.value))
 const payPct = computed(() => {
   const total = Number(contract.value?.totalAmount || 0)
