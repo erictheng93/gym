@@ -2,7 +2,7 @@ import { addDays, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
+import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classes, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
 import { eq, and, or, desc, asc, sql, inArray, ilike, gte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
@@ -1039,6 +1039,19 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     }
     if (original.endDate < today) {
       return { ok: false, status: 400, error: '合約已過到期日，無法轉讓' } satisfies TxFailure;
+    }
+    // Started sessions are left alone below, but attendance can only deduct from an ACTIVE
+    // contract: transferring now would strand that check-in and hand its class to the recipient.
+    // ponytail: today only, the window the front desk can still settle; older unmarked bookings do not block.
+    const [unsettled] = await tx.select({ id: bookings.id }).from(bookings)
+      .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
+      .innerJoin(classes, eq(classes.id, classSessions.classId))
+      .where(and(eq(bookings.contractId, id), eq(bookings.bookingStatus, 'CONFIRMED'),
+        eq(classSessions.sessionStatus, 'SCHEDULED'), eq(classSessions.sessionDate, today), eq(classes.requiresCount, true),
+        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) at time zone 'Asia/Taipei' <= now()`))
+      .limit(1);
+    if (unsettled) {
+      return { ok: false, status: 409, error: '合約尚有今日已開課但未點名的預約，請先完成點名再轉讓' } satisfies TxFailure;
     }
 
     const [[plan], [recipient]] = await Promise.all([

@@ -11,6 +11,9 @@
  *
  * Source of truth is branches.tenant_id: every row has branch_id NOT NULL and
  * all tenant scoping (getTenantBranchIds) goes through the branch.
+ *
+ * Also gives legacy NULL-tenant kpi_templates their owning tenant (see
+ * backfillKpiTemplateTenants); that step is independent of the three tables above.
  */
 import 'dotenv/config';
 import { pathToFileURL } from 'node:url';
@@ -126,12 +129,39 @@ export async function backfillTenants(conn: Conn, { dryRun = false } = {}): Prom
   }
 }
 
+/**
+ * KPI templates created before POST /kpi-templates stored tenant_id have NULL ownership,
+ * which the API now treats as a shared, read-only system template. Give them their owner:
+ * the creator's tenant, else the job title's. Rows with neither stay NULL (genuinely shared).
+ * Returns the number of rows updated (that would be updated, on a dry run).
+ */
+export async function backfillKpiTemplateTenants(conn: Conn, { dryRun = false } = {}): Promise<number> {
+  const owners = sql`
+    SELECT k.id, COALESCE(e.tenant_id, b.tenant_id, j.tenant_id) AS tenant_id
+      FROM kpi_templates k
+      LEFT JOIN employees e ON e.id = k.created_by
+      LEFT JOIN branches b ON b.id = e.branch_id
+      LEFT JOIN job_titles j ON j.id = k.job_title_id
+     WHERE k.tenant_id IS NULL`;
+  if (dryRun) {
+    const [row] = await conn.execute<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM (${owners}) o WHERE o.tenant_id IS NOT NULL`);
+    return row.n;
+  }
+  const res = await conn.execute(sql`
+    UPDATE kpi_templates k SET tenant_id = o.tenant_id
+      FROM (${owners}) o WHERE k.id = o.id AND o.tenant_id IS NOT NULL`);
+  return res.count;
+}
+
 function printCounts(label: string, c: TableCounts) {
   console.log(`${label}: ${BACKFILL_TABLES.map(t => `${t}=${c[t]}`).join(', ')}`);
 }
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
+  const kpiTemplates = await backfillKpiTemplateTenants(db, { dryRun });
+  console.log(`${dryRun ? '[dry-run] would set' : 'Set'} tenant_id on ${kpiTemplates} legacy kpi_templates row(s).`);
   const result = await backfillTenants(db, { dryRun });
 
   printCounts('tenant_id IS NULL', result.nullCounts);

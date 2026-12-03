@@ -1,4 +1,4 @@
-import { localToday } from '../utils/report-dates.js';
+import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -94,8 +94,6 @@ const PAYMENT_DETAIL_SELECT = {
   },
 };
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isIsoDate = (value: string) => ISO_DATE.test(value) && !Number.isNaN(Date.parse(value));
 const PAYMENT_TYPES = ['INCOME', 'REFUND'] as const;
 const PAYMENT_RECORD_STATUSES = ['PENDING', 'COMPLETED', 'FAILED'] as const;
 

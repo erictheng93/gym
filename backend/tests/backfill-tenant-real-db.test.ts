@@ -11,11 +11,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { db } from '../src/db/index.js';
-import { backfillTenants } from '../src/db/backfill-tenant.js';
+import { backfillTenants, backfillKpiTemplateTenants } from '../src/db/backfill-tenant.js';
 import {
   createTestFixtures, cleanupTestFixtures,
   TEST_TENANT_ID, TEST_BRANCH_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID,
-  TEST_TENANT_B_ID, TEST_MEMBER_B_ID,
+  TEST_TENANT_B_ID, TEST_MEMBER_B_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_B_ID,
 } from './helpers.js';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -118,5 +118,27 @@ describe('backfillTenants against the real database', () => {
       expect(await tenantOf(tx, 'contracts', TEST_CONTRACT_ID)).toBeNull();
       expect(await tenantOf(tx, 'payments', PAYMENT_ID)).toBeNull();
     });
+  });
+
+  it('gives legacy NULL-tenant KPI templates the tenant of their creator or job title, and leaves ownerless ones shared', async () => {
+    const [byCreator, byJobTitle, shared] = ['00000000-0000-4000-8000-0000000109c1', '00000000-0000-4000-8000-0000000109c2', '00000000-0000-4000-8000-0000000109c3'];
+    await expect(db.transaction(async (tx) => {
+      await tx.execute(sql`
+        INSERT INTO kpi_templates (id, name, review_type, created_by, job_title_id) VALUES
+          (${byCreator}, 'legacy A', 'QUARTERLY', ${TEST_EMPLOYEE_ID}, NULL),
+          (${byJobTitle}, 'legacy B', 'QUARTERLY', NULL, ${TEST_JOB_TITLE_B_ID}),
+          (${shared}, 'system', 'QUARTERLY', NULL, NULL)
+      `);
+      const before = await backfillKpiTemplateTenants(tx, { dryRun: true });
+      expect(before).toBeGreaterThanOrEqual(2);
+      expect(await tenantOf(tx, 'kpi_templates', byCreator)).toBeNull();
+
+      expect(await backfillKpiTemplateTenants(tx)).toBe(before);
+      expect(await tenantOf(tx, 'kpi_templates', byCreator)).toBe(TEST_TENANT_ID);
+      expect(await tenantOf(tx, 'kpi_templates', byJobTitle)).toBe(TEST_TENANT_B_ID);
+      expect(await tenantOf(tx, 'kpi_templates', shared)).toBeNull();
+      expect(await backfillKpiTemplateTenants(tx)).toBe(0);
+      throw new Rollback();
+    })).rejects.toBeInstanceOf(Rollback);
   });
 });

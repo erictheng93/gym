@@ -1,4 +1,4 @@
-import { localToday } from '../utils/report-dates.js';
+import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { db, members, contracts, payments, branches, checkIns, classSessions, employees, jobTitles, bookings, classReviews, coachMemberAssignments, coachNotes, lessonPlans, classes } from '../db/index.js';
 import { eq, and, sql, gte, lte, count, inArray, avg, or, isNotNull } from 'drizzle-orm';
@@ -20,8 +20,6 @@ import {
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isIsoDate = (value: string) => ISO_DATE.test(value) && !Number.isNaN(Date.parse(value));
 const INVALID_DATE_ERROR = '日期格式必須為 YYYY-MM-DD';
 
 /**

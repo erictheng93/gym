@@ -547,6 +547,11 @@ describe('Reports API', () => {
         const oneDay = await authRequest('/api/reports/revenue?startDate=2025-03-10&endDate=2025-03-10', { method: 'GET', token });
         expect((await oneDay.json()).data.total).toBe(250);
 
+        // An impossible calendar day is a 400, not a failed ::date cast
+        for (const path of ['/api/reports/revenue', '/api/reports/revenue/export']) {
+          expect((await authRequest(`${path}?startDate=2026-02-30&endDate=2026-03-05`, { method: 'GET', token })).status).toBe(400);
+        }
+
         const exportRes = await authRequest('/api/reports/revenue/export?startDate=2025-03-10&endDate=2025-03-10', { method: 'GET', token });
         expect(exportRes.status).toBe(200);
         expect(await exportRes.text()).toContain('250');
