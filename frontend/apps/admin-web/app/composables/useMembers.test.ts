@@ -131,6 +131,23 @@ describe('useMembers', () => {
 
       expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(1)
     })
+
+    it('keeps the A response when filters go A → B → A while A is in flight', async () => {
+      let resolveA!: (v: unknown) => void
+      mockFetchInstance.apiFetch
+        .mockImplementationOnce(() => new Promise((r) => { resolveA = r }))
+        .mockResolvedValueOnce({ ...listResponse, data: [otherMember] })
+      const { fetchMembers, members } = useMembers()
+
+      const a1 = fetchMembers({ search: 'a' })
+      await fetchMembers({ search: 'b' })
+      const a2 = fetchMembers({ search: 'a' }) // deduplicated onto the first A request
+      resolveA({ ...listResponse, data: [apiMember] })
+      await Promise.all([a1, a2])
+
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(2)
+      expect(members.value).toEqual([apiMember])
+    })
   })
 
   describe('searchMembers / findMemberByCode', () => {

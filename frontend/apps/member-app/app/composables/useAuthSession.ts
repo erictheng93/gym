@@ -6,6 +6,7 @@ import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
  * Handles fetching member data from the API.
  */
 
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 import type { ActiveContractSummary, CurrentMember } from '../types/auth'
 
 /** GET /api/member/me (backend/src/routes/member-profile.ts) */
@@ -43,8 +44,11 @@ export interface MemberMeResponse {
 }
 
 /** Map the /me payload to the session's CurrentMember. */
-export function toCurrentMember(data: MemberMeResponse['data']): CurrentMember {
-  const active = data.contracts?.find(c => c.status === 'ACTIVE')
+export function toCurrentMember(data: MemberMeResponse['data'], today = toLocalDateString()): CurrentMember {
+  // Prefer the contract valid today: /me also lists an activated future renewal,
+  // which the booking endpoint rejects. Any ACTIVE one still shows when none is current.
+  const actives = data.contracts?.filter(c => c.status === 'ACTIVE') ?? []
+  const active = actives.find(c => c.startDate <= today && (!c.endDate || c.endDate >= today)) ?? actives[0]
   const activeContract: ActiveContractSummary | null = active
     ? {
         id: active.id,
@@ -70,15 +74,25 @@ export function toCurrentMember(data: MemberMeResponse['data']): CurrentMember {
   }
 }
 
-function profileCacheKey(token: string | null | undefined) {
+function tokenClaims(token: string | null | undefined) {
   if (!token) return null
   try {
-    const { sub, exp, tokenVersion = 0 } = JSON.parse(atob(token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
-    if (typeof sub !== 'string' || !(exp > Date.now() / 1000)) return null
-    return `member:profile:${sub}:${tokenVersion}`
+    return JSON.parse(atob(token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
   } catch {
     return null
   }
+}
+
+/** Member id (`sub`) a token was issued to, or null. */
+export function tokenMemberId(token: string | null | undefined): string | null {
+  const sub = tokenClaims(token)?.sub
+  return typeof sub === 'string' ? sub : null
+}
+
+function profileCacheKey(token: string | null | undefined) {
+  const claims = tokenClaims(token)
+  if (typeof claims?.sub !== 'string' || !(claims.exp > Date.now() / 1000)) return null
+  return `member:profile:${claims.sub}:${claims.tokenVersion ?? 0}`
 }
 
 export const useAuthSession = () => {

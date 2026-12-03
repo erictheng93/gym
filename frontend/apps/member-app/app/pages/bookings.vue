@@ -3,6 +3,7 @@ import type { ClassSession } from '~/composables/useClasses'
 import { bookingEndTime, type Booking } from '~/composables/useBookings'
 import type { ReviewEligibility } from '~/composables/useReviews'
 import { formatDateWithDay } from '@gym-nexus/shared'
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 
 definePageMeta({
   middleware: 'auth'
@@ -65,16 +66,26 @@ const showReviewModal = ref(false)
 const reviewBooking = ref<Booking | null>(null)
 const reviewEligibility = ref<ReviewEligibility | null>(null)
 
+// The whole 7-day window WeeklySchedule shows; the limit is the backend max so
+// a busy branch isn't cut off mid-week.
+// ponytail: ceiling is 500 sessions/week per branch, fetch per selected day past that
+const weekQuery = () => {
+  const end = new Date()
+  end.setDate(end.getDate() + 6)
+  return {
+    branchId: member.value?.branch_id || undefined,
+    startDate: toLocalDateString(),
+    endDate: toLocalDateString(end),
+    limit: 500,
+  }
+}
+
 // Fetch data on mount
 onMounted(async () => {
   refreshBookingTimes()
   document.addEventListener('visibilitychange', refreshBookingTimes)
-  const branchId = member.value?.branch_id || undefined
   await Promise.all([
-    fetchUpcomingSessions({
-      branchId,
-      limit: 50,
-    }),
+    fetchUpcomingSessions(weekQuery()),
     fetchMyBookings()
   ])
 })
@@ -107,10 +118,7 @@ const handleBook = async () => {
     )
 
     // Refresh sessions to update counts
-    await fetchUpcomingSessions({
-      branchId: member.value?.branch_id || undefined,
-      limit: 50,
-    })
+    await fetchUpcomingSessions(weekQuery())
   } else {
     error.value = result.message
   }
@@ -140,10 +148,7 @@ const confirmCancel = async () => {
 
     // Refresh data
     await Promise.all([
-      fetchUpcomingSessions({
-        branchId: member.value?.branch_id || undefined,
-        limit: 50,
-      }),
+      fetchUpcomingSessions(weekQuery()),
       fetchMyBookings()
     ])
   } else {
