@@ -58,6 +58,8 @@ interface ApiResponse<T> {
 const inFlightUsersMap = new Map<string, Promise<{ success: boolean; data?: User[] }>>()
 const inFlightSingleUserMap = new Map<string, Promise<{ success: boolean; data: User | null }>>()
 let inFlightAvailableEmployeesPromise: Promise<{ success: boolean; data: AvailableEmployee[] }> | null = null
+// Bumped by every successful user write: a list read started before it must not write its result
+let usersGeneration = 0
 
 export const useUsers = () => {
   const config = useRuntimeConfig()
@@ -74,6 +76,15 @@ export const useUsers = () => {
     limit: 20,
     totalPages: 0,
   }))
+
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateUserReads = () => {
+    usersGeneration++
+    inFlightUsersMap.clear()
+    inFlightSingleUserMap.clear()
+    inFlightAvailableEmployeesPromise = null // a user's linked employee may have changed
+    isLoading.value = false
+  }
 
   // Helper for API requests with auth
   const apiRequest = async <T>(
@@ -110,6 +121,7 @@ export const useUsers = () => {
       return inFlightUsersMap.get(key)!
     }
 
+    const generation = usersGeneration
     const promise = (async () => {
       isLoading.value = true
       try {
@@ -125,7 +137,8 @@ export const useUsers = () => {
 
         const response = await apiRequest<User[]>(endpoint)
 
-        if (response.success && response.data) {
+        // started before a write: stale, leave the list to the post-write fetch
+        if (generation === usersGeneration && response.success && response.data) {
           users.value = response.data
           if (response.pagination) {
             pagination.value = response.pagination
@@ -134,14 +147,17 @@ export const useUsers = () => {
 
         return { success: true, data: users.value }
       } catch (error) {
+        if (generation !== usersGeneration) return { success: false }
         handleError(error, {
           context: 'useUsers.fetchUsers',
           customMessage: '載入使用者列表失敗',
         })
         return { success: false }
       } finally {
-        isLoading.value = false
-        inFlightUsersMap.delete(key)
+        if (generation === usersGeneration) {
+          isLoading.value = false
+          inFlightUsersMap.delete(key)
+        }
       }
     })()
 
@@ -154,6 +170,7 @@ export const useUsers = () => {
       return inFlightSingleUserMap.get(id)!
     }
 
+    const generation = usersGeneration
     const promise = (async () => {
       isLoading.value = true
       try {
@@ -172,7 +189,7 @@ export const useUsers = () => {
         return { success: false, data: null }
       } finally {
         isLoading.value = false
-        inFlightSingleUserMap.delete(id)
+        if (generation === usersGeneration) inFlightSingleUserMap.delete(id)
       }
     })()
 
@@ -190,6 +207,7 @@ export const useUsers = () => {
 
       if (response.success && response.data) {
         toast.success('使用者已建立')
+        invalidateUserReads()
         // Refresh the list
         await fetchUsers({ page: pagination.value.page })
         return { success: true, data: response.data }
@@ -217,6 +235,7 @@ export const useUsers = () => {
 
       if (response.success && response.data) {
         toast.success('使用者已更新')
+        invalidateUserReads()
         // Update local state
         const index = users.value.findIndex(u => u.id === id)
         if (index !== -1) {
@@ -246,6 +265,7 @@ export const useUsers = () => {
 
       if (response.success) {
         toast.success('使用者已刪除')
+        invalidateUserReads()
         // Remove from local state
         users.value = users.value.filter(u => u.id !== id)
         return { success: true }
@@ -293,7 +313,8 @@ export const useUsers = () => {
       return inFlightAvailableEmployeesPromise
     }
 
-    inFlightAvailableEmployeesPromise = (async () => {
+    const generation = usersGeneration
+    const promise = (async () => {
       try {
         const response = await apiRequest<AvailableEmployee[]>('/api/users/available-employees')
 
@@ -309,11 +330,12 @@ export const useUsers = () => {
         })
         return { success: false, data: [] }
       } finally {
-        inFlightAvailableEmployeesPromise = null
+        if (generation === usersGeneration) inFlightAvailableEmployeesPromise = null
       }
     })()
 
-    return inFlightAvailableEmployeesPromise
+    inFlightAvailableEmployeesPromise = promise
+    return promise
   }
 
   const toggleUserStatus = async (id: string, isActive: boolean) => {

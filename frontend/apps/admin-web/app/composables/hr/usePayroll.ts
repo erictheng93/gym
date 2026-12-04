@@ -116,6 +116,8 @@ interface ListResponse<T> {
 const inFlightSalaryRecordsMap = new Map<string, Promise<void>>()
 const inFlightSingleSalaryRecordMap = new Map<string, Promise<void>>()
 const inFlightPromotionsMap = new Map<string, Promise<void>>()
+// Bumped by every successful payroll/promotion write: a read started before it must not write its result
+let payrollGeneration = 0
 
 const SALARY_STATUS_LABELS: Record<SalaryRecord['status'], string> = {
   PENDING: '待審核',
@@ -148,6 +150,16 @@ export const usePayroll = () => {
   const isPromotionLoading = useState('promotion_loading', () => false)
   const totalCount = useState('payroll_total', () => 0)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidatePayrollReads = () => {
+    payrollGeneration++
+    inFlightSalaryRecordsMap.clear()
+    inFlightSingleSalaryRecordMap.clear()
+    inFlightPromotionsMap.clear()
+    isLoading.value = false
+    isPromotionLoading.value = false
+  }
+
   /**
    * Fetch salary records
    */
@@ -165,6 +177,7 @@ export const usePayroll = () => {
       if (existing) return existing
     }
 
+    const generation = payrollGeneration
     const promise = (async () => {
       isLoading.value = true
       const { page = 1, limit = 20, ...filters } = options || {}
@@ -174,9 +187,11 @@ export const usePayroll = () => {
           params: { ...filters, limit, offset: (page - 1) * limit }
         }) as unknown as ListResponse<SalaryRecord>
 
+        if (generation !== payrollGeneration) return // started before a write: stale
         salaryRecords.value = response.data || []
         totalCount.value = Number(response.meta?.total ?? salaryRecords.value.length)
       } catch (error) {
+        if (generation !== payrollGeneration) return
         handleError(error, {
           context: 'usePayroll.fetchSalaryRecords',
           customMessage: apiErrorMessage(error, '取得薪資紀錄失敗')
@@ -184,8 +199,10 @@ export const usePayroll = () => {
         salaryRecords.value = []
         totalCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightSalaryRecordsMap.delete(key)
+        if (generation === payrollGeneration) {
+          isLoading.value = false
+          inFlightSalaryRecordsMap.delete(key)
+        }
       }
     })()
 
@@ -200,20 +217,25 @@ export const usePayroll = () => {
     const existing = inFlightSingleSalaryRecordMap.get(id)
     if (existing) return existing
 
+    const generation = payrollGeneration
     const promise = (async () => {
       isLoading.value = true
       try {
         const response = await apiFetch<SalaryRecord>(`/payroll/salary-records/${id}`)
+        if (generation !== payrollGeneration) return // started before a write: stale
         currentSalaryRecord.value = response.data ?? null
       } catch (error) {
+        if (generation !== payrollGeneration) return
         handleError(error, {
           context: 'usePayroll.fetchSalaryRecord',
           customMessage: apiErrorMessage(error, '取得薪資詳情失敗')
         })
         currentSalaryRecord.value = null
       } finally {
-        isLoading.value = false
-        inFlightSingleSalaryRecordMap.delete(id)
+        if (generation === payrollGeneration) {
+          isLoading.value = false
+          inFlightSingleSalaryRecordMap.delete(id)
+        }
       }
     })()
 
@@ -235,6 +257,7 @@ export const usePayroll = () => {
       body: data
     })
     if (!response.data) throw new Error('產生薪資紀錄失敗')
+    invalidatePayrollReads()
     return { generated: response.data.generated, skipped: response.data.skipped ?? 0 }
   }
 
@@ -253,6 +276,7 @@ export const usePayroll = () => {
     if (data.notes !== undefined) body.notes = data.notes
 
     await apiFetch(`/payroll/salary-records/${id}`, { method: 'PATCH', body })
+    invalidatePayrollReads()
   }
 
   /**
@@ -260,6 +284,7 @@ export const usePayroll = () => {
    */
   const approveSalary = async (id: string): Promise<void> => {
     await apiFetch(`/payroll/salary-records/${id}/approve`, { method: 'POST' })
+    invalidatePayrollReads()
   }
 
   /**
@@ -271,6 +296,7 @@ export const usePayroll = () => {
       method: 'POST',
       body: { ids }
     })
+    invalidatePayrollReads()
     return { approved_count: Number(response.data?.approved_count ?? 0) }
   }
 
@@ -279,6 +305,7 @@ export const usePayroll = () => {
    */
   const markAsPaid = async (id: string): Promise<void> => {
     await apiFetch(`/payroll/salary-records/${id}/pay`, { method: 'POST' })
+    invalidatePayrollReads()
   }
 
   /**
@@ -325,6 +352,7 @@ export const usePayroll = () => {
       if (existing) return existing
     }
 
+    const generation = payrollGeneration
     const promise = (async () => {
       isPromotionLoading.value = true
       const { page = 1, limit = 20, ...filters } = options || {}
@@ -334,9 +362,11 @@ export const usePayroll = () => {
           params: { ...filters, limit, offset: (page - 1) * limit }
         }) as unknown as ListResponse<PromotionRecord>
 
+        if (generation !== payrollGeneration) return // started before a write: stale
         promotions.value = response.data || []
         promotionCount.value = Number(response.meta?.total ?? promotions.value.length)
       } catch (error) {
+        if (generation !== payrollGeneration) return
         handleError(error, {
           context: 'usePayroll.fetchPromotions',
           customMessage: apiErrorMessage(error, '取得異動紀錄失敗')
@@ -344,8 +374,10 @@ export const usePayroll = () => {
         promotions.value = []
         promotionCount.value = 0
       } finally {
-        isPromotionLoading.value = false
-        inFlightPromotionsMap.delete(key)
+        if (generation === payrollGeneration) {
+          isPromotionLoading.value = false
+          inFlightPromotionsMap.delete(key)
+        }
       }
     })()
 
@@ -370,6 +402,7 @@ export const usePayroll = () => {
 
     const response = await apiFetch<PromotionCreated>('/payroll/promotions', { method: 'POST', body })
     if (!response.data) throw new Error('建立異動紀錄失敗')
+    invalidatePayrollReads()
     return response.data
   }
 

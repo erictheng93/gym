@@ -9,6 +9,8 @@ import type { LeaveRequest, LeaveBalance, LeaveApprovalLog } from '~/types/schem
 const inFlightLeaveBalancesMap = new Map<string, Promise<void>>()
 const inFlightLeaveRequestsMap = new Map<string, Promise<void>>()
 const inFlightPendingApprovalsMap = new Map<string, Promise<void>>()
+// Bumped by every successful leave write: a read started before it must not write its result
+let leaveGeneration = 0
 
 export const useLeaveRequests = () => {
   const { readItems, apiFetch, createItem } = useFetch()
@@ -23,6 +25,15 @@ export const useLeaveRequests = () => {
   const isLeavesLoading = useState('hr_leaves_loading', () => false)
   const leavesTotalCount = useState('hr_leaves_total', () => 0)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateLeaveReads = () => {
+    leaveGeneration++
+    inFlightLeaveBalancesMap.clear()
+    inFlightLeaveRequestsMap.clear()
+    inFlightPendingApprovalsMap.clear()
+    isLeavesLoading.value = false
+  }
+
   // ============================================
   // 休假餘額
   // ============================================
@@ -36,6 +47,7 @@ export const useLeaveRequests = () => {
     const existing = inFlightLeaveBalancesMap.get(key)
     if (existing) return existing
 
+    const generation = leaveGeneration
     const promise = (async () => {
       try {
         const result = await readItems<LeaveBalance>('leave_balances', {
@@ -44,11 +56,13 @@ export const useLeaveRequests = () => {
             year: currentYear
           }
         })
+        if (generation !== leaveGeneration) return // started before a write: stale
         leaveBalances.value = result.data
       } catch (error) {
+        if (generation !== leaveGeneration) return
         console.error('Failed to fetch leave balances:', error)
       } finally {
-        inFlightLeaveBalancesMap.delete(key)
+        if (generation === leaveGeneration) inFlightLeaveBalancesMap.delete(key)
       }
     })()
 
@@ -73,6 +87,7 @@ export const useLeaveRequests = () => {
     const existing = inFlightLeaveRequestsMap.get(key)
     if (existing) return existing
 
+    const generation = leaveGeneration
     const promise = (async () => {
       isLeavesLoading.value = true
       const { employeeId, status, page = 1, limit = 20 } = options || {}
@@ -90,13 +105,17 @@ export const useLeaveRequests = () => {
           page
         })
 
+        if (generation !== leaveGeneration) return // started before a write: stale
         leaveRequests.value = result.data
         leavesTotalCount.value = result.total
       } catch (error) {
+        if (generation !== leaveGeneration) return
         console.error('Failed to fetch leave requests:', error)
       } finally {
-        isLeavesLoading.value = false
-        inFlightLeaveRequestsMap.delete(key)
+        if (generation === leaveGeneration) {
+          isLeavesLoading.value = false
+          inFlightLeaveRequestsMap.delete(key)
+        }
       }
     })()
 
@@ -111,17 +130,20 @@ export const useLeaveRequests = () => {
     const existing = inFlightPendingApprovalsMap.get(supervisorId)
     if (existing) return existing
 
+    const generation = leaveGeneration
     const promise = (async () => {
       try {
         const result = await readItems<LeaveRequest>('leave_requests', {
           filter: { leave_status: 'PENDING', reviewable: true },
           limit: 1000
         })
+        if (generation !== leaveGeneration) return // started before a write: stale
         pendingApprovals.value = result.data
       } catch (error) {
+        if (generation !== leaveGeneration) return
         console.error('Failed to fetch pending approvals:', error)
       } finally {
-        inFlightPendingApprovalsMap.delete(supervisorId)
+        if (generation === leaveGeneration) inFlightPendingApprovalsMap.delete(supervisorId)
       }
     })()
 
@@ -163,6 +185,7 @@ export const useLeaveRequests = () => {
       throw new Error('Failed to create leave request')
     }
 
+    invalidateLeaveReads()
     return data
   }
 
@@ -178,6 +201,7 @@ export const useLeaveRequests = () => {
     const response = await apiFetch<LeaveRequest>(`/leave_requests/${leaveRequestId}`, {
       method: 'PATCH', body: { action, notes }
     })
+    invalidateLeaveReads()
     return response.data
   }
 
@@ -188,6 +212,7 @@ export const useLeaveRequests = () => {
     const response = await apiFetch<LeaveRequest>(`/leave_requests/${leaveRequestId}`, {
       method: 'PATCH', body: { action: 'CANCEL' }
     })
+    invalidateLeaveReads()
     return response.data
   }
 

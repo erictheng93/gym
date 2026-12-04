@@ -135,6 +135,8 @@ export const pickActiveContract = (rows: ApiMemberContract[], today = localDate(
 const inFlightTodayCheckinsMap = new Map<string, Promise<void>>()
 const inFlightMemberContractMap = new Map<string, Promise<ActiveContract | null>>()
 const inFlightHasCheckedInMap = new Map<string, Promise<boolean>>()
+// Bumped by every successful check-in: a list read started before it must not write its result
+let checkinsGeneration = 0
 
 export const useCheckin = () => {
   const { apiFetch } = useFetch()
@@ -143,6 +145,15 @@ export const useCheckin = () => {
   const isLoading = useState('checkin_loading', () => false)
   const todayCount = useState('checkin_today_count', () => 0)
 
+  /** After a successful check-in: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateCheckinReads = () => {
+    checkinsGeneration++
+    inFlightTodayCheckinsMap.clear()
+    inFlightHasCheckedInMap.clear()
+    inFlightMemberContractMap.clear() // a COUNT_BASED check-in deducts a session
+    isLoading.value = false
+  }
+
   // Fetch today's check-in records
   const fetchTodayCheckins = async (branchId?: string, force = false) => {
     const key = branchId || '__all__'
@@ -150,6 +161,7 @@ export const useCheckin = () => {
       return inFlightTodayCheckinsMap.get(key)
     }
 
+    const generation = checkinsGeneration
     const promise = (async () => {
       isLoading.value = true
       const { start, end } = getTodayRange()
@@ -158,6 +170,7 @@ export const useCheckin = () => {
         const response = await apiFetch<ApiCheckinListItem[]>('/check-ins', {
           params: { startDate: start, endDate: end, limit: 50, branchId }
         })
+        if (generation !== checkinsGeneration) return // started before a check-in: stale
         const rows = response.data || []
         todayCheckins.value = rows.map(row => ({
           id: row.id,
@@ -167,6 +180,7 @@ export const useCheckin = () => {
         }))
         todayCount.value = response.pagination?.total ?? rows.length
       } catch (error) {
+        if (generation !== checkinsGeneration) return
         handleError(error, {
           context: 'useCheckin.fetchTodayCheckins',
           customMessage: '載入今日入場紀錄失敗'
@@ -174,8 +188,10 @@ export const useCheckin = () => {
         todayCheckins.value = []
         todayCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightTodayCheckinsMap.delete(key)
+        if (generation === checkinsGeneration) {
+          isLoading.value = false
+          inFlightTodayCheckinsMap.delete(key)
+        }
       }
     })()
 
@@ -204,6 +220,7 @@ export const useCheckin = () => {
         }
     const { data } = await apiFetch<ApiCheckinCreated>('/check-ins', { method: 'POST', body })
     if (!data) throw new Error(MESSAGES.ERRORS.CHECKIN)
+    invalidateCheckinReads()
 
     const record: CheckinRecord = {
       id: data.id,
@@ -248,6 +265,7 @@ export const useCheckin = () => {
     const existing = inFlightMemberContractMap.get(memberId)
     if (existing) return existing
 
+    const generation = checkinsGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiMemberContract[]>(`/members/${memberId}/contracts`)
@@ -259,7 +277,7 @@ export const useCheckin = () => {
         })
         return null
       } finally {
-        inFlightMemberContractMap.delete(memberId)
+        if (generation === checkinsGeneration) inFlightMemberContractMap.delete(memberId)
       }
     })()
 
@@ -273,6 +291,7 @@ export const useCheckin = () => {
     const existing = inFlightHasCheckedInMap.get(flightKey)
     if (existing) return existing
 
+    const generation = checkinsGeneration
     const promise = (async () => {
       const { start, end } = getTodayRange()
 
@@ -288,7 +307,7 @@ export const useCheckin = () => {
         })
         return false
       } finally {
-        inFlightHasCheckedInMap.delete(flightKey)
+        if (generation === checkinsGeneration) inFlightHasCheckedInMap.delete(flightKey)
       }
     })()
 

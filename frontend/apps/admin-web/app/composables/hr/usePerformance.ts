@@ -137,6 +137,8 @@ const inFlightReviewsMap = new Map<string, Promise<void>>()
 const inFlightSingleReviewMap = new Map<string, Promise<void>>()
 let inFlightKPITemplatesPromise: Promise<void> | null = null
 const inFlightTeamDashboardMap = new Map<string, Promise<TeamDashboard | null>>()
+// Bumped by every successful review/KPI-template write: a read started before it must not write its result
+let performanceGeneration = 0
 
 export const usePerformance = () => {
   const { apiFetch } = useFetch()
@@ -148,6 +150,16 @@ export const usePerformance = () => {
   const kpiTemplates = useState<KPITemplate[]>('kpi_templates', () => [])
   const isLoading = useState('performance_loading', () => false)
   const totalCount = useState('performance_total', () => 0)
+
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidatePerformanceReads = () => {
+    performanceGeneration++
+    inFlightReviewsMap.clear()
+    inFlightSingleReviewMap.clear()
+    inFlightKPITemplatesPromise = null
+    inFlightTeamDashboardMap.clear()
+    isLoading.value = false
+  }
 
   /**
    * Fetch reviews list
@@ -165,6 +177,7 @@ export const usePerformance = () => {
     const existing = inFlightReviewsMap.get(key)
     if (existing) return existing
 
+    const generation = performanceGeneration
     const promise = (async () => {
       isLoading.value = true
       const { page = 1, limit = 20, ...filters } = options || {}
@@ -174,9 +187,11 @@ export const usePerformance = () => {
           params: { ...filters, limit, offset: (page - 1) * limit }
         }) as unknown as ListResponse<PerformanceReview>
 
+        if (generation !== performanceGeneration) return // started before a write: stale
         reviews.value = (response.data || []).map(normalizeReview)
         totalCount.value = Number(response.meta?.total ?? reviews.value.length)
       } catch (error) {
+        if (generation !== performanceGeneration) return
         handleError(error, {
           context: 'usePerformance.fetchReviews',
           customMessage: apiErrorMessage(error, '取得績效考核列表失敗')
@@ -184,8 +199,10 @@ export const usePerformance = () => {
         reviews.value = []
         totalCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightReviewsMap.delete(key)
+        if (generation === performanceGeneration) {
+          isLoading.value = false
+          inFlightReviewsMap.delete(key)
+        }
       }
     })()
 
@@ -200,20 +217,25 @@ export const usePerformance = () => {
     const existing = inFlightSingleReviewMap.get(id)
     if (existing) return existing
 
+    const generation = performanceGeneration
     const promise = (async () => {
       isLoading.value = true
       try {
         const response = await apiFetch<PerformanceReview>(`/performance/reviews/${id}`)
+        if (generation !== performanceGeneration) return // started before a write: stale
         currentReview.value = response.data ? normalizeReview(response.data) : null
       } catch (error) {
+        if (generation !== performanceGeneration) return
         handleError(error, {
           context: 'usePerformance.fetchReview',
           customMessage: apiErrorMessage(error, '取得績效考核詳情失敗')
         })
         currentReview.value = null
       } finally {
-        isLoading.value = false
-        inFlightSingleReviewMap.delete(id)
+        if (generation === performanceGeneration) {
+          isLoading.value = false
+          inFlightSingleReviewMap.delete(id)
+        }
       }
     })()
 
@@ -237,6 +259,7 @@ export const usePerformance = () => {
       body: data
     })
     if (!response.data) throw new Error('建立績效考核失敗')
+    invalidatePerformanceReads()
     return response.data
   }
 
@@ -249,6 +272,7 @@ export const usePerformance = () => {
       body: data
     })
     if (!response.data) throw new Error('更新績效考核失敗')
+    invalidatePerformanceReads()
     return response.data
   }
 
@@ -258,6 +282,7 @@ export const usePerformance = () => {
   const submitReview = async (id: string): Promise<ReviewRecord> => {
     const response = await apiFetch<ReviewRecord>(`/performance/reviews/${id}/submit`, { method: 'POST' })
     if (!response.data) throw new Error('提交績效考核失敗')
+    invalidatePerformanceReads()
     return response.data
   }
 
@@ -267,6 +292,7 @@ export const usePerformance = () => {
   const approveReview = async (id: string): Promise<ReviewRecord> => {
     const response = await apiFetch<ReviewRecord>(`/performance/reviews/${id}/approve`, { method: 'POST' })
     if (!response.data) throw new Error('核准績效考核失敗')
+    invalidatePerformanceReads()
     return response.data
   }
 
@@ -279,6 +305,7 @@ export const usePerformance = () => {
       body: { reason }
     })
     if (!response.data) throw new Error('退回績效考核失敗')
+    invalidatePerformanceReads()
     return response.data
   }
 
@@ -288,22 +315,26 @@ export const usePerformance = () => {
   const fetchKPITemplates = async () => {
     if (inFlightKPITemplatesPromise) return inFlightKPITemplatesPromise
 
-    inFlightKPITemplatesPromise = (async () => {
+    const generation = performanceGeneration
+    const promise = (async () => {
       try {
         const response = await apiFetch<KPITemplate[]>('/performance/kpi-templates')
+        if (generation !== performanceGeneration) return // started before a write: stale
         kpiTemplates.value = response.data || []
       } catch (error) {
+        if (generation !== performanceGeneration) return
         handleError(error, {
           context: 'usePerformance.fetchKPITemplates',
           customMessage: apiErrorMessage(error, '取得 KPI 範本失敗')
         })
         kpiTemplates.value = []
       } finally {
-        inFlightKPITemplatesPromise = null
+        if (generation === performanceGeneration) inFlightKPITemplatesPromise = null
       }
     })()
 
-    return inFlightKPITemplatesPromise
+    inFlightKPITemplatesPromise = promise
+    return promise
   }
 
   /**
@@ -319,6 +350,7 @@ export const usePerformance = () => {
       body: data
     })
     if (!response.data) throw new Error('建立 KPI 範本失敗')
+    invalidatePerformanceReads()
     return response.data
   }
 
@@ -328,6 +360,7 @@ export const usePerformance = () => {
    */
   const deleteKPITemplate = async (id: string): Promise<void> => {
     await apiFetch(`/performance/kpi-templates/${id}`, { method: 'DELETE' })
+    invalidatePerformanceReads()
   }
 
   /**
@@ -340,6 +373,7 @@ export const usePerformance = () => {
     const existing = inFlightTeamDashboardMap.get(key)
     if (existing) return existing
 
+    const generation = performanceGeneration
     const promise = (async () => {
       try {
         const response = await apiFetch<TeamDashboard>('/performance/team-dashboard', {
@@ -353,7 +387,7 @@ export const usePerformance = () => {
         })
         return null
       } finally {
-        inFlightTeamDashboardMap.delete(key)
+        if (generation === performanceGeneration) inFlightTeamDashboardMap.delete(key)
       }
     })()
 

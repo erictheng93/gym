@@ -53,6 +53,8 @@ const inFlightTodaySummaryMap = new Map<string, Promise<TodayAttendanceSummary>>
 const inFlightTodayAttendancesMap = new Map<string, Promise<void>>()
 const inFlightMonthlyStatsMap = new Map<string, Promise<MonthlyAttendanceStats[]>>()
 const inFlightEmployeeMonthlyMap = new Map<string, Promise<Attendance[]>>()
+// Bumped by every successful check-in/out: a read started before it must not write its result
+let attendanceGeneration = 0
 
 export const useAttendance = () => {
   const { apiFetch, readItems, readItem } = useFetch()
@@ -67,6 +69,16 @@ export const useAttendance = () => {
   const todayAttendanceSummary = useState<TodayAttendanceSummary | null>('hr_today_summary', () => null)
   const recentAttendances = useState<Attendance[]>('hr_recent_attendances', () => [])
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateAttendanceReads = () => {
+    attendanceGeneration++
+    inFlightTodaySummaryMap.clear()
+    inFlightTodayAttendancesMap.clear()
+    inFlightMonthlyStatsMap.clear()
+    inFlightEmployeeMonthlyMap.clear()
+    isLoading.value = false
+  }
+
   // Get today's date in YYYY-MM-DD format
   const getTodayDate = () => {
     const now = new Date()
@@ -79,6 +91,7 @@ export const useAttendance = () => {
     const existing = inFlightTodayAttendancesMap.get(key)
     if (existing) return existing
 
+    const generation = attendanceGeneration
     const promise = (async () => {
       isLoading.value = true
       const today = getTodayDate()
@@ -99,6 +112,7 @@ export const useAttendance = () => {
           limit: 50
         })
 
+        if (generation !== attendanceGeneration) return // started before a write: stale
         todayAttendances.value = result.data.map((att): AttendanceRecord => ({
           id: att.id,
           employee: att.employee as Employee,
@@ -114,10 +128,13 @@ export const useAttendance = () => {
         }))
         todayCount.value = result.total
       } catch (error) {
+        if (generation !== attendanceGeneration) return
         console.error('Failed to fetch today attendances:', error)
       } finally {
-        isLoading.value = false
-        inFlightTodayAttendancesMap.delete(key)
+        if (generation === attendanceGeneration) {
+          isLoading.value = false
+          inFlightTodayAttendancesMap.delete(key)
+        }
       }
     })()
 
@@ -229,6 +246,7 @@ export const useAttendance = () => {
       if (!att) {
         throw new Error('Failed to create attendance record')
       }
+      invalidateAttendanceReads()
 
       const record: AttendanceRecord = {
         id: att.id,
@@ -291,6 +309,7 @@ export const useAttendance = () => {
       if (!att || att.id !== attendanceId) {
         throw new Error('下班打卡失敗')
       }
+      invalidateAttendanceReads()
 
       const record: AttendanceRecord = {
         id: att.id,
@@ -354,6 +373,7 @@ export const useAttendance = () => {
     const existing = inFlightTodaySummaryMap.get(key)
     if (existing) return existing
 
+    const generation = attendanceGeneration
     const promise = (async () => {
       const today = getTodayDate()
 
@@ -363,13 +383,13 @@ export const useAttendance = () => {
         })
         if (!result.data) throw new Error('缺少出勤摘要')
         const summary = result.data
-        todayAttendanceSummary.value = summary
+        if (generation === attendanceGeneration) todayAttendanceSummary.value = summary
         return summary
       } catch (error) {
         console.error('Failed to fetch today attendance summary:', error)
         throw error
       } finally {
-        inFlightTodaySummaryMap.delete(key)
+        if (generation === attendanceGeneration) inFlightTodaySummaryMap.delete(key)
       }
     })()
 
@@ -390,6 +410,7 @@ export const useAttendance = () => {
     const existing = inFlightMonthlyStatsMap.get(key)
     if (existing) return existing
 
+    const generation = attendanceGeneration
     const promise = (async () => {
       const startDate = toLocalDateString(new Date(year, month - 1, 1))
       const endDate = toLocalDateString(new Date(year, month, 0))
@@ -462,7 +483,7 @@ export const useAttendance = () => {
         console.error('Failed to fetch monthly attendance stats:', error)
         return []
       } finally {
-        inFlightMonthlyStatsMap.delete(key)
+        if (generation === attendanceGeneration) inFlightMonthlyStatsMap.delete(key)
       }
     })()
 
@@ -478,6 +499,7 @@ export const useAttendance = () => {
     const existing = inFlightEmployeeMonthlyMap.get(key)
     if (existing) return existing
 
+    const generation = attendanceGeneration
     const promise = (async () => {
       const startDate = toLocalDateString(new Date(year, month - 1, 1))
       const endDate = toLocalDateString(new Date(year, month, 0))
@@ -497,7 +519,7 @@ export const useAttendance = () => {
         console.error('Failed to fetch employee monthly attendance:', error)
         return []
       } finally {
-        inFlightEmployeeMonthlyMap.delete(key)
+        if (generation === attendanceGeneration) inFlightEmployeeMonthlyMap.delete(key)
       }
     })()
 

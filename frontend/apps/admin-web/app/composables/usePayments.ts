@@ -104,6 +104,8 @@ const buildQuery = (params: Record<string, string | number | undefined>) => {
 const inFlightPaymentsMap = new Map<string, Promise<void>>()
 const inFlightSinglePaymentMap = new Map<string, Promise<Payment | null>>()
 const inFlightPaymentStatsMap = new Map<string, Promise<PaymentSummary>>()
+// Bumped by every successful payment write: a list read started before it must not write its result
+let paymentsGeneration = 0
 
 export const usePayments = () => {
   const { apiFetch } = useFetch()
@@ -113,12 +115,22 @@ export const usePayments = () => {
   const isLoading = useState('payments_loading', () => false)
   const totalCount = useState('payments_total', () => 0)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidatePaymentReads = () => {
+    paymentsGeneration++
+    inFlightPaymentsMap.clear()
+    inFlightSinglePaymentMap.clear()
+    inFlightPaymentStatsMap.clear()
+    isLoading.value = false
+  }
+
   const fetchPayments = async (filters: PaymentListFilters = {}, force = false) => {
     const key = JSON.stringify(filters)
     if (!force && inFlightPaymentsMap.has(key)) {
       return inFlightPaymentsMap.get(key)
     }
 
+    const generation = paymentsGeneration
     const promise = (async () => {
       isLoading.value = true
       const { page = 1, limit = 20, ...rest } = filters
@@ -127,10 +139,12 @@ export const usePayments = () => {
         const response = await apiFetch<ApiPayment[]>('/payments', {
           params: buildQuery({ page, limit, ...rest })
         }) as unknown as PaymentListResponse
+        if (generation !== paymentsGeneration) return // started before a write: stale
 
         payments.value = (response.data || []).map(normalizePayment)
         totalCount.value = toNumber(response.meta?.total)
       } catch (error) {
+        if (generation !== paymentsGeneration) return
         handleError(error, {
           context: 'usePayments.fetchPayments',
           customMessage: MESSAGES.ERRORS.PAYMENT_FETCH_FAILED
@@ -138,8 +152,10 @@ export const usePayments = () => {
         payments.value = []
         totalCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightPaymentsMap.delete(key)
+        if (generation === paymentsGeneration) {
+          isLoading.value = false
+          inFlightPaymentsMap.delete(key)
+        }
       }
     })()
 
@@ -152,6 +168,7 @@ export const usePayments = () => {
       return inFlightSinglePaymentMap.get(id)!
     }
 
+    const generation = paymentsGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiPayment>(`/payments/${id}`)
@@ -163,7 +180,7 @@ export const usePayments = () => {
         })
         return null
       } finally {
-        inFlightSinglePaymentMap.delete(id)
+        if (generation === paymentsGeneration) inFlightSinglePaymentMap.delete(id)
       }
     })()
 
@@ -191,6 +208,7 @@ export const usePayments = () => {
       if (!data) throw new Error(MESSAGES.ERRORS.PAYMENT_CREATE_FAILED)
       // 付款會改變合約的已付金額與付款狀態
       invalidateCache([CACHE_KEYS.PAYMENTS, CACHE_KEYS.CONTRACTS])
+      invalidatePaymentReads()
       return normalizePayment(data)
     } catch (error) {
       handleError(error, {
@@ -207,6 +225,7 @@ export const usePayments = () => {
     const existing = inFlightPaymentStatsMap.get(flightKey)
     if (existing) return existing
 
+    const generation = paymentsGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<PaymentSummary>('/payments/summary', {
@@ -226,7 +245,7 @@ export const usePayments = () => {
         })
         return { ...EMPTY_PAYMENT_SUMMARY }
       } finally {
-        inFlightPaymentStatsMap.delete(flightKey)
+        if (generation === paymentsGeneration) inFlightPaymentStatsMap.delete(flightKey)
       }
     })()
 

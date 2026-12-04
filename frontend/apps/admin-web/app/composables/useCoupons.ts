@@ -99,6 +99,8 @@ interface CouponListResponse {
 
 const inFlightCouponsMap = new Map<string, Promise<void>>()
 const inFlightSingleCouponMap = new Map<string, Promise<ApiCoupon | null>>()
+// Bumped by every successful coupon write: a list read started before it must not write its result
+let couponsGeneration = 0
 
 /** Same day boundary the backend uses (UTC date) */
 const todayIso = () => toLocalDateString()
@@ -123,6 +125,14 @@ export const useCoupons = () => {
   const isLoading = useState('coupons_loading', () => false)
   const totalCount = useState('coupons_total', () => 0)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateCouponReads = () => {
+    couponsGeneration++
+    inFlightCouponsMap.clear()
+    inFlightSingleCouponMap.clear()
+    isLoading.value = false
+  }
+
   /**
    * Fetch coupons. The backend filters by branchId and activeOnly only (no search / status).
    */
@@ -137,6 +147,7 @@ export const useCoupons = () => {
       return inFlightCouponsMap.get(key)
     }
 
+    const generation = couponsGeneration
     const promise = (async () => {
       isLoading.value = true
       const { activeOnly, branchId, page = 1, limit = 20 } = options || {}
@@ -145,10 +156,12 @@ export const useCoupons = () => {
         const response = await apiFetch<ApiCoupon[]>('/coupons', {
           params: { activeOnly: activeOnly ? true : undefined, branchId, page, limit }
         }) as unknown as CouponListResponse
+        if (generation !== couponsGeneration) return // started before a write: stale
 
         coupons.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? coupons.value.length)
       } catch (error) {
+        if (generation !== couponsGeneration) return
         handleError(error, {
           context: 'useCoupons.fetchCoupons',
           customMessage: apiErrorMessage(error, '取得優惠券列表失敗')
@@ -156,8 +169,10 @@ export const useCoupons = () => {
         coupons.value = []
         totalCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightCouponsMap.delete(key)
+        if (generation === couponsGeneration) {
+          isLoading.value = false
+          inFlightCouponsMap.delete(key)
+        }
       }
     })()
 
@@ -173,6 +188,7 @@ export const useCoupons = () => {
       return inFlightSingleCouponMap.get(id)!
     }
 
+    const generation = couponsGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiCoupon>(`/coupons/${id}`)
@@ -184,7 +200,7 @@ export const useCoupons = () => {
         })
         return null
       } finally {
-        inFlightSingleCouponMap.delete(id)
+        if (generation === couponsGeneration) inFlightSingleCouponMap.delete(id)
       }
     })()
 
@@ -197,6 +213,7 @@ export const useCoupons = () => {
     try {
       const { data } = await apiFetch<ApiCoupon>('/coupons', { method: 'POST', body: input })
       if (!data) throw new Error('建立優惠券失敗')
+      invalidateCouponReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -212,6 +229,7 @@ export const useCoupons = () => {
     try {
       const { data } = await apiFetch<ApiCoupon>(`/coupons/${id}`, { method: 'PATCH', body: input })
       if (!data) throw new Error('更新優惠券失敗')
+      invalidateCouponReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -230,6 +248,7 @@ export const useCoupons = () => {
   const deleteCoupon = async (id: string): Promise<boolean> => {
     try {
       await apiFetch(`/coupons/${id}`, { method: 'DELETE' })
+      invalidateCouponReads()
       return true
     } catch (error) {
       handleError(error, {
@@ -282,6 +301,7 @@ export const useCoupons = () => {
       })
       if (!data) throw new Error('套用優惠券失敗')
       invalidateCache([CACHE_KEYS.CONTRACTS])
+      invalidateCouponReads() // the coupon's usage count changed
       return data
     } catch (error) {
       handleError(error, {

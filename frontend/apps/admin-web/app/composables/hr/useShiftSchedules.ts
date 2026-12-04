@@ -10,6 +10,8 @@ import type { ShiftSchedule, EmployeeShift, Employee } from '~/types/schema'
 const inFlightShiftSchedulesMap = new Map<string, Promise<void>>()
 const inFlightEmployeeShiftsMap = new Map<string, Promise<void>>()
 const inFlightSingleShiftMap = new Map<string, Promise<ShiftSchedule | null>>()
+// Bumped by every successful shift/assignment write: a read started before it must not write its result
+let shiftGeneration = 0
 
 /** An ACTIVE employee of a branch, as the assignment picker shows it. */
 export interface BranchEmployee {
@@ -44,6 +46,16 @@ export const useShiftSchedules = () => {
   const employeeShifts = useState<EmployeeShift[]>('hr_employee_shifts', () => [])
   const isEmployeeShiftLoading = useState('hr_employee_shift_loading', () => false)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateShiftReads = () => {
+    shiftGeneration++
+    inFlightShiftSchedulesMap.clear()
+    inFlightEmployeeShiftsMap.clear()
+    inFlightSingleShiftMap.clear()
+    isShiftLoading.value = false
+    isEmployeeShiftLoading.value = false
+  }
+
   // ============================================
   // 班表 CRUD
   // ============================================
@@ -56,6 +68,7 @@ export const useShiftSchedules = () => {
     const existing = inFlightShiftSchedulesMap.get(key)
     if (existing) return existing
 
+    const generation = shiftGeneration
     const promise = (async () => {
       isShiftLoading.value = true
       try {
@@ -66,12 +79,16 @@ export const useShiftSchedules = () => {
           filter,
           sort: 'start_time'
         })
+        if (generation !== shiftGeneration) return // started before a write: stale
         shiftSchedules.value = result.data
       } catch (error) {
+        if (generation !== shiftGeneration) return
         console.error('Failed to fetch shift schedules:', error)
       } finally {
-        isShiftLoading.value = false
-        inFlightShiftSchedulesMap.delete(key)
+        if (generation === shiftGeneration) {
+          isShiftLoading.value = false
+          inFlightShiftSchedulesMap.delete(key)
+        }
       }
     })()
 
@@ -87,12 +104,13 @@ export const useShiftSchedules = () => {
       return inFlightSingleShiftMap.get(id)!
     }
 
+    const generation = shiftGeneration
     const promise = (async () => {
       try {
         const data = await readItem<ShiftSchedule>('shift_schedules', id)
         return data
       } finally {
-        inFlightSingleShiftMap.delete(id)
+        if (generation === shiftGeneration) inFlightSingleShiftMap.delete(id)
       }
     })()
 
@@ -109,6 +127,7 @@ export const useShiftSchedules = () => {
       body: { ...shift, status: 'published' }
     })
     if (!data) throw new Error('建立班表失敗')
+    invalidateShiftReads()
     return data
   }
 
@@ -118,6 +137,7 @@ export const useShiftSchedules = () => {
   const updateShiftSchedule = async (id: string, shift: Partial<ShiftSchedule>): Promise<ShiftSchedule> => {
     const { data } = await apiFetch<ShiftSchedule>(`/shift_schedules/${id}`, { method: 'PATCH', body: shift })
     if (!data) throw new Error('更新班表失敗')
+    invalidateShiftReads()
     return data
   }
 
@@ -127,6 +147,7 @@ export const useShiftSchedules = () => {
   const deleteShiftSchedule = async (id: string): Promise<void> => {
     // DELETE archives the schedule (soft delete) on the backend
     await apiFetch(`/shift_schedules/${id}`, { method: 'DELETE' })
+    invalidateShiftReads()
   }
 
   // ============================================
@@ -146,6 +167,7 @@ export const useShiftSchedules = () => {
     const existing = inFlightEmployeeShiftsMap.get(key)
     if (existing) return existing
 
+    const generation = shiftGeneration
     const promise = (async () => {
       isEmployeeShiftLoading.value = true
       const { employeeId, shiftScheduleId, branchId, activeOnly = true } = options || {}
@@ -186,12 +208,16 @@ export const useShiftSchedules = () => {
           })
         }
 
+        if (generation !== shiftGeneration) return // started before a write: stale
         employeeShifts.value = filtered
       } catch (error) {
+        if (generation !== shiftGeneration) return
         console.error('Failed to fetch employee shifts:', error)
       } finally {
-        isEmployeeShiftLoading.value = false
-        inFlightEmployeeShiftsMap.delete(key)
+        if (generation === shiftGeneration) {
+          isEmployeeShiftLoading.value = false
+          inFlightEmployeeShiftsMap.delete(key)
+        }
       }
     })()
 
@@ -261,6 +287,7 @@ export const useShiftSchedules = () => {
           end_date: new Date(new Date(data.effectiveDate).getTime() - 86400000).toISOString().slice(0, 10)
         }
       })
+      invalidateShiftReads()
     }
 
     const { data: created } = await apiFetch<EmployeeShift>('/employee_shifts', {
@@ -273,6 +300,7 @@ export const useShiftSchedules = () => {
       }
     })
     if (!created) throw new Error('指派班表失敗')
+    invalidateShiftReads()
     return created
   }
 
@@ -311,6 +339,7 @@ export const useShiftSchedules = () => {
       body: { effective_date: data.effectiveDate, end_date: data.endDate }
     })
     if (!updated) throw new Error('更新班表指派失敗')
+    invalidateShiftReads()
     return updated
   }
 
@@ -326,6 +355,7 @@ export const useShiftSchedules = () => {
       body: { end_date: toLocalDateString(yesterday) }
     })
     if (!updated) throw new Error('移除班表指派失敗')
+    invalidateShiftReads()
     return updated
   }
 

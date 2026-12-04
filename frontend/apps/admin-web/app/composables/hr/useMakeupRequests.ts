@@ -8,6 +8,8 @@ import type { MakeupRequest, MakeupApprovalLog } from '~/types/schema'
 
 const inFlightMakeupRequestsMap = new Map<string, Promise<void>>()
 const inFlightPendingMakeupApprovalsMap = new Map<string, Promise<void>>()
+// Bumped by every successful makeup-request write: a read started before it must not write its result
+let makeupGeneration = 0
 
 export const useMakeupRequests = () => {
   const { readItems, apiFetch, createItem } = useFetch()
@@ -20,6 +22,14 @@ export const useMakeupRequests = () => {
   const pendingMakeupApprovals = useState<MakeupRequest[]>('hr_pending_makeup_approvals', () => [])
   const isMakeupLoading = useState('hr_makeup_loading', () => false)
   const makeupTotalCount = useState('hr_makeup_total', () => 0)
+
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateMakeupReads = () => {
+    makeupGeneration++
+    inFlightMakeupRequestsMap.clear()
+    inFlightPendingMakeupApprovalsMap.clear()
+    isMakeupLoading.value = false
+  }
 
   // ============================================
   // 補打卡申請查詢
@@ -42,6 +52,7 @@ export const useMakeupRequests = () => {
       return inFlightMakeupRequestsMap.get(key)
     }
 
+    const generation = makeupGeneration
     const promise = (async () => {
       isMakeupLoading.value = true
       const { employeeId, status, page = 1, limit = 20 } = options || {}
@@ -59,13 +70,17 @@ export const useMakeupRequests = () => {
           page
         })
 
+        if (generation !== makeupGeneration) return // started before a write: stale
         makeupRequests.value = result.data
         makeupTotalCount.value = result.total
       } catch (error) {
+        if (generation !== makeupGeneration) return
         console.error('Failed to fetch makeup requests:', error)
       } finally {
-        isMakeupLoading.value = false
-        inFlightMakeupRequestsMap.delete(key)
+        if (generation === makeupGeneration) {
+          isMakeupLoading.value = false
+          inFlightMakeupRequestsMap.delete(key)
+        }
       }
     })()
 
@@ -81,17 +96,20 @@ export const useMakeupRequests = () => {
       return inFlightPendingMakeupApprovalsMap.get(supervisorId)
     }
 
+    const generation = makeupGeneration
     const promise = (async () => {
       try {
         const result = await readItems<MakeupRequest>('makeup_requests', {
           filter: { request_status: 'PENDING', reviewable: true },
           limit: 1000
         })
+        if (generation !== makeupGeneration) return // started before a write: stale
         pendingMakeupApprovals.value = result.data
       } catch (error) {
+        if (generation !== makeupGeneration) return
         console.error('Failed to fetch pending makeup approvals:', error)
       } finally {
-        inFlightPendingMakeupApprovalsMap.delete(supervisorId)
+        if (generation === makeupGeneration) inFlightPendingMakeupApprovalsMap.delete(supervisorId)
       }
     })()
 
@@ -131,6 +149,7 @@ export const useMakeupRequests = () => {
       throw new Error('Failed to create makeup request')
     }
 
+    invalidateMakeupReads()
     return data
   }
 
@@ -146,6 +165,7 @@ export const useMakeupRequests = () => {
     const response = await apiFetch<MakeupRequest>(`/makeup_requests/${makeupRequestId}`, {
       method: 'PATCH', body: { action, notes }
     })
+    invalidateMakeupReads()
     return response.data
   }
 
@@ -156,6 +176,7 @@ export const useMakeupRequests = () => {
     const response = await apiFetch<MakeupRequest>(`/makeup_requests/${makeupRequestId}`, {
       method: 'PATCH', body: { action: 'CANCEL' }
     })
+    invalidateMakeupReads()
     return response.data
   }
 
