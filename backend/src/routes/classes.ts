@@ -20,7 +20,8 @@ const classFieldsSchema = z.object({
   maxCapacity: z.coerce.number().min(1).max(100),
   instructorId: z.string().uuid().optional().nullable(),
   branchId: z.string().uuid(),
-  category: z.enum(['YOGA', 'CARDIO', 'STRENGTH', 'DANCE', 'SPINNING', 'PILATES', 'BOXING', 'SWIMMING', 'OTHER']).optional(),
+  // null clears it (未分類)
+  category: z.enum(['YOGA', 'CARDIO', 'STRENGTH', 'DANCE', 'SPINNING', 'PILATES', 'BOXING', 'SWIMMING', 'OTHER']).optional().nullable(),
   difficultyLevel: z.enum(['BEGINNER', 'INTERMEDIATE', 'ADVANCED']),
   imageUrl: z.string().url().optional().nullable(),
   requiresCount: z.boolean(),

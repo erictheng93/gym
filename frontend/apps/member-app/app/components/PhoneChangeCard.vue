@@ -38,6 +38,26 @@ const startCooldown = () => {
   }, 1000)
 }
 
+/**
+ * A failed send is shown on the form the member is looking at: the phone step, or the
+ * code step for a resend. When SMS delivery failed the backend has already deleted the
+ * previous code (a resend replaces it before sending), so the member is told it no longer works.
+ */
+const showSendFailure = (result: { message: string; code?: string }) => {
+  if (step.value === 'phone' || result.code === 'PHONE_TAKEN') {
+    step.value = 'phone'
+    phoneError.value = result.message
+    return
+  }
+  if (result.code === 'SMS_UNAVAILABLE') {
+    devCode.value = ''
+    otpCode.value = ''
+    codeError.value = `${result.message}（先前的驗證碼已失效）`
+    return
+  }
+  codeError.value = result.message
+}
+
 const sendCode = async () => {
   phoneError.value = ''
   if (!PHONE_PATTERN.test(cleanPhone.value)) {
@@ -53,7 +73,7 @@ const sendCode = async () => {
   try {
     const result = await sendPhoneVerification(cleanPhone.value)
     if (!result.success) {
-      phoneError.value = result.message
+      showSendFailure(result)
       return
     }
     devCode.value = result.otp || ''

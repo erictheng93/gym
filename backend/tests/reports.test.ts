@@ -680,6 +680,38 @@ describe('Reports API', () => {
       }
     });
 
+    it('exports the same startDate/endDate window as the on-screen report (whole days, end day inclusive)', async () => {
+      const base = { memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID };
+      const inserted = await db.insert(checkIns).values([
+        { ...base, checkInTime: new Date('2025-02-28T12:00:00+08:00') },
+        { ...base, checkInTime: new Date('2025-03-01T12:00:00+08:00') },
+        { ...base, checkInTime: new Date('2025-03-10T18:00:00+08:00') },
+        { ...base, checkInTime: new Date('2025-03-11T12:00:00+08:00') },
+      ]).returning({ id: checkIns.id });
+
+      try {
+        const window = `branchId=${TEST_BRANCH_ID}&startDate=2025-03-01&endDate=2025-03-10`;
+        const response = await authRequest(`/api/reports/member-activity/export?${window}`, { method: 'GET', token });
+        expect(response.status).toBe(200);
+        const rows = (await response.text()).split(/\r?\n/).filter(line => /\d{4}-\d{2}-\d{2}/.test(line));
+        expect(rows.map(line => line.match(/\d{4}-\d{2}-\d{2}/)![0])).toEqual(['2025-03-01', '2025-03-10']);
+
+        const screen = await authRequest(`/api/reports/member-activity?${window}`, { method: 'GET', token });
+        expect((await screen.json()).data.byDay.map((d: { date: string }) => d.date)).toEqual(['2025-03-01', '2025-03-10']);
+
+        const bad = await authRequest('/api/reports/member-activity/export?startDate=2025-03-01&endDate=soon', { method: 'GET', token });
+        expect(bad.status).toBe(400);
+      } finally {
+        await db.delete(checkIns).where(or(...inserted.map(r => eq(checkIns.id, r.id))));
+      }
+    });
+
+    it('still exports by days when no window is given', async () => {
+      const response = await authRequest('/api/reports/member-activity/export?days=7', { method: 'GET', token });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/csv');
+    });
+
     it('should support days parameter', async () => {
       const response = await authRequest('/api/reports/member-activity?days=7', {
         method: 'GET',

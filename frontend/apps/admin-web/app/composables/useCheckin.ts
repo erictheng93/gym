@@ -132,6 +132,8 @@ export const pickActiveContract = (rows: ApiMemberContract[], today = localDate(
   }
 }
 
+/** in-flight key of a today's-list read that is not limited to one branch */
+const ALL_BRANCHES_KEY = '__all__'
 const inFlightTodayCheckinsMap = new Map<string, Promise<void>>()
 const inFlightMemberContractMap = new Map<string, Promise<ActiveContract | null>>()
 const inFlightHasCheckedInMap = new Map<string, Promise<boolean>>()
@@ -145,18 +147,26 @@ export const useCheckin = () => {
   const isLoading = useState('checkin_loading', () => false)
   const todayCount = useState('checkin_today_count', () => 0)
 
-  /** After a successful check-in: the next read sends a fresh GET and reads already in flight are discarded */
+  /**
+   * After a successful check-in: the next read sends a fresh GET and reads already in flight are discarded.
+   * A discarded list read is replaced by a fresh one for the same branch, so a page that loaded once
+   * (on mount) still ends up with the full list instead of only the entry just added.
+   */
   const invalidateCheckinReads = () => {
+    const pendingListKeys = [...inFlightTodayCheckinsMap.keys()]
     checkinsGeneration++
     inFlightTodayCheckinsMap.clear()
     inFlightHasCheckedInMap.clear()
     inFlightMemberContractMap.clear() // a COUNT_BASED check-in deducts a session
     isLoading.value = false
+    for (const key of pendingListKeys) {
+      void fetchTodayCheckins(key === ALL_BRANCHES_KEY ? undefined : key)
+    }
   }
 
   // Fetch today's check-in records
   const fetchTodayCheckins = async (branchId?: string, force = false) => {
-    const key = branchId || '__all__'
+    const key = branchId || ALL_BRANCHES_KEY
     if (!force && inFlightTodayCheckinsMap.has(key)) {
       return inFlightTodayCheckinsMap.get(key)
     }

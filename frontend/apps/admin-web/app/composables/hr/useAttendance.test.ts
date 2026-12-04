@@ -401,6 +401,53 @@ describe('useAttendance', () => {
     })
   })
 
+  describe('reads in flight during a write', () => {
+    afterEach(() => {
+      // drop any queued one-off answers so a failure here cannot leak into later tests
+      mockFetchInstance.apiFetch.mockReset()
+      mockFetchInstance.readItems.mockReset().mockResolvedValue({ data: [], total: 0 })
+    })
+
+    it('replaces today’s list and summary reads discarded by a check-in', async () => {
+      vi.setSystemTime(new Date('2025-01-15T08:55:00'))
+      let resolveStaleList!: (value: unknown) => void
+      let resolveStaleSummary!: (value: unknown) => void
+      const summary = (checkedIn: number) => ({ totalEmployees: 5, checkedIn, notCheckedIn: 5 - checkedIn, checkedOut: 0, late: 0, onLeave: 0 })
+      mockFetchInstance.readItems
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveStaleList = resolve }))
+        .mockResolvedValueOnce({ data: [apiAttendance({ id: 'att-new' }), apiAttendance({ id: 'att-old' })], total: 2 })
+      mockFetchInstance.apiFetch
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveStaleSummary = resolve }))
+        .mockResolvedValueOnce({ success: true, data: apiAttendance({ id: 'att-new' }) })
+        .mockResolvedValueOnce({ success: true, data: summary(2) })
+
+      const { fetchTodayAttendances, fetchTodayAttendanceSummary, performCheckIn, todayAttendances, todayCount, todayAttendanceSummary } = useAttendance()
+      todayAttendances.value = []
+      todayCount.value = 0
+      todayAttendanceSummary.value = null
+
+      const listLoad = fetchTodayAttendances('branch-1')
+      const summaryLoad = fetchTodayAttendanceSummary('branch-1')
+      await performCheckIn({ employeeId: 'emp-1', branchId: 'branch-1' })
+      resolveStaleList({ data: [apiAttendance({ id: 'att-old' })], total: 1 })
+      resolveStaleSummary({ success: true, data: summary(1) })
+      await Promise.all([listLoad, summaryLoad])
+      await vi.waitFor(() => {
+        expect(todayCount.value).toBe(2)
+        expect(todayAttendanceSummary.value).toEqual(summary(2))
+      })
+
+      expect(mockFetchInstance.readItems).toHaveBeenCalledTimes(2)
+      expect(mockFetchInstance.readItems).toHaveBeenLastCalledWith('attendances', expect.objectContaining({
+        filter: { attendance_date: '2025-01-15', branch_id: 'branch-1' }
+      }))
+      expect(mockFetchInstance.apiFetch).toHaveBeenLastCalledWith('/hr/attendance-summary', {
+        params: { date: '2025-01-15', branch_id: 'branch-1' }
+      })
+      expect(todayAttendances.value.map(a => a.id)).toEqual(['att-new', 'att-old'])
+    })
+  })
+
   describe('performCheckOut', () => {
     // What the old code got back from readItems({ filter: { id } }): the backend
     // ignored `id` and returned the newest row of the table - another employee's

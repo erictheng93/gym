@@ -198,6 +198,29 @@ describe('useCheckin', () => {
     })
   })
 
+  it('replaces a list read discarded by a check-in, so an early check-in does not leave only the new entry', async () => {
+    const listRow = (id: string) => ({ id, memberId: MEMBER_ID, branchId: BRANCH_ID, contractId: null, checkInTime: '2026-11-26T01:00:00.000Z', checkInType: 'ENTRY', checkInMethod: 'MANUAL', member, branch: { id: BRANCH_ID, name: '總店' } })
+    let resolveStale!: (value: unknown) => void
+    api
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveStale = resolve })) // page mount: pending
+      .mockResolvedValueOnce(created(countContract)) // the early check-in
+      .mockResolvedValueOnce({ success: true, data: [listRow('ci-1'), listRow('ci-8'), listRow('ci-7')], pagination: { total: 3, page: 1, limit: 50, totalPages: 1 } })
+    const { fetchTodayCheckins, performCheckin, todayCheckins, todayCount } = useCheckin()
+    todayCheckins.value = []
+    todayCount.value = 0
+
+    const mountLoad = fetchTodayCheckins(BRANCH_ID)
+    await performCheckin({ memberId: MEMBER_ID, branchId: BRANCH_ID })
+    resolveStale({ success: true, data: [listRow('ci-8'), listRow('ci-7')], pagination: { total: 2, page: 1, limit: 50, totalPages: 1 } })
+    await mountLoad
+    await vi.waitFor(() => expect(todayCount.value).toBe(3))
+
+    const listReads = api.mock.calls.filter(([url, opts]) => url === '/check-ins' && !(opts as { method?: string }).method)
+    expect(listReads).toHaveLength(2)
+    expect(listReads[1]![1]).toEqual({ params: expect.objectContaining({ branchId: BRANCH_ID, limit: 50 }) })
+    expect(todayCheckins.value.map(r => r.id)).toEqual(['ci-1', 'ci-8', 'ci-7'])
+  })
+
   it('loads today’s entries from GET /check-ins with pagination.total', async () => {
     api.mockResolvedValueOnce({
       success: true,

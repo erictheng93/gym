@@ -727,6 +727,16 @@ app.get('/member-activity/export', async (c) => {
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const days = Number(c.req.query('days')) || 30;
   const format = c.req.query('format') || 'csv';
+  // Same window as GET /member-activity: startDate/endDate (whole Taiwan days, end day
+  // inclusive) take precedence over the older `days` count back from now
+  const checkInRange = optionalDayRange(
+    checkIns.checkInTime,
+    c.req.query('startDate') || c.req.query('start_date'),
+    c.req.query('endDate') || c.req.query('end_date'),
+  );
+  if (checkInRange === null) {
+    return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
+  }
 
   const tenantBranches = await getTenantBranches(tenantId);
   const branchIds = tenantBranches.map(b => b.id);
@@ -750,7 +760,7 @@ app.get('/member-activity/export', async (c) => {
 
   const conditions = [
     branchCondition,
-    gte(checkIns.checkInTime, startDate),
+    ...(checkInRange ?? [gte(checkIns.checkInTime, startDate)]),
   ];
 
   const byDay = await db

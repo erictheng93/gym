@@ -90,3 +90,51 @@ describe('BookSessionPanel override', () => {
     expect(toast.error).toHaveBeenCalledWith('沒有有效合約，無法預約課程')
   })
 })
+
+describe('BookSessionPanel member switch', () => {
+  const memberA = { id: 'mA', fullName: '甲會員', memberCode: 'M00A', phone: '0911' }
+  const memberB = { id: 'mB', fullName: '乙會員', memberCode: 'M00B', phone: '0922' }
+  const contract = (id: string, contractNo: string) =>
+    ({ id, contractNo, status: 'ACTIVE', remainingCounts: 5, plan: { id: 'p', name: '十堂課', planType: 'COUNT_BASED' } })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setRole('staff')
+  })
+
+  it('drops a late contracts answer for a member no longer selected and books on the current member’s contract', async () => {
+    let resolveA!: (value: unknown) => void
+    mockFetchInstance.apiFetch.mockImplementation((url: string) => {
+      if (url === '/members') return Promise.resolve({ success: true, data: [memberA, memberB] })
+      if (url === '/members/mA/contracts') return new Promise((resolve) => { resolveA = resolve })
+      if (url === '/members/mB/contracts') return Promise.resolve({ success: true, data: [contract('cB', 'C-B')] })
+      if (url === '/bookings') return Promise.resolve({ success: true, data: { id: 'bk1' }, message: '預約成功！' })
+      throw new Error(`unexpected ${url}`)
+    })
+    const wrapper = mount(BookSessionPanel, { props: { session, className: '瑜珈' } })
+    await wrapper.find('input[type="text"]').setValue('會員')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    await wrapper.findAll('.member-option')[0]!.trigger('click') // 甲: contracts still loading
+    await flushPromises()
+    expect(confirmButton(wrapper).attributes('disabled')).toBeDefined()
+
+    await wrapper.findAll('button').find(b => b.text() === '更換會員')!.trigger('click')
+    await wrapper.findAll('.member-option')[1]!.trigger('click') // 乙
+    await flushPromises()
+    resolveA({ success: true, data: [contract('cA', 'C-A')] }) // 甲's answer arrives last
+    await flushPromises()
+
+    const options = wrapper.findAll('select option').map(o => o.attributes('value'))
+    expect(options).toEqual(['', 'cB'])
+    expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('cB')
+
+    await confirmButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(mockFetchInstance.apiFetch).toHaveBeenLastCalledWith('/bookings', {
+      method: 'POST',
+      body: { sessionId: 's1', memberId: 'mB', contractId: 'cB' }
+    })
+  })
+})

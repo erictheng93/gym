@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, onUnmounted, ref } from 'vue'
 import PhoneChangeCard from './PhoneChangeCard.vue'
@@ -90,5 +90,49 @@ describe('PhoneChangeCard.vue', () => {
 
     expect(wrapper.text()).toContain('簡訊服務暫時無法使用')
     expect(wrapper.find('input[autocomplete="one-time-code"]').exists()).toBe(false)
+  })
+
+  describe('resend on the code step', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    async function resendAfterCooldown(w: VueWrapper) {
+      vi.advanceTimersByTime(60_000)
+      await flushPromises()
+      const resend = w.find('button.resend')
+      expect(resend.text()).toBe('重新發送驗證碼')
+      await resend.trigger('click')
+      await flushPromises()
+    }
+
+    it('shows an SMS failure on the code step and says the previous code no longer works', async () => {
+      const wrapper = mountCard()
+      await reachVerifyStep(wrapper)
+      mockSendPhoneVerification.mockResolvedValueOnce({ success: false, message: '簡訊服務暫時無法使用，請稍後再試或洽櫃台協助', code: 'SMS_UNAVAILABLE' })
+
+      await resendAfterCooldown(wrapper)
+
+      expect(mockSendPhoneVerification).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('input[autocomplete="one-time-code"]').exists()).toBe(true)
+      const error = wrapper.find('#change-phone-code-error')
+      expect(error.exists()).toBe(true)
+      expect(error.text()).toContain('簡訊服務暫時無法使用')
+      expect(error.text()).toContain('先前的驗證碼已失效')
+    })
+
+    it('shows a rate-limit failure on the code step without voiding the previous code', async () => {
+      const wrapper = mountCard()
+      await reachVerifyStep(wrapper)
+      mockSendPhoneVerification.mockResolvedValueOnce({ success: false, message: '發送次數過多，請稍後再試', code: 'RATE_LIMITED' })
+
+      await resendAfterCooldown(wrapper)
+
+      const error = wrapper.find('#change-phone-code-error')
+      expect(error.text()).toBe('發送次數過多，請稍後再試')
+    })
   })
 })
