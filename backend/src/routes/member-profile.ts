@@ -342,12 +342,23 @@ const PHONE_TAKEN_RESPONSE = {
   code: 'PHONE_TAKEN',
 } as const;
 
-/** Whether another member of the tenant has `phone` (ignoring separators). */
+/**
+ * Whether another member of the tenant has `phone` (ignoring separators).
+ * A member re-submitting the phone already stored on their own record is never
+ * blocked (members.phone is not unique, so legacy duplicates can exist).
+ */
 async function phoneTakenByOther(
   member: { id: string; tenantId: string },
   phone: string,
   executor: Pick<typeof db, 'select'> = db,
 ): Promise<boolean> {
+  const [own] = await executor
+    .select({ phone: members.phone })
+    .from(members)
+    .where(ownMember(member))
+    .limit(1);
+  if (own?.phone?.replace(/[- ]/g, '') === phone) return false;
+
   const [taken] = await executor
     .select(MEMBER_ID_SELECT)
     .from(members)
