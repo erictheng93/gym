@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, tenants, branches, members, memberSocialAccounts, otpTokens } from '../src/db/index.js';
+import { db, tenants, branches, members, memberSocialAccounts, otpTokens, otpSendLogs } from '../src/db/index.js';
 
 // Emails are stored lowercased; OTP login and OAuth email matching must accept
 // any casing the client sends (consistent with password login, #140) without
@@ -20,6 +20,9 @@ const suffix = T.slice(0, 8);
 const EMAIL = `case.${suffix}@test.test`; // stored lowercase
 const MIXED = `Case.${suffix}@TEST.Test`;
 const OTHER_EMAIL = `other.${suffix}@test.test`;
+const MLONG = id();
+// ~200 chars: past otp_tokens/otp_send_logs.identifier varchar(100), within the 254 the login schema allows
+const LONG_EMAIL = `long.${suffix}.${'x'.repeat(59)}@${'y'.repeat(60)}.${'z'.repeat(60)}.test`;
 
 const post = (path: string, body: unknown) =>
   app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -33,13 +36,15 @@ beforeAll(async () => {
     { id: M2, fullName: '同信箱', phone: '0922200033', email: EMAIL, memberCode: `CS3${suffix}`, branchId: B2, tenantId: T2, status: 'BANNED', joinDate: '2026-01-01' },
     { id: M, fullName: '大小寫', phone: '0922200001', email: EMAIL, memberCode: `CS1${suffix}`, branchId: B, tenantId: T, status: 'ACTIVE', joinDate: '2026-01-01' },
     { id: MOTHER, fullName: '另一位', phone: '0922200002', email: OTHER_EMAIL, memberCode: `CS2${suffix}`, branchId: B, tenantId: T, status: 'ACTIVE', joinDate: '2026-01-01' },
+    { id: MLONG, fullName: '長信箱', phone: '0922200004', email: LONG_EMAIL, memberCode: `CS4${suffix}`, branchId: B, tenantId: T, status: 'ACTIVE', joinDate: '2026-01-01' },
   ]);
 });
 
 afterAll(async () => {
-  await db.delete(otpTokens).where(inArray(otpTokens.identifier, [EMAIL, MIXED, MIXED.toLowerCase()]));
-  await db.delete(memberSocialAccounts).where(inArray(memberSocialAccounts.memberId, [M, MOTHER, M2]));
-  await db.delete(members).where(inArray(members.id, [M, MOTHER, M2]));
+  await db.delete(otpTokens).where(inArray(otpTokens.identifier, [EMAIL, MIXED, MIXED.toLowerCase(), LONG_EMAIL]));
+  await db.delete(otpSendLogs).where(eq(otpSendLogs.identifier, LONG_EMAIL));
+  await db.delete(memberSocialAccounts).where(inArray(memberSocialAccounts.memberId, [M, MOTHER, M2, MLONG]));
+  await db.delete(members).where(inArray(members.id, [M, MOTHER, M2, MLONG]));
   await db.delete(branches).where(inArray(branches.id, [B, B2]));
   await db.delete(tenants).where(inArray(tenants.id, [T, T2]));
 });
@@ -60,6 +65,18 @@ describe('OTP login with a mixed-case email', () => {
     const body = await verify.json();
     expect(body.success).toBe(true);
     expect(body.data.member.id).toBe(M);
+  });
+
+  it('logs in with a long (~200-char) address', async () => {
+    expect(LONG_EMAIL.length).toBe(200);
+    const send = await post('/api/member/otp/send', { type: 'email', identifier: LONG_EMAIL.toUpperCase(), tenantSlug: `case-${suffix}` });
+    expect(send.status).toBe(200);
+    const code = (await send.json())._devCode as string;
+    expect(code).toMatch(/^\d{6}$/);
+
+    const verify = await post('/api/member/otp/verify', { type: 'email', identifier: LONG_EMAIL, code, tenantSlug: `case-${suffix}` });
+    expect(verify.status).toBe(200);
+    expect((await verify.json()).data.member.id).toBe(MLONG);
   });
 
   it('still does not match a different email', async () => {

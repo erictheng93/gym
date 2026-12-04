@@ -21,16 +21,18 @@ const CONTRACT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }
 import { formatCurrency } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGES } from '~/constants'
 import { useTenant } from '~/composables/useTenant'
-import { useHomeDashboard, EMPTY_HOME_DASHBOARD, type HomeDashboard } from '~/composables/useHomeDashboard'
+import { useHomeDashboard, EMPTY_HOME_DASHBOARD, type HomeDashboard, type SmsCoverage } from '~/composables/useHomeDashboard'
 
 definePageMeta({
   middleware: 'auth'
 })
 
 const { user, currentEmployee } = useAuth()
-const { fetchHomeDashboard } = useHomeDashboard()
+const { fetchHomeDashboard, fetchSmsCoverage } = useHomeDashboard()
 const { tenantQuota, fetchTenantQuota } = useTenant()
 const isAdminOrManager = computed(() => user.value?.role === 'admin' || user.value?.role === 'manager')
+const isAdmin = computed(() => user.value?.role === 'admin' || user.value?.role === 'super_admin')
+const smsCoverage = ref<SmsCoverage | null>(null)
 const quotaRows = computed(() => {
   const q = tenantQuota.value
   if (!q) return []
@@ -72,6 +74,7 @@ const fetchDashboardData = async () => {
 onMounted(() => {
   fetchDashboardData()
   if (isAdminOrManager.value) fetchTenantQuota()
+  if (isAdmin.value) fetchSmsCoverage().then(coverage => { smsCoverage.value = coverage })
 })
 
 const activeRate = computed(() => stats.value.members.total ? Math.round(stats.value.members.active / stats.value.members.total * 100) : 0)
@@ -111,6 +114,8 @@ const getStatusBadge = (status: string) => {
         </NuxtLink>
       </div>
     </header>
+
+    <DashboardSmsCoverageWarning :coverage="smsCoverage" />
 
     <div class="bento">
       <section class="card--ink hero-revenue span-6 rise" style="--i:1">
