@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { db, classes } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -162,6 +164,24 @@ describe('Classes API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       expect(data.data.description).toBe('Updated description');
+    });
+
+    it('clears the category when PATCHed with null (未分類)', async () => {
+      const patch = (category: string | null) => authRequest(`/api/classes/${TEST_CLASS_ID}`, {
+        method: 'PATCH',
+        token: authToken,
+        body: JSON.stringify({ category }),
+      });
+
+      expect((await patch('YOGA')).status).toBe(200);
+      const [before] = await db.select({ category: classes.category }).from(classes).where(eq(classes.id, TEST_CLASS_ID));
+      expect(before?.category).toBe('YOGA');
+
+      const response = await patch(null);
+      expect(response.status).toBe(200);
+      expect((await response.json()).data.category).toBeNull();
+      const [after] = await db.select({ category: classes.category }).from(classes).where(eq(classes.id, TEST_CLASS_ID));
+      expect(after?.category).toBeNull();
     });
 
     it('should return 404 for non-existent class', async () => {

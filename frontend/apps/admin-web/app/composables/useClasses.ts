@@ -92,7 +92,8 @@ export interface ClassInput {
   durationMinutes: number
   maxCapacity: number
   instructorId?: string | null
-  category?: ClassCategoryCode
+  /** null clears it (未分類) */
+  category?: ClassCategoryCode | null
   difficultyLevel: DifficultyLevel
   imageUrl?: string | null
   requiresCount: boolean

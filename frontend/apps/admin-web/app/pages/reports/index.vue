@@ -148,13 +148,9 @@ const EXPORTS: Array<{ type: ExportableReport; label: string }> = [
 const exportParams = (type: ExportableReport) => {
   const branchId = selectedBranch.value || undefined
   if (type === 'contract-expiry') return { days: EXPIRY_DAYS, branchId }
-  // The member-growth export is per month, the activity export takes a day count
+  // The member-growth export is per month; revenue and activity export the on-screen window
   if (type === 'member-growth') return { months: selectedPeriod.value === 'year' ? 12 : 6, branchId }
   const { startDate, endDate } = currentWindow.value
-  if (type === 'member-activity') {
-    const days = Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86_400_000) + 1
-    return { days, branchId }
-  }
   return { startDate, endDate, branchId }
 }
 

@@ -52,23 +52,46 @@ const search = async () => {
   }
 }
 
-const selectMember = async (member: ApiMember) => {
-  selected.value = member
+// Bumped on every member (de)selection: a contracts answer for an earlier pick is dropped,
+// so member A's late response can never fill member B's contract options
+let contractsRequest = 0
+const loadingContracts = ref(false)
+
+const resetSelection = () => {
+  contractsRequest++
+  contracts.value = []
   contractId.value = ''
+  loadingContracts.value = false
   needsOverride.value = false
   overrideReason.value = ''
+}
+
+const clearMember = () => {
+  resetSelection()
+  selected.value = null
+}
+
+const selectMember = async (member: ApiMember) => {
+  resetSelection()
+  selected.value = member
+  const request = contractsRequest
+  loadingContracts.value = true
   try {
     const response = await apiFetch<MemberContract[]>(`/members/${member.id}/contracts`)
+    if (request !== contractsRequest) return
     contracts.value = (response.data ?? []).filter(c => c.status === 'ACTIVE')
     contractId.value = contracts.value[0]?.id ?? ''
   } catch {
+    if (request !== contractsRequest) return
     contracts.value = []
     toast.error('載入會員合約失敗')
+  } finally {
+    if (request === contractsRequest) loadingContracts.value = false
   }
 }
 
 const submit = async (override = false) => {
-  if (!selected.value) return
+  if (!selected.value || loadingContracts.value) return
   if (override && !reasonValid.value) return
   submitting.value = true
   try {
@@ -123,18 +146,18 @@ const submit = async (override = false) => {
           <strong>{{ selected.fullName }}</strong>
           <span class="mono">{{ selected.memberCode }}</span>
         </span>
-        <button type="button" class="btn btn-ghost btn-small" @click="selected = null">更換會員</button>
+        <button type="button" class="btn btn-ghost btn-small" @click="clearMember">更換會員</button>
       </div>
       <label class="contract-label field__label">
         扣堂合約
-        <select v-model="contractId" class="select">
-          <option value="">自動選擇有效合約</option>
+        <select v-model="contractId" class="select" :disabled="loadingContracts">
+          <option value="">{{ loadingContracts ? '載入合約中…' : '自動選擇有效合約' }}</option>
           <option v-for="c in contracts" :key="c.id" :value="c.id">
             {{ c.contractNo }} · {{ c.plan?.name ?? '—' }}{{ c.remainingCounts !== null ? `（剩 ${c.remainingCounts} 堂）` : '' }}
           </option>
         </select>
       </label>
-      <button v-if="!needsOverride" type="button" class="btn btn-primary btn-small" :disabled="submitting" @click="submit(false)">
+      <button v-if="!needsOverride" type="button" class="btn btn-primary btn-small" :disabled="submitting || loadingContracts" @click="submit(false)">
         確認預約
       </button>
 
@@ -146,7 +169,7 @@ const submit = async (override = false) => {
           <input v-model="overrideReason" type="text" class="input" maxlength="200" placeholder="例如：體驗課、補課" />
         </label>
         <div class="override-actions">
-          <button type="button" class="btn btn-primary btn-small" :disabled="submitting || !reasonValid" @click="submit(true)">
+          <button type="button" class="btn btn-primary btn-small" :disabled="submitting || loadingContracts || !reasonValid" @click="submit(true)">
             例外預約（體驗/補課）
           </button>
           <button type="button" class="btn btn-ghost btn-small" @click="needsOverride = false">取消</button>

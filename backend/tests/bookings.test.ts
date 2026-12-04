@@ -1049,6 +1049,21 @@ describe('Bookings API', () => {
       expect(await db.select().from(bookings).where(eq(bookings.sessionId, sessionId))).toHaveLength(0);
     });
 
+    it('refuses a contract that belongs to another member and books nothing', async () => {
+      const sessionId = await newSession(tomorrow());
+      const [before] = await db.select({ remainingCounts: contracts.remainingCounts })
+        .from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+      // TEST_CONTRACT_ID is TEST_MEMBER_ID's ACTIVE contract, not the lead's
+      const response = await book(staffToken, { sessionId, memberId: leadId, contractId: TEST_CONTRACT_ID });
+      expect(response.status).toBe(400);
+      const body = await response.json();
+      expect(body).toMatchObject({ code: 'NO_VALID_CONTRACT', error: '此合約無法用於預約' });
+      expect(await db.select().from(bookings).where(eq(bookings.sessionId, sessionId))).toHaveLength(0);
+      const [after] = await db.select({ remainingCounts: contracts.remainingCounts })
+        .from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+      expect(after).toEqual(before);
+    });
+
     it('rejects an override that also names a contract', async () => {
       const sessionId = await newSession(tomorrow());
       const response = await book(authToken, {

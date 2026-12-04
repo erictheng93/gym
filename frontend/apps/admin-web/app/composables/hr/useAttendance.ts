@@ -49,6 +49,8 @@ export interface MonthlyAttendanceStats {
   totalLateMinutes: number
 }
 
+/** in-flight key of a today's read that is not limited to one branch */
+const ALL_BRANCHES_KEY = 'all'
 const inFlightTodaySummaryMap = new Map<string, Promise<TodayAttendanceSummary>>()
 const inFlightTodayAttendancesMap = new Map<string, Promise<void>>()
 const inFlightMonthlyStatsMap = new Map<string, Promise<MonthlyAttendanceStats[]>>()
@@ -71,12 +73,22 @@ export const useAttendance = () => {
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateAttendanceReads = () => {
+    const pendingListKeys = [...inFlightTodayAttendancesMap.keys()]
+    const pendingSummaryKeys = [...inFlightTodaySummaryMap.keys()]
     attendanceGeneration++
     inFlightTodaySummaryMap.clear()
     inFlightTodayAttendancesMap.clear()
     inFlightMonthlyStatsMap.clear()
     inFlightEmployeeMonthlyMap.clear()
     isLoading.value = false
+    // A discarded read of today's state is replaced by a fresh one with the same branch,
+    // so a page that loaded once (on mount) does not keep only the record just written
+    for (const key of pendingListKeys) {
+      void fetchTodayAttendances(key === ALL_BRANCHES_KEY ? undefined : key)
+    }
+    for (const key of pendingSummaryKeys) {
+      fetchTodayAttendanceSummary(key === ALL_BRANCHES_KEY ? undefined : key).catch(() => {})
+    }
   }
 
   // Get today's date in YYYY-MM-DD format
@@ -87,7 +99,7 @@ export const useAttendance = () => {
 
   // Fetch today's attendance records
   const fetchTodayAttendances = async (branchId?: string) => {
-    const key = branchId || 'all'
+    const key = branchId || ALL_BRANCHES_KEY
     const existing = inFlightTodayAttendancesMap.get(key)
     if (existing) return existing
 
@@ -369,7 +381,7 @@ export const useAttendance = () => {
    * 取得今日全員考勤概況（Dashboard 用）
    */
   const fetchTodayAttendanceSummary = async (branchId?: string): Promise<TodayAttendanceSummary> => {
-    const key = branchId || 'all'
+    const key = branchId || ALL_BRANCHES_KEY
     const existing = inFlightTodaySummaryMap.get(key)
     if (existing) return existing
 

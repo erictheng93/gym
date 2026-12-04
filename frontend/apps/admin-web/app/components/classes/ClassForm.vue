@@ -79,7 +79,8 @@ const handleSubmit = () => {
     durationMinutes: f.durationMinutes,
     maxCapacity: f.maxCapacity,
     instructorId: f.instructorId || null,
-    ...(f.category ? { category: f.category } : {}),
+    // 未分類: omitted on create, null on edit so PATCH clears a category the class had
+    ...(f.category ? { category: f.category } : props.initial ? { category: null } : {}),
     difficultyLevel: f.difficultyLevel,
     imageUrl: f.imageUrl.trim() || null,
     requiresCount: f.requiresCount,
