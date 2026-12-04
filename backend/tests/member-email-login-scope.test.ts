@@ -103,6 +103,7 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
   afterAll(async () => {
     await db.delete(memberCredentials).where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID, EVIL_ID]));
     await db.delete(otpSendLogs).where(inArray(otpSendLogs.identifier, [NEW_EMAIL, EVIL_EMAIL]));
+    await db.delete(otpSendLogs).where(like(otpSendLogs.identifier, `member:${TEST_MEMBER_ID}:email:%`));
     await cleanupTestFixtures();
   });
 
@@ -199,6 +200,21 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
       await db.update(members).set({ email: 'Taken-Here@scope.test' }).where(eq(members.id, HOLDER_A_ID));
       expect(change.status).toBe(409);
       expect(await emailOf()).toBe(MEMBER_A_EMAIL);
+    });
+
+    it('changes to a long address (up to the 255-char limit) whose code identifier would overflow otp_tokens', async () => {
+      // 64-char local part + domain = 255 chars; the old identifier was
+      // "member:<uuid>:email:<address>", far past varchar(100)
+      const longEmail = `${'a'.repeat(64)}@${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(63)}.test`;
+      expect(longEmail).toHaveLength(255);
+
+      const { res, body, mail } = await requestEmailCode(longEmail.toUpperCase());
+      expect(res.status).toBe(200);
+      expect(mail.mock.calls[0][0]).toMatchObject({ to: longEmail });
+
+      const change = await post('/api/member/me/email', { email: longEmail, otpCode: body.data.otp }, token());
+      expect(change.status).toBe(200);
+      expect(await emailOf()).toBe(longEmail);
     });
 
     it('allows an address that only another gym uses', async () => {

@@ -793,7 +793,7 @@ CREATE TABLE "notifications" (
 
 CREATE TABLE "otp_send_logs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"identifier" varchar(100) NOT NULL,
+	"identifier" varchar(255) NOT NULL,
 	"identifier_type" varchar(20) NOT NULL,
 	"sent_at" timestamp with time zone DEFAULT now(),
 	"ip_address" "inet",
@@ -803,7 +803,7 @@ CREATE TABLE "otp_send_logs" (
 
 CREATE TABLE "otp_tokens" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"identifier" varchar(100) NOT NULL,
+	"identifier" varchar(255) NOT NULL,
 	"identifier_type" varchar(20) NOT NULL,
 	"code" varchar(6) NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,

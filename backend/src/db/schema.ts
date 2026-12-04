@@ -729,7 +729,7 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
 
 export const otpTokens = pgTable('otp_tokens', {
   id: uuid('id').primaryKey().defaultRandom(),
-  identifier: varchar('identifier', { length: 100 }).notNull(),
+  identifier: varchar('identifier', { length: 255 }).notNull(),
   identifierType: varchar('identifier_type', { length: 20 }).notNull().$type<typeof OTP_TYPE[number]>(),
   code: varchar('code', { length: 6 }).notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -744,7 +744,7 @@ export const otpTokens = pgTable('otp_tokens', {
 
 export const otpSendLogs = pgTable('otp_send_logs', {
   id: uuid('id').primaryKey().defaultRandom(),
-  identifier: varchar('identifier', { length: 100 }).notNull(),
+  identifier: varchar('identifier', { length: 255 }).notNull(),
   identifierType: varchar('identifier_type', { length: 20 }).notNull().$type<typeof OTP_TYPE[number]>(),
   sentAt: timestamp('sent_at', { withTimezone: true }).defaultNow(),
   ipAddress: inet('ip_address'),

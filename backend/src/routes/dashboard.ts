@@ -3,7 +3,8 @@ import { Hono } from 'hono';
 import { db, members, contracts, payments, checkIns, branches, classSessions } from '../db/index.js';
 import { eq, and, sql, gte, count, sum, desc, inArray } from 'drizzle-orm';
 import type { Column } from 'drizzle-orm';
-import { requireAuth, requireTenant } from '../middleware/index.js';
+import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
+import { smsService } from '../services/sms.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
@@ -198,6 +199,12 @@ app.get('/overview', async (c) => {
       },
     },
   });
+});
+
+// SMS coverage: branches whose members silently get no OTP / SMS (admins only)
+app.get('/sms-coverage', requireRole('super_admin', 'admin'), async (c) => {
+  const smsCoverage = await smsService.getSmsCoverage(c.get('tenantId')!);
+  return c.json({ success: true, data: { smsCoverage } });
 });
 
 // Revenue trend (last 30 days or by month)

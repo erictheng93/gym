@@ -730,7 +730,8 @@ app.post(
     });
 
     await db.insert(otpSendLogs).values({
-      identifier: email,
+      // Not the raw address: it can exceed otp_send_logs.identifier (varchar 100)
+      identifier,
       identifierType: 'email',
       ipAddress,
       success: sent,

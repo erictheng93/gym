@@ -1,5 +1,5 @@
-import { db, branchNotificationConfig, smsLogs } from '../db/index.js';
-import { eq, and, sql, gte, lte } from 'drizzle-orm';
+import { db, branches, branchNotificationConfig, smsLogs } from '../db/index.js';
+import { eq, and, asc, sql, gte, lte } from 'drizzle-orm';
 
 // =============================================================================
 // SMS SERVICE - Mitake (三竹簡訊) Integration
@@ -212,6 +212,43 @@ export async function isAnySmsConfigured(): Promise<boolean> {
     console.error('[SMSService] Error checking branch configs:', error);
     return false;
   }
+}
+
+export interface SmsCoverage {
+  /** false only when some members of the tenant silently get no SMS (see getSmsCoverage). */
+  complete: boolean;
+  branchesWithoutSms: { id: string; name: string }[];
+}
+
+/**
+ * Branches of `tenantId` whose members get no SMS while SMS works elsewhere.
+ * With env (MITAKE_*) credentials every branch is covered. With no credentials
+ * anywhere, phone OTP answers 503 SMS_UNAVAILABLE, so nothing fails silently.
+ * Otherwise a branch without its own credentials (same rule as
+ * getConfigForBranch) gets no code, and the login answer does not say so.
+ */
+export async function getSmsCoverage(tenantId: string): Promise<SmsCoverage> {
+  if (smsService.isSmsEnabled() || !(await smsService.isAnySmsConfigured())) {
+    return { complete: true, branchesWithoutSms: [] };
+  }
+
+  const branchesWithoutSms = await db
+    .select({ id: branches.id, name: branches.name })
+    .from(branches)
+    .where(and(
+      eq(branches.tenantId, tenantId),
+      sql`coalesce(${branches.status}, '') <> 'archived'`,
+      sql`not exists (
+        select 1 from ${branchNotificationConfig}
+        where ${branchNotificationConfig.branchId} = ${branches.id}
+          and ${branchNotificationConfig.smsEnabled} = true
+          and coalesce(${branchNotificationConfig.mitakeUsername}, '') <> ''
+          and coalesce(${branchNotificationConfig.mitakePassword}, '') <> ''
+      )`,
+    ))
+    .orderBy(asc(branches.name), asc(branches.id));
+
+  return { complete: branchesWithoutSms.length === 0, branchesWithoutSms };
 }
 
 // -----------------------------------------------------------------------------
@@ -687,6 +724,7 @@ export const smsService = {
   getConfigForBranch,
   isSmsAvailableForBranch,
   isAnySmsConfigured,
+  getSmsCoverage,
   sendSms,
   buildSmsMessage,
   normalizePhoneNumber,

@@ -22,6 +22,16 @@ export interface DashboardOverview {
   checkIns: { today: number; thisMonth: number }
 }
 
+/**
+ * GET /api/dashboard/sms-coverage → data.smsCoverage (admins only).
+ * complete=false: SMS works for some branches but not the listed ones, so
+ * their members get no login code (the login answer does not say so).
+ */
+export interface SmsCoverage {
+  complete: boolean
+  branchesWithoutSms: { id: string; name: string }[]
+}
+
 export interface HomeDashboard {
   members: { total: number; active: number; newThisMonth: number }
   /** ACTIVE contracts; expiringSoon = ending within 7 days */
@@ -90,5 +100,15 @@ export const useHomeDashboard = () => {
     }
   }
 
-  return { fetchHomeDashboard }
+  /** SMS coverage for the admin warning; null when it cannot be loaded (the warning is optional, so no error toast) */
+  const fetchSmsCoverage = async (): Promise<SmsCoverage | null> => {
+    try {
+      const res = await apiFetch<{ smsCoverage: SmsCoverage }>('/dashboard/sms-coverage') as Envelope<{ smsCoverage: SmsCoverage }>
+      return res.data?.smsCoverage ?? null
+    } catch {
+      return null
+    }
+  }
+
+  return { fetchHomeDashboard, fetchSmsCoverage }
 }

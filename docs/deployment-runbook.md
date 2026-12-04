@@ -323,6 +323,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0006_booking_op
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0007_cron_job_slots.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0008_shared_hr_columns.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0009_ui_redesign_data.sql
+#    0010 widens otp_tokens/otp_send_logs.identifier to varchar(255) (long email
+#    login addresses). Run it before db:push: push treats this change as data loss
+#    and would TRUNCATE otp_send_logs. Metadata-only, re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0010_otp_identifier_length.sql
 #    0009 also links users.employee_id to employees and converts flat job-title
 #    permissions ({"members": true}) to { module: { action: true } }. Re-run safe.
 #    A flat module `true` becomes create/read/update WITHOUT delete; only {"all": true}
@@ -348,6 +352,8 @@ psql "$DATABASE_URL" -c "UPDATE users SET role = 'super_admin' WHERE email = '<o
 #      idx_check_ins_member_time (member_id, check_in_time) (#13; built in step 2)
 #    - contracts.transferred_from_contract_id added (NULL, FK -> contracts.id): contract transfer
 #    - revenue_targets table created (empty; set targets in the war room)
+#    - otp_tokens/otp_send_logs.identifier varchar(255)  (applied by 0010 above;
+#      if db:push still lists `truncate table "otp_send_logs"`, 0010 was skipped)
 bun run db:push
 ```
 
@@ -362,6 +368,7 @@ psql "$DATABASE_URL" -c "SELECT column_name, data_type FROM information_schema.c
 psql "$DATABASE_URL" -c "SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname LIKE 'idx_check_ins_member%';"   # expect idx_check_ins_member_time and idx_check_ins_member_branch_time, both valid
 psql "$DATABASE_URL" -c "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'contracts' AND column_name = 'transferred_from_contract_id';"   # expect 1 row (uuid)
 psql "$DATABASE_URL" -c "SELECT count(*) FROM revenue_targets;"   # table exists (0 rows on a fresh upgrade)
+psql "$DATABASE_URL" -c "SELECT table_name, character_maximum_length FROM information_schema.columns WHERE table_name IN ('otp_tokens', 'otp_send_logs') AND column_name = 'identifier';"   # expect 255, 255
 ```
 
 The first query must list `status` (varchar 20), `receipt_no` (varchar 100) and

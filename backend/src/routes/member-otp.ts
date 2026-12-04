@@ -3,7 +3,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { db, otpTokens, otpSendLogs, members, branches, tenants } from '../db/index.js';
-import { eq, and, asc, sql } from 'drizzle-orm';
+import { eq, ne, and, asc, inArray, sql, type SQL } from 'drizzle-orm';
 import { rateLimiter, limitMax, getClientIp, isPublicAddress } from '../middleware/index.js';
 import { memberJwtService } from '../services/member-jwt.js';
 import { emailService } from '../services/email.js';
@@ -185,18 +185,34 @@ function tokenIdentifierMatches(type: 'phone' | 'email', identifier: string) {
 
 /**
  * Members a login identifier can mean: matching phone/email, within the
- * tenant named by `tenantSlug` when given. Deterministic order.
+ * tenant named by `tenantSlug` when given. Deterministic order. Banned members
+ * are excluded in SQL, before the limit, so they cannot crowd usable ones out.
  */
 async function findLoginMembers(type: 'phone' | 'email', identifier: string, tenantSlug?: string) {
-  const query = db.select(LOGIN_MEMBER_SELECT).from(members);
-  const scoped = tenantSlug
-    ? query
-      .innerJoin(tenants, eq(tenants.id, members.tenantId))
-      .where(and(memberIdentifierMatches(type, identifier), eq(tenants.slug, tenantSlug)))
-    : query.where(memberIdentifierMatches(type, identifier));
-  return scoped
+  return db.select(LOGIN_MEMBER_SELECT)
+    .from(members)
+    .where(loginMemberWhere(type, identifier, tenantSlug, ne(members.status, 'BANNED')))
     .orderBy(asc(members.createdAt), asc(members.id))
     .limit(LOGIN_MEMBER_LOOKUP_LIMIT);
+}
+
+/** Whether a banned member matches (asked once no usable member does). */
+async function hasBannedLoginMember(type: 'phone' | 'email', identifier: string, tenantSlug?: string) {
+  const [row] = await db.select({ id: members.id })
+    .from(members)
+    .where(loginMemberWhere(type, identifier, tenantSlug, eq(members.status, 'BANNED')))
+    .limit(1);
+  return Boolean(row);
+}
+
+function loginMemberWhere(type: 'phone' | 'email', identifier: string, tenantSlug: string | undefined, status: SQL) {
+  return and(
+    memberIdentifierMatches(type, identifier),
+    status,
+    tenantSlug
+      ? inArray(members.tenantId, db.select({ id: tenants.id }).from(tenants).where(eq(tenants.slug, tenantSlug)))
+      : undefined,
+  );
 }
 
 const SEND_ACCEPTED_RESPONSE = {
@@ -233,8 +249,7 @@ app.post(
       return c.json(SMS_UNAVAILABLE_RESPONSE, 503);
     }
 
-    const candidates = (await findLoginMembers(type, identifier, tenantSlug))
-      .filter(m => m.status !== 'BANNED');
+    const candidates = await findLoginMembers(type, identifier, tenantSlug);
 
     // Always return success to prevent enumeration
     // But only send OTP if a usable member exists
@@ -309,13 +324,15 @@ app.post(
     });
 
     if (smsUnavailable) {
-      // The code never reached the phone: drop it and say so
+      // The code never reached the phone: drop it. Answer exactly as for an
+      // unknown number, so an outage at this member's branch does not reveal
+      // that the number is registered (the failure is in otp_send_logs).
       await db.delete(otpTokens).where(and(
         eq(otpTokens.identifier, identifier),
         eq(otpTokens.identifierType, type),
         eq(otpTokens.code, code),
       ));
-      return c.json(SMS_UNAVAILABLE_RESPONSE, 503);
+      return c.json(SEND_ACCEPTED_RESPONSE);
     }
 
     return c.json({
@@ -354,11 +371,10 @@ app.post(
     }
 
     // The caller has now proven the phone/email; decide which member it means
-    const matches = await findLoginMembers(type, identifier, tenantSlug);
-    const candidates = matches.filter(m => m.status !== 'BANNED');
+    const candidates = await findLoginMembers(type, identifier, tenantSlug);
 
     if (candidates.length === 0) {
-      return matches.length > 0
+      return await hasBannedLoginMember(type, identifier, tenantSlug)
         ? c.json({ success: false, error: '帳號已停權', code: 'MEMBER_BANNED' }, 403)
         : c.json({ success: false, error: '會員不存在', code: 'MEMBER_NOT_FOUND' }, 404);
     }
