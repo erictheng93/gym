@@ -108,7 +108,7 @@ describe('Phone OTP delivery and tenant-scoped login', () => {
   });
 
   afterAll(async () => {
-    await db.delete(otpSendLogs).where(inArray(otpSendLogs.identifier, [MEMBER_PHONE, MEMBER_B_PHONE, FREE_PHONE, TAKEN_PHONE]));
+    await db.delete(otpSendLogs).where(inArray(otpSendLogs.identifier, [MEMBER_PHONE, MEMBER_B_PHONE, FREE_PHONE, TAKEN_PHONE, '0900000001', '0900000002', '0900000003']));
     await db.delete(members).where(eq(members.id, TAKEN_MEMBER_ID));
     await cleanupTestFixtures();
   });
@@ -163,15 +163,34 @@ describe('Phone OTP delivery and tenant-scoped login', () => {
       expect((await res.json()).code).toBe('SMS_UNAVAILABLE');
     });
 
-    it('returns 503, logs the failure and drops the code when the gateway rejects the send', async () => {
+    it('answers like an unknown number, logs the failure and drops the code when the gateway rejects the send', async () => {
       vi.stubEnv('NODE_ENV', 'production');
       vi.spyOn(smsService, 'isAnySmsConfigured').mockResolvedValue(true);
       vi.spyOn(smsService, 'isSmsAvailableForBranch').mockResolvedValue(true);
       vi.spyOn(smsService, 'sendSms').mockResolvedValue({ success: false, error: '餘額不足' });
 
       const res = await sendLogin(MEMBER_PHONE);
-      expect(res.status).toBe(503);
+      const unknown = await sendLogin('0900000002');
+      expect(res.status).toBe(unknown.status);
+      expect(await res.json()).toEqual(await unknown.json());
       expect(await latestSendLog(MEMBER_PHONE)).toMatchObject({ success: false, errorMessage: 'SMS 發送失敗' });
+      const tokens = await db.select({ id: otpTokens.id }).from(otpTokens).where(eq(otpTokens.identifier, MEMBER_PHONE));
+      expect(tokens).toEqual([]);
+    });
+    it("does not reveal a registered number whose branch has no SMS account (another branch has one)", async () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.spyOn(smsService, 'isAnySmsConfigured').mockResolvedValue(true);
+      vi.spyOn(smsService, 'isSmsAvailableForBranch').mockResolvedValue(false);
+      const sendSms = vi.spyOn(smsService, 'sendSms');
+
+      const registered = await sendLogin(MEMBER_PHONE);
+      const unknown = await sendLogin('0900000003');
+
+      expect(registered.status).toBe(200);
+      expect(unknown.status).toBe(200);
+      expect(await registered.json()).toEqual(await unknown.json());
+      expect(sendSms).not.toHaveBeenCalled();
+      expect(await latestSendLog(MEMBER_PHONE)).toMatchObject({ success: false, errorMessage: 'SMS 未設定' });
       const tokens = await db.select({ id: otpTokens.id }).from(otpTokens).where(eq(otpTokens.identifier, MEMBER_PHONE));
       expect(tokens).toEqual([]);
     });
@@ -334,6 +353,43 @@ describe('Phone OTP delivery and tenant-scoped login', () => {
       const res = await verifyLogin(MEMBER_PHONE, (await send.json())._devCode);
       expect(res.status).toBe(200);
       expect(await tokenTenant(res)).toBe(TEST_TENANT_ID);
+    });
+
+    it('does not let banned memberships crowd a second usable gym out of the lookup', async () => {
+      await shareMemberPhoneWithGymB();
+      // Nine banned memberships created before both usable ones: with the
+      // limit applied before the BANNED filter, the second gym fell out
+      const bannedIds = Array.from({ length: 9 }, (_, i) => `00000000-0000-4000-8000-0000000000d${i}`);
+      await db.insert(members).values(bannedIds.map((id, i) => ({
+        id,
+        fullName: `Banned ${i}`,
+        phone: MEMBER_PHONE,
+        memberCode: `MBAN00${i}`,
+        branchId: TEST_BRANCH_ID,
+        tenantId: TEST_TENANT_ID,
+        status: 'BANNED' as const,
+        joinDate: '2020-01-01',
+        createdAt: new Date(Date.UTC(2020, 0, 1 + i)),
+      })));
+      try {
+        const send = await sendLogin(MEMBER_PHONE);
+        const res = await verifyLogin(MEMBER_PHONE, (await send.json())._devCode);
+        expect(res.status).toBe(409);
+        expect((await res.json()).code).toBe('MULTIPLE_ACCOUNTS');
+      } finally {
+        await db.delete(members).where(inArray(members.id, bannedIds));
+      }
+    });
+
+    it('still answers MEMBER_BANNED when every membership with the number is banned', async () => {
+      await shareMemberPhoneWithGymB();
+      const send = await sendLogin(MEMBER_PHONE);
+      const code = (await send.json())._devCode as string;
+      await db.update(members).set({ status: 'BANNED' }).where(inArray(members.id, [TEST_MEMBER_ID, TEST_MEMBER_B_ID]));
+
+      const res = await verifyLogin(MEMBER_PHONE, code);
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('MEMBER_BANNED');
     });
 
     it('sends nothing for a gym the phone is not registered at', async () => {

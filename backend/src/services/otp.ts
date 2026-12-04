@@ -1,4 +1,4 @@
-import { randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gt, sql, type SQL } from 'drizzle-orm';
 import { db, otpTokens } from '../db/index.js';
 import { smsService } from './sms.js';
@@ -33,12 +33,15 @@ export function memberPhoneOtpIdentifier(memberId: string, phone: string): strin
 }
 
 /**
- * otp_tokens identifier for an email-verification code issued to one member
- * (email change). Bound to the member and the lowercased address, and apart
- * from login tokens (whose identifier is the bare address).
+ * otp_tokens / otp_send_logs identifier for an email-verification code issued
+ * to one member (email change). Bound to the member and the lowercased
+ * address, and apart from login tokens (whose identifier is the bare address).
+ * The address (up to 255 chars) is stored as its SHA-256 in base64url
+ * (43 chars), so the identifier is always 93 chars and fits varchar(100).
  */
 export function memberEmailOtpIdentifier(memberId: string, email: string): string {
-  return `member:${memberId}:email:${email.toLowerCase()}`;
+  const emailHash = createHash('sha256').update(email.toLowerCase()).digest('base64url');
+  return `member:${memberId}:email:${emailHash}`;
 }
 
 /** HTML body of a one-time-code email; every interpolated value is escaped. */
