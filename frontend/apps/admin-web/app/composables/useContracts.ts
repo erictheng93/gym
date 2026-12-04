@@ -202,6 +202,8 @@ type ListResponse = { data?: ApiContractListRow[]; pagination?: { total?: number
 const inFlightContractsMap = new Map<string, Promise<void>>()
 const inFlightSingleContractMap = new Map<string, Promise<ContractDetail | null>>()
 const inFlightContractStatsMap = new Map<string, Promise<{ active: number; expired: number; draft: number }>>()
+// Bumped by every successful contract write: a list read started before it must not write its result
+let contractsGeneration = 0
 
 export const useContracts = () => {
   const { apiFetch } = useFetch()
@@ -210,6 +212,15 @@ export const useContracts = () => {
   const contracts = useState<ContractView[]>('contracts', () => [])
   const isLoading = useState('contracts_loading', () => false)
   const totalCount = useState('contracts_total', () => 0)
+
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateContractReads = () => {
+    contractsGeneration++
+    inFlightContractsMap.clear()
+    inFlightSingleContractMap.clear()
+    inFlightContractStatsMap.clear()
+    isLoading.value = false
+  }
 
   const listContracts = async (filters: ContractListFilters) => {
     const response = await apiFetch<ApiContractListRow[]>('/contracts', {
@@ -227,15 +238,18 @@ export const useContracts = () => {
       return inFlightContractsMap.get(key)
     }
 
+    const generation = contractsGeneration
     const promise = (async () => {
       isLoading.value = true
       const { page = 1, limit = 20, ...rest } = filters
 
       try {
         const { rows, total } = await listContracts({ page, limit, ...rest })
+        if (generation !== contractsGeneration) return // started before a write: stale
         contracts.value = rows
         totalCount.value = total
       } catch (error) {
+        if (generation !== contractsGeneration) return
         handleError(error, {
           context: 'useContracts.fetchContracts',
           customMessage: MESSAGES.ERRORS.CONTRACT_FETCH_FAILED
@@ -243,8 +257,10 @@ export const useContracts = () => {
         contracts.value = []
         totalCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightContractsMap.delete(key)
+        if (generation === contractsGeneration) {
+          isLoading.value = false
+          inFlightContractsMap.delete(key)
+        }
       }
     })()
 
@@ -257,6 +273,7 @@ export const useContracts = () => {
       return inFlightSingleContractMap.get(id)!
     }
 
+    const generation = contractsGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiContractDetail>(`/contracts/${id}`)
@@ -268,7 +285,7 @@ export const useContracts = () => {
         })
         return null
       } finally {
-        inFlightSingleContractMap.delete(id)
+        if (generation === contractsGeneration) inFlightSingleContractMap.delete(id)
       }
     })()
 
@@ -288,6 +305,7 @@ export const useContracts = () => {
       if (!data) throw new Error(fallback)
       // 合約狀態與金額變更會影響會員狀態與付款資料
       invalidateCache([CACHE_KEYS.CONTRACTS, CACHE_KEYS.MEMBERS, CACHE_KEYS.PAYMENTS])
+      invalidateContractReads()
       return data
     } catch (error) {
       handleError(error, { context, customMessage: errorMessage(error, fallback) })
@@ -374,6 +392,7 @@ export const useContracts = () => {
       return inFlightContractStatsMap.get(key)!
     }
 
+    const generation = contractsGeneration
     const promise = (async () => {
       try {
         const [active, expired, draft] = await Promise.all(
@@ -388,7 +407,7 @@ export const useContracts = () => {
         })
         return defaultStats
       } finally {
-        inFlightContractStatsMap.delete(key)
+        if (generation === contractsGeneration) inFlightContractStatsMap.delete(key)
       }
     })()
 

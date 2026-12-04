@@ -74,6 +74,8 @@ const errorMessage = (error: unknown, fallback: string) => {
 
 const inFlightPlansMap = new Map<string, Promise<void>>()
 const inFlightSinglePlanMap = new Map<string, Promise<Plan | null>>()
+// Bumped by every successful plan write: a list read started before it must not write its result
+let plansGeneration = 0
 
 export const usePlans = () => {
   const { apiFetch } = useFetch()
@@ -81,12 +83,21 @@ export const usePlans = () => {
   const plans = useState<Plan[]>('plans', () => [])
   const isLoading = useState('plans_loading', () => false)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidatePlanReads = () => {
+    plansGeneration++
+    inFlightPlansMap.clear()
+    inFlightSinglePlanMap.clear()
+    isLoading.value = false
+  }
+
   const fetchPlans = async (filters: PlanListFilters = {}, force = false) => {
     const key = JSON.stringify(filters)
     if (!force && inFlightPlansMap.has(key)) {
       return inFlightPlansMap.get(key)!
     }
 
+    const generation = plansGeneration
     const promise = (async () => {
       isLoading.value = true
       const { planType, branchId, activeOnly } = filters
@@ -98,16 +109,20 @@ export const usePlans = () => {
         if (activeOnly) params.activeOnly = 'true'
 
         const { data } = await apiFetch<ApiPlan[]>('/membership-plans', { params })
+        if (generation !== plansGeneration) return // started before a write: stale
         plans.value = (data || []).map(normalizeApiPlan)
       } catch (error) {
+        if (generation !== plansGeneration) return
         handleError(error, {
           context: 'usePlans.fetchPlans',
           customMessage: MESSAGES.ERRORS.PLAN_FETCH_FAILED
         })
         plans.value = []
       } finally {
-        isLoading.value = false
-        inFlightPlansMap.delete(key)
+        if (generation === plansGeneration) {
+          isLoading.value = false
+          inFlightPlansMap.delete(key)
+        }
       }
     })()
 
@@ -119,6 +134,7 @@ export const usePlans = () => {
     const existing = inFlightSinglePlanMap.get(id)
     if (existing) return existing
 
+    const generation = plansGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiPlan>(`/membership-plans/${id}`)
@@ -130,7 +146,7 @@ export const usePlans = () => {
         })
         return null
       } finally {
-        inFlightSinglePlanMap.delete(id)
+        if (generation === plansGeneration) inFlightSinglePlanMap.delete(id)
       }
     })()
 
@@ -143,6 +159,7 @@ export const usePlans = () => {
     try {
       const { data } = await apiFetch<ApiPlan>('/membership-plans', { method: 'POST', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.PLAN_CREATE_FAILED)
+      invalidatePlanReads()
       return normalizeApiPlan(data)
     } catch (error) {
       handleError(error, {
@@ -158,6 +175,7 @@ export const usePlans = () => {
     try {
       const { data } = await apiFetch<ApiPlan>(`/membership-plans/${id}`, { method: 'PATCH', body: patch })
       if (!data) throw new Error(MESSAGES.ERRORS.PLAN_UPDATE_FAILED)
+      invalidatePlanReads()
       return normalizeApiPlan(data)
     } catch (error) {
       handleError(error, {
@@ -172,6 +190,7 @@ export const usePlans = () => {
   const deletePlan = async (id: string): Promise<boolean> => {
     try {
       await apiFetch(`/membership-plans/${id}`, { method: 'DELETE' })
+      invalidatePlanReads()
       return true
     } catch (error) {
       handleError(error, {

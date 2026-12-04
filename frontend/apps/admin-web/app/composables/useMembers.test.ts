@@ -148,6 +148,32 @@ describe('useMembers', () => {
       expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(2)
       expect(members.value).toEqual([apiMember])
     })
+
+    it('refetches after a write instead of joining a list read started before it, and drops the stale response', async () => {
+      let resolveStale!: (v: unknown) => void
+      let resolveFresh!: (v: unknown) => void
+      mockFetchInstance.apiFetch
+        .mockImplementationOnce(() => new Promise((r) => { resolveStale = r })) // list read, pending
+        .mockResolvedValueOnce({ success: true }) // DELETE
+        .mockImplementationOnce(() => new Promise((r) => { resolveFresh = r })) // post-delete list read
+      const { fetchMembers, deleteMember, members, totalCount, isLoading } = useMembers()
+
+      const staleFetch = fetchMembers({ page: 9 })
+      expect(await deleteMember(apiMember.id)).toBe(true)
+      const freshFetch = fetchMembers({ page: 9 }) // same filters, no force: must not join the stale read
+
+      const gets = mockFetchInstance.apiFetch.mock.calls.filter(([url, opts]) => url === '/members' && !opts?.method)
+      expect(gets).toHaveLength(2)
+
+      resolveFresh({ ...listResponse, data: [otherMember], pagination: { total: 41 } })
+      await freshFetch
+      resolveStale(listResponse) // the pre-delete response arrives last
+      await staleFetch
+
+      expect(members.value).toEqual([otherMember])
+      expect(totalCount.value).toBe(41)
+      expect(isLoading.value).toBe(false)
+    })
   })
 
   describe('searchMembers / findMemberByCode', () => {

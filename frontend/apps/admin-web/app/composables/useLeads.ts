@@ -104,6 +104,8 @@ interface LeadListResponse {
 const inFlightLeadsMap = new Map<string, Promise<void>>()
 const inFlightSingleLeadMap = new Map<string, Promise<Lead | null>>()
 const inFlightStatsMap = new Map<string, Promise<LeadStats | null>>()
+// Bumped by every successful lead write: a list read started before it must not write its result
+let leadsGeneration = 0
 
 export const useLeads = () => {
   const { apiFetch } = useFetch()
@@ -114,6 +116,15 @@ export const useLeads = () => {
   const leads = useState<Lead[]>('leads', () => [])
   const isLoading = useState('leads_loading', () => false)
   const totalCount = useState('leads_total', () => 0)
+
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateLeadReads = () => {
+    leadsGeneration++
+    inFlightLeadsMap.clear()
+    inFlightSingleLeadMap.clear()
+    inFlightStatsMap.clear()
+    isLoading.value = false
+  }
 
   /**
    * Fetch leads with filters (the backend filters by status, branchId, assignedToId, search)
@@ -131,6 +142,7 @@ export const useLeads = () => {
       return inFlightLeadsMap.get(key)
     }
 
+    const generation = leadsGeneration
     const promise = (async () => {
       isLoading.value = true
       const { status, assignedToId, branchId, search, page = 1, limit = 20 } = options || {}
@@ -139,10 +151,12 @@ export const useLeads = () => {
         const response = await apiFetch<Lead[]>('/leads', {
           params: { status, assignedToId, branchId, search, page, limit }
         }) as unknown as LeadListResponse
+        if (generation !== leadsGeneration) return // started before a write: stale
 
         leads.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? leads.value.length)
       } catch (error) {
+        if (generation !== leadsGeneration) return
         handleError(error, {
           context: 'useLeads.fetchLeads',
           customMessage: apiErrorMessage(error, '取得潛在客戶列表失敗')
@@ -150,8 +164,10 @@ export const useLeads = () => {
         leads.value = []
         totalCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightLeadsMap.delete(key)
+        if (generation === leadsGeneration) {
+          isLoading.value = false
+          inFlightLeadsMap.delete(key)
+        }
       }
     })()
 
@@ -167,6 +183,7 @@ export const useLeads = () => {
       return inFlightSingleLeadMap.get(id)!
     }
 
+    const generation = leadsGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<Lead>(`/leads/${id}`)
@@ -178,7 +195,7 @@ export const useLeads = () => {
         })
         return null
       } finally {
-        inFlightSingleLeadMap.delete(id)
+        if (generation === leadsGeneration) inFlightSingleLeadMap.delete(id)
       }
     })()
 
@@ -191,6 +208,7 @@ export const useLeads = () => {
     try {
       const { data } = await apiFetch<Lead>('/leads', { method: 'POST', body: input })
       if (!data) throw new Error('建立潛在客戶失敗')
+      invalidateLeadReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -206,6 +224,7 @@ export const useLeads = () => {
     try {
       const { data } = await apiFetch<Lead>(`/leads/${id}`, { method: 'PATCH', body: input })
       if (!data) throw new Error('更新潛在客戶失敗')
+      invalidateLeadReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -223,6 +242,7 @@ export const useLeads = () => {
   ): Promise<LeadActivityItem | null> => {
     try {
       const { data } = await apiFetch<LeadActivityItem>(`/leads/${id}/activities`, { method: 'POST', body: input })
+      invalidateLeadReads()
       return data ?? null
     } catch (error) {
       handleError(error, {
@@ -237,6 +257,7 @@ export const useLeads = () => {
   const deleteLead = async (id: string): Promise<boolean> => {
     try {
       await apiFetch(`/leads/${id}`, { method: 'DELETE' })
+      invalidateLeadReads()
       return true
     } catch (error) {
       handleError(error, {
@@ -255,6 +276,7 @@ export const useLeads = () => {
       const { data } = await apiFetch<LeadConvertResult>(`/leads/${leadId}/convert`, { method: 'POST' })
       if (!data) throw new Error('轉換為會員失敗')
       invalidateCache([CACHE_KEYS.MEMBERS])
+      invalidateLeadReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -278,6 +300,7 @@ export const useLeads = () => {
       return inFlightStatsMap.get(key)!
     }
 
+    const generation = leadsGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<LeadStats>('/leads/stats/summary', {
@@ -291,7 +314,7 @@ export const useLeads = () => {
         })
         return null
       } finally {
-        inFlightStatsMap.delete(key)
+        if (generation === leadsGeneration) inFlightStatsMap.delete(key)
       }
     })()
 

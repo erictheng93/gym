@@ -46,6 +46,8 @@ export const isBranchActive = (branch: Pick<ApiBranch, 'status'>) => branch.stat
 let inFlightBranchesPromise: Promise<void> | null = null
 const inFlightSingleBranchMap = new Map<string, Promise<ApiBranch | null>>()
 const inFlightBranchEmployeesMap = new Map<string, Promise<ApiEmployee[]>>()
+// Bumped by every successful branch write: a list read started before it must not write its result
+let branchesGeneration = 0
 
 export const useBranches = () => {
   const { apiFetch } = useFetch()
@@ -53,31 +55,45 @@ export const useBranches = () => {
   const branches = useState<ApiBranch[]>('branches', () => [])
   const isLoading = useState('branches_loading', () => false)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateBranchReads = () => {
+    branchesGeneration++
+    inFlightBranchesPromise = null
+    inFlightSingleBranchMap.clear()
+    isLoading.value = false
+  }
+
   const fetchBranches = async (includeArchived = false, force = false) => {
     if (!force && inFlightBranchesPromise) {
       return inFlightBranchesPromise
     }
 
-    inFlightBranchesPromise = (async () => {
+    const generation = branchesGeneration
+    const promise = (async () => {
       isLoading.value = true
       try {
         // the endpoint has no status filter and returns every branch of the tenant
         const { data } = await apiFetch<ApiBranch[]>('/branches')
+        if (generation !== branchesGeneration) return // started before a write: stale
         const all = data || []
         branches.value = includeArchived ? all : all.filter(isBranchActive)
       } catch (error) {
+        if (generation !== branchesGeneration) return
         handleError(error, {
           context: 'useBranches.fetchBranches',
           customMessage: MESSAGES.ERRORS.BRANCH_FETCH_FAILED
         })
         branches.value = []
       } finally {
-        isLoading.value = false
-        inFlightBranchesPromise = null
+        if (generation === branchesGeneration) {
+          isLoading.value = false
+          inFlightBranchesPromise = null
+        }
       }
     })()
 
-    return inFlightBranchesPromise
+    inFlightBranchesPromise = promise
+    return promise
   }
 
   const fetchBranch = async (id: string, force = false): Promise<ApiBranch | null> => {
@@ -85,6 +101,7 @@ export const useBranches = () => {
       return inFlightSingleBranchMap.get(id)!
     }
 
+    const generation = branchesGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiBranch>(`/branches/${id}`)
@@ -96,7 +113,7 @@ export const useBranches = () => {
         })
         return null
       } finally {
-        inFlightSingleBranchMap.delete(id)
+        if (generation === branchesGeneration) inFlightSingleBranchMap.delete(id)
       }
     })()
 
@@ -135,6 +152,7 @@ export const useBranches = () => {
     try {
       const { data } = await apiFetch<ApiBranch>('/branches', { method: 'POST', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.BRANCH_CREATE_FAILED)
+      invalidateBranchReads()
       await fetchBranches()
       return data
     } catch (error) {
@@ -151,6 +169,7 @@ export const useBranches = () => {
     try {
       const { data } = await apiFetch<ApiBranch>(`/branches/${id}`, { method: 'PATCH', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.BRANCH_UPDATE_FAILED)
+      invalidateBranchReads()
       await fetchBranches()
       return data
     } catch (error) {
@@ -166,6 +185,7 @@ export const useBranches = () => {
   const deleteBranch = async (id: string): Promise<boolean> => {
     try {
       await apiFetch(`/branches/${id}`, { method: 'DELETE' })
+      invalidateBranchReads()
       await fetchBranches()
       return true
     } catch (error) {

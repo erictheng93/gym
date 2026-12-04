@@ -74,6 +74,8 @@ interface EmployeeListResponse {
 const inFlightEmployeesMap = new Map<string, Promise<void>>()
 const inFlightSingleEmployeeMap = new Map<string, Promise<ApiEmployee | null>>()
 let inFlightAllEmployeesPromise: Promise<ApiEmployee[]> | null = null
+// Bumped by every successful employee write: a list read started before it must not write its result
+let employeesGeneration = 0
 
 export const useEmployees = () => {
   const { apiFetch } = useFetch()
@@ -81,6 +83,15 @@ export const useEmployees = () => {
   const employees = useState<EmployeeListItem[]>('employees', () => [])
   const isLoading = useState('employees_loading', () => false)
   const totalCount = useState('employees_total', () => 0)
+
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateEmployeeReads = () => {
+    employeesGeneration++
+    inFlightEmployeesMap.clear()
+    inFlightSingleEmployeeMap.clear()
+    inFlightAllEmployeesPromise = null
+    isLoading.value = false
+  }
 
   const fetchEmployees = async (options?: {
     page?: number
@@ -95,6 +106,7 @@ export const useEmployees = () => {
       return inFlightEmployeesMap.get(key)
     }
 
+    const generation = employeesGeneration
     const promise = (async () => {
       isLoading.value = true
       const { page = 1, limit = 20, search, branchId, status, jobTitleId } = options || {}
@@ -103,10 +115,12 @@ export const useEmployees = () => {
         const response = await apiFetch<ApiEmployee[]>('/employees', {
           params: { page, limit, search, branchId, status, jobTitleId }
         }) as unknown as EmployeeListResponse
+        if (generation !== employeesGeneration) return // started before a write: stale
 
         employees.value = (response.data || []) as EmployeeListItem[]
         totalCount.value = Number(response.meta?.total ?? employees.value.length)
       } catch (error) {
+        if (generation !== employeesGeneration) return
         handleError(error, {
           context: 'useEmployees.fetchEmployees',
           customMessage: MESSAGES.ERRORS.EMPLOYEE_FETCH_FAILED
@@ -114,8 +128,10 @@ export const useEmployees = () => {
         employees.value = []
         totalCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightEmployeesMap.delete(key)
+        if (generation === employeesGeneration) {
+          isLoading.value = false
+          inFlightEmployeesMap.delete(key)
+        }
       }
     })()
 
@@ -129,6 +145,7 @@ export const useEmployees = () => {
       return existing
     }
 
+    const generation = employeesGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiEmployee>(`/employees/${id}`)
@@ -140,7 +157,7 @@ export const useEmployees = () => {
         })
         return null
       } finally {
-        inFlightSingleEmployeeMap.delete(id)
+        if (generation === employeesGeneration) inFlightSingleEmployeeMap.delete(id)
       }
     })()
 
@@ -153,6 +170,7 @@ export const useEmployees = () => {
     try {
       const { data } = await apiFetch<ApiEmployee>('/employees', { method: 'POST', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.EMPLOYEE_CREATE_FAILED)
+      invalidateEmployeeReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -168,6 +186,7 @@ export const useEmployees = () => {
     try {
       const { data } = await apiFetch<ApiEmployee>(`/employees/${id}`, { method: 'PATCH', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.EMPLOYEE_UPDATE_FAILED)
+      invalidateEmployeeReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -182,6 +201,7 @@ export const useEmployees = () => {
   const deleteEmployee = async (id: string): Promise<boolean> => {
     try {
       await apiFetch(`/employees/${id}`, { method: 'DELETE' })
+      invalidateEmployeeReads()
       return true
     } catch (error) {
       handleError(error, {
@@ -198,7 +218,8 @@ export const useEmployees = () => {
       return inFlightAllEmployeesPromise
     }
 
-    inFlightAllEmployeesPromise = (async () => {
+    const generation = employeesGeneration
+    const promise = (async () => {
       try {
         // no `page` param: the backend returns the full list
         const { data } = await apiFetch<ApiEmployee[]>('/employees', { params: { status: 'ACTIVE' } })
@@ -211,11 +232,12 @@ export const useEmployees = () => {
         })
         return []
       } finally {
-        inFlightAllEmployeesPromise = null
+        if (generation === employeesGeneration) inFlightAllEmployeesPromise = null
       }
     })()
 
-    return inFlightAllEmployeesPromise
+    inFlightAllEmployeesPromise = promise
+    return promise
   }
 
   return {

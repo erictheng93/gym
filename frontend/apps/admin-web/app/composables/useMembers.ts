@@ -82,7 +82,8 @@ const buildQuery = (params: Record<string, string | number | undefined>) => {
 // Only the latest fetchMembers call may write the shared list (#17): typing fast
 // sends several searches, and a slower, older response must not overwrite a newer one.
 let latestMembersFetch = 0
-// owner.seq: a deduplicated call re-claims the list for its in-flight request (A → B → A)
+// owner.seq: a deduplicated call re-claims the list for its in-flight request (A → B → A).
+// A successful write also bumps latestMembersFetch, so a list read started before it never writes.
 const inFlightMembersMap = new Map<string, { promise: Promise<void>, owner: { seq: number } }>()
 const inFlightMemberDetailMap = new Map<string, Promise<ApiMember | null>>()
 
@@ -94,6 +95,14 @@ export const useMembers = () => {
   const members = useState<ApiMember[]>('members', () => [])
   const isLoading = useState('members_loading', () => false)
   const totalCount = useState('members_total', () => 0)
+
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateMemberReads = () => {
+    latestMembersFetch++
+    inFlightMembersMap.clear()
+    inFlightMemberDetailMap.clear()
+    isLoading.value = false
+  }
 
   const listMembers = async (filters: MemberListFilters) => {
     const response = await apiFetch<ApiMember[]>('/members', {
@@ -199,6 +208,7 @@ export const useMembers = () => {
       const { data } = await apiFetch<ApiMember>('/members', { method: 'POST', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.MEMBER_CREATE_FAILED)
       invalidateCache([CACHE_KEYS.MEMBERS])
+      invalidateMemberReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -219,6 +229,7 @@ export const useMembers = () => {
       const { data } = await apiFetch<ApiMember>(`/members/${id}`, { method: 'PATCH', body: patch })
       if (!data) throw new Error(MESSAGES.ERRORS.MEMBER_UPDATE_FAILED)
       invalidateCache([CACHE_KEYS.MEMBERS])
+      invalidateMemberReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -245,6 +256,7 @@ export const useMembers = () => {
     try {
       await apiFetch(`/members/${id}`, { method: 'DELETE' })
       invalidateCache([CACHE_KEYS.MEMBERS, CACHE_KEYS.CONTRACTS])
+      invalidateMemberReads()
       return true
     } catch (error) {
       handleError(error, {

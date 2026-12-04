@@ -165,6 +165,34 @@ describe('useContracts', () => {
 
       expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(1)
     })
+
+    it('寫入成功後重新查詢，不沿用寫入前的請求，且較晚抵達的舊回應不覆蓋新列表', async () => {
+      let resolveStale!: (v: unknown) => void
+      let resolveFresh!: (v: unknown) => void
+      mockFetchInstance.apiFetch
+        .mockImplementationOnce(() => new Promise((r) => { resolveStale = r })) // 列表查詢，尚未回應
+        .mockResolvedValueOnce({ success: true, data: { ...apiContract, status: 'PAUSED' } }) // POST /pause
+        .mockImplementationOnce(() => new Promise((r) => { resolveFresh = r })) // 暫停後的列表查詢
+      const { fetchContracts, pauseContract, contracts, totalCount, isLoading } = useContracts()
+
+      const staleFetch = fetchContracts({ page: 9 })
+      expect(await pauseContract(apiContract.id, { startDate: '2026-12-01', endDate: '2026-12-08' })).not.toBeNull()
+      const freshFetch = fetchContracts({ page: 9 }) // 相同條件、未 force：不可併入舊請求
+
+      const gets = mockFetchInstance.apiFetch.mock.calls.filter(([url, opts]) => url === '/contracts' && !opts?.method)
+      expect(gets).toHaveLength(2)
+
+      const pausedRow = { ...listRow, contract: { ...apiContract, status: 'PAUSED' as const } }
+      resolveFresh({ ...listResponse, data: [pausedRow], pagination: { total: 1 } })
+      await freshFetch
+      resolveStale(listResponse) // 暫停前的回應最後才抵達
+      await staleFetch
+
+      expect(contracts.value).toHaveLength(1)
+      expect(contracts.value[0]).toMatchObject({ id: apiContract.id, status: 'PAUSED' })
+      expect(totalCount.value).toBe(1)
+      expect(isLoading.value).toBe(false)
+    })
   })
 
   describe('getContract', () => {

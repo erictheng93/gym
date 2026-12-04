@@ -92,6 +92,8 @@ interface CampaignListResponse {
 
 const inFlightCampaignsMap = new Map<string, Promise<void>>()
 const inFlightSingleCampaignMap = new Map<string, Promise<ApiCampaign | null>>()
+// Bumped by every successful campaign write: a list read started before it must not write its result
+let campaignsGeneration = 0
 
 /** Same day boundary the backend uses for activeOnly (UTC date) */
 const todayIso = () => toLocalDateString()
@@ -116,6 +118,14 @@ export const useCampaigns = () => {
   const isLoading = useState('campaigns_loading', () => false)
   const totalCount = useState('campaigns_total', () => 0)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateCampaignReads = () => {
+    campaignsGeneration++
+    inFlightCampaignsMap.clear()
+    inFlightSingleCampaignMap.clear()
+    isLoading.value = false
+  }
+
   /**
    * Fetch campaigns. The backend filters by campaignType, branchId and activeOnly only.
    */
@@ -131,6 +141,7 @@ export const useCampaigns = () => {
       return inFlightCampaignsMap.get(key)
     }
 
+    const generation = campaignsGeneration
     const promise = (async () => {
       isLoading.value = true
       const { campaignType, activeOnly, branchId, page = 1, limit = 20 } = options || {}
@@ -145,10 +156,12 @@ export const useCampaigns = () => {
             limit
           }
         }) as unknown as CampaignListResponse
+        if (generation !== campaignsGeneration) return // started before a write: stale
 
         campaigns.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? campaigns.value.length)
       } catch (error) {
+        if (generation !== campaignsGeneration) return
         handleError(error, {
           context: 'useCampaigns.fetchCampaigns',
           customMessage: apiErrorMessage(error, '取得活動列表失敗')
@@ -156,8 +169,10 @@ export const useCampaigns = () => {
         campaigns.value = []
         totalCount.value = 0
       } finally {
-        isLoading.value = false
-        inFlightCampaignsMap.delete(key)
+        if (generation === campaignsGeneration) {
+          isLoading.value = false
+          inFlightCampaignsMap.delete(key)
+        }
       }
     })()
 
@@ -173,6 +188,7 @@ export const useCampaigns = () => {
       return inFlightSingleCampaignMap.get(id)!
     }
 
+    const generation = campaignsGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiCampaign>(`/campaigns/${id}`)
@@ -184,7 +200,7 @@ export const useCampaigns = () => {
         })
         return null
       } finally {
-        inFlightSingleCampaignMap.delete(id)
+        if (generation === campaignsGeneration) inFlightSingleCampaignMap.delete(id)
       }
     })()
 
@@ -219,6 +235,7 @@ export const useCampaigns = () => {
     try {
       const { data } = await apiFetch<ApiCampaign>('/campaigns', { method: 'POST', body: input })
       if (!data) throw new Error('建立活動失敗')
+      invalidateCampaignReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -234,6 +251,7 @@ export const useCampaigns = () => {
     try {
       const { data } = await apiFetch<ApiCampaign>(`/campaigns/${id}`, { method: 'PATCH', body: input })
       if (!data) throw new Error('更新活動失敗')
+      invalidateCampaignReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -248,6 +266,7 @@ export const useCampaigns = () => {
   const deleteCampaign = async (id: string): Promise<boolean> => {
     try {
       await apiFetch(`/campaigns/${id}`, { method: 'DELETE' })
+      invalidateCampaignReads()
       return true
     } catch (error) {
       handleError(error, {

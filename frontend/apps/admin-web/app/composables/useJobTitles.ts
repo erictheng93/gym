@@ -35,6 +35,8 @@ export type UpdateJobTitleInput = Partial<CreateJobTitleInput>
 
 let inFlightJobTitlesPromise: Promise<void> | null = null
 const inFlightSingleJobTitleMap = new Map<string, Promise<ApiJobTitle | null>>()
+// Bumped by every successful job title write: a list read started before it must not write its result
+let jobTitlesGeneration = 0
 
 export const useJobTitles = () => {
   const { apiFetch } = useFetch()
@@ -42,35 +44,50 @@ export const useJobTitles = () => {
   const jobTitles = useState<ApiJobTitle[]>('job_titles', () => [])
   const isLoading = useState('job_titles_loading', () => false)
 
+  /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
+  const invalidateJobTitleReads = () => {
+    jobTitlesGeneration++
+    inFlightJobTitlesPromise = null
+    inFlightSingleJobTitleMap.clear()
+    isLoading.value = false
+  }
+
   const fetchJobTitles = async (force = false) => {
     if (!force && inFlightJobTitlesPromise) {
       return inFlightJobTitlesPromise
     }
 
-    inFlightJobTitlesPromise = (async () => {
+    const generation = jobTitlesGeneration
+    const promise = (async () => {
       isLoading.value = true
       try {
         const { data } = await apiFetch<ApiJobTitle[]>('/job-titles')
+        if (generation !== jobTitlesGeneration) return // started before a write: stale
         jobTitles.value = data || []
       } catch (error) {
+        if (generation !== jobTitlesGeneration) return
         handleError(error, {
           context: 'useJobTitles.fetchJobTitles',
           customMessage: MESSAGES.ERRORS.JOB_TITLE_FETCH_FAILED
         })
         jobTitles.value = []
       } finally {
-        isLoading.value = false
-        inFlightJobTitlesPromise = null
+        if (generation === jobTitlesGeneration) {
+          isLoading.value = false
+          inFlightJobTitlesPromise = null
+        }
       }
     })()
 
-    return inFlightJobTitlesPromise
+    inFlightJobTitlesPromise = promise
+    return promise
   }
 
   const getJobTitle = async (id: string) => {
     const existing = inFlightSingleJobTitleMap.get(id)
     if (existing) return existing
 
+    const generation = jobTitlesGeneration
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiJobTitle>(`/job-titles/${id}`)
@@ -82,7 +99,7 @@ export const useJobTitles = () => {
         })
         return null
       } finally {
-        inFlightSingleJobTitleMap.delete(id)
+        if (generation === jobTitlesGeneration) inFlightSingleJobTitleMap.delete(id)
       }
     })()
 
@@ -95,6 +112,7 @@ export const useJobTitles = () => {
     try {
       const { data } = await apiFetch<ApiJobTitle>('/job-titles', { method: 'POST', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.JOB_TITLE_CREATE_FAILED)
+      invalidateJobTitleReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -110,6 +128,7 @@ export const useJobTitles = () => {
     try {
       const { data } = await apiFetch<ApiJobTitle>(`/job-titles/${id}`, { method: 'PATCH', body: input })
       if (!data) throw new Error(MESSAGES.ERRORS.JOB_TITLE_UPDATE_FAILED)
+      invalidateJobTitleReads()
       return data
     } catch (error) {
       handleError(error, {
@@ -124,6 +143,7 @@ export const useJobTitles = () => {
   const deleteJobTitle = async (id: string): Promise<boolean> => {
     try {
       await apiFetch(`/job-titles/${id}`, { method: 'DELETE' })
+      invalidateJobTitleReads()
       return true
     } catch (error) {
       handleError(error, {
