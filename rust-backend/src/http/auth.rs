@@ -405,10 +405,11 @@ fn auth_cookie(token: &str, ttl_seconds: u64) -> HeaderValue {
 }
 
 fn encode_token(secret: &str, claims: &Claims) -> Result<String, AppError> {
+    let key = EncodingKey::from_secret(secret.as_bytes()).map_err(|_| AppError::Unauthorized)?;
     encode(
         &Header::new(Algorithm::HS256),
         claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
+        &key,
     )
     .map_err(|_| AppError::Unauthorized)
 }
@@ -416,9 +417,10 @@ fn encode_token(secret: &str, claims: &Claims) -> Result<String, AppError> {
 fn decode_token(secret: &str, token: &str) -> Result<Claims, AppError> {
     let validation = Validation::new(Algorithm::HS256);
 
+    let key = DecodingKey::from_secret(secret.as_bytes()).map_err(|_| AppError::Unauthorized)?;
     decode::<Claims>(
         token,
-        &DecodingKey::from_secret(secret.as_bytes()),
+        &key,
         &validation,
     )
     .map(|data| data.claims)

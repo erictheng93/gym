@@ -8,6 +8,7 @@ use chrono::{Duration, NaiveDate};
 use serde::{ser::{SerializeMap, Serializer}, Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
+use sqlx::AssertSqlSafe;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -424,8 +425,6 @@ pub async fn activate(
         "ACTIVATE",
         None,
         None,
-        None,
-        None,
         auth.user.employee_id,
     ).await?;
     tx.commit().await?;
@@ -457,10 +456,8 @@ pub async fn pause(
         tenant_id,
         &current,
         "PAUSE",
-        Some(start_date),
-        Some(end_date),
+        Some(payload),
         Some(days),
-        trim_opt(payload.reason),
         auth.user.employee_id,
     ).await?;
     tx.commit().await?;
@@ -486,8 +483,6 @@ pub async fn resume(
         tenant_id,
         &current,
         "RESUME",
-        None,
-        None,
         None,
         None,
         auth.user.employee_id,
@@ -583,10 +578,8 @@ async fn insert_contract_log_in_tx(
     tenant_id: Uuid,
     contract: &ContractActionRow,
     log_type: &str,
-    start_date: Option<NaiveDate>,
-    end_date: Option<NaiveDate>,
+    action: Option<ContractActionRequest>,
     days_affected: Option<i32>,
-    reason: Option<String>,
     employee_id: Option<Uuid>,
 ) -> Result<(), AppError> {
     sqlx::query(
@@ -599,10 +592,10 @@ async fn insert_contract_log_in_tx(
     )
     .bind(contract.id)
     .bind(log_type)
-    .bind(start_date)
-    .bind(end_date)
+    .bind(action.as_ref().and_then(|a| a.start_date))
+    .bind(action.as_ref().and_then(|a| a.end_date))
     .bind(days_affected)
-    .bind(reason)
+    .bind(action.and_then(|a| trim_opt(a.reason)))
     .bind(employee_id)
     .bind(contract.member_id)
     .bind(contract.branch_id)
@@ -703,8 +696,8 @@ fn sort_contracts(contracts: &mut [Contract], sort_by: Option<&str>, sort_order:
         "status" | "contract_status" | "contractStatus" => {
             contracts.sort_by(|a, b| a.contract_status.cmp(&b.contract_status))
         }
-        "start_date" | "startDate" => contracts.sort_by(|a, b| a.start_date.cmp(&b.start_date)),
-        "end_date" | "endDate" => contracts.sort_by(|a, b| a.end_date.cmp(&b.end_date)),
+        "start_date" | "startDate" => contracts.sort_by_key(|a| a.start_date),
+        "end_date" | "endDate" => contracts.sort_by_key(|a| a.end_date),
         "total_amount" | "totalAmount" => contracts.sort_by(|a, b| {
             a.total_amount.partial_cmp(&b.total_amount).unwrap_or(Ordering::Equal)
         }),
@@ -801,13 +794,13 @@ async fn ensure_plan_scope(state: &AppState, tenant_id: Uuid, plan_id: Uuid) -> 
 
 async fn ensure_exists(
     state: &AppState,
-    table: &str,
+    table: &'static str,
     tenant_id: Uuid,
     id: Uuid,
     field: &str,
 ) -> Result<(), AppError> {
     let sql = format!("select exists(select 1 from {table} where id = $1 and tenant_id = $2)");
-    let exists = sqlx::query_scalar::<_, bool>(&sql)
+    let exists = sqlx::query_scalar::<_, bool>(AssertSqlSafe(sql))
         .bind(id)
         .bind(tenant_id)
         .fetch_one(&state.db)

@@ -7,6 +7,7 @@ use axum::{
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::AssertSqlSafe;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -568,13 +569,13 @@ async fn ensure_branch_scope(pool: &PgPool, tenant_id: Uuid, branch_id: Uuid) ->
 
 async fn ensure_exists(
     pool: &PgPool,
-    table: &str,
+    table: &'static str,
     tenant_id: Uuid,
     id: Uuid,
     field: &str,
 ) -> Result<(), AppError> {
     let sql = format!("select exists(select 1 from {table} where id = $1 and tenant_id = $2)");
-    let exists = sqlx::query_scalar::<_, bool>(&sql)
+    let exists = sqlx::query_scalar::<_, bool>(AssertSqlSafe(sql))
         .bind(id)
         .bind(tenant_id)
         .fetch_one(pool)
@@ -721,7 +722,7 @@ fn check_in_matches_search(check_in: &CheckIn, search: &str) -> bool {
 fn sort_check_ins(check_ins: &mut [CheckIn], sort_by: Option<&str>, sort_order: Option<&str>) {
     match sort_by.unwrap_or("check_in_time") {
         "check_in_time" | "checkInTime" | "check_time" | "checkTime" => {
-            check_ins.sort_by(|a, b| a.check_in_time.cmp(&b.check_in_time))
+            check_ins.sort_by_key(|a| a.check_in_time)
         }
         "member_code" | "memberCode" => check_ins.sort_by(|a, b| {
             let left = a.member.as_ref().map(|member| member.member_code.as_str()).unwrap_or("");

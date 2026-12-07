@@ -7,6 +7,7 @@ use axum::{
 use chrono::NaiveDate;
 use serde::{ser::SerializeMap, Deserialize, Serialize, Serializer};
 use serde_json::Value;
+use sqlx::AssertSqlSafe;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -237,7 +238,7 @@ pub async fn list_employees(
         order by employees.created_at desc
         "#,
     );
-    let employees = sqlx::query_as::<_, Employee>(&employee_sql)
+    let employees = sqlx::query_as::<_, Employee>(AssertSqlSafe(employee_sql))
     .bind(tenant_id)
     .bind(branch_id)
     .bind(job_title_id)
@@ -284,7 +285,7 @@ pub async fn create_employee(
     ensure_user_scope(&state, tenant_id, payload.user_id).await?;
 
     let employee = sqlx::query_as::<_, Employee>(
-        &format!(
+        AssertSqlSafe(format!(
             r#"
             insert into employees (
                 id, user_id, branch_id, job_title_id, employee_code, full_name, phone, email,
@@ -298,7 +299,7 @@ pub async fn create_employee(
             {}
             "#,
             employee_returning_fields(),
-        ),
+        )),
     )
     .bind(payload.user_id)
     .bind(branch_id)
@@ -335,7 +336,7 @@ pub async fn update_employee(
     }
     ensure_user_scope(&state, tenant_id, payload.user_id).await?;
 
-    let employee = sqlx::query_as::<_, Employee>(&format!(
+    let employee = sqlx::query_as::<_, Employee>(AssertSqlSafe(format!(
         r#"
         update employees set
             user_id = coalesce($3, user_id),
@@ -357,7 +358,7 @@ pub async fn update_employee(
         {}
         "#,
         employee_returning_fields(),
-    ))
+    )))
     .bind(id)
     .bind(tenant_id)
     .bind(payload.user_id)
@@ -519,7 +520,7 @@ pub async fn delete_job_title(
 }
 
 async fn fetch_employee(state: &AppState, tenant_id: Uuid, id: Uuid) -> Result<Employee, AppError> {
-    sqlx::query_as::<_, Employee>(&employee_select("where employees.id = $1 and employees.tenant_id = $2"))
+    sqlx::query_as::<_, Employee>(AssertSqlSafe(employee_select("where employees.id = $1 and employees.tenant_id = $2")))
         .bind(id)
         .bind(tenant_id)
         .fetch_optional(&state.db)
@@ -551,9 +552,9 @@ async fn ensure_user_scope(state: &AppState, tenant_id: Uuid, user_id: Option<Uu
     ensure_exists(&state.db, "users", tenant_id, user_id, "user_id").await
 }
 
-async fn ensure_exists(pool: &sqlx::PgPool, table: &str, tenant_id: Uuid, id: Uuid, field: &str) -> Result<(), AppError> {
+async fn ensure_exists(pool: &sqlx::PgPool, table: &'static str, tenant_id: Uuid, id: Uuid, field: &str) -> Result<(), AppError> {
     let sql = format!("select exists(select 1 from {table} where id = $1 and tenant_id = $2)");
-    let exists = sqlx::query_scalar::<_, bool>(&sql)
+    let exists = sqlx::query_scalar::<_, bool>(AssertSqlSafe(sql))
         .bind(id)
         .bind(tenant_id)
         .fetch_one(pool)
@@ -561,7 +562,7 @@ async fn ensure_exists(pool: &sqlx::PgPool, table: &str, tenant_id: Uuid, id: Uu
     if exists { Ok(()) } else { Err(AppError::Validation(format!("{field} is invalid for this tenant"))) }
 }
 
-fn employee_select(tail: &str) -> String {
+fn employee_select(tail: &'static str) -> String {
     format!(
         r#"
         select

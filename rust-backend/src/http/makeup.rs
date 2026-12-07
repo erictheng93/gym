@@ -7,6 +7,7 @@ use axum::{
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::AssertSqlSafe;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -307,7 +308,7 @@ async fn fetch_request(state: &AppState, tenant_id: Uuid, id: Uuid) -> Result<Ma
 }
 
 async fn fetch_log(state: &AppState, tenant_id: Uuid, id: Uuid) -> Result<MakeupApprovalLogRow, AppError> {
-    sqlx::query_as::<_, MakeupApprovalLogRow>(&format!("{LOG_SELECT} and makeup_approval_logs.id = $3"))
+    sqlx::query_as::<_, MakeupApprovalLogRow>(AssertSqlSafe(format!("{LOG_SELECT} and makeup_approval_logs.id = $3")))
         .bind(tenant_id)
         .bind(None::<Uuid>)
         .bind(id)

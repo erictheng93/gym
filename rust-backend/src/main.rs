@@ -4127,7 +4127,7 @@ mod tests {
             format!("/api/attendances/{attendance_id}"),
             format!("/api/attendances?employee_id={employee_id}&attendance_date=2026-03-01"),
             format!("/api/hr/attendances/{attendance_id}"),
-            format!("/api/hr/attendances?startDate=2026-03-01&endDate=2026-03-01"),
+            "/api/hr/attendances?startDate=2026-03-01&endDate=2026-03-01".to_string(),
         ] {
             let response = app.clone().oneshot(
                 Request::builder().uri(uri)
@@ -4413,7 +4413,7 @@ mod tests {
             format!("/api/employee_shifts/{employee_shift_id}"),
             format!("/api/employee_shifts?shift_schedule_id={schedule_id}&effective_date_lte=2026-05-02"),
             format!("/api/hr/shift-schedules/{schedule_id}"),
-            format!("/api/hr/shift-schedules?status=active"),
+            "/api/hr/shift-schedules?status=active".to_string(),
             format!("/api/hr/employee-shifts/{employee_shift_id}"),
             "/api/hr/employee-shifts?startDate=2026-05-01&endDate=2026-05-02".to_string(),
         ] {

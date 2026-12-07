@@ -184,7 +184,7 @@ pub async fn update(
         ensure_employee_scope(&state, tenant_id, employee_id).await?;
     }
     let current = fetch_user(&state, tenant_id, id).await?;
-    let new_employee_id = payload.employee_id.clone().unwrap_or(current.employee_id);
+    let new_employee_id = payload.employee_id.unwrap_or(current.employee_id);
     sqlx::query(
         r#"
         update users set

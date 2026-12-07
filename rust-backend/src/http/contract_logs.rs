@@ -2,6 +2,7 @@ use axum::{extract::{Path, Query, State}, http::StatusCode, response::IntoRespon
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::AssertSqlSafe;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -289,7 +290,7 @@ async fn ensure_member_scope(
 
 async fn ensure_optional_scope(
     state: &AppState,
-    table: &str,
+    table: &'static str,
     tenant_id: Uuid,
     id: Option<Uuid>,
     field: &str,
@@ -298,7 +299,7 @@ async fn ensure_optional_scope(
         return Ok(());
     };
     let sql = format!("select exists(select 1 from {table} where id = $1 and tenant_id = $2)");
-    let exists = sqlx::query_scalar::<_, bool>(&sql)
+    let exists = sqlx::query_scalar::<_, bool>(AssertSqlSafe(sql))
         .bind(id)
         .bind(tenant_id)
         .fetch_one(&state.db)

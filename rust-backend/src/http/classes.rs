@@ -1,3 +1,4 @@
+use crate::validation::validate_positive;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -443,13 +444,6 @@ fn validate_update(payload: &UpdateClassRequest) -> Result<(), AppError> {
     Ok(())
 }
 
-fn validate_positive(field: &str, value: i32) -> Result<(), AppError> {
-    if value <= 0 {
-        return Err(AppError::Validation(format!("{field} must be greater than zero")));
-    }
-    Ok(())
-}
-
 async fn ensure_branch_scope(state: &AppState, tenant_id: Uuid, branch_id: Uuid) -> Result<(), AppError> {
     let exists = sqlx::query_scalar::<_, bool>(
         "select exists(select 1 from branches where id = $1 and tenant_id = $2)",
@@ -515,11 +509,11 @@ fn sort_classes(classes: &mut [GymClass], sort_by: Option<&str>, sort_order: Opt
     let mut sorted = true;
     match sort_by.unwrap_or("date_created") {
         "name" => classes.sort_by(|a, b| a.name.cmp(&b.name)),
-        "duration_minutes" | "durationMinutes" => classes.sort_by(|a, b| a.duration_minutes.cmp(&b.duration_minutes)),
-        "max_capacity" | "maxCapacity" => classes.sort_by(|a, b| a.max_capacity.cmp(&b.max_capacity)),
+        "duration_minutes" | "durationMinutes" => classes.sort_by_key(|a| a.duration_minutes),
+        "max_capacity" | "maxCapacity" => classes.sort_by_key(|a| a.max_capacity),
         "difficulty_level" | "difficultyLevel" => classes.sort_by(|a, b| a.difficulty_level.cmp(&b.difficulty_level)),
         "category" | "category_id" | "categoryId" => classes.sort_by(|a, b| a.category.cmp(&b.category)),
-        "is_active" | "isActive" => classes.sort_by(|a, b| a.is_active.cmp(&b.is_active)),
+        "is_active" | "isActive" => classes.sort_by_key(|a| a.is_active),
         _ => sorted = false,
     }
 
