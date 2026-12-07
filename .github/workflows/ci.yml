@@ -294,6 +294,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust-backend
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
       - name: Apply migrations
         run: |
           for migration in migrations/*.sql; do
