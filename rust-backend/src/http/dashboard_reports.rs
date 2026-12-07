@@ -1241,9 +1241,9 @@ pub async fn branch_performance_report(
     let total_check_ins = data.iter().map(|row| row["current_period"]["check_ins"].as_i64().unwrap_or(0)).sum::<i64>();
     let total_active_contracts = data.iter().map(|row| row["current_period"]["active_contracts"].as_i64().unwrap_or(0)).sum::<i64>();
 
-    let ranking_revenue = ranking(&data, "current_period", "revenue", false);
-    let ranking_growth = ranking(&data, "growth", "revenue_change", true);
-    let ranking_check_ins = ranking(&data, "current_period", "check_ins", false);
+    let ranking_revenue = ranking(&data, "current_period", "revenue");
+    let ranking_growth = ranking(&data, "growth", "revenue_change");
+    let ranking_check_ins = ranking(&data, "current_period", "check_ins");
     data.sort_by_key(|row| row["rank"].as_u64().unwrap_or(0));
 
     Ok((StatusCode::OK, Json(json!({
@@ -1692,7 +1692,7 @@ fn percentage(value: f64, total: f64) -> f64 {
     }
 }
 
-fn ranking(data: &[serde_json::Value], section: &str, field: &str, descending_absent_ok: bool) -> Vec<serde_json::Value> {
+fn ranking(data: &[serde_json::Value], section: &str, field: &str) -> Vec<serde_json::Value> {
     let mut rows = data
         .iter()
         .map(|row| {
@@ -1707,7 +1707,7 @@ fn ranking(data: &[serde_json::Value], section: &str, field: &str, descending_ab
             json!({
                 "branch_id": branch_id,
                 "branch_name": branch_name,
-                "value": if descending_absent_ok { value } else { value },
+                "value": value,
                 "rank": index + 1
             })
         })
@@ -1718,14 +1718,14 @@ fn require_tenant(auth: &AuthContext) -> Result<Uuid, AppError> {
     auth.user.tenant_id.ok_or(AppError::Unauthorized)
 }
 
-async fn scalar_i64_branch(state: &AppState, sql: &str, tenant_id: Uuid, branch_id: Option<Uuid>) -> Result<i64, AppError> {
+async fn scalar_i64_branch(state: &AppState, sql: &'static str, tenant_id: Uuid, branch_id: Option<Uuid>) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar::<_, i64>(sql).bind(tenant_id).bind(branch_id).fetch_one(&state.db).await?)
 }
 
-async fn scalar_i64_range_branch(state: &AppState, sql: &str, tenant_id: Uuid, start: NaiveDate, end: NaiveDate, branch_id: Option<Uuid>) -> Result<i64, AppError> {
+async fn scalar_i64_range_branch(state: &AppState, sql: &'static str, tenant_id: Uuid, start: NaiveDate, end: NaiveDate, branch_id: Option<Uuid>) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar::<_, i64>(sql).bind(tenant_id).bind(start).bind(end).bind(branch_id).fetch_one(&state.db).await?)
 }
 
-async fn scalar_f64_range_branch(state: &AppState, sql: &str, tenant_id: Uuid, start: NaiveDate, end: NaiveDate, branch_id: Option<Uuid>) -> Result<f64, AppError> {
+async fn scalar_f64_range_branch(state: &AppState, sql: &'static str, tenant_id: Uuid, start: NaiveDate, end: NaiveDate, branch_id: Option<Uuid>) -> Result<f64, AppError> {
     Ok(sqlx::query_scalar::<_, f64>(sql).bind(tenant_id).bind(start).bind(end).bind(branch_id).fetch_one(&state.db).await?)
 }

@@ -7,6 +7,7 @@ use axum::{
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::AssertSqlSafe;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -506,7 +507,7 @@ pub async fn apply_coupon(auth: AuthContext, State(state): State<AppState>, Json
     let member_id = uuid_value(&payload, "member_id").ok_or_else(|| AppError::Validation("member_id is required".into()))?;
     let mut tx = state.db.begin().await?;
     let sql = format!("{COUPON_SELECT_ONE} for no key update of c");
-    let coupon = sqlx::query_as::<_, CouponRow>(&sql).bind(tenant_id).bind(coupon_id)
+    let coupon = sqlx::query_as::<_, CouponRow>(AssertSqlSafe(sql)).bind(tenant_id).bind(coupon_id)
         .fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
     if !coupon.is_valid || !member_has_coupon_uses(&mut *tx, &coupon, member_id).await? {
         return Err(AppError::Validation("coupon is no longer available".into()));

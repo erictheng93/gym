@@ -596,7 +596,7 @@ fn json_field_contains(value: Option<&Value>, field: &str, search: &str) -> bool
 
 fn sort_payments(payments: &mut [Payment], sort_by: Option<&str>, sort_order: Option<&str>) {
     match sort_by.unwrap_or("payment_date") {
-        "payment_date" | "paymentDate" => payments.sort_by(|a, b| a.payment_date.cmp(&b.payment_date)),
+        "payment_date" | "paymentDate" => payments.sort_by_key(|a| a.payment_date),
         "amount" => payments.sort_by(|a, b| a.amount.partial_cmp(&b.amount).unwrap_or(Ordering::Equal)),
         "receipt_no" | "receiptNo" => payments.sort_by(|a, b| a.receipt_no.cmp(&b.receipt_no)),
         "payment_method" | "paymentMethod" => payments.sort_by(|a, b| a.payment_method.cmp(&b.payment_method)),

@@ -1,3 +1,4 @@
+use crate::validation::validate_positive;
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -8,6 +9,7 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde::de::{self, Deserializer};
 use serde_json::{json, Value};
+use sqlx::AssertSqlSafe;
 use sqlx::{FromRow, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -1484,9 +1486,9 @@ async fn ensure_member_scope(pool: &mut PgConnection, tenant_id: Uuid, member_id
     ensure_exists(pool, "members", tenant_id, member_id, "memberId").await
 }
 
-async fn ensure_exists(pool: impl sqlx::PgExecutor<'_>, table: &str, tenant_id: Uuid, id: Uuid, field: &str) -> Result<(), AppError> {
+async fn ensure_exists(pool: impl sqlx::PgExecutor<'_>, table: &'static str, tenant_id: Uuid, id: Uuid, field: &str) -> Result<(), AppError> {
     let sql = format!("select exists(select 1 from {table} where id = $1 and tenant_id = $2)");
-    let exists = sqlx::query_scalar::<_, bool>(&sql)
+    let exists = sqlx::query_scalar::<_, bool>(AssertSqlSafe(sql))
         .bind(id)
         .bind(tenant_id)
         .fetch_one(pool)
@@ -1497,13 +1499,6 @@ async fn ensure_exists(pool: impl sqlx::PgExecutor<'_>, table: &str, tenant_id: 
 fn validate_times(start_time: NaiveTime, end_time: NaiveTime) -> Result<(), AppError> {
     if end_time <= start_time {
         return Err(AppError::Validation("endTime must be after startTime".into()));
-    }
-    Ok(())
-}
-
-fn validate_positive(field: &str, value: i32) -> Result<(), AppError> {
-    if value <= 0 {
-        return Err(AppError::Validation(format!("{field} must be greater than zero")));
     }
     Ok(())
 }
@@ -1628,10 +1623,10 @@ fn sort_schedules(schedules: &mut [ClassSchedule], sort_by: Option<&str>, sort_o
         "day_of_week" | "dayOfWeek" => schedules.sort_by(|a, b| {
             a.day_of_week.cmp(&b.day_of_week).then(a.start_time.cmp(&b.start_time))
         }),
-        "start_time" | "startTime" => schedules.sort_by(|a, b| a.start_time.cmp(&b.start_time)),
-        "end_time" | "endTime" => schedules.sort_by(|a, b| a.end_time.cmp(&b.end_time)),
-        "max_capacity" | "maxCapacity" => schedules.sort_by(|a, b| a.max_capacity.cmp(&b.max_capacity)),
-        "is_recurring" | "isRecurring" => schedules.sort_by(|a, b| a.is_recurring.cmp(&b.is_recurring)),
+        "start_time" | "startTime" => schedules.sort_by_key(|a| a.start_time),
+        "end_time" | "endTime" => schedules.sort_by_key(|a| a.end_time),
+        "max_capacity" | "maxCapacity" => schedules.sort_by_key(|a| a.max_capacity),
+        "is_recurring" | "isRecurring" => schedules.sort_by_key(|a| a.is_recurring),
         _ => {}
     }
     if sort_order.map(|value| value.eq_ignore_ascii_case("desc")).unwrap_or(false) {
@@ -1644,11 +1639,11 @@ fn sort_sessions(sessions: &mut [ClassSession], sort_by: Option<&str>, sort_orde
         "session_date" | "sessionDate" => sessions.sort_by(|a, b| {
             a.session_date.cmp(&b.session_date).then(a.start_time.cmp(&b.start_time))
         }),
-        "start_time" | "startTime" => sessions.sort_by(|a, b| a.start_time.cmp(&b.start_time)),
-        "end_time" | "endTime" => sessions.sort_by(|a, b| a.end_time.cmp(&b.end_time)),
+        "start_time" | "startTime" => sessions.sort_by_key(|a| a.start_time),
+        "end_time" | "endTime" => sessions.sort_by_key(|a| a.end_time),
         "session_status" | "sessionStatus" => sessions.sort_by(|a, b| a.session_status.cmp(&b.session_status)),
-        "current_count" | "currentCount" => sessions.sort_by(|a, b| a.current_count.cmp(&b.current_count)),
-        "max_capacity" | "maxCapacity" => sessions.sort_by(|a, b| a.max_capacity.cmp(&b.max_capacity)),
+        "current_count" | "currentCount" => sessions.sort_by_key(|a| a.current_count),
+        "max_capacity" | "maxCapacity" => sessions.sort_by_key(|a| a.max_capacity),
         _ => {}
     }
     if sort_order.map(|value| value.eq_ignore_ascii_case("desc")).unwrap_or(false) {
@@ -1658,9 +1653,9 @@ fn sort_sessions(sessions: &mut [ClassSession], sort_by: Option<&str>, sort_orde
 
 fn sort_bookings(bookings: &mut [Booking], sort_by: Option<&str>, sort_order: Option<&str>) {
     match sort_by.unwrap_or("booked_at") {
-        "booked_at" | "bookedAt" => bookings.sort_by(|a, b| a.booked_at.cmp(&b.booked_at)),
+        "booked_at" | "bookedAt" => bookings.sort_by_key(|a| a.booked_at),
         "booking_status" | "bookingStatus" => bookings.sort_by(|a, b| a.booking_status.cmp(&b.booking_status)),
-        "waitlist_position" | "waitlistPosition" => bookings.sort_by(|a, b| a.waitlist_position.cmp(&b.waitlist_position)),
+        "waitlist_position" | "waitlistPosition" => bookings.sort_by_key(|a| a.waitlist_position),
         _ => {}
     }
     if !sort_order.map(|value| value.eq_ignore_ascii_case("asc")).unwrap_or(false) {

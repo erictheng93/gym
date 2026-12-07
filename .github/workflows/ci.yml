@@ -265,6 +265,50 @@ jobs:
           bun run migrate:up
           bunx vitest run
 
+  rust-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: rust-backend
+    services:
+      postgres:
+        image: postgis/postgis:17-3.4
+        env:
+          POSTGRES_USER: gym_nexus
+          # Throwaway runner-local container: no password needed
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: gym_nexus
+        ports: ['15432:5432']
+        options: >-
+          --health-cmd "pg_isready -U gym_nexus"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://gym_nexus@localhost:15432/gym_nexus
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-backend
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+      - name: Apply migrations
+        run: |
+          for migration in migrations/*.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$migration" >/dev/null
+          done
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # DB-backed tests are gated behind RUN_DB_TESTS; they need the migrated schema above.
+      - run: cargo test --locked
+        env:
+          RUN_DB_TESTS: '1'
+
   # Build the production images and start them: install/symlink/dependency
   # problems in images often only show up at startup, not at build time.
   docker:

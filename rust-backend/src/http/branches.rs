@@ -226,5 +226,5 @@ fn require_tenant(auth: &AuthContext) -> Result<Uuid, AppError> {
 
 fn code_from_name(name: &str) -> String {
     let code: String = name.chars().filter(|ch| ch.is_ascii_alphanumeric()).take(12).collect();
-    if code.is_empty() { format!("BR{}", Uuid::new_v4().simple().to_string()[..8].to_string()) } else { code.to_uppercase() }
+    if code.is_empty() { format!("BR{}", &Uuid::new_v4().simple().to_string()[..8]) } else { code.to_uppercase() }
 }

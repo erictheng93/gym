@@ -8,8 +8,8 @@ pub fn required_text(field: &str, value: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-pub fn positive_u32(field: &str, value: u32) -> Result<(), AppError> {
-    if value == 0 {
+pub fn validate_positive(field: &str, value: i32) -> Result<(), AppError> {
+    if value <= 0 {
         return Err(AppError::Validation(format!("{field} must be greater than zero")));
     }
 
@@ -36,7 +36,7 @@ mod tests {
 
     #[test]
     fn rejects_zero_positive_number() {
-        let result = positive_u32("limit", 0);
+        let result = validate_positive("limit", 0);
 
         assert!(result.is_err());
     }

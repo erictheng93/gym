@@ -7,6 +7,7 @@ use axum::{
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::AssertSqlSafe;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -686,9 +687,9 @@ async fn fetch_measurements(
         .map_err(AppError::from)
 }
 
-async fn delete_owned(state: &AppState, table: &str, member_id: Uuid, id: Uuid) -> Result<(), AppError> {
+async fn delete_owned(state: &AppState, table: &'static str, member_id: Uuid, id: Uuid) -> Result<(), AppError> {
     let sql = format!("delete from {table} where id = $1 and member_id = $2");
-    let affected = sqlx::query(&sql)
+    let affected = sqlx::query(AssertSqlSafe(sql))
         .bind(id)
         .bind(member_id)
         .execute(&state.db)

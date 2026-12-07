@@ -791,7 +791,8 @@ fn normalize_member_booking_status_filter(status: String) -> String {
 pub(crate) fn make_member_token(state: &AppState, member_id: Uuid, tenant_id: Option<Uuid>, branch_id: Uuid) -> Result<String, AppError> {
     let iat = get_current_timestamp();
     let claims = MemberClaims { sub: member_id, tenant_id, branch_id, iat, exp: iat + state.jwt_ttl_seconds };
-    encode(&Header::default(), &claims, &EncodingKey::from_secret(state.jwt_secret.as_bytes()))
+    let key = EncodingKey::from_secret(state.jwt_secret.as_bytes()).map_err(|_| AppError::Unauthorized)?;
+    encode(&Header::new(Algorithm::HS256), &claims, &key)
         .map_err(|_| AppError::Unauthorized)
 }
 
@@ -814,7 +815,8 @@ pub(crate) async fn refresh_member_token(state: &AppState, token: &str) -> Resul
 fn decode_member_token(secret: &str, token: &str) -> Result<MemberClaims, AppError> {
     let mut validation = Validation::new(Algorithm::HS256);
     validation.validate_exp = true;
-    decode::<MemberClaims>(token, &DecodingKey::from_secret(secret.as_bytes()), &validation)
+    let key = DecodingKey::from_secret(secret.as_bytes()).map_err(|_| AppError::Unauthorized)?;
+    decode::<MemberClaims>(token, &key, &validation)
         .map(|data| data.claims)
         .map_err(|_| AppError::Unauthorized)
 }
