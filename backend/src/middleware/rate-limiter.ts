@@ -1,4 +1,6 @@
 import { MiddlewareHandler, Context } from 'hono';
+import { normalizeMemberPhone } from '../utils/phone.js';
+import { createHash } from 'node:crypto';
 import { getClientIp } from './client-ip.js';
 
 interface RateLimitEntry {
@@ -56,7 +58,7 @@ function startCleanup() {
 export interface RateLimitOptions {
   windowMs?: number;
   max?: number;
-  keyGenerator?: (c: Context) => string;
+  keyGenerator?: (c: Context) => string | Promise<string>;
   message?: string;
 }
 
@@ -72,18 +74,21 @@ export function limitMax(productionMax: number, env: Record<string, string | und
   return relaxed ? 100 : productionMax;
 }
 
+let nextLimiterId = 0;
+
 export function rateLimiter(options: RateLimitOptions = {}): MiddlewareHandler {
   const {
     windowMs = 60 * 1000,
     max = 100,
-    keyGenerator = (c) => `rate:${getClientIp(c)}`,
+    keyGenerator = getClientIp,
     message = '請求過於頻繁，請稍後再試',
   } = options;
 
+  const limiterId = nextLimiterId++;
   startCleanup();
 
   return async (c, next) => {
-    const key = keyGenerator(c);
+    const key = `${limiterId}:${await keyGenerator(c)}`;
     const now = Date.now();
 
     let entry = rateLimitStore.get(key);
@@ -122,7 +127,21 @@ export const strictRateLimiter = rateLimiter({
 });
 
 export const authRateLimiter = rateLimiter({
-  windowMs: 15 * 60 * 1000,
-  max: limitMax(5),
-  message: '登入嘗試過多，請 15 分鐘後再試',
+  windowMs: 60_000,
+  max: limitMax(30),
+  message: '登入嘗試過於頻繁，請稍後再試',
 });
+
+// Runs after login validation. Keep the IP budget as well as this account budget.
+export function accountLoginLimiter(fields: string[], max: number) {
+  return rateLimiter({
+    windowMs: 60_000,
+    max: limitMax(max),
+    keyGenerator: async c => {
+      const body = await c.req.json<Record<string, string>>();
+      const identifier = fields.map(field => body[field]).find(Boolean)!.trim().toLowerCase();
+      const account = /^[+0-9() -]/.test(identifier) ? normalizeMemberPhone(identifier) : identifier;
+      return createHash('sha256').update(JSON.stringify([getClientIp(c), body.tenantSlug, account])).digest('hex');
+    },
+  });
+}

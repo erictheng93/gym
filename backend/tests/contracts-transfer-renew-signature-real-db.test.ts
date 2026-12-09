@@ -4,17 +4,20 @@ import { hash } from '@node-rs/argon2';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, contracts, contractLogs, payments, members, membershipPlans, files, users, sessions, bookings, classSessions, notifications } from '../src/db/index.js';
+import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { fileService } from '../src/services/files.js';
-import { localToday } from '../src/utils/report-dates.js';
-import { generateContractHtml } from '../src/services/pdf.js';
+import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
+import { closeBrowser, generateContractHtml } from '../src/services/pdf.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
   authRequest,
+  memberAuthRequest,
   TEST_TENANT_ID,
   TEST_TENANT_B_ID,
   TEST_BRANCH_ID,
+  TEST_EMPLOYEE_ID,
   TEST_MEMBER_ID,
   TEST_PLAN_ID,
   TEST_CONTRACT_B_ID,
@@ -85,9 +88,9 @@ const MANAGER_ID = crypto.randomUUID();
 const STAFF_ID = crypto.randomUUID();
 const PASSWORD = 'PlanTest123!';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const today = () => new Date().toISOString().slice(0, 10);
-const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
+const today = localToday;
+const renewalStart = addMonths(today().slice(0, 7) + '-01', 4);
+const futureEnd = addDays(renewalStart, -1);
 
 type Status = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'CANCELLED';
 
@@ -102,9 +105,9 @@ async function createContract(opts: {
     planId: opts.planId ?? TRANSFER_TIME_PLAN_ID,
     branchId: TEST_BRANCH_ID,
     tenantId: TEST_TENANT_ID,
-    startDate: '2026-01-01',
-    originalEndDate: opts.endDate ?? '2027-03-31',
-    endDate: opts.endDate ?? '2027-03-31',
+    startDate: addDays(today(), -30),
+    originalEndDate: opts.endDate ?? futureEnd,
+    endDate: opts.endDate ?? futureEnd,
     status: opts.status ?? 'ACTIVE',
     remainingCounts: opts.remainingCounts ?? null,
     totalAmount: '3000',
@@ -122,7 +125,7 @@ const transferredFrom = (id: string) => db.select().from(contracts).where(eq(con
 
 async function createUser(id: string, email: string, role: 'staff' | 'manager') {
   await db.insert(users).values({
-    id, email, passwordHash: await hash(PASSWORD), role, tenantId: TEST_TENANT_ID, isActive: true, emailVerified: true,
+    id, email, passwordHash: await hash(PASSWORD), role, employeeId: TEST_EMPLOYEE_ID, tenantId: TEST_TENANT_ID, isActive: true, emailVerified: true,
   });
   const res = await app.request('/api/auth/login', {
     method: 'POST',
@@ -173,6 +176,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
   });
 
   afterAll(async () => {
+    await closeBrowser();
     const tenantContracts = db.select({ id: contracts.id }).from(contracts).where(eq(contracts.tenantId, TEST_TENANT_ID));
     await db.delete(payments).where(inArray(payments.contractId, tenantContracts));
     await db.delete(contractLogs).where(inArray(contractLogs.contractId, tenantContracts));
@@ -203,8 +207,8 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
         branchId: TEST_BRANCH_ID,
         status: 'ACTIVE',
         startDate: today(),
-        endDate: '2027-03-31',
-        originalEndDate: '2027-03-31',
+        endDate: futureEnd,
+        originalEndDate: futureEnd,
         remainingCounts: 7,
         totalAmount: '0.00',
         paidAmount: '300.00',
@@ -363,7 +367,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       const res = await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID });
       expect(res.status).toBe(201);
       const [created] = await transferredFrom(id);
-      expect(created).toMatchObject({ remainingCounts: null, totalAmount: '0.00', paymentStatus: 'PAID', endDate: '2027-03-31' });
+      expect(created).toMatchObject({ remainingCounts: null, totalAmount: '0.00', paymentStatus: 'PAID', endDate: futureEnd });
       expect(await paymentsOf(created!.id)).toHaveLength(0);
     });
 
@@ -379,7 +383,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       ['a plan that does not allow transfer', { planId: TEST_PLAN_ID }, RECIPIENT_ID, '不允許轉讓'],
       ['a PAUSED contract', { status: 'PAUSED' as const }, RECIPIENT_ID, '有效狀態'],
       ['a DRAFT contract', { status: 'DRAFT' as const }, RECIPIENT_ID, '有效狀態'],
-      ['a contract past its end date', { endDate: '2020-01-01' }, RECIPIENT_ID, '到期'],
+      ['a contract past its end date', { endDate: addDays(today(), -10) }, RECIPIENT_ID, '到期'],
       ['the same member', {}, TEST_MEMBER_ID, '原會員'],
       ['a BANNED recipient', {}, BANNED_ID, '受讓會員狀態'],
     ])('rejects %s with 400 and changes nothing', async (_name, opts, toMemberId, error) => {
@@ -433,7 +437,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
   // ---------------------------------------------------------------------------
   describe('POST /api/contracts/:id/renew (decision 3)', () => {
     it('TIME_BASED: DRAFT at the current plan price, from the day after the old end date, old contract untouched', async () => {
-      const id = await createContract({ planId: TRANSFER_TIME_PLAN_ID, endDate: '2027-03-31' });
+      const id = await createContract({ planId: TRANSFER_TIME_PLAN_ID, endDate: futureEnd });
       await db.update(membershipPlans).set({ price: '4800' }).where(eq(membershipPlans.id, TRANSFER_TIME_PLAN_ID));
       const before = await getContract(id);
 
@@ -445,9 +449,9 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
         memberId: TEST_MEMBER_ID,
         planId: TRANSFER_TIME_PLAN_ID,
         status: 'DRAFT',
-        startDate: '2027-04-01',
-        endDate: '2027-07-01',
-        originalEndDate: '2027-07-01',
+        startDate: renewalStart,
+        endDate: addMonths(renewalStart, 3),
+        originalEndDate: addMonths(renewalStart, 3),
         remainingCounts: null,
         totalAmount: '4800.00',
         paymentStatus: 'UNPAID',
@@ -461,15 +465,15 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
     });
 
     it('COUNT_BASED: class counts from the plan and one year of validity, like create', async () => {
-      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, endDate: '2027-03-31', remainingCounts: 2 });
+      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, endDate: futureEnd, remainingCounts: 2 });
       const res = await post(`/api/contracts/${id}/renew`);
       expect(res.status).toBe(201);
       const { data } = await res.json();
-      expect(data).toMatchObject({ status: 'DRAFT', startDate: '2027-04-01', endDate: '2028-04-01', remainingCounts: 10, totalAmount: '8000.00' });
+      expect(data).toMatchObject({ status: 'DRAFT', startDate: renewalStart, endDate: addMonths(renewalStart, 12), remainingCounts: 10, totalAmount: '8000.00' });
     });
 
     it('starts today when the old contract has expired', async () => {
-      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, status: 'EXPIRED', endDate: '2025-06-30' });
+      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, status: 'EXPIRED', endDate: addDays(today(), -10) });
       const res = await post(`/api/contracts/${id}/renew`);
       expect(res.status).toBe(201);
       const { data } = await res.json();
@@ -478,7 +482,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
     });
 
     it('returns 409 with the existing draft instead of creating a second one', async () => {
-      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, endDate: '2027-05-31' });
+      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, endDate: futureEnd });
       const first = await (await post(`/api/contracts/${id}/renew`)).json();
       const second = await post(`/api/contracts/${id}/renew`);
       expect(second.status).toBe(409);
@@ -510,7 +514,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
 
   // ---------------------------------------------------------------------------
   describe('POST /api/contracts/:id/resume (decision 4: early resume)', () => {
-    const E = '2027-03-31';
+    const E = futureEnd;
     const pause = (id: string, startOffset: number, endOffset: number) =>
       post(`/api/contracts/${id}/pause`, { startDate: addDays(today(), startOffset), endDate: addDays(today(), endOffset) });
 
@@ -572,7 +576,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
 
   // ---------------------------------------------------------------------------
   describe('POST /api/contracts/:id/signature (decision 5)', () => {
-    const sign = (id: string, image = PNG_DATA_URL, token = staffToken) => post(`/api/contracts/${id}/signature`, { image }, token);
+    const sign = (id: string, image = PNG_DATA_URL, token = staffToken) => post(`/api/contracts/${id}/signature`, { image, representativeImage: PNG_DATA_URL }, token);
 
     it('stores the PNG in tenant-scoped storage, points digital_signature at it, and unlocks activation', async () => {
       const id = await createContract({ status: 'DRAFT' });
@@ -583,7 +587,19 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect(res.status).toBe(200);
       const contract = await getContract(id);
       expect(contract.digitalSignature).toBeTruthy();
+      expect(contract.contractPdf).toBeTruthy();
+      const archive = await fileService.getContent(contract.contractPdf!, TEST_TENANT_ID);
+      expect(archive?.data.subarray(0, 4).toString()).toBe('%PDF');
       expect(contract.termsAccepted).toBe(true);
+      const pdfUrl = `/api/member/contracts/${id}/pdf`;
+      const memberPdf = await memberAuthRequest(pdfUrl);
+      expect(memberPdf.status).toBe(200);
+      expect(Buffer.from(await memberPdf.arrayBuffer())).toEqual(archive!.data);
+      const other = generateMemberTokens({ id: RECIPIENT_ID, memberCode: `PNR${RECIPIENT_ID.slice(0, 6)}`, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID });
+      expect((await memberAuthRequest(pdfUrl, { token: other.accessToken })).status).toBe(404);
+      expect((await memberAuthRequest(`/api/member/contracts/${TEST_CONTRACT_B_ID}/pdf`)).status).toBe(404);
+      const rejectedDelete = await authRequest(`/api/files/${contract.contractPdf}`, { method: 'DELETE', token: adminToken });
+      expect(rejectedDelete.status).toBe(409);
       const [file] = await db.select().from(files).where(eq(files.id, contract.digitalSignature!));
       expect(file).toMatchObject({ tenantId: TEST_TENANT_ID, mimeType: 'image/png', folder: 'contract-signatures', uploadedBy: STAFF_ID });
       expect(file!.storageKey.startsWith(`${TEST_TENANT_ID}/contract-signatures/`)).toBe(true);
@@ -606,6 +622,18 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect(res.status).toBe(409);
       expect(await db.select().from(files).where(eq(files.id, signatureId))).toHaveLength(1);
       expect(r2.objects.has(file!.storageKey)).toBe(true);
+    });
+
+    it('requires both signatures, and preserves a legacy member signature when the representative countersigns', async () => {
+      const id = await createContract({ status: 'DRAFT' });
+      expect((await post(`/api/contracts/${id}/signature`, { image: PNG_DATA_URL }, staffToken)).status).toBe(400);
+      const saved = await fileService.upload({ name: 'legacy.png', type: 'image/png', size: Buffer.from(PNG_BASE64, 'base64').length,
+        data: new Uint8Array(Buffer.from(PNG_BASE64, 'base64')).buffer }, { folder: 'contract-signatures', tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID });
+      await db.update(contracts).set({ status: 'ACTIVE', digitalSignature: saved!.id }).where(eq(contracts.id, id));
+      expect((await memberAuthRequest(`/api/member/contracts/${id}/pdf`)).status).toBe(404);
+      expect((await sign(id)).status).toBe(400);
+      expect((await post(`/api/contracts/${id}/signature`, { representativeImage: PNG_DATA_URL }, staffToken)).status).toBe(200);
+      expect(await getContract(id)).toMatchObject({ digitalSignature: saved!.id, contractPdf: expect.any(String) });
     });
 
     it('lets a DRAFT be re-signed', async () => {
@@ -631,6 +659,7 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
 
     it.each([
       ['not a data URL', 'https://evil.test/a.png'],
+      ['truncated PNG', `data:image/png;base64,${Buffer.from(PNG_BASE64, 'base64').subarray(0, 32).toString('base64')}`],
       ['not PNG', `data:image/png;base64,${Buffer.from('GIF89a-not-a-png').toString('base64')}`],
       ['too large', `data:image/png;base64,${Buffer.concat([Buffer.from(PNG_BASE64, 'base64'), Buffer.alloc(600 * 1024)]).toString('base64')}`],
     ])('rejects an image that is %s with 400', async (_name, image) => {
@@ -667,8 +696,9 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
     };
 
     it('embeds the signature as a data: image above the member signature line', () => {
-      const html = generateContractHtml({ ...base, signatureDataUri: PNG_DATA_URL });
+      const html = generateContractHtml({ ...base, signatureDataUri: PNG_DATA_URL, representativeDataUri: PNG_DATA_URL });
       expect(html).toContain(`<img class="signature-image" src="${PNG_DATA_URL}" alt="會員簽名">`);
+      expect(html).toContain(`<img class="signature-image" src="${PNG_DATA_URL}" alt="健身房代表簽名">`);
     });
 
     it('renders no image for an unsigned contract', () => {

@@ -1,11 +1,13 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, pushSubscriptions } from '../db/index.js';
 import { eq, and } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax, getClientIp } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
-import { pushService } from '../services/push.js';
+import { subscribeSchema, registerPush, hasPushSubscription, endpointSchema } from '../services/push-subscriptions.js';
+import { getSystemSettings } from '../services/system-settings.js';
+import { parsePushEndpoint, pushService } from '../services/push.js';
 
 // =============================================================================
 // MEMBER PUSH NOTIFICATION ROUTES
@@ -18,10 +20,6 @@ const app = new Hono<{ Variables: MemberVariables }>();
 // -----------------------------------------------------------------------------
 // Hoisted Query Projections
 // -----------------------------------------------------------------------------
-
-const PUSH_SUBSCRIPTION_ID_SELECT = {
-  id: pushSubscriptions.id,
-};
 
 const PUSH_SUBSCRIPTION_LIST_SELECT = {
   id: pushSubscriptions.id,
@@ -37,15 +35,6 @@ const PUSH_SUBSCRIPTION_LIST_SELECT = {
 // -----------------------------------------------------------------------------
 // Validation Schemas
 // -----------------------------------------------------------------------------
-
-const subscribeSchema = z.object({
-  endpoint: z.string().url('請提供有效的推播端點'),
-  keys: z.object({
-    p256dh: z.string().min(1, '請提供 p256dh key'),
-    auth: z.string().min(1, '請提供 auth key'),
-  }),
-  userAgent: z.string().optional(),
-});
 
 const preferencesSchema = z.object({
   notifyBookingReminder: z.boolean().optional(),
@@ -78,6 +67,7 @@ app.get('/vapid-public-key', async (c) => {
 
 // Apply auth middleware for authenticated routes
 app.use('/subscribe', memberAuthMiddleware, requireMember);
+app.use('/status', memberAuthMiddleware, requireMember);
 app.use('/unsubscribe', memberAuthMiddleware, requireMember);
 app.use('/subscriptions', memberAuthMiddleware, requireMember);
 app.use('/preferences', memberAuthMiddleware, requireMember);
@@ -92,56 +82,19 @@ app.post(
   zValidator('json', subscribeSchema),
   async (c) => {
     const memberInfo = c.get('member')!;
-    const { endpoint, keys, userAgent } = c.req.valid('json');
-
-    // Check if subscription already exists
-    const [existingSubscription] = await db
-      .select(PUSH_SUBSCRIPTION_ID_SELECT)
-      .from(pushSubscriptions)
-      .where(eq(pushSubscriptions.endpoint, endpoint))
-      .limit(1);
-
-    if (existingSubscription) {
-      // Update existing subscription
-      await db
-        .update(pushSubscriptions)
-        .set({
-          memberId: memberInfo.id,
-          p256dh: keys.p256dh,
-          auth: keys.auth,
-          userAgent: userAgent || null,
-          isActive: true,
-          errorCount: 0,
-          updatedAt: new Date(),
-        })
-        .where(eq(pushSubscriptions.id, existingSubscription.id));
-
-      return c.json({
-        success: true,
-        message: '推播訂閱已更新',
-      });
-    }
-
-    // Create new subscription
-    await db.insert(pushSubscriptions).values({
-      memberId: memberInfo.id,
-      endpoint,
-      p256dh: keys.p256dh,
-      auth: keys.auth,
-      userAgent: userAgent || null,
-      isActive: true,
-    });
-
-    return c.json({
-      success: true,
-      message: '推播訂閱成功',
-    });
+    const message = await registerPush(c.req.valid('json'), { memberId: memberInfo.id, userId: null, tenantId: memberInfo.tenantId });
+    return c.json({ success: true, message });
   }
 );
 
 // -----------------------------------------------------------------------------
 // DELETE /api/member/push/unsubscribe - Unsubscribe from push notifications
 // -----------------------------------------------------------------------------
+
+app.post('/status', zValidator('json', endpointSchema), async c => {
+  const active = await hasPushSubscription(c.req.valid('json').endpoint, { memberId: c.get('member')!.id });
+  return c.json({ active });
+});
 
 app.delete('/unsubscribe', async (c) => {
   const memberInfo = c.get('member')!;
@@ -185,8 +138,7 @@ app.get('/subscriptions', async (c) => {
     data: {
       subscriptions: subscriptions.map(sub => ({
         id: sub.id,
-        // Only show partial endpoint for privacy
-        endpoint: sub.endpoint.substring(0, 50) + '...',
+        endpoint: parsePushEndpoint(sub.endpoint)?.origin ?? null,
         userAgent: sub.userAgent,
         isActive: sub.isActive,
         preferences: {
@@ -251,10 +203,13 @@ app.post(
   async (c) => {
     const memberInfo = c.get('member')!;
 
+    if (!(await getSystemSettings(memberInfo.tenantId)).notificationSettings.pushEnabled) {
+      return c.json({ success: false, error: '此健身房已關閉推播通知' }, 409);
+    }
     const sent = await pushService.sendToMember(memberInfo.id, {
       title: '測試通知',
       body: '這是一則測試推播通知',
-      icon: '/icon-192.png',
+      icon: '/icons/icon-192x192.png',
       data: {
         type: 'test',
         timestamp: Date.now(),

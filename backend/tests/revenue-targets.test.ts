@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { hash } from '@node-rs/argon2';
 import app from '../src/app.js';
-import { db, tenants, branches, users, sessions, members, membershipPlans, contracts, payments, revenueTargets } from '../src/db/index.js';
+import { db, tenants, branches, employees, jobTitles, users, sessions, members, membershipPlans, contracts, payments, revenueTargets } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
 
 // Revenue targets (/api/admin/dashboard/revenue-targets): tenant W (two branches)
@@ -22,6 +22,8 @@ const X = id();
 const X1 = id();
 const ADMIN = id();
 const MANAGER = id();
+const MANAGER_EMPLOYEE = id();
+const MANAGER_TITLE = id();
 const STAFF = id();
 const XADMIN = id();
 const M1 = id();
@@ -80,6 +82,12 @@ beforeAll(async () => {
     user(STAFF, 'staff', W, 'staff'),
     user(XADMIN, 'admin', X, 'xadmin'),
   ]);
+  await db.insert(jobTitles).values({ id: MANAGER_TITLE, name: '店長', code: 'MANAGER', tenantId: W });
+  await db.insert(employees).values({
+    id: MANAGER_EMPLOYEE, fullName: '測試店長', employeeCode: `mgr-${suffix}`, branchId: W2,
+    tenantId: W, jobTitleId: MANAGER_TITLE, employmentType: 'FULL_TIME', hireDate: localToday(), userId: MANAGER,
+  });
+  await db.update(users).set({ employeeId: MANAGER_EMPLOYEE }).where(eq(users.id, MANAGER));
   await db.insert(members).values([
     { id: M1, fullName: '王小明', phone: '0911100001', memberCode: `RT1${suffix}`, branchId: W1, tenantId: W, status: 'ACTIVE', joinDate: monthStart },
     { id: MX, fullName: '外部會員', phone: '0911100099', memberCode: `RTX${suffix}`, branchId: X1, tenantId: X, status: 'ACTIVE', joinDate: monthStart },
@@ -119,6 +127,9 @@ afterAll(async () => {
   await db.delete(membershipPlans).where(inArray(membershipPlans.tenantId, tenantIds));
   await db.delete(members).where(inArray(members.id, [M1, MX]));
   await db.delete(sessions).where(inArray(sessions.userId, userIds));
+  await db.update(users).set({ employeeId: null }).where(eq(users.id, MANAGER));
+  await db.delete(employees).where(eq(employees.id, MANAGER_EMPLOYEE));
+  await db.delete(jobTitles).where(eq(jobTitles.id, MANAGER_TITLE));
   await db.delete(users).where(inArray(users.id, userIds));
   await db.delete(branches).where(inArray(branches.id, [W1, W2, X1]));
   await db.delete(tenants).where(inArray(tenants.id, tenantIds));

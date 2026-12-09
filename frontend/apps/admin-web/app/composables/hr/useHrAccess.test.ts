@@ -13,20 +13,35 @@ describe('useHrAccess', () => {
     ['super_admin', true, true],
     ['admin', true, true],
     ['manager', true, false],
+    ['vice_manager', true, false],
+    ['hr', true, true],
+    ['marketing', false, false],
+    ['coach', false, false],
     ['staff', false, false]
   ])('%s: canViewHr=%s canManagePayroll=%s', (role, canView, canManage) => {
     setRole(role)
-    const { canViewHr, canManagePayroll } = useHrAccess()
+    const { canViewHr, canViewPayroll, canManagePayroll } = useHrAccess()
 
     expect(canViewHr.value).toBe(canView)
+    expect(canViewPayroll.value).toBe(canManage || role === 'manager')
     expect(canManagePayroll.value).toBe(canManage)
+  })
+
+  it.each([
+    ['manager', true, true, true], ['manager', false, false, false], ['hr', true, true, false], ['admin', false, true, true],
+  ] as const)('%s with HR update %s may write %s and pay %s', (role, update, write, pay) => {
+    mockAuthUser.value = { id: 'u1', role, permissions: { hr: { update } } } as unknown as typeof mockAuthUser.value
+    const { canWritePayroll, canPay } = useHrAccess()
+    expect(canWritePayroll.value).toBe(write)
+    expect(canPay.value).toBe(pay)
   })
 
   it('未登入時沒有任何權限', () => {
     setRole(null)
-    const { canViewHr, canManagePayroll } = useHrAccess()
+    const { canViewHr, canViewPayroll, canManagePayroll } = useHrAccess()
 
     expect(canViewHr.value).toBe(false)
+    expect(canViewPayroll.value).toBe(false)
     expect(canManagePayroll.value).toBe(false)
   })
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { normalizeContactPhone, contactPhonePattern } from '@gym-nexus/shared/utils'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * 完成資料頁面
@@ -18,7 +19,6 @@ definePageMeta({
 type Step = 'checking' | 'no-session' | 'phone' | 'verify'
 
 const PHONE_PATTERN = /^09\d{8}$/
-const EMERGENCY_PHONE_PATTERN = /^0\d{8,9}$/
 const RESEND_COOLDOWN_SECONDS = 60
 
 const { member, checkAuth, sendPhoneVerification, completeProfile } = useMemberAuth()
@@ -125,7 +125,7 @@ const buildBody = (): CompleteProfileInput => {
   if (form.gender) body.gender = form.gender
   if (form.birthday) body.birthday = form.birthday
   if (form.emergencyContact.trim()) body.emergencyContact = form.emergencyContact.trim()
-  const emergencyPhone = form.emergencyPhone.replace(/[-\s]/g, '')
+  const emergencyPhone = normalizeContactPhone(form.emergencyPhone)
   if (emergencyPhone) body.emergencyPhone = emergencyPhone
   return body
 }
@@ -142,8 +142,8 @@ const submit = async () => {
     formError.value = '姓名至少 2 個字元'
     return
   }
-  const emergencyPhone = form.emergencyPhone.replace(/[-\s]/g, '')
-  if (emergencyPhone && !EMERGENCY_PHONE_PATTERN.test(emergencyPhone)) {
+  const emergencyPhone = normalizeContactPhone(form.emergencyPhone)
+  if (emergencyPhone && !contactPhonePattern.test(emergencyPhone)) {
     formError.value = '請輸入有效的緊急聯絡電話'
     return
   }

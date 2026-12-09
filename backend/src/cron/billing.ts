@@ -123,7 +123,7 @@ async function updateUsageRecords() {
       const [branchCount] = await db
         .select(CRON_COUNT_SELECT)
         .from(branches)
-        .where(and(eq(branches.tenantId, tenant.id), eq(branches.status, 'active')));
+        .where(and(eq(branches.tenantId, tenant.id), eq(branches.status, 'published')));
 
       const tenantBranches = await db
         .select(CRON_BRANCH_ID_SELECT)

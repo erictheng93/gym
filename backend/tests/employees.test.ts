@@ -14,6 +14,7 @@ import {
   TEST_EMPLOYEE_B_ID,
   TEST_BRANCH_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 describe('Employees API', () => {
   let authToken: string;
@@ -160,6 +161,18 @@ describe('Employees API', () => {
       createdEmployeeId = data.data.id;
     });
 
+    it('allocates distinct tenant codes under concurrent creation', async () => {
+      const create = (fullName: string) => authRequest('/api/employees', {
+        method: 'POST', token: authToken, body: JSON.stringify({
+          fullName, branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME',
+        }),
+      });
+      const responses = await Promise.all([create('First New Hire'), create('Second New Hire')]);
+      expect(responses.map(response => response.status)).toEqual([201, 201]);
+      const rows = await Promise.all(responses.map(response => response.json()));
+      expect(new Set(rows.map(row => row.data.employeeCode)).size).toBe(2);
+    });
+
     it('should validate branch belongs to tenant', async () => {
       const response = await authRequest('/api/employees', {
         method: 'POST',
@@ -185,6 +198,7 @@ describe('Employees API', () => {
       });
 
       expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ success: false, code: 'VALIDATION_ERROR', error: expect.any(String) });
     });
   });
 
@@ -314,7 +328,7 @@ describe('Employees API', () => {
         status: 'ACTIVE',
         userId: linkedUserId,
         tenantId: TEST_TENANT_ID,
-        hireDate: new Date().toISOString().split('T')[0],
+        hireDate: localToday(new Date()),
       }).onConflictDoNothing();
 
       await db.update(users).set({ employeeId: linkedEmployeeId }).where(eq(users.id, linkedUserId));

@@ -4,6 +4,7 @@ import { eq, and, or } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // Test tenant and branch IDs
 export const TEST_TENANT_ID = '00000000-0000-4000-8000-000000000001';
@@ -60,7 +61,7 @@ export const TEST_STAFF_PASSWORD = 'StaffPass123!';
  */
 export async function createTestFixtures() {
   const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
+  const todayStr = localToday(today);
 
   // Create tenant
   await db.insert(tenants).values({
@@ -86,7 +87,7 @@ export async function createTestFixtures() {
     id: TEST_JOB_TITLE_ID,
     name: 'Admin',
     code: 'ADMIN',
-    permissionsConfig: '{}',
+    permissionsConfig: Object.fromEntries(['members', 'contracts', 'payments', 'plans', 'branches', 'employees', 'classes', 'bookings', 'checkin', 'reports', 'hr'].map(key => [key, { read: true, create: true, update: true, delete: true }])),
     tenantId: TEST_TENANT_ID,
   }).onConflictDoNothing();
 
@@ -148,7 +149,7 @@ export async function createTestFixtures() {
     id: TEST_COUNT_PLAN_ID,
     name: 'Test Count Plan',
     code: 'PLAN002',
-    planType: 'COUNT_BASED',
+    planType: 'COUNT_BASED', includesGroupClasses: false,
     classCounts: 10,
     price: '2000',
     tenantId: TEST_TENANT_ID,
@@ -174,7 +175,7 @@ export async function createTestFixtures() {
   // Create test contract (with all required fields)
   const endDate = new Date(today);
   endDate.setMonth(endDate.getMonth() + 1);
-  const endDateStr = endDate.toISOString().split('T')[0];
+  const endDateStr = localToday(endDate);
 
   await db.insert(contracts).values({
     id: TEST_CONTRACT_ID,
@@ -292,7 +293,7 @@ export async function createTestFixtures() {
   // Create test session (tomorrow)
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  const tomorrowStr = localToday(tomorrow);
 
   await db.insert(classSessions).values({
     id: TEST_SESSION_ID,
@@ -522,7 +523,7 @@ export async function createCoachTestFixtures() {
   await createTestFixtures();
 
   const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
+  const todayStr = localToday(today);
 
   // Create COACH job title
   await db.insert(jobTitles).values({
@@ -689,6 +690,7 @@ export async function getCoachToken(): Promise<string> {
     body: JSON.stringify({
       email: TEST_COACH_EMAIL,
       password: TEST_COACH_PASSWORD,
+      tenantSlug: 'test-gym',
     }),
   });
 

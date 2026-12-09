@@ -6,7 +6,15 @@ definePageMeta({
 })
 
 const { handleError } = useApiError()
-const { contracts, isLoading, fetchContracts } = useMemberContracts()
+const { contracts, isLoading, fetchContracts, downloadSignedPdf } = useMemberContracts()
+
+const download = async (contract: MemberContract) => {
+  try {
+    await downloadSignedPdf(contract)
+  } catch (error) {
+    handleError(error, { fallbackMessage: '無法下載合約 PDF' })
+  }
+}
 
 const loadContracts = async () => {
   try {
@@ -92,6 +100,7 @@ const paymentBadge = (c: MemberContract) =>
             <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(hero)">{{ paymentLabels[hero.paymentStatus] || hero.paymentStatus }}</span></dd></div>
           </dl>
         </div>
+        <button v-if="hero.hasSignedPdf" type="button" class="btn btn-secondary" @click="download(hero)">下載簽署版 PDF</button>
         <p class="tip">如需暫停或恢復合約，請洽櫃檯協助。</p>
       </section>
 
@@ -116,6 +125,7 @@ const paymentBadge = (c: MemberContract) =>
             <div><dt>合約編號</dt><dd class="mono">{{ contract.contractNo }}</dd></div>
             <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(contract)">{{ paymentLabels[contract.paymentStatus] || contract.paymentStatus }}</span></dd></div>
           </dl>
+          <button v-if="contract.hasSignedPdf" type="button" class="btn btn-secondary" @click="download(contract)">下載簽署版 PDF</button>
           <p v-if="isLive(contract)" class="tip">如需暫停或恢復合約，請洽櫃檯協助。</p>
         </article>
       </div>

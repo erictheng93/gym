@@ -1,16 +1,16 @@
+import { getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, contractLogs, contracts, members, branches, employees, LOG_TYPE } from '../db/index.js';
 import { eq, and, count, desc, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 app.use('*', requireAuth);
-app.use('*', requireTenant);
+app.use('*', requireTenant, requireNonCoachStaff);
 
 const createLogSchema = z.object({
   contractId: z.string().uuid(),
@@ -85,14 +85,13 @@ const COUNT_SELECT = {
 
 // List contract logs
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const contractId = c.req.query('contractId');
   const logType = c.req.query('logType');
   const page = Number(c.req.query('page')) || 1;
   const limit = Math.min(Number(c.req.query('limit')) || 20, 100);
   const offset = (page - 1) * limit;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({
       success: true,
@@ -123,7 +122,7 @@ app.get('/', async (c) => {
       .select(CONTRACT_LOG_WITH_RELATIONS_SELECT)
       .from(contractLogs)
       .innerJoin(contracts, eq(contractLogs.contractId, contracts.id))
-      .innerJoin(members, eq(contracts.memberId, members.id))
+      .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
       .leftJoin(employees, eq(contractLogs.createdByEmployee, employees.id))
       .where(and(branchCondition, ...conditions))
       .orderBy(desc(contractLogs.dateCreated))
@@ -164,11 +163,10 @@ app.get('/', async (c) => {
 // Get logs for a specific contract
 app.get('/contract/:contractId', async (c) => {
   const contractId = c.req.param('contractId');
-  const tenantId = c.get('tenantId')!;
 
   // Concurrently fetch branch IDs, logs, and verify contract tenant ownership
   const [branchIds, logs, [contract]] = await Promise.all([
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
     db
       .select(CONTRACT_LOG_WITH_CREATOR_SELECT)
       .from(contractLogs)
@@ -202,7 +200,7 @@ app.post('/', zValidator('json', createLogSchema), async (c) => {
   const data = c.req.valid('json');
 
   // Verify contract belongs to tenant
-  const tenantBranchIds = await getTenantBranchIds(tenantId);
+  const tenantBranchIds = await getStaffBranchIds(c);
   if (tenantBranchIds.length === 0) {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
@@ -241,15 +239,16 @@ app.post('/', zValidator('json', createLogSchema), async (c) => {
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
+  const branchIds = await getStaffBranchIds(c);
 
   const [result] = await db
     .select(CONTRACT_LOG_WITH_RELATIONS_SELECT)
     .from(contractLogs)
     .innerJoin(contracts, eq(contractLogs.contractId, contracts.id))
-    .innerJoin(members, eq(contracts.memberId, members.id))
+    .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
     .innerJoin(branches, eq(contracts.branchId, branches.id))
     .leftJoin(employees, eq(contractLogs.createdByEmployee, employees.id))
-    .where(and(eq(contractLogs.id, id), eq(branches.tenantId, tenantId)))
+    .where(and(eq(contractLogs.id, id), eq(branches.tenantId, tenantId), inArray(contracts.branchId, branchIds)))
     .limit(1);
 
   if (!result) {

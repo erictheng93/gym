@@ -1,18 +1,18 @@
+import { getStaffBranchIds, managerBranchFilter, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, campaigns, branches, employees, CAMPAIGN_TYPE } from '../db/index.js';
 import { eq, and, sql, desc, gte, lte } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 import { getCampaignRoi, summarize } from '../services/campaign-roi.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 app.use('*', requireAuth);
-app.use('*', requireTenant);
+app.use('*', requireTenant, requireNonCoachStaff);
 
 const campaignFieldsSchema = z.object({
   name: z.string().min(1, '活動名稱必填'),
@@ -89,6 +89,8 @@ app.get('/', async (c) => {
   const offset = (page - 1) * limit;
 
   const conditions = [eq(campaigns.tenantId, tenantId)];
+  const scope = await managerBranchFilter(c, campaigns.branchId, true);
+  if (scope) conditions.push(scope);
 
   if (branchId) {
     conditions.push(eq(campaigns.branchId, branchId));
@@ -147,7 +149,10 @@ const roiQuerySchema = z.object({
 
 // ROI report (registered before /:id)
 app.get('/roi-report', zValidator('query', roiQuerySchema), async (c) => {
-  const rows = await getCampaignRoi(c.get('tenantId')!, c.req.valid('query'));
+  const query = c.req.valid('query');
+  const [branchId] = ['manager', 'marketing'].includes(c.get('user')!.role) ? await getStaffBranchIds(c) : [];
+  const rows = ['manager', 'marketing'].includes(c.get('user')!.role) && (!branchId || (query.branchId && query.branchId !== branchId))
+    ? [] : await getCampaignRoi(c.get('tenantId')!, { ...query, branchId: branchId ?? query.branchId });
   return c.json({ success: true, data: summarize(rows) });
 });
 
@@ -155,7 +160,9 @@ app.get('/roi-report', zValidator('query', roiQuerySchema), async (c) => {
 app.get('/:id/results', async (c) => {
   const id = c.req.param('id');
   if (!z.string().uuid().safeParse(id).success) return c.json({ success: false, error: '活動不存在' }, 404);
-  const [row] = await getCampaignRoi(c.get('tenantId')!, { campaignId: id });
+  const [branchId] = ['manager', 'marketing'].includes(c.get('user')!.role) ? await getStaffBranchIds(c) : [];
+  const [row] = ['manager', 'marketing'].includes(c.get('user')!.role) && !branchId
+    ? [] : await getCampaignRoi(c.get('tenantId')!, { campaignId: id, branchId });
   if (!row) return c.json({ success: false, error: '活動不存在' }, 404);
   return c.json({ success: true, data: row });
 });
@@ -170,7 +177,7 @@ app.get('/:id', async (c) => {
     .from(campaigns)
     .leftJoin(branches, eq(campaigns.branchId, branches.id))
     .leftJoin(employees, eq(campaigns.createdById, employees.id))
-    .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId)))
+    .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId), await managerBranchFilter(c, campaigns.branchId, true)))
     .limit(1);
 
   if (!result) {
@@ -198,16 +205,16 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCampaign
     return c.json({ success: false, error: '開始日期不能晚於結束日期' }, 400);
   }
 
-  // Validate branch if provided
-  if (data.branchId) {
-    const branchIds = await getTenantBranchIds(tenantId);
-    if (!branchIds.includes(data.branchId)) {
-      return c.json({ success: false, error: '無效的分店' }, 400);
-    }
+
+  const branchIds = await getStaffBranchIds(c);
+  const branchId = data.branchId ?? (c.get('user')?.role === 'manager' ? branchIds[0] : undefined);
+  if ((branchId && !branchIds.includes(branchId)) || (c.get('user')?.role === 'manager' && !branchId)) {
+    return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
   const [newCampaign] = await db.insert(campaigns).values({
     ...data,
+    branchId,
     budget: data.budget != null && data.budget !== '' ? String(data.budget) : null,
     actualCost: data.actualCost != null && data.actualCost !== '' ? String(data.actualCost) : null,
     discountValue: data.discountValue ? String(data.discountValue) : null,
@@ -229,7 +236,7 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCamp
 
   // Validate branch if updated
   if (data.branchId) {
-    const branchIds = await getTenantBranchIds(tenantId);
+    const branchIds = await getStaffBranchIds(c);
     if (!branchIds.includes(data.branchId)) {
       return c.json({ success: false, error: '無效的分店' }, 400);
     }
@@ -255,7 +262,7 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCamp
   const [updated] = await db
     .update(campaigns)
     .set(updateData)
-    .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId)))
+    .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId), await managerBranchFilter(c, campaigns.branchId)))
     .returning(CAMPAIGN_RETURNING);
 
   if (!updated) {
@@ -301,6 +308,8 @@ app.get('/active/list', async (c) => {
   if (branchId) {
     conditions.push(eq(campaigns.branchId, branchId));
   }
+  const scope = await managerBranchFilter(c, campaigns.branchId, true);
+  if (scope) conditions.push(scope);
 
   const result = await db
     .select(CAMPAIGN_SELECT)

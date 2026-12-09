@@ -1,16 +1,17 @@
+import { getStaffBranchIds, managerBranchFilter, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, coupons, couponUsages, branches, campaigns, contracts } from '../db/index.js';
-import { eq, and, sql, desc, gte, lte } from 'drizzle-orm';
+import { db, coupons, couponUsages, branches, campaigns, contracts, members } from '../db/index.js';
+import { eq, and, sql, desc, gte, lte, type SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 app.use('*', requireAuth);
-app.use('*', requireTenant);
+app.use('*', requireTenant, requireNonCoachStaff);
 
 const couponFieldsSchema = z.object({
   code: z.string().min(1, '優惠碼必填').max(20),
@@ -103,7 +104,9 @@ const COUPON_SELECT = {
 
 const COUPON_RETURNING = COUPON_SELECT;
 
-const COUPON_LIST_SELECT = {
+const usageBranch = sql`CASE WHEN ${couponUsages.contractId} IS NULL THEN ${members.branchId} ELSE ${contracts.branchId} END`;
+
+const couponListSelect = (usageScope?: SQL) => ({
   coupon: COUPON_SELECT,
   branch: {
     id: branches.id,
@@ -114,9 +117,12 @@ const COUPON_LIST_SELECT = {
     name: campaigns.name,
   },
   usageCount: sql<number>`(
-    SELECT COUNT(*) FROM coupon_usages WHERE coupon_id = ${coupons.id}
+    SELECT COUNT(*) FROM coupon_usages
+    LEFT JOIN contracts ON contracts.id = coupon_usages.contract_id
+    LEFT JOIN members ON members.id = coupon_usages.member_id
+    WHERE coupon_id = ${coupons.id} ${usageScope ? sql`AND ${usageScope}` : sql``}
   )`,
-};
+});
 
 const COUPON_BY_ID_SELECT = {
   coupon: COUPON_SELECT,
@@ -128,7 +134,7 @@ const COUPON_BY_ID_SELECT = {
 
 const COUPON_USAGE_STATS_SELECT = {
   totalUsage: sql<number>`count(*)`,
-  totalDiscount: sql<string>`sum(discount_amount)`,
+  totalDiscount: sql<string>`sum(${couponUsages.discountAmount})`,
 };
 
 const COUPON_DELETE_RETURNING = { id: coupons.id };
@@ -152,6 +158,8 @@ app.get('/', async (c) => {
   const offset = (page - 1) * limit;
 
   const conditions = [eq(coupons.tenantId, tenantId)];
+  const scope = await managerBranchFilter(c, coupons.branchId, true);
+  if (scope) conditions.push(scope);
 
   if (branchId) {
     conditions.push(eq(coupons.branchId, branchId));
@@ -164,12 +172,13 @@ app.get('/', async (c) => {
     conditions.push(gte(coupons.validUntil, today));
   }
 
+  const usageScope = await managerBranchFilter(c, usageBranch);
   const [result, [countResult]] = await Promise.all([
     db
-      .select(COUPON_LIST_SELECT)
+      .select(couponListSelect(usageScope))
       .from(coupons)
       .leftJoin(branches, eq(coupons.branchId, branches.id))
-      .leftJoin(campaigns, eq(coupons.campaignId, campaigns.id))
+      .leftJoin(campaigns, and(eq(coupons.campaignId, campaigns.id), eq(campaigns.tenantId, tenantId), await managerBranchFilter(c, campaigns.branchId, true)))
       .where(and(...conditions))
       .orderBy(desc(coupons.createdAt))
       .limit(limit)
@@ -204,6 +213,12 @@ app.post('/validate', zValidator('json', validateCouponSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const { code, memberId, purchaseAmount } = c.req.valid('json');
 
+  if (memberId) {
+    const [member] = await db.select({ id: members.id }).from(members)
+      .where(and(eq(members.id, memberId), eq(members.tenantId, tenantId), await managerBranchFilter(c, members.branchId))).limit(1);
+    if (!member) return c.json({ success: false, error: '會員不存在' }, 404);
+  }
+
   const today = localToday();
 
   const [coupon] = await db
@@ -213,6 +228,7 @@ app.post('/validate', zValidator('json', validateCouponSchema), async (c) => {
       and(
         eq(coupons.code, code.toUpperCase()),
         eq(coupons.tenantId, tenantId),
+        await managerBranchFilter(c, coupons.branchId, true),
         eq(coupons.isActive, true),
         lte(coupons.validFrom, today),
         gte(coupons.validUntil, today)
@@ -309,8 +325,15 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCouponSc
     return c.json({ success: false, error: '開始日期不能晚於結束日期' }, 400);
   }
 
+  const branchIds = await getStaffBranchIds(c);
+  const branchId = data.branchId ?? (c.get('user')?.role === 'manager' ? branchIds[0] : undefined);
+  if ((branchId && !branchIds.includes(branchId)) || (c.get('user')?.role === 'manager' && !branchId)) {
+    return c.json({ success: false, error: '無效的分店' }, 400);
+  }
+
   const [newCoupon] = await db.insert(coupons).values({
     ...data,
+    branchId,
     code: data.code.toUpperCase(),
     discountValue: String(data.discountValue),
     minPurchase: data.minPurchase ? String(data.minPurchase) : null,
@@ -336,13 +359,15 @@ app.post('/:id/use', zValidator('json', useCouponSchema), async (c) => {
     | { ok: true; usage: typeof couponUsages.$inferSelect; originalAmount: number }
     | { ok: false; status: 400 | 404 | 409; error: string };
 
+  const couponScope = await managerBranchFilter(c, coupons.branchId, true);
+  const contractScope = await managerBranchFilter(c, contracts.branchId);
   const result = await db.transaction(async (tx): Promise<UseResult> => {
     // Row lock serialises concurrent redemptions of the same coupon, so the
     // usage-limit counts below cannot be raced past.
     const [coupon] = await tx
       .select(COUPON_SELECT)
       .from(coupons)
-      .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId)))
+      .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId), couponScope))
       .limit(1)
       .for('update');
 
@@ -358,7 +383,7 @@ app.post('/:id/use', zValidator('json', useCouponSchema), async (c) => {
     const [contract] = await tx
       .select(CONTRACT_FOR_COUPON_SELECT)
       .from(contracts)
-      .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId)))
+      .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId), contractScope))
       .limit(1);
 
     // Another tenant's contract, or one that is not this member's, looks the same as a missing one
@@ -431,19 +456,22 @@ app.get('/:id', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
+  const usageScope = await managerBranchFilter(c, usageBranch);
   const [[result], [usageStats]] = await Promise.all([
     db
       .select(COUPON_BY_ID_SELECT)
       .from(coupons)
       .leftJoin(branches, eq(coupons.branchId, branches.id))
-      .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId)))
+      .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId), await managerBranchFilter(c, coupons.branchId, true)))
       .limit(1),
 
     // Get usage stats
     db
       .select(COUPON_USAGE_STATS_SELECT)
       .from(couponUsages)
-      .where(eq(couponUsages.couponId, id)),
+      .leftJoin(contracts, eq(contracts.id, couponUsages.contractId))
+      .leftJoin(members, eq(members.id, couponUsages.memberId))
+      .where(and(eq(couponUsages.couponId, id), usageScope)),
   ]);
 
   if (!result) {
@@ -469,6 +497,10 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCoup
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
+  if (data.branchId && !(await getStaffBranchIds(c)).includes(data.branchId)) {
+    return c.json({ success: false, error: '無效的分店' }, 400);
+  }
+
   const updateData: Record<string, unknown> = {
     ...data,
     updatedAt: new Date(),
@@ -487,7 +519,7 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCoup
   const [updated] = await db
     .update(coupons)
     .set(updateData)
-    .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId)))
+    .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId), await managerBranchFilter(c, coupons.branchId)))
     .returning(COUPON_RETURNING);
 
   if (!updated) {

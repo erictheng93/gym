@@ -82,6 +82,7 @@ interface Props {
   /** 是否顯示操作欄 */
   showActions?: boolean
   /** 是否啟用批量選擇 */
+  canSelectRow?: (row: T) => boolean
   selectable?: boolean
   /** 已選擇的項目 ID 列表 (v-model:selected) */
   selected?: string[]
@@ -139,17 +140,18 @@ const handleRowClick = (row: T, index: number) => {
 }
 
 // 選擇相關邏輯
+const eligibleRows = computed(() => props.canSelectRow ? props.data.filter(props.canSelectRow) : props.data)
 const isAllSelected = computed(() => {
-  if (!props.selectable || props.data.length === 0) return false
-  return props.data.every(row => props.selected.includes(String(getRowKey(row, 0))))
+  if (!props.selectable || eligibleRows.value.length === 0) return false
+  return eligibleRows.value.every(row => props.selected.includes(String(getRowKey(row, 0))))
 })
 
 const isIndeterminate = computed(() => {
-  if (!props.selectable || props.data.length === 0) return false
-  const selectedCount = props.data.filter(row =>
+  if (!props.selectable || eligibleRows.value.length === 0) return false
+  const selectedCount = eligibleRows.value.filter(row =>
     props.selected.includes(String(getRowKey(row, 0)))
   ).length
-  return selectedCount > 0 && selectedCount < props.data.length
+  return selectedCount > 0 && selectedCount < eligibleRows.value.length
 })
 
 const isRowSelected = (row: T) => {
@@ -159,12 +161,12 @@ const isRowSelected = (row: T) => {
 const toggleSelectAll = () => {
   if (isAllSelected.value) {
     // Deselect all current page items
-    const currentIds = props.data.map(row => String(getRowKey(row, 0)))
+    const currentIds = eligibleRows.value.map(row => String(getRowKey(row, 0)))
     const newSelected = props.selected.filter(id => !currentIds.includes(id))
     emit('update:selected', newSelected)
   } else {
     // Select all current page items
-    const currentIds = props.data.map(row => String(getRowKey(row, 0)))
+    const currentIds = eligibleRows.value.map(row => String(getRowKey(row, 0)))
     const newSelected = [...new Set([...props.selected, ...currentIds])]
     emit('update:selected', newSelected)
   }
@@ -223,6 +225,7 @@ const toggleRowSelect = (row: T, event: Event) => {
                 type="checkbox"
                 class="table-checkbox"
                 aria-label="全選"
+                :disabled="eligibleRows.length === 0"
                 :checked="isAllSelected"
                 :indeterminate="isIndeterminate"
                 @change="toggleSelectAll"
@@ -259,6 +262,7 @@ const toggleRowSelect = (row: T, event: Event) => {
                 type="checkbox"
                 class="table-checkbox"
                 aria-label="選取此列"
+                :disabled="canSelectRow && !canSelectRow(row)"
                 :checked="isRowSelected(row)"
                 @change="(e) => toggleRowSelect(row, e)"
               />

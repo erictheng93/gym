@@ -1,7 +1,7 @@
 <script lang="ts">
 import { STATUS } from '~/constants'
 
-const checkinTimeFormatter = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit' })
+const checkinTimeFormatter = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' })
 
 const MEMBER_STATUS_CLASS_MAP: Record<string, string> = {
   ACTIVE: 'badge-success',
@@ -67,7 +67,7 @@ const {
   isLoading: checkinLoading,
   fetchTodayCheckins,
   performCheckin: doCheckin,
-  getMemberActiveContract,
+  getMemberContractEligibility,
   hasCheckedInToday,
   verifyQrCheckin
 } = useCheckin()
@@ -91,6 +91,7 @@ const searchQuery = ref('')
 const memberResults = ref<ApiMember[]>([])
 const selectedMember = ref<Pick<ApiMember, 'id' | 'fullName' | 'memberCode'> & Partial<ApiMember> | null>(null)
 const selectedContract = ref<ActiveContract | null>(null)
+const eligibilityError = ref(false)
 const memberBranch = ref<{ id: string; name: string } | null>(null)
 const isCrossBranch = ref(false)
 const isCheckinSuccess = ref(false)
@@ -98,7 +99,7 @@ const isProcessing = ref(false)
 const isResolving = ref(false)
 const errorMessage = ref('')
 const alreadyCheckedIn = ref(false)
-const lastCheckinResult = ref<{ countDeducted?: boolean; remainingCounts?: number | null }>({})
+const lastCheckinResult = ref<{ remainingCounts?: number | null }>({})
 
 // Staff attendance state
 const employeeSearchQuery = ref('')
@@ -200,9 +201,13 @@ watch(searchQuery, (query) => {
   }, TIMING.DEBOUNCE)
 })
 
+const contractRefusal = ref<'paused' | 'expired' | null>(null)
+
 const clearSelectedMember = () => {
   selectedMember.value = null
+  eligibilityError.value = false
   selectedContract.value = null
+  contractRefusal.value = null
   memberBranch.value = null
   isCrossBranch.value = false
   alreadyCheckedIn.value = false
@@ -226,14 +231,18 @@ const selectMember = async (member: ApiMember) => {
   // Check if member has already checked in today and fetch active contract in parallel
   isResolving.value = true
   try {
-    const [checkedIn, contract] = await Promise.all([
+    const [checkedIn, eligibility] = await Promise.all([
       hasCheckedInToday(member.id, checkinBranchId(member)),
-      getMemberActiveContract(member.id),
+      getMemberContractEligibility(member.id),
     ])
+    if (selectedMember.value?.id !== member.id) return
     alreadyCheckedIn.value = checkedIn
-    selectedContract.value = contract
+    selectedContract.value = eligibility.contract
+    contractRefusal.value = eligibility.reason
+  } catch {
+    if (selectedMember.value?.id === member.id) eligibilityError.value = true
   } finally {
-    isResolving.value = false
+    if (selectedMember.value?.id === member.id) isResolving.value = false
   }
 }
 
@@ -258,7 +267,6 @@ const performMemberCheckin = async () => {
     })
 
     if (!result) {
-      errorMessage.value = MESSAGES.ERRORS.CHECKIN
       return
     }
 
@@ -269,7 +277,6 @@ const performMemberCheckin = async () => {
     }
 
     lastCheckinResult.value = {
-      countDeducted: result.contract?.countDeducted,
       remainingCounts: result.contract?.remainingCounts
     }
 
@@ -487,7 +494,6 @@ const handleQrScan = async (payload: string) => {
     }
 
     lastCheckinResult.value = {
-      countDeducted: result.contract?.countDeducted,
       remainingCounts: result.contract?.remainingCounts
     }
     useToast().success(MESSAGES.SUCCESS.CHECKIN)
@@ -540,14 +546,18 @@ const getAttendanceStatusLabel = (status: string) => {
 }
 
 const canMemberCheckin = computed(() => {
-  // Same gate as POST /api/check-ins: an ACTIVE, in-date contract with sessions left
-  if (!selectedMember.value || !selectedContract.value || selectedContract.value.exhausted) return false
+  // The server checks whether today's roll call already used the final credit.
+  if (eligibilityError.value || selectedMember.value?.status?.toUpperCase() !== 'ACTIVE' || !selectedContract.value) return false
   return !alreadyCheckedIn.value
 })
 
 // Why the desk must refuse entry, shown large on the red panel
 const memberRefusal = computed(() => {
   if (alreadyCheckedIn.value) return { title: '今日已入場', detail: '此會員今日已完成入場，不需重複登記。' }
+  if (eligibilityError.value) return { title: '無法確認入場資格', detail: '請重新搜尋並選取會員後再試。' }
+  if (selectedMember.value?.status?.toUpperCase() !== 'ACTIVE') return { title: '會員狀態無法入場', detail: '請確認此會員的資格是否有效。' }
+  if (contractRefusal.value === 'paused') return { title: '合約已暫停', detail: '會員需恢復合約才能入場。' }
+  if (contractRefusal.value === 'expired') return { title: '合約已過期', detail: '會員需續約才能入場。' }
   if (!selectedContract.value) return { title: '無有效合約', detail: '此會員目前沒有生效中的合約，系統不允許入場。' }
   return { title: '堂數已用完', detail: '此合約的剩餘堂數為 0，系統不允許入場。' }
 })
@@ -671,8 +681,7 @@ const todayCountLabel = computed(() => {
             </span>
             <div class="res__title">{{ MESSAGES.SUCCESS.CHECKIN }}</div>
             <div class="nm">{{ selectedMember?.fullName }}</div>
-            <div v-if="lastCheckinResult.countDeducted" class="chips-w">
-              <span class="chipw">已扣 1 堂</span>
+            <div v-if="lastCheckinResult.remainingCounts != null" class="chips-w">
               <span class="chipw">剩餘 {{ lastCheckinResult.remainingCounts }} 堂</span>
             </div>
           </section>
@@ -691,9 +700,9 @@ const todayCountLabel = computed(() => {
                 <svg v-else xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
               </span>
               <div>
-                <div class="res__title">{{ isResolving ? '確認合約中…' : canMemberCheckin ? '可以入場' : '無法入場' }}</div>
+                <div class="res__title">{{ isResolving ? '確認合約中…' : canMemberCheckin ? (selectedContract?.exhausted ? '核對今日點名' : '可以入場') : '無法入場' }}</div>
                 <div v-if="!isResolving" class="res__sub">
-                  {{ canMemberCheckin ? `合約有效${isCountBasedContract ? ' · 確認後將扣 1 堂' : ''}` : '請引導會員至櫃檯處理' }}
+                  {{ canMemberCheckin ? (selectedContract?.exhausted ? '僅限已於本店點名扣堂的會員入場' : `合約有效${isCountBasedContract ? ' · 課程點名時扣堂' : ''}`) : '請引導會員至櫃檯處理' }}
                 </div>
               </div>
             </div>

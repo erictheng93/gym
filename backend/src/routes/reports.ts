@@ -1,11 +1,11 @@
+import { getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { db, members, contracts, payments, branches, checkIns, classSessions, employees, jobTitles, bookings, classReviews, coachMemberAssignments, coachNotes, lessonPlans, classes } from '../db/index.js';
-import { eq, and, sql, gte, lte, count, inArray, avg, or, isNotNull } from 'drizzle-orm';
+import { eq, and, sql, gte, lte, count, inArray, avg, or, isNull, isNotNull } from 'drizzle-orm';
 import type { Column, SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranches, getTenantBranchIds } from '../utils/tenant-cache.js';
 import {
   generateExcel,
   generateCsv,
@@ -222,10 +222,9 @@ const buildBranchFilter = (column: Column, branchIds: string[]) =>
   branchIds.length === 1 ? eq(column, branchIds[0]) : inArray(column, branchIds);
 
 app.use('*', requireAuth);
-app.use('*', requireTenant);
+app.use('*', requireTenant, requireNonCoachStaff);
 
 app.get('/revenue', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const startDate = c.req.query('startDate') || c.req.query('start_date') || (() => {
     const d = new Date();
@@ -238,7 +237,7 @@ app.get('/revenue', async (c) => {
     return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId))) {
     return c.json({ success: true, data: { total: 0, byBranch: [], byDay: [] } });
@@ -297,7 +296,6 @@ app.get('/revenue', async (c) => {
 });
 
 app.get('/member-growth', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const months = Number(c.req.query('months')) || 6;
   // Optional window for `newMembers` (members created in it, end day inclusive)
@@ -310,7 +308,7 @@ app.get('/member-growth', async (c) => {
     return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId))) {
     return c.json({ success: true, data: { total: 0, newMembers: 0, byMonth: [] } });
@@ -359,11 +357,10 @@ app.get('/member-growth', async (c) => {
 });
 
 app.get('/contract-expiry', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const days = Number(c.req.query('days') || c.req.query('days_ahead')) || 30;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId))) {
     return c.json({ success: true, data: [] });
@@ -387,7 +384,7 @@ app.get('/contract-expiry', async (c) => {
   const expiringContracts = await db
     .select(REPORT_EXPIRING_JOIN_SELECT)
     .from(contracts)
-    .innerJoin(members, eq(contracts.memberId, members.id))
+    .innerJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
     .innerJoin(branches, eq(contracts.branchId, branches.id))
     .where(and(...conditions))
     .orderBy(contracts.endDate);
@@ -406,7 +403,6 @@ app.get('/contract-expiry', async (c) => {
 });
 
 app.get('/member-activity', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const days = Number(c.req.query('days')) || 30;
   // startDate/endDate (end day inclusive) take precedence over `days`
@@ -419,7 +415,7 @@ app.get('/member-activity', async (c) => {
     return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId))) {
     return c.json({ success: true, data: { totalCheckIns: 0, byBranch: [], byDay: [] } });
@@ -484,7 +480,6 @@ app.get('/member-activity', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/revenue/export', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const startDate = c.req.query('startDate') || c.req.query('start_date') || (() => {
     const d = new Date();
@@ -498,7 +493,7 @@ app.get('/revenue/export', async (c) => {
     return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
   }
 
-  const tenantBranches = await getTenantBranches(tenantId);
+  const tenantBranches = await getStaffBranches(c);
   const branchIds = tenantBranches.map(b => b.id);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId))) {
@@ -568,12 +563,11 @@ app.get('/revenue/export', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/member-growth/export', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const months = Number(c.req.query('months')) || 6;
   const format = c.req.query('format') || 'csv';
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId))) {
     const result = generateCsv(memberGrowthColumns, []);
@@ -638,12 +632,11 @@ app.get('/member-growth/export', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/contract-expiry/export', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const days = Number(c.req.query('days') || c.req.query('days_ahead')) || 30;
   const format = c.req.query('format') || 'csv';
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId))) {
     const result = generateCsv(contractExpiryColumns, []);
@@ -673,7 +666,7 @@ app.get('/contract-expiry/export', async (c) => {
   const expiringContracts = await db
     .select(REPORT_EXPIRING_EXPORT_JOIN_SELECT)
     .from(contracts)
-    .innerJoin(members, eq(contracts.memberId, members.id))
+    .innerJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
     .innerJoin(branches, eq(contracts.branchId, branches.id))
     .where(and(...conditions))
     .orderBy(contracts.endDate);
@@ -723,7 +716,6 @@ app.get('/contract-expiry/export', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/member-activity/export', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const days = Number(c.req.query('days')) || 30;
   const format = c.req.query('format') || 'csv';
@@ -738,7 +730,7 @@ app.get('/member-activity/export', async (c) => {
     return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
   }
 
-  const tenantBranches = await getTenantBranches(tenantId);
+  const tenantBranches = await getStaffBranches(c);
   const branchIds = tenantBranches.map(b => b.id);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId))) {
@@ -807,7 +799,6 @@ app.get('/member-activity/export', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/branch-performance', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const period = c.req.query('period') || 'month'; // week, month, year
   const compareWithPrevious = c.req.query('compareWithPrevious') !== 'false';
@@ -851,7 +842,7 @@ app.get('/branch-performance', async (c) => {
   }
 
   // Get tenant branches
-  const tenantBranches = await getTenantBranches(tenantId);
+  const tenantBranches = await getStaffBranches(c);
   let branchIds = tenantBranches.map(b => b.id);
 
   if (branchId) {
@@ -1111,7 +1102,6 @@ app.get('/branch-performance', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/branch-performance/export', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const period = c.req.query('period') || 'month';
   const format = c.req.query('format') || 'csv';
@@ -1154,7 +1144,7 @@ app.get('/branch-performance/export', async (c) => {
       break;
   }
 
-  const tenantBranches = await getTenantBranches(tenantId);
+  const tenantBranches = await getStaffBranches(c);
   let branchIds = tenantBranches.map(b => b.id);
   if (branchId) {
     branchIds = branchIds.filter(id => id === branchId);
@@ -1269,7 +1259,6 @@ app.get('/branch-performance/export', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/coach-performance', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const coachId = c.req.query('coachId') || c.req.query('coach_id');
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const period = c.req.query('period') || 'month'; // month, quarter, year
@@ -1296,7 +1285,7 @@ app.get('/coach-performance', async (c) => {
   }
 
   // Get all branches for tenant
-  const tenantBranches = await getTenantBranches(tenantId);
+  const tenantBranches = await getStaffBranches(c);
   let branchIds = tenantBranches.map(b => b.id);
   if (branchId) {
     branchIds = branchIds.filter(id => id === branchId);
@@ -1366,6 +1355,7 @@ app.get('/coach-performance', async (c) => {
     .where(and(
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
+      inArray(classSessions.branchId, branchIds),
       eq(classSessions.sessionStatus, 'COMPLETED'),
       gte(classSessions.sessionDate, localToday(startDate)),
       lte(classSessions.sessionDate, localToday(endDate))
@@ -1375,6 +1365,7 @@ app.get('/coach-performance', async (c) => {
     // Students count (distinct members assigned to coach)
     db.select(REPORT_COACH_STUDENTS_COUNT_SELECT)
     .from(coachMemberAssignments)
+    .innerJoin(members, and(eq(coachMemberAssignments.memberId, members.id), inArray(members.branchId, branchIds)))
     .where(and(
       inArray(coachMemberAssignments.coachId, coachIdList),
       or(
@@ -1388,6 +1379,7 @@ app.get('/coach-performance', async (c) => {
     // Use coachId column directly - more reliable than joining through classes
     db.select(REPORT_COACH_REVIEWS_SELECT)
     .from(classReviews)
+    .innerJoin(members, and(eq(classReviews.memberId, members.id), inArray(members.branchId, branchIds)))
     .where(and(
       isNotNull(classReviews.coachId),
       inArray(classReviews.coachId, coachIdList),
@@ -1403,6 +1395,7 @@ app.get('/coach-performance', async (c) => {
     .where(and(
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
+      inArray(classSessions.branchId, branchIds),
       gte(classSessions.sessionDate, localToday(startDate)),
       lte(classSessions.sessionDate, localToday(endDate))
     ))
@@ -1411,6 +1404,7 @@ app.get('/coach-performance', async (c) => {
     // Notes created
     db.select(REPORT_COACH_NOTES_COUNT_SELECT)
     .from(coachNotes)
+    .innerJoin(members, and(eq(coachNotes.memberId, members.id), inArray(members.branchId, branchIds)))
     .where(and(
       inArray(coachNotes.coachId, coachIdList),
       gte(coachNotes.createdAt, startDate),
@@ -1421,7 +1415,9 @@ app.get('/coach-performance', async (c) => {
     // Lesson plans created
     db.select(REPORT_COACH_LESSON_PLANS_COUNT_SELECT)
     .from(lessonPlans)
+    .leftJoin(classSessions, eq(lessonPlans.sessionId, classSessions.id))
     .where(and(
+      or(isNull(lessonPlans.sessionId), inArray(classSessions.branchId, branchIds)),
       inArray(lessonPlans.coachId, coachIdList),
       gte(lessonPlans.createdAt, startDate),
       lte(lessonPlans.createdAt, endDate)
@@ -1435,6 +1431,7 @@ app.get('/coach-performance', async (c) => {
     .where(and(
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
+      inArray(classSessions.branchId, branchIds),
       eq(classSessions.sessionStatus, 'COMPLETED'),
       gte(classSessions.sessionDate, localToday(startDate)),
       lte(classSessions.sessionDate, localToday(endDate))
@@ -1551,7 +1548,6 @@ app.get('/coach-performance', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/coach-performance/export', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const coachId = c.req.query('coachId') || c.req.query('coach_id');
   const branchId = c.req.query('branchId') || c.req.query('branch_id');
   const period = c.req.query('period') || 'month';
@@ -1578,7 +1574,7 @@ app.get('/coach-performance/export', async (c) => {
       break;
   }
 
-  const tenantBranches = await getTenantBranches(tenantId);
+  const tenantBranches = await getStaffBranches(c);
   let branchIds = tenantBranches.map(b => b.id);
   if (branchId) {
     branchIds = branchIds.filter(id => id === branchId);
@@ -1645,6 +1641,7 @@ app.get('/coach-performance/export', async (c) => {
     .where(and(
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
+      inArray(classSessions.branchId, branchIds),
       eq(classSessions.sessionStatus, 'COMPLETED'),
       gte(classSessions.sessionDate, localToday(startDate)),
       lte(classSessions.sessionDate, localToday(endDate))
@@ -1653,6 +1650,7 @@ app.get('/coach-performance/export', async (c) => {
 
     db.select(REPORT_COACH_STUDENTS_COUNT_SELECT)
     .from(coachMemberAssignments)
+    .innerJoin(members, and(eq(coachMemberAssignments.memberId, members.id), inArray(members.branchId, branchIds)))
     .where(and(
       inArray(coachMemberAssignments.coachId, coachIdList),
       or(
@@ -1665,6 +1663,7 @@ app.get('/coach-performance/export', async (c) => {
     // Use coachId column directly - more reliable than joining through classes
     db.select(REPORT_COACH_REVIEWS_SELECT)
     .from(classReviews)
+    .innerJoin(members, and(eq(classReviews.memberId, members.id), inArray(members.branchId, branchIds)))
     .where(and(
       isNotNull(classReviews.coachId),
       inArray(classReviews.coachId, coachIdList),
@@ -1679,6 +1678,7 @@ app.get('/coach-performance/export', async (c) => {
     .where(and(
       isNotNull(classSessions.instructorId),
       inArray(classSessions.instructorId, coachIdList),
+      inArray(classSessions.branchId, branchIds),
       gte(classSessions.sessionDate, localToday(startDate)),
       lte(classSessions.sessionDate, localToday(endDate))
     ))

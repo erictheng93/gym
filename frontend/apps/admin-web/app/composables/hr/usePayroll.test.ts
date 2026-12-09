@@ -122,7 +122,7 @@ describe('usePayroll', () => {
 
       expect(lastCall()[0]).toBe('/payroll/generate')
       expect(lastCall()[1]).toEqual({ method: 'POST', body: { period: '2026-01', branch_id: 'b1' } })
-      expect(result).toEqual({ generated: 3, skipped: 2 })
+      expect(result).toEqual({ generated: 3, recalculated: 0, skipped: 2 })
     })
 
     it('後端錯誤直接拋出，讓頁面顯示後端訊息', async () => {
@@ -139,7 +139,7 @@ describe('usePayroll', () => {
 
       const { updateSalaryRecord } = usePayroll()
       await expect(updateSalaryRecord('r1', {
-        overtime_hours: '5' as unknown as number,
+        overtime_pay: '500' as unknown as number,
         bonus: '1000' as unknown as number,
         deductions: 200,
         notes: '加班'
@@ -148,7 +148,7 @@ describe('usePayroll', () => {
       expect(lastCall()[0]).toBe('/payroll/salary-records/r1')
       expect(lastCall()[1]).toEqual({
         method: 'PATCH',
-        body: { overtime_hours: 5, bonus: 1000, deductions: 200, notes: '加班' }
+        body: { overtime_pay: 500, bonus: 1000, deductions: 200, notes: '加班' }
       })
     })
 
@@ -332,6 +332,7 @@ describe('usePayroll', () => {
     it('formatCurrency 使用新台幣格式', () => {
       const { formatCurrency } = usePayroll()
       expect(formatCurrency(45000)).toBe('NT$45,000')
+      expect(formatCurrency(320.55)).toBe('NT$320.55')
     })
   })
 })

@@ -33,6 +33,7 @@ const BOOKING_STATUS_COLORS: Record<string, string> = {
 }
 
 export interface Booking {
+  cancel_before_hours?: number
   id: string
   session_id: string
   session?: ClassSession
@@ -73,6 +74,7 @@ interface BookingResult {
 type ApiBookingStatus = 'CONFIRMED' | 'WAITLIST' | 'CANCELLED' | 'ATTENDED' | 'NO_SHOW'
 
 export interface ApiBooking {
+  cancelBeforeHours?: number
   id: string
   sessionId: string
   contractId: string | null
@@ -108,6 +110,7 @@ export function toBooking(b: ApiBooking, memberId: string): Booking {
     id: b.id,
     session_id: b.sessionId,
     member_id: memberId,
+    cancel_before_hours: b.cancelBeforeHours ?? 0,
     contract_id: b.contractId ?? undefined,
     booking_status: toBookingStatus(b.bookingStatus),
     waitlist_position: b.waitlistPosition,
@@ -137,7 +140,7 @@ export const useBookings = () => {
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
-  const { isOnline, getCache, setCache, queueCancelBooking } = useOfflineSync()
+  const { isOnline, getCache, setCache, getPendingRequests, queueCancelBooking } = useOfflineSync()
 
   const myBookings = useState<Booking[]>('my_bookings', () => [])
   const upcomingBookings = useState<Booking[]>('upcoming_bookings', () => [])
@@ -183,6 +186,14 @@ export const useBookings = () => {
       isLoading.value = true
       isOfflineData.value = false
 
+      const showBookings = async (list: Booking[]) => {
+        const pending = await getPendingRequests().catch(() => [])
+        const cancelled = new Set(pending.filter(r => r.type === 'booking' && r.method === 'DELETE').map(r => r.optimisticId))
+        myBookings.value = list.map(b => cancelled.has(b.id) ? { ...b, booking_status: 'CANCELLED' } : b)
+        splitBookings(myBookings.value)
+        return myBookings.value
+      }
+
       // Build cache key based on options
       const cacheKey = `${CACHE_KEY_MY_BOOKINGS}:${member.value!.id}:${JSON.stringify(options || {})}`
 
@@ -191,10 +202,8 @@ export const useBookings = () => {
         if (!isOnline.value) {
           const cached = await getCache<Booking[]>(cacheKey)
           if (cached) {
-            myBookings.value = cached
-            splitBookings(cached)
             isOfflineData.value = true
-            return cached
+            return showBookings(cached)
           }
           // No cached data available
           return []
@@ -211,21 +220,17 @@ export const useBookings = () => {
 
         if (!response.success) return []
         const list = response.data.bookings.map(b => toBooking(b, member.value!.id))
-        myBookings.value = list
-        splitBookings(list)
 
         // Cache the response for offline use
         await setCache(cacheKey, list, CACHE_TTL)
-        return list
+        return showBookings(list)
       } catch (error) {
         if (!isRetryableError(error)) return []
         // On network error, try to use cached data
         const cached = await getCache<Booking[]>(cacheKey)
         if (cached) {
-          myBookings.value = cached
-          splitBookings(cached)
           isOfflineData.value = true
-          return cached
+          return showBookings(cached)
         }
         return []
       } finally {
@@ -365,23 +370,13 @@ export const useBookings = () => {
     return BOOKING_STATUS_COLORS[status] || 'muted'
   }
 
-  /**
-   * Check if booking can be cancelled
-   * Usually can cancel up to X hours before the session
-   */
-  const canCancel = (booking: Booking, hoursBeforeSession = 2): boolean => {
-    if (!ACTIVE_BOOKING_STATUSES.has(booking.booking_status)) {
-      return false
-    }
-
-    const sessionDate = booking.session_date || booking.session?.session_date
-    const startTime = booking.start_time || booking.session?.schedule?.start_time
-
-    if (!sessionDate || !startTime) return false
-
-    const sessionDateTime = new Date(`${sessionDate}T${startTime}`)
-    const cutoffTime = new Date(sessionDateTime.getTime() - hoursBeforeSession * 60 * 60 * 1000)
-    return new Date() < cutoffTime
+  const canCancel = (booking: Booking): boolean => {
+    if (!ACTIVE_BOOKING_STATUSES.has(booking.booking_status)) return false
+    const hours = booking.cancel_before_hours ?? 0
+    if (booking.booking_status === 'WAITLISTED' || hours === 0) return true
+    const date = booking.session_date || booking.session?.session_date
+    const start = booking.start_time || booking.session?.start_time || booking.session?.schedule?.start_time
+    return !!date && !!start && Date.now() + hours * 3600_000 <= Date.parse(`${date.slice(0, 10)}T${start}+08:00`)
   }
 
   const formatBookingDate = formatDateWithDay

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, payments, contracts, membershipPlans } from '../db/index.js';
 import { eq, and, desc, count, sql } from 'drizzle-orm';
@@ -42,7 +42,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
     db
       .select({
         paid: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'INCOME' THEN ${payments.amount} END), 0)`,
-        // Gateway refunds (processRefund) are stored negative, staff refunds positive
+        // Historical gateway refunds are stored negative, staff refunds positive
         refunded: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'REFUND' THEN ABS(${payments.amount}) END), 0)`,
       })
       .from(payments)

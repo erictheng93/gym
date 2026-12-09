@@ -1,12 +1,14 @@
+import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
+import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { verify, hash } from '@node-rs/argon2';
-import { db, employees, branches, users, jobTitles } from '../db/index.js';
-import { eq, or, sql } from 'drizzle-orm';
+import { db, employees, branches, users, tenants, jobTitles } from '../db/index.js';
+import { and, eq, sql } from 'drizzle-orm';
 import { rateLimiter, limitMax, coachAuthMiddleware, requireCoach, getClientIp } from '../middleware/index.js';
 import type { CoachVariables } from '../middleware/index.js';
 import { coachJwtService, isCoachJobTitle } from '../services/coach-jwt.js';
@@ -35,10 +37,10 @@ const ARGON2_OPTIONS = {
 // -----------------------------------------------------------------------------
 
 const loginRateLimiter = rateLimiter({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: limitMax(10),
+  windowMs: 60_000,
+  max: limitMax(30),
   keyGenerator: (c) => `coach:login:${getClientIp(c)}`,
-  message: '登入嘗試過多，請 15 分鐘後再試',
+  message: '登入嘗試過於頻繁，請稍後再試',
 });
 
 // -----------------------------------------------------------------------------
@@ -46,11 +48,12 @@ const loginRateLimiter = rateLimiter({
 // -----------------------------------------------------------------------------
 
 const loginSchema = z.object({
+  tenantSlug: z.string().trim().min(1).max(100).optional(),
   email: z.string().email().optional(),
   employee_code: z.string().optional(),
   password: z.string().min(1, '請輸入密碼'),
-}).refine(data => data.email || data.employee_code, {
-  message: '請提供 Email 或員工編號',
+}).refine(data => Boolean(data.email) !== Boolean(data.employee_code), {
+  message: '請擇一提供 Email 或員工編號',
 });
 
 const refreshSchema = z.object({
@@ -59,9 +62,7 @@ const refreshSchema = z.object({
 
 const changePasswordSchema = z.object({
   current_password: z.string().min(1, '請輸入目前密碼'),
-  new_password: z.string()
-    .min(8, '密碼至少 8 個字元')
-    .max(72, '密碼最多 72 個字元'),
+  new_password: newPasswordSchema,
 });
 
 const COACH_LOGIN_EMPLOYEE_SELECT = {
@@ -146,86 +147,22 @@ const COACH_ME_BRANCH_SELECT = {
 app.post(
   '/login',
   loginRateLimiter,
-  zValidator('json', loginSchema),
+  zValidator('json', loginSchema), accountLoginLimiter(['email', 'employee_code'], 15),
   async (c) => {
-    const { email, employee_code, password } = c.req.valid('json');
-
-    // Find employee by email or employee_code
-    const conditions = [];
-    if (email) {
-      conditions.push(eq(employees.email, email));
-    }
-    if (employee_code) {
-      conditions.push(eq(employees.employeeCode, employee_code));
-    }
-
-    const [employee] = await db
-      .select(COACH_LOGIN_EMPLOYEE_SELECT)
-      .from(employees)
-      .where(or(...conditions))
-      .limit(1);
-
-    if (!employee) {
-      return c.json({
-        success: false,
-        message: '帳號或密碼錯誤',
-        code: 'INVALID_CREDENTIALS',
-      }, 401);
-    }
-
-    if (employee.status !== 'ACTIVE') {
-      return c.json({
-        success: false,
-        message: '帳號已停用',
-        code: 'ACCOUNT_INACTIVE',
-      }, 403);
-    }
-
-    if (await isTenantBlocked(employee.tenantId)) {
-      return c.json(TENANT_BLOCKED_RESPONSE, 403);
-    }
-
-    // Get user record for password verification
-    if (!employee.userId) {
-      return c.json({
-        success: false,
-        message: '帳號未設定，請聯繫管理員',
-        code: 'NO_USER_ACCOUNT',
-      }, 400);
-    }
-
-    const [user] = await db
-      .select(COACH_USER_AUTH_SELECT)
-      .from(users)
-      .where(eq(users.id, employee.userId))
-      .limit(1);
-
-    if (!user || !user.passwordHash) {
-      return c.json({
-        success: false,
-        message: '帳號未設定密碼，請聯繫管理員',
-        code: 'NO_PASSWORD_SET',
-      }, 400);
-    }
-
-    if (!user.isActive) {
-      return c.json({
-        success: false,
-        message: '帳號已停用',
-        code: 'ACCOUNT_INACTIVE',
-      }, 403);
-    }
-
-    // Verify password
-    const isValid = await verify(user.passwordHash, password, ARGON2_OPTIONS);
-
-    if (!isValid) {
-      return c.json({
-        success: false,
-        message: '帳號或密碼錯誤',
-        code: 'INVALID_CREDENTIALS',
-      }, 401);
-    }
+    const { email, employee_code, password, tenantSlug } = c.req.valid('json');
+    const rows = await db.select({ employee: COACH_LOGIN_EMPLOYEE_SELECT, user: COACH_USER_AUTH_SELECT }).from(employees)
+      .innerJoin(users, and(eq(users.id, employees.userId), eq(users.tenantId, employees.tenantId)))
+      .innerJoin(tenants, eq(tenants.id, employees.tenantId))
+      .where(and(eq(tenants.slug, tenantSlug ?? (process.env.TENANT_SLUG || 'gym-nexus')),
+        email ? eq(sql`lower(${employees.email})`, email.toLowerCase()) : eq(employees.employeeCode, employee_code!)))
+      .limit(2);
+    // Ambiguous email within one gym can still be resolved with its unique employee code.
+    const match = rows.length === 1 ? rows[0] : undefined;
+    const result = await verifyLoginPassword('user', match?.user ?? null, password, match?.employee.tenantId ?? null, getClientIp(c));
+    if (!result || !match) return c.json({ success: false, message: loginFailureMessage, code: 'INVALID_CREDENTIALS' }, 401);
+    const { employee, user } = match;
+    if (!user.isActive || employee.status !== 'ACTIVE') return c.json({ success: false, message: '帳號已停用', code: 'ACCOUNT_INACTIVE' }, 403);
+    if (await isTenantBlocked(employee.tenantId)) return c.json(TENANT_BLOCKED_RESPONSE, 403);
 
     // Concurrently get job title and branch info
     const [[jobTitle], [branch]] = await Promise.all([
@@ -257,7 +194,7 @@ app.post(
     // Update last login
     await db
       .update(users)
-      .set({ lastLoginAt: new Date() })
+      .set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 })
       .where(eq(users.id, user.id));
 
     return c.json({
@@ -409,6 +346,8 @@ app.post(
     }
 
     // Hash and update new password
+    const passwordError = await passwordLengthError(new_password, coach.tenantId);
+    if (passwordError) return c.json({ success: false, message: passwordError }, 400);
     const newPasswordHash = await hash(new_password, ARGON2_OPTIONS);
 
     const [updated] = await db

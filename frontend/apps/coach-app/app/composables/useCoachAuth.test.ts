@@ -35,6 +35,7 @@ const mockCoach = {
 vi.stubGlobal('useRuntimeConfig', () => ({
   public: {
     apiBaseUrl: 'http://localhost:8056',
+    tenantSlug: 'coach-test-gym',
   },
 }))
 
@@ -194,6 +195,7 @@ describe('useCoachAuth', () => {
           method: 'POST',
           body: {
             email: 'coach@example.com',
+            tenantSlug: 'coach-test-gym',
             password: 'password123',
           },
         })

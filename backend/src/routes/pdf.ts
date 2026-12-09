@@ -1,3 +1,4 @@
+import { getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { Hono } from 'hono';
 import { authMiddleware, requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -11,7 +12,7 @@ import { generateContractPdf, generateInvoicePdf } from '../services/pdf.js';
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 // Apply auth middleware
-app.use('*', authMiddleware, requireAuth, requireTenant);
+app.use('*', authMiddleware, requireAuth, requireTenant, requireNonCoachStaff);
 
 // -----------------------------------------------------------------------------
 // GET /api/contracts/:id/pdf - Download Contract PDF
@@ -21,7 +22,7 @@ app.get('/contracts/:id/pdf', async (c) => {
   const contractId = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  const result = await generateContractPdf(contractId, tenantId);
+  const result = await generateContractPdf(contractId, tenantId, await getStaffBranchIds(c));
 
   if (!result.success && result.notFound) {
     return c.json({ success: false, error: result.error || 'Not found' }, 404);
@@ -47,7 +48,7 @@ app.get('/invoices/:id/pdf', async (c) => {
   const paymentId = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  const result = await generateInvoicePdf(paymentId, tenantId);
+  const result = await generateInvoicePdf(paymentId, tenantId, await getStaffBranchIds(c));
 
   if (!result.success && result.notFound) {
     return c.json({ success: false, error: result.error || 'Not found' }, 404);

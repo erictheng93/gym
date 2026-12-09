@@ -3,7 +3,7 @@ import type { ClassSession } from '~/composables/useClasses'
 import { bookingEndTime, type Booking } from '~/composables/useBookings'
 import type { ReviewEligibility } from '~/composables/useReviews'
 import { formatDateWithDay } from '@gym-nexus/shared'
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { taipeiDate, toLocalDateString } from '@gym-nexus/shared/utils'
 
 definePageMeta({
   middleware: 'auth'
@@ -21,11 +21,23 @@ const {
   hasBookedSession,
   isLoading: bookingsLoading
 } = useBookings()
+const { contracts, fetchContracts } = useMemberContracts()
 const { checkEligibility } = useReviews()
+const { lastSyncAt } = useOfflineSync()
+watch(lastSyncAt, () => fetchMyBookings())
 
 // State
 const activeTab = ref<'schedule' | 'my-bookings'>('schedule')
 const selectedSession = ref<ClassSession | null>(null)
+const selectedContract = ref('')
+const contractsReady = ref(false)
+const eligibleContracts = computed(() => {
+  if (!contractsReady.value) return []
+  const sessionDate = selectedSession.value?.session_date
+  const today = taipeiDate.format(new Date())
+  return contracts.value.filter(c => c.status === 'ACTIVE' && sessionDate && c.startDate <= today && c.endDate >= sessionDate
+    && (c.planType === 'COUNT_BASED' ? (c.remainingCounts ?? 0) > 0 : c.includesGroupClasses))
+})
 const showSessionModal = ref(false)
 const showCancelConfirm = ref(false)
 const bookingToCancel = ref<Booking | null>(null)
@@ -66,19 +78,25 @@ const showReviewModal = ref(false)
 const reviewBooking = ref<Booking | null>(null)
 const reviewEligibility = ref<ReviewEligibility | null>(null)
 
-// The whole 7-day window WeeklySchedule shows; the limit is the backend max so
-// a busy branch isn't cut off mid-week.
-// ponytail: ceiling is 500 sessions/week per branch, fetch per selected day past that
+const today = taipeiDate.format(new Date())
+const scheduleStart = ref(today)
+const showAllBranches = ref(false)
 const weekQuery = () => {
-  const end = new Date()
+  const end = new Date(`${scheduleStart.value}T12:00:00`)
   end.setDate(end.getDate() + 6)
   return {
-    branchId: member.value?.branch_id || undefined,
-    startDate: toLocalDateString(),
+    branchId: showAllBranches.value ? undefined : member.value?.branch_id || undefined,
+    startDate: scheduleStart.value,
     endDate: toLocalDateString(end),
     limit: 500,
   }
 }
+const changeScheduleStart = (event: Event) => {
+  const field = event.target as HTMLInputElement
+  if (field.value && field.validity.valid) scheduleStart.value = field.value
+  else field.value = scheduleStart.value
+}
+watch([scheduleStart, showAllBranches], () => fetchUpcomingSessions(weekQuery()))
 
 // Fetch data on mount
 onMounted(async () => {
@@ -91,10 +109,17 @@ onMounted(async () => {
 })
 
 // Handle session selection from weekly schedule
-const handleSelectSession = (session: ClassSession) => {
+const handleSelectSession = async (session: ClassSession) => {
+  selectedContract.value = ''
+  contractsReady.value = false
   selectedSession.value = session
   showSessionModal.value = true
   error.value = ''
+  if (hasBookedSession(session.id)) return
+  const loaded = await fetchContracts().catch(() => false)
+  if (selectedSession.value?.id !== session.id) return
+  contractsReady.value = loaded
+  if (!loaded) error.value = '無法載入合約清單，您仍可使用自動選擇。'
 }
 
 // Book a session
@@ -104,10 +129,7 @@ const handleBook = async () => {
   isProcessing.value = true
   error.value = ''
 
-  const result = await bookSession(
-    selectedSession.value.id,
-    member.value?.activeContract?.id
-  )
+  const result = await bookSession(selectedSession.value.id, selectedContract.value || undefined)
 
   if (result.success) {
     showSessionModal.value = false
@@ -128,6 +150,7 @@ const handleBook = async () => {
 
 // Start cancel flow
 const startCancel = (booking: Booking) => {
+  error.value = ''
   bookingToCancel.value = booking
   showCancelConfirm.value = true
 }
@@ -144,7 +167,7 @@ const confirmCancel = async () => {
   if (result.success) {
     showCancelConfirm.value = false
     bookingToCancel.value = null
-    setSuccessMessage('預約已取消')
+    setSuccessMessage(result.message || '預約已取消')
 
     // Refresh data
     await Promise.all([
@@ -166,6 +189,7 @@ const closeSessionModal = () => {
 }
 
 const closeCancelConfirm = () => {
+  error.value = ''
   showCancelConfirm.value = false
   bookingToCancel.value = null
 }
@@ -250,7 +274,11 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
     </div>
 
     <div v-else-if="activeTab === 'schedule'" class="tab-content">
-      <WeeklySchedule :sessions="upcomingSessions" @select-session="handleSelectSession" />
+      <div class="schedule-filter">
+        <label>課表起日 <input type="date" class="input" :value="scheduleStart" :min="today" @change="changeScheduleStart"></label>
+        <label><input v-model="showAllBranches" type="checkbox"> 顯示其他分店</label>
+      </div>
+      <WeeklySchedule :key="scheduleStart" :start-date="scheduleStart" :sessions="upcomingSessions" @select-session="handleSelectSession" />
     </div>
 
     <div v-else class="tab-content">
@@ -278,6 +306,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
             v-for="booking in displayedPastBookings"
             :key="booking.id"
             :booking="booking"
+            @cancel="startCancel(booking)"
             @review="handleReview(booking)"
           />
         </div>
@@ -323,6 +352,15 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
               <p v-if="isSessionFullNow" class="footnote cap__note">已額滿，您可以加入候補，有名額時依序遞補</p>
             </div>
 
+            <label v-if="eligibleContracts.length && !hasBookedSession(selectedSession?.id || '')" class="contract-picker">
+              預約合約
+              <select v-model="selectedContract" class="input">
+                <option value="">自動選擇有效合約</option>
+                <option v-for="c in eligibleContracts" :key="c.id" :value="c.id">
+                  {{ c.planName }} · {{ c.contractNo }} · {{ c.planType !== 'COUNT_BASED' && c.includesGroupClasses ? '團課免扣堂' : `剩 ${c.remainingCounts} 堂` }}
+                </option>
+              </select>
+            </label>
             <div v-if="error" class="alert alert--error error-message" role="alert">{{ error }}</div>
 
             <div v-if="hasBookedSession(selectedSession?.id || '')" class="already-booked">
@@ -350,7 +388,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
               <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
             </span>
             <h2>確認取消預約</h2>
-            <p>確定要取消以下課程的預約嗎？</p>
+            <p>確定要取消以下課程的預約嗎？取消不扣堂。</p>
 
             <div v-if="bookingToCancel" class="card--nested cancel-details">
               <b>{{ bookingToCancel.class_name || bookingToCancel.session?.schedule?.class?.name }}</b>
@@ -386,6 +424,9 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
 </template>
 
 <style scoped>
+.schedule-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.schedule-filter label { display: flex; gap: 6px; align-items: center; }
+.contract-picker { display: grid; gap: 6px; margin: 14px 0; }
 .hd { padding: 18px 0 14px; }
 .sb { display: flex; width: 100%; }
 .sb button { flex: 1; height: 44px; }

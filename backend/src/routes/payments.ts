@@ -1,14 +1,15 @@
+import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
-import { z } from 'zod';
-import { db, payments, contracts, members } from '../db/index.js';
+import { zValidator } from '../utils/member-validator.js';
+import { createPaymentSchema } from '../api-contracts/admin-writes.js';
+import { db, payments, contracts, members, contractLogs } from '../db/index.js';
 import { eq, and, or, ilike, sql, desc, inArray } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
-import { recalculateContractPayment } from '../services/contract-payment.js';
+import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
+import { prepareRefundBookings, cancelRefundBookings } from '../services/booking.js';
 import { generateExcel, generateCsv, paymentsColumns, translatePaymentMethod, translatePaymentType } from '../services/export.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -39,6 +40,9 @@ const MEMBER_ID_SELECT = { id: members.id };
 const CONTRACT_TOTAL_AMOUNT_SELECT = {
   id: contracts.id,
   totalAmount: contracts.totalAmount,
+  paidAmount: contracts.paidAmount,
+  status: contracts.status,
+  branchId: contracts.branchId,
 };
 
 const PAYMENT_LIST_JOIN_SELECT = {
@@ -56,7 +60,7 @@ const PAYMENT_LIST_JOIN_SELECT = {
 
 const PAYMENT_SUMMARY_SELECT = {
   totalIncome: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'INCOME' THEN ${payments.amount} ELSE 0 END), 0)`,
-  totalRefund: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'REFUND' THEN ${payments.amount} ELSE 0 END), 0)`,
+  totalRefund: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'REFUND' THEN ABS(${payments.amount}) ELSE 0 END), 0)`,
   count: sql<number>`count(*)`,
 };
 
@@ -129,29 +133,15 @@ function paymentTimestamp(paymentDate?: string | null): Date {
   return stored > now ? now : stored;
 }
 
+class OverpaymentError extends Error {}
+const OVERPAYMENT_MESSAGE = '收款金額不得超過合約未付金額';
+
 const INVALID_DATE_ERROR = '日期格式必須為 YYYY-MM-DD';
 
 app.use('*', requireAuth);
-app.use('*', requireTenant);
-
-const createPaymentSchema = z.object({
-  contractId: z.string().uuid().optional().nullable(),
-  memberId: z.string().uuid(),
-  amount: z.coerce.number().min(0),
-  paymentMethod: z.enum(['CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'BANK_TRANSFER', 'LINE_PAY', 'OTHER']),
-  paymentType: z.enum(['INCOME', 'REFUND']).default('INCOME'),
-  branchId: z.string().uuid(),
-  // Day the money was received (YYYY-MM-DD); defaults to now. Not in the future
-  // (a day counts as started once it has begun in the earliest timezone, UTC+14).
-  paymentDate: z.iso.date().optional().nullable(),
-  notes: z.string().optional().nullable(),
-}).refine((d) => !d.paymentDate || new Date(`${d.paymentDate}T00:00:00+14:00`) <= new Date(), {
-  message: '付款日期不能是未來日期',
-  path: ['paymentDate'],
-});
+app.use('*', requireTenant, requireNonCoachStaff);
 
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const memberId = c.req.query('memberId');
   const contractId = c.req.query('contractId');
@@ -166,7 +156,7 @@ app.get('/', async (c) => {
   const limit = Math.min(Number(c.req.query('limit')) || 20, 100);
   const offset = (page - 1) * limit;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0) {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit }, pagination: { total: 0, page, limit, totalPages: 0 } });
@@ -218,14 +208,14 @@ app.get('/', async (c) => {
     db
       .select(COUNT_SELECT)
       .from(payments)
-      .leftJoin(members, eq(payments.memberId, members.id))
-      .leftJoin(contracts, eq(payments.contractId, contracts.id))
+      .leftJoin(members, and(eq(payments.memberId, members.id), inArray(members.branchId, branchIds)))
+      .leftJoin(contracts, and(eq(payments.contractId, contracts.id), inArray(contracts.branchId, branchIds)))
       .where(whereCondition),
     db
       .select(PAYMENT_LIST_JOIN_SELECT)
       .from(payments)
-      .leftJoin(members, eq(payments.memberId, members.id))
-      .leftJoin(contracts, eq(payments.contractId, contracts.id))
+      .leftJoin(members, and(eq(payments.memberId, members.id), inArray(members.branchId, branchIds)))
+      .leftJoin(contracts, and(eq(payments.contractId, contracts.id), inArray(contracts.branchId, branchIds)))
       .where(whereCondition)
       .orderBy(desc(payments.paymentDate), desc(payments.createdAt))
       .limit(limit)
@@ -253,14 +243,13 @@ app.get('/', async (c) => {
 });
 
 app.get('/summary', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const dateRange = paymentDateRange(c.req.query('startDate'), c.req.query('endDate'));
   if (!dateRange) {
     return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0) {
     return c.json({
@@ -319,14 +308,13 @@ app.get('/summary', async (c) => {
 // -----------------------------------------------------------------------------
 
 app.get('/export', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const { branchId, startDate, endDate, format = 'csv' } = c.req.query();
   const dateRange = paymentDateRange(startDate, endDate);
   if (!dateRange) {
     return c.json({ success: false, error: INVALID_DATE_ERROR }, 400);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId.toLowerCase()))) {
     const result = generateCsv(paymentsColumns, []);
@@ -356,7 +344,7 @@ app.get('/export', async (c) => {
   const result = await db
     .select(PAYMENT_EXPORT_SELECT)
     .from(payments)
-    .leftJoin(members, eq(payments.memberId, members.id))
+    .leftJoin(members, and(eq(payments.memberId, members.id), inArray(members.branchId, branchIds)))
     .where(and(...conditions))
     .orderBy(desc(payments.createdAt));
 
@@ -403,13 +391,13 @@ app.get('/export', async (c) => {
 
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
+  const branchIds = await getStaffBranchIds(c);
 
   const [payment] = await db
     .select(PAYMENT_DETAIL_SELECT)
     .from(payments)
-    .leftJoin(members, eq(payments.memberId, members.id))
-    .leftJoin(contracts, eq(payments.contractId, contracts.id))
+    .leftJoin(members, and(eq(payments.memberId, members.id), inArray(members.branchId, branchIds)))
+    .leftJoin(contracts, and(eq(payments.contractId, contracts.id), inArray(contracts.branchId, branchIds)))
     .where(eq(payments.id, id))
     .limit(1);
 
@@ -418,7 +406,6 @@ app.get('/:id', async (c) => {
   }
 
   // Another tenant's payment is reported exactly like a missing one (no 403 oracle)
-  const branchIds = await getTenantBranchIds(tenantId);
   if (!payment.payment.branchId || !branchIds.includes(payment.payment.branchId)) {
     return c.json({ success: false, error: '付款紀錄不存在' }, 404);
   }
@@ -438,15 +425,15 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
   const user = c.get('user')!;
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId.toLowerCase())) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
   }
 
   const [member] = await db
     .select(MEMBER_ID_SELECT)
     .from(members)
-    .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId)))
+    .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId), inArray(members.branchId, branchIds)))
     .limit(1);
 
   if (!member) {
@@ -466,6 +453,12 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
   // afterwards (in recalculateContractPayment) lets two concurrent payments
   // each hold KEY SHARE and wait for the other's FOR UPDATE -> deadlock.
   const newPayment = await db.transaction(async (tx) => {
+    if (data.paymentType === 'REFUND') {
+      const [target] = await tx.select({ id: contracts.id }).from(contracts)
+        .where(and(contractCondition, eq(contracts.memberId, data.memberId), inArray(contracts.branchId, branchIds))).limit(1);
+      if (!target) return null;
+      await prepareRefundBookings(tx, { tenantId, memberId: data.memberId, contractId });
+    }
     const [contract] = await tx
       .select(CONTRACT_TOTAL_AMOUNT_SELECT)
       .from(contracts)
@@ -473,7 +466,20 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
       .limit(1)
       .for('update');
 
-    if (!contract) return null;
+    if (!contract || !branchIds.includes(contract.branchId)) return null;
+
+    if (data.paymentType === 'INCOME') {
+      if (contract.status !== 'ACTIVE') {
+        return { error: '僅限有效合約收款' };
+      }
+      if (toCents(data.amount) > toCents(contract.totalAmount) - toCents(contract.paidAmount)) {
+        return { error: OVERPAYMENT_MESSAGE };
+      }
+    } else {
+      if (contract.status !== 'ACTIVE') return { error: '僅限有效合約退款' };
+      const error = await refundAmountError(tx, contractId, tenantId, data.amount);
+      if (error) return { error };
+    }
 
     const [inserted] = await tx.insert(payments).values({
       contractId,
@@ -489,15 +495,31 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
       tenantId,
     }).returning(PAYMENT_RETURNING);
 
-    await recalculateContractPayment(tx, contractId, tenantId);
-
+    const totals = await recalculateContractPayment(tx, contractId, tenantId);
+    if (data.paymentType === 'REFUND' && totals?.paymentStatus === 'REFUNDED') {
+      await tx.update(contracts).set({ status: 'CANCELLED' }).where(contractCondition);
+      const today = localToday();
+      await tx.insert(contractLogs).values({
+        contractId, tenantId, branchId: contract.branchId, logType: 'CANCEL', reason: '合約全額退款',
+        startDate: today, endDate: today, daysAffected: 0, createdByEmployee: user.employeeId,
+      });
+      await cancelRefundBookings(tx, { tenantId, memberId: data.memberId, contractId });
+    }
+    if (data.paymentType === 'INCOME' && totals && toCents(totals.paidAmount) > toCents(totals.totalAmount)) {
+      // The stored balance can lag the ledger on older contracts. Roll back both writes.
+      throw new OverpaymentError();
+    }
     return inserted;
+  }).catch((error: unknown) => {
+    if (error instanceof OverpaymentError) return { error: OVERPAYMENT_MESSAGE };
+    throw error;
   });
 
   if (!newPayment) {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
+  if ('error' in newPayment) return c.json({ success: false, error: newPayment.error }, 400);
   return c.json({ success: true, data: newPayment }, 201);
 });
 

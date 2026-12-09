@@ -19,7 +19,8 @@ definePageMeta({
 })
 
 const { sendOtp: sendOtpApi, verifyOtp, login, isLoading, otpLoading } = useMemberAuth()
-const { availableProviders, loadingProvider, loginWithProvider } = useSocialAuth()
+const { fetchEnabledProviders, availableProviders, loadingProvider, loginWithProvider } = useSocialAuth()
+onMounted(fetchEnabledProviders)
 
 // Form validation
 const emailForm = useFormValidation(loginSchema)
@@ -50,9 +51,11 @@ const inOtpStep = computed(() => loginMethod.value === 'phone' && otpStep.value 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 
 const error = ref('')
+const accountLocked = ref(false)
 
 // Email 登入處理
 const handleEmailLogin = async () => {
+  accountLocked.value = false
   const result = emailForm.validate({ email: email.value.trim(), password: password.value.trim() })
 
   if (!result.success) {
@@ -71,7 +74,10 @@ const handleEmailLogin = async () => {
     if (loginResult.success) {
       await navigateTo('/')
     } else {
-      error.value = loginResult.message || '登入失敗，請檢查帳號密碼'
+      accountLocked.value = loginResult.code === 'ACCOUNT_LOCKED'
+      error.value = accountLocked.value
+        ? (loginResult.message.includes('鎖定') ? loginResult.message : '帳號暫時鎖定，請稍後再試')
+        : (loginResult.message || '登入失敗，請檢查帳號密碼')
     }
   } catch {
     error.value = '登入發生錯誤，請稍後再試'
@@ -143,6 +149,7 @@ const goBackToPhone = () => {
 
 // 切換登入方式時清除錯誤
 watch(loginMethod, () => {
+  accountLocked.value = false
   error.value = ''
   emailForm.clearErrors()
   phoneForm.clearErrors()
@@ -256,6 +263,8 @@ onUnmounted(() => {
 
           <p v-if="error" class="alert alert--error error-message" role="alert">{{ error }}</p>
 
+          <button v-if="accountLocked" type="button" class="btn" @click="loginMethod = 'phone'">改用手機驗證碼登入</button>
+
           <button type="submit" class="btn btn-primary btn-large btn-block" :disabled="emailLoading">
             <span v-if="!emailLoading">登入</span>
             <span v-else class="loading-spinner"></span>
@@ -354,9 +363,9 @@ onUnmounted(() => {
         </form>
       </Transition>
 
-      <div class="or">或使用以下方式登入</div>
+      <div v-if="availableProviders.length" class="or">或使用以下方式登入</div>
 
-      <div class="social">
+      <div v-if="availableProviders.length" class="social">
         <button
           v-for="provider in availableProviders"
           :key="provider.id"

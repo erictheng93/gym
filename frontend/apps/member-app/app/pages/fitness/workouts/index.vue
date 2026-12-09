@@ -15,6 +15,9 @@ const { workouts, totalWorkouts, isLoading, fetchWorkouts, fetchStats, stats } =
 // Period selection for stats
 const selectedPeriod = ref<'week' | 'month'>('week')
 
+const { lastSyncAt } = useOfflineSync()
+watch(lastSyncAt, () => fetchWorkouts({ limit: 20 }))
+
 // Load workouts on mount
 onMounted(async () => {
   await Promise.all([

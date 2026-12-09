@@ -25,6 +25,7 @@ export default defineConfig({
   workers: TestEnv.isCI ? 1 : undefined,
   reporter: TestEnv.isCI ? [['list'], ['html', { open: 'never' }]] : 'html',
   use: {
+    timezoneId: 'Asia/Taipei',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     actionTimeout: TestEnv.timeouts.default,

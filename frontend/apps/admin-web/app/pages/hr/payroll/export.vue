@@ -3,7 +3,7 @@ const formatOptions = [
   { value: 'csv', label: 'CSV', desc: 'Excel 相容，適合進一步處理或匯入其他系統' },
   { value: 'xlsx', label: 'Excel (.xlsx)', desc: '標準試算表，適合列印存檔或簽核' }
 ] as const
-const reportColumns = ['底薪', '加班時數', '加班費', '業績獎金', '扣款項目', '實發金額']
+const reportColumns = ['出勤天數', '各假別天數', '加班時數', '底薪', '加班費', '抽成', '獎金', '扣款項目', '實發金額']
 </script>
 
 <script setup lang="ts">
@@ -19,7 +19,7 @@ definePageMeta({
 
 const toast = useToast()
 const { exportPayroll } = usePayroll()
-const { canViewHr } = useHrAccess()
+const { canViewPayroll } = useHrAccess()
 const isExporting = ref(false)
 const { branches, fetchBranches } = useBranches()
 
@@ -93,9 +93,9 @@ const handleExport = async () => {
     />
 
     <EmptyState
-      v-if="!canViewHr"
+      v-if="!canViewPayroll"
       title="無權限"
-      description="薪資資料僅限管理員與店長檢視"
+      description="薪資資料僅限管理員、店長與人資匯出"
       icon="alert-circle"
       action-label="返回列表"
       action-to="/hr/payroll"
@@ -189,7 +189,7 @@ const handleExport = async () => {
             </li>
             <li>
               <b>報表內容</b>
-              <p>包含底薪、加班時數、加班費、業績獎金、扣款項目與實發金額</p>
+              <p>包含出勤、請假、加班時數與薪資明細</p>
             </li>
           </ul>
         </aside>

@@ -1,11 +1,20 @@
 <script setup lang="ts">
+import { canOpenStaffPage } from '~/utils/staff-navigation'
 import { APP_NAME, MESSAGES } from '~/constants'
 
 const { user, logout } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 const route = useRoute()
 
-const menuItems = [
+interface MenuItem {
+  group?: string
+  label: string
+  to: string
+  icon: string
+  submenu?: { label: string; to: string }[]
+}
+
+const menuItems: MenuItem[] = [
   {
     group: '營運',
     label: MESSAGES.NAV.DASHBOARD,
@@ -205,10 +214,15 @@ const isSubmenuActive = (item: typeof menuItems[0]) => {
 // The session user only exists on the client, so role-gated items appear after mount (no hydration mismatch)
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
-const isSuperAdmin = computed(() => mounted.value && user.value?.role === 'super_admin')
-const visibleMenuItems = computed(() => menuItems.map(item =>
-  item.submenu ? { ...item, submenu: item.submenu.filter(sub => sub.to !== '/admin/tenants' || isSuperAdmin.value) } : item
-))
+const visibleMenuItems = computed(() => {
+  const viewer = mounted.value && user.value
+  if (!viewer) return []
+  return menuItems.flatMap(item => {
+    if (!item.submenu) return canOpenStaffPage(viewer, item.to) ? [item] : []
+    const submenu = item.submenu.filter(sub => canOpenStaffPage(viewer, sub.to))
+    return submenu.length ? [{ ...item, submenu }] : []
+  })
+})
 
 // Nav groups: an item's `group` starts a new section, items after it inherit it
 const navGroups = computed(() => {
@@ -216,7 +230,7 @@ const navGroups = computed(() => {
   visibleMenuItems.value.forEach(item => {
     const name = (item as { group?: string }).group
     if (name || !groups.length) groups.push({ name: name ?? '', items: [] })
-    groups[groups.length - 1]!.items.push(item as typeof menuItems[0])
+    groups[groups.length - 1]!.items.push(item)
   })
   return groups
 })
@@ -235,9 +249,9 @@ const breadcrumb = computed(() => {
   return hit ? [hit.parent, hit.label].filter(Boolean) : []
 })
 
-// On the collapsed rail the submenu is hidden, so the parent button navigates instead of toggling
+// The collapsed rail opens the same links in the existing navigation dialog.
 const onParentClick = (item: typeof menuItems[0]) => {
-  if (window.matchMedia('(max-width: 1024px)').matches) navigateTo(item.to)
+  if (window.matchMedia('(max-width: 1024px)').matches) openJump(item.label)
   else toggleSubmenu(item.label)
 }
 
@@ -252,8 +266,8 @@ const jumpResults = computed(() => {
 })
 watch(jumpQuery, () => { jumpIndex.value = 0 })
 
-const openJump = async () => {
-  jumpQuery.value = ''
+const openJump = async (query = '') => {
+  jumpQuery.value = query
   jumpIndex.value = 0
   jumpOpen.value = true
   await nextTick()
@@ -412,7 +426,7 @@ const userEmail = computed(() => {
             <span v-else>{{ crumb }}</span>
           </template>
         </nav>
-        <button class="jump" type="button" aria-haspopup="dialog" @click="openJump">
+        <button class="jump" type="button" aria-haspopup="dialog" @click="openJump()">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
           </svg>

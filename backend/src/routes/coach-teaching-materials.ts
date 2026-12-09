@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, teachingMaterials, files } from '../db/index.js';
 import { eq, and, sql, like, or, inArray } from 'drizzle-orm';
@@ -633,7 +633,8 @@ app.patch(
       .where(
         and(
           eq(teachingMaterials.id, id),
-          eq(teachingMaterials.tenantId, coach.tenantId)
+          eq(teachingMaterials.tenantId, coach.tenantId),
+          eq(teachingMaterials.createdBy, coach.id)
         )
       )
       .returning(TEACHING_MATERIAL_ID_RETURNING);
@@ -672,6 +673,7 @@ app.delete('/:id', async (c) => {
       and(
         eq(teachingMaterials.id, id),
         eq(teachingMaterials.tenantId, coach.tenantId),
+        eq(teachingMaterials.createdBy, coach.id),
         eq(teachingMaterials.isActive, true)
       )
     )

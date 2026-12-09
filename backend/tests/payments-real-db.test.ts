@@ -1,9 +1,10 @@
 import crypto from 'crypto';
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import webhookRoutes from '../src/routes/payment-webhooks.js';
-import { db, payments, contracts } from '../src/db/index.js';
+import { db, payments, contracts, contractLogs } from '../src/db/index.js';
+import { recalculateContractPayment } from '../src/services/contract-payment.js';
 import { initPaymentService } from '../src/services/payment.js';
 import {
   createTestFixtures,
@@ -15,6 +16,7 @@ import {
   TEST_MEMBER_ID,
   TEST_PLAN_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // PAYMENTS AGAINST A REAL DATABASE
@@ -24,6 +26,9 @@ import {
 // FOR UPDATE locks, DRAFT-only activation and contract totals in Postgres.
 
 const WEBHOOK_SECRET = 'whsec_real_db_test';
+const ECPAY_KEY = 'ecpay_test_hash_key';
+const ECPAY_IV = 'ecpay_test_hash_iv';
+const LINE_SECRET = 'line_pay_test_secret';
 const createdContractIds: string[] = [];
 
 function signStripe(body: string): string {
@@ -65,7 +70,7 @@ function stripeCompleted(paymentId: string, sessionId: string, amount: number) {
   return webhookRoutes.fetch(stripeCompletedRequest(paymentId, sessionId, amount));
 }
 
-async function createContract(totalAmount: string, status: 'DRAFT' | 'PAUSED' = 'DRAFT') {
+async function createContract(totalAmount: string, status: 'ACTIVE' | 'DRAFT' | 'PAUSED' | 'EXPIRED' | 'TRANSFERRED' | 'CANCELLED' = 'DRAFT') {
   const id = crypto.randomUUID();
   await db.insert(contracts).values({
     id,
@@ -86,9 +91,10 @@ async function createContract(totalAmount: string, status: 'DRAFT' | 'PAUSED' = 
   return id;
 }
 
-/** A gateway checkout row, as createPayment() inserts it (PENDING, receiptNo = NULL until paid) */
-async function createCheckoutPayment(contractId: string, amount: string) {
+/** An unpaid gateway checkout row (PENDING, receiptNo = NULL until paid) */
+async function createCheckoutPayment(contractId: string, amount: string, id?: string) {
   const [row] = await db.insert(payments).values({
+    id,
     contractId,
     memberId: TEST_MEMBER_ID,
     branchId: TEST_BRANCH_ID,
@@ -118,11 +124,16 @@ describe('Payments (real DB)', () => {
   beforeAll(async () => {
     await createTestFixtures();
     token = await getAuthToken();
-    initPaymentService({ stripe: { secretKey: 'sk_test_real_db', webhookSecret: WEBHOOK_SECRET } });
+    initPaymentService({
+      stripe: { secretKey: 'sk_test_real_db', webhookSecret: WEBHOOK_SECRET },
+      ecpay: { merchantId: '2000132', hashKey: ECPAY_KEY, hashIv: ECPAY_IV },
+      linepay: { channelId: 'line-test', channelSecret: LINE_SECRET, apiUrl: 'https://linepay.example.test' },
+    });
   });
 
   afterEach(async () => {
     if (createdContractIds.length === 0) return;
+    await db.delete(contractLogs).where(inArray(contractLogs.contractId, createdContractIds));
     await db.delete(payments).where(inArray(payments.contractId, createdContractIds));
     await db.delete(contracts).where(inArray(contracts.id, createdContractIds));
     createdContractIds.length = 0;
@@ -132,18 +143,66 @@ describe('Payments (real DB)', () => {
     await cleanupTestFixtures();
   });
 
-  function staffPayment(contractId: string, amount: number) {
+  function staffPayment(contractId: string, amount: number, paymentType: 'INCOME' | 'REFUND' = 'INCOME') {
     return authRequest('/api/payments', {
       method: 'POST',
       token,
       body: JSON.stringify({
-        contractId, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, amount, paymentMethod: 'CASH',
+        contractId, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, amount, paymentMethod: 'CASH', paymentType,
       }),
     });
   }
 
+  it('rejects income on closed contracts and concurrent payments over the balance', async () => {
+    for (const status of ['DRAFT', 'PAUSED', 'EXPIRED', 'TRANSFERRED', 'CANCELLED'] as const) {
+      const contract = await createContract('100.00', status);
+      expect((await staffPayment(contract, 25)).status).toBe(400);
+      expect((await getContract(contract)).paidAmount).toBe('0.00');
+    }
+
+    const open = await createContract('100.00', 'ACTIVE');
+    const attempts = await Promise.all([staffPayment(open, 60), staffPayment(open, 60)]);
+    expect(attempts.map(result => result.status).sort()).toEqual([201, 400]);
+    expect((await getContract(open)).paidAmount).toBe('60.00');
+
+    await db.update(contracts).set({ paidAmount: '0' }).where(eq(contracts.id, open));
+    expect((await staffPayment(open, 60)).status).toBe(400);
+    expect(await db.select().from(payments).where(eq(payments.contractId, open))).toHaveLength(1);
+  });
+
+  it('caps simultaneous refunds at net completed receipts and rejects direct refunds on inactive contracts', async () => {
+    const id = await createContract('100', 'ACTIVE');
+    expect((await staffPayment(id, 30)).status).toBe(201);
+    await createCheckoutPayment(id, '70');
+    const refund = (amount: number) => staffPayment(id, amount, 'REFUND');
+    expect((await refund(30.001)).status).toBe(400);
+    const responses = await Promise.all([refund(20), refund(20)]);
+    expect(responses.map(r => r.status).sort()).toEqual([201, 400]);
+    expect(await getContract(id)).toMatchObject({ status: 'ACTIVE', paymentStatus: 'PARTIAL', paidAmount: '30.00' });
+    expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, id))).toHaveLength(0);
+    const recorded = await responses.find(r => r.status === 201)!.json();
+    // Older gateway refunds store a signed amount.
+    await db.update(payments).set({ amount: '-20' }).where(eq(payments.id, recorded.data.id));
+    const summary = await authRequest(`/api/payments/summary?contractId=${id}`, { token });
+    expect((await summary.json()).data).toMatchObject({ totalIncome: 30, totalRefund: 20, netIncome: 10 });
+    for (const status of ['DRAFT', 'PAUSED', 'EXPIRED', 'TRANSFERRED', 'CANCELLED'] as const) {
+      await db.update(contracts).set({ status }).where(eq(contracts.id, id));
+      expect((await refund(10)).status, status).toBe(400);
+    }
+    await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, id));
+    expect((await refund(10)).status).toBe(201);
+    expect((await refund(0.01)).status).toBe(400);
+    const closed = { status: 'CANCELLED', paymentStatus: 'REFUNDED', paidAmount: '30.00' };
+    expect(await getContract(id)).toMatchObject(closed);
+    await db.transaction(tx => recalculateContractPayment(tx, id, TEST_TENANT_ID));
+    expect(await getContract(id)).toMatchObject(closed);
+    expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, id))).toMatchObject([
+      { logType: 'CANCEL', reason: '合約全額退款', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID },
+    ]);
+  });
+
   it('POST /api/payments: each staff payment is added to the contract total', async () => {
-    const contractId = await createContract('5000.00');
+    const contractId = await createContract('5000.00', 'ACTIVE');
 
     expect((await staffPayment(contractId, 3000)).status).toBe(201);
     expect(await getContract(contractId)).toMatchObject({ paidAmount: '3000.00', paymentStatus: 'PARTIAL' });
@@ -153,12 +212,12 @@ describe('Payments (real DB)', () => {
     expect(await getContract(contractId)).toMatchObject({
       paidAmount: '5000.00',
       paymentStatus: 'PAID',
-      status: 'DRAFT',
+      status: 'ACTIVE',
     });
   });
 
   it('POST /api/payments: concurrent staff payments on one contract all succeed', async () => {
-    const contractId = await createContract('5000.00');
+    const contractId = await createContract('5000.00', 'ACTIVE');
 
     const responses = await Promise.all([
       staffPayment(contractId, 3000),
@@ -168,6 +227,113 @@ describe('Payments (real DB)', () => {
 
     expect(responses.map((r) => r.status)).toEqual([201, 201, 201]);
     expect(await getContract(contractId)).toMatchObject({ paidAmount: '5000.00', paymentStatus: 'PAID' });
+  });
+
+  it('ECPay rejects underpayment and credits concurrent duplicate callbacks once', async () => {
+    const contractId = await createContract('5000');
+    const paymentId = await createCheckoutPayment(contractId, '5000', '7d6cc20c-6a52-42b5-b909-39702178b987');
+    // Precomputed independently using ECPay's URL-encoding table: https://developers.ecpay.com.tw/2904/
+    const mac = {
+      '4999': '4483864BB308EE7017317B4F345D7AF5FCB130B1164FEB143121A0D34D8D3499',
+      '5000': 'F54F0BECFC9EA3B9B9B8769DAF5C35130D56D83A65B2D92B645F3DC93286B183',
+    };
+    const callback = (amount: keyof typeof mac, signature = mac[amount]) => {
+      const params = new URLSearchParams({
+        auth_code: '123456',
+        CustomField1: paymentId,
+        MerchantTradeNo: 'merchant-test',
+        PaymentDate: '2026/12/09 10:30:00',
+        RtnCode: '1',
+        RtnMsg: "Paid! (test) + seller's ~",
+        TradeAmt: amount,
+        TradeNo: 'ecpay-test',
+        CheckMacValue: signature,
+      });
+      return app.request('/api/payments/webhook/ecpay', { method: 'POST', body: params });
+    };
+
+    expect(await (await callback('5000', 'invalid')).text()).toContain('Invalid CheckMacValue');
+    expect(await getPayment(paymentId)).toMatchObject({ status: 'PENDING', receiptNo: null });
+    expect(await (await callback('4999')).text()).toBe('1|OK');
+    expect(await getPayment(paymentId)).toMatchObject({ status: 'PENDING', receiptNo: null, amount: '5000.00' });
+    expect(await getContract(contractId)).toMatchObject({ status: 'DRAFT', paidAmount: '0.00', paymentStatus: 'UNPAID' });
+
+    const responses = await Promise.all([callback('5000'), callback('5000')]);
+    expect(await Promise.all(responses.map(res => res.text()))).toEqual(['1|OK', '1|OK']);
+    expect(await (await callback('5000')).text()).toBe('1|OK');
+    expect(await getPayment(paymentId)).toMatchObject({ status: 'COMPLETED', receiptNo: 'ecpay-test', amount: '5000.00' });
+    expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toHaveLength(1);
+    expect(await getContract(contractId)).toMatchObject({ status: 'ACTIVE', paidAmount: '5000.00', paymentStatus: 'PAID' });
+  });
+
+  it('refuses a stale or inactive checkout before LINE Pay captures funds', async () => {
+    const capture = vi.spyOn(globalThis, 'fetch');
+    try {
+      for (const status of ['ACTIVE', 'CANCELLED'] as const) {
+        const contractId = await createContract('100', status);
+        const paymentId = await createCheckoutPayment(contractId, '100');
+        if (status === 'ACTIVE') expect((await staffPayment(contractId, 20)).status).toBe(201);
+        const confirmed = await app.request(`/api/payments/webhook/linepay/confirm?transactionId=1234&orderId=${paymentId}`);
+        expect(confirmed.headers.get('location')).toContain('/payment/error');
+        expect((await getPayment(paymentId)).status).toBe('PENDING');
+        if (status === 'ACTIVE') {
+          expect((await stripeCompleted(paymentId, 'cs_stale', 100)).status).toBe(500);
+          expect((await getContract(contractId)).paidAmount).toBe('20.00');
+          expect((await getPayment(paymentId)).status).toBe('PENDING');
+        }
+      }
+      expect(capture).not.toHaveBeenCalled();
+    } finally {
+      capture.mockRestore();
+    }
+  });
+
+  it('LINE Pay credits only a full capture and records concurrent confirmations once', async () => {
+    const contractId = await createContract('5000', 'ACTIVE');
+    const paymentId = await createCheckoutPayment(contractId, '5000');
+    const transactionId = '1234567890';
+    const body = JSON.stringify({ type: 'payment', result: { orderId: paymentId, transactionId, returnCode: '0000' } });
+    const signature = crypto.createHmac('sha256', LINE_SECRET).update(body).digest('base64');
+    const webhook = (value: string) => app.request('/api/payments/webhook/linepay', {
+      method: 'POST', headers: { 'X-Line-Signature': value }, body,
+    });
+    // Stub the provider's outbound HTTP response; the app still verifies, captures and writes to Postgres.
+    const captured = (amount: number) => Response.json({
+      returnCode: '0000', info: { orderId: paymentId, payInfo: [{ amount }] },
+    });
+    const capture = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(captured(4999))
+      .mockImplementation(async () => captured(5000));
+    try {
+      expect((await webhook('invalid')).status).toBe(401);
+      const notifications = await Promise.all([webhook(signature), webhook(signature)]);
+      expect(notifications.map(res => res.status)).toEqual([200, 200]);
+      expect(capture).not.toHaveBeenCalled();
+      expect(await getPayment(paymentId)).toMatchObject({ status: 'PENDING', receiptNo: null });
+
+      const confirm = () => app.request(`/api/payments/webhook/linepay/confirm?transactionId=${transactionId}&orderId=${paymentId}`);
+      expect((await confirm()).status).toBe(302);
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(await getPayment(paymentId)).toMatchObject({ status: 'PENDING', receiptNo: null, amount: '5000.00' });
+      expect(await getContract(contractId)).toMatchObject({ status: 'ACTIVE', paidAmount: '0.00', paymentStatus: 'UNPAID' });
+
+      const confirmations = await Promise.all([confirm(), confirm()]);
+      const captureCalls = capture.mock.calls.length;
+      for (const res of [...confirmations, await confirm()]) {
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toContain(`/payment/success?payment_id=${paymentId}`);
+      }
+      expect(captureCalls).toBe(2);
+      expect(capture).toHaveBeenCalledTimes(captureCalls);
+      expect(capture).toHaveBeenCalledWith(
+        `https://linepay.example.test/v3/payments/${transactionId}/confirm`,
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ amount: 5000, currency: 'TWD' }) }),
+      );
+      expect(await getPayment(paymentId)).toMatchObject({ status: 'COMPLETED', receiptNo: transactionId, amount: '5000.00' });
+      expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toHaveLength(1);
+      expect(await getContract(contractId)).toMatchObject({ status: 'ACTIVE', paidAmount: '5000.00', paymentStatus: 'PAID' });
+    } finally {
+      capture.mockRestore();
+    }
   });
 
   it('webhook: full payment marks the payment processed and activates the DRAFT contract', async () => {
@@ -260,7 +426,7 @@ describe('Payments (real DB)', () => {
   });
 
   it('POST /api/payments: an open (PENDING) checkout is not counted in the contract total', async () => {
-    const contractId = await createContract('5000.00');
+    const contractId = await createContract('5000.00', 'ACTIVE');
     await createCheckoutPayment(contractId, '5000.00'); // checkout opened, never paid
 
     expect((await staffPayment(contractId, 2000)).status).toBe(201);
@@ -271,9 +437,9 @@ describe('Payments (real DB)', () => {
   });
 
   it('webhook: an open checkout becomes counted once the gateway completes it', async () => {
-    const contractId = await createContract('5000.00');
+    const contractId = await createContract('5000.00', 'ACTIVE');
     const paymentId = await createCheckoutPayment(contractId, '5000.00');
-    expect((await staffPayment(contractId, 0)).status).toBe(201); // recalculates totals
+    expect((await staffPayment(contractId, 0)).status).toBe(400);
 
     expect(await getContract(contractId)).toMatchObject({ paidAmount: '0.00', paymentStatus: 'UNPAID' });
 
@@ -314,7 +480,7 @@ describe('Payments (real DB)', () => {
   });
 
   it('GET /api/payments/summary: an endDate of today includes payments recorded today', async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday(new Date());
     const summary = async () => {
       const res = await authRequest(
         `/api/payments/summary?branchId=${TEST_BRANCH_ID}&startDate=${today}&endDate=${today}`,
@@ -323,7 +489,7 @@ describe('Payments (real DB)', () => {
       expect(res.status).toBe(200);
       return (await res.json()).data.totalIncome as number;
     };
-    const contractId = await createContract('9000.00');
+    const contractId = await createContract('9000.00', 'ACTIVE');
     const before = await summary();
 
     expect((await staffPayment(contractId, 1200)).status).toBe(201);
@@ -332,7 +498,7 @@ describe('Payments (real DB)', () => {
   });
 
   it('GET /api/payments filters by type, status, date range and search', async () => {
-    const contractId = await createContract('9000.00');
+    const contractId = await createContract('9000.00', 'ACTIVE');
     const { contractNo } = await getContract(contractId);
     const pendingId = await createCheckoutPayment(contractId, '500.00');
     expect((await staffPayment(contractId, 3000)).status).toBe(201);

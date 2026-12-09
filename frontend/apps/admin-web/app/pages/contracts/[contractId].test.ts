@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, onMounted, watch, reactive } from 'vue'
+import { toLocalDateString } from '@gym-nexus/shared/utils'
 import ContractDetailPage from './[contractId].vue'
 import { normalizeContractDetail, type ApiContractDetail } from '~/composables/useContracts'
 import { MESSAGES, PAGES } from '~/constants'
@@ -13,6 +14,12 @@ vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('reactive', reactive)
 
 const CONTRACT_ID = 'c0a8012e-0000-4000-8000-000000000001'
+const today = new Date()
+const dateFromToday = (days: number) => toLocalDateString(
+  new Date(today.getFullYear(), today.getMonth(), today.getDate() + days)
+)
+const endDate = dateFromToday(30)
+const displayDate = (date: string) => new Intl.DateTimeFormat('zh-TW', { dateStyle: 'long' }).format(new Date(date))
 
 vi.stubGlobal('useRoute', () => ({ params: { contractId: CONTRACT_ID } }))
 const mockPush = vi.fn()
@@ -60,9 +67,11 @@ vi.stubGlobal('usePayments', () => ({ fetchPayments: mockFetchPayments, payments
 
 /** GET /api/contracts/:id exactly as the backend sends it */
 const wire = (overrides: {
+  paymentStatus?: ApiContractDetail['contract']['paymentStatus']
   status?: string; allowPause?: boolean; allowTransfer?: boolean; paidAmount?: string
-  digitalSignature?: string | null; signatureUrl?: string | null
+  digitalSignature?: string | null; signatureUrl?: string | null; requireContractSignature?: boolean
 } = {}): ApiContractDetail => ({
+  requireContractSignature: overrides.requireContractSignature,
   contract: {
     id: CONTRACT_ID,
     contractNo: 'C2026000001',
@@ -71,15 +80,16 @@ const wire = (overrides: {
     branchId: 'b0000000-0000-4000-8000-000000000001',
     salesPersonId: null,
     status: (overrides.status ?? 'ACTIVE') as ApiContractDetail['contract']['status'],
-    signDate: '2026-11-01',
-    startDate: '2026-11-01',
-    originalEndDate: '2027-11-01',
-    endDate: '2027-11-01',
+    signDate: dateFromToday(-335),
+    startDate: dateFromToday(-335),
+    originalEndDate: endDate,
+    endDate,
     remainingCounts: null,
     totalAmount: '30000.00',
     paidAmount: overrides.paidAmount ?? '12000.00',
-    paymentStatus: 'PARTIAL',
+    paymentStatus: overrides.paymentStatus ?? 'PARTIAL',
     digitalSignature: overrides.digitalSignature ?? null,
+    contractPdf: overrides.digitalSignature ? 'signed-pdf' : null,
     notes: null
   },
   member: { id: 'a1b2c3d4-0000-4000-8000-000000000001', fullName: '王小明', memberCode: 'M0001', phone: '0912345678', email: null },
@@ -100,11 +110,11 @@ const wire = (overrides: {
     id: 'l-1',
     contractId: CONTRACT_ID,
     logType: 'EXTEND',
-    startDate: '2027-10-25',
-    endDate: '2027-11-01',
+    startDate: dateFromToday(23),
+    endDate,
     daysAffected: 7,
     reason: '設備維修補償',
-    dateCreated: '2026-11-20T03:00:00.000Z',
+    dateCreated: `${dateFromToday(-7)}T03:00:00.000Z`,
     createdByName: '林業務'
   }]
 })
@@ -244,9 +254,9 @@ describe('contracts/[contractId].vue', () => {
     await headerButton(wrapper, PAGES.CONTRACTS.RENEW_CONTRACT)!.trigger('click')
     await flushPromises()
 
-    // endDate 2027-11-01 is in the future: the renewal starts the next day, at the plan's current price
+    // The renewal starts the day after the current contract ends.
     const { message } = mockConfirm.mock.calls[0]![0]
-    expect(message).toContain('2027年11月2日')
+    expect(message).toContain(displayDate(dateFromToday(31)))
     expect(message).toContain('NT$30,000')
     expect(contractsApi.renewContract).toHaveBeenCalledWith(CONTRACT_ID)
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_RENEWED)
@@ -272,12 +282,12 @@ describe('contracts/[contractId].vue', () => {
     await wrapper.find('.signature-action').trigger('click')
     const modal = () => modalWith(wrapper, PAGES.CONTRACTS.SIGN_INSTRUCTION)
     expect(modal().find('[data-testid="save-signature"]').attributes('disabled')).toBeDefined()
-    wrapper.findComponent(SignaturePadStub).vm.$emit('update:modelValue', SIGNATURE)
+    for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
     await flushPromises()
     await modal().find('[data-testid="save-signature"]').trigger('click')
     await flushPromises()
 
-    expect(contractsApi.signContract).toHaveBeenCalledWith(CONTRACT_ID, SIGNATURE)
+    expect(contractsApi.signContract).toHaveBeenCalledWith(CONTRACT_ID, SIGNATURE, SIGNATURE)
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_SIGNED)
     expect(contractsApi.getContract).toHaveBeenCalledTimes(2) // reloaded
   })
@@ -307,6 +317,15 @@ describe('contracts/[contractId].vue', () => {
     expect(contractsApi.activateContract).toHaveBeenCalledWith(CONTRACT_ID)
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_ACTIVATED)
     expect(contractsApi.getContract).toHaveBeenCalledTimes(2) // reloaded
+  })
+
+  it('allows unsigned activation when the tenant disables the signature requirement', async () => {
+    loadAs({ status: 'DRAFT', requireContractSignature: false })
+    mockConfirm.mockResolvedValue(true)
+    const wrapper = await mountPage()
+    await headerButton(wrapper, PAGES.CONTRACTS.ACTIVATE_CONTRACT)!.trigger('click')
+    await flushPromises()
+    expect(contractsApi.activateContract).toHaveBeenCalledWith(CONTRACT_ID)
   })
 
   it('resumes a PAUSED contract through resumeContract', async () => {
@@ -380,7 +399,7 @@ describe('contracts/[contractId].vue', () => {
     await headerButton(wrapper, PAGES.CONTRACTS.EXTEND_CONTRACT)!.trigger('click')
     const modal = () => modalWith(wrapper, PAGES.CONTRACTS.EXTEND_HINT)
     await modal().find('input[type="number"]').setValue(10)
-    expect(modal().text()).toContain('2027年11月11日') // preview: 2027-11-01 + 10 days
+    expect(modal().text()).toContain(displayDate(dateFromToday(40)))
     await modal().find('button.btn-primary').trigger('click')
     await flushPromises()
 
@@ -389,9 +408,11 @@ describe('contracts/[contractId].vue', () => {
   })
 
   it('shows no actions for a CANCELLED contract', async () => {
-    loadAs({ status: 'CANCELLED' })
+    loadAs({ status: 'CANCELLED', paymentStatus: 'REFUNDED' })
     const wrapper = await mountPage()
     expect(wrapper.findAll('.header-actions button')).toHaveLength(0)
     expect(wrapper.text()).toContain('終止')
+    expect(wrapper.text()).toContain('已退款')
+    expect(wrapper.get('.hero-c__pay').text().replace(/\s+/g, '')).toBe('已收NT$0尚欠NT$0')
   })
 })

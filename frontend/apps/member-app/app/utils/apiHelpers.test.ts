@@ -63,6 +63,14 @@ describe('apiHelpers', () => {
       expect(extractErrorMessage(error, 'fallback')).toBe('名額已滿')
     })
 
+    it('uses a friendly fallback for raw validation and HTTP errors', () => {
+      const error = Object.assign(new Error('400 Bad Request'), {
+        data: { error: { name: 'ZodError', message: 'raw validation details' } },
+        statusCode: 400,
+      })
+      expect(extractErrorMessage(error, '請檢查輸入資料')).toBe('請檢查輸入資料')
+    })
+
     it('should return fallback for empty Error object', () => {
       const error = new Error('')
       expect(extractErrorMessage(error, 'fallback')).toBe('fallback')

@@ -343,6 +343,17 @@ describe('useAuthMethods', () => {
       expect(result.message).toBe('帳號或密碼錯誤')
     })
 
+    it('shows the account lockout message from a rejected login request', async () => {
+      mockFetch.mockRejectedValueOnce({
+        statusCode: 403,
+        data: { code: 'ACCOUNT_LOCKED', error: '帳號已鎖定，請 15 分鐘後再試' },
+      })
+      const { login } = useAuthMethods()
+      expect(await login('test@example.com', 'password')).toMatchObject({
+        success: false, code: 'ACCOUNT_LOCKED', message: '帳號已鎖定，請 15 分鐘後再試',
+      })
+    })
+
     it('should handle login network error', async () => {
       mockFetch.mockRejectedValueOnce({
         data: { message: '伺服器錯誤' },
@@ -409,6 +420,7 @@ describe('useAuthMethods', () => {
           body: {
             token: 'valid-token',
             password: 'newPassword123',
+            confirmPassword: 'newPassword123',
           },
         }
       )
@@ -448,6 +460,7 @@ describe('useAuthMethods', () => {
           body: {
             currentPassword: 'oldPassword',
             newPassword: 'newPassword123',
+            confirmPassword: 'newPassword123',
           },
         }
       )

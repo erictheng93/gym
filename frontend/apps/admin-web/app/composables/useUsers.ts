@@ -1,3 +1,4 @@
+import type { StaffRole } from '~/utils/staff-roles'
 /**
  * useUsers - User management composable for backend-v2
  * Admin-only operations for managing system users
@@ -25,13 +26,13 @@ interface User {
 interface CreateUserInput {
   email: string
   password: string
-  role: 'admin' | 'manager' | 'coach' | 'staff'
+  role: StaffRole
   employeeId?: string | null
 }
 
 interface UpdateUserInput {
   email?: string
-  role?: 'admin' | 'manager' | 'coach' | 'staff'
+  role?: StaffRole
   isActive?: boolean
   employeeId?: string | null
 }

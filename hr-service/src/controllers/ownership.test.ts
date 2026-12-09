@@ -30,7 +30,7 @@ vi.mock('@gym-nexus/hr-business-logic', () => ({
 
 const { AttendanceController } = await import('./AttendanceController.js')
 const { LeaveController } = await import('./LeaveController.js')
-const { ForbiddenError } = await import('../middleware/index.js')
+const { ForbiddenError, NotFoundError } = await import('../middleware/index.js')
 
 const OWNER = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -65,4 +65,11 @@ describe.each(handlers)('%s ownership check', (_name, handler, reqFor) => {
       expect(await run(handler, { ...reqFor(OWNER), user } as Partial<Request>)).not.toBeInstanceOf(ForbiddenError)
     }
   })
+})
+
+it('rejects time punches for another employee or branch', async () => {
+  const user = { userId: OWNER, employeeId: OWNER, branchId: OWNER }
+  expect(await run(AttendanceController.checkIn, { user, body: { employeeId: OTHER } })).toBeInstanceOf(ForbiddenError)
+  expect(await run(AttendanceController.checkIn, { user, body: { employeeId: OWNER, branchId: OTHER } })).toBeInstanceOf(ForbiddenError)
+  expect(await run(AttendanceController.checkOut, { user, params: { id: OTHER }, body: {} })).toBeInstanceOf(NotFoundError)
 })

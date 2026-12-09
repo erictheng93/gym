@@ -22,40 +22,9 @@ const devices = ref<MediaDeviceInfo[]>([])
 const selectedDeviceId = ref('')
 let mediaStream: MediaStream | null = null
 
-// Initialize scanner
-const initScanner = async () => {
-  isLoading.value = true
-  errorMessage.value = ''
-
-  try {
-    // Get available video devices
-    const allDevices = await navigator.mediaDevices.enumerateDevices()
-    devices.value = allDevices.filter(d => d.kind === 'videoinput')
-
-    // Prefer back camera
-    const backCamera = devices.value.find(d =>
-      d.label.toLowerCase().includes('back') ||
-      d.label.toLowerCase().includes('rear') ||
-      d.label.toLowerCase().includes('environment')
-    )
-
-    selectedDeviceId.value = backCamera?.deviceId || devices.value[0]?.deviceId || ''
-
-    if (!selectedDeviceId.value) {
-      throw new Error('No camera found')
-    }
-  } catch (err) {
-    console.error('Failed to initialize scanner:', err)
-    errorMessage.value = '無法存取相機，請確認已授權相機權限'
-    emit('error', err instanceof Error ? err : new Error('Camera access denied'))
-  } finally {
-    isLoading.value = false
-  }
-}
-
 // Start scanning
 const startScanning = async () => {
-  if (!videoRef.value || !selectedDeviceId.value) return
+  if (!videoRef.value || isLoading.value || isScanning.value) return
 
   isLoading.value = true
   errorMessage.value = ''
@@ -71,6 +40,14 @@ const startScanning = async () => {
       }
     })
 
+    if (!videoRef.value) {
+      stopScanning()
+      return
+    }
+    selectedDeviceId.value = mediaStream.getVideoTracks()[0]?.getSettings().deviceId || selectedDeviceId.value
+    devices.value = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput')
+    if (!videoRef.value) return
+
     // Set video source
     videoRef.value.srcObject = mediaStream
     await videoRef.value.play()
@@ -80,6 +57,7 @@ const startScanning = async () => {
     // Start scanning loop
     scanLoop()
   } catch (err) {
+    stopScanning()
     console.error('Failed to start scanning:', err)
     errorMessage.value = '無法啟動相機'
     emit('error', err instanceof Error ? err : new Error('Camera start failed'))
@@ -162,8 +140,7 @@ const close = () => {
 
 // Auto-start if prop is set
 onMounted(async () => {
-  await initScanner()
-  if (props.autoStart && selectedDeviceId.value) {
+  if (props.autoStart) {
     await startScanning()
   }
 })
@@ -189,11 +166,11 @@ onUnmounted(() => {
         <line x1="12" y1="16" x2="12.01" y2="16" />
       </svg>
       <p>{{ errorMessage }}</p>
-      <button class="btn-retry" @click="initScanner">重試</button>
+      <button class="btn-retry" @click="startScanning">重試</button>
     </div>
 
     <!-- Scanner view -->
-    <template v-else>
+    <div v-show="!errorMessage">
       <div class="scanner-view">
         <video
           ref="videoRef"
@@ -216,7 +193,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Controls -->
-      <div class="scanner-controls">
+      <div v-show="!isLoading" class="scanner-controls">
         <button v-if="!isScanning" class="btn-start" @click="startScanning">
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="5 3 19 12 5 21 5 3" />
@@ -256,7 +233,7 @@ onUnmounted(() => {
       <p class="scanner-hint">
         將 QR Code 放入框內掃描
       </p>
-    </template>
+    </div>
   </div>
 </template>
 

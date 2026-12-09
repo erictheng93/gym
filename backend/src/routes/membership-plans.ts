@@ -1,11 +1,11 @@
+import { getStaffBranchIds, managerBranchFilter } from '../middleware/staff-scope.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, membershipPlans, branches, contracts, PLAN_TYPE } from '../db/index.js';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -20,6 +20,7 @@ const planFieldsSchema = z.object({
   classCounts: z.number().int().min(1).optional(),
   price: z.string().or(z.number()),
   description: z.string().optional(),
+  includesGroupClasses: z.boolean(),
   allowTransfer: z.boolean(),
   allowPause: z.boolean(),
   isActive: z.boolean(),
@@ -27,6 +28,7 @@ const planFieldsSchema = z.object({
 });
 
 const createPlanSchema = planFieldsSchema.extend({
+  includesGroupClasses: planFieldsSchema.shape.includesGroupClasses.default(true),
   allowTransfer: planFieldsSchema.shape.allowTransfer.optional().default(false),
   allowPause: planFieldsSchema.shape.allowPause.optional().default(false),
   isActive: planFieldsSchema.shape.isActive.optional().default(true),
@@ -45,6 +47,7 @@ const MEMBERSHIP_PLAN_SELECT = {
   durationMonths: membershipPlans.durationMonths,
   classCounts: membershipPlans.classCounts,
   price: membershipPlans.price,
+  includesGroupClasses: membershipPlans.includesGroupClasses,
   allowPause: membershipPlans.allowPause,
   maxPauseDays: membershipPlans.maxPauseDays,
   allowTransfer: membershipPlans.allowTransfer,
@@ -78,6 +81,8 @@ app.get('/', async (c) => {
   const activeOnly = c.req.query('activeOnly') === 'true';
 
   const conditions = [eq(membershipPlans.tenantId, tenantId)];
+  const scope = await managerBranchFilter(c, membershipPlans.branchId, true);
+  if (scope) conditions.push(scope);
 
   if (branchId) {
     conditions.push(eq(membershipPlans.branchId, branchId));
@@ -116,7 +121,7 @@ app.get('/:id', async (c) => {
     .select(MEMBERSHIP_PLAN_JOIN_SELECT)
     .from(membershipPlans)
     .leftJoin(branches, eq(membershipPlans.branchId, branches.id))
-    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId)))
+    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), await managerBranchFilter(c, membershipPlans.branchId, true)))
     .limit(1);
 
   if (!result) {
@@ -137,13 +142,6 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createPlanSche
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  // Validate branch if provided
-  if (data.branchId) {
-    const branchIds = await getTenantBranchIds(tenantId);
-    if (!branchIds.includes(data.branchId)) {
-      return c.json({ success: false, error: '無效的分店' }, 400);
-    }
-  }
 
   // Validate plan type requirements
   if (data.planType === 'TIME_BASED' && !data.durationMonths) {
@@ -154,8 +152,15 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createPlanSche
     return c.json({ success: false, error: '計次制方案需要設定堂數' }, 400);
   }
 
+  const branchIds = await getStaffBranchIds(c);
+  const branchId = data.branchId ?? (c.get('user')?.role === 'manager' ? branchIds[0] : undefined);
+  if ((branchId && !branchIds.includes(branchId)) || (c.get('user')?.role === 'manager' && !branchId)) {
+    return c.json({ success: false, error: '無效的分店' }, 400);
+  }
+
   const [newPlan] = await db.insert(membershipPlans).values({
     ...data,
+    branchId,
     price: String(data.price),
     tenantId,
   }).returning(MEMBERSHIP_PLAN_RETURNING);
@@ -174,7 +179,7 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
 
   // Validate branch if updated
   if (data.branchId) {
-    const branchIds = await getTenantBranchIds(tenantId);
+    const branchIds = await getStaffBranchIds(c);
     if (!branchIds.includes(data.branchId)) {
       return c.json({ success: false, error: '無效的分店' }, 400);
     }
@@ -184,7 +189,7 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
   // contract is created, so retyping a plan in use would break every existing contract.
   if (data.planType) {
     const [current] = await db.select({ planType: membershipPlans.planType }).from(membershipPlans)
-      .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId))).limit(1);
+      .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), await managerBranchFilter(c, membershipPlans.branchId))).limit(1);
     if (current && current.planType !== data.planType) {
       const [used] = await db.select({ id: contracts.id }).from(contracts).where(eq(contracts.planId, id)).limit(1);
       if (used) {
@@ -205,7 +210,7 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
   const [updated] = await db
     .update(membershipPlans)
     .set(updateData)
-    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId)))
+    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), await managerBranchFilter(c, membershipPlans.branchId)))
     .returning(MEMBERSHIP_PLAN_RETURNING);
 
   if (!updated) {

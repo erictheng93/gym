@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../src/app.js';
 import { eq } from 'drizzle-orm';
-import { db, leads, members } from '../src/db/index.js';
-import { escapeHtml, isAllowedPdfRequest } from '../src/services/pdf.js';
+import { db, leads, members, payments } from '../src/db/index.js';
+import { fileService } from '../src/services/files.js';
+import { closeBrowser, escapeHtml, isAllowedPdfRequest } from '../src/services/pdf.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -11,10 +12,12 @@ import {
   getAuthToken,
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
+  TEST_TENANT_B_ID,
   TEST_BRANCH_B_ID,
   TEST_MEMBER_ID,
   TEST_MEMBER_B_ID,
   TEST_CONTRACT_B_ID,
+  TEST_CONTRACT_ID,
 } from './helpers.js';
 
 describe('escapeHtml', () => {
@@ -68,6 +71,40 @@ describe('Tenant isolation: files, pdf, check-ins, member issues', () => {
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(typeof body.data.totalFiles).toBe('number');
+  });
+
+  it('serves the original signature bytes through the protected download route without R2', async () => {
+    const data = Uint8Array.from([137, 80, 78, 71]);
+    const stored = await fileService.upload({ name: 'signature.png', type: 'image/png', size: data.length, data: data.buffer },
+      { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, folder: 'contract-signatures' });
+    expect(stored).toBeTruthy();
+    try {
+      expect(await fileService.getContent(stored!.id, TEST_TENANT_B_ID)).toBeNull();
+      const res = await authRequest(stored!.url, { token: authToken });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).toContain('no-store');
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(data);
+    } finally {
+      await fileService.delete(stored!.id, TEST_TENANT_ID);
+    }
+  });
+
+  it('downloads a rendered contract and invoice for the active branch', async () => {
+    const [payment] = await db.insert(payments).values({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID,
+      contractId: TEST_CONTRACT_ID, amount: '100', paymentMethod: 'CASH',
+    }).returning({ id: payments.id });
+    try {
+      for (const path of [`contracts/${TEST_CONTRACT_ID}`, `invoices/${payment.id}`]) {
+        const res = await authRequest(`/api/pdf/${path}/pdf`, { token: authToken });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('Content-Type')).toBe('application/pdf');
+        expect(Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
+      }
+    } finally {
+      await closeBrowser();
+      await db.delete(payments).where(eq(payments.id, payment.id));
+    }
   });
 
   it('returns 404 for another tenant contract PDF', async () => {

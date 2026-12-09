@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { lucia } from '../src/auth/lucia.js';
 import app from '../src/app.js';
-import { db, contracts, contractLogs, users } from '../src/db/index.js';
+import { db, contracts, contractLogs, tenants, users } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -19,12 +19,14 @@ import {
   TEST_PLAN_B_ID,
   TEST_BRANCH_B_ID,
   TEST_TENANT_B_ID,
+  TEST_TENANT_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // Activation requires a stored signature (POST /:id/signature); these tests are not
 // about signing, so they point digital_signature at a placeholder file id.
 const markSigned = (id: string) =>
-  db.update(contracts).set({ digitalSignature: crypto.randomUUID() }).where(eq(contracts.id, id));
+  db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
 
 describe('Contracts API', () => {
   let authToken: string;
@@ -139,8 +141,8 @@ describe('Contracts API', () => {
         memberId: TEST_MEMBER_ID,
         planId: TEST_PLAN_ID,
         branchId: TEST_BRANCH_ID,
-        startDate: today.toISOString().split('T')[0],
-        endDate: endDate.toISOString().split('T')[0],
+        startDate: localToday(today),
+        endDate: localToday(endDate),
         totalAmount: 3000,
       };
 
@@ -169,7 +171,7 @@ describe('Contracts API', () => {
         body: JSON.stringify({
           ...ids,
           branchId: TEST_BRANCH_ID,
-          startDate: new Date().toISOString().split('T')[0],
+          startDate: localToday(new Date()),
           totalAmount: 3000,
         }),
       });
@@ -192,7 +194,7 @@ describe('Contracts API', () => {
     });
 
     it('should return 404 for non-existent member', async () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
 
       const response = await authRequest('/api/contracts', {
         method: 'POST',
@@ -210,7 +212,7 @@ describe('Contracts API', () => {
     });
 
     it('should return 400 for invalid branchId', async () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
 
       const response = await authRequest('/api/contracts', {
         method: 'POST',
@@ -228,7 +230,7 @@ describe('Contracts API', () => {
     });
 
     it('should return 404 for non-existent planId', async () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
 
       const response = await authRequest('/api/contracts', {
         method: 'POST',
@@ -290,8 +292,8 @@ describe('Contracts API', () => {
           memberId: TEST_MEMBER_ID,
           planId: TEST_PLAN_ID,
           branchId: TEST_BRANCH_ID,
-          startDate: today.toISOString().split('T')[0],
-          endDate: endDate.toISOString().split('T')[0],
+          startDate: localToday(today),
+          endDate: localToday(endDate),
           totalAmount: 1000,
         }),
       });
@@ -323,7 +325,7 @@ describe('Contracts API', () => {
           memberId: TEST_MEMBER_ID,
           planId: TEST_PLAN_ID,
           branchId: TEST_BRANCH_ID,
-          startDate: new Date().toISOString().split('T')[0],
+          startDate: localToday(new Date()),
           totalAmount: 1000,
         }),
       });
@@ -335,6 +337,23 @@ describe('Contracts API', () => {
       expect((await response.json()).error).toContain('簽名');
       const [row] = await db.select().from(contracts).where(eq(contracts.id, created.id));
       expect(row!.status).toBe('DRAFT');
+    });
+
+    it('allows activation of an unsigned draft when the tenant makes signing optional', async () => {
+      const [tenant] = await db.select({settings: tenants.settings}).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+      await db.update(tenants).set({settings: {system: {businessSettings: {requireContractSignature: false}}}}).where(eq(tenants.id, TEST_TENANT_ID));
+      try {
+        const created = await authRequest('/api/contracts', { method: 'POST', token: authToken,
+          body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID,
+            startDate: localToday(new Date()), totalAmount: 1000 }) });
+        const {data} = await created.json();
+        const detail = await authRequest(`/api/contracts/${data.id}`, {token: authToken});
+        expect((await detail.json()).data.requireContractSignature).toBe(false);
+        const activated = await authRequest(`/api/contracts/${data.id}/activate`, {method: 'POST', token: authToken});
+        expect((await activated.json()).data.status).toBe('ACTIVE');
+      } finally {
+        await db.update(tenants).set({settings: tenant.settings}).where(eq(tenants.id, TEST_TENANT_ID));
+      }
     });
 
     it('should reject activating a non-DRAFT contract', async () => {
@@ -363,10 +382,10 @@ describe('Contracts API', () => {
     it('should pause an active contract and extend endDate', async () => {
       // Create and activate a fresh contract for pausing
       const today = new Date();
-      const todayStr = today.toISOString().split('T')[0];
+      const todayStr = localToday(today);
       const endDate = new Date(today);
       endDate.setMonth(endDate.getMonth() + 3);
-      const endDateStr = endDate.toISOString().split('T')[0];
+      const endDateStr = localToday(endDate);
 
       // Create
       const createRes = await authRequest('/api/contracts', {
@@ -403,7 +422,7 @@ describe('Contracts API', () => {
         token: authToken,
         body: JSON.stringify({
           startDate: todayStr,
-          endDate: pauseEnd.toISOString().split('T')[0],
+          endDate: localToday(pauseEnd),
           reason: 'Vacation',
         }),
       });
@@ -416,7 +435,7 @@ describe('Contracts API', () => {
       // End date is extended by exactly the pause length
       const expectedEnd = new Date(`${originalEndDate}T00:00:00Z`);
       expectedEnd.setUTCDate(expectedEnd.getUTCDate() + 7);
-      expect(data.data.endDate).toBe(expectedEnd.toISOString().split('T')[0]);
+      expect(data.data.endDate).toBe(localToday(expectedEnd));
       expect(data.data.originalEndDate).toBe(originalEndDate);
 
       const [log] = await db.select().from(contractLogs).where(eq(contractLogs.contractId, contractId));
@@ -435,8 +454,8 @@ describe('Contracts API', () => {
           memberId: TEST_MEMBER_ID,
           planId: TEST_PLAN_ID,
           branchId: TEST_BRANCH_ID,
-          startDate: today.toISOString().split('T')[0],
-          endDate: end.toISOString().split('T')[0],
+          startDate: localToday(today),
+          endDate: localToday(end),
           totalAmount: 3000,
         }),
       });
@@ -471,7 +490,7 @@ describe('Contracts API', () => {
     it('should reject pausing a non-ACTIVE contract', async () => {
       // Create a DRAFT contract (not activated) and try to pause it
       const today = new Date();
-      const todayStr = today.toISOString().split('T')[0];
+      const todayStr = localToday(today);
       const endDate = new Date(today);
       endDate.setMonth(endDate.getMonth() + 1);
 
@@ -483,7 +502,7 @@ describe('Contracts API', () => {
           planId: TEST_PLAN_ID,
           branchId: TEST_BRANCH_ID,
           startDate: todayStr,
-          endDate: endDate.toISOString().split('T')[0],
+          endDate: localToday(endDate),
           totalAmount: 1000,
         }),
       });
@@ -495,7 +514,7 @@ describe('Contracts API', () => {
         token: authToken,
         body: JSON.stringify({
           startDate: todayStr,
-          endDate: endDate.toISOString().split('T')[0],
+          endDate: localToday(endDate),
         }),
       });
 
@@ -513,8 +532,8 @@ describe('Contracts API', () => {
         method: 'POST',
         token: authToken,
         body: JSON.stringify({
-          startDate: today.toISOString().split('T')[0],
-          endDate: tomorrow.toISOString().split('T')[0],
+          startDate: localToday(today),
+          endDate: localToday(tomorrow),
         }),
       });
 
@@ -526,10 +545,10 @@ describe('Contracts API', () => {
     it('should resume a paused contract', async () => {
       // Create a fresh contract, activate it, pause it, then resume
       const today = new Date();
-      const todayStr = today.toISOString().split('T')[0];
+      const todayStr = localToday(today);
       const endDate = new Date(today);
       endDate.setMonth(endDate.getMonth() + 3);
-      const endDateStr = endDate.toISOString().split('T')[0];
+      const endDateStr = localToday(endDate);
 
       // Create
       const createRes = await authRequest('/api/contracts', {
@@ -563,7 +582,7 @@ describe('Contracts API', () => {
         token: authToken,
         body: JSON.stringify({
           startDate: todayStr,
-          endDate: pauseEnd.toISOString().split('T')[0],
+          endDate: localToday(pauseEnd),
           reason: 'Test pause for resume',
         }),
       });
@@ -607,7 +626,7 @@ describe('Contracts API', () => {
   describe('TIME_BASED endDate auto-calculation', () => {
     it('should auto-calculate endDate from plan durationMonths', async () => {
       const today = new Date();
-      const todayStr = today.toISOString().split('T')[0];
+      const todayStr = localToday(today);
 
       // Create contract without providing endDate - server should calculate from plan
       const response = await authRequest('/api/contracts', {
@@ -640,7 +659,7 @@ describe('Contracts API', () => {
   describe('COUNT_BASED contract creation', () => {
     it('should set remainingCounts from plan classCounts', async () => {
       const today = new Date();
-      const todayStr = today.toISOString().split('T')[0];
+      const todayStr = localToday(today);
 
       const response = await authRequest('/api/contracts', {
         method: 'POST',
@@ -671,7 +690,7 @@ describe('Contracts API', () => {
 
   describe('Tenant Isolation', () => {
     it('should reject creating a contract for a member or plan of another tenant', async () => {
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = localToday(new Date());
       for (const ids of [
         { memberId: TEST_MEMBER_B_ID, planId: TEST_PLAN_ID },
         { memberId: TEST_MEMBER_ID, planId: TEST_PLAN_B_ID },

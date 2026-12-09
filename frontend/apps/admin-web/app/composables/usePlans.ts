@@ -18,6 +18,7 @@ export interface ApiPlan {
   durationMonths: number | null
   classCounts: number | null
   price: string | number
+  includesGroupClasses: boolean
   allowPause: boolean
   maxPauseDays: number | null
   allowTransfer: boolean
@@ -46,6 +47,7 @@ export interface PlanInput {
   price: number
   description?: string
   allowTransfer: boolean
+  includesGroupClasses: boolean
   allowPause: boolean
   isActive: boolean
   branchId?: string

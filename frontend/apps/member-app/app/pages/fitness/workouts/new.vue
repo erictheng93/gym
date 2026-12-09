@@ -50,7 +50,7 @@ const updateExercise = (index: number, value: Exercise) => {
 // Submit handler
 const handleSubmit = async () => {
   // Validation
-  if (!form.duration && exercises.value.length === 0) {
+  if (!form.duration && !exercises.value.some(e => e.name.trim())) {
     toast.error('請輸入運動時長或至少一項運動項目')
     return
   }
@@ -63,14 +63,14 @@ const handleSubmit = async () => {
   try {
     const result = await createWorkout({
       date: form.date,
-      duration: form.duration,
-      calories: form.calories,
+      duration: form.duration || undefined,
+      calories: typeof form.calories === 'number' ? form.calories : undefined,
       exercises: validExercises.length > 0 ? validExercises : undefined,
       notes: form.notes.trim() || undefined,
     })
 
     if (result.success) {
-      toast.success('運動已記錄')
+      toast.success(result.message || '運動已記錄')
       router.replace('/fitness/workouts')
     } else {
       toast.error(result.message)

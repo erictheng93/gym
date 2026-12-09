@@ -8,6 +8,10 @@
       <div class="apple-spinner" />
     </div>
 
+    <div v-else-if="detailError" class="empty-state" role="status">
+      <p>{{ detailError }}</p>
+      <button type="button" class="btn" @click="loadDetails">重新載入</button>
+    </div>
     <div v-else-if="!student" class="empty-state">
       <div class="empty-state__art">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
@@ -23,7 +27,7 @@
             <h1>{{ student.full_name }}</h1>
             <p>{{ student.member_code }}</p>
           </div>
-          <span class="badge badge-ink badge--dot">{{ student.coach_role === 'PRIMARY' ? '主教練' : '副教練' }}</span>
+          <span class="badge badge-ink badge--dot">{{ student.role === 'PRIMARY' ? '主教練' : '副教練' }}</span>
         </div>
         <div v-if="weightChange !== null" class="big">
           <div class="stat">
@@ -169,7 +173,7 @@
             </div>
             <div class="field" style="margin-top: 16px">
               <label class="field__label" for="note-content">內容</label>
-              <textarea id="note-content" v-model="noteForm.content" class="textarea" rows="4" placeholder="輸入筆記內容..." required />
+              <textarea id="note-content" v-model.trim="noteForm.content" class="textarea" rows="4" placeholder="輸入筆記內容..." required />
             </div>
             <div class="sheet-actions">
               <button type="button" class="btn btn-secondary btn-xl" @click="showNoteForm = false">取消</button>
@@ -230,14 +234,6 @@ const STUDENT_CLASS_STATUS_TEXTS: Record<string, string> = {
   NO_SHOW: '未到',
 }
 
-const STUDENT_NOTE_TYPE_COLORS: Record<string, string> = {
-  PROGRESS: 'blue',
-  GOAL: 'green',
-  INJURY: 'red',
-  FEEDBACK: 'purple',
-  GENERAL: 'gray',
-}
-
 const STUDENT_TABS = [
   { key: 'contracts', label: '合約' },
   { key: 'goals', label: '目標' },
@@ -246,16 +242,10 @@ const STUDENT_TABS = [
   { key: 'history', label: '歷史' },
 ]
 
-const STUDENT_NOTE_TYPES = [
-  { value: 'PROGRESS', label: '進度', color: 'blue' },
-  { value: 'GOAL', label: '目標', color: 'green' },
-  { value: 'INJURY', label: '傷病', color: 'red' },
-  { value: 'FEEDBACK', label: '回饋', color: 'purple' },
-  { value: 'GENERAL', label: '一般', color: 'gray' },
-]
 </script>
 
 <script setup lang="ts">
+import { STUDENT_NOTE_TYPES, type StudentNote } from '~/types/coach'
 definePageMeta({
   middleware: 'auth',
 })
@@ -263,7 +253,7 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { success, error: showError } = useToast()
-const { getStudent, createNote } = useStudents()
+const { detailError, getStudent, createNote } = useStudents()
 
 const loading = ref(true)
 const student = ref<Awaited<ReturnType<typeof getStudent>>>(null)
@@ -303,11 +293,11 @@ const trend = computed(() => {
   return { line, area: `${line} L294 80 L6 80Z`, labels: pts.map(m => `${formatDate(m.date)} · ${m.weight}`) }
 })
 
-const noteTypes = STUDENT_NOTE_TYPES
+const noteTypes = Object.entries(STUDENT_NOTE_TYPES).map(([value, entry]) => ({ value: value as StudentNote['note_type'], ...entry }))
 
 const showNoteForm = ref(false)
 const noteSubmitting = ref(false)
-const noteForm = ref({
+const noteForm = ref<{ note_type: StudentNote['note_type']; content: string }>({
   note_type: 'PROGRESS',
   content: '',
 })
@@ -346,20 +336,8 @@ const getClassStatusText = (status: string) => {
   return STUDENT_CLASS_STATUS_TEXTS[status] || status
 }
 
-const getNoteTypeColor = (type: string) => {
-  return STUDENT_NOTE_TYPE_COLORS[type] || 'gray'
-}
-
-const getNoteTypeText = (type: string) => {
-  const texts: Record<string, string> = {
-    PROGRESS: '進度',
-    GOAL: '目標',
-    INJURY: '傷病',
-    FEEDBACK: '回饋',
-    GENERAL: '一般',
-  }
-  return texts[type] || type
-}
+const getNoteTypeColor = (type: StudentNote['note_type']) => STUDENT_NOTE_TYPES[type]?.color || 'gray'
+const getNoteTypeText = (type: StudentNote['note_type']) => STUDENT_NOTE_TYPES[type]?.label || type
 
 const handleCreateNote = async () => {
   noteSubmitting.value = true
@@ -376,11 +354,13 @@ const handleCreateNote = async () => {
   noteSubmitting.value = false
 }
 
-onMounted(async () => {
+async function loadDetails() {
   loading.value = true
   student.value = await getStudent(route.params.id as string)
   loading.value = false
-})
+}
+
+onMounted(loadDetails)
 </script>
 
 <style scoped>

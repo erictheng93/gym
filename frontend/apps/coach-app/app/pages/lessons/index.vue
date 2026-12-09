@@ -38,6 +38,10 @@
       <div v-for="n in 3" :key="n" class="skeleton" style="height: 92px" />
     </div>
 
+    <div v-else-if="listError" class="empty-state" role="status">
+      <p>{{ listError }}</p>
+      <button type="button" class="btn" @click="showTemplates ? loadTemplates() : loadPlans()">重新載入</button>
+    </div>
     <div v-else-if="displayPlans.length === 0" class="empty-state">
       <div class="empty-state__art">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
@@ -104,7 +108,7 @@ definePageMeta({
 
 const router = useRouter()
 const { success, error: showError } = useToast()
-const { plans, templates, categories, loading, total, fetchPlans, fetchTemplates, deletePlan, copyPlan } = useLessonPlans()
+const { plans, templates, categories, loading, listError, total, fetchPlans, fetchTemplates, deletePlan, copyPlan } = useLessonPlans()
 
 const showTemplates = ref(false)
 const searchQuery = ref('')

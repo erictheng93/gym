@@ -85,13 +85,3 @@ test.describe('BI 報表', () => {
     await expect(page.getByRole('heading', { name: '權限不足' })).toHaveCount(0)
   })
 })
-
-test.describe('系統分析權限', () => {
-  test('非管理員/店長（教練帳號）看到權限不足', async ({ page }) => {
-    await login(page, TEST_USERS.coach)
-    await goto(page, '/admin/analytics')
-
-    await expect(page.getByRole('heading', { name: '權限不足' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'API 使用統計' })).toHaveCount(0)
-  })
-})

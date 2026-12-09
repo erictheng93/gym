@@ -58,6 +58,11 @@ let chain: any;
   };
 })();
 
+vi.mock('../src/services/booking.js', () => ({
+  prepareRefundBookings: vi.fn(),
+  cancelRefundBookings: vi.fn(),
+}));
+
 const mockTransaction = vi.fn();
 
 vi.mock('../src/db/index.js', () => ({
@@ -82,7 +87,7 @@ vi.mock('../src/db/index.js', () => ({
   },
   members: {
     id: 'members.id', fullName: 'fullName', memberCode: 'memberCode',
-    tenantId: 'members.tenantId',
+    tenantId: 'members.tenantId', branchId: 'members.branchId',
   },
   branches: {
     id: 'id', tenantId: 'tenantId',
@@ -110,6 +115,7 @@ vi.mock('drizzle-orm', () => ({
 
 import app from '../src/routes/payments.js';
 import { clearTenantCache } from '../src/utils/tenant-cache.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // TESTS
@@ -338,12 +344,12 @@ describe('Payment Routes', () => {
 
   describe('GET /:id', () => {
     it('應該返回付款詳情含 member 和 contract', async () => {
+      dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{
         payment: { id: PAYMENT_ID, amount: '5000', type: 'INCOME', branchId: BRANCH_ID },
         member: { id: MEMBER_ID, fullName: 'Test User' },
         contract: { id: CONTRACT_ID, contractNo: 'C001' },
       }]);
-      dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
 
       const res = await app.request(`/${PAYMENT_ID}`, { method: 'GET' });
       const json = await res.json() as any;
@@ -356,7 +362,7 @@ describe('Payment Routes', () => {
     });
 
     it('找不到付款記錄應該返回 404', async () => {
-      dbResults.push([]);
+      dbResults.push([{ id: BRANCH_ID }], []);
 
       const res = await app.request(`/${PAYMENT_ID}`, { method: 'GET' });
       const json = await res.json() as any;
@@ -366,12 +372,12 @@ describe('Payment Routes', () => {
     });
 
     it('分店不在租戶內應該返回 404（與不存在無法區分）', async () => {
+      dbResults.push([]); // branch not in tenant
       dbResults.push([{
         payment: { id: PAYMENT_ID, branchId: BRANCH_ID },
         member: null,
         contract: null,
       }]);
-      dbResults.push([]); // branch not in tenant
 
       const res = await app.request(`/${PAYMENT_ID}`, { method: 'GET' });
       const json = await res.json() as any;
@@ -389,7 +395,7 @@ describe('Payment Routes', () => {
     it('應該成功建立付款並返回 201', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]); // branch
       dbResults.push([{ id: MEMBER_ID }]);                            // member
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: '10000' }]);   // contract
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);   // contract
       dbResults.push([{ id: PAYMENT_ID, amount: '5000' }]);          // insert
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: '5000' }]);                            // sum INCOME
@@ -404,7 +410,7 @@ describe('Payment Routes', () => {
     });
 
     it('paymentDate 為未來日期應該返回 400', async () => {
-      const future = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      const future = localToday(new Date(Date.now() + 3 * 86_400_000));
       const res = await postPayment({ ...validBody, paymentDate: future });
       expect(res.status).toBe(400);
     });
@@ -417,7 +423,7 @@ describe('Payment Routes', () => {
     it('補登過去的 paymentDate 會存成當天中午（台灣時間）', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: '10000' }]);
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
       dbResults.push([{ id: PAYMENT_ID }]);
       dbResults.push([{ totalAmount: '10000' }]);
       dbResults.push([{ total: '5000' }]);
@@ -466,7 +472,7 @@ describe('Payment Routes', () => {
     it('全額付清應該更新 contract 為 PAID', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: '10000' }]);
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
       dbResults.push([{ id: PAYMENT_ID }]);
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: '10000' }]);                          // total paid = totalAmount
@@ -482,7 +488,7 @@ describe('Payment Routes', () => {
     it('部分付款應該更新 contract 為 PARTIAL', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: '10000' }]);
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
       dbResults.push([{ id: PAYMENT_ID }]);
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: '3000' }]);                          // partial
@@ -498,7 +504,7 @@ describe('Payment Routes', () => {
     it('應該在同一 transaction 中更新 contract paidAmount 並鎖定合約 (#15)', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: '10000' }]);
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
       dbResults.push([{ id: PAYMENT_ID }]);
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: '3000.5' }]);
@@ -514,12 +520,11 @@ describe('Payment Routes', () => {
       );
       // staff record money already received
       expect(chainFns.values).toHaveBeenCalledWith(expect.objectContaining({ status: 'COMPLETED' }));
-      // Paid total sums only this contract's COMPLETED INCOME payments in this tenant
+      // Both receipt and refund totals use this contract's completed ledger in this tenant.
       expect(chainFns.where).toHaveBeenCalledWith({
         _op: 'and',
         args: [
           { _op: 'eq', a: 'contractId', b: CONTRACT_ID },
-          { _op: 'eq', a: 'type', b: 'INCOME' },
           { _op: 'eq', a: 'payments.status', b: 'COMPLETED' },
           { _op: 'eq', a: 'tenantId', b: TEST_TENANT_ID },
         ],
@@ -529,7 +534,7 @@ describe('Payment Routes', () => {
     it('未付款應該 status 為 UNPAID', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: '10000' }]);
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
       dbResults.push([{ id: PAYMENT_ID }]);
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: null }]);                              // no paid
@@ -568,6 +573,7 @@ describe('Payment Routes', () => {
         args: [
           { _op: 'eq', a: 'members.id', b: MEMBER_ID },
           { _op: 'eq', a: 'members.tenantId', b: TEST_TENANT_ID },
+          { _op: 'inArray', col: 'members.branchId', vals: [BRANCH_ID] },
         ],
       });
       expect(chainFns.insert).not.toHaveBeenCalled();
@@ -618,7 +624,7 @@ describe('Payment Routes', () => {
     it('更新合約付款狀態時應該限定 tenant', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: '10000' }]);
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
       dbResults.push([{ id: PAYMENT_ID }]);
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: '5000' }]);
@@ -650,35 +656,30 @@ describe('Payment Routes', () => {
       expect(res.status).toBe(400);
     });
 
-    it('amount 為負數應該返回 400', async () => {
+    it.each([-100, 0, 0.004, '1.011', true])('rejects invalid payment amount %s', async amount => {
       const res = await postPayment({
         ...validBody,
-        amount: -100,
+        amount,
       });
 
       expect(res.status).toBe(400);
     });
 
-    it('合約 totalAmount 為 null 時應視為 0 → PAID', async () => {
+    it('拒絕對總額為空的合約收款', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: null }]); // null totalAmount → 0
-      dbResults.push([{ id: PAYMENT_ID }]);
-      dbResults.push([{ totalAmount: null }]);          // contract lock (FOR UPDATE)
-      dbResults.push([{ total: '0' }]);
-      dbResults.push(undefined);
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: null }]);
 
-      await postPayment(validBody);
-
-      expect(chainFns.set).toHaveBeenCalledWith(
-        expect.objectContaining({ paymentStatus: 'PAID' }),
-      );
+      expect((await postPayment(validBody)).status).toBe(400);
+      expect(chainFns.insert).not.toHaveBeenCalled();
     });
 
     it('支援 REFUND 類型', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
-      dbResults.push([{ id: CONTRACT_ID, totalAmount: '10000' }]);
+      dbResults.push([{ id: CONTRACT_ID }]);
+      dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
+      dbResults.push([{ total: '5000', refunded: null }]);
       dbResults.push([{ id: PAYMENT_ID, type: 'REFUND' }]);
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: '5000' }]);

@@ -1,6 +1,7 @@
 // Run after the member production build, against a disposable Hono test database.
 import { spawn } from 'bun'
-import { Buffer } from 'node:buffer'
+import { TextEncoder } from 'node:util'
+import { createRequire } from 'node:module'
 import { URL, URLSearchParams } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
@@ -15,21 +16,31 @@ const port = Number(process.env.OAUTH_WORKER_PORT || 18879)
 const origin = 'http://127.0.0.1:' + port
 Object.assign(process.env, {
   NODE_ENV: 'test', MEMBER_APP_URL: origin,
-  GOOGLE_CLIENT_ID: 'test-google', LINE_CHANNEL_ID: 'test-line', APPLE_CLIENT_ID: 'test-apple',
+  GOOGLE_CLIENT_ID: 'test-google', GOOGLE_CLIENT_SECRET: 'mock-google-test-secret', LINE_CHANNEL_ID: 'test-line', LINE_CHANNEL_SECRET: 'mock-line-client-secret-for-tests', APPLE_CLIENT_ID: 'test-apple', APPLE_CLIENT_SECRET: 'mock-apple-test-secret',
 })
 const { default: oauth } = await import('../../../backend/src/routes/member-oauth.ts')
 const user = randomUUID()
 const realFetch = globalThis.fetch
-const codes = new Set()
+const codes = new Map()
+const backendRequire = createRequire(resolve(frontend, '../backend/package.json'))
+const { generateKeyPair, exportJWK, SignJWT } = await import(backendRequire.resolve('jose'))
+const key = await generateKeyPair('RS256')
+const jwk = { ...await exportJWK(key.publicKey), kid: 'test' }
 globalThis.fetch = async (url, options) => {
+  if (['https://www.googleapis.com/oauth2/v3/certs', 'https://appleid.apple.com/auth/keys'].includes(String(url))) {
+    return globalThis.Response.json({ keys: [jwk] })
+  }
   if (['https://oauth2.googleapis.com/token', 'https://api.line.me/oauth2/v2.1/token', 'https://appleid.apple.com/auth/token'].includes(String(url))) {
     const form = new URLSearchParams(options.body)
-    if (!codes.delete(form.get('code'))) return new globalThis.Response(null, { status: 400 })
-    const claims = Buffer.from(JSON.stringify({ sub: user })).toString('base64url')
-    return globalThis.Response.json({ access_token: 'mock-access', id_token: 'mock.' + claims + '.mock' })
-  }
-  if (['https://www.googleapis.com/oauth2/v2/userinfo', 'https://api.line.me/v2/profile'].includes(String(url))) {
-    return globalThis.Response.json({ id: user, userId: user })
+    const code = form.get('code')
+    const nonce = codes.get(code)
+    if (!nonce || !codes.delete(code)) return new globalThis.Response(null, { status: 400 })
+    const line = String(url).includes('api.line.me')
+    const issuer = line ? 'https://access.line.me' : String(url).includes('appleid') ? 'https://appleid.apple.com' : 'https://accounts.google.com'
+    const token = await new SignJWT({ nonce }).setSubject(user).setAudience(form.get('client_id')).setIssuer(issuer)
+      .setIssuedAt().setExpirationTime('5m').setProtectedHeader({ alg: line ? 'HS256' : 'RS256', kid: 'test' })
+      .sign(line ? new TextEncoder().encode(process.env.LINE_CHANNEL_SECRET) : key.privateKey)
+    return globalThis.Response.json({ id_token: token })
   }
   return realFetch(url, options)
 }
@@ -60,7 +71,7 @@ async function setupContext() {
     expect(redirect.origin).toBe(origin)
     expect(state).toMatch(/^[a-f0-9]{32}$/)
     const code = randomUUID()
-    codes.add(code)
+    codes.set(code, params.get('nonce'))
     const apple = params.get('response_mode') === 'form_post'
     const newTab = redirect.pathname.endsWith('/line')
     return route.fulfill({ contentType: 'text/html', body:

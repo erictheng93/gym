@@ -2,7 +2,6 @@ import { MiddlewareHandler } from 'hono';
 
 export type TenantVariables = {
   tenantId: string | null;
-  branchId: string | null;
 };
 
 export const tenantMiddleware: MiddlewareHandler = async (c, next) => {
@@ -13,9 +12,6 @@ export const tenantMiddleware: MiddlewareHandler = async (c, next) => {
   } else {
     c.set('tenantId', null);
   }
-
-  const branchId = c.req.header('X-Branch-Id') ?? c.req.query('branch_id') ?? null;
-  c.set('branchId', branchId);
 
   return next();
 };

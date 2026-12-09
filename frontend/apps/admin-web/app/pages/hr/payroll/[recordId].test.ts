@@ -21,6 +21,8 @@ const mockPaid = vi.fn()
 const mockFetchRecord = vi.fn()
 const canManage = ref(true)
 const canView = ref(true)
+const actor = ref({ employeeId: 'other', role: 'hr' })
+vi.stubGlobal('useAuth', () => ({ user: actor }))
 
 vi.mock('~/composables/hr', () => ({
   usePayroll: () => ({
@@ -34,7 +36,7 @@ vi.mock('~/composables/hr', () => ({
     getStatusVariant: () => 'default',
     formatCurrency: (n: number) => `NT$${n}`
   }),
-  useHrAccess: () => ({ canViewHr: canView, canManagePayroll: canManage })
+  useHrAccess: () => ({ canViewPayroll: canView, canWritePayroll: canManage, canPay: canManage })
 }))
 
 const PageHeader = defineComponent({
@@ -87,6 +89,7 @@ describe('hr/payroll/[recordId].vue', () => {
     vi.clearAllMocks()
     canManage.value = true
     canView.value = true
+    actor.value = { employeeId: 'other', role: 'hr' }
     record.value = makeRecord('PENDING')
     mockFetchRecord.mockResolvedValue(undefined)
     mockApprove.mockResolvedValue(undefined)
@@ -122,16 +125,41 @@ describe('hr/payroll/[recordId].vue', () => {
     expect(toast.error).toHaveBeenCalledWith('權限不足')
   })
 
-  it('hides the approve action for a manager (read-only role)', async () => {
-    canManage.value = false
+  it('lets managers adjust and approve another employee’s pending record', async () => {
+    actor.value.role = 'manager'
     const wrapper = await mountPage()
-
-    expect(wrapper.findAll('button').some(b => b.text().includes('核准'))).toBe(false)
+    expect(mockFetchRecord).toHaveBeenCalledWith('rec-1')
     expect(wrapper.text()).toContain('張三')
+    expect(wrapper.findAll('button').some(button => button.text() === '調整')).toBe(true)
+    expect(wrapper.findAll('button').some(button => button.text() === '核准')).toBe(true)
   })
 
-  it('shows a no-permission state and does not fetch for a role without read access', async () => {
+  it('shows HR the attendance inputs and approval action while protecting editable amounts', async () => {
+    record.value = { ...makeRecord('PENDING'), work_days: 17, leave_days: { sick: 1.5 } }
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('17 天')
+    expect(wrapper.text()).toContain('病假 1.5 天')
+    expect(wrapper.findAll('button').some(button => button.text() === '調整')).toBe(false)
+    expect(wrapper.findAll('button').some(button => button.text() === '核准')).toBe(true)
+  })
+
+  it('hides adjustment and approval on the actor’s own record', async () => {
+    actor.value.employeeId = 'e1'
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('button').some(button => button.text() === '核准' || button.text() === '調整')).toBe(false)
+  })
+
+  it('allows a manager to approve their own salary while keeping adjustments unavailable', async () => {
+    actor.value = { employeeId: 'e1', role: 'manager' }
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('button').some(button => button.text() === '調整')).toBe(false)
+    await clickButton(wrapper, '核准')
+    expect(mockApprove).toHaveBeenCalledWith('rec-1')
+  })
+
+  it('hides payroll data from staff without read access', async () => {
     canView.value = false
+    canManage.value = false
     const wrapper = await mountPage()
 
     expect(wrapper.find('.empty-state').text()).toBe('無權限')

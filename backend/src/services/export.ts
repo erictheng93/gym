@@ -38,7 +38,7 @@ export async function generateExcel(
 ): Promise<ExportResult> {
   try {
     // Dynamic import to avoid build-time dependency issues
-    const ExcelJS = await import('exceljs');
+    const { default: ExcelJS } = await import('exceljs');
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'Gym Nexus';
@@ -198,10 +198,12 @@ export const payrollColumns: ExportColumn[] = [
   { header: '職稱', key: 'jobTitle', width: 15 },
   { header: '分店', key: 'branchName', width: 15 },
   { header: '薪資期間', key: 'period', width: 12 },
+  { header: '出勤天數', key: 'workDays', width: 10 },
+  { header: '各假別天數', key: 'leaveDays', width: 25 },
   { header: '底薪', key: 'baseSalary', width: 12 },
   { header: '加班時數', key: 'overtimeHours', width: 10 },
   { header: '加班費', key: 'overtimePay', width: 12 },
-  { header: '業績獎金', key: 'commission', width: 12 },
+  { header: '抽成', key: 'commission', width: 12 },
   { header: '獎金', key: 'bonus', width: 12 },
   { header: '扣款', key: 'deductions', width: 12 },
   { header: '實發薪資', key: 'netSalary', width: 12 },
@@ -334,6 +336,7 @@ const STATUS_MAP: Record<string, string> = {
   PAID: '已發放',
   UNPAID: '未付款',
   PARTIAL: '部分付款',
+  REFUNDED: '已退款',
 };
 
 const PAYMENT_METHOD_MAP: Record<string, string> = {

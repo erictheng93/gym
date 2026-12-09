@@ -1,15 +1,15 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { eq, inArray } from 'drizzle-orm';
+import { addMonths, localToday } from '../src/utils/report-dates.js';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
-  db, branches, employees, salaryRecords, performanceReviews, coupons, couponUsages, jobTitles,
+  db, branches, employees, users, salaryRecords, performanceReviews, coupons, couponUsages, jobTitles,
 } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   authRequest,
   getAuthToken,
-  TEST_TENANT_ID,
-  TEST_BRANCH_ID,
+  TEST_TENANT_ID, TEST_USER_ID, TEST_BRANCH_ID,
   TEST_EMPLOYEE_ID,
   TEST_JOB_TITLE_ID,
   TEST_BRANCH_B_ID,
@@ -36,7 +36,7 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
   beforeAll(async () => {
     await createTestFixtures();
     token = await getAuthToken();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday(new Date());
 
     await db.insert(branches).values({
       id: BRANCH_2_ID, name: 'Second branch', code: 'PF2', tenantId: TEST_TENANT_ID,
@@ -59,9 +59,9 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
     ]).onConflictDoNothing();
     await db.insert(salaryRecords).values({
       id: SALARY_ID,
-      employeeId: TEST_EMPLOYEE_ID,
-      branchId: TEST_BRANCH_ID,
-      period: '2097-01',
+      employeeId: EMPLOYEE_2_ID,
+      branchId: BRANCH_2_ID,
+      period: localToday().slice(0, 7),
       baseSalary: '40000',
       netSalary: '40000',
       status: 'PENDING',
@@ -101,6 +101,32 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
       expect(body.data.reviewerId).toBe(TEST_EMPLOYEE_ID);
     });
 
+    it('lets only the assigned manager edit a draft and locks edits on submission', async () => {
+      const self = await send('/api/performance/reviews', 'POST', { employee_id: TEST_EMPLOYEE_ID, review_period: PERIOD, review_type: 'QUARTERLY' });
+      expect(self.status).toBe(403);
+      const created = await send('/api/performance/reviews', 'POST', {
+        employee_id: EMPLOYEE_2_ID, review_period: '2097-Q4', review_type: 'QUARTERLY',
+      });
+      const { data } = await created.json();
+      createdReviewIds.push(data.id);
+      const path = `/api/performance/reviews/${data.id}`;
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        await db.update(employees).set({ branchId: TEST_BRANCH_ID }).where(eq(employees.id, EMPLOYEE_2_ID));
+        expect((await send(path, 'PATCH', { reviewer_id: EMPLOYEE_2_ID })).status).toBe(404);
+        await db.update(performanceReviews).set({ reviewerId: EMPLOYEE_2_ID }).where(eq(performanceReviews.id, data.id));
+        expect((await send(path, 'PATCH', { comments: 'unassigned' })).status).toBe(404);
+        expect((await send(path + '/submit', 'POST')).status).toBe(404);
+        await db.update(performanceReviews).set({ reviewerId: TEST_EMPLOYEE_ID }).where(eq(performanceReviews.id, data.id));
+        expect((await send(path, 'PATCH', { comments: 'reviewed' })).status).toBe(200);
+        expect((await send(path + '/submit', 'POST')).status).toBe(200);
+        expect((await send(path, 'PATCH', { score: 99 })).status).toBe(404);
+      } finally {
+        await db.update(employees).set({ branchId: BRANCH_2_ID }).where(eq(employees.id, EMPLOYEE_2_ID));
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
+    });
+
     it('stores a score of 100 and rejects out-of-range scores', async () => {
       const ok = await send('/api/performance/reviews', 'POST', {
         employee_id: EMPLOYEE_2_ID, review_period: '2097-Q3', review_type: 'QUARTERLY', score: 100,
@@ -119,7 +145,7 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
       const patchBad = await send(`/api/performance/reviews/${REVIEW_1_ID}`, 'PATCH', { score: 100.5 });
       expect(patchBad.status).toBe(400);
       const patchOk = await send(`/api/performance/reviews/${REVIEW_1_ID}`, 'PATCH', { score: 100 });
-      expect(patchOk.status).toBe(200);
+      expect(patchOk.status).toBe(404);
       await db.update(performanceReviews).set({ overallScore: '80' }).where(eq(performanceReviews.id, REVIEW_1_ID));
     });
   });
@@ -143,13 +169,104 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
   });
 
   describe('salary record detail', () => {
+    it('rejects invalid periods, negative pay and edits after approval', async () => {
+      for (const period of ['2097-13', '2099-12', '1900-01']) {
+        expect((await send('/api/payroll/generate', 'POST', { period })).status).toBe(400);
+      }
+      for (const period of ['2099-12', '1900-01']) {
+        const [legacy] = await db.insert(salaryRecords).values({ employeeId: EMPLOYEE_2_ID, branchId: BRANCH_2_ID, period, baseSalary: '1', netSalary: '1' }).returning();
+        try {
+          const path = `/api/payroll/salary-records/${legacy.id}`;
+          expect((await send(path + '/approve', 'POST')).status).toBe(400);
+          const batch = await send('/api/payroll/batch-approve', 'POST', { ids: [legacy.id] });
+          expect((await batch.json()).data.approved_count).toBe(0);
+          await db.update(salaryRecords).set({ status: 'APPROVED' }).where(eq(salaryRecords.id, legacy.id));
+          expect((await send(path + '/pay', 'POST')).status).toBe(400);
+        } finally {
+          await db.delete(salaryRecords).where(eq(salaryRecords.id, legacy.id));
+        }
+      }
+      const url = `/api/payroll/salary-records/${SALARY_ID}`;
+      expect((await send(url, 'PATCH', { deductions: 50000 })).status).toBe(400);
+      expect((await send(url + '/approve', 'POST')).status).toBe(200);
+      expect((await send(url, 'PATCH', { bonus: 1 })).status).toBe(400);
+    });
+
+    it('keeps another branch salary hidden from the manager of the same tenant', async () => {
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        const list = await send(`/api/payroll/salary-records?period=${localToday().slice(0, 7)}`);
+        expect(list.status).toBe(200);
+        expect((await list.json()).data.map((r: { id: string }) => r.id)).not.toContain(SALARY_ID);
+        expect((await send(`/api/payroll/salary-records/${SALARY_ID}`)).status).toBe(404);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
+    });
+
+    it('scopes manager preparation, export, approval and payment to the manager’s branch', async () => {
+      const period = addMonths(localToday(), -1).slice(0, 7);
+      const [colleague] = await db.insert(employees).values({
+        fullName: 'Payroll Colleague', employeeCode: 'R3-PAY', tenantId: TEST_TENANT_ID,
+        branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: localToday(),
+      }).returning();
+      const [foreign] = await db.insert(salaryRecords).values({
+        employeeId: EMPLOYEE_2_ID, branchId: BRANCH_2_ID, tenantId: TEST_TENANT_ID,
+        baseSalary: '40000', netSalary: '40000', period,
+      }).returning();
+      const [managerTitle] = await db.insert(jobTitles).values({
+        tenantId: TEST_TENANT_ID, name: '店長', code: 'MGR',
+        permissionsConfig: { hr: { create: true, read: true, update: true } },
+      }).returning({ id: jobTitles.id });
+      await db.update(employees).set({ jobTitleId: managerTitle!.id }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        const generate = (body: object) => send('/api/payroll/generate', 'POST', { period, ...body });
+        expect((await generate({ branch_id: BRANCH_2_ID })).status).toBe(403);
+        expect((await generate({ employee_ids: [colleague.id, EMPLOYEE_2_ID] })).status).toBe(404);
+        const scoped = await generate({ employee_ids: [TEST_EMPLOYEE_ID, colleague.id] });
+        expect(scoped.status).toBe(200);
+        expect((await scoped.json()).data.generated).toBe(2);
+        const rows = await (await send('/api/payroll/salary-records?period=' + period)).json();
+        expect(rows.data.map((row: { employee_id: string }) => row.employee_id).sort()).toEqual([TEST_EMPLOYEE_ID, colleague.id].sort());
+        const own = rows.data.find((row: { employee_id: string }) => row.employee_id === TEST_EMPLOYEE_ID);
+        const other = rows.data.find((row: { employee_id: string }) => row.employee_id === colleague.id);
+        const path = '/api/payroll/salary-records/';
+        expect((await send(path + other.id, 'PATCH', { bonus: 500 })).status).toBe(200);
+        expect((await send(path + own.id, 'PATCH', { bonus: 500 })).status).toBe(403);
+        expect((await send(path + foreign.id, 'PATCH', { bonus: 500 })).status).toBe(404);
+        expect((await send('/api/payroll/export?period=' + period + '&branch_id=' + BRANCH_2_ID)).status).toBe(403);
+        const exported = await send('/api/payroll/export?period=' + period);
+        expect(exported.status).toBe(200);
+        const csv = await exported.text();
+        expect(csv).toContain('Payroll Colleague');
+        expect(csv).not.toContain('Branch Two Employee');
+        const batch = await send('/api/payroll/batch-approve', 'POST', { ids: [own.id, foreign.id] });
+        expect((await batch.json()).data.approved_count).toBe(1);
+        expect((await send(path + other.id + '/approve', 'POST')).status).toBe(200);
+        expect((await send(path + own.id + '/pay', 'POST')).status).toBe(200);
+        expect((await send(path + foreign.id + '/approve', 'POST')).status).toBe(404);
+        await db.update(salaryRecords).set({ status: 'APPROVED' }).where(eq(salaryRecords.id, foreign.id));
+        expect((await send(path + foreign.id + '/pay', 'POST')).status).toBe(404);
+        const [unchanged] = await db.select().from(salaryRecords).where(eq(salaryRecords.id, foreign.id));
+        expect(unchanged).toMatchObject({ status: 'APPROVED', paidAt: null, paidBy: null, approvedBy: null });
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+        await db.update(employees).set({ jobTitleId: TEST_JOB_TITLE_ID }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+        await db.delete(jobTitles).where(eq(jobTitles.id, managerTitle!.id));
+        await db.delete(salaryRecords).where(and(eq(salaryRecords.period, period),
+          inArray(salaryRecords.employeeId, [TEST_EMPLOYEE_ID, colleague.id, EMPLOYEE_2_ID])));
+        await db.delete(employees).where(eq(employees.id, colleague.id));
+      }
+    });
+
     it('includes job title and branch', async () => {
       const res = await send(`/api/payroll/salary-records/${SALARY_ID}`);
       expect(res.status).toBe(200);
       const { data } = await res.json();
       const [title] = await db.select({ name: jobTitles.name }).from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
-      const [branch] = await db.select({ name: branches.name }).from(branches).where(eq(branches.id, TEST_BRANCH_ID));
-      expect(data.branch_id).toBe(TEST_BRANCH_ID);
+      const [branch] = await db.select({ name: branches.name }).from(branches).where(eq(branches.id, BRANCH_2_ID));
+      expect(data.branch_id).toBe(BRANCH_2_ID);
       expect(data.branch_name).toBe(branch.name);
       expect(data.job_title).toBe(title.name);
       expect(data.employee.job_title).toBe(title.name);

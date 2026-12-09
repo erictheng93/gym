@@ -1,15 +1,15 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { sql } from 'drizzle-orm';
 import type { User } from 'lucia';
 import { z } from 'zod';
 import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
-import { requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
+import { coachAuthMiddleware, requireCoach, type CoachVariables, requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { localToday } from '../utils/report-dates.js';
 
-const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
+const app = new Hono<{ Variables: AuthVariables & TenantVariables & CoachVariables }>();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const uuid = z.string().uuid();
 const idParam = z.object({ id: uuid });
@@ -40,9 +40,18 @@ const kinds = {
 } as const;
 type Kind = keyof typeof kinds;
 
-function canReview(user: User) {
-  return sql`(e.id IS DISTINCT FROM ${user.employeeId}::uuid AND
-    (${['admin', 'super_admin'].includes(user.role)} OR e.supervisor_id = ${user.employeeId}))`;
+function canReview(user: User, allowOwnLeave = false) {
+  return sql`((${allowOwnLeave && user.role === 'manager'} OR e.id IS DISTINCT FROM ${user.employeeId}::uuid) AND
+    (${['admin', 'super_admin'].includes(user.role)} OR EXISTS (
+      SELECT 1 FROM employees reviewer
+      LEFT JOIN job_titles title ON title.id=reviewer.job_title_id AND title.tenant_id=b.tenant_id
+      JOIN branches reviewer_branch ON reviewer_branch.id=reviewer.branch_id AND reviewer_branch.tenant_id=b.tenant_id
+      WHERE reviewer.id=${user.employeeId} AND (reviewer.tenant_id=b.tenant_id OR reviewer.tenant_id IS NULL) AND reviewer.status='ACTIVE'
+        AND reviewer.branch_id=e.branch_id AND
+          (${['manager', 'hr'].includes(user.role)} OR title.code='HR' OR
+            ((${user.role === 'vice_manager'} OR title.code='AMGR') AND
+              coalesce(reviewer.custom_permissions, title.permissions_config) @> '{"hr":{"update":true}}'::jsonb))
+    )))`;
 }
 function visible(user: User) {
   return sql`(e.id = ${user.employeeId} OR ${canReview(user)})`;
@@ -55,8 +64,8 @@ app.onError((error, c) => {
   throw error;
 });
 
-async function lockApplicant(tx: Tx, applicant: string, user: User, tenant: string) {
-  if (user.employeeId !== applicant) reject(403, '只能為自己提交申請');
+async function lockApplicant(tx: Tx, applicant: string, actorId: string | null, tenant: string) {
+  if (actorId !== applicant) reject(403, '只能為自己提交申請');
   const [employee] = await tx.execute<{ branch_id: string }>(sql`
     SELECT e.branch_id FROM employees e JOIN branches b ON b.id=e.branch_id
     WHERE e.id=${applicant} AND b.tenant_id=${tenant} FOR NO KEY UPDATE OF e`);
@@ -64,11 +73,11 @@ async function lockApplicant(tx: Tx, applicant: string, user: User, tenant: stri
   return employee;
 }
 
-async function logAction(tx: Tx, kind: Kind, id: string, actor: string, action: string, status: string, notes?: string | null) {
+async function logAction(tx: Tx, kind: Kind, id: string, actor: string, action: string, status: string, notes?: string | null, previous: string | null = null) {
   const { log, fk } = kinds[kind];
   await tx.execute(sql`INSERT INTO ${sql.identifier(log)}
     (${sql.identifier(fk)}, action_by, action, previous_status, new_status, notes)
-    VALUES (${id}, ${actor}, ${action}, ${action === 'SUBMIT' ? null : 'PENDING'}, ${status}, ${notes ?? null})`);
+    VALUES (${id}, ${actor}, ${action}, ${previous}, ${status}, ${notes ?? null})`);
 }
 
 async function adjustBalance(tx: Tx, employee: string, type: string, year: number, pending: number, used: number, required = false) {
@@ -90,7 +99,7 @@ app.post('/leave_requests', requireAuth, requireTenant, zValidator('json', leave
   const days = input.is_half_day ? 0.5 : (Date.parse(input.end_date) - Date.parse(input.start_date)) / 86400000 + 1;
   if (days > 9999.99) reject(400, '請假天數超出可記錄範圍');
   const row = await db.transaction(async tx => {
-    await lockApplicant(tx, input.employee_id, c.get('user')!, c.get('tenantId')!);
+    await lockApplicant(tx, input.employee_id, c.get('user')!.employeeId, c.get('tenantId')!);
     const overlap = await tx.execute(sql`SELECT id FROM leave_requests WHERE employee_id=${input.employee_id}
       AND leave_status IN ('PENDING','APPROVED') AND (start_date AT TIME ZONE 'Asia/Taipei')::date<=${input.end_date}::date
       AND (end_date AT TIME ZONE 'Asia/Taipei')::date>=${input.start_date}::date
@@ -119,10 +128,9 @@ app.post('/leave_requests', requireAuth, requireTenant, zValidator('json', leave
   return c.json({ success: true, data: row }, 201);
 });
 
-app.post('/makeup_requests', requireAuth, requireTenant, zValidator('json', makeupBody), async c => {
-  const input = c.req.valid('json');
-  const row = await db.transaction(async tx => {
-    const employee = await lockApplicant(tx, input.employee_id, c.get('user')!, c.get('tenantId')!);
+async function submitMakeup(input: z.infer<typeof makeupBody>, actorId: string | null, tenantId: string) {
+  return db.transaction(async tx => {
+    const employee = await lockApplicant(tx, input.employee_id, actorId, tenantId);
     if (input.branch_id !== employee.branch_id) reject(400, '分店與員工不符');
     const [request] = await tx.execute<{id: string}>(sql`INSERT INTO makeup_requests
       (employee_id,branch_id,target_date,makeup_type,requested_check_in,requested_check_out,reason,submitted_at)
@@ -132,7 +140,25 @@ app.post('/makeup_requests', requireAuth, requireTenant, zValidator('json', make
     await logAction(tx, 'makeup', request!.id, input.employee_id, 'SUBMIT', 'PENDING');
     return request;
   });
+}
+
+app.post('/makeup_requests', requireAuth, requireTenant, zValidator('json', makeupBody), async c => {
+  const row = await submitMakeup(c.req.valid('json'), c.get('user')!.employeeId, c.get('tenantId')!);
   return c.json({ success: true, data: row }, 201);
+});
+
+app.post('/coach/me/makeup_requests', coachAuthMiddleware, requireCoach, zValidator('json', makeupBody), async c => {
+  const coach = c.get('coach')!;
+  const row = await submitMakeup(c.req.valid('json'), coach.id, coach.tenantId);
+  return c.json({ success: true, data: row }, 201);
+});
+
+app.get('/coach/me/makeup_requests', coachAuthMiddleware, requireCoach, async c => {
+  const coach = c.get('coach')!;
+  const rows = await db.execute(sql`SELECT r.id,r.target_date::text AS target_date,r.request_status FROM makeup_requests r
+    JOIN branches b ON b.id=r.branch_id WHERE r.employee_id=${coach.id} AND b.tenant_id=${coach.tenantId}
+    ORDER BY r.submitted_at DESC, r.id LIMIT 30`);
+  return c.json({ success: true, data: rows });
 });
 
 type HRRequest = {
@@ -149,7 +175,7 @@ async function applyMakeup(tx: Tx, request: HRRequest) {
   const checkIn = request.requested_check_in ? `${request.target_day}T${request.requested_check_in}+08:00` : existing?.check_in ?? null;
   const checkOut = request.requested_check_out ? `${request.target_day}T${request.requested_check_out}+08:00` : existing?.check_out ?? null;
   const hours = checkIn && checkOut ? (Date.parse(checkOut) - Date.parse(checkIn)) / 3600000 : null;
-  if (hours !== null && hours < 0) reject(409, '下班時間早於上班時間');
+  if (hours !== null && (hours < 0 || hours > 24)) reject(409, '補打卡工時必須介於 0 至 24 小時');
   if (existing) {
     await tx.execute(sql`UPDATE attendances SET check_in=${checkIn},check_out=${checkOut},work_hours=${hours} WHERE id=${existing.id}`);
   } else {
@@ -167,7 +193,7 @@ for (const kind of ['leave', 'makeup'] as const) {
   app.get(path, requireAuth, requireTenant, zValidator('query', listQuery), async c => {
     const query = c.req.valid('query');
     const user = c.get('user')!;
-    const conditions = [sql`b.tenant_id=${c.get('tenantId')}`, query.reviewable === 'true' ? canReview(user) : visible(user)];
+    const conditions = [sql`b.tenant_id=${c.get('tenantId')}`, query.reviewable === 'true' ? canReview(user, kind === 'leave') : visible(user)];
     if (query.employee_id) conditions.push(sql`e.id=${query.employee_id}`);
     if (query[spec.status]) conditions.push(sql`r.${status}=${query[spec.status]}`);
     const filter = sql.join(conditions, sql` AND `);
@@ -193,23 +219,24 @@ for (const kind of ['leave', 'makeup'] as const) {
           ? sql`r.leave_type, r.balance_allocations, coalesce(r.days_requested,(r.end_date AT TIME ZONE 'Asia/Taipei')::date-(r.start_date AT TIME ZONE 'Asia/Taipei')::date+1)::float8 AS days,
               extract(year from r.start_date AT TIME ZONE 'Asia/Taipei')::int AS year`
           : sql`r.branch_id,r.target_date::text AS target_day,r.requested_check_in,r.requested_check_out`;
-        const [request] = await tx.execute<HRRequest>(sql`SELECT r.id,r.employee_id,r.${status} AS state,${canReview(user)} AS reviewable,${fields}
+        const [request] = await tx.execute<HRRequest>(sql`SELECT r.id,r.employee_id,r.${status} AS state,${canReview(user, kind === 'leave' && action === 'APPROVE')} AS reviewable,${fields}
           ${joins} WHERE r.id=${id} AND b.tenant_id=${c.get('tenantId')} AND ${visible(user)} FOR NO KEY UPDATE OF e,r`);
         if (!request) reject(404, '找不到申請');
         if (action === 'CANCEL' ? request.employee_id !== actor : !request.reviewable) reject(403, '權限不足');
-        if (request.state !== 'PENDING') reject(409, '申請已處理');
+        const cancelApproved = kind === 'leave' && action === 'CANCEL' && request.state === 'APPROVED';
+        if (request.state !== 'PENDING' && !cancelApproved) reject(409, '申請已處理');
         const next = action === 'APPROVE' ? 'APPROVED' : action === 'CANCEL' ? 'CANCELLED' : 'REJECTED';
         if (kind === 'leave') {
           const allocations = request.balance_allocations ?? [{ year: request.year, days: request.days }];
           for (const { year, days } of allocations) {
-            await adjustBalance(tx, request.employee_id, request.leave_type, year, -days, action === 'APPROVE' ? days : 0, request.balance_allocations !== null);
+            await adjustBalance(tx, request.employee_id, request.leave_type, year, cancelApproved ? 0 : -days, cancelApproved ? -days : action === 'APPROVE' ? days : 0, request.balance_allocations !== null);
           }
         } else if (action === 'APPROVE') {
           await applyMakeup(tx, request);
         }
         const reviewFields = action === 'CANCEL' ? sql`` : sql`, approver_id=${actor}, approved_at=now(), approval_notes=${notes ?? null}`;
         const [updated] = await tx.execute(sql`UPDATE ${table} SET ${status}=${next} ${reviewFields} WHERE id=${id} RETURNING *`);
-        await logAction(tx, kind, id, actor, action, next, notes);
+        await logAction(tx, kind, id, actor, action, next, notes, request.state);
         return updated;
       });
       return c.json({ success: true, data: row });
@@ -249,6 +276,7 @@ app.get('/hr/attendance-summary', requireAuth, requireTenant, zValidator('query'
     ) a ON true
     LEFT JOIN LATERAL (${attendanceTiming(sql`e.id`, sql`e.branch_id`, sql`${date}::date`, sql`a.first_in`, sql`NULL::timestamptz`)}) timing ON true
     WHERE b.tenant_id=${c.get('tenantId')} AND e.status='ACTIVE'
+      ${['admin', 'super_admin'].includes(c.get('user')!.role) ? sql`` : sql`AND b.id=(SELECT branch_id FROM employees WHERE id=${c.get('user')!.employeeId} AND tenant_id=b.tenant_id)`}
       ${branch_id ? sql`AND b.id=${branch_id}` : sql``}
   ) SELECT count(*)::int AS "totalEmployees", count(first_in)::int AS "checkedIn",
     count(*) FILTER (WHERE first_in IS NULL AND NOT on_leave)::int AS "notCheckedIn",

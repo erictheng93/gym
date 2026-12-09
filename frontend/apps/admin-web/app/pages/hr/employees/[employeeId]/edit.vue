@@ -13,8 +13,9 @@ const employmentTypeOptions = [
 </script>
 
 <script setup lang="ts">
+import { PAYROLL_ROLES } from '~/composables/hr/useHrAccess'
 import { validateUUIDParam } from '~/utils/validation'
-import { PERMISSION_MODULES, createEmptyPermissions } from '~/constants/permissions'
+import { PERMISSION_MODULES, createEmptyPermissions, editablePermissions } from '~/constants/permissions'
 import { MESSAGES } from '~/constants'
 import { formatNumber } from '@gym-nexus/shared/utils'
 import type { ApiJobTitle } from '~/composables/useJobTitles'
@@ -42,6 +43,7 @@ const employeeId = computed(() => route.params.employeeId as string)
 // their own salary, job title or permissions.
 const { user } = useAuth()
 const canEditPermissions = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
+const canEditSalary = computed(() => PAYROLL_ROLES.includes(user.value?.role ?? ''))
 const isSelf = computed(() => !!user.value?.employeeId && user.value.employeeId === employeeId.value)
 const permissionsLocked = computed(() => isSelf.value || !canEditPermissions.value)
 const permissionsLockHint = computed(() =>
@@ -116,11 +118,7 @@ const loadEmployee = async () => {
     // Load custom permissions if exists, overlaid on the full module list so every checkbox has a slot
     const customPerms = employee.customPermissions
     if (customPerms && typeof customPerms === 'object') {
-      const merged = createEmptyPermissions()
-      for (const [moduleKey, actions] of Object.entries(customPerms)) {
-        merged[moduleKey] = { ...merged[moduleKey], ...actions } as typeof merged[string]
-      }
-      form.custom_permissions = merged
+      form.custom_permissions = editablePermissions(customPerms)
       useCustomPermissions.value = true
     }
     initial.value.customPermissions = JSON.stringify(effectiveCustomPermissions())
@@ -208,11 +206,7 @@ const toggleCustomPermissions = () => {
   useCustomPermissions.value = !useCustomPermissions.value
   const hasOverride = Object.values(form.custom_permissions).some(m => Object.values(m).some(Boolean))
   if (useCustomPermissions.value && !hasOverride && currentJobTitle.value?.permissionsConfig) {
-    const seeded = createEmptyPermissions()
-    for (const [moduleKey, actions] of Object.entries(currentJobTitle.value.permissionsConfig)) {
-      seeded[moduleKey] = { ...seeded[moduleKey], ...actions } as typeof seeded[string]
-    }
-    form.custom_permissions = seeded
+    form.custom_permissions = editablePermissions(currentJobTitle.value.permissionsConfig)
   }
 }
 
@@ -256,8 +250,8 @@ const handleSubmit = async () => {
       employeeData.customPermissions = useCustomPermissions.value ? form.custom_permissions as PermissionMatrix : null
     }
     const salary = form.basic_salary ? Number(form.basic_salary) : null
-    if (salary !== initial.value.basicSalary) employeeData.basicSalary = salary
-    if (form.job_title_id && form.job_title_id !== initial.value.jobTitleId) employeeData.jobTitleId = form.job_title_id
+    if (canEditSalary.value && !isSelf.value && salary !== initial.value.basicSalary) employeeData.basicSalary = salary
+    if (!permissionsLocked.value && form.job_title_id && form.job_title_id !== initial.value.jobTitleId) employeeData.jobTitleId = form.job_title_id
 
     if (form.branch_id) employeeData.branchId = form.branch_id
     if (form.hire_date) employeeData.hireDate = form.hire_date
@@ -339,7 +333,7 @@ const handleSubmit = async () => {
             </div>
             <div class="field">
               <label class="field__label" for="emp-job">職位</label>
-              <select id="emp-job" v-model="form.job_title_id" class="select" :disabled="isSelf">
+              <select id="emp-job" v-model="form.job_title_id" class="select" :disabled="permissionsLocked">
                 <option value="">請選擇職位</option>
                 <option v-for="jobTitle in jobTitleOptions" :key="jobTitle.value" :value="jobTitle.value">{{ jobTitle.label }}</option>
               </select>
@@ -389,7 +383,7 @@ const handleSubmit = async () => {
               <label class="field__label" for="emp-hire">到職日期</label>
               <input id="emp-hire" v-model="form.hire_date" type="date" class="input" />
             </div>
-            <div class="field">
+            <div v-if="canEditSalary" class="field">
               <label class="field__label" for="emp-salary">基本薪資</label>
               <div class="affix">
                 <span class="pre">NT$</span>

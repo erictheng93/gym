@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mockFetchInstance, mockHandleError } from '@test/setup'
 import { useContracts, type ApiContract, type ApiContractListRow, type ApiContractDetail } from './useContracts'
 import { MESSAGES } from '~/constants'
+import { createContractSchema } from '../../../../../backend/src/api-contracts/admin-writes'
 
 const mockInvalidateCache = vi.hoisted(() => vi.fn())
 
@@ -24,7 +25,7 @@ const apiContract: ApiContract = {
   id: 'c0a8012e-0000-4000-8000-000000000001',
   contractNo: 'C2026000001',
   memberId: 'a1b2c3d4-0000-4000-8000-000000000001',
-  planId: 'p0000000-0000-4000-8000-000000000001',
+  planId: 'd0000000-0000-4000-8000-000000000001',
   branchId: 'b0000000-0000-4000-8000-000000000001',
   salesPersonId: null,
   status: 'ACTIVE',
@@ -246,6 +247,7 @@ describe('useContracts', () => {
 
       const created = await createContract(input)
 
+      expect(createContractSchema.parse(lastCall()[1].body)).toEqual(lastCall()[1].body)
       expect(lastCall()).toEqual(['/contracts', {
         method: 'POST',
         body: {
@@ -370,9 +372,9 @@ describe('useContracts', () => {
       const { signContract } = useContracts()
       ok({ ...apiContract, digitalSignature: 'file-1' })
 
-      const result = await signContract('c-1', 'data:image/png;base64,AAAA')
+      const result = await signContract('c-1', 'data:image/png;base64,AAAA', 'rep')
 
-      expect(lastCall()).toEqual(['/contracts/c-1/signature', { method: 'POST', body: { image: 'data:image/png;base64,AAAA' } }])
+      expect(lastCall()).toEqual(['/contracts/c-1/signature', { method: 'POST', body: { image: 'data:image/png;base64,AAAA', representativeImage: 'rep' } }])
       expect(result?.digitalSignature).toBe('file-1')
     })
 

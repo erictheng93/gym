@@ -1,11 +1,11 @@
+import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, issueReports, issueStatusLogs, employees, ISSUE_STATUS } from '../db/index.js';
 import { eq, and, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 // Staff side of member issue reports: move an issue through its statuses and record each step.
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -21,11 +21,10 @@ const updateSchema = z.object({
 
 app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('json', updateSchema), async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
   const notFound = () => c.json({ success: false, error: '問題回報不存在' }, 404);
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (!z.string().uuid().safeParse(id).success || branchIds.length === 0) return notFound();
 
   if (data.assignedTo) {

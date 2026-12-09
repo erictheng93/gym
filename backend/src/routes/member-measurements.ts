@@ -1,9 +1,10 @@
-import { localToday } from '../utils/report-dates.js';
+import { runIdempotent } from '../services/idempotency.js';
+import { isIsoDate, localToday, rollingWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, bodyMeasurements } from '../db/index.js';
-import { eq, and, desc, asc, count, sql } from 'drizzle-orm';
+import { eq, and, desc, asc, count, sql, gte, lte } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 
@@ -88,7 +89,7 @@ app.use('*', requireMember);
 // -----------------------------------------------------------------------------
 
 const createMeasurementSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD'),
+  date: z.string().refine(isIsoDate, '請輸入有效日期').refine(date => date <= localToday(), '測量日期不可晚於今天'),
   weight: z.number().min(20).max(500).optional(), // kg
   bodyFat: z.number().min(1).max(80).optional(), // %
   muscleMass: z.number().min(10).max(200).optional(), // kg
@@ -98,8 +99,10 @@ const createMeasurementSchema = z.object({
 });
 
 const listQuerySchema = z.object({
-  page: z.coerce.number().min(1).default(1),
-  limit: z.coerce.number().min(1).max(100).default(20),
+  startDate: z.iso.date().optional(),
+  endDate: z.iso.date().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 // -----------------------------------------------------------------------------
@@ -111,7 +114,12 @@ app.get(
   zValidator('query', listQuerySchema),
   async (c) => {
     const memberInfo = c.get('member')!;
-    const { page, limit } = c.req.valid('query');
+    const { page, limit, startDate, endDate } = c.req.valid('query');
+    const range = and(
+      eq(bodyMeasurements.memberId, memberInfo.id),
+      startDate ? gte(bodyMeasurements.date, startDate) : undefined,
+      endDate ? lte(bodyMeasurements.date, endDate) : undefined,
+    );
     const offset = (page - 1) * limit;
 
     // Concurrently get total count and measurements
@@ -119,12 +127,12 @@ app.get(
       db
         .select(MEASUREMENT_TOTAL_COUNT_SELECT)
         .from(bodyMeasurements)
-        .where(eq(bodyMeasurements.memberId, memberInfo.id)),
+        .where(range),
       db
         .select(MEASUREMENT_SELECT)
         .from(bodyMeasurements)
-        .where(eq(bodyMeasurements.memberId, memberInfo.id))
-        .orderBy(desc(bodyMeasurements.date))
+        .where(range)
+        .orderBy(desc(bodyMeasurements.date), desc(bodyMeasurements.createdAt), desc(bodyMeasurements.id))
         .limit(limit)
         .offset(offset),
     ]);
@@ -164,32 +172,35 @@ app.post(
     const memberInfo = c.get('member')!;
     const data = c.req.valid('json');
 
-    const [measurement] = await db.insert(bodyMeasurements).values({
-      memberId: memberInfo.id,
-      date: data.date,
-      weight: data.weight,
-      bodyFat: data.bodyFat,
-      muscleMass: data.muscleMass,
-      bmi: data.bmi,
-      source: data.source,
-      rawData: data.rawData,
-    }).returning(MEASUREMENT_INSERT_RETURNING);
+    return runIdempotent(c, 'member:' + memberInfo.id, data, async tx => {
+      const [measurement] = await tx.insert(bodyMeasurements).values({
+        memberId: memberInfo.id,
+        date: data.date,
+        weight: data.weight,
+        bodyFat: data.bodyFat,
+        muscleMass: data.muscleMass,
+        bmi: data.bmi,
+        source: data.source,
+        rawData: data.rawData,
+      }).returning(MEASUREMENT_INSERT_RETURNING);
 
-    return c.json({
-      success: true,
-      message: '身體數據已記錄',
-      data: {
-        measurement: {
+      return c.json({
+        success: true,
+        message: '身體數據已記錄',
+        data: {
           id: measurement.id,
-          date: measurement.date,
-          weight: measurement.weight,
-          bodyFat: measurement.bodyFat,
-          muscleMass: measurement.muscleMass,
-          bmi: measurement.bmi,
-          source: measurement.source,
+          measurement: {
+            id: measurement.id,
+            date: measurement.date,
+            weight: measurement.weight,
+            bodyFat: measurement.bodyFat,
+            muscleMass: measurement.muscleMass,
+            bmi: measurement.bmi,
+            source: measurement.source,
+          },
         },
-      },
-    }, 201);
+      }, 201);
+    });
   }
 );
 
@@ -228,10 +239,10 @@ app.delete(`/${ID_PARAM}`, async (c) => {
 // GET /api/member/measurements/progress - Get progress/trends
 // -----------------------------------------------------------------------------
 
-app.get('/progress', async (c) => {
+app.get('/progress', zValidator('query', z.object({ period: z.coerce.number().int().min(1).max(365).default(90) })), async (c) => {
   const memberInfo = c.get('member')!;
   const metric = c.req.query('metric') || 'weight'; // weight, bodyFat, muscleMass, bmi
-  const period = c.req.query('period') || '90'; // days
+  const { period } = c.req.valid('query');
 
   // Validate metric
   const validMetrics = ['weight', 'bodyFat', 'muscleMass', 'bmi'];
@@ -244,9 +255,7 @@ app.get('/progress', async (c) => {
   }
 
   // Get all measurements within period
-  const startDate = new Date();
-  startDate.setDate(startDate.getDate() - parseInt(period));
-  const startDateStr = localToday(startDate);
+  const { start, end } = rollingWindow(period, localToday());
 
   const metricKey = metric as keyof typeof MEASUREMENT_PROGRESS_METRIC_SELECT;
   const metricColumn = bodyMeasurements[metricKey];
@@ -258,7 +267,7 @@ app.get('/progress', async (c) => {
       .from(bodyMeasurements)
       .where(and(
         eq(bodyMeasurements.memberId, memberInfo.id),
-        sql`${bodyMeasurements.date} >= ${startDateStr}`,
+        gte(bodyMeasurements.date, start), lte(bodyMeasurements.date, end),
         sql`${metricColumn} IS NOT NULL`,
       ))
       .orderBy(asc(bodyMeasurements.date)),
@@ -275,7 +284,7 @@ app.get('/progress', async (c) => {
       success: true,
       data: {
         metric,
-        period: parseInt(period),
+        period,
         dataPoints: [],
         trend: null,
         change: null,
@@ -311,7 +320,7 @@ app.get('/progress', async (c) => {
     success: true,
     data: {
       metric,
-      period: parseInt(period),
+      period,
       dataPoints,
       trend,
       change: change !== null ? Number(change.toFixed(2)) : null,
@@ -338,16 +347,14 @@ app.get(
     const memberInfo = c.get('member')!;
     const { period } = c.req.valid('query');
 
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - period);
-    const startDateStr = localToday(startDate);
+    const { start, end } = rollingWindow(period, localToday());
 
     const rows = await db
       .select(MEASUREMENT_PROGRESS_LATEST_SELECT)
       .from(bodyMeasurements)
       .where(and(
         eq(bodyMeasurements.memberId, memberInfo.id),
-        sql`${bodyMeasurements.date} >= ${startDateStr}`,
+        gte(bodyMeasurements.date, start), lte(bodyMeasurements.date, end),
       ))
       .orderBy(asc(bodyMeasurements.date), asc(bodyMeasurements.createdAt));
 

@@ -47,7 +47,7 @@ export const useOfflineSync = () => {
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
       url: `${apiUrl}/api/member/workouts`,
       method: 'POST',
-      body: payload,
+      body: JSON.parse(JSON.stringify(payload)),
       maxRetries: 5,
       type: 'workout',
     })
@@ -60,7 +60,7 @@ export const useOfflineSync = () => {
     return core.queueRequest({
       url: `${apiUrl}/api/member/workouts/${workoutId}`,
       method: 'PUT',
-      body: payload,
+      body: JSON.parse(JSON.stringify(payload)),
       maxRetries: 5,
       type: 'workout',
       optimisticId: workoutId,

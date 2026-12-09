@@ -3,6 +3,7 @@
  * Used for member profile operations
  */
 
+import { normalizeContactPhone, contactPhonePattern } from '@gym-nexus/shared/utils'
 import { z } from 'zod'
 
 // Phone number regex for Taiwan mobile numbers
@@ -50,7 +51,8 @@ export const completeProfileSchema = z.object({
     .optional(),
   emergency_phone: z
     .string()
-    .regex(PHONE_REGEX, '請輸入有效的緊急聯絡電話')
+    .transform(normalizeContactPhone)
+    .pipe(z.string().regex(contactPhonePattern, '請輸入有效的緊急聯絡電話（例如 02-2345-6789）'))
     .optional(),
 })
 
@@ -84,7 +86,8 @@ export const updateProfileSchema = z.object({
     .optional(),
   emergency_phone: z
     .string()
-    .regex(PHONE_REGEX, '請輸入有效的緊急聯絡電話')
+    .transform(normalizeContactPhone)
+    .pipe(z.string().regex(contactPhonePattern, '請輸入有效的緊急聯絡電話（例如 02-2345-6789）'))
     .optional(),
 })
 

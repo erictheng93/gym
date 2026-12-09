@@ -9,6 +9,7 @@ export type MemberContractStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' | '
 export interface MemberContract {
   id: string
   contractNo: string
+  hasSignedPdf?: boolean
   status: MemberContractStatus
   startDate: string
   endDate: string
@@ -19,6 +20,7 @@ export interface MemberContract {
   totalAmount: number
   paidAmount: number
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID' | string
+  includesGroupClasses: boolean | null
   planName: string | null
   planType: 'TIME_BASED' | 'COUNT_BASED' | null
 }
@@ -35,7 +37,8 @@ export const CONTRACT_STATUS_LABELS: Record<string, string> = {
 export const CONTRACT_PAYMENT_STATUS_LABELS: Record<string, string> = {
   UNPAID: '未付款',
   PARTIAL: '部分付款',
-  PAID: '已付清'
+  PAID: '已付清',
+  REFUNDED: '已退款'
 }
 
 interface ContractsResponse {
@@ -82,5 +85,16 @@ export const useMemberContracts = () => {
     }
   }
 
-  return { contracts, isLoading, fetchContracts }
+  const downloadSignedPdf = async (contract: MemberContract) => {
+    const blob = await sessionFetch<Blob>(`${apiUrl}/api/member/contracts/${contract.id}/pdf`, {
+      headers: getAuthHeader(), responseType: 'blob'
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `合約-${contract.contractNo}.pdf`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
+  return { contracts, isLoading, fetchContracts, downloadSignedPdf }
 }

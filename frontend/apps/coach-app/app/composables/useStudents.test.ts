@@ -8,22 +8,25 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { createNoteSchema, studentRoleSchema } from '../../../../../backend/src/api-contracts/coach-students'
+import { STUDENT_NOTE_TYPES } from '../types/coach'
+
 // Mock state
 const stateStore = new Map<string, { value: unknown }>()
 
 // Mock data
-const mockStudents = [
+const mockStudents = studentRoleSchema.loose().array().parse([
   {
     id: 'student-1',
     member_code: 'M001',
     full_name: 'Student One',
     phone: '0912345678',
     status: 'ACTIVE',
-    coach_role: 'PRIMARY' as const,
+    role: 'PRIMARY' as const,
     assigned_at: '2024-01-01T00:00:00Z',
     branch_name: 'Main Branch',
     completed_classes: 10,
-    active_contracts: 1,
+    active_contracts: [],
   },
   {
     id: 'student-2',
@@ -31,13 +34,13 @@ const mockStudents = [
     full_name: 'Student Two',
     phone: '0923456789',
     status: 'ACTIVE',
-    coach_role: 'SECONDARY' as const,
+    role: 'SECONDARY' as const,
     assigned_at: '2024-01-15T00:00:00Z',
     branch_name: 'Main Branch',
     completed_classes: 5,
-    active_contracts: 1,
+    active_contracts: [],
   },
-]
+])
 
 const mockStudentDetail = {
   ...mockStudents[0],
@@ -252,6 +255,14 @@ describe('useStudents', () => {
           },
         })
       )
+    })
+
+    it.each(Object.keys(STUDENT_NOTE_TYPES))('sends the %s option using the backend note schema', async (note_type) => {
+      mockFetch.mockResolvedValueOnce({ success: true, data: mockNote })
+      const body = { note_type, content: '可用的筆記類型', is_private: false }
+      await useStudents().createNote('student-1', body)
+      const sent = mockFetch.mock.calls[0]![1].body
+      expect(createNoteSchema.parse(sent)).toEqual(body)
     })
 
     it('should handle create error', async () => {

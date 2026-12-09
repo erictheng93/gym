@@ -109,7 +109,7 @@ export function formatRelativeTime(
  */
 export function formatCurrency(
   amount: number | string | null | undefined,
-  options: { currency?: string; locale?: string } = {}
+  options: { currency?: string; locale?: string; maximumFractionDigits?: number } = {}
 ): string {
   const value = typeof amount === 'string' ? Number(amount) : amount
   if (value == null || Number.isNaN(value)) return '—'
@@ -120,7 +120,7 @@ export function formatCurrency(
     style: 'currency',
     currency,
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0
+    maximumFractionDigits: options.maximumFractionDigits ?? 0
   }).formatToParts(value)
   // zh-TW renders TWD as a bare "$", which reads as US dollars
   return parts.map(p => (p.type === 'currency' && currency === 'TWD' ? 'NT$' : p.value)).join('')

@@ -1,5 +1,7 @@
+import { phoneLogIdentifier } from '../services/member-jwt.js';
+import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, mobilePhoneSchema, phoneTakenByOther } from '../services/member-phone.js';
 import { Hono, type Context } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, members, branches, contracts, membershipPlans, memberCredentials, memberSocialAccounts, otpTokens, otpSendLogs } from '../db/index.js';
 import { eq, and, ne, desc, inArray, sql } from 'drizzle-orm';
@@ -42,7 +44,7 @@ app.use('*', requireMember);
 // No `phone`: a phone change must be proven with a code (POST /phone/otp, then
 // POST /phone). A body that still carries one is refused, not silently ignored.
 const updateProfileSchema = z.object({
-  fullName: z.string().min(2, '姓名至少 2 個字元').max(100).optional(),
+  fullName: z.string().trim().min(2, '姓名至少 2 個字元').max(100).optional(),
   phone: z.unknown().optional(),
   // No `email` either (it is a login identifier): POST /email/otp, then POST /email.
   email: z.unknown().optional(),
@@ -50,12 +52,11 @@ const updateProfileSchema = z.object({
   birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD').optional(),
   address: z.string().max(500).optional(),
   emergencyContact: z.string().max(100).optional(),
-  emergencyPhone: z.string().regex(/^0\d{8,9}$/, '請輸入有效的電話號碼').optional().or(z.literal('')),
+  emergencyPhone: contactPhoneSchema.optional().or(z.literal('')),
   height: z.number().min(50).max(250).optional(),
 });
 
-const phoneSchema = z.string().trim().regex(/^09\d{2}[- ]?\d{3}[- ]?\d{3}$/, '請輸入有效的手機號碼')
-  .transform(phone => phone.replace(/[- ]/g, ''));
+const phoneSchema = mobilePhoneSchema;
 
 const phoneOtpSchema = z.object({
   phone: phoneSchema,
@@ -87,7 +88,7 @@ const completeProfileSchema =z.object({
   birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD').optional(),
   gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
   emergencyContact: z.string().max(100).optional(),
-  emergencyPhone: z.string().regex(/^0\d{8,9}$/, '請輸入有效的電話號碼').optional(),
+  emergencyPhone: contactPhoneSchema.optional(),
 });
 
 const MEMBER_PROFILE_FULL_SELECT = {
@@ -342,35 +343,6 @@ const PHONE_TAKEN_RESPONSE = {
   code: 'PHONE_TAKEN',
 } as const;
 
-/**
- * Whether another member of the tenant has `phone` (ignoring separators).
- * A member re-submitting the phone already stored on their own record is never
- * blocked (members.phone is not unique, so legacy duplicates can exist).
- */
-async function phoneTakenByOther(
-  member: { id: string; tenantId: string },
-  phone: string,
-  executor: Pick<typeof db, 'select'> = db,
-): Promise<boolean> {
-  const [own] = await executor
-    .select({ phone: members.phone })
-    .from(members)
-    .where(ownMember(member))
-    .limit(1);
-  if (own?.phone?.replace(/[- ]/g, '') === phone) return false;
-
-  const [taken] = await executor
-    .select(MEMBER_ID_SELECT)
-    .from(members)
-    .where(and(
-      eq(members.tenantId, member.tenantId),
-      eq(sql`translate(${members.phone}, '- ', '')`, phone),
-      ne(members.id, member.id),
-    ))
-    .limit(1);
-  return !!taken;
-}
-
 const memberRateKey = (c: Context<{ Variables: MemberVariables }>) => c.get('member')?.id ?? 'anonymous';
 
 const phoneOtpSendLimiter = rateLimiter({
@@ -429,7 +401,7 @@ app.post(
     if (member.status === 'BANNED') {
       return c.json({ success: false, error: '帳號已停權', code: 'MEMBER_BANNED' }, 403);
     }
-    if (await phoneTakenByOther(memberInfo, phone)) {
+    if (await phoneTakenByOther(memberInfo.tenantId, phone, memberInfo.id)) {
       return c.json(PHONE_TAKEN_RESPONSE, 409);
     }
 
@@ -453,7 +425,7 @@ app.post(
     const delivery = await deliverPhoneOtp({ phone, code, memberId: member.id, branchId: member.branchId });
 
     await db.insert(otpSendLogs).values({
-      identifier: phone,
+      identifier: phoneLogIdentifier(phone),
       identifierType: 'phone',
       ipAddress,
       success: delivery.ok && delivery.delivered,
@@ -487,8 +459,6 @@ app.post(
 // Body: { phone, otpCode, fullName?, birthday?, gender?, emergencyContact?, emergencyPhone? }
 // `otpCode` must come from POST /phone/otp for this member and this phone.
 
-class PhoneTakenError extends Error {}
-
 /**
  * Save `phone` (plus `fields`) on the member if `otpCode` is the code sent to
  * that phone for this member. Same-phone claims in a tenant are serialized by
@@ -503,13 +473,7 @@ async function saveVerifiedPhone(
 ) {
   try {
     return await db.transaction(async (tx) => {
-      // Serialize claims of the same phone within a tenant
-      const lockKey = `member-phone:${memberInfo.tenantId}:${phone}`;
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
-
-      if (await phoneTakenByOther(memberInfo, phone, tx)) {
-        throw new PhoneTakenError();
-      }
+      await claimMemberPhone(tx, memberInfo.tenantId, phone, memberInfo.id);
 
       const otp = await consumeOtp(
         and(
@@ -531,7 +495,7 @@ async function saveVerifiedPhone(
       return { ok: true as const, member: updatedMember };
     });
   } catch (error) {
-    if (error instanceof PhoneTakenError) return { ok: false as const, taken: true as const };
+    if (isPhoneTakenError(error)) return { ok: false as const, taken: true as const };
     throw error;
   }
 }

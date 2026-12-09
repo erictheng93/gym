@@ -1,13 +1,13 @@
+import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, bookings, classSessions, classes, members, BOOKING_STATUS } from '../db/index.js';
 import { eq, and, sql, desc, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
-import { createBooking, cancelBooking, markBookingAttendance } from '../services/booking.js';
+import { liveWaitlistRank, createBooking, cancelBooking, markBookingAttendance } from '../services/booking.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -20,7 +20,7 @@ const BOOKING_SELECT = {
   memberId: bookings.memberId,
   contractId: bookings.contractId,
   bookingStatus: bookings.bookingStatus,
-  waitlistPosition: bookings.waitlistPosition,
+  waitlistPosition: liveWaitlistRank,
   bookedAt: bookings.bookedAt,
   cancelledAt: bookings.cancelledAt,
   cancelReason: bookings.cancelReason,
@@ -107,7 +107,6 @@ const cancelBookingSchema = z.object({
 });
 
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const memberId = c.req.query('memberId');
   const sessionId = c.req.query('sessionId');
   const status = c.req.query('status');
@@ -121,7 +120,7 @@ app.get('/', async (c) => {
     return c.json({ success: false, error: '日期格式必須為 YYYY-MM-DD' }, 400);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0) {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit } });
@@ -191,7 +190,6 @@ app.get('/', async (c) => {
 
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
   const [[booking], branchIds] = await Promise.all([
     db
@@ -202,7 +200,7 @@ app.get('/:id', async (c) => {
       .innerJoin(members, eq(bookings.memberId, members.id))
       .where(eq(bookings.id, id))
       .limit(1),
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
   ]);
 
   if (!booking || !branchIds.includes(booking.session.branchId)) {
@@ -231,7 +229,7 @@ app.post('/', zValidator('json', createBookingSchema), async (c) => {
 
   const result = await createBooking({
     tenantId,
-    branchIds: await getTenantBranchIds(tenantId),
+    branchIds: await getStaffBranchIds(c),
     sessionId: data.sessionId,
     memberId: data.memberId,
     contractId: data.contractId,
@@ -249,7 +247,7 @@ app.post('/:id/cancel', zValidator('json', cancelBookingSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, data, async tx => {
     const result = await cancelBooking(tx, {
       branchIds,
@@ -279,7 +277,7 @@ app.post('/:id/attend', async (c) => {
   const parsed = z.object({ attended: z.boolean().default(true) }).strict().safeParse(body);
   if (!parsed.success) return c.json({ success: false, error: '點名資料格式錯誤' }, 400);
   const { attended } = parsed.data;
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, attended ? null : { attended }, async tx => {
     const result = await markBookingAttendance(tx, id, { attended, branchIds, employeeId: c.get('user')?.employeeId });
     if (!result.ok) return c.json({ success: false, error: result.error }, result.status);

@@ -34,7 +34,7 @@ export class ApiError extends Error {
   }
 }
 
-export function useFetch() {
+export function useFetch(onUnauthorized?: () => void | Promise<void>) {
   const config = useRuntimeConfig()
   const baseUrl = config.public?.apiBaseUrl || 'http://localhost:8056'
 
@@ -82,6 +82,7 @@ export function useFetch() {
       } catch {
         // not JSON
       }
+      if (response.status === 401) await onUnauthorized?.()
       throw new ApiError(json?.error || `HTTP ${response.status}`, response.status, json?.code)
     }
 

@@ -3,7 +3,7 @@
  * 包含：打卡、考勤記錄、統計報表、工時計算
  */
 
-import { toLocalDateString } from '~/utils/date'
+import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
 import { useFetch } from '~/composables/core/useFetch'
 import type { Attendance, Employee } from '~/types/schema'
 
@@ -58,6 +58,15 @@ const inFlightEmployeeMonthlyMap = new Map<string, Promise<Attendance[]>>()
 // Bumped by every successful check-in/out: a read started before it must not write its result
 let attendanceGeneration = 0
 
+async function punchLocation() {
+  if (!globalThis.navigator?.geolocation) return undefined
+  return new Promise<{ latitude: number, longitude: number } | undefined>((resolve) => {
+    navigator.geolocation.getCurrentPosition(({ coords }) => resolve({
+      latitude: coords.latitude, longitude: coords.longitude
+    }), () => resolve(undefined), { timeout: 5000 })
+  })
+}
+
 export const useAttendance = () => {
   const { apiFetch, readItems, readItem } = useFetch()
 
@@ -94,7 +103,7 @@ export const useAttendance = () => {
   // Get today's date in YYYY-MM-DD format
   const getTodayDate = () => {
     const now = new Date()
-    return toLocalDateString(now)
+    return taipeiDate.format(now)
   }
 
   // Fetch today's attendance records
@@ -238,8 +247,7 @@ export const useAttendance = () => {
     const today = getTodayDate()
     const now = new Date()
 
-    const lateMinutes = calculateLateMinutes(now)
-    const attendanceStatus = lateMinutes > 0 ? 'LATE' : 'PRESENT'
+    const gps = await punchLocation()
 
     try {
       // POST /attendances accepts only these fields (routes/attendances.ts createSchema)
@@ -249,6 +257,7 @@ export const useAttendance = () => {
         method: 'POST',
         body: {
           employee_id: employeeId,
+          ...(gps ? { gps } : {}),
           branch_id: branchId,
           check_in: now.toISOString(),
           notes
@@ -265,10 +274,10 @@ export const useAttendance = () => {
         employee: att.employee as Employee,
         check_in: att.check_in || null,
         check_out: null,
-        attendance_date: today as string,
+        attendance_date: (att.attendance_date || today) as string,
         check_type: checkType,
-        attendance_status: attendanceStatus as AttendanceRecord['attendance_status'],
-        late_minutes: lateMinutes,
+        attendance_status: (att.attendance_status as AttendanceRecord['attendance_status']) || 'PRESENT',
+        late_minutes: att.late_minutes || 0,
         early_leave_minutes: 0,
         work_hours: null,
         notes
@@ -301,21 +310,15 @@ export const useAttendance = () => {
       }
 
       const checkInTime = new Date(attendance.check_in)
-      const earlyLeaveMinutes = calculateEarlyLeaveMinutes(now)
       const workHours = calculateWorkHours(checkInTime, now)
-
-      // Update attendance status if there was early leave
-      let attendanceStatus = attendance.attendance_status || 'PRESENT'
-      if (earlyLeaveMinutes > 0 && attendanceStatus === 'PRESENT') {
-        attendanceStatus = 'EARLY_LEAVE'
-      }
+      const gps = await punchLocation()
 
       // PATCH answers with this very record (the backend computes work_hours).
       // Never look the record up again by list query: that once returned the
       // newest row of the table, usually another employee's.
       const { data: att } = await apiFetch<Attendance>(`/attendances/${attendanceId}`, {
         method: 'PATCH',
-        body: { check_out: now.toISOString(), ...(notes ? { notes } : {}) }
+        body: { check_out: now.toISOString(), ...(gps ? { gps } : {}), ...(notes ? { notes } : {}) }
       })
 
       if (!att || att.id !== attendanceId) {
@@ -330,9 +333,9 @@ export const useAttendance = () => {
         check_out: att.check_out || null,
         attendance_date: (att.attendance_date || getTodayDate()) as string,
         check_type: (att.check_type as AttendanceRecord['check_type']) || 'REGULAR',
-        attendance_status: attendanceStatus as AttendanceRecord['attendance_status'],
+        attendance_status: (att.attendance_status as AttendanceRecord['attendance_status']) || 'PRESENT',
         late_minutes: att.late_minutes || 0,
-        early_leave_minutes: earlyLeaveMinutes,
+        early_leave_minutes: att.early_leave_minutes || 0,
         work_hours: att.work_hours ?? workHours,
         notes: notes || att.notes || attendance.notes || undefined
       }
@@ -365,7 +368,7 @@ export const useAttendance = () => {
       const result = await readItems<Attendance>('attendances', {
         filter: {
           employee_id: employeeId,
-          attendance_date_gte: toLocalDateString(startDate)
+          attendance_date_gte: taipeiDate.format(startDate)
         },
         sort: 'attendance_date',
         sortOrder: 'desc',

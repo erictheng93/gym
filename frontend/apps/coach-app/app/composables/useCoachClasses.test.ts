@@ -10,64 +10,40 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Mock data
-const mockClasses = [
-  {
-    id: 'class-1',
-    scheduled_at: '2024-01-20T10:00:00Z',
-    duration_minutes: 60,
-    status: 'BOOKED' as const,
-    is_charged: false,
-    booked_by: 'MEMBER' as const,
-    member: {
-      id: 'member-1',
-      member_code: 'M001',
-      full_name: 'Student One',
-      phone: '0912345678',
-    },
-    contract: {
-      id: 'contract-1',
-      contract_no: 'C2024-001',
-      remaining_counts: 8,
-      plan_name: '私人教練課程',
-      plan_type: 'COUNT_BASED' as const,
-    },
-    branch_name: 'Main Branch',
-  },
-  {
-    id: 'class-2',
-    scheduled_at: '2024-01-20T14:00:00Z',
-    duration_minutes: 60,
-    status: 'COMPLETED' as const,
-    is_charged: true,
-    booked_by: 'COACH' as const,
-    member: {
-      id: 'member-2',
-      member_code: 'M002',
-      full_name: 'Student Two',
-      phone: '0923456789',
-    },
-    contract: {
-      id: 'contract-2',
-      contract_no: 'C2024-002',
-      remaining_counts: 5,
-      plan_name: '私人教練課程',
-      plan_type: 'COUNT_BASED' as const,
-    },
-    branch_name: 'Main Branch',
-  },
-]
+import { coachSessionSchema, coachSessionDetailSchema } from '../../../../../backend/src/api-contracts/coach-session'
+import type { CoachSession } from '../types/coach'
 
-const mockClassDetail = {
-  ...mockClasses[0],
-  notes: 'Focus on upper body',
-  record: null,
-  lesson_plan: {
-    id: 'plan-1',
-    title: '上肢力量訓練',
-    objectives: ['增強肩部力量', '改善核心穩定性'],
+const mockClasses = coachSessionSchema.array().parse([
+  {
+    id: '00000000-0000-4000-8000-000000000001',
+    class_name: '團體肌力',
+    scheduled_at: '2024-01-20T10:00:00',
+    duration_minutes: 60,
+    status: 'SCHEDULED',
+    bookings: [{
+      member_id: '00000000-0000-4000-8000-000000000011',
+      member_name: 'Student One',
+      member_code: 'M001',
+      booking_status: 'CONFIRMED',
+    }],
   },
-}
+  {
+    id: '00000000-0000-4000-8000-000000000002',
+    class_name: '伸展課',
+    scheduled_at: '2024-01-20T14:00:00',
+    duration_minutes: 60,
+    status: 'COMPLETED',
+    bookings: [],
+  },
+])
+
+const mockClassDetail = coachSessionDetailSchema.parse({
+  ...mockClasses[0],
+  bookings: [{
+    ...mockClasses[0]!.bookings[0],
+    id: '00000000-0000-4000-8000-000000000021',
+  }],
+})
 
 const mockSchedule = {
   bookings: mockClasses,
@@ -139,6 +115,8 @@ describe('useCoachClasses', () => {
         })
       )
       expect(classes.value).toEqual(mockClasses)
+      const firstClass: Pick<CoachSession, 'class_name'> = mockClasses[0]!
+      expect(classes.value[0]?.class_name).toBe(firstClass.class_name)
       expect(total.value).toBe(2)
     })
 
@@ -177,12 +155,12 @@ describe('useCoachClasses', () => {
       })
 
       const { fetchClasses } = useCoachClasses()
-      await fetchClasses({ status: 'BOOKED' })
+      await fetchClasses({ status: 'SCHEDULED' })
 
       expect(mockFetch).toHaveBeenCalledWith(
         'http://localhost:8056/api/coach/classes',
         expect.objectContaining({
-          query: { status: 'BOOKED' },
+          query: { status: 'SCHEDULED' },
         })
       )
     })

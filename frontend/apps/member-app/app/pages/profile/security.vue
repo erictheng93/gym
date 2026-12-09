@@ -15,6 +15,7 @@ const STRENGTH_LEVELS = [
 </script>
 
 <script setup lang="ts">
+import { usePasswordMinimum } from '../../composables/usePasswordMinimum'
 /**
  * 安全設定頁面
  *
@@ -30,7 +31,8 @@ const { addToast } = useToast()
 const { changePassword, member, getAuthHeader } = useMemberAuth()
 const sessionFetch = useSessionFetch()
 const apiUrl = useRuntimeConfig().public.apiBaseUrl as string
-const { availableProviders, loadingProvider, loginWithProvider, error: socialError } = useSocialAuth()
+const { fetchEnabledProviders, availableProviders, loadingProvider, loginWithProvider, error: socialError } = useSocialAuth()
+onMounted(fetchEnabledProviders)
 const bindableProviders = computed(() => availableProviders.value.filter(p => p.id !== 'apple'))
 
 // 社群綁定狀態：GET /api/member/me -> data.member.socialAccounts（後端未回傳時視為全部未綁定）
@@ -67,6 +69,7 @@ const unlinkProvider = async (id: string, name: string) => {
 onMounted(loadBindings)
 
 // Form state
+const minimum = usePasswordMinimum()
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -94,7 +97,7 @@ const passwordStrength = computed(() => {
 
   let score = 0
 
-  if (password.length >= 8) score += 1
+  if (password.length >= minimum.value) score += 1
   if (password.length >= 12) score += 1
   if (HAS_DIGIT.test(password)) score += 1
   if (HAS_LOWER.test(password) && HAS_UPPER.test(password)) score += 1
@@ -108,7 +111,8 @@ const passwordStrength = computed(() => {
 
 // Validation
 const passwordMeetsRequirements = computed(() => {
-  return newPassword.value.length >= 8 && HAS_DIGIT.test(newPassword.value)
+  return newPassword.value.length >= minimum.value && newPassword.value.length <= 72 &&
+    HAS_UPPER.test(newPassword.value) && HAS_LOWER.test(newPassword.value) && HAS_DIGIT.test(newPassword.value)
 })
 
 const passwordsMatch = computed(() => {
@@ -131,7 +135,7 @@ const handleSubmit = async () => {
   error.value = ''
   isLoading.value = true
 
-  const result = await changePassword(currentPassword.value, newPassword.value)
+  const result = await changePassword(currentPassword.value, newPassword.value, confirmPassword.value)
 
   isLoading.value = false
 
@@ -229,8 +233,9 @@ const handleSubmit = async () => {
                 <b>{{ passwordStrength.label }}</b>
               </div>
               <div class="reqs">
-                <span class="req" :class="{ met: newPassword.length >= 8 }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>至少 8 個字元</span>
+                <span class="req" :class="{ met: newPassword.length >= minimum && newPassword.length <= 72 }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>{{ minimum }}–72 個字元</span>
                 <span class="req" :class="{ met: /[0-9]/.test(newPassword) }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>包含數字</span>
+                <span class="req" :class="{ met: HAS_UPPER.test(newPassword) && HAS_LOWER.test(newPassword) }">包含大小寫英文字母</span>
               </div>
             </div>
             <div class="field">
@@ -257,7 +262,7 @@ const handleSubmit = async () => {
         </section>
 
         <!-- Social account binding -->
-        <section class="form-section" data-testid="social-binding">
+        <section v-if="bindableProviders.length" class="form-section" data-testid="social-binding">
           <h2 class="form-section__title">綁定社群帳號</h2>
           <p class="form-section__desc">綁定後即可使用 Google / LINE 快速登入</p>
           <div class="list soc">

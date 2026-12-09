@@ -1,13 +1,25 @@
 import { MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { lucia } from '../auth/lucia.js';
+import { lucia, validateStaffSession } from '../auth/lucia.js';
 import type { User, Session } from 'lucia';
+import { db, employees, jobTitles } from '../db/index.js';
+import { eq } from 'drizzle-orm';
+import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
 
 export type AuthVariables = {
   user: User | null;
   session: Session | null;
 };
+
+export async function isCoachStaffAccount(user: Pick<User, 'role' | 'employeeId'>) {
+  if (user.role === 'coach') return true;
+  if (user.role !== 'staff' || !user.employeeId) return false;
+  const [employee] = await db.select({ code: jobTitles.code }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+    .where(eq(employees.id, user.employeeId));
+  return !!employee && isCoachJobTitle(employee.code);
+}
 
 export const authMiddleware: MiddlewareHandler = async (c, next) => {
   // Check for session ID in cookie first, then Authorization header
@@ -27,7 +39,16 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
     return next();
   }
 
-  const { session, user } = await lucia.validateSession(sessionId);
+  const { session, user } = await validateStaffSession(sessionId);
+
+  // Existing staff sessions also lose access when an employee becomes a coach.
+  if (session && user && await isCoachStaffAccount(user)) {
+    await lucia.invalidateSession(session.id);
+    c.header('Set-Cookie', lucia.createBlankSessionCookie().serialize());
+    c.set('user', null);
+    c.set('session', null);
+    return next();
+  }
 
   if (session && session.fresh) {
     const sessionCookie = lucia.createSessionCookie(session.id);

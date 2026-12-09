@@ -60,6 +60,7 @@ describe('plans/new.vue', () => {
       durationMonths: 6,
       description: '',
       allowTransfer: false,
+      includesGroupClasses: true,
       allowPause: true,
       isActive: true
     })
@@ -78,7 +79,9 @@ describe('plans/new.vue', () => {
     const [price, counts] = numberInputs(wrapper)
     await price!.setValue(5000)
     await counts!.setValue(20)
-    await wrapper.findAll('button[role="switch"]')[0]!.trigger('click') // allow transfer
+    await wrapper.get(`[aria-label="${PAGES.PLANS.ALLOW_TRANSFER}"]`).trigger('click')
+    // Class packs always spend a credit, so the coverage switch is only offered for time-based plans.
+    expect(wrapper.find('[aria-label="包含團課"]').exists()).toBe(false)
     await submit(wrapper)
 
     const body = mockCreatePlan.mock.calls[0]![0]
@@ -153,7 +156,7 @@ describe('plans/new.vue', () => {
 
     await nameInput(wrapper).setValue('年卡')
     await numberInputs(wrapper)[0]!.setValue(30000)
-    await wrapper.findAll('button[role="switch"]')[1]!.trigger('click') // allow pause
+    await wrapper.get(`[aria-label="${PAGES.PLANS.ALLOW_PAUSE}"]`).trigger('click')
 
     expect(wrapper.find('.plan__name').text()).toBe('年卡')
     expect(wrapper.find('.plan__price b').text()).toBe('NT$30,000')

@@ -1,3 +1,4 @@
+export { normalizeContactPhone, contactPhonePattern } from './phone'
 export { toLocalDateString, taipeiDate } from './date'
 // Formatters
 export {
@@ -56,3 +57,5 @@ export type {
 
 export { CLASS_CATEGORIES, CLASS_CATEGORY_LABELS } from './class-categories'
 export type { ClassCategoryCode } from './class-categories'
+
+export { newPasswordSchema } from './password'

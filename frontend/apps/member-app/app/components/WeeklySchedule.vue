@@ -3,6 +3,7 @@ import { toLocalDateString } from '@gym-nexus/shared/utils'
 import type { ClassSession } from '~/composables/useClasses'
 
 const props = defineProps<{
+  startDate?: string
   sessions: ClassSession[]
 }>()
 
@@ -16,13 +17,12 @@ const { hasBookedSession } = useBookings()
 
 // Generate dates for the week
 const weekDates = computed(() => {
-  const today = new Date()
+  const today = props.startDate ? new Date(`${props.startDate}T12:00:00`) : new Date()
   const dates: Array<{
     date: string
     dayOfWeek: number
     dayName: string
     dayNumber: number
-    isToday: boolean
     month: number
   }> = []
 
@@ -35,7 +35,6 @@ const weekDates = computed(() => {
       dayOfWeek: date.getDay(),
       dayName: getDayName(date.getDay()),
       dayNumber: date.getDate(),
-      isToday: i === 0,
       month: date.getMonth() + 1,
     })
   }
@@ -86,13 +85,13 @@ const getInstructor = (session: ClassSession): string => {
 
 // Format month name
 const monthName = computed(() => {
-  const date = new Date(selectedDate.value)
+  const date = new Date(`${selectedDate.value}T12:00:00`)
   return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月`
 })
 
 const todayLabel = computed(() => {
-  const t = weekDates.value[0]
-  return t ? `今天 ${t.month}/${t.dayNumber}` : ''
+  const today = new Date()
+  return `今天 ${today.getMonth() + 1}/${today.getDate()}`
 })
 
 const selectedLabel = computed(() => {
@@ -155,6 +154,7 @@ const selectedLabel = computed(() => {
         </span>
         <span class="list-row__main">
           <span class="nm">{{ getClassName(session) }}</span>
+          <span v-if="session.branch" class="in">{{ session.branch.name }}</span>
           <span v-if="getInstructor(session)" class="in">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
             {{ getInstructor(session) }}

@@ -109,3 +109,20 @@ describe('CORS Configuration Tests', () => {
     });
   });
 });
+
+describe('staff cookie write origins', () => {
+  it('passes an exact allowlisted origin through to authentication', async () => {
+    const res = await app.request('/api/leads', {
+      method: 'POST', headers: { Cookie: 'gym_session=test-session', Origin: 'http://localhost:3001' },
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it.each([undefined, 'null', 'https://untrusted.example'])('rejects %s before session lookup', async origin => {
+    const headers = new Headers({ Cookie: 'gym_session=test-session' });
+    if (origin) headers.set('Origin', origin);
+    const res = await app.request('/api/leads', { method: 'POST', headers });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: '不允許的請求來源' });
+  });
+});

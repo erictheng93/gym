@@ -12,7 +12,8 @@ definePageMeta({
   layout: false
 })
 
-const { login, isLoading, isAuthenticated, checkAuth } = useAuth()
+const { login, isLoading, isAuthenticated, checkAuth, user } = useAuth()
+const homePath = computed(() => user.value?.role === 'super_admin' ? '/admin/tenants' : '/')
 
 const form = reactive({
   email: '',
@@ -29,7 +30,7 @@ onMounted(async () => {
   // Already signed in: redirect home. After a full page load the in-memory auth state
   // is empty (the auth middleware skips /login), so verify a cached session with the server.
   if (isAuthenticated.value || (loadSession() && await checkAuth())) {
-    await navigateTo('/')
+    await navigateTo(homePath.value)
     return
   }
 
@@ -65,7 +66,7 @@ const handleSubmit = async () => {
     const result = await login(form.email.trim(), form.password.trim())
 
     if (result.success) {
-      await navigateTo('/', { replace: true })
+      await navigateTo(homePath.value, { replace: true })
     } else {
       error.value = result.error || MESSAGES.AUTH.LOGIN_ERROR
       triggerShake()

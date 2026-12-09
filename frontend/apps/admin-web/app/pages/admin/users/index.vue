@@ -1,11 +1,5 @@
 <script lang="ts">
-const roleLabels: Record<string, string> = {
-  admin: '管理員',
-  manager: '經理',
-  coach: '教練',
-  staff: '員工',
-  super_admin: '超級管理員',
-}
+import { roleOptions, roleLabels } from '~/utils/staff-roles'
 
 const userDateTimeFormatter = new Intl.DateTimeFormat('zh-TW', {
   year: 'numeric',
@@ -32,13 +26,7 @@ const ROLE_AVATAR_CLASSES: Record<string, string> = {
   staff: '',
 }
 
-const roleFilters = [
-  { value: '', label: '所有角色' },
-  { value: 'admin', label: '管理員' },
-  { value: 'manager', label: '經理' },
-  { value: 'coach', label: '教練' },
-  { value: 'staff', label: '員工' },
-]
+const roleFilters = [{ value: '', label: '所有角色' }, ...roleOptions]
 
 const statusFilters = [
   { value: '', label: '所有狀態' },

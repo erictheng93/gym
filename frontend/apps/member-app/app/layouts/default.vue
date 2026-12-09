@@ -1,8 +1,11 @@
 <script setup lang="ts">
-const { isAuthenticated, isAuthChecking } = useMemberAuth()
+const { isAuthenticated, isAuthChecking, checkAuth } = useMemberAuth()
 // Server never knows the session; match its loading screen until mounted to avoid a hydration mismatch
 const hydrated = ref(false)
-onMounted(() => { hydrated.value = true })
+onMounted(() => {
+  hydrated.value = true
+  if (isAuthChecking.value) void checkAuth()
+})
 
 const navItems = [
   { path: '/', icon: 'qr', label: '入場' },

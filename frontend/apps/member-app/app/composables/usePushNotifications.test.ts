@@ -128,6 +128,33 @@ describe('usePushNotifications', () => {
   })
 
   describe('subscribe', () => {
+    it('subscribes using the public key returned inside data', async () => {
+      stateStore.set('push_supported', { value: true })
+      stateStore.set('push_permission', { value: 'granted' })
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve({ pushManager: mockPushManager }) } })
+      mockFetch.mockResolvedValueOnce({ success: true, data: { publicKey: 'AQID' } })
+        .mockResolvedValueOnce({ success: true })
+      const { subscribe } = usePushNotifications()
+      expect(await subscribe()).toBe(true)
+      expect(mockPushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: new Uint8Array([1, 2, 3]) })
+      expect(mockFetch).toHaveBeenLastCalledWith(expect.stringContaining('/push/subscribe'), expect.objectContaining({ method: 'POST' }))
+    })
+
+    it('identifies a missing server configuration and an invalid subscription', async () => {
+      stateStore.set('push_supported', { value: true })
+      stateStore.set('push_permission', { value: 'granted' })
+      const push = usePushNotifications()
+      mockFetch.mockRejectedValueOnce({ data: { code: 'PUSH_NOT_CONFIGURED' } })
+      expect(await push.subscribe()).toBe(false)
+      expect(push.errorMessage.value).toContain('尚未設定')
+
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve({ pushManager: mockPushManager }) } })
+      mockFetch.mockResolvedValueOnce({ success: true, data: { publicKey: 'AQID' } })
+        .mockRejectedValueOnce({ data: { error: '請提供有效的推播端點' } })
+      expect(await push.subscribe()).toBe(false)
+      expect(push.errorMessage.value).toBe('請提供有效的推播端點')
+    })
+
     it('should return false when not supported', async () => {
       stateStore.set('push_supported', { value: false })
 
@@ -184,7 +211,7 @@ describe('usePushNotifications', () => {
         'http://localhost:8056/api/member/push/unsubscribe',
         expect.objectContaining({
           method: 'DELETE',
-          body: { endpoint: 'https://push.example.com/subscription/123' },
+          query: { endpoint: 'https://push.example.com/subscription/123' },
         })
       )
       expect(isSubscribed.value).toBe(false)
@@ -247,7 +274,7 @@ describe('usePushNotifications', () => {
           method: 'PATCH',
           headers: { 'X-Member-Token': 'test-token' },
           body: expect.objectContaining({
-            endpoint: 'https://push.example.com/subscription/123',
+            notifyBookingReminder: false,
           }),
         })
       )

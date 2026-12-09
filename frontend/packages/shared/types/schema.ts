@@ -141,7 +141,7 @@ export interface Contract extends BaseFields {
   contract_status: 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'TERMINATED'
   remaining_counts: number | null
   total_amount: number
-  payment_status: 'UNPAID' | 'PARTIAL' | 'PAID'
+  payment_status: 'UNPAID' | 'PARTIAL' | 'PAID' | 'REFUNDED'
   digital_signature: string | null
   contract_pdf: string | null
   sales_person_id: string | null
@@ -164,7 +164,7 @@ export interface Contract extends BaseFields {
   contractStatus?: 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'TERMINATED'
   remainingCounts?: number | null
   totalAmount?: number
-  paymentStatus?: 'UNPAID' | 'PARTIAL' | 'PAID'
+  paymentStatus?: 'UNPAID' | 'PARTIAL' | 'PAID' | 'REFUNDED'
   digitalSignature?: string | null
   contractPdf?: string | null
   salesPersonId?: string | null

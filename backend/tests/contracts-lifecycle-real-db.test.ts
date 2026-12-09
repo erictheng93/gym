@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { db, contracts, contractLogs, payments } from '../src/db/index.js';
 import {
   createTestFixtures,
@@ -167,6 +167,22 @@ describe('Contract lifecycle (real DB)', () => {
       expect((await logsOf(id)).map(l => l.logType)).toEqual(['CANCEL']);
     });
 
+    it('returns the final gross receipts and REFUNDED state on a full termination refund', async () => {
+      const id = await createContract({ totalAmount: '1000' });
+      await addPayment(id, '300');
+      await addPayment(id, '125', 'REFUND');
+      const cancel = () => post(`/api/contracts/${id}/cancel`, { refund: { amount: 175, paymentMethod: 'CASH' } });
+
+      const response = await cancel();
+      expect(response.status).toBe(200);
+      const closed = { status: 'CANCELLED', paymentStatus: 'REFUNDED', paidAmount: '300.00' };
+      expect((await response.json()).data.contract).toMatchObject(closed);
+      expect(await getContract(id)).toMatchObject(closed);
+      expect((await cancel()).status).toBe(400);
+      expect((await logsOf(id)).map(log => log.logType)).toEqual(['CANCEL']);
+      expect((await paymentsOf(id)).filter(payment => payment.type === 'REFUND')).toHaveLength(2);
+    });
+
     it('rejects a refund larger than the money still held and changes nothing', async () => {
       const id = await createContract({ totalAmount: '3000' });
       await addPayment(id, '3000');
@@ -183,6 +199,50 @@ describe('Contract lifecycle (real DB)', () => {
       expect((await paymentsOf(id)).filter(p => p.type === 'REFUND')).toHaveLength(1);
     });
 
+    it('checks the remaining balance after a concurrent payment refund commits', async () => {
+      const id = await createContract();
+      await addPayment(id, '100');
+
+      const waitForWaiter = (blocker: number) => vi.waitFor(async () => {
+        const [waiter] = await db.execute<{ pid: number }>(sql`
+          select pid from pg_locks
+          where not granted and ${blocker}::int = any(pg_blocking_pids(pid))
+        `);
+        if (!waiter) throw new Error(`No request waiting on PostgreSQL backend ${blocker}`);
+        return waiter.pid;
+      }, { timeout: 5000 });
+
+      let payment!: Promise<Response>;
+      let cancel!: Promise<Response>;
+      try {
+        await db.transaction(async tx => {
+          // Queue the two real requests on this row in a known order before releasing it.
+          const [holder] = await tx.execute<{ pid: number }>(sql`
+            select pg_backend_pid() as pid from contracts where id = ${id} for update
+          `);
+          payment = post('/api/payments', {
+            contractId: id, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID,
+            paymentType: 'REFUND', amount: 60, paymentMethod: 'CASH',
+          });
+          const paymentPid = await waitForWaiter(holder!.pid);
+          cancel = post(`/api/contracts/${id}/cancel`, { refund: { amount: 60, paymentMethod: 'CASH' } });
+          await waitForWaiter(paymentPid);
+        });
+      } finally {
+        await Promise.allSettled([payment, cancel]);
+      }
+
+      expect((await payment).status).toBe(201);
+      const result = await cancel;
+      expect(result.status).toBe(400);
+      expect((await result.json()).error).toContain('40.00');
+      expect((await getContract(id)).status).toBe('ACTIVE');
+      expect(await logsOf(id)).toHaveLength(0);
+      expect((await paymentsOf(id)).filter(p => p.type === 'REFUND')).toMatchObject([
+        { amount: '60.00', status: 'COMPLETED' },
+      ]);
+    });
+
     it('rolls back the status change, the log and the refund when a later step fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const id = await createContract({ totalAmount: '3000' });
@@ -191,7 +251,7 @@ describe('Contract lifecycle (real DB)', () => {
 
       const res = await post(`/api/contracts/${id}/cancel`, {
         reason: 'should not stick',
-        refund: { amount: 1000, paymentMethod: 'CASH' },
+        refund: { amount: 3000, paymentMethod: 'CASH' },
       });
 
       expect(res.status).toBe(500);
@@ -299,7 +359,7 @@ describe('Contract lifecycle (real DB)', () => {
 
     it('activate does not resurrect a DRAFT cancelled after it was read', async () => {
       const id = await createContract({ status: 'DRAFT' });
-      await db.update(contracts).set({ digitalSignature: crypto.randomUUID() }).where(eq(contracts.id, id));
+      await db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
 
       const res = await whileLocked(id, () => post(`/api/contracts/${id}/activate`), { status: 'CANCELLED' });
 

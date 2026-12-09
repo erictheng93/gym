@@ -33,10 +33,14 @@ export class AttendanceController {
   static async checkIn(req: Request, res: Response, next: NextFunction) {
     try {
       const data = checkInSchema.parse(req.body)
+      if (!req.user?.employeeId || data.employeeId !== req.user.employeeId ||
+          (data.branchId && data.branchId !== req.user.branchId)) {
+        throw new ForbiddenError('只能在所屬分店替自己打卡')
+      }
 
       const { attendance, lateResult } = await attendanceService.processCheckIn({
         employeeId: data.employeeId,
-        branchId: data.branchId,
+        branchId: req.user.branchId,
         checkType: data.checkType,
         notes: data.notes
       })
@@ -60,6 +64,10 @@ export class AttendanceController {
     try {
       const { id } = req.params
       const data = checkOutSchema.parse(req.body)
+      const record = await attendanceRepo.findById(id)
+      if (!record || !req.user?.employeeId || record.employeeId !== req.user.employeeId) {
+        throw new NotFoundError('Attendance')
+      }
 
       const { attendance, workResult } = await attendanceService.processCheckOut({
         attendanceId: id,
@@ -85,8 +93,10 @@ export class AttendanceController {
     try {
       const { branchId } = req.query
 
+      const user = req.user!
+      if (!user.isAdmin && !user.employeeId) throw new ForbiddenError('Employee ID is required')
       const attendances = await attendanceRepo.findTodayByBranch(
-        branchId as string | undefined
+        branchId as string | undefined, user.isAdmin ? undefined : user.employeeId
       )
 
       res.json({
@@ -176,7 +186,7 @@ export class AttendanceController {
 
       const attendance = await attendanceRepo.findById(id)
 
-      if (!attendance) {
+      if (!attendance || (!req.user?.isAdmin && attendance.employeeId !== req.user?.employeeId)) {
         throw new NotFoundError('Attendance record not found')
       }
 

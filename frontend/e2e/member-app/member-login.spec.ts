@@ -63,6 +63,9 @@ test.describe('Member Login', () => {
         const authorize = `https://provider.example.test/authorize?state=${state}`
         const path = `/auth/callback/${provider}`
         const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type' }
+        await page.route('**/api/member/oauth/providers', route => route.fulfill({
+          headers, json: { success: true, data: { providers: [{ provider }] } },
+        }))
         await page.route(`**/api/member/oauth/${provider}/init?**`, route => route.fulfill({
           headers, json: { success: true, data: { authUrl: authorize, state, browserVerifier } },
         }))
@@ -97,11 +100,14 @@ test.describe('Member Login', () => {
         expect(await page.evaluate(() => sessionStorage.getItem('oauth_verifier'))).toBeNull()
       })
     }
-    test('should display social login buttons', async ({ page }) => {
+    test('hides social login when no providers are configured', async ({ page }) => {
+      await page.route('**/api/member/oauth/providers', route => route.fulfill({
+        json: { success: true, data: { providers: [] } },
+      }))
+      const loaded = page.waitForResponse('**/api/member/oauth/providers')
       await goto(page, '/login')
-
-      await expect(page.getByRole('button', { name: 'LINE' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Google' })).toBeVisible()
+      await loaded
+      await expect(page.locator('.social button')).toHaveCount(0)
     })
   })
 

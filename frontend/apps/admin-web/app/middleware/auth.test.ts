@@ -33,11 +33,8 @@ const route = (path: string) => ({
 const run = (path: string) => authMiddleware(route(path), route('/'))
 
 /**
- * Scope note: the middleware's real work (hydrating from the cached session, background
- * checkAuth, redirecting to /login) is behind `import.meta.client`. Vitest does not define
- * it (vitest.config.ts has no `define` for it), so only the /login short-circuit and the
- * SSR pass-through are reachable here. The client branch needs `define: { 'import.meta.client': true }`
- * in a test config before it can be covered.
+ * Client-side navigation verifies the session before rendering protected routes.
+ * This test environment covers the login and server-side early returns.
  */
 describe('auth middleware', () => {
   beforeEach(() => {

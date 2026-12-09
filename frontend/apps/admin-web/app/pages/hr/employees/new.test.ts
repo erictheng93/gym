@@ -73,8 +73,7 @@ describe('hr/employees/new.vue', () => {
       status: 'ACTIVE',
       phone: null,
       email: null,
-      hireDate: null,
-      basicSalary: null
+      hireDate: null
     })
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.EMPLOYEE_CREATED)
     expect(mockPush).toHaveBeenCalledWith('/hr/employees')

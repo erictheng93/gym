@@ -1,3 +1,4 @@
+import { taipeiDate } from '@shared/utils/date'
 import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 /**
  * useGoals composable
@@ -165,7 +166,14 @@ export const useGoals = () => {
       const response = await sessionFetch<GoalResult>(`${apiUrl}/api/member/goals`, {
         method: 'POST',
         headers: getAuthHeader(),
-        body: data,
+        body: {
+          goalType: data.goal_type,
+          targetValue: data.target_value,
+          currentValue: data.current_value,
+          startDate: data.start_date ?? taipeiDate.format(new Date()),
+          targetDate: data.target_date,
+          notes: data.notes,
+        },
       })
 
       const goal = response.success ? unwrapGoal(response.data) : undefined
@@ -201,7 +209,13 @@ export const useGoals = () => {
       const response = await sessionFetch<GoalResult>(`${apiUrl}/api/member/goals/${id}`, {
         method: 'PUT',
         headers: getAuthHeader(),
-        body: data,
+        body: {
+          currentValue: data.current_value,
+          targetValue: data.target_value,
+          targetDate: data.target_date ?? undefined,
+          status: data.status,
+          notes: data.notes,
+        },
       })
 
       const goal = response.success ? unwrapGoal(response.data) : undefined

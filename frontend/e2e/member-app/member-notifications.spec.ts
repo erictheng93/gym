@@ -15,9 +15,10 @@ test.describe('Member Notifications', () => {
     await expect(page.getByRole('button', { name: '設定', exact: true })).toHaveClass(/active/)
 
     await expect(page.getByRole('heading', { name: '通知管道' })).toBeVisible()
-    for (const channel of ['LINE', '推播通知', 'Email', '簡訊']) {
+    for (const channel of ['推播通知', 'Email', '簡訊']) {
       await expect(page.getByRole('heading', { name: channel, exact: true })).toBeVisible()
     }
+    await expect(page.getByRole('switch', { name: 'LINE 通知' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: '通知類型' })).toBeVisible()
     await expect(page.getByRole('heading', { name: '勿擾時段' })).toBeVisible()
   })
@@ -27,4 +28,12 @@ test.describe('Member Notifications', () => {
 
     await expect(page.getByText('尚無通知紀錄')).toBeVisible()
   })
+})
+
+test('home and notification settings load without the Notification API', async ({ page }) => {
+  await page.addInitScript(() => { Reflect.deleteProperty(window, 'Notification') })
+  await loginAsMember(page)
+  await expect(page.locator('img.qr-image')).toBeVisible()
+  await goto(page, '/profile/notifications')
+  await expect(page.getByRole('heading', { name: '通知設定' })).toBeVisible()
 })

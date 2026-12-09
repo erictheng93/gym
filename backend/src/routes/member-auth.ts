@@ -1,8 +1,11 @@
+import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword, securitySettings } from '../services/login-policy.js';
+import { accountLoginLimiter } from '../middleware/rate-limiter.js';
+import { contactPhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
 import { db, members, branches, memberCredentials, tenants } from '../db/index.js';
@@ -47,24 +50,6 @@ const ARGON2_OPTIONS = {
   parallelism: 4,
   outputLen: 32,
 };
-
-const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MS = 30 * 60 * 1000; // 30 minutes
-
-/** One wrong password: bump the counter, lock the credential at MAX_FAILED_ATTEMPTS. */
-async function recordFailedAttempt(cred: { id: string; failedAttempts: number | null }) {
-  const newFailedAttempts = (cred.failedAttempts || 0) + 1;
-  const locked = newFailedAttempts >= MAX_FAILED_ATTEMPTS;
-  await db
-    .update(memberCredentials)
-    .set({
-      failedAttempts: newFailedAttempts,
-      ...(locked && { lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS) }),
-      updatedAt: new Date(),
-    })
-    .where(eq(memberCredentials.id, cred.id));
-  return { newFailedAttempts, locked };
-}
 
 const CREDENTIALS_HASH_SELECT = {
   id: memberCredentials.id,
@@ -111,10 +96,10 @@ const MEMBER_FORGOT_PW_SELECT = {
 // -----------------------------------------------------------------------------
 
 const loginRateLimiter = rateLimiter({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: limitMax(10),
+  windowMs: 60_000,
+  max: limitMax(30),
   keyGenerator: (c) => `member:login:${getClientIp(c)}`,
-  message: '登入嘗試過多，請 15 分鐘後再試',
+  message: '登入嘗試過於頻繁，請稍後再試',
 });
 
 const passwordResetRateLimiter = rateLimiter({
@@ -147,7 +132,7 @@ const loginSchema = z.object({
   // If email was provided alone (e.g. from existing API clients or tests),
   // reject if it's neither a valid email nor a valid phone number.
   if (data.email && !data.account && !data.phone) {
-    const isPhone = /^09[-\d]{8,10}$/.test(data.email) || /^09\d{8}$/.test(data.email.replace(/\D/g, ''));
+    const isPhone = contactPhoneSchema.safeParse(data.email).success;
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email);
     if (!isEmail && !isPhone) {
       ctx.addIssue({
@@ -160,12 +145,7 @@ const loginSchema = z.object({
 });
 
 const setPasswordSchema = z.object({
-  password: z.string()
-    .min(8, '密碼至少 8 個字元')
-    .max(72, '密碼最多 72 個字元')
-    .regex(/[A-Z]/, '密碼需包含大寫字母')
-    .regex(/[a-z]/, '密碼需包含小寫字母')
-    .regex(/[0-9]/, '密碼需包含數字'),
+  password: newPasswordSchema,
   confirmPassword: z.string(),
 }).refine(data => data.password === data.confirmPassword, {
   message: '密碼確認不一致',
@@ -174,12 +154,7 @@ const setPasswordSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, '請輸入目前密碼'),
-  newPassword: z.string()
-    .min(8, '密碼至少 8 個字元')
-    .max(72, '密碼最多 72 個字元')
-    .regex(/[A-Z]/, '密碼需包含大寫字母')
-    .regex(/[a-z]/, '密碼需包含小寫字母')
-    .regex(/[0-9]/, '密碼需包含數字'),
+  newPassword: newPasswordSchema,
   confirmPassword: z.string(),
 }).refine(data => data.newPassword === data.confirmPassword, {
   message: '密碼確認不一致',
@@ -193,12 +168,7 @@ const forgotPasswordSchema = z.object({
 
 const resetPasswordSchema = z.object({
   token: z.string().min(1, '請提供重設 token'),
-  password: z.string()
-    .min(8, '密碼至少 8 個字元')
-    .max(72, '密碼最多 72 個字元')
-    .regex(/[A-Z]/, '密碼需包含大寫字母')
-    .regex(/[a-z]/, '密碼需包含小寫字母')
-    .regex(/[0-9]/, '密碼需包含數字'),
+  password: newPasswordSchema,
   confirmPassword: z.string(),
 }).refine(data => data.password === data.confirmPassword, {
   message: '密碼確認不一致',
@@ -212,32 +182,18 @@ const resetPasswordSchema = z.object({
 app.post(
   '/login',
   loginRateLimiter,
-  zValidator('json', loginSchema),
+  zValidator('json', loginSchema), accountLoginLimiter(['account', 'phone', 'email'], 15),
   async (c) => {
     const { email, account, phone, password, tenantSlug } = c.req.valid('json');
     const identifier = (account || phone || email || '').trim();
 
     const isEmail = identifier.includes('@');
-    const cleanDigits = identifier.replace(/\D/g, '');
-    const isPhone = cleanDigits.startsWith('09') && cleanDigits.length === 10;
-    const dashedPhone = isPhone ? `${cleanDigits.slice(0, 4)}-${cleanDigits.slice(4, 7)}-${cleanDigits.slice(7)}` : identifier;
-
-    let memberCondition;
-    if (isEmail) {
-      memberCondition = eq(sql`lower(${members.email})`, identifier.toLowerCase());
-    } else if (isPhone) {
-      memberCondition = or(
-        eq(members.phone, identifier),
-        eq(members.phone, dashedPhone),
-        eq(sql`replace(${members.phone}, '-', '')`, cleanDigits)
-      );
-    } else {
-      memberCondition = or(
-        eq(members.memberCode, identifier),
-        eq(members.email, identifier),
-        eq(members.phone, identifier)
-      );
-    }
+    const parsedPhone = contactPhoneSchema.safeParse(identifier);
+    const memberCondition = isEmail
+      ? eq(sql`lower(${members.email})`, identifier.toLowerCase())
+      : parsedPhone.success
+        ? or(eq(normalizedPhoneColumn, parsedPhone.data), eq(members.memberCode, identifier))
+        : eq(members.memberCode, identifier);
 
     // Find members, credentials, and branch info in a single joined query,
     // within the gym the app is deployed for when it says which
@@ -256,40 +212,20 @@ app.post(
 
     const invalidCredentials = () => c.json({
       success: false,
-      error: '帳號或密碼錯誤',
+      error: loginFailureMessage,
       code: 'INVALID_CREDENTIALS',
     }, 401);
 
-    if (rows.length === 0) return invalidCredentials();
-
-    let result: (typeof rows)[number];
-
-    if (rows.length > 1) {
-      // Ambiguous identifier: only a correct password may reveal anything
-      const verified: typeof rows = [];
-      for (const row of rows) {
-        const cred = row.credentials;
-        if (!cred || !cred.passwordHash || row.member.status === 'BANNED') continue;
-        if (cred.lockedUntil && new Date(cred.lockedUntil) > new Date()) continue;
-        if (await verify(cred.passwordHash, password, ARGON2_OPTIONS)) verified.push(row);
-        // Count every wrong guess so the slug-less path is held to the same lockout;
-        // the response stays generic, so it doesn't reveal which gym's account was hit.
-        else await recordFailedAttempt(cred);
-      }
-      if (verified.length === 0) return invalidCredentials();
-      if (verified.length > 1) {
-        return c.json({
-          success: false,
-          error: '此帳號在多個場館都有會員資料，請使用您所屬場館的會員 App 登入，或洽櫃台協助',
-          code: 'MULTIPLE_ACCOUNTS',
-        }, 409);
-      }
-      result = verified[0];
-    } else {
-      result = rows[0];
+    const source = getClientIp(c);
+    if (!rows.length) await verifyLoginPassword('member', null, password, null, source);
+    const verified = [];
+    for (const row of rows) {
+      const result = await verifyLoginPassword('member', row.credentials, password, row.member.tenantId, source);
+      if (result && row.credentials) verified.push({ ...row, credentials: row.credentials });
     }
-
-    const { member, credentials, branch } = result;
+    if (!verified.length) return invalidCredentials();
+    if (verified.length !== 1) return c.json({ success: false, error: '請從所屬場館登入', code: 'MULTIPLE_ACCOUNTS' }, 409);
+    const [{ member, credentials, branch }] = verified;
 
     if (member.status === 'BANNED') {
       return c.json({
@@ -301,49 +237,6 @@ app.post(
 
     if (await isTenantBlocked(member.tenantId || branch?.tenantId)) {
       return c.json(TENANT_BLOCKED_RESPONSE, 403);
-    }
-
-    if (!credentials || !credentials.passwordHash) {
-      return c.json({
-        success: false,
-        error: '尚未設定密碼，請使用 OTP 登入',
-        code: 'NO_PASSWORD_SET',
-      }, 400);
-    }
-
-    if (rows.length === 1) {
-      // Check lockout
-      if (credentials.lockedUntil && new Date(credentials.lockedUntil) > new Date()) {
-        const remainingMs = new Date(credentials.lockedUntil).getTime() - Date.now();
-        const remainingMin = Math.ceil(remainingMs / 60000);
-        return c.json({
-          success: false,
-          error: `帳號已鎖定，請 ${remainingMin} 分鐘後再試`,
-          code: 'ACCOUNT_LOCKED',
-          lockedUntil: credentials.lockedUntil,
-        }, 403);
-      }
-
-      // Verify password
-      const isValid = await verify(credentials.passwordHash, password, ARGON2_OPTIONS);
-
-      if (!isValid) {
-        const { newFailedAttempts, locked } = await recordFailedAttempt(credentials);
-        if (locked) {
-          return c.json({
-            success: false,
-            error: '登入失敗次數過多，帳號已鎖定 30 分鐘',
-            code: 'ACCOUNT_LOCKED',
-          }, 403);
-        }
-
-        return c.json({
-          success: false,
-          error: 'Email 或密碼錯誤',
-          code: 'INVALID_CREDENTIALS',
-          attemptsRemaining: MAX_FAILED_ATTEMPTS - newFailedAttempts,
-        }, 401);
-      }
     }
 
     // Reset failed attempts on successful login
@@ -389,6 +282,21 @@ app.post(
 // -----------------------------------------------------------------------------
 // GET /api/member/auth/has-password - Check if password is set
 // -----------------------------------------------------------------------------
+
+app.post('/password-policy', memberAuthMiddleware,
+  zValidator('json', z.object({ token: z.string().max(4096).optional() })), async c => {
+    const { token } = c.req.valid('json');
+    let tenantId = c.get('member')?.tenantId;
+    if (token) {
+      const claim = memberJwtService.verifyRecoveryToken(token);
+      if (!claim) return c.json({ success: false, error: '重設連結無效或已過期' }, 400);
+      const [member] = await db.select({ tenantId: members.tenantId }).from(members).where(eq(members.id, claim.memberId));
+      tenantId = member?.tenantId ?? undefined;
+    }
+    if (!tenantId) return c.json({ success: false, error: '請重新登入或申請重設連結' }, 401);
+    const { passwordMinLength } = await securitySettings(tenantId);
+    return c.json({ success: true, data: { passwordMinLength } });
+  });
 
 app.get(
   '/has-password',
@@ -441,6 +349,8 @@ app.post(
     }
 
     // Hash and store password
+    const passwordError = await passwordLengthError(password, member.tenantId);
+    if (passwordError) return c.json({ success: false, error: passwordError }, 400);
     const passwordHash = await hash(password, ARGON2_OPTIONS);
 
     await db.transaction(async (tx) => {
@@ -500,6 +410,8 @@ app.post(
     }
 
     // Hash and update password
+    const passwordError = await passwordLengthError(newPassword, member.tenantId);
+    if (passwordError) return c.json({ success: false, error: passwordError }, 400);
     const newPasswordHash = await hash(newPassword, ARGON2_OPTIONS);
 
     const [updated] = await db.transaction(async (tx) => {
@@ -582,7 +494,7 @@ app.post(
       }
 
       // Send reset email
-      const resetUrl = `${process.env.MEMBER_APP_URL || 'http://localhost:3000'}/auth/reset-password?token=${token}`;
+      const resetUrl = `${process.env.MEMBER_APP_URL || 'http://localhost:3002'}/auth/reset-password?token=${token}`;
 
       await emailService.send({
         to: member.email!,
@@ -634,8 +546,9 @@ app.post(
 
     // Get member credentials
     const [credentials] = await db
-      .select(CREDENTIALS_RESET_SELECT)
+      .select({ ...CREDENTIALS_RESET_SELECT, tenantId: members.tenantId })
       .from(memberCredentials)
+      .innerJoin(members, eq(memberCredentials.memberId, members.id))
       .where(and(
         eq(memberCredentials.memberId, tokenData.memberId),
         gt(memberCredentials.passwordResetExpiresAt, new Date()),
@@ -664,7 +577,8 @@ app.post(
       }, 400);
     }
 
-    // Hash and update password
+    const passwordError = await passwordLengthError(password, credentials.tenantId);
+    if (passwordError) return c.json({ success: false, error: passwordError }, 400);
     const passwordHash = await hash(password, ARGON2_OPTIONS);
 
     await db.transaction(async (tx) => {

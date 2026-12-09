@@ -5,20 +5,24 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { db, cronJobSlots, contracts, contractLogs, members, payments, usageRecords } from '../src/db/index.js';
+import { db, tenants, bookings, classSessions, cronJobSlots, contracts, contractLogs, members, payments, usageRecords, notifications } from '../src/db/index.js';
+import { emailService } from '../src/services/email.js';
 import cron from 'node-cron';
 import * as billing from '../src/cron/billing.js';
 import { initCronJobs, runAsLeader } from '../src/cron/index.js';
 import { runRFMSegmentation } from '../src/cron/rfm.js';
 import { runContractExpiryCheck } from '../src/cron/contract-expiry.js';
+import { runMemberReminders } from '../src/cron/reminders.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { runAnalyticsTasks } from '../src/cron/analytics.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   TEST_MEMBER_ID,
+  TEST_EMPLOYEE_ID,
   TEST_TENANT_ID,
   TEST_BRANCH_ID,
+  TEST_CLASS_ID,
   TEST_CONTRACT_ID,
 } from './helpers.js';
 
@@ -29,6 +33,116 @@ describe('cron jobs against the real database', () => {
 
   afterAll(async () => {
     await cleanupTestFixtures();
+  });
+
+  it('creates each expiry reminder and emails the member once per reminder', async () => {
+    const [member] = await db.select().from(members).where(eq(members.id, TEST_MEMBER_ID));
+    const [contract] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const send = vi.spyOn(emailService, 'sendContractExpiry').mockResolvedValue(true);
+    try {
+      for (const days of [30, 14, 8, 6, 7, 3, 1]) {
+        const endDate = addDays(localToday(), days);
+        const shouldNotify = [30, 14, 7].includes(days);
+        await db.update(contracts).set({ status: 'ACTIVE', endDate }).where(eq(contracts.id, contract.id));
+        await runMemberReminders();
+        await runMemberReminders();
+
+        const rows = await db.select().from(notifications).where(and(eq(notifications.referenceId, contract.id), eq(notifications.targetMemberId, member.id)));
+        expect(rows).toHaveLength(shouldNotify ? 1 : 0);
+        expect(send).toHaveBeenCalledTimes(shouldNotify ? 1 : 0);
+        if (shouldNotify) {
+          expect(rows[0]).toMatchObject({
+            targetMemberId: member.id, branchId: null, referenceType: 'contract_expiration', notificationType: `expiring_${days}d`,
+          });
+          expect(rows[0].message).toContain(endDate);
+          expect(send).toHaveBeenCalledWith(member.email, member.fullName, contract.contractNo, endDate, days);
+        }
+        await db.delete(notifications).where(eq(notifications.referenceId, contract.id));
+        send.mockClear();
+      }
+      await db.update(members).set({ tags: { notificationPreferences: { types: { contract_expiry: false } } } }).where(eq(members.id, member.id));
+      await db.update(contracts).set({ endDate: addDays(localToday(), 14), salesPersonId: TEST_EMPLOYEE_ID }).where(eq(contracts.id, contract.id));
+      await runMemberReminders();
+      await runMemberReminders();
+      expect(send).not.toHaveBeenCalled();
+      expect(await db.select().from(notifications).where(eq(notifications.referenceId, contract.id)))
+        .toMatchObject([{ targetMemberId: null, targetEmployeeId: TEST_EMPLOYEE_ID, branchId: TEST_BRANCH_ID }]);
+    } finally {
+      await db.update(members).set({ tags: member.tags }).where(eq(members.id, member.id));
+      await db.update(contracts).set({ salesPersonId: contract.salesPersonId }).where(eq(contracts.id, contract.id));
+      send.mockRestore();
+      await db.delete(notifications).where(eq(notifications.referenceId, contract.id));
+      await db.update(contracts).set({ status: contract.status, endDate: contract.endDate }).where(eq(contracts.id, contract.id));
+    }
+  });
+
+  it('retries failed course reminders, skips opted-out members and deduplicates each milestone', async () => {
+    const [member] = await db.select().from(members).where(eq(members.id, TEST_MEMBER_ID));
+    const send = vi.spyOn(emailService, 'send').mockResolvedValue(true);
+    try {
+      for (const hours of [24, 2]) {
+        const starts = new Date(Date.now() + hours * 3600_000 - 40 * 60_000);
+        const [session] = await db.insert(classSessions).values({
+          branchId: TEST_BRANCH_ID, classId: TEST_CLASS_ID, maxCapacity: 3,
+          sessionDate: localToday(starts), startTime: starts.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }), endTime: '23:59',
+        }).returning();
+        const [booking] = await db.insert(bookings).values({ sessionId: session.id, memberId: member.id, bookedAt: new Date(Date.now() - 86400_000), bookingStatus: 'CONFIRMED' }).returning();
+        try {
+          const read = () => db.select().from(notifications).where(eq(notifications.referenceId, booking.id));
+          await db.update(members).set({ tags: { notificationPreferences: { types: { booking_reminder: false } } } }).where(eq(members.id, member.id));
+          await runMemberReminders();
+          expect(await read()).toHaveLength(0);
+          await db.update(members).set({ tags: {} }).where(eq(members.id, member.id));
+          send.mockClear().mockResolvedValueOnce(false);
+          await runMemberReminders();
+          expect(await read()).toMatchObject([{ notificationType: `booking_reminder_${hours}h`, status: 'pending' }]);
+          await runMemberReminders();
+          await runMemberReminders();
+          expect(await read()).toMatchObject([{ status: 'active' }]);
+          expect(send).toHaveBeenCalledTimes(2);
+        } finally {
+          await db.delete(notifications).where(eq(notifications.referenceId, booking.id));
+          await db.delete(bookings).where(eq(bookings.id, booking.id));
+          await db.delete(classSessions).where(eq(classSessions.id, session.id));
+        }
+      }
+    } finally {
+      send.mockRestore();
+      await db.update(members).set({ tags: member.tags }).where(eq(members.id, member.id));
+    }
+  });
+
+  it('uses the tenant reminder offsets and email switch for both contracts and classes', async () => {
+    const [tenant] = await db.select().from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+    const [contract] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const starts = new Date(Date.now() + 3.75 * 3600_000);
+    const [session] = await db.insert(classSessions).values({
+      branchId: TEST_BRANCH_ID, classId: TEST_CLASS_ID, maxCapacity: 3,
+      sessionDate: localToday(starts), startTime: starts.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }), endTime: '23:59',
+    }).returning();
+    const [booking] = await db.insert(bookings).values({ sessionId: session.id, memberId: TEST_MEMBER_ID,
+      bookedAt: new Date(Date.now() - 86400_000), bookingStatus: 'CONFIRMED' }).returning();
+    const mail = vi.spyOn(emailService, 'send').mockResolvedValue(true);
+    const expiryMail = vi.spyOn(emailService, 'sendContractExpiry').mockResolvedValue(true);
+    try {
+      await db.update(tenants).set({ settings: { system: { notificationSettings: { contractExpiryDays: [9], classReminderHours: [4], emailEnabled: false } } } }).where(eq(tenants.id, tenant.id));
+      await db.update(contracts).set({ status: 'ACTIVE', endDate: addDays(localToday(), 9) }).where(eq(contracts.id, contract.id));
+      await runMemberReminders();
+      for (const [referenceId, type] of [[contract.id, 'expiring_9d'], [booking.id, 'booking_reminder_4h']]) {
+        expect(await db.select().from(notifications).where(and(eq(notifications.referenceId, referenceId), eq(notifications.targetMemberId, TEST_MEMBER_ID))))
+          .toMatchObject([{ status: 'active', notificationType: type }]);
+      }
+      expect(mail).not.toHaveBeenCalled();
+      expect(expiryMail).not.toHaveBeenCalled();
+    } finally {
+      mail.mockRestore();
+      expiryMail.mockRestore();
+      await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, tenant.id));
+      await db.update(contracts).set({ status: contract.status, endDate: contract.endDate }).where(eq(contracts.id, contract.id));
+      for (const id of [contract.id, booking.id]) await db.delete(notifications).where(eq(notifications.referenceId, id));
+      await db.delete(bookings).where(eq(bookings.id, booking.id));
+      await db.delete(classSessions).where(eq(classSessions.id, session.id));
+    }
   });
 
   it('logs a rejected scheduled job and allows the next tick to run', async () => {

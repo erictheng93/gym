@@ -15,6 +15,8 @@ import {
   TEST_COACH_PASSWORD,
   TEST_COACH_EMPLOYEE_ID,
   TEST_COACH_USER_ID,
+  TEST_EMPLOYEE_B_ID,
+  TEST_TENANT_B_ID,
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
@@ -41,7 +43,7 @@ function postJson(path: string, body: unknown, headers: Record<string, string> =
 }
 
 function login(body: Record<string, unknown>) {
-  return postJson('/api/coach/auth/login', body);
+  return postJson('/api/coach/auth/login', { tenantSlug: 'test-gym', ...body });
 }
 
 function base64url(data: string | Buffer) {
@@ -117,6 +119,30 @@ describe('Coach Auth API', () => {
       expect(data.success).toBe(true);
       expect(data.coach.employee_code).toBe('COACH001');
       expect(data.coach.id).toBe(TEST_COACH_EMPLOYEE_ID);
+    });
+
+    it('scopes shared emails and employee codes to the requested gym', async () => {
+      const [account] = await db.select().from(users).where(eq(users.id, TEST_COACH_USER_ID));
+      const [other] = await db.insert(users).values({ email: account.email, role: 'coach',
+        passwordHash: account.passwordHash, tenantId: TEST_TENANT_B_ID }).returning();
+      const [before] = await db.select().from(employees).where(eq(employees.id, TEST_EMPLOYEE_B_ID));
+      try {
+        await db.update(employees).set({ email: TEST_COACH_EMAIL, employeeCode: 'COACH001', userId: other.id })
+          .where(eq(employees.id, TEST_EMPLOYEE_B_ID));
+        for (const identifier of [{ email: TEST_COACH_EMAIL }, { employee_code: 'COACH001' }]) {
+          const res = await login({ ...identifier, password: TEST_COACH_PASSWORD, tenantSlug: 'test-gym' });
+          expect((await res.json()).coach.id).toBe(TEST_COACH_EMPLOYEE_ID);
+          vi.stubEnv('TENANT_SLUG', 'test-gym');
+          const fallback = await login({ ...identifier, password: TEST_COACH_PASSWORD, tenantSlug: undefined });
+          expect((await fallback.json()).coach.id).toBe(TEST_COACH_EMPLOYEE_ID);
+          expect((await login({ ...identifier, password: TEST_COACH_PASSWORD, tenantSlug: 'missing-gym' })).status).toBe(401);
+        }
+      } finally {
+        vi.unstubAllEnvs();
+        await db.update(employees).set({ email: before.email, employeeCode: before.employeeCode, userId: before.userId })
+          .where(eq(employees.id, TEST_EMPLOYEE_B_ID));
+        await db.delete(users).where(eq(users.id, other.id));
+      }
     });
 
     it('records the last login time', async () => {

@@ -3,7 +3,7 @@ import { createHmac } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import app from '../src/app.js';
-import { db, members, memberCredentials } from '../src/db/index.js';
+import { db, members, memberCredentials, loginFailures } from '../src/db/index.js';
 import { generateMemberTokens, generateRecoveryToken } from '../src/services/member-jwt.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import {
@@ -13,6 +13,7 @@ import {
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Member Auth Route Tests
@@ -315,13 +316,13 @@ describe('Member Auth Routes', () => {
       expect(data.data.member.id).toBe(TEST_MEMBER_ID);
     });
 
-    it('POST /login should succeed with formatted dashed phone number', async () => {
+    it.each(['0912-345-678', '+886 912 345 678', '886912345678'])('POST /login accepts formatted phone %s', async account => {
 
       const res = await app.request('/api/member/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          account: '0912-345-678',
+          account,
           password: TEST_MEMBER_PASSWORD,
         }),
       });
@@ -460,7 +461,7 @@ describe('Member Auth Routes', () => {
         memberCode,
         branchId: TEST_BRANCH_ID,
         status: 'ACTIVE',
-        joinDate: new Date().toISOString().split('T')[0],
+        joinDate: localToday(new Date()),
         tenantId: TEST_TENANT_ID,
       }).returning();
       return member;
@@ -493,54 +494,43 @@ describe('Member Auth Routes', () => {
       }
     });
 
-    it('POST /login for a member without a password returns 400 NO_PASSWORD_SET', async () => {
+    it('POST /login for a member without a password gives a generic credential error', async () => {
       const member = await createMemberWithoutPassword('M-NOPW-01', 'nopw@test.test', '0911222333');
 
       const res = await login({ email: member.email, password: 'SomePass123!' });
 
-      expect(res.status).toBe(400);
-      expect((await res.json()).code).toBe('NO_PASSWORD_SET');
+      expect(res.status).toBe(401);
+      expect((await res.json()).code).toBe('INVALID_CREDENTIALS');
     });
 
     it('POST /login locks the account after 5 failed attempts, even for the right password', async () => {
-      // Earlier tests in this file leave failed attempts behind; start from a clean counter
-      await db.update(memberCredentials)
-        .set({ failedAttempts: 0, lockedUntil: null })
-        .where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+      const [cred] = await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+      await db.delete(loginFailures).where(eq(loginFailures.memberCredentialId, cred.id));
       try {
-        for (let attempt = 1; attempt <= 4; attempt++) {
+        const unknown = await login({ email: 'unknown@test.test', password: 'WrongPass1' });
+        const generic = await unknown.json();
+        for (let attempt = 1; attempt <= 5; attempt++) {
           const res = await login({ email: 'member@test.test', password: 'WrongPass1' });
-          expect(res.status).toBe(401);
-          expect((await res.json()).attemptsRemaining).toBe(5 - attempt);
+          expect(res.status).toBe(unknown.status);
+          expect(await res.json()).toEqual(generic);
         }
-
-        const fifth = await login({ email: 'member@test.test', password: 'WrongPass1' });
-        expect(fifth.status).toBe(403);
-        expect((await fifth.json()).code).toBe('ACCOUNT_LOCKED');
-
         const correct = await login({ email: 'member@test.test', password: TEST_MEMBER_PASSWORD });
-        expect(correct.status).toBe(403);
-        expect((await correct.json()).code).toBe('ACCOUNT_LOCKED');
-
-        const [row] = await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
-        expect(row.failedAttempts).toBe(5);
+        expect(correct.status).toBe(401);
+        expect(await correct.json()).toEqual(generic);
+        const [row] = await db.select().from(loginFailures).where(eq(loginFailures.memberCredentialId, cred.id));
+        expect(row.attempts).toBe(5);
         expect(row.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
       } finally {
-        await db.update(memberCredentials)
-          .set({ failedAttempts: 0, lockedUntil: null })
-          .where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+        await db.delete(loginFailures).where(eq(loginFailures.memberCredentialId, cred.id));
       }
     });
 
     it('POST /login resets the failed-attempt counter after a successful login', async () => {
+      const [cred] = await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
       await login({ email: 'member@test.test', password: 'WrongPass1' });
       await login({ email: 'member@test.test', password: 'WrongPass1' });
-
-      const ok = await login({ email: 'member@test.test', password: TEST_MEMBER_PASSWORD });
-      expect(ok.status).toBe(200);
-
-      const [row] = await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
-      expect(row.failedAttempts).toBe(0);
+      expect((await login({ email: 'member@test.test', password: TEST_MEMBER_PASSWORD })).status).toBe(200);
+      expect(await db.select().from(loginFailures).where(eq(loginFailures.memberCredentialId, cred.id))).toHaveLength(0);
     });
 
     it('POST /set-password creates a password once, then refuses with PASSWORD_ALREADY_SET', async () => {

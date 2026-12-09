@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { localToday, periodWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, workoutLogs } from '../db/index.js';
 import { eq, and, desc, gte, lte, count, avg, sum } from 'drizzle-orm';
@@ -87,7 +87,7 @@ const exerciseSchema = z.object({
 const workoutFieldsSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD'),
   duration: z.number().min(1).max(600).optional(),
-  calories: z.number().min(0).optional(),
+  calories: z.number().min(0).nullish(),
   notes: z.string().max(1000).optional(),
   exercises: z.array(exerciseSchema),
 });

@@ -16,7 +16,7 @@ const categoryOptions = CLASS_CATEGORIES.map(code => ({ value: code, label: CLAS
 /**
  * 課程表單（新增 / 編輯共用）
  * Emits a body that matches the backend class zod schema (camelCase, ranges enforced there:
- * duration 15–240 min, capacity 1–100, count deduction ≥ 1).
+ * duration 15–240 min, capacity 1–100, one credit per attendance).
  */
 import { MESSAGES } from '~/constants'
 import type { ApiClass, ClassInput, ClassCategoryCode, DifficultyLevel } from '~/composables/useClasses'
@@ -43,9 +43,7 @@ const form = ref({
   branchId: props.initial?.branchId ?? '',
   category: (props.initial?.category ?? '') as ClassCategoryCode | '',
   difficultyLevel: (props.initial?.difficultyLevel ?? 'BEGINNER') as DifficultyLevel,
-  imageUrl: props.initial?.imageUrl ?? '',
-  requiresCount: props.initial?.requiresCount ?? true,
-  countDeduction: props.initial?.countDeduction ?? 1
+  imageUrl: props.initial?.imageUrl ?? ''
 })
 
 const errors = ref<Record<string, string>>({})
@@ -60,9 +58,6 @@ const validate = () => {
   }
   if (!Number.isInteger(f.maxCapacity) || f.maxCapacity < 1 || f.maxCapacity > 100) {
     e.maxCapacity = '最大人數需為 1–100 人'
-  }
-  if (f.requiresCount && (!Number.isInteger(f.countDeduction) || f.countDeduction < 1)) {
-    e.countDeduction = '扣除堂數至少為 1'
   }
   if (f.imageUrl.trim() && !/^https?:\/\/\S+$/.test(f.imageUrl.trim())) e.imageUrl = '請輸入有效的網址'
   errors.value = e
@@ -82,9 +77,7 @@ const handleSubmit = () => {
     // 未分類: omitted on create, null on edit so PATCH clears a category the class had
     ...(f.category ? { category: f.category } : props.initial ? { category: null } : {}),
     difficultyLevel: f.difficultyLevel,
-    imageUrl: f.imageUrl.trim() || null,
-    requiresCount: f.requiresCount,
-    countDeduction: f.requiresCount ? f.countDeduction : 1
+    imageUrl: f.imageUrl.trim() || null
   })
 }
 
@@ -190,39 +183,6 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="form-section">
-      <h2 class="form-section__title">堂數扣除設定</h2>
-      <p class="form-section__desc">次數型合約的會員簽到時，扣除堂數的規則。</p>
-
-      <div class="toggle-row">
-        <div>
-          <strong>{{ PAGES.CLASSES.REQUIRES_COUNT }}</strong>
-          <span class="footnote">關閉則此課程不從合約扣堂</span>
-        </div>
-        <button
-          type="button"
-          class="switch"
-          role="switch"
-          :aria-checked="form.requiresCount"
-          :aria-label="PAGES.CLASSES.REQUIRES_COUNT"
-          @click="form.requiresCount = !form.requiresCount"
-        />
-      </div>
-
-      <div v-if="form.requiresCount" class="form-grid deduction">
-        <FormField
-          :label="PAGES.CLASSES.COUNT_DEDUCTION"
-          :error="errors.countDeduction"
-          hint="會員上課簽到時，從次數型合約扣除的堂數"
-        >
-          <div class="suffix">
-            <FormInput v-model.number="form.countDeduction" type="number" :min="1" :max="10" :error="errors.countDeduction" />
-            <span>堂</span>
-          </div>
-        </FormField>
-      </div>
-    </div>
-
     <div class="form-actions">
       <NuxtLink :to="cancelTo" class="btn btn-tinted-gray">{{ MESSAGES.FORM.CANCEL }}</NuxtLink>
       <button type="submit" class="btn btn-primary" :disabled="submitting">
@@ -248,9 +208,6 @@ onMounted(async () => {
 .suffix { position: relative; }
 .suffix :deep(input) { padding-right: 52px; }
 .suffix span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--color-text-secondary); pointer-events: none; }
-.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); }
-.toggle-row strong { display: block; font-size: 15px; }
-.deduction { margin-top: 20px; }
 @media (max-width: 768px) {
   .class-form :deep(.form-grid) { grid-template-columns: 1fr; }
 }

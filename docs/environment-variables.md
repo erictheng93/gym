@@ -58,6 +58,8 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:15432/gym_nexus
 
 ### Authentication
 
+Set `TENANT_SLUG` to the deployment’s `tenants.slug` for the coach and admin apps. The coach app and its API default to `gym-nexus`.
+
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SESSION_SECRET` | **Yes** | - | Staff session signing secret (min 32 chars) |
@@ -95,13 +97,6 @@ openssl rand -hex 32
 ```bash
 npx web-push generate-vapid-keys
 ```
-
-### LINE Messaging API
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `LINE_CHANNEL_ACCESS_TOKEN` | If using LINE | - | Default channel access token (a branch's own token in notification settings takes precedence) |
-| `LINE_MESSAGING_CHANNEL_SECRET` | If using LINE | - | Default channel secret |
 
 ### SMS (Mitake - Taiwan)
 
@@ -147,15 +142,16 @@ without Mitake credentials (env or per-branch) production answers
 
 ### File Storage (Cloudflare R2)
 
-R2 is enabled only when `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are all set; the endpoint is derived as `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`.
+For object storage, configure a private R2 bucket with read, write and delete access. When object storage is unconfigured, contract signatures up to 512 KiB and signed PDFs up to 10 MiB are stored in PostgreSQL. For local object storage, set `S3_COMPATIBLE_ENDPOINT` to the MinIO URL and supply its credentials in `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `R2_ACCOUNT_ID` | If using R2 | - | Cloudflare account ID |
-| `R2_ACCESS_KEY_ID` | If using R2 | - | R2 API token access key |
-| `R2_SECRET_ACCESS_KEY` | If using R2 | - | R2 API token secret |
+| `R2_ACCESS_KEY_ID` | For object storage | - | R2 or local S3 access key |
+| `R2_SECRET_ACCESS_KEY` | For object storage | - | R2 or local S3 secret |
 | `R2_BUCKET` | No | `gym-nexus-files` | Bucket name |
-| `R2_PUBLIC_URL` | No | - | Public URL for files |
+
+Object storage downloads use short-lived signed URLs after the API checks access. Disable anonymous reads on the storage bucket. The API serves database-backed files directly after the same access check.
 
 > The Docker Compose files still accept the legacy `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` as a fallback. `S3_ENDPOINT` and `S3_REGION` are no longer used: set `R2_ACCOUNT_ID` instead.
 

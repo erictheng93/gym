@@ -34,7 +34,11 @@ const {
   formatCurrency
 } = usePayroll()
 const { branches, fetchBranches } = useBranches()
-const { canViewHr, canManagePayroll } = useHrAccess()
+const { canViewPayroll, canWritePayroll } = useHrAccess()
+
+const { user } = useAuth()
+const eligibleSalary = (row: typeof salaryRecords.value[number]) => row.status === 'PENDING'
+  && (user.value?.role === 'manager' || user.value?.employeeId !== row.employee_id)
 
 // Filter state
 const selectedPeriod = ref(getCurrentPeriod())
@@ -66,7 +70,7 @@ const periodOptions = computed(() => {
 
 // Load records
 const loadRecords = async () => {
-  if (!canViewHr.value) return
+  if (!canViewPayroll.value) return
   await fetchSalaryRecords({
     page: currentPage.value,
     limit: pageSize,
@@ -85,7 +89,7 @@ watch([selectedPeriod, selectedBranch, selectedStatus], () => {
 watch(currentPage, loadRecords)
 
 onMounted(async () => {
-  if (!canViewHr.value) return
+  if (!canViewPayroll.value) return
   await Promise.all([loadRecords(), loadStats(), fetchBranches()])
 })
 
@@ -116,9 +120,9 @@ const handleBatchApprove = async () => {
     const requested = selectedIds.value.length
     const { approved_count } = await batchApproveSalary(selectedIds.value)
     if (approved_count === 0) {
-      toast.warning('沒有可核准的薪資紀錄（僅「待審核」可核准）')
+      toast.warning('沒有可核准的薪資紀錄')
     } else if (approved_count < requested) {
-      toast.warning(`已核准 ${approved_count} 筆，其餘 ${requested - approved_count} 筆不是待審核狀態`)
+      toast.warning(`已核准 ${approved_count} 筆，其餘 ${requested - approved_count} 筆無法核准`)
     } else {
       toast.success(`已核准 ${approved_count} 筆薪資紀錄`)
     }
@@ -134,7 +138,7 @@ const { apiFetch } = useFetch()
 // shortcut: limit 1000 (one period+branch fits), no server-side summary; upgrade when a period can exceed 1000 records or the API gains a summary endpoint
 const statRows = ref<{ status: string, net_salary?: number | null }[]>([])
 const loadStats = async () => {
-  if (!canViewHr.value) return
+  if (!canViewPayroll.value) return
   try {
     const res = await apiFetch<typeof statRows.value>('/payroll/salary-records', {
       params: { period: selectedPeriod.value || undefined, branch_id: selectedBranch.value || undefined, limit: 1000, offset: 0 }
@@ -192,11 +196,11 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
       </div>
       <div class="page-header__actions">
         <NuxtLink to="/hr/promotions" class="btn btn-ghost">異動紀錄</NuxtLink>
-        <NuxtLink to="/hr/payroll/export" class="btn btn-tinted-gray">
+        <NuxtLink v-if="canViewPayroll" to="/hr/payroll/export" class="btn btn-tinted-gray">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
           匯出報表
         </NuxtLink>
-        <NuxtLink v-if="canManagePayroll" to="/hr/payroll/generate" class="btn btn-primary">
+        <NuxtLink v-if="canWritePayroll" to="/hr/payroll/generate" class="btn btn-primary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           產生薪資
         </NuxtLink>
@@ -204,9 +208,9 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
     </header>
 
     <EmptyState
-      v-if="!canViewHr"
+      v-if="!canViewPayroll"
       title="無權限"
-      description="薪資資料僅限管理員與店長檢視"
+      description="薪資資料僅限管理員、店長與人資檢視"
       icon="alert-circle"
     />
 
@@ -270,7 +274,7 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
           </button>
         </div>
         <div class="grow" />
-        <span v-if="canManagePayroll && selectedIds.length > 0" class="batch">
+        <span v-if="canWritePayroll && selectedIds.length > 0" class="batch">
           已選 {{ selectedIds.length }} 筆
           <button class="btn btn-primary btn-small" @click="handleBatchApprove">批量核准 ({{ selectedIds.length }})</button>
         </span>
@@ -286,7 +290,8 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
         empty-description="點擊「產生薪資」按鈕開始計算本月薪資"
         empty-icon="dollar-sign"
         row-clickable
-        :selectable="canManagePayroll"
+        :selectable="canWritePayroll"
+        :can-select-row="eligibleSalary"
         @row-click="handleRowClick"
       >
         <!-- Replace the default selection bar: the toolbar pill above already shows it -->

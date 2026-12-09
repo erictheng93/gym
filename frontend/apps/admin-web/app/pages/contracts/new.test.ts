@@ -230,10 +230,20 @@ describe('contracts/new.vue', () => {
       expect(mockCreateContract).not.toHaveBeenCalled()
     })
 
+    it('saves an unsigned draft and opens its detail page', async () => {
+      const wrapper = await mountPage()
+      await goToStep3(wrapper)
+      await wrapper.findAll('button').find(button => button.text() === '先存草稿')!.trigger('click')
+      await flushPromises()
+      expect(mockCreateContract).toHaveBeenCalledTimes(1)
+      expect(mockSignContract).not.toHaveBeenCalled()
+      expect(mockPush).toHaveBeenCalledWith('/contracts/contract-1')
+    })
+
     it('posts the backend schema (camelCase, no derived fields) and opens the new DRAFT contract', async () => {
       const wrapper = await mountPage()
       await goToStep3(wrapper, 'plan-year')
-      wrapper.findComponent(SignaturePadStub).vm.$emit('update:modelValue', SIGNATURE)
+      for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
       await wrapper.find('form').trigger('submit')
       await flushPromises()
 
@@ -248,7 +258,7 @@ describe('contracts/new.vue', () => {
         notes: null
       })
       // the drawn signature is stored on the new contract (R2 + digital_signature)
-      expect(mockSignContract).toHaveBeenCalledWith('contract-1', SIGNATURE)
+      expect(mockSignContract).toHaveBeenCalledWith('contract-1', SIGNATURE, SIGNATURE)
       expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_CREATED)
       expect(mockPush).toHaveBeenCalledWith('/contracts/contract-1')
     })
@@ -257,7 +267,7 @@ describe('contracts/new.vue', () => {
       mockSignContract.mockResolvedValue(null)
       const wrapper = await mountPage()
       await goToStep3(wrapper, 'plan-year')
-      wrapper.findComponent(SignaturePadStub).vm.$emit('update:modelValue', SIGNATURE)
+      for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
       await wrapper.find('form').trigger('submit')
       await flushPromises()
 
@@ -270,7 +280,7 @@ describe('contracts/new.vue', () => {
       mockPlans.value = [{ id: 'plan-count', name: '計次方案', price: 5000, planType: 'COUNT_BASED', classCounts: 10 }]
       const wrapper = await mountPage()
       await goToStep3(wrapper, 'plan-count')
-      wrapper.findComponent(SignaturePadStub).vm.$emit('update:modelValue', SIGNATURE)
+      for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
       await wrapper.find('form').trigger('submit')
       await flushPromises()
 
@@ -284,7 +294,7 @@ describe('contracts/new.vue', () => {
       mockCreateContract.mockResolvedValue(null)
       const wrapper = await mountPage()
       await goToStep3(wrapper)
-      wrapper.findComponent(SignaturePadStub).vm.$emit('update:modelValue', SIGNATURE)
+      for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
       await wrapper.find('form').trigger('submit')
       await flushPromises()
 

@@ -145,10 +145,10 @@ describe('useClassBookings', () => {
   })
 
   it('cancel and attend call the backend action routes and surface their errors', async () => {
-    mockFetchInstance.apiFetch.mockRejectedValueOnce(httpError('課程開始前 2 小時內無法取消'))
+    mockFetchInstance.apiFetch.mockRejectedValueOnce(httpError('此預約無法取消'))
     const { cancelBooking, attendClass } = useClassBookings()
 
-    expect(await cancelBooking('bk1')).toEqual({ ok: false, error: '課程開始前 2 小時內無法取消' })
+    expect(await cancelBooking('bk1')).toEqual({ ok: false, error: '此預約無法取消' })
     expect(mockFetchInstance.apiFetch).toHaveBeenLastCalledWith('/bookings/bk1/cancel', { method: 'POST', body: {} })
 
     mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: { remainingCounts: 7 }, message: '簽到成功！' })

@@ -1,5 +1,6 @@
+import { createPlanSchema, updatePlanSchema } from '../api-contracts/coach-lesson-plans.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, lessonPlans, classSessions } from '../db/index.js';
 import { eq, and, desc, sql, like, or, isNull } from 'drizzle-orm';
@@ -84,45 +85,8 @@ app.use('*', coachAuthMiddleware, requireCoach);
 // Validation Schemas
 // -----------------------------------------------------------------------------
 
-const exerciseSchema = z.object({
-  id: z.string().optional(),
-  name: z.string(),
-  sets: z.number().optional(),
-  reps: z.string().optional(), // Can be "10-12" format
-  weight: z.string().optional(),
-  duration: z.string().optional(),
-  rest: z.string().optional(),
-  notes: z.string().optional(),
-  material_id: z.string().optional(),
-});
-
-const planFieldsSchema = z.object({
-  title: z.string().min(1, '請輸入標題'),
-  objectives: z.array(z.string()),
-  warmup_exercises: z.array(exerciseSchema),
-  main_exercises: z.array(exerciseSchema),
-  cooldown_exercises: z.array(exerciseSchema),
-  notes: z.string().optional(),
-  is_template: z.boolean(),
-  template_category: z.string().optional(),
-  difficulty: z.string().optional(),
-  duration_minutes: z.number().optional(),
-  session_id: z.string().uuid().optional(),
-});
-
-const createPlanSchema = planFieldsSchema.extend({
-  objectives: planFieldsSchema.shape.objectives.optional().default([]),
-  warmup_exercises: planFieldsSchema.shape.warmup_exercises.optional().default([]),
-  main_exercises: planFieldsSchema.shape.main_exercises.optional().default([]),
-  cooldown_exercises: planFieldsSchema.shape.cooldown_exercises.optional().default([]),
-  is_template: planFieldsSchema.shape.is_template.optional().default(false),
-});
-
-// No defaults: a PATCH must only touch the fields it sends
-const updatePlanSchema = planFieldsSchema.partial();
-
 const copyPlanSchema = z.object({
-  title: z.string().optional(),
+  title: z.string().trim().min(1, '請輸入標題').optional(),
   session_id: z.string().uuid().optional(),
 });
 

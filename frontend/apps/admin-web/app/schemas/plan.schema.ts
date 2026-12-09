@@ -51,6 +51,7 @@ export const planBaseSchema = z.object({
 
   allow_transfer: z.boolean().default(false),
 
+  includes_group_classes: z.boolean().default(true),
   allow_pause: z.boolean().default(true),
 
   description: z
@@ -166,6 +167,7 @@ export const planFormToInput = (form: PlanBase): PlanInput => {
     ...(planType === 'COUNT_BASED' && form.class_counts ? { classCounts: form.class_counts } : {}),
     description: form.description?.trim() || '',
     allowTransfer: form.allow_transfer,
+    includesGroupClasses: form.includes_group_classes,
     allowPause: form.allow_pause,
     isActive: form.status !== 'archived'
   }
@@ -180,6 +182,7 @@ export const planToForm = (plan: Plan): PlanBase => ({
   duration_months: plan.durationMonths || 1,
   class_counts: plan.classCounts || 10,
   allow_transfer: plan.allowTransfer,
+  includes_group_classes: plan.includesGroupClasses,
   allow_pause: plan.allowPause,
   description: plan.description || '',
   status: plan.isActive ? 'active' : 'archived'

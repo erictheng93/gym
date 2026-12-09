@@ -1,3 +1,5 @@
+import { extractErrorMessage } from '../utils/apiHelpers'
+
 /**
  * useNotificationPreferences composable
  *
@@ -192,7 +194,7 @@ export const useNotificationPreferences = () => {
         }
         return false
       } catch (err) {
-        error.value = err instanceof Error ? err.message : '載入設定失敗'
+        error.value = extractErrorMessage(err, '載入設定失敗')
         return false
       } finally {
         isLoading.value = false
@@ -226,7 +228,7 @@ export const useNotificationPreferences = () => {
       }
       return false
     } catch (err) {
-      error.value = err instanceof Error ? err.message : '更新設定失敗'
+      error.value = extractErrorMessage(err, '更新設定失敗')
       return false
     }
   }
@@ -343,7 +345,7 @@ export const useNotificationPreferences = () => {
     } catch (err) {
       return {
         success: false,
-        error: err instanceof Error ? err.message : '發送失敗',
+        error: extractErrorMessage(err, '發送失敗'),
       }
     }
   }

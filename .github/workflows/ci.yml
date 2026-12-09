@@ -62,7 +62,7 @@ jobs:
           INSERT INTO leave_balances(employee_id, year, leave_type, total_days) SELECT id, 2026, 'ANNUAL', -1 FROM emp;
           SQL
           for pass in 1 2; do
-            for migration in ../drizzle/migrations/000[4-9]_*.sql; do
+            for migration in ../drizzle/migrations/000[4-9]_*.sql ../drizzle/migrations/001[01]_*.sql; do
               psql "$upgrade_url" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
             done
           done
@@ -79,7 +79,7 @@ jobs:
           bun run db:push < /dev/null | tee /tmp/second-push.log
           grep -F 'No changes detected' /tmp/second-push.log
       - name: Test
-        run: bunx vitest run
+        run: bunx vitest run --coverage
 
   frontend:
     runs-on: ubuntu-latest
@@ -93,6 +93,9 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
+      - name: Install dependencies for backend schemas used by frontend tests
+        working-directory: backend
+        run: bun install --frozen-lockfile
       - run: bun run lint
       - name: Typecheck (app + test code)
         run: |
@@ -115,7 +118,7 @@ jobs:
           done
           exit $status
       - name: Test
-        run: bunx vitest run
+        run: bunx vitest run --coverage
       - name: Build
         run: bun run build
 
@@ -153,10 +156,21 @@ jobs:
           bun install --frozen-lockfile
           bun run db:push --force < /dev/null
           bun run db:seed
+      - name: Start S3-compatible storage for contract signatures
+        if: matrix.app == 'admin-web'
+        run: |
+          docker run -d --name gym-e2e-storage -p 127.0.0.1:29000:9000 \
+            -e MINIO_ROOT_USER=gym-e2e -e MINIO_ROOT_PASSWORD=gym-e2e-password \
+            -e MINIO_DEFAULT_BUCKETS=gym-nexus-files \
+            bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20
+          curl --fail --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:29000/minio/health/ready
       - name: Start backend
         working-directory: backend
         env:
           ENABLE_CRON: 'false'
+          S3_COMPATIBLE_ENDPOINT: ${{ matrix.app == 'admin-web' && 'http://127.0.0.1:29000' || '' }}
+          R2_ACCESS_KEY_ID: gym-e2e
+          R2_SECRET_ACCESS_KEY: gym-e2e-password
           # The suite logs in ~50 times; production login limits (5/15 min) would lock it out
           RELAX_RATE_LIMITS: 'true'
         run: |

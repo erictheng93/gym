@@ -13,7 +13,18 @@ const CONTRACT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }
   EXPIRED: { label: STATUS.CONTRACT.EXPIRED, class: 'badge-error' },
   SUSPENDED: { label: STATUS.CONTRACT.PAUSED, class: 'badge-warning' },
   DRAFT: { label: STATUS.CONTRACT.DRAFT, class: '' },
-  PAUSED: { label: STATUS.CONTRACT.PAUSED, class: 'badge-warning' }
+  PAUSED: { label: STATUS.CONTRACT.PAUSED, class: 'badge-warning' },
+  TERMINATED: { label: STATUS.CONTRACT.TERMINATED, class: 'badge-error' },
+  CANCELLED: { label: STATUS.CONTRACT.CANCELLED, class: 'badge-error' },
+  TRANSFERRED: { label: STATUS.CONTRACT.TRANSFERRED, class: '' },
+}
+
+const MEMBER_STATUS_BADGE_MAP: Record<string, { label: string; class: string }> = {
+  ACTIVE: { label: STATUS.MEMBER.ACTIVE, class: 'badge-success' },
+  EXPIRED: { label: STATUS.MEMBER.EXPIRED, class: 'badge-error' },
+  SUSPENDED: { label: STATUS.MEMBER.SUSPENDED, class: 'badge-warning' },
+  BANNED: { label: '已停權', class: 'badge-error' },
+  PAUSED: { label: STATUS.MEMBER.PAUSED, class: 'badge-warning' },
 }
 </script>
 
@@ -30,6 +41,7 @@ definePageMeta({
 const { user, currentEmployee } = useAuth()
 const { fetchHomeDashboard, fetchSmsCoverage } = useHomeDashboard()
 const { tenantQuota, fetchTenantQuota } = useTenant()
+const showOverview = computed(() => !!user.value && user.value.role !== 'staff')
 const isAdminOrManager = computed(() => user.value?.role === 'admin' || user.value?.role === 'manager')
 const isAdmin = computed(() => user.value?.role === 'admin' || user.value?.role === 'super_admin')
 const smsCoverage = ref<SmsCoverage | null>(null)
@@ -64,7 +76,7 @@ const userName = computed(() => {
 const fetchDashboardData = async () => {
   isLoading.value = true
   try {
-    const result = await fetchHomeDashboard()
+    const result = await fetchHomeDashboard(undefined, { includeOverview: showOverview.value })
     if (result) dashboard.value = result
   } finally {
     isLoading.value = false
@@ -91,8 +103,9 @@ const formatShortDate = (dateStr: string | null | undefined) => {
 const todayFormatted = computed(() => dashboardHeaderDateFormatter.format(new Date()))
 
 
-const getStatusBadge = (status: string) => {
-  return CONTRACT_STATUS_BADGE_MAP[status] || { label: status, class: '' }
+const getStatusBadge = (status: string, member = false) => {
+  return (member ? MEMBER_STATUS_BADGE_MAP : CONTRACT_STATUS_BADGE_MAP)[status?.toUpperCase()]
+    || { label: '狀態未設定', class: '' }
 }
 </script>
 
@@ -118,7 +131,7 @@ const getStatusBadge = (status: string) => {
     <DashboardSmsCoverageWarning :coverage="smsCoverage" />
 
     <div class="bento">
-      <section class="card--ink hero-revenue span-6 rise" style="--i:1">
+      <section v-if="showOverview" class="card--ink hero-revenue span-6 rise" style="--i:1">
         <div class="stat">
           <span class="stat__label">
             <span class="stat__icon hero-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg></span>{{ PAGES.DASHBOARD.MONTHLY_REVENUE }}
@@ -131,7 +144,7 @@ const getStatusBadge = (status: string) => {
         </div>
       </section>
 
-      <section class="card card-pad span-3 rise stat-card" style="--i:2">
+      <section v-if="showOverview" class="card card-pad span-3 rise stat-card" style="--i:2">
         <div class="stat">
           <span class="stat__label">
             <span class="stat__icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg></span>{{ PAGES.DASHBOARD.TOTAL_MEMBERS }}
@@ -145,7 +158,7 @@ const getStatusBadge = (status: string) => {
         </div>
       </section>
 
-      <section class="card card-pad span-3 rise stat-card" style="--i:3">
+      <section v-if="showOverview" class="card card-pad span-3 rise stat-card" style="--i:3">
         <span class="stat__label">
           <span class="stat__icon success-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 11 3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg></span>{{ PAGES.DASHBOARD.ACTIVE_MEMBERS }}
         </span>
@@ -164,7 +177,7 @@ const getStatusBadge = (status: string) => {
       <section class="card card-pad span-4 rise todo-card" style="--i:4">
         <div class="card__header"><h2 class="card__title">待處理</h2></div>
         <div class="todo">
-          <NuxtLink to="/contracts" class="list-row list-row--interactive todo-row">
+          <NuxtLink v-if="showOverview" to="/contracts" class="list-row list-row--interactive todo-row">
             <span class="todo-icon todo-icon--warn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>
             <span class="list-row__main"><span class="list-row__title">{{ PAGES.DASHBOARD.EXPIRING_7_DAYS }}合約</span></span>
             <span class="todo-count">{{ stats.contracts.expiringSoon }}</span>
@@ -197,7 +210,7 @@ const getStatusBadge = (status: string) => {
             <span :class="['avatar', avatarTones[index % avatarTones.length]]">{{ member.fullName?.[0] || '?' }}</span>
             <span class="list-row__main"><span class="list-row__title">{{ member.fullName }}</span><span class="list-row__sub num">{{ member.memberCode }}</span></span>
             <span class="feed-meta">
-              <span :class="['badge', 'badge--dot', getStatusBadge(member.status).class]">{{ getStatusBadge(member.status).label }}</span>
+              <span :class="['badge', 'badge--dot', getStatusBadge(member.status, true).class]">{{ getStatusBadge(member.status, true).label }}</span>
               <span class="caption">{{ formatShortDate(member.createdAt) }}</span>
             </span>
           </div>

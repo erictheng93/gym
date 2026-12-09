@@ -13,6 +13,7 @@ import {
   TEST_BRANCH_B_ID,
   TEST_TENANT_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Member Workout Route Tests
@@ -85,7 +86,7 @@ describe('Member Workout Routes', () => {
   describe('POST /api/member/workouts', () => {
     it('should create a workout log', async () => {
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
       const res = await memberRequest('/api/member/workouts', {
         method: 'POST',
         body: JSON.stringify({
@@ -165,7 +166,7 @@ describe('Member Workout Routes', () => {
 
     it('should support date filters', async () => {
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
       const res = await memberRequest(
         `/api/member/workouts?startDate=${today}&endDate=${today}`
       );
@@ -320,7 +321,7 @@ describe('Member Workout Routes', () => {
       const res = await otherMemberRequest('/api/member/workouts', {
         method: 'POST',
         body: JSON.stringify({
-          date: new Date().toISOString().split('T')[0],
+          date: localToday(new Date()),
           duration: 45,
           calories: 999,
           notes: 'Other member workout',

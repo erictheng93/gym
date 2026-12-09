@@ -1,6 +1,6 @@
 import { runIdempotent } from '../services/idempotency.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, classReviews, bookings, classSessions, classes, members, branches } from '../db/index.js';
 import { eq, and, desc, avg, count } from 'drizzle-orm';

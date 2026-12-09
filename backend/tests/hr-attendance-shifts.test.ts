@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { localToday } from '../src/utils/report-dates.js';
 import { randomUUID } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import {
-  db, users, sessions, employees, attendances, shiftSchedules, employeeShifts,
+  db, users, sessions, employees, attendances, shiftSchedules, employeeShifts, salaryRecords, performanceReviews,
 } from '../src/db/index.js';
 import {
   createTestFixtures,
@@ -34,12 +35,13 @@ const SCHEDULE_B_ID = '00000000-0000-4000-8000-0000000000f6';
 const ASSIGNMENT_B_ID = '00000000-0000-4000-8000-0000000000f7';
 const PASSWORD = 'RolePass123!';
 
-async function createUser(id: string, email: string, role: 'staff' | 'manager') {
+async function createUser(id: string, email: string, role: 'staff' | 'manager' | 'hr') {
   await db.insert(users).values({
     id,
     email,
     passwordHash: await hash(PASSWORD),
     role,
+    employeeId: TEST_EMPLOYEE_ID,
     tenantId: TEST_TENANT_ID,
     isActive: true,
     emailVerified: true,
@@ -118,9 +120,19 @@ describe('HR attendance, shifts and payroll roles', () => {
     let otherId: string;
 
     it('check-in returns the created record with its employee', async () => {
-      const res = await send(staffToken, '/api/attendances', 'POST', { employee_id: TEST_EMPLOYEE_ID });
+      vi.stubEnv('TRUST_PROXY', '1');
+      let res: Response;
+      try {
+        res = await authRequest('/api/attendances', { token: staffToken, method: 'POST', headers: { 'X-Forwarded-For': '203.0.113.5' },
+          body: JSON.stringify({ employee_id: TEST_EMPLOYEE_ID, check_in: '2000-01-01T00:00:00Z', gps: { latitude: 25, longitude: 121.5 } }) });
+      } finally {
+        vi.unstubAllEnvs();
+      }
       expect(res.status).toBe(201);
       const { data } = await res.json();
+      expect(new Date(data.check_in).getTime()).toBeGreaterThan(Date.now() - 60000);
+      expect(data.location_ip).toBe('203.0.113.5');
+      expect(data.location_gps).toBe('25,121.5');
       mineId = data.id;
       expect(data.employee_id).toBe(TEST_EMPLOYEE_ID);
       expect(data.employee.full_name).toBe('Test Admin');
@@ -136,11 +148,16 @@ describe('HR attendance, shifts and payroll roles', () => {
     it('returns the checked-out record itself, not the newest row of the table', async () => {
       // A newer check-in of another employee is the newest row (what the old ?id= lookup returned)
       const other = await send(staffToken, '/api/attendances', 'POST', { employee_id: OTHER_EMPLOYEE_ID });
-      otherId = (await other.json()).data.id;
+      expect(other.status).toBe(403);
+      const [inserted] = await db.insert(attendances).values({ employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date() }).returning();
+      otherId = inserted!.id;
+      expect((await send(staffToken, `/api/attendances/${otherId}`, 'PATCH', { check_out: new Date().toISOString() })).status).toBe(403);
 
-      const res = await send(staffToken, `/api/attendances/${mineId}`, 'PATCH', { check_out: new Date().toISOString() });
+      const res = await send(staffToken, `/api/attendances/${mineId}`, 'PATCH', { check_out: new Date().toISOString(), gps: { latitude:24.9, longitude:121.6 } });
       expect(res.status).toBe(200);
       const { data } = await res.json();
+      expect(data.checkout_gps).toBe('24.9,121.6');
+      expect(data.location_gps).toBe('25,121.5');
       expect(data.id).toBe(mineId);
       expect(data.employee_id).toBe(TEST_EMPLOYEE_ID);
       expect(data.check_out).not.toBeNull();
@@ -158,12 +175,56 @@ describe('HR attendance, shifts and payroll roles', () => {
     });
 
     it('a manager may correct a closed record; staff may not delete', async () => {
-      const fix = await send(managerToken, `/api/attendances/${mineId}`, 'PATCH', { work_hours: 8 });
+      expect((await send(managerToken, `/api/attendances/${mineId}`, 'PATCH', { work_hours: 8 })).status).toBe(403);
+      expect((await send(managerToken, `/api/attendances/${mineId}`, 'DELETE')).status).toBe(403);
+      expect((await send(staffToken, `/api/attendances/${otherId}`)).status).toBe(404);
+      expect((await (await send(staffToken, `/api/attendances?id=${otherId}`)).json()).data).toEqual([]);
+      await db.update(attendances).set({ checkOut: new Date() }).where(eq(attendances.id, otherId));
+      for (const hours of [-1, 25, 1e9]) {
+        const res = await send(managerToken, `/api/attendances/${otherId}`, 'PATCH', { work_hours: hours });
+        expect(res.status).toBe(400);
+        expect(await res.text()).not.toContain('query');
+      }
+      const fix = await send(managerToken, `/api/attendances/${otherId}`, 'PATCH', { work_hours: 8 });
       expect(fix.status).toBe(200);
       expect((await fix.json()).data.work_hours).toBe(8);
 
       expect((await send(staffToken, `/api/attendances/${otherId}`, 'DELETE')).status).toBe(403);
       expect((await send(managerToken, `/api/attendances/${otherId}`, 'DELETE')).status).toBe(200);
+    });
+
+    it('computes corrected hours from check-in and accepts zero through 24 hours', async () => {
+      const checkIn = new Date('2025-01-01T08:00:00Z');
+      const [record] = await db.insert(attendances).values({
+        employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn, checkOut: checkIn,
+      }).returning();
+      const path = `/api/attendances/${record!.id}`;
+      const correct = (end: Date) => send(managerToken, path, 'PATCH', { corrected_check_out: end.toISOString() });
+      for (const hours of [0, 8.5, 24]) {
+        const end = new Date(checkIn.getTime() + hours * 3_600_000);
+        const response = await correct(end);
+        expect(response.status).toBe(200);
+        expect((await response.json()).data).toMatchObject({ check_out: end.toISOString(), work_hours: hours });
+      }
+      for (const offset of [-1, 86_400_001]) {
+        expect((await correct(new Date(checkIn.getTime() + offset))).status).toBe(400);
+      }
+      const saved = await (await send(managerToken, path)).json();
+      expect(saved.data).toMatchObject({ check_out: '2025-01-02T08:00:00.000Z', work_hours: 24 });
+    });
+
+    it.each([-1, 25])('leaves an open record untouched when clock-out computes %i hours', async hours => {
+      const [record] = await db.insert(attendances).values({
+        employeeId: TEST_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date(Date.now() - hours * 3_600_000),
+      }).returning();
+      try {
+        const response = await send(staffToken, `/api/attendances/${record!.id}`, 'PATCH', { check_out: new Date().toISOString() });
+        expect(response.status).toBe(400);
+        const [saved] = await db.select().from(attendances).where(eq(attendances.id, record!.id));
+        expect(saved).toMatchObject({ checkOut: null, workHours: null });
+      } finally {
+        await db.delete(attendances).where(eq(attendances.id, record!.id));
+      }
     });
   });
 
@@ -198,6 +259,13 @@ describe('HR attendance, shifts and payroll roles', () => {
   });
 
   describe('shift schedules', () => {
+    it.each(['/shift_schedules?branch_id=bad', '/employee_shifts?employee_id=bad', '/employee_shifts?effective_date_lte=2026-99-99',
+      '/shift_schedules?limit=-1', '/employee_shifts?offset=bad'])('rejects malformed shift filters before SQL: %s', async path => {
+      const res = await send(staffToken, '/api' + path);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ success: false, error: '欄位格式有誤，請檢查輸入資料', code: 'VALIDATION_ERROR' });
+    });
+
     it('lists only this tenant schedules', async () => {
       const list = await (await send(staffToken, '/api/shift_schedules')).json();
       const ids = list.data.map((r: { id: string }) => r.id);
@@ -310,6 +378,35 @@ describe('HR attendance, shifts and payroll roles', () => {
   });
 
   describe('payroll and performance roles', () => {
+    it('HR can approve a colleague but cannot approve their own salary or performance', async () => {
+      const hrId = randomUUID();
+      userIds.push(hrId);
+      const hrToken = await createUser(hrId, 'hr-reviewer@gym-nexus.test', 'hr');
+      const subjects = [TEST_EMPLOYEE_ID, OTHER_EMPLOYEE_ID];
+      const salaries = await db.insert(salaryRecords).values(subjects.map(employeeId => ({
+        employeeId, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, period: localToday().slice(0, 7),
+        baseSalary: '20000', netSalary: '20000',
+      }))).returning();
+      const reviews = await db.insert(performanceReviews).values(subjects.map(employeeId => ({
+        employeeId, reviewPeriod: '2098-Q3', tenantId: TEST_TENANT_ID, status: 'SUBMITTED' as const,
+      }))).returning();
+      try {
+        expect((await send(managerToken, `/api/payroll/salary-records/${salaries[1].id}`)).status).toBe(200);
+        expect((await send(hrToken, `/api/payroll/salary-records/${salaries[0].id}/approve`, 'POST')).status).toBe(403);
+        expect((await send(hrToken, `/api/payroll/salary-records/${salaries[0].id}`, 'PATCH', { bonus: 1000 })).status).toBe(403);
+        expect((await send(hrToken, `/api/payroll/salary-records/${salaries[1].id}`, 'PATCH', { overtime_pay: 1200 })).status).toBe(403);
+        const batch = await send(hrToken, '/api/payroll/batch-approve', 'POST', { ids: salaries.map(row => row.id) });
+        expect((await batch.json()).data.approved_count).toBe(1);
+        expect((await db.select().from(salaryRecords).where(eq(salaryRecords.id, salaries[0].id)))[0].status).toBe('PENDING');
+        expect((await send(hrToken, `/api/performance/reviews/${reviews[0].id}/approve`, 'POST')).status).toBe(403);
+        expect((await send(hrToken, `/api/performance/reviews/${reviews[1].id}/approve`, 'POST')).status).toBe(200);
+        expect((await db.select().from(performanceReviews).where(eq(performanceReviews.id, reviews[1].id)))[0].approvedBy).toBe(TEST_EMPLOYEE_ID);
+      } finally {
+        await db.delete(salaryRecords).where(inArray(salaryRecords.id, salaries.map(row => row.id)));
+        await db.delete(performanceReviews).where(inArray(performanceReviews.id, reviews.map(row => row.id)));
+      }
+    });
+
     it.each([
       ['GET', '/api/payroll/salary-records'],
       ['GET', '/api/payroll/export'],
@@ -323,23 +420,44 @@ describe('HR attendance, shifts and payroll roles', () => {
       expect(res.status).toBe(403);
     });
 
-    it('a manager can read payroll and reviews', async () => {
+    it('a manager can read branch reviews and salary records', async () => {
       expect((await send(managerToken, '/api/payroll/salary-records')).status).toBe(200);
       expect((await send(managerToken, '/api/performance/reviews')).status).toBe(200);
     });
 
     it.each([
-      ['POST', '/api/payroll/generate', { period: '2099-02' }],
-      ['POST', '/api/payroll/batch-approve', { ids: [randomUUID()] }],
-      ['POST', `/api/payroll/salary-records/${randomUUID()}/approve`, undefined],
-      ['POST', `/api/payroll/salary-records/${randomUUID()}/pay`, undefined],
-      ['PATCH', `/api/payroll/salary-records/${randomUUID()}`, { bonus: 1 }],
       ['POST', '/api/payroll/promotions', { employee_id: TEST_EMPLOYEE_ID, type: 'PROMOTION', effective_date: '2000-01-01' }],
       ['POST', `/api/performance/reviews/${randomUUID()}/approve`, {}],
       ['POST', `/api/performance/reviews/${randomUUID()}/reject`, { reason: 'x' }],
     ])('a manager gets 403 on %s %s (admin only)', async (method, path, body) => {
       const res = await send(managerToken, path, method, body);
       expect(res.status).toBe(403);
+    });
+
+    it('records the manager approving their own and branch salaries individually or in a batch, then paying', async () => {
+      const salary = (employeeId: string, branchId: string, tenantId: string) => ({
+        employeeId, branchId, tenantId, period: localToday().slice(0, 7), baseSalary: '30000', netSalary: '30000',
+      });
+      const [own, other, foreign] = await db.insert(salaryRecords).values([
+        salary(TEST_EMPLOYEE_ID, TEST_BRANCH_ID, TEST_TENANT_ID), salary(OTHER_EMPLOYEE_ID, TEST_BRANCH_ID, TEST_TENANT_ID),
+        salary(TEST_EMPLOYEE_B_ID, TEST_BRANCH_B_ID, TEST_TENANT_B_ID),
+      ]).returning();
+      const url = '/api/payroll/salary-records/';
+      try {
+        expect((await send(managerToken, url + foreign.id + '/approve', 'POST')).status).toBe(404);
+        expect((await send(managerToken, url + foreign.id + '/pay', 'POST')).status).toBe(404);
+        expect((await send(managerToken, url + own.id + '/approve', 'POST')).status).toBe(200);
+        const batch = await send(managerToken, '/api/payroll/batch-approve', 'POST', { ids: [other.id, foreign.id] });
+        expect((await batch.json()).data.approved_count).toBe(1);
+        for (const row of [own, other]) {
+          expect((await send(managerToken, url + row.id + '/pay', 'POST')).status).toBe(200);
+          const detail = (await (await send(managerToken, url + row.id)).json()).data;
+          expect(detail).toMatchObject({ approved_by: TEST_EMPLOYEE_ID, paid_by: TEST_EMPLOYEE_ID, approved_by_user_id: MANAGER_ID,
+            paid_by_user_id: MANAGER_ID, approved_at: expect.any(String), paid_at: expect.any(String), status: 'PAID' });
+        }
+      } finally {
+        await db.delete(salaryRecords).where(inArray(salaryRecords.id, [own.id, other.id, foreign.id]));
+      }
     });
 
     it('an admin passes the role gate (random id -> 404, not 403)', async () => {

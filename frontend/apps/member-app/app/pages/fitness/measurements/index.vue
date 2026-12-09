@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { taipeiDate } from '@gym-nexus/shared/utils'
 /**
  * Measurements List Page
  * View body measurement history and trends
@@ -9,24 +10,28 @@ definePageMeta({
 })
 
 const router = useRouter()
-const { measurements, isLoading, fetchMeasurements, fetchStats, formatDate, deleteMeasurement } = useMeasurements()
+const { measurements: history, isLoading, fetchMeasurements, formatDate, deleteMeasurement } = useMeasurements()
 const toast = useToast()
 
 // Period selection
-const selectedPeriod = ref<string>('30')
-
-// Load measurements on mount
-onMounted(async () => {
-  await Promise.all([
-    fetchMeasurements({ limit: 50 }),
-    fetchStats(selectedPeriod.value),
-  ])
+const { lastSyncAt } = useOfflineSync()
+const selectedPeriod = ref('30')
+const today = ref(taipeiDate.format(new Date()))
+function periodStart(days: number) {
+  const date = new Date(today.value + 'T00:00:00Z')
+  date.setUTCDate(date.getUTCDate() - days + 1)
+  return date.toISOString().slice(0, 10)
+}
+const measurements = computed(() => {
+  const start = periodStart(Number(selectedPeriod.value))
+  return history.value.filter(row => row.date >= start && row.date <= today.value)
 })
-
-// Watch period changes
-watch(selectedPeriod, async (newPeriod) => {
-  await fetchStats(newPeriod)
-})
+async function loadHistory() {
+  today.value = taipeiDate.format(new Date())
+  await fetchMeasurements({ start_date: periodStart(90), end_date: today.value })
+}
+onMounted(loadHistory)
+watch(lastSyncAt, loadHistory)
 
 const navigateToNew = () => {
   router.push('/fitness/measurements/new')
@@ -41,7 +46,7 @@ const handleDelete = async () => {
 
   const result = await deleteMeasurement(id)
   if (result.success) {
-    toast.success('記錄已刪除')
+    toast.success(result.message || '記錄已刪除')
   } else {
     toast.error(result.message)
   }
@@ -64,7 +69,7 @@ const handleDelete = async () => {
       </button>
     </div>
     <h1 class="large-title">體態記錄</h1>
-    <p class="lede">過去 {{ selectedPeriod }} 天的變化趨勢</p>
+    <p class="lede">過去 {{ selectedPeriod }} 天的變化趨勢 · {{ measurements.length }} 筆記錄</p>
 
     <div v-if="isLoading" class="empty-state">
       <div class="loading-spinner spin" aria-hidden="true" />

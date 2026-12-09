@@ -90,6 +90,13 @@
     </template>
 
     <div v-if="classData?.status === 'SCHEDULED'" class="dock">
+      <button
+        type="button"
+        class="btn btn-primary btn-xl btn-block" :disabled="submitting || classData.bookings.some(row => row.booking_status === 'CONFIRMED')"
+        @click="handleComplete"
+      >
+        完成課程
+      </button>
       <button class="btn btn-danger btn-xl btn-block" @click="showCancelModal = true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12" /></svg>取消課程
       </button>
@@ -165,7 +172,7 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { success, error: showError } = useToast()
-const { getClass, markAttendance, cancelClass } = useCoachClasses()
+const { getClass, markAttendance, cancelClass, completeClass } = useCoachClasses()
 
 const { pendingCount, getPendingRequests, isSyncing } = useOfflineSync()
 const pendingAttendance = ref(new Set<string>())
@@ -235,6 +242,24 @@ const handleAttendance = async () => {
     showError(result.message || '操作失敗')
   }
   submitting.value = false
+}
+
+const handleComplete = async () => {
+  submitting.value = true
+  try {
+    const id = route.params.id as string
+    const result = await completeClass(id)
+    if (!result.success) {
+      showError(result.message)
+      return
+    }
+    success(result.message)
+    if (classData.value?.id === id) classData.value.status = 'COMPLETED'
+    const fresh = await getClass(id)
+    if (fresh?.status === 'COMPLETED' && route.params.id === id) classData.value = fresh
+  } finally {
+    submitting.value = false
+  }
 }
 
 const handleCancel = async () => {

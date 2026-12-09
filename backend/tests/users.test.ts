@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { hash, verify } from '@node-rs/argon2';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, users, employees, sessions } from '../src/db/index.js';
+import { db, users, employees, sessions, branches } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
   authRequest,
+  createAuthClient,
   TEST_TENANT_ID,
   TEST_TENANT_B_ID,
   TEST_EMPLOYEE_B_ID,
@@ -22,6 +23,7 @@ import {
   TEST_STAFF_EMAIL,
   TEST_STAFF_PASSWORD,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // Helper to create a non-admin user for permission tests
 async function createStaffUser() {
@@ -43,7 +45,7 @@ async function createStaffUser() {
     employeeCode: 'EMP002',
     status: 'ACTIVE',
     employmentType: 'FULL_TIME',
-    hireDate: new Date().toISOString().split('T')[0],
+    hireDate: localToday(new Date()),
     tenantId: TEST_TENANT_ID,
   });
 
@@ -80,7 +82,7 @@ async function createUnlinkedEmployee() {
     employeeCode: 'EMP003',
     status: 'ACTIVE',
     employmentType: 'FULL_TIME',
-    hireDate: new Date().toISOString().split('T')[0],
+    hireDate: localToday(new Date()),
     tenantId: TEST_TENANT_ID,
     userId: null, // Explicitly unlinked
   });
@@ -158,6 +160,89 @@ describe('Users API', () => {
   // Authorization Tests
   // ============================================
   describe('Authorization', () => {
+    it('keeps platform accounts outside tenant account management', async () => {
+      const [platform] = await db.insert(users).values({ email: 'platform@accounts.test', role: 'super_admin' }).returning({ id: users.id });
+      const id = platform!.id;
+      try {
+        const request = (path: string, method = 'GET', body?: object) =>
+          authRequest(`/api/users${path}`, { token: adminToken, method, body: JSON.stringify(body) });
+        expect((await (await request('?role=super_admin')).json()).data).toEqual([]);
+        expect((await (await request('/role-counts')).json()).data).not.toHaveProperty('super_admin');
+        expect((await request(`/${id}`)).status).toBe(404);
+        expect((await request(`/${id}`, 'PATCH', { role: 'staff' })).status).toBe(404);
+        expect((await request(`/${id}/reset-password`, 'POST', { newPassword: 'UpdatedPassword123' })).status).toBe(404);
+        expect((await request(`/${id}`, 'DELETE')).status).toBe(404);
+        expect((await request(`/${TEST_STAFF_USER_ID}`, 'PATCH', { role: 'super_admin' })).status).toBe(400);
+        await expect(db.update(users).set({ tenantId: TEST_TENANT_ID }).where(eq(users.id, id))).rejects.toThrow();
+      } finally {
+        await db.delete(users).where(eq(users.id, id));
+      }
+    });
+
+    it('allows managing a peer administrator while protecting the acting administrator', async () => {
+      const admin = createAuthClient(adminToken);
+      const base = '/api/users';
+      const res = await admin.post(base, { email: 'peer@admin.test', password: 'PeerPassword123!', role: 'staff' });
+      expect(res.status).toBe(201);
+      const { data: peer } = await res.json();
+      const path = `${base}/${peer.id}`;
+      try {
+        expect((await admin.patch(path, { role: 'admin' })).status).toBe(200);
+        expect((await admin.patch(`${base}/${TEST_USER_ID}`, { role: 'manager' })).status).toBe(400);
+        expect((await admin.delete(`${base}/${TEST_USER_ID}`)).status).toBe(400);
+        expect((await admin.post(`${path}/reset-password`, { newPassword: 'NewPeerPassword123!' })).status).toBe(200);
+        expect((await admin.patch(path, { role: 'manager' })).status).toBe(200);
+        expect((await admin.patch(path, { role: 'admin' })).status).toBe(200);
+        expect((await admin.delete(path)).status).toBe(200);
+      } finally {
+        await db.delete(users).where(eq(users.id, peer.id));
+      }
+    });
+
+    it('keeps the last active administrator and their employee record when archiving staff', async () => {
+      const extras = await db.insert(users).values([
+        { email: 'inactive@admin.test', role: 'admin', tenantId: TEST_TENANT_ID, isActive: false },
+        { email: 'elsewhere@admin.test', role: 'admin', tenantId: TEST_TENANT_B_ID },
+        { email: 'platform@admin.test', role: 'super_admin' },
+      ]).returning({ id: users.id });
+      try {
+        const admin = createAuthClient(adminToken);
+        const path = `/api/users/${TEST_USER_ID}`;
+        expect((await admin.patch(path, { isActive: false })).status).toBe(400);
+        expect((await admin.patch(path, { role: 'staff' })).status).toBe(400);
+        expect((await admin.delete(path)).status).toBe(400);
+        const res = await admin.delete(`/api/employees/${TEST_EMPLOYEE_ID}`);
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toContain('最高權限帳號');
+        const [user] = await db.select().from(users).where(eq(users.id, TEST_USER_ID));
+        const [employee] = await db.select().from(employees).where(eq(employees.id, TEST_EMPLOYEE_ID));
+        expect(user.isActive).toBe(true);
+        expect(employee.status).toBe('ACTIVE');
+      } finally {
+        await db.delete(users).where(inArray(users.id, extras.map(row => row.id)));
+      }
+    });
+
+    it('keeps an active manager when the only two managers concurrently demote each other', async () => {
+      const ids = [TEST_USER_ID, TEST_STAFF_USER_ID];
+      try {
+        await db.update(users).set({ role: 'manager' }).where(inArray(users.id, ids));
+        const first = createAuthClient(await getAuthToken());
+        const second = createAuthClient(await getStaffAuthToken());
+        const responses = await Promise.all([
+          first.patch(`/api/users/${TEST_STAFF_USER_ID}`, { role: 'staff' }),
+          second.patch(`/api/users/${TEST_USER_ID}`, { role: 'staff' }),
+        ]);
+        expect(responses.filter(res => res.status === 200)).toHaveLength(1);
+        expect(responses.every(res => [200, 400, 403].includes(res.status))).toBe(true);
+        const rows = await db.select().from(users).where(inArray(users.id, ids));
+        expect(rows.filter(row => row.isActive && row.role === 'manager')).toHaveLength(1);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+        await db.update(users).set({ role: 'staff' }).where(eq(users.id, TEST_STAFF_USER_ID));
+      }
+    });
+
     it('should reject unauthenticated requests', async () => {
       const response = await app.request('/api/users', {
         method: 'GET',
@@ -182,7 +267,7 @@ describe('Users API', () => {
       expect(data.success).toBe(true);
     });
 
-    it('should reject non-admin users', async () => {
+    it('should reject staff users', async () => {
       const staffToken = await getStaffAuthToken();
 
       const response = await app.request('/api/users', {
@@ -204,11 +289,76 @@ describe('Users API', () => {
       ['DELETE', `/api/users/${TEST_USER_ID}`, undefined],
       ['POST', `/api/users/${TEST_USER_ID}/reset-password`, JSON.stringify({ newPassword: 'Password123!' })],
       ['GET', '/api/users/available-employees', undefined],
-    ])('should reject non-admin users on %s %s', async (method, path, body) => {
+    ])('should reject staff users on %s %s', async (method, path, body) => {
       const staffToken = await getStaffAuthToken();
       const response = await authRequest(path, { method, token: staffToken, body });
       expect(response.status).toBe(403);
     });
+  });
+
+  it('limits manager account reads and writes to employees in their own branch', async () => {
+    const otherBranchId = crypto.randomUUID();
+    const otherEmployeeId = crypto.randomUUID();
+    const availableOtherId = crypto.randomUUID();
+    const unassignedId = crypto.randomUUID();
+    const otherUserId = crypto.randomUUID();
+    const admin = createAuthClient(adminToken);
+    const base = '/api/users';
+    const email = 'branch-created@test.test';
+    const password = 'BranchManager123!';
+    try {
+      await db.insert(branches).values({ id: otherBranchId, name: 'Sibling', code: 'USR02', tenantId: TEST_TENANT_ID });
+      const employee = { branchId: otherBranchId, jobTitleId: TEST_JOB_TITLE_ID, tenantId: TEST_TENANT_ID,
+        employmentType: 'FULL_TIME' as const, hireDate: '2026-01-01' };
+      await db.insert(employees).values([
+        { ...employee, id: otherEmployeeId, fullName: 'Sibling staff', employeeCode: 'USR02' },
+        { ...employee, id: availableOtherId, fullName: 'Sibling unlinked', employeeCode: 'USR03' },
+      ]);
+      await db.insert(users).values([
+        { id: otherUserId, email: 'sibling@test.test', role: 'staff', employeeId: otherEmployeeId, tenantId: TEST_TENANT_ID },
+        { id: unassignedId, email: 'unassigned@test.test', role: 'staff', tenantId: TEST_TENANT_ID },
+      ]);
+      expect((await admin.patch(`${base}/${TEST_STAFF_USER_ID}`, { role: 'manager' })).status).toBe(200);
+      const manager = createAuthClient(await getStaffAuthToken());
+      const list = await manager.get(base);
+      expect(list.status).toBe(200);
+      const page = await list.json();
+      expect(page.data.map((user: { id: string }) => user.id)).toEqual([TEST_STAFF_USER_ID]);
+      expect(page.pagination.total).toBe(1);
+      expect((await (await manager.get(`${base}/role-counts`)).json()).data).toEqual({ manager: 1 });
+      const available = (await (await manager.get(`${base}/available-employees`)).json()).data;
+      expect(available).toContainEqual(expect.objectContaining({ id: TEST_UNLINKED_EMPLOYEE_ID }));
+      expect(available).not.toContainEqual(expect.objectContaining({ id: availableOtherId }));
+
+      for (const id of [TEST_USER_ID, otherUserId, unassignedId]) {
+        const path = `${base}/${id}`;
+        expect((await manager.get(path)).status).toBe(404);
+        expect((await manager.patch(path, { isActive: false })).status).toBe(404);
+        expect((await manager.post(`${path}/reset-password`, { newPassword: password })).status).toBe(404);
+        expect((await manager.delete(path)).status).toBe(404);
+      }
+
+      const input = { email, password, role: 'staff' };
+      expect((await manager.post(base, input)).status).toBe(403);
+      expect((await manager.post(base, { ...input, employeeId: availableOtherId })).status).toBe(400);
+      expect((await manager.post(base, { ...input, employeeId: TEST_UNLINKED_EMPLOYEE_ID, role: 'admin' })).status).toBe(403);
+      const created = await manager.post(base, { ...input, employeeId: TEST_UNLINKED_EMPLOYEE_ID });
+      expect(created.status).toBe(201);
+      const path = `${base}/${(await created.json()).data.id}`;
+      expect((await manager.get(path)).status).toBe(200);
+      expect((await manager.patch(path, { role: 'admin' })).status).toBe(403);
+      expect((await manager.patch(path, { employeeId: null })).status).toBe(403);
+      expect((await manager.patch(path, { employeeId: availableOtherId })).status).toBe(400);
+      expect((await manager.patch(path, { role: 'coach' })).status).toBe(200);
+      expect((await manager.post(`${path}/reset-password`, { newPassword: password })).status).toBe(200);
+      expect((await manager.delete(path)).status).toBe(200);
+    } finally {
+      await admin.patch(`${base}/${TEST_STAFF_USER_ID}`, { role: 'staff' });
+      await db.update(employees).set({ userId: null }).where(eq(employees.id, TEST_UNLINKED_EMPLOYEE_ID));
+      await db.delete(users).where(inArray(users.email, [email, 'sibling@test.test', 'unassigned@test.test']));
+      await db.delete(employees).where(inArray(employees.id, [otherEmployeeId, availableOtherId]));
+      await db.delete(branches).where(eq(branches.id, otherBranchId));
+    }
   });
 
   // ============================================
@@ -419,32 +569,14 @@ describe('Users API', () => {
       expect(isValid).toBe(true);
     });
 
-    it('should reject duplicate email', async () => {
-      // First create a user
-      await authRequest('/api/users', {
-        method: 'POST',
-        token: adminToken,
-        body: JSON.stringify({
-          email: 'duplicate@test.test',
-          password: 'Password123!',
-          role: 'staff',
-        }),
+    it('returns a duplicate-email response for concurrent creates', async () => {
+      const create = () => authRequest('/api/users', {
+        method: 'POST', token: adminToken,
+        body: JSON.stringify({ email: 'duplicate@test.test', password: 'Password123!', role: 'staff' }),
       });
-
-      // Try to create another with same email
-      const response = await authRequest('/api/users', {
-        method: 'POST',
-        token: adminToken,
-        body: JSON.stringify({
-          email: 'duplicate@test.test',
-          password: 'Password123!',
-          role: 'manager',
-        }),
-      });
-
-      expect(response.status).toBe(400);
-      const data = await response.json();
-      expect(data.error).toContain('已被使用');
+      const results = await Promise.all([create(), create()]);
+      expect(results.map(res => res.status).sort()).toEqual([201, 400]);
+      expect((await results.find(res => res.status === 400)!.json()).error).toContain('已被使用');
     });
 
     it('should reject employee with existing account', async () => {
@@ -872,7 +1004,13 @@ describe('Users API', () => {
       }
     });
 
-    it('should reset password', async () => {
+    it('resets the password and immediately unlocks the source', async () => {
+      const login = (password: string) => app.request('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'resetpw@test.test', password }),
+      });
+      for (let i = 0; i < 5; i++) expect((await login('WrongPassword1')).status).toBe(401);
+      expect((await login('OldPassword123!')).status).toBe(401);
       const response = await authRequest(`/api/users/${testUserId}/reset-password`, {
         method: 'POST',
         token: adminToken,
@@ -885,16 +1023,7 @@ describe('Users API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
 
-      // Verify new password works
-      const loginResponse = await app.request('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: 'resetpw@test.test',
-          password: 'NewPassword456!',
-        }),
-      });
-      expect(loginResponse.status).toBe(200);
+      expect((await login('NewPassword456!')).status).toBe(200);
     });
 
     it('should invalidate all sessions after password reset', async () => {
@@ -1035,6 +1164,27 @@ describe('Users API', () => {
 
     afterAll(async () => {
       await db.delete(users).where(eq(users.id, otherUserId));
+    });
+
+    it('allows another tenant’s email and authenticates within the requested gym', async () => {
+      const email = 'other-tenant-user@test.test';
+      const res = await authRequest('/api/users', {
+        method: 'POST', token: adminToken, body: JSON.stringify({ email, password: 'LocalPass123!', role: 'staff' }),
+      });
+      expect(res.status).toBe(201);
+      const { data } = await res.json();
+      try {
+        const login = (tenantSlug: string, password: string) => app.request('/api/auth/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, tenantSlug }),
+        });
+        expect((await login('test-gym', 'OtherPass123!')).status).toBe(401);
+        expect((await (await login('test-gym', 'LocalPass123!')).json()).data.user.id).toBe(data.id);
+        expect((await (await login('other-gym', 'OtherPass123!')).json()).data.user.id).toBe(otherUserId);
+      } finally {
+        await db.delete(sessions).where(eq(sessions.userId, data.id));
+        await db.delete(sessions).where(eq(sessions.userId, otherUserId));
+        await db.delete(users).where(eq(users.id, data.id));
+      }
     });
 
     it('should not list users from another tenant', async () => {

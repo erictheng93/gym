@@ -5,6 +5,8 @@ import { resolve } from 'node:path'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 
+process.env.TZ = 'Asia/Taipei'
+
 export default defineConfig({
   plugins: [vue()],
   test: {
@@ -25,7 +27,9 @@ export default defineConfig({
     ],
     coverage: {
       provider: 'v8',
+      thresholds: { statements: 40, branches: 29, functions: 34, lines: 41 },
       reporter: ['text', 'json', 'html'],
+      include: ['apps/*/app/**/*.{ts,vue}', 'packages/**/*.{ts,vue}'],
       exclude: [
         'node_modules/',
         'test/',

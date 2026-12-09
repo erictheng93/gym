@@ -1,14 +1,15 @@
+import { attendanceTiming } from '../services/attendance-timing.js';
+import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
-import { localToday } from '../utils/report-dates.js';
+import { addMonths, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, salaryRecords, promotionRecords, employees, jobTitles, branches } from '../db/index.js';
-import { eq, and, desc, sql, inArray } from 'drizzle-orm';
+import { eq, ne, and, desc, sql, inArray } from 'drizzle-orm';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { generateExcel, generateCsv, payrollColumns, translateStatus } from '../services/export.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 // =============================================================================
 // HR PAYROLL ROUTES
@@ -19,12 +20,15 @@ import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
-// Monthly salary -> hourly rate (Taiwan Labor Standards Act: 30 days x 8 hours)
-const MONTHLY_WORK_HOURS = 240;
-const OVERTIME_MULTIPLIER = 1.33;
+function payrollWindow() {
+  const today = localToday();
+  return { first: addMonths(today, -2).slice(0, 7), last: today.slice(0, 7) };
+}
 
-function hourlyRateFor(baseSalary: number): number {
-  return Math.round((baseSalary / MONTHLY_WORK_HOURS) * 100) / 100;
+function validPayroll() {
+  const { first, last } = payrollWindow();
+  return sql`${salaryRecords.netSalary} >= 0 AND ${salaryRecords.period} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
+    AND ${salaryRecords.period} BETWEEN ${first} AND ${last}`;
 }
 
 const EMPLOYEE_ID_SELECT = { id: employees.id };
@@ -70,6 +74,9 @@ const SALARY_RECORD_LIST_SELECT = {
   status: salaryRecords.status,
   approvedBy: salaryRecords.approvedBy,
   approvedAt: salaryRecords.approvedAt,
+  paidBy: salaryRecords.paidBy,
+  approvedByUserId: salaryRecords.approvedByUserId,
+  paidByUserId: salaryRecords.paidByUserId,
   paidAt: salaryRecords.paidAt,
   createdAt: salaryRecords.createdAt,
   employeeName: employees.fullName,
@@ -96,6 +103,9 @@ const SALARY_RECORD_BY_ID_SELECT = {
   status: salaryRecords.status,
   approvedBy: salaryRecords.approvedBy,
   approvedAt: salaryRecords.approvedAt,
+  paidBy: salaryRecords.paidBy,
+  approvedByUserId: salaryRecords.approvedByUserId,
+  paidByUserId: salaryRecords.paidByUserId,
   paidAt: salaryRecords.paidAt,
   createdAt: salaryRecords.createdAt,
   employeeName: employees.fullName,
@@ -111,26 +121,24 @@ const EMPLOYEE_GENERATE_SELECT = {
   basicSalary: employees.basicSalary,
 };
 
-const SALARY_RECORD_EXISTING_SELECT = {
-  employeeId: salaryRecords.employeeId,
-};
-
 const SALARY_RECORD_ID_SELECT = {
   id: salaryRecords.id,
 };
 
 const SALARY_RECORD_UPDATE_SELECT = {
+  employeeId: salaryRecords.employeeId,
+  overtimePay: salaryRecords.overtimePay,
   id: salaryRecords.id,
   status: salaryRecords.status,
   baseSalary: salaryRecords.baseSalary,
-  overtimeHours: salaryRecords.overtimeHours,
-  hourlyRate: salaryRecords.hourlyRate,
   commission: salaryRecords.commission,
   bonus: salaryRecords.bonus,
   deductions: salaryRecords.deductions,
 };
 
 const SALARY_RECORD_EXPORT_SELECT = {
+  workDays: salaryRecords.workDays,
+  leaveDays: salaryRecords.leaveDays,
   id: salaryRecords.id,
   employeeId: salaryRecords.employeeId,
   period: salaryRecords.period,
@@ -169,12 +177,8 @@ const EMPLOYEE_PROMOTION_SELECT = {
   branchId: employees.branchId,
 };
 
-// Salary data is not for every staff member: reading needs a manager, and
-// anything that creates, changes, approves or pays a salary (or a promotion,
-// which changes salary) needs an admin - the same split as branches/employees
-// (writes: super_admin/admin/manager, deletes and money: super_admin/admin).
-const HR_READ_ROLES = ['super_admin', 'admin', 'manager'];
-const HR_ADMIN_ROLES = ['super_admin', 'admin'];
+const HR_READ_ROLES = ['super_admin', 'admin', 'hr', 'manager'];
+const HR_ADMIN_ROLES = ['super_admin', 'admin', 'hr'];
 
 app.use('*', authMiddleware, requireAuth, requireTenant, requireRole(...HR_READ_ROLES));
 
@@ -184,8 +188,9 @@ app.use('*', authMiddleware, requireAuth, requireTenant, requireRole(...HR_READ_
 
 app.get('/salary-records', async (c) => {
   const { employee_id, period, status, branch_id, limit = '20', offset = '0' } = c.req.query();
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
+  if (branch_id && !branchIds.includes(branch_id.toLowerCase())) return invalidStaffBranch(c);
   const conditions = [inArray(salaryRecords.branchId, branchIds)];
   if (employee_id) conditions.push(eq(salaryRecords.employeeId, employee_id));
   if (period) conditions.push(eq(salaryRecords.period, period));
@@ -234,6 +239,9 @@ app.get('/salary-records', async (c) => {
     status: r.status,
     approved_by: r.approvedBy,
     approved_at: r.approvedAt?.toISOString() || null,
+    paid_by: r.paidBy,
+    paid_by_user_id: r.paidByUserId,
+    approved_by_user_id: r.approvedByUserId,
     paid_at: r.paidAt?.toISOString() || null,
     date_created: r.createdAt?.toISOString() || null,
   }));
@@ -256,7 +264,7 @@ function previousPeriod(period: string): string {
 
 app.get('/salary-records/:id', async (c) => {
   const id = c.req.param('id');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
   const [record] = await db
     .select(SALARY_RECORD_BY_ID_SELECT)
@@ -312,6 +320,9 @@ app.get('/salary-records/:id', async (c) => {
       status: record.status,
       approved_by: record.approvedBy,
       approved_at: record.approvedAt?.toISOString() || null,
+      paid_by: record.paidBy,
+      paid_by_user_id: record.paidByUserId,
+      approved_by_user_id: record.approvedByUserId,
       paid_at: record.paidAt?.toISOString() || null,
       date_created: record.createdAt?.toISOString() || null,
     },
@@ -322,19 +333,21 @@ app.get('/salary-records/:id', async (c) => {
 // POST /api/payroll/generate - Generate Salary Records for Period
 // -----------------------------------------------------------------------------
 
-const generateSchema = z.object({
-  period: z.string().regex(/^\d{4}-\d{2}$/, 'Period must be YYYY-MM format'),
+const generateSchema = z.strictObject({
+  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Period must be YYYY-MM format'),
   branch_id: z.string().uuid().optional(),
   employee_ids: z.array(z.string().uuid()).optional(),
 });
 
-app.post('/generate', requireRole(...HR_ADMIN_ROLES), zValidator('json', generateSchema), async (c) => {
+app.post('/generate', zValidator('json', generateSchema), async (c) => {
   const { period, branch_id, employee_ids } = c.req.valid('json');
+  const { first, last } = payrollWindow();
+  if (period < first || period > last) return c.json({ success: false, error: '薪資期別限當月與前兩個月' }, 400);
   const tenantId = c.get('tenantId')!;
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branch_id && !branchIds.includes(branch_id)) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
   }
 
   // Get employees to generate records for: never outside the caller's tenant
@@ -347,152 +360,151 @@ app.post('/generate', requireRole(...HR_ADMIN_ROLES), zValidator('json', generat
       .from(employees)
       .where(and(inArray(employees.id, requestedIds), inArray(employees.branchId, branchIds)));
     if (owned.length !== requestedIds.length) {
-      return c.json({ success: false, error: '無效的員工' }, 400);
+      return c.json({ success: false, error: '無效的員工' }, c.get('user')!.role === 'manager' ? 404 : 400);
     }
     conditions.push(inArray(employees.id, requestedIds));
   }
 
+  const start = sql`${period + '-01'}::date`;
+  const end = sql`(${start} + interval '1 month')::date`;
+  const day = sql`(punch.check_in AT TIME ZONE 'Asia/Taipei')::date`;
   const employeeList = await db
-    .select(EMPLOYEE_GENERATE_SELECT)
+    .select({
+      ...EMPLOYEE_GENERATE_SELECT,
+      attendance: sql<{ days: number; overtime: number }>`(SELECT json_build_object(
+        'days',count(DISTINCT ${day}),'overtime',coalesce(sum(t.overtime),0))
+        FROM attendances punch LEFT JOIN LATERAL (${attendanceTiming(sql`punch.employee_id`, sql`punch.branch_id`, day, sql`punch.check_in`, sql`punch.check_out`)}) t ON true
+        WHERE punch.employee_id=employees.id AND ${day}>=${start} AND ${day}<${end})`,
+      leaveDays: sql<Record<string, number>>`(SELECT coalesce(jsonb_object_agg(lower(leave_type), days), '{}'::jsonb) FROM (
+        SELECT r.leave_type,sum(CASE WHEN r.is_half_day THEN 0.5 ELSE
+          least((r.end_date AT TIME ZONE 'Asia/Taipei')::date, ${end}-1) -
+          greatest((r.start_date AT TIME ZONE 'Asia/Taipei')::date, ${start}) + 1 END) AS days
+        FROM leave_requests r WHERE r.employee_id=employees.id AND r.leave_status='APPROVED'
+          AND (r.start_date AT TIME ZONE 'Asia/Taipei')::date<${end} AND (r.end_date AT TIME ZONE 'Asia/Taipei')::date>=${start}
+        GROUP BY r.leave_type) totals)`,
+    })
     .from(employees)
     .where(and(...conditions));
 
-  if (employeeList.length === 0) {
-    return c.json({ success: true, data: { generated: 0, skipped: 0 } });
+  if (!employeeList.length) {
+    return c.json({ success: true, data: { generated: 0, recalculated: 0, skipped: 0 } });
   }
 
-  // Check for existing records
-  const existingRecords = await db
-    .select(SALARY_RECORD_EXISTING_SELECT)
-    .from(salaryRecords)
-    .where(
-      and(
-        eq(salaryRecords.period, period),
-        inArray(salaryRecords.employeeId, employeeList.map(e => e.id))
-      )
-    );
-
-  const existingEmployeeIds = new Set(existingRecords.map(r => r.employeeId));
-
-  // Create records for employees without existing records
-  const newRecords = employeeList
-    .filter(emp => !existingEmployeeIds.has(emp.id))
-    .map(emp => {
-      const baseSalary = parseFloat(emp.basicSalary || '0');
-      return {
-        employeeId: emp.id,
-        branchId: emp.branchId,
-        period,
-        baseSalary: baseSalary.toString(),
-        hourlyRate: hourlyRateFor(baseSalary).toString(),
-        netSalary: baseSalary.toString(), // Will be recalculated
-        status: 'PENDING' as const,
-        tenantId,
-      };
-    });
-
-  if (newRecords.length > 0) {
-    // A concurrent generate for the same period must not fail on the (employee, period) unique index
-    await db.insert(salaryRecords).values(newRecords).onConflictDoNothing();
+  const rows = employeeList.map(emp => ({
+    employeeId: emp.id, branchId: emp.branchId, tenantId, period,
+    baseSalary: emp.basicSalary ?? '0', netSalary: emp.basicSalary ?? '0',
+    workDays: emp.attendance.days, leaveDays: emp.leaveDays, overtimeHours: emp.attendance.overtime.toString(),
+  })).sort((a, b) => a.employeeId.localeCompare(b.employeeId));
+  if (rows.some(row => Number(row.baseSalary) < 0 || Number(row.netSalary) > 9_999_999_999.99 || Number(row.overtimeHours) > 9999.99)) {
+    return c.json({ success: false, error: '薪資或加班時數超出可記錄範圍' }, 400);
   }
 
-  return c.json({
-    success: true,
-    data: {
-      generated: newRecords.length,
-      skipped: existingEmployeeIds.size,
-    },
+  const result = await db.transaction(async tx => {
+    const inserted = await tx.insert(salaryRecords).values(rows).onConflictDoNothing()
+      .returning({ id: salaryRecords.employeeId });
+    const created = new Set(inserted.map(row => row.id));
+    const existing = rows.filter(row => !created.has(row.employeeId));
+    if (!existing.length) return { generated: inserted.length, recalculated: 0, skipped: 0 };
+
+    // Recalculation refreshes only attendance totals. Existing payroll amounts belong to accounting.
+    const refreshed = await tx.insert(salaryRecords).values(existing).onConflictDoUpdate({
+      target: [salaryRecords.employeeId, salaryRecords.period],
+      set: {
+        overtimeHours: sql`excluded.overtime_hours`, workDays: sql`excluded.work_days`,
+        leaveDays: sql`excluded.leave_days`, updatedAt: new Date(),
+      },
+      setWhere: and(eq(salaryRecords.status, 'PENDING'), inArray(salaryRecords.branchId, branchIds)),
+    }).returning(SALARY_RECORD_ID_SELECT);
+    return { generated: inserted.length, recalculated: refreshed.length, skipped: existing.length - refreshed.length };
   });
+  return c.json({ success: true, data: result });
 });
 
 // -----------------------------------------------------------------------------
 // PATCH /api/payroll/salary-records/:id - Update Salary Record
 // -----------------------------------------------------------------------------
 
-const updateSchema = z.object({
-  overtime_hours: z.number().optional(),
-  commission: z.number().optional(),
-  bonus: z.number().optional(),
-  deductions: z.number().optional(),
+const payrollAmount = z.number().nonnegative().max(9_999_999_999.99).multipleOf(0.01);
+const updateSchema = z.strictObject({
+  overtime_pay: payrollAmount.optional(),
+  commission: payrollAmount.optional(),
+  bonus: payrollAmount.optional(),
+  deductions: payrollAmount.optional(),
   notes: z.string().optional(),
 });
 
-app.patch('/salary-records/:id', requireRole(...HR_ADMIN_ROLES), zValidator('json', updateSchema), async (c) => {
+app.patch('/salary-records/:id', requireRole('admin', 'manager'), zValidator('json', updateSchema), async (c) => {
   const id = c.req.param('id');
   const updates = c.req.valid('json');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
   const scoped = and(eq(salaryRecords.id, id), inArray(salaryRecords.branchId, branchIds));
 
-  // Get current record
-  const [record] = await db
-    .select(SALARY_RECORD_UPDATE_SELECT)
-    .from(salaryRecords)
-    .where(scoped)
-    .limit(1);
+  return db.transaction(async tx => {
+    // Get current record
+    const [record] = await tx
+      .select(SALARY_RECORD_UPDATE_SELECT)
+      .from(salaryRecords)
+      .where(scoped)
+      .limit(1).for('update');
 
-  if (!record) {
-    return c.json({ success: false, error: '找不到薪資記錄' }, 404);
-  }
+    if (!record) {
+      return c.json({ success: false, error: '找不到薪資記錄' }, 404);
+    }
 
-  if (record.status === 'PAID') {
-    return c.json({ success: false, error: '已發放的薪資不能修改' }, 400);
-  }
+    if (record.employeeId === c.get('user')!.employeeId) return c.json({ success: false, error: '不可調整自己的薪資' }, 403);
+    if (record.status !== 'PENDING') {
+      return c.json({ success: false, error: '僅待核准的薪資可修改' }, 400);
+    }
 
-  // Calculate new net salary
-  const baseSalary = parseFloat(record.baseSalary);
-  const overtimeHours = updates.overtime_hours ?? parseFloat(record.overtimeHours || '0');
-  // Records generated before hourlyRate was stored fall back to the derived rate
-  const hourlyRate = record.hourlyRate !== null ? parseFloat(record.hourlyRate) : hourlyRateFor(baseSalary);
-  const overtimePay = Math.round(overtimeHours * hourlyRate * OVERTIME_MULTIPLIER * 100) / 100;
-  const commission = updates.commission ?? parseFloat(record.commission || '0');
-  const bonus = updates.bonus ?? parseFloat(record.bonus || '0');
-  const deductions = updates.deductions ?? parseFloat(record.deductions || '0');
-  const netSalary = baseSalary + overtimePay + commission + bonus - deductions;
+    // Calculate new net salary
+    const baseSalary = parseFloat(record.baseSalary);
+    const overtimePay = updates.overtime_pay ?? Number(record.overtimePay);
+    const commission = updates.commission ?? parseFloat(record.commission || '0');
+    const bonus = updates.bonus ?? parseFloat(record.bonus || '0');
+    const deductions = updates.deductions ?? parseFloat(record.deductions || '0');
+    const netSalary = baseSalary + overtimePay + commission + bonus - deductions;
 
-  await db
-    .update(salaryRecords)
-    .set({
-      overtimeHours: overtimeHours.toString(),
-      hourlyRate: hourlyRate.toString(),
-      overtimePay: overtimePay.toString(),
-      commission: commission.toString(),
-      bonus: bonus.toString(),
-      deductions: deductions.toString(),
-      netSalary: netSalary.toString(),
-      notes: updates.notes,
-      updatedAt: new Date(),
-    })
-    .where(scoped);
+    if (!Number.isFinite(netSalary) || netSalary < 0 || netSalary > 9_999_999_999.99 || overtimePay > 9_999_999_999.99) return c.json({ success: false, error: '實領薪資金額無效' }, 400);
 
-  return c.json({ success: true, message: '薪資記錄已更新' });
+    const [updated] = await tx
+      .update(salaryRecords)
+      .set({
+        overtimePay: overtimePay.toString(),
+        commission: commission.toString(),
+        bonus: bonus.toString(),
+        deductions: deductions.toString(),
+        netSalary: netSalary.toString(),
+        notes: updates.notes,
+        updatedAt: new Date(),
+      })
+      .where(and(scoped, eq(salaryRecords.status, 'PENDING')))
+      .returning(SALARY_RECORD_ID_SELECT);
+
+    if (!updated) return c.json({ success: false, error: '僅待核准的薪資可修改' }, 400);
+
+    return c.json({ success: true, message: '薪資記錄已更新' });
+  });
 });
 
 // -----------------------------------------------------------------------------
 // POST /api/payroll/salary-records/:id/approve - Approve Salary Record
 // -----------------------------------------------------------------------------
 
-app.post('/salary-records/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c) => {
-  const id = c.req.param('id');
-  const user = c.get('user');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>, branchIds: string[]) {
+  return db.update(salaryRecords).set({
+    status: 'APPROVED', approvedBy: user.employeeId, approvedByUserId: user.id, approvedAt: new Date(), updatedAt: new Date(),
+  }).where(and(
+    inArray(salaryRecords.id, ids), eq(salaryRecords.status, 'PENDING'), validPayroll(),
+    user.role !== 'manager' && user.employeeId ? ne(salaryRecords.employeeId, user.employeeId) : undefined,
+    inArray(salaryRecords.branchId, branchIds),
+  )).returning(SALARY_RECORD_ID_SELECT);
+}
 
-  // Fast-path atomic update if in PENDING status
-  const [approved] = await db
-    .update(salaryRecords)
-    .set({
-      status: 'APPROVED',
-      approvedBy: user?.employeeId || null,
-      approvedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(salaryRecords.id, id),
-        eq(salaryRecords.status, 'PENDING'),
-        inArray(salaryRecords.branchId, branchIds)
-      )
-    )
-    .returning(SALARY_RECORD_ID_SELECT);
+app.post('/salary-records/:id/approve', async (c) => {
+  const id = c.req.param('id');
+  const user = c.get('user')!;
+  const branchIds = await getStaffBranchIds(c);
+  const [approved] = await approveSalaries([id], user, branchIds);
 
   if (approved) {
     return c.json({ success: true, message: '薪資已核准' });
@@ -500,7 +512,7 @@ app.post('/salary-records/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c
 
   // Fallback to distinguish between 404 and 400
   const [record] = await db
-    .select(SALARY_RECORD_ID_SELECT)
+    .select({ employeeId: salaryRecords.employeeId })
     .from(salaryRecords)
     .where(and(eq(salaryRecords.id, id), inArray(salaryRecords.branchId, branchIds)))
     .limit(1);
@@ -509,6 +521,7 @@ app.post('/salary-records/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c
     return c.json({ success: false, error: '找不到薪資記錄' }, 404);
   }
 
+  if (user.role !== 'manager' && record.employeeId === user.employeeId) return c.json({ success: false, error: '不能核准自己的薪資' }, 403);
   return c.json({ success: false, error: '此記錄無法核准' }, 400);
 });
 
@@ -520,27 +533,12 @@ const batchApproveSchema = z.object({
   ids: z.array(z.string().uuid()),
 });
 
-app.post('/batch-approve', requireRole(...HR_ADMIN_ROLES), zValidator('json', batchApproveSchema), async (c) => {
+app.post('/batch-approve', zValidator('json', batchApproveSchema), async (c) => {
   const { ids } = c.req.valid('json');
-  const user = c.get('user');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const user = c.get('user')!;
+  const branchIds = await getStaffBranchIds(c);
 
-  const approved = await db
-    .update(salaryRecords)
-    .set({
-      status: 'APPROVED',
-      approvedBy: user?.employeeId || null,
-      approvedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        inArray(salaryRecords.id, ids),
-        eq(salaryRecords.status, 'PENDING'),
-        inArray(salaryRecords.branchId, branchIds)
-      )
-    )
-    .returning(SALARY_RECORD_ID_SELECT);
+  const approved = await approveSalaries(ids, user, branchIds);
 
   return c.json({
     success: true,
@@ -552,15 +550,17 @@ app.post('/batch-approve', requireRole(...HR_ADMIN_ROLES), zValidator('json', ba
 // POST /api/payroll/salary-records/:id/pay - Mark as Paid
 // -----------------------------------------------------------------------------
 
-app.post('/salary-records/:id/pay', requireRole(...HR_ADMIN_ROLES), async (c) => {
+app.post('/salary-records/:id/pay', requireRole('super_admin', 'admin', 'manager'), async (c) => {
   const id = c.req.param('id');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
   // Fast-path atomic update if in APPROVED status
   const [paid] = await db
     .update(salaryRecords)
     .set({
       status: 'PAID',
+      paidBy: c.get('user')!.employeeId,
+      paidByUserId: c.get('user')!.id,
       paidAt: new Date(),
       updatedAt: new Date(),
     })
@@ -568,6 +568,7 @@ app.post('/salary-records/:id/pay', requireRole(...HR_ADMIN_ROLES), async (c) =>
       and(
         eq(salaryRecords.id, id),
         eq(salaryRecords.status, 'APPROVED'),
+        validPayroll(),
         inArray(salaryRecords.branchId, branchIds)
       )
     )
@@ -595,10 +596,13 @@ app.post('/salary-records/:id/pay', requireRole(...HR_ADMIN_ROLES), async (c) =>
 // GET /api/payroll/export - Export Salary Records
 // -----------------------------------------------------------------------------
 
+const leaveNames: Record<string, string> = { annual: '特休', sick: '病假', personal: '事假', maternity: '產假', bereavement: '喪假', other: '其他' };
+
 app.get('/export', async (c) => {
   const { period, branch_id, status, format = 'csv' } = c.req.query();
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
+  if (branch_id && !branchIds.includes(branch_id.toLowerCase())) return invalidStaffBranch(c);
   const conditions = [inArray(salaryRecords.branchId, branchIds)];
   if (period) conditions.push(eq(salaryRecords.period, period));
   if (status) conditions.push(eq(salaryRecords.status, status as 'PENDING' | 'APPROVED' | 'PAID'));
@@ -615,6 +619,8 @@ app.get('/export', async (c) => {
 
   // Transform data for export
   const exportData = records.map(r => ({
+    workDays: r.workDays,
+    leaveDays: Object.entries(r.leaveDays ?? {}).map(([type, days]) => `${leaveNames[type.toLowerCase()] ?? type} ${days} 天`).join('、') || '無',
     employeeCode: r.employeeCode || '',
     employeeName: r.employeeName || '',
     jobTitle: r.jobTitleName || '',
@@ -664,7 +670,7 @@ app.get('/export', async (c) => {
 
 app.get('/promotions', async (c) => {
   const { employee_id, type, limit = '20', offset = '0' } = c.req.query();
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
   const conditions = [inArray(promotionRecords.employeeId, tenantEmployeeIds(branchIds))];
   if (employee_id) conditions.push(eq(promotionRecords.employeeId, employee_id));
@@ -701,7 +707,7 @@ app.get('/promotions', async (c) => {
       from_branch_id: r.fromBranchId,
       to_branch_id: r.toBranchId,
       effective_date: r.effectiveDate,
-      new_base_salary: r.newBaseSalary ? parseFloat(r.newBaseSalary) : null,
+      new_base_salary: c.get('user')?.role === 'manager' ? null : r.newBaseSalary ? parseFloat(r.newBaseSalary) : null,
       reason: r.reason,
       date_created: r.createdAt?.toISOString() || null,
     })),
@@ -719,15 +725,18 @@ const promotionSchema = z.object({
   effective_date: z.string(),
   to_job_title_id: z.string().uuid().optional(),
   to_branch_id: z.string().uuid().optional(),
-  new_base_salary: z.number().nullable().optional(),
+  new_base_salary: z.number().nonnegative().nullable().optional(),
   reason: z.string().optional(),
 });
 
 app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promotionSchema), async (c) => {
   const data = c.req.valid('json');
   const user = c.get('user');
+  if (data.to_job_title_id && user?.role !== 'admin') {
+    return c.json({ success: false, error: '無權限變更此職稱' }, 403);
+  }
   const tenantId = c.get('tenantId')!;
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   // Get current employee data
   const [employee] = await db
@@ -741,7 +750,7 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
   }
 
   if (data.to_branch_id && !branchIds.includes(data.to_branch_id)) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
   }
 
   if (data.to_job_title_id) {
@@ -753,6 +762,7 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
     if (!jobTitle) {
       return c.json({ success: false, error: '無效的職稱' }, 400);
     }
+    if (data.employee_id.toLowerCase() === user?.employeeId) return c.json({ success: false, error: '不可修改自己的職稱' }, 403);
   }
 
   // Create promotion record
@@ -779,7 +789,7 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
     const updates: Record<string, unknown> = { updatedAt: new Date() };
     if (data.to_job_title_id) updates.jobTitleId = data.to_job_title_id;
     if (data.to_branch_id) updates.branchId = data.to_branch_id;
-    if (data.new_base_salary) updates.basicSalary = data.new_base_salary.toString();
+    if (data.new_base_salary != null) updates.basicSalary = data.new_base_salary.toString();
 
     await db.update(employees).set(updates).where(eq(employees.id, data.employee_id));
     if (data.to_job_title_id) await invalidateAuthChecks();

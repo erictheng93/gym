@@ -6,7 +6,7 @@ import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
-  TEST_TENANT_ID,
+  TEST_TENANT_ID, TEST_EMPLOYEE_ID,
   TEST_USER_ID,
 } from './helpers.js';
 
@@ -33,12 +33,13 @@ describe('Admin Tenants Routes', () => {
   beforeAll(async () => {
     await createTestFixtures();
     adminToken = await getAuthToken(); // role: admin
-    await db.update(users).set({ role: 'super_admin' }).where(eq(users.id, TEST_USER_ID));
+    await db.update(users).set({ role: 'super_admin', tenantId: null, employeeId: null }).where(eq(users.id, TEST_USER_ID));
     superToken = await getAuthToken();
   });
 
   afterAll(async () => {
     await db.delete(tenants).where(like(tenants.slug, 'at-%'));
+    await db.update(users).set({ role: 'admin', tenantId: TEST_TENANT_ID }).where(eq(users.id, TEST_USER_ID));
     await cleanupTestFixtures();
   });
 
@@ -49,14 +50,14 @@ describe('Admin Tenants Routes', () => {
   });
 
   it('rejects non-super-admin users', async () => {
-    await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    await db.update(users).set({ role: 'admin', tenantId: TEST_TENANT_ID, employeeId: TEST_EMPLOYEE_ID }).where(eq(users.id, TEST_USER_ID));
     try {
       expect((await call('', 'GET', adminToken)).status).toBe(403);
       expect((await call('', 'POST', adminToken, newTenant('at-nope'))).status).toBe(403);
       expect((await call(`/${TEST_TENANT_ID}`, 'PATCH', adminToken, { name: 'x' })).status).toBe(403);
       expect((await call(`/${TEST_TENANT_ID}/status`, 'PATCH', adminToken, { status: 'active' })).status).toBe(403);
     } finally {
-      await db.update(users).set({ role: 'super_admin' }).where(eq(users.id, TEST_USER_ID));
+      await db.update(users).set({ role: 'super_admin', tenantId: null, employeeId: null }).where(eq(users.id, TEST_USER_ID));
     }
   });
 

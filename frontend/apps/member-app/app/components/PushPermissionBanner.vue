@@ -5,6 +5,7 @@ const {
   isDenied,
   isLoading,
   subscribe,
+  errorMessage,
 } = usePushNotifications()
 
 const showBanner = ref(true)
@@ -29,7 +30,7 @@ const shouldShow = computed(() => {
   if (dismissed.value === 'true') return false
   if (!isSupported.value) return false
   if (isSubscribed.value) return false
-  if (isDenied.value) return false
+  if (isDenied.value && !errorMessage.value) return false
   return showBanner.value
 })
 </script>
@@ -46,7 +47,8 @@ const shouldShow = computed(() => {
 
       <div class="banner-content">
         <h3 class="banner-title">開啟通知提醒</h3>
-        <p class="banner-text">接收課程預約提醒、合約到期通知等重要訊息</p>
+        <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
+        <p v-else class="banner-text">接收課程預約提醒、合約到期通知等重要訊息</p>
       </div>
 
       <div class="banner-actions">

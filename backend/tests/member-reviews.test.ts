@@ -16,6 +16,7 @@ import {
   TEST_TENANT_ID,
   TEST_TENANT_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 const MISSING_ID = '00000000-0000-4000-8000-999999999999';
 
@@ -37,7 +38,7 @@ describe('Member Reviews API', () => {
     const [session] = await db.insert(classSessions).values({
       classId: TEST_CLASS_ID,
       branchId: TEST_BRANCH_ID,
-      sessionDate: daysAgo(daysBack).toISOString().split('T')[0],
+      sessionDate: localToday(daysAgo(daysBack)),
       startTime,
       endTime: '23:00',
       maxCapacity: 20,
@@ -275,7 +276,7 @@ describe('Member Reviews API', () => {
       const [secondSession] = await db.insert(classSessions).values({
         classId: TEST_CLASS_ID,
         branchId: TEST_BRANCH_ID,
-        sessionDate: daysAgo(1).toISOString().split('T')[0],
+        sessionDate: localToday(daysAgo(1)),
         startTime: '06:00',
         endTime: '07:00',
         maxCapacity: 20,

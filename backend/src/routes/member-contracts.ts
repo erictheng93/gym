@@ -1,8 +1,9 @@
+import { fileService } from '../services/files.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, contracts, membershipPlans } from '../db/index.js';
-import { eq, and, desc, count } from 'drizzle-orm';
+import { eq, and, desc, count, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 
@@ -42,6 +43,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
       .select({
         id: contracts.id,
         contractNo: contracts.contractNo,
+        hasSignedPdf: sql<boolean>`${contracts.contractPdf} IS NOT NULL`,
         status: contracts.status,
         startDate: contracts.startDate,
         endDate: contracts.endDate,
@@ -51,6 +53,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
         paymentStatus: contracts.paymentStatus,
         planName: membershipPlans.name,
         planType: membershipPlans.planType,
+        includesGroupClasses: membershipPlans.includesGroupClasses,
         totalCounts: membershipPlans.classCounts,
       })
       .from(contracts)
@@ -79,6 +82,19 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
       },
     },
   });
+});
+
+app.get('/:id/pdf', async (c) => {
+  const member = c.get('member')!;
+  const id = c.req.param('id');
+  if (!z.string().uuid().safeParse(id).success) return c.json({ success: false, error: '查無已簽署合約' }, 404);
+  const [contract] = await db.select({ archive: contracts.contractPdf })
+    .from(contracts).where(and(eq(contracts.id, id), eq(contracts.memberId, member.id), eq(contracts.tenantId, member.tenantId)));
+  if (!contract?.archive) return c.json({ success: false, error: '查無已簽署合約' }, 404);
+  const pdf = await fileService.getContent(contract.archive, member.tenantId);
+  if (!pdf || pdf.mimeType !== 'application/pdf') return c.json({ success: false, error: '暫時無法讀取合約 PDF' }, 503);
+  return new Response(new Uint8Array(pdf.data), { headers: { 'Content-Type': 'application/pdf',
+    'Content-Disposition': `attachment; filename="contract-${id}.pdf"`, 'Cache-Control': 'private, no-store' } });
 });
 
 export default app;

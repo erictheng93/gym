@@ -33,7 +33,8 @@ const errorDescription = computed(() => {
   if (isNotFound.value) return '您要找的頁面不存在或已被移除'
   if (isAuthError.value) return '您的登入已過期，請重新登入'
   if (isNetworkError.value) return '請檢查網路連線後再試'
-  return props.error.message || '發生未預期的錯誤，請稍後再試'
+  if (props.error.statusCode === 400) return '請檢查輸入資料後再試'
+  return '發生未預期的錯誤，請稍後再試'
 })
 
 const handleError = () => {

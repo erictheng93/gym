@@ -20,7 +20,7 @@ test.describe('Member Profile', () => {
   test('should display member details', async ({ page }) => {
     const row = (label: string) => page.locator('.list-row').filter({ hasText: label })
     await expect(row('姓名')).toContainText('趙小明')
-    await expect(row('手機')).toContainText('0911-111-111')
+    await expect(row('手機')).toContainText('0911111111')
     await expect(row('Email')).toContainText('member1@example.com')
   })
 

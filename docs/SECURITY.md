@@ -63,7 +63,7 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 
 - 會員 App 呼叫 `GET /api/member/check-in/qr-token` 取得 token：`base64url(payload).base64url(HMAC-SHA256)`，payload 含會員 id、租戶 id、`iat`、`exp = iat + 30 秒`、隨機 `jti`；簽章比對使用 `timingSafeEqual`。
 - 櫃台掃描後送 `POST /api/check-ins`（`qrToken`），由後端驗證簽章與效期（`INVALID_QR` / `QR_EXPIRED`），會員身分取自 token 而非請求內容。
-- 一次性使用：`jti` 保存在記憶體（每個 API 實例各自一份），多實例時重放另由同日重複入場檢查擋下（程式碼內已標註為已知限制）。
+- 會員碼一次性使用：`jti` 保存在記憶體（每個 API 實例各自一份），多實例時重放另由同日重複入場檢查擋下（程式碼內已標註為已知限制）。
 
 ### 5. OTP（`services/otp.ts`、`routes/member-otp.ts`）
 
@@ -80,13 +80,13 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 ### 7. 速率限制（`middleware/rate-limiter.ts`、`middleware/client-ip.ts`）
 
 - **記憶體內** fixed-window 計數（非 Redis），單一行程有效；key 數量上限預設 100,000（`RATE_LIMIT_MAX_KEYS`），滿載時對新 key 拒絕（429），不驅逐既有計數。回應含 `X-RateLimit-*` 與 `Retry-After`。
-- 預設以客戶端 IP 為 key；`authRateLimiter`（Staff 登入）為每 15 分鐘 5 次。會員 / 教練登入、OTP 發送（每分鐘 1 次、每小時 5 次，另有 IP 層級限制）、驗證、重設密碼、OAuth、入場、推播、評價、問題回報等路由各有自己的限制（`limitMax()` 在 test / `RELAX_RATE_LIMITS` 非 production 時放寬為 100）。
+- 各限流器有獨立計數。員工、教練與會員密碼登入分別計算 IP 與正規化帳號的上限。`authRateLimiter`（Staff 登入）為每 15 分鐘 5 次。會員 / 教練登入、OTP 發送（每分鐘 1 次、每小時 5 次，另有 IP 層級限制）、驗證、重設密碼、OAuth、入場、推播、評價、問題回報等路由各有自己的限制（`limitMax()` 在 test / `RELAX_RATE_LIMITS` 非 production 時放寬為 100）。
 - **客戶端 IP：** `getClientIp` 預設使用 TCP 對端位址，忽略 `X-Forwarded-For`；只有設定 `TRUST_PROXY=<跳數>`（`true` 視為 1）時，才取 `X-Forwarded-For` 由右數第 n 個值（正式環境：Cloudflare edge → cloudflared → API，`TRUST_PROXY=1`）。`isPublicAddress` 用來偵測設定與代理鏈不符。
 - 多個 API 實例時計數不共享（程式碼內已標註）。
 
-### 8. CSRF（`middleware/csrf.ts`）
+### 8. CSRF
 
-`csrfProtection`（double-submit cookie：`csrf_token` cookie 與 `X-CSRF-Token` 標頭比對）已實作並匯出，**但目前沒有在 `app.ts` 掛載**，`extraSecurityHeaders`、`requestId` 亦同。Staff 的 cookie 認證目前依賴 `SameSite=Lax` 與 CORS 白名單（`credentials: true`，來源取自設定的 `CORS_ORIGIN`，正式環境不允許任意 localhost）；Member / Coach 使用自訂標頭 JWT，不受 CSRF 影響。若要對 Staff 寫入端點啟用 CSRF，需掛載該中介層並讓 admin-web 送出 `X-CSRF-Token`。
+Staff 的工作階段使用 `SameSite=Lax` cookie，正式環境也設定 `Secure`。帶有員工工作階段 cookie 的寫入請求必須提供與 CORS_ORIGIN 清單完全相符的 Origin，缺少或不符時回傳 403。CORS 允許清單控制瀏覽器讀取跨來源回應。Member 與 Coach API 驗證的是 `X-Member-Token` / `X-Coach-Token`，這些標頭由前端程式送出。
 
 ### 9. 後端安全標頭與 CORS
 
@@ -94,12 +94,12 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 
 ### 10. 多租戶隔離（`middleware/tenant-context.ts`）
 
-`tenantMiddleware` 從 session 使用者設定 `tenantId`（無則為 null），並讀取 `X-Branch-Id` / `branch_id` 作為分店上下文；`requireTenant` 在沒有租戶時回 400。租戶隔離由各路由在查詢與寫入時加上 `tenantId` 條件實現（應用層過濾，**並未**使用資料庫 RLS）；Member / Coach 的租戶來自 JWT 內容。跨租戶 IDOR 是稽核報告中曾出現的類別，新增端點時須逐一確認。
+`tenantMiddleware` 從 session 使用者設定 `tenantId`（無則為 null），店長可存取的分店由員工資料決定；`requireTenant` 在沒有租戶時回 400。租戶隔離由各路由在查詢與寫入時加上 `tenantId` 條件實現（應用層過濾，**並未**使用資料庫 RLS）；Member / Coach 的租戶來自 JWT 內容。跨租戶 IDOR 是稽核報告中曾出現的類別，新增端點時須逐一確認。
 
 ### 11. 權限（RBAC）
 
-- 後端強制：以 `requireRole(...)` 依 `users.role` 控管端點，並以租戶條件限制資料範圍。
-- 細粒度權限：`job_titles.permissions_config`（可被員工的自訂權限覆蓋）由 `GET /api/auth/me/permissions` 回傳有效權限，**主要供 admin-web 的 `usePermissions()` 控制介面顯示**；後端各路由目前並未逐一依此設定強制執行，不可把前端的隱藏當成授權。
+- 後端以 `requireRole(...)` 依 `users.role` 控管端點。會員、合約、收款及報表的店長分店範圍取自其員工資料。後台以教練角色或教練職稱限制營收存取。
+- 細粒度權限：`job_titles.permissions_config`（可被員工的自訂權限覆蓋）由 `GET /api/auth/me/permissions` 回傳有效權限，後端 `staffPermissions` 在受控模組依角色、職稱及個別員工設定檢查操作，路由另行限制薪資、分店範圍及核准權限。
 - 職稱 / 員工狀態異動會呼叫 `invalidateAuthChecks()`，使教練等依賴職稱的授權即時失效。
 
 ### 12. 審計日誌
@@ -137,7 +137,7 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 - [x] 速率限制（單行程記憶體）
 - [x] 租戶隔離（應用層）
 - [x] 正式環境密鑰檢查
-- [ ] CSRF 中介層（已實作、尚未掛載）
+- [x] Staff 寫入請求的 CSRF 驗證
 - [ ] 審計日誌 API
 - [ ] 後端依 `permissions_config` 強制細粒度權限
 

@@ -16,6 +16,7 @@ import {
   TEST_MEMBER_B_ID,
   TEST_CONTRACT_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 const COUPON_ID = '00000000-0000-4000-8000-0000000000e1';
 const COUPON_B_ID = '00000000-0000-4000-8000-0000000000e2';
@@ -25,7 +26,7 @@ const EXTRA_CONTRACT_IDS = [1, 2, 3, 4, 5].map(n => `00000000-0000-4000-8000-000
 const day = (offset: number) => {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + offset);
-  return d.toISOString().slice(0, 10);
+  return localToday(d);
 };
 
 type CouponOverrides = Partial<typeof coupons.$inferInsert>;

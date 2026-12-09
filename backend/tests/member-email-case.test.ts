@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { mockProvider } from './oauth-provider-fixture.js';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
@@ -96,13 +97,6 @@ describe('OAuth email matching', () => {
   const initState = async (tenantSlug = `case-${suffix}`) =>
     (await (await app.request(`/api/member/oauth/google/init?tenantSlug=${tenantSlug}`)).json()).data as { state: string; browserVerifier: string };
 
-  const mockGoogle = (email: string, userId: string, verified = true) =>
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.includes('token')) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }), { status: 200 });
-      return new Response(JSON.stringify({ id: userId, email, verified_email: verified, name: 'G User' }), { status: 200 });
-    });
-
   it.each([
     ['with a verified provider but unverified local email', `case-${suffix}`, true, 409, 'LOGIN_TO_LINK'],
     ['without a gym', '', true, 409, 'LOGIN_TO_LINK'],
@@ -110,7 +104,7 @@ describe('OAuth email matching', () => {
     ['for a banned account at another gym', `case2-${suffix}`, true, 409, 'LOGIN_TO_LINK'],
   ] as const)('refuses to link by email %s', async (_, slug, verified, status, code) => {
     const userId = id();
-    const spy = mockGoogle(MIXED, userId, verified);
+    const spy = mockProvider(userId, MIXED, verified);
     try {
       const res = await post('/api/member/oauth/google/callback', { code: 'abc', ...await initState(slug) });
       expect(res.status).toBe(status);
@@ -123,7 +117,7 @@ describe('OAuth email matching', () => {
 
   it('rejects a linked account when logging into another gym', async () => {
     await db.insert(memberSocialAccounts).values({ memberId: M, provider: 'google', providerUserId });
-    const spy = mockGoogle(MIXED, providerUserId);
+    const spy = mockProvider(providerUserId, MIXED);
     try {
       const res = await post('/api/member/oauth/google/callback', { code: 'abc', ...await initState(`case2-${suffix}`) });
       expect(res.status).toBe(403);
@@ -134,7 +128,7 @@ describe('OAuth email matching', () => {
   });
 
   it('reports needsRegistration for an unknown email (no member created)', async () => {
-    const spy = mockGoogle(`Nobody.${suffix}@Test.Test`, `g2-${suffix}`);
+    const spy = mockProvider(`g2-${suffix}`, `Nobody.${suffix}@Test.Test`);
     try {
       const body = await (await post('/api/member/oauth/google/callback', { code: 'abc', ...await initState() })).json();
       expect(body.data.needsRegistration).toBe(true);

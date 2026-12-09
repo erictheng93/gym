@@ -24,6 +24,7 @@ const router = useRouter()
 const { createReview, kpiTemplates, fetchKPITemplates } = usePerformance()
 const { fetchAllEmployees } = useEmployees()
 const { canViewHr } = useHrAccess()
+const { user } = useAuth()
 
 // GET /api/employees (active, unpaginated) answers in camelCase
 const employees = ref<ApiEmployee[]>([])
@@ -94,7 +95,7 @@ const scoreOffset = computed(() => 110 * (1 - Math.min(Math.max(scoreNum.value ?
 onMounted(async () => {
   if (!canViewHr.value) return
   const [all] = await Promise.all([fetchAllEmployees(), fetchKPITemplates()])
-  employees.value = all as unknown as ApiEmployee[]
+  employees.value = all.filter(employee => employee.id !== user.value?.employeeId)
 })
 
 // Validate form

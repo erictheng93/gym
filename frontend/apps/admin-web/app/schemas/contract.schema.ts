@@ -8,7 +8,7 @@ import { z } from 'zod'
 export const ContractStatusEnum = z.enum(['DRAFT', 'ACTIVE', 'PAUSED', 'EXPIRED', 'TERMINATED'])
 
 // 付款狀態枚舉
-export const PaymentStatusEnum = z.enum(['UNPAID', 'PARTIAL', 'PAID'])
+export const PaymentStatusEnum = z.enum(['UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'])
 
 /**
  * 新增合約 Schema

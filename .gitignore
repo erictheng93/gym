@@ -46,6 +46,8 @@ Gym參考廠商/
 
 # Images
 *.png
+!frontend/apps/member-app/public/icons/*.png
+!frontend/apps/coach-app/public/icons/*.png
 
 # Git worktrees
 .worktrees/

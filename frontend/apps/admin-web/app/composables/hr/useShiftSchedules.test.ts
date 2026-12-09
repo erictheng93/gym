@@ -561,35 +561,9 @@ describe('useShiftSchedules', () => {
       }))
     })
 
-    it('ends the current assignment the day before when switching schedules', async () => {
+    it('keeps existing assignments when adding another schedule', async () => {
       mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: [apiAssignment({ id: 'es-old', shift_schedule_id: 'shift-old', effective_date: '2024-01-01' })],
-        total: 1
-      })
-      mockFetchInstance.apiFetch
-        .mockResolvedValueOnce({ success: true, data: apiAssignment({ id: 'es-old', end_date: '2025-01-14' }) })
-        .mockResolvedValueOnce({ success: true, data: apiAssignment({ shift_schedule_id: 'shift-new' }) })
-
-      const { assignShiftToEmployee } = useShiftSchedules()
-      await assignShiftToEmployee({
-        employeeId: 'emp-1',
-        shiftScheduleId: 'shift-new',
-        effectiveDate: '2025-01-15'
-      })
-
-      expect(mockFetchInstance.apiFetch).toHaveBeenNthCalledWith(1, '/employee_shifts/es-old', {
-        method: 'PATCH',
-        body: { end_date: '2025-01-14' }
-      })
-      expect(mockFetchInstance.apiFetch).toHaveBeenNthCalledWith(2, '/employee_shifts', expect.objectContaining({
-        method: 'POST',
-        body: expect.objectContaining({ shift_schedule_id: 'shift-new', effective_date: '2025-01-15' })
-      }))
-    })
-
-    it('does not touch the current assignment of the same schedule', async () => {
-      mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: [apiAssignment({ id: 'es-old', shift_schedule_id: 'shift-1' })],
+        data: [apiAssignment({ id: 'es-old', shift_schedule_id: 'weekend' })],
         total: 1
       })
       mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAssignment() })

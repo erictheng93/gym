@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
+import { reactive } from 'vue'
 
 // Create mock state storage - fresh for each test
 let stateStore: Map<string, { value: unknown }>
@@ -85,6 +86,17 @@ describe('useOfflineSync with IndexedDB', () => {
       } finally {
         open.mockRestore()
       }
+    })
+
+    it('queues a workout with reactive exercises and empty calories', async () => {
+      const { queueCreateWorkout, getPendingRequests } = useOfflineSync()
+      const exercises = reactive([{ name: '深蹲', sets: 3 }])
+
+      await queueCreateWorkout({ date: '2026-12-09', calories: null, exercises }, 'workout-1')
+
+      expect((await getPendingRequests())[0]?.body).toEqual({
+        date: '2026-12-09', calories: null, exercises: [{ name: '深蹲', sets: 3 }],
+      })
     })
 
     it('should queue a request successfully', async () => {

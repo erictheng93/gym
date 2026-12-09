@@ -15,7 +15,8 @@ const mockLogin = vi.fn()
 const isLoading = ref(false)
 const isAuthenticated = ref(false)
 const mockCheckAuth = vi.fn()
-vi.stubGlobal('useAuth', () => ({ login: mockLogin, isLoading, isAuthenticated, checkAuth: mockCheckAuth }))
+const user = ref<{ role: string } | null>(null)
+vi.stubGlobal('useAuth', () => ({ login: mockLogin, isLoading, isAuthenticated, checkAuth: mockCheckAuth, user }))
 
 const mockLoadSession = vi.fn()
 vi.mock('~/utils/session-storage', () => ({ loadSession: () => mockLoadSession() }))
@@ -38,6 +39,7 @@ async function submitWith(w: VueWrapper, email: string, password: string) {
 describe('login.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    user.value = null
     isLoading.value = false
     isAuthenticated.value = false
     mockLoadSession.mockReturnValue(null)
@@ -55,6 +57,14 @@ describe('login.vue', () => {
       mountLogin()
       await flushPromises()
       expect(mockNavigateTo).toHaveBeenCalledWith('/')
+    })
+
+    it('opens tenant management for a platform account', async () => {
+      user.value = { role: 'super_admin' }
+      isAuthenticated.value = true
+      mountLogin()
+      await flushPromises()
+      expect(mockNavigateTo).toHaveBeenCalledWith('/admin/tenants')
     })
 
     it('redirects home after a full page load when the cached session is still valid', async () => {

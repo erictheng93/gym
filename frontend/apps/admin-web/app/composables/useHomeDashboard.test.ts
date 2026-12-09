@@ -87,6 +87,19 @@ describe('useHomeDashboard.fetchHomeDashboard', () => {
     expect(result!.revenue).toEqual({ today: 12500, thisMonth: 245000 })
   })
 
+  it('loads the front desk lists and draft count without requesting restricted aggregates', async () => {
+    mockFetchInstance.apiFetch.mockImplementation(async (endpoint: string, opts?: { params?: Record<string, unknown> }) =>
+      routeResponses(endpoint, opts?.params))
+
+    const result = await useHomeDashboard().fetchHomeDashboard(undefined, { includeOverview: false })
+
+    expect(mockFetchInstance.apiFetch.mock.calls.map(call => call[0])).toEqual(['/contracts', '/members', '/contracts'])
+    expect(result?.contracts.draft).toBe(3)
+    expect(result?.recentMembers[0]?.id).toBe('m1')
+    expect(result?.recentContracts[0]?.id).toBe('c1')
+    expect(mockHandleError).not.toHaveBeenCalled()
+  })
+
   it('asks for today as a single local day (end day inclusive on the backend)', async () => {
     mockFetchInstance.apiFetch.mockImplementation(async (endpoint: string, opts?: { params?: Record<string, unknown> }) =>
       routeResponses(endpoint, opts?.params))

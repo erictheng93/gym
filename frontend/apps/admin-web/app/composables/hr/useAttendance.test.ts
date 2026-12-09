@@ -18,6 +18,15 @@ describe('useAttendance', () => {
     vi.useRealTimers()
   })
 
+  it('queries the Taipei work date after midnight even in a UTC browser', async () => {
+    vi.setSystemTime(new Date('2026-12-10T17:00:00Z'))
+    mockFetchInstance.readItems.mockResolvedValueOnce({ data: [], total: 0 })
+    await useAttendance().getTodayAttendance('emp-1')
+    expect(mockFetchInstance.readItems).toHaveBeenCalledWith('attendances', expect.objectContaining({
+      filter: { employee_id: 'emp-1', attendance_date: '2026-12-11' }
+    }))
+  })
+
   describe('時間計算 - calculateLateMinutes', () => {
     it('應該在 9:00 AM 之前返回 0', () => {
       const { calculateLateMinutes } = useAttendance()
@@ -355,9 +364,9 @@ describe('useAttendance', () => {
       expect(mockFetchInstance.readItems).not.toHaveBeenCalled()
     })
 
-    it('computes late minutes', async () => {
+    it('uses the late minutes returned by the server', async () => {
       vi.setSystemTime(new Date('2025-01-15T09:30:00'))
-      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ id: 'att-late' }) })
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ id: 'att-late', attendance_status: 'LATE', late_minutes: 30 }) })
 
       const { performCheckIn } = useAttendance()
       const result = await performCheckIn({ employeeId: 'emp-1' })
@@ -537,7 +546,7 @@ describe('useAttendance', () => {
     it('marks an early leave, and keeps LATE for a late record', async () => {
       vi.setSystemTime(new Date('2025-01-15T17:30:00')) // 5:30 PM - early leave
       mockFetchInstance.readItem.mockResolvedValueOnce(apiAttendance())
-      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ check_out: new Date().toISOString(), work_hours: 8.5 }) })
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ check_out: new Date().toISOString(), work_hours: 8.5, attendance_status: 'EARLY_LEAVE', early_leave_minutes: 30 }) })
 
       const { performCheckOut } = useAttendance()
       const early = await performCheckOut('att-1')
@@ -545,7 +554,7 @@ describe('useAttendance', () => {
 
       vi.setSystemTime(new Date('2025-01-15T17:00:00'))
       mockFetchInstance.readItem.mockResolvedValueOnce(apiAttendance({ attendance_status: 'LATE' }))
-      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ check_out: new Date().toISOString() }) })
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ check_out: new Date().toISOString(), attendance_status: 'LATE', early_leave_minutes: 60 }) })
       const late = await performCheckOut('att-1')
       expect(late).toMatchObject({ attendance_status: 'LATE', early_leave_minutes: 60 })
     })

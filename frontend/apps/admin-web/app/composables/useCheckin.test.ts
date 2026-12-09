@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { mockFetchInstance, mockHandleError } from '@test/setup'
 import { useCheckin, pickActiveContract } from './useCheckin'
+import { createCheckInSchema } from '../../../../../backend/src/api-contracts/admin-writes'
 
 vi.mock('~/composables/core/useApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('~/composables/core/useApi')>()
@@ -15,6 +16,7 @@ vi.mock('~/composables/core/useApi', async (importOriginal) => {
 const MEMBER_ID = 'a1b2c3d4-0000-4000-8000-000000000001'
 const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
 const DESK_BRANCH_ID = 'b0000000-0000-4000-8000-000000000002'
+const CONTRACT_ID = 'c0a8012e-0000-4000-8000-000000000001'
 
 const member = { id: MEMBER_ID, fullName: '張三', memberCode: 'M000001' }
 
@@ -74,12 +76,15 @@ describe('useCheckin', () => {
       const { performCheckin, todayCheckins, todayCount } = useCheckin()
       todayCount.value = 3
 
-      const result = await performCheckin({ memberId: MEMBER_ID, branchId: BRANCH_ID, contractId: 'c-1' })
+      const result = await performCheckin({ memberId: MEMBER_ID, branchId: BRANCH_ID, contractId: CONTRACT_ID })
 
       expect(api).toHaveBeenCalledTimes(1)
       expect(api).toHaveBeenCalledWith('/check-ins', {
         method: 'POST',
-        body: { memberId: MEMBER_ID, branchId: BRANCH_ID, contractId: 'c-1', checkInMethod: 'MANUAL' }
+        body: { memberId: MEMBER_ID, branchId: BRANCH_ID, contractId: CONTRACT_ID, checkInMethod: 'MANUAL' }
+      })
+      expect(createCheckInSchema.parse(api.mock.calls[0]![1].body)).toEqual({
+        memberId: MEMBER_ID, branchId: BRANCH_ID, contractId: CONTRACT_ID, checkInMethod: 'MANUAL', checkInType: 'ENTRY'
       })
       expect(result).toMatchObject({
         alreadyCheckedIn: false,
@@ -113,18 +118,18 @@ describe('useCheckin', () => {
     })
   })
 
-  describe('getMemberActiveContract', () => {
+  describe('getMemberContractEligibility', () => {
     it('reads this member’s contracts from /members/:id/contracts (not the tenant-wide list)', async () => {
       api.mockResolvedValueOnce({ success: true, data: [memberContract({})] })
-      const { getMemberActiveContract } = useCheckin()
+      const { getMemberContractEligibility } = useCheckin()
 
-      const contract = await getMemberActiveContract(MEMBER_ID)
+      const { contract } = await getMemberContractEligibility(MEMBER_ID)
 
       expect(api).toHaveBeenCalledWith(`/members/${MEMBER_ID}/contracts`)
       expect(contract).toMatchObject({ id: 'c-1', contractNo: 'C2026000001', plan: { planType: 'TIME_BASED' }, exhausted: false })
     })
 
-    it('returns null for a member without an ACTIVE in-date contract', async () => {
+    it('reports the paused contract when there is no active in-date contract', async () => {
       api.mockResolvedValueOnce({
         success: true,
         data: [
@@ -133,9 +138,9 @@ describe('useCheckin', () => {
           memberContract({ id: 'future', startDate: '2026-12-01' })
         ]
       })
-      const { getMemberActiveContract } = useCheckin()
+      const { getMemberContractEligibility } = useCheckin()
 
-      expect(await getMemberActiveContract(MEMBER_ID)).toBeNull()
+      expect(await getMemberContractEligibility(MEMBER_ID)).toEqual({ contract: null, reason: 'paused' })
     })
   })
 
@@ -167,6 +172,9 @@ describe('useCheckin', () => {
       expect(api).toHaveBeenCalledWith('/check-ins', {
         method: 'POST',
         body: { qrToken: TOKEN, branchId: DESK_BRANCH_ID }
+      })
+      expect(createCheckInSchema.parse(api.mock.calls[0]![1].body)).toEqual({
+        qrToken: TOKEN, branchId: DESK_BRANCH_ID, checkInMethod: 'MANUAL', checkInType: 'ENTRY'
       })
       expect(result).toMatchObject({ success: true, member, contract: { remainingCounts: 4 } })
     })

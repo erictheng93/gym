@@ -35,6 +35,7 @@ const form = reactive<PlanBase>({
   duration_months: 1,
   class_counts: 10,
   allow_transfer: false,
+  includes_group_classes: true,
   allow_pause: true,
   description: '',
   status: 'active' as 'active' | 'archived'

@@ -41,7 +41,7 @@ vi.stubGlobal('useToast', () => toast)
 const contract: PayableContract = {
   id: 'contract-1',
   contractNo: 'CT-2026-0001',
-  status: 'DRAFT',
+  status: 'ACTIVE',
   branchId: 'branch-2',
   totalAmount: 24000,
   paidAmount: 10000,
@@ -77,6 +77,22 @@ describe('payments/new.vue', () => {
   it('lists members by their camelCase API fields', async () => {
     const wrapper = await mountPage()
     expect(selects(wrapper).member.text()).toContain('王小明 (M0001)')
+  })
+
+  it('only offers active contracts with an unpaid balance for income', async () => {
+    mockFetchMemberContracts.mockResolvedValue([
+      contract,
+      ...['DRAFT', 'PAUSED', 'CANCELLED', 'EXPIRED', 'TRANSFERRED'].map(status => ({ ...contract, status, id: status })),
+      { ...contract, id: 'paid', paidAmount: contract.totalAmount },
+    ])
+    const wrapper = await mountPage()
+    await selects(wrapper).member.setValue('member-1')
+    await flushPromises()
+    const ids = selects(wrapper).contract.findAll('option').map(option => option.element.value).filter(Boolean)
+    expect(ids).toEqual([contract.id])
+    await wrapper.findAll('.seg-type button')[1]!.trigger('click')
+    expect(selects(wrapper).contract.findAll('option').map(option => option.element.value).filter(Boolean))
+      .toEqual([contract.id, 'paid'])
   })
 
   it('loads the member contracts and pre-fills the unpaid balance and contract branch', async () => {

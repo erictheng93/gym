@@ -112,54 +112,6 @@ for (let start = 0; start < employees.length; start += 100) {
 
 ## Frontend Integration
 
-### Using HR Composables
-
-Install the packages:
-
-```bash
-pnpm add @gym-nexus/hr-core @gym-nexus/hr-composables
-```
-
-Configure the HR context in your Nuxt app:
-
-```typescript
-// plugins/hr-context.client.ts
-import { defineNuxtPlugin } from '#app'
-import { createHRContext, provideHRContext } from '@gym-nexus/hr-composables'
-import { createHRAdapters } from '~/adapters/hr-api-adapter'
-
-export default defineNuxtPlugin((nuxtApp) => {
-  const config = useRuntimeConfig()
-  const auth = useAuth()
-
-  const adapters = createHRAdapters(config.public.apiBaseUrl, auth.token.value)
-  const context = createHRContext(adapters)
-
-  nuxtApp.vueApp.runWithContext(() => {
-    provideHRContext(context)
-  })
-})
-```
-
-Use in components:
-
-```vue
-<script setup lang="ts">
-import { useAttendance } from '@gym-nexus/hr-composables'
-
-const {
-  todayAttendance,
-  checkIn,
-  checkOut,
-  isLoading
-} = useAttendance()
-</script>
-```
-
-### Direct API Integration
-
-If not using the composables package:
-
 ```typescript
 // services/hrApi.ts
 const HR_API_URL = process.env.HR_SERVICE_URL || 'http://localhost:3001/api'

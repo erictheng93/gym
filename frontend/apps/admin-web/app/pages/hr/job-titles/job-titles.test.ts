@@ -93,17 +93,10 @@ describe('hr/job-titles/new.vue', () => {
     expect(mockPush).toHaveBeenCalledWith('/hr/job-titles')
   })
 
-  it('a manager creates a job title without permissionsConfig and the matrix is disabled', async () => {
+  it('hides the create form from managers', async () => {
     mockUser.value = { role: 'manager' }
     const wrapper = await mountForm(JobTitleNew)
-    expect(wrapper.find('input[data-testid="action-checkbox"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('僅管理員可調整權限')
-    const [name, code] = wrapper.findAll('input')
-    await name!.setValue('店長')
-    await code!.setValue('MANAGER')
-    await submit(wrapper)
-
-    expect(mockCreateJobTitle.mock.calls[0]![0]).not.toHaveProperty('permissionsConfig')
+    expect(wrapper.find('form').exists()).toBe(false)
   })
 
   it('requires a code before calling the API', async () => {
@@ -162,12 +155,10 @@ describe('hr/job-titles/[id]/edit.vue', () => {
     expect(mockPush).toHaveBeenCalledWith('/hr/job-titles')
   })
 
-  it('a manager renames a job title without sending permissionsConfig', async () => {
+  it('hides the edit form from managers', async () => {
     mockUser.value = { role: 'manager' }
     const wrapper = await mountForm(JobTitleEdit)
-    await submit(wrapper)
-
-    expect(mockUpdateJobTitle.mock.calls[0]![1]).not.toHaveProperty('permissionsConfig')
+    expect(wrapper.find('form').exists()).toBe(false)
   })
 
   it('shows no success toast and does not redirect when the update fails', async () => {
@@ -183,6 +174,7 @@ describe('hr/job-titles/[id]/edit.vue', () => {
 describe('hr/job-titles/index.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockUser.value = { role: 'admin' }
     mockJobTitles.value = [stored]
     mockFetchJobTitles.mockResolvedValue(undefined)
   })

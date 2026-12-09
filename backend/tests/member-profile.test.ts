@@ -123,6 +123,14 @@ describe('Member Profile Routes', () => {
       expect(data.success).toBe(true);
     });
 
+    it('rejects an all-whitespace name with a readable message', async () => {
+      const res = await memberRequest('/api/member/me', {
+        method: 'PUT', body: JSON.stringify({ fullName: '   ' }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: '姓名至少 2 個字元', code: 'VALIDATION_ERROR' });
+    });
+
     it('refuses a phone change without verification and changes nothing', async () => {
       const { db, members } = await import('../src/db/index.js');
       const { eq } = await import('drizzle-orm');

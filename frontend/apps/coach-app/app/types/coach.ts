@@ -6,11 +6,12 @@ export interface Coach {
   id: string
   employee_code: string
   full_name: string
+  password_min_length?: number
   phone?: string
   email?: string
   branch_id: string
   branch_name?: string
-  job_title: {
+  job_title: string | {
     id: string
     name: string
     code: string
@@ -38,7 +39,7 @@ export interface Student {
   gender?: string
   birthday?: string
   join_date?: string
-  coach_role: 'PRIMARY' | 'SECONDARY'
+  role: 'PRIMARY' | 'SECONDARY'
   assigned_at: string
   branch_name: string
   completed_classes?: number
@@ -46,9 +47,17 @@ export interface Student {
   current_goal?: string
 }
 
+export const STUDENT_NOTE_TYPES = {
+  PROGRESS: { label: '進度', color: 'blue' },
+  GOAL: { label: '目標', color: 'green' },
+  INJURY: { label: '傷病', color: 'red' },
+  PREFERENCE: { label: '偏好', color: 'purple' },
+  OTHER: { label: '一般', color: 'gray' },
+} as const
+
 export interface StudentNote {
   id: string
-  note_type: 'PROGRESS' | 'GOAL' | 'INJURY' | 'FEEDBACK' | 'GENERAL'
+  note_type: keyof typeof STUDENT_NOTE_TYPES
   content: string
   is_private: boolean
   created_at: string

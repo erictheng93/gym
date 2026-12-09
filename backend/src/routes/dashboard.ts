@@ -1,3 +1,4 @@
+import { getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { localToday, addDays, addMonths } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { db, members, contracts, payments, checkIns, branches, classSessions } from '../db/index.js';
@@ -6,7 +7,6 @@ import type { Column } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import { smsService } from '../services/sms.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -82,14 +82,13 @@ const createDashboardCheckInStatsSelect = (todayStartIso: string) => ({
 });
 
 app.use('*', requireAuth);
-app.use('*', requireTenant);
+app.use('*', requireTenant, requireNonCoachStaff);
 
 const buildBranchFilter = (column: Column, ids: string[]) =>
   ids.length === 1 ? eq(column, ids[0]) : inArray(column, ids);
 
 // Main dashboard overview
 app.get('/overview', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
 
   const today = new Date();
@@ -99,7 +98,7 @@ app.get('/overview', async (c) => {
   const lastMonthStartDate = new Date(`${addMonths(firstDay, -1)}T00:00:00+08:00`);
 
   // Get branch IDs for tenant
-  const allTenantBranchIds = await getTenantBranchIds(tenantId);
+  const allTenantBranchIds = await getStaffBranchIds(c);
   const branchIds = branchId ? allTenantBranchIds.filter(id => id === branchId) : allTenantBranchIds;
 
   if (branchIds.length === 0) {
@@ -209,11 +208,10 @@ app.get('/sms-coverage', requireRole('super_admin', 'admin'), async (c) => {
 
 // Revenue trend (last 30 days or by month)
 app.get('/revenue-trend', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const period = c.req.query('period') || 'daily'; // 'daily' or 'monthly'
 
-  const allTenantBranchIds = await getTenantBranchIds(tenantId);
+  const allTenantBranchIds = await getStaffBranchIds(c);
   const branchIds = branchId ? allTenantBranchIds.filter(id => id === branchId) : allTenantBranchIds;
 
   if (branchIds.length === 0) {
@@ -283,11 +281,10 @@ app.get('/revenue-trend', async (c) => {
 
 // Today's classes
 app.get('/todays-classes', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const today = localToday();
 
-  const allTenantBranchIds = await getTenantBranchIds(tenantId);
+  const allTenantBranchIds = await getStaffBranchIds(c);
   const branchIds = branchId ? allTenantBranchIds.filter(id => id === branchId) : allTenantBranchIds;
 
   if (branchIds.length === 0) {
@@ -324,11 +321,10 @@ app.get('/todays-classes', async (c) => {
 
 // Recent activities
 app.get('/recent-activities', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const limit = Math.min(Number(c.req.query('limit')) || 10, 50);
 
-  const allTenantBranchIds = await getTenantBranchIds(tenantId);
+  const allTenantBranchIds = await getStaffBranchIds(c);
   const branchIds = branchId ? allTenantBranchIds.filter(id => id === branchId) : allTenantBranchIds;
 
   if (branchIds.length === 0) {
@@ -339,7 +335,7 @@ app.get('/recent-activities', async (c) => {
   const recentCheckIns = await db
     .select(DASHBOARD_RECENT_ACTIVITIES_SELECT)
     .from(checkIns)
-    .innerJoin(members, eq(checkIns.memberId, members.id))
+    .innerJoin(members, and(eq(checkIns.memberId, members.id), inArray(members.branchId, allTenantBranchIds)))
     .innerJoin(branches, eq(checkIns.branchId, branches.id))
     .where(buildBranchFilter(checkIns.branchId, branchIds))
     .orderBy(desc(checkIns.checkInTime))

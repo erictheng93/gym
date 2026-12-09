@@ -6,7 +6,8 @@
  * 點擊後會導向到對應的 OAuth 流程
  */
 
-const { availableProviders, loadingProvider, loginWithProvider } = useSocialAuth()
+const { fetchEnabledProviders, availableProviders, loadingProvider, loginWithProvider } = useSocialAuth()
+onMounted(fetchEnabledProviders)
 
 const handleLogin = (providerId: string) => {
   loginWithProvider(providerId)
@@ -22,7 +23,7 @@ const icons = {
 </script>
 
 <template>
-  <div class="social-login">
+  <div v-if="availableProviders.length" class="social-login">
     <!-- 分隔線 -->
     <div class="divider">
       <span>或使用以下方式登入</span>

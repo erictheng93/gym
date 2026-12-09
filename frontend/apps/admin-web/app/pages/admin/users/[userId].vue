@@ -1,18 +1,6 @@
 <script lang="ts">
-const roleOptions = [
-  { value: 'staff', label: '員工', description: '基本存取權限' },
-  { value: 'coach', label: '教練', description: '教練專屬功能' },
-  { value: 'manager', label: '經理', description: '分店管理權限' },
-  { value: 'admin', label: '管理員', description: '完整系統權限' },
-]
+import { roleOptions, roleLabels } from '~/utils/staff-roles'
 
-const roleLabels: Record<string, string> = {
-  admin: '管理員',
-  manager: '經理',
-  coach: '教練',
-  staff: '員工',
-  super_admin: '超級管理員',
-}
 
 const roleBadge: Record<string, string> = { admin: 'badge-purple', super_admin: 'badge-purple', manager: 'badge-warning', coach: 'badge-teal', staff: 'badge-accent' }
 const roleAvatar: Record<string, string> = { admin: 'avatar--lavender', super_admin: 'avatar--lavender', manager: 'avatar--peach', coach: 'avatar--mint', staff: '' }
@@ -27,6 +15,8 @@ const userDateFormatter = new Intl.DateTimeFormat('zh-TW', {
 </script>
 
 <script setup lang="ts">
+import { newPasswordSchema } from '@gym-nexus/shared/utils'
+import type { StaffRole } from '~/utils/staff-roles'
 /**
  * Admin User Management - Edit Page
  * 編輯使用者頁面
@@ -38,6 +28,9 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
+const { tenantInfo, fetchTenantInfo } = useTenant()
+const minimum = computed(() => tenantInfo.value?.settings?.system?.securitySettings?.passwordMinLength ?? 8)
+onMounted(() => fetchTenantInfo())
 const { confirm } = useConfirm()
 const toast = useToast()
 const { fetchUser, updateUser, deleteUser, resetPassword, fetchAvailableEmployees, isLoading } = useUsers()
@@ -51,7 +44,7 @@ const isLoadingUser = ref(true)
 // Form state
 const formData = ref({
   email: '',
-  role: 'staff' as 'admin' | 'manager' | 'coach' | 'staff',
+  role: 'staff' as StaffRole,
   isActive: true,
   employeeId: '' as string | null
 })
@@ -75,7 +68,7 @@ const loadUser = async () => {
     user.value = result.data
     formData.value = {
       email: result.data.email,
-      role: result.data.role as 'admin' | 'manager' | 'coach' | 'staff',
+      role: result.data.role as StaffRole,
       isActive: result.data.isActive,
       employeeId: result.data.employeeId
     }
@@ -159,8 +152,11 @@ const validatePassword = () => {
 
   if (!newPassword.value) {
     passwordErrors.value.newPassword = '請輸入新密碼'
-  } else if (newPassword.value.length < 8) {
-    passwordErrors.value.newPassword = '密碼至少 8 個字元'
+  } else if (newPassword.value.length < minimum.value) {
+    passwordErrors.value.newPassword = `密碼至少 ${minimum.value} 個字元`
+  } else {
+    const result = newPasswordSchema.safeParse(newPassword.value)
+    if (!result.success) passwordErrors.value.newPassword = result.error.issues[0]!.message
   }
 
   if (newPassword.value !== confirmNewPassword.value) {
@@ -319,7 +315,7 @@ onMounted(async () => {
           <p class="pw-desc">為使用者「{{ user?.email }}」設定新密碼。重設後所有現有工作階段將被登出。</p>
           <div class="field">
             <label class="field__label" for="newPassword">新密碼</label>
-            <input id="newPassword" v-model="newPassword" type="password" class="input" :class="{ 'input--invalid': passwordErrors.newPassword }" placeholder="至少 8 個字元" />
+            <input id="newPassword" v-model="newPassword" type="password" class="input" :class="{ 'input--invalid': passwordErrors.newPassword }" :placeholder="`${minimum}–72 個字元，須含大小寫字母與數字`" />
             <span v-if="passwordErrors.newPassword" class="field__error">{{ passwordErrors.newPassword }}</span>
           </div>
           <div class="field" style="margin-top: 16px">

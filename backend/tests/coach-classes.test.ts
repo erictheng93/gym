@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
@@ -9,13 +9,13 @@ import {
   members,
   contracts,
   contractLogs,
-  classRecords,
+  classRecords, notifications,
   users, employees, jobTitles, classes,
 } from '../src/db/index.js';
 import {
   createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
-  getCoachToken,
+  getCoachToken, authRequest,
   TEST_COACH_SESSION_ID,
   TEST_COACH_CLASS_ID,
   TEST_COACH_EMPLOYEE_ID,
@@ -31,6 +31,7 @@ import {
   TEST_COUNT_PLAN_ID,
   TEST_CONTRACT_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Coach Profile, Schedule & Classes API Tests
@@ -44,7 +45,7 @@ import {
 //   POST /api/coach/classes/:id/attendance - Mark attendance (booking ID)
 //   POST /api/coach/classes/:id/cancel    - Cancel class (session ID)
 
-const todayStr = new Date().toISOString().split('T')[0];
+const todayStr = localToday(new Date());
 const MISSING_ID = '00000000-0000-4000-8000-ffffffffffff';
 
 async function makeCoachRequest(path: string, options: RequestInit = {}) {
@@ -131,6 +132,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
 
   let otherUserId: string;
   beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${todayStr}T11:00:00+08:00`) });
     await createCoachIsolationFixtures();
     const [user] = await db.insert(users).values({ email: 'coach@other-gym.test', passwordHash: 'unused',
       role: 'staff', tenantId: TEST_TENANT_B_ID }).returning();
@@ -151,6 +153,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
     await db.update(employees).set({ userId: null }).where(eq(employees.id, TEST_EMPLOYEE_B_ID));
     await db.delete(users).where(eq(users.id, otherUserId));
     await cleanupCoachTestFixtures();
+    vi.useRealTimers();
   });
 
   // ===========================================================================
@@ -454,7 +457,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(stored.bookingStatus).toBe('CONFIRMED');
     });
 
-    it('deducts the configured class cost exactly once and logs it', async () => {
+    it('caps a legacy multi-credit class at one credit and logs it once', async () => {
       await db.update(classes).set({ countDeduction: 2 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
       const member = await createMember();
       const contract = await createCountContract(member.id, 'C-CLS-COUNT-1');
@@ -474,17 +477,17 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(concurrent.map(response => response.status)).toEqual([200, 200]);
 
       const [afterFirst] = await db.select().from(contracts).where(eq(contracts.id, contract.id));
-      expect(afterFirst.remainingCounts).toBe(3);
+      expect(afterFirst.remainingCounts).toBe(4);
       const [bookingRow] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
       expect(bookingRow.countDeducted).toBe(true);
       const logs = await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id));
       expect(logs).toHaveLength(1);
-      expect(logs[0]).toMatchObject({ logType: 'CLASS_USED', daysAffected: 2 });
+      expect(logs[0]).toMatchObject({ logType: 'CLASS_USED', daysAffected: 1 });
 
       // Marking the same booking again must not deduct a second class
       expect((await attend()).status).toBe(200);
       const [afterSecond] = await db.select().from(contracts).where(eq(contracts.id, contract.id));
-      expect(afterSecond.remainingCounts).toBe(3);
+      expect(afterSecond.remainingCounts).toBe(4);
 
       await db.update(classes).set({ countDeduction: 4 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
       const correction = () => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
@@ -496,7 +499,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
       const [corrected] = await db.select().from(bookings).where(eq(bookings.id, booking.id));
       expect(corrected).toMatchObject({ bookingStatus: 'NO_SHOW', countDeducted: false, deductedCounts: 0, attendedAt: null });
       expect((await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id)))
-        .map(log => [log.logType, log.daysAffected]).sort()).toEqual([['CLASS_REFUND', 2], ['CLASS_USED', 2]]);
+        .map(log => [log.logType, log.daysAffected]).sort()).toEqual([['CLASS_REFUND', 1], ['CLASS_USED', 1]]);
       expect((await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, { method: 'POST',
         headers: { 'Idempotency-Key': key }, body: JSON.stringify({ attended: false }) })).status).toBe(409);
       await db.update(classes).set({ countDeduction: 1 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
@@ -561,6 +564,17 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, TEST_CONTRACT_ID))).toHaveLength(0);
     });
 
+    it('rejects first roll call before the window opens', async () => {
+      const [session] = await db.insert(classSessions).values({ classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID,
+        instructorId: TEST_COACH_EMPLOYEE_ID, sessionDate: todayStr, startTime: '14:05', endTime: '15:05', maxCapacity: 2 }).returning();
+      const booking = await createBooking({ sessionId: session.id, memberId: TEST_MEMBER_ID });
+      const result = await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended: true }),
+      });
+      expect(result.status).toBe(400);
+      expect((await result.json()).error).toContain('30 分鐘');
+    });
+
     it('rejects both attendance states for a future session', async () => {
       const [session] = await db.insert(classSessions).values({ classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID,
         instructorId: TEST_COACH_EMPLOYEE_ID, sessionDate: '2099-12-25', startTime: '10:00', endTime: '11:00', maxCapacity: 2 }).returning();
@@ -570,7 +584,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
           method: 'POST', body: JSON.stringify({ attended }),
         });
         expect(res.status).toBe(400);
-        expect((await res.json()).error).toContain('未來');
+        expect((await res.json()).error).toContain('點名開放時間');
       }
       expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus).toBe('CONFIRMED');
     });
@@ -662,6 +676,59 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(row.sessionStatus).toBe('SCHEDULED');
     });
 
+    it('completes an overdue session after all attendance is recorded', async () => {
+      const [session] = await db.insert(classSessions).values({
+        classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID, instructorId: TEST_COACH_EMPLOYEE_ID,
+        sessionDate: todayStr, startTime: '07:30', endTime: '08:30', maxCapacity: 2,
+      }).returning();
+      const present = await createBooking({ sessionId: session.id, memberId: TEST_MEMBER_ID });
+      const absent = await createBooking({ sessionId: session.id, memberId: (await createMember()).id });
+      const complete = () => makeCoachRequest(`/api/coach/classes/${session.id}/complete`, { method: 'POST' });
+      expect((await complete()).status).toBe(409);
+      const mark = (id: string, attended: boolean) => makeCoachRequest(`/api/coach/classes/${id}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended }),
+      });
+      expect((await mark(present.id, true)).status).toBe(400);
+      const staffMark = (id: string, attended: boolean) => authRequest(`/api/bookings/${id}/attend`, {
+        method: 'POST', body: JSON.stringify({ attended }),
+      });
+      expect((await staffMark(present.id, true)).status).toBe(200);
+      expect((await complete()).status).toBe(409);
+      expect((await staffMark(absent.id, false)).status).toBe(200);
+      expect((await complete()).status).toBe(200);
+      expect((await complete()).status).toBe(200);
+      const [saved] = await db.select().from(classSessions).where(eq(classSessions.id, session.id));
+      expect(saved.sessionStatus).toBe('COMPLETED');
+    });
+
+    it('keeps roll-call notes and refunds the charged class once on cancellation', async () => {
+      const member = await createMember();
+      const contract = await createCountContract(member.id, 'C-CANCEL-REFUND');
+      const [session] = await db.insert(classSessions).values({
+        classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID, instructorId: TEST_COACH_EMPLOYEE_ID,
+        sessionDate: todayStr, startTime: '09:05', endTime: '10:05', maxCapacity: 2,
+      }).returning();
+      const booking = await createBooking({ sessionId: session.id, memberId: member.id, contractId: contract.id });
+      await db.update(classes).set({ requiresCount: true, countDeduction: 2 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
+      try {
+        const mark = await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
+          method: 'POST', body: JSON.stringify({ attended: true, notes: '點名備註' }),
+        });
+        expect(mark.status).toBe(200);
+        const [record] = await db.select().from(classRecords).where(eq(classRecords.bookingId, booking.id));
+        expect(record.coachNotes).toBe('點名備註');
+        const cancel = () => makeCoachRequest(`/api/coach/classes/${session.id}/cancel`, {
+          method: 'POST', body: JSON.stringify({ reason: '課程取消測試' }),
+        });
+        expect((await cancel()).status).toBe(200);
+        expect((await cancel()).status).toBe(400);
+        const [saved] = await db.select().from(contracts).where(eq(contracts.id, contract.id));
+        expect(saved.remainingCounts).toBe(contract.remainingCounts);
+      } finally {
+        await db.update(classes).set({ requiresCount: false, countDeduction: 1 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
+      }
+    });
+
     it('cancels confirmed and waiting bookings and clears both counters', async () => {
       const member = await createMember();
       const confirmed = await createBooking({
@@ -693,9 +760,14 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(cancelledBooking.bookingStatus).toBe('CANCELLED');
       expect(cancelledBooking.cancelReason).toContain('Personal emergency');
 
-      // Already-attended bookings keep their status
+      const notices = await db.select().from(notifications)
+        .where(inArray(notifications.referenceId, [confirmed.id, waiting.id]));
+      expect(notices.map(notice => notice.targetMemberId).sort()).toEqual([member.id, waitingMember.id].sort());
+      expect(notices.every(notice => notice.message?.includes('Personal emergency'))).toBe(true);
+
+      // Already-attended bookings also become cancelled.
       const [attendedBooking] = await db.select().from(bookings).where(eq(bookings.id, TEST_BOOKING_ID));
-      expect(attendedBooking.bookingStatus).toBe('ATTENDED');
+      expect(attendedBooking.bookingStatus).toBe('CANCELLED');
     });
 
     it('without reason should return 400', async () => {
@@ -727,8 +799,8 @@ describe('Coach Profile, Schedule & Classes API', () => {
         branchId: TEST_BRANCH_ID,
         instructorId: TEST_COACH_EMPLOYEE_ID,
         sessionDate: todayStr,
-        startTime: '14:00',
-        endTime: '15:00',
+        startTime: '14:15',
+        endTime: '15:15',
         maxCapacity: 1,
         currentCount: 0,
         waitlistCount: 0,

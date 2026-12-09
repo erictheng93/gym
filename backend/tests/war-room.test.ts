@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { hash } from '@node-rs/argon2';
+import { lucia } from '../src/auth/lucia.js';
 import app from '../src/app.js';
-import { db, tenants, branches, users, sessions, members, membershipPlans, contracts, payments, checkIns } from '../src/db/index.js';
+import { db, tenants, branches, employees, jobTitles, users, sessions, members, membershipPlans, contracts, contractLogs, files, payments, checkIns, leads, campaigns, coupons, couponUsages, salaryRecords, performanceReviews } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // War room + member analytics (/api/admin/dashboard|analytics|reports).
@@ -25,6 +26,11 @@ const ADMIN = id();
 const COACH = id();
 const STAFF = id();
 const MANAGER = id();
+const MANAGER_EMPLOYEE = id();
+const MANAGER_TITLE = id();
+const OTHER_EMPLOYEE = id();
+const OTHER_REVIEW = id();
+const OTHER_SALARY = id();
 const PLAN_TIME = id();
 const PLAN_COUNT = id();
 const PLAN_X = id();
@@ -87,6 +93,25 @@ beforeAll(async () => {
     { id: STAFF, email: `wr-staff-${suffix}@test.test`, passwordHash, role: 'staff', tenantId: W, isActive: true, emailVerified: true },
     { id: MANAGER, email: `wr-manager-${suffix}@test.test`, passwordHash, role: 'manager', tenantId: W, isActive: true, emailVerified: true },
   ]);
+  await db.insert(jobTitles).values({
+    id: MANAGER_TITLE, name: '店長', code: 'MANAGER', tenantId: W,
+    permissionsConfig: {
+      members: { read: true, update: true }, contracts: { read: true }, payments: { read: true },
+      employees: { read: true }, hr: { read: true, update: true }, reports: { read: true }, checkin: { read: true },
+    },
+  });
+  await db.insert(employees).values({
+    id: MANAGER_EMPLOYEE, fullName: '測試店長', employeeCode: `mgr-${suffix}`, branchId: W1,
+    tenantId: W, jobTitleId: MANAGER_TITLE, employmentType: 'FULL_TIME', hireDate: localToday(), userId: MANAGER,
+  });
+  await db.update(users).set({ employeeId: MANAGER_EMPLOYEE }).where(eq(users.id, MANAGER));
+  await db.insert(employees).values({
+    id: OTHER_EMPLOYEE, fullName: '他店員工', employeeCode: `other-${suffix}`, branchId: W2,
+    tenantId: W, jobTitleId: MANAGER_TITLE, employmentType: 'FULL_TIME', hireDate: today,
+  });
+  await db.insert(salaryRecords).values({ id: OTHER_SALARY, employeeId: OTHER_EMPLOYEE,
+    branchId: W2, tenantId: W, period: today.slice(0, 7), baseSalary: '30000', netSalary: '30000' });
+  await db.insert(performanceReviews).values({ id: OTHER_REVIEW, employeeId: OTHER_EMPLOYEE, tenantId: W, reviewPeriod: today.slice(0, 7) });
   await db.insert(membershipPlans).values([
     { id: PLAN_TIME, name: '月費方案', code: `T${suffix}`, planType: 'TIME_BASED', durationMonths: 1, price: '1000', tenantId: W },
     { id: PLAN_COUNT, name: '堂數方案', code: `C${suffix}`, planType: 'COUNT_BASED', classCounts: 10, price: '2000', tenantId: W },
@@ -131,7 +156,7 @@ beforeAll(async () => {
   ]);
 
   adminToken = await login(`wr-admin-${suffix}@test.test`);
-  coachToken = await login(`wr-coach-${suffix}@test.test`);
+  coachToken = (await lucia.createSession(COACH, {})).id;
   staffToken = await login(`wr-staff-${suffix}@test.test`);
   managerToken = await login(`wr-manager-${suffix}@test.test`);
 });
@@ -143,6 +168,9 @@ afterAll(async () => {
   await db.delete(members).where(inArray(members.id, memberIds));
   await db.delete(membershipPlans).where(inArray(membershipPlans.tenantId, tenantIds));
   await db.delete(sessions).where(inArray(sessions.userId, userIds));
+  await db.update(users).set({ employeeId: null }).where(eq(users.id, MANAGER));
+  await db.delete(employees).where(inArray(employees.id, [MANAGER_EMPLOYEE, OTHER_EMPLOYEE]));
+  await db.delete(jobTitles).where(eq(jobTitles.id, MANAGER_TITLE));
   await db.delete(users).where(inArray(users.id, userIds));
   await db.delete(branches).where(inArray(branches.id, branchIds));
   await db.delete(tenants).where(inArray(tenants.id, tenantIds));
@@ -167,7 +195,7 @@ describe('access', () => {
   });
 
   it.each(ENDPOINTS)('%s is closed to coach and staff', async (path) => {
-    expect((await get(path, coachToken)).status).toBe(403);
+    expect((await get(path, coachToken)).status).toBe(401);
     expect((await get(path, staffToken)).status).toBe(403);
   });
 
@@ -176,11 +204,83 @@ describe('access', () => {
     expect((await get(path, adminToken)).status).toBe(200);
   });
 
-  it('a manager sees every branch of the tenant (managers are not branch-scoped elsewhere)', async () => {
+  it('limits the manager to their own branch across dashboard, members, contracts and payments', async () => {
     const k = await getJson('/api/admin/dashboard/kpis?period=today', managerToken);
-    expect(k.revenue.today).toBe(1500);
-    expect(k.revenue.by_branch).toHaveLength(2);
+    expect(k.revenue.today).toBe(1000);
+    expect(k.revenue.by_branch).toHaveLength(1);
+    expect((await get(`/api/members/${M3}`, managerToken)).status).toBe(404);
+    expect((await get(`/api/contracts/${C2}`, managerToken)).status).toBe(404);
+    const patch = await app.request(`/api/members/${M3}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json', 'X-Branch-Id': W2 },
+      body: JSON.stringify({ fullName: '跨店改名' }),
+    });
+    expect(patch.status).toBe(404);
+    expect((await get('/api/payments', coachToken)).status).toBe(401);
+    expect((await get('/api/contracts', coachToken)).status).toBe(401);
   });
+});
+
+it('lets the manager read and adjust a local colleague’s pay and protects other branches', async () => {
+  const [local] = await db.insert(employees).values({
+    fullName: '同店員工', employeeCode: `local-${suffix}`, tenantId: W, branchId: W1,
+    jobTitleId: MANAGER_TITLE, employmentType: 'FULL_TIME', hireDate: today, basicSalary: '34000',
+  }).returning({ id: employees.id });
+  const [pay] = await db.insert(salaryRecords).values({ employeeId: local!.id, tenantId: W,
+    branchId: W1, period: today.slice(0, 7), baseSalary: '34000', netSalary: '34000' }).returning({ id: salaryRecords.id });
+  try {
+    expect(Number((await getJson(`/api/employees/${local!.id}`, managerToken)).data.basicSalary)).toBe(34000);
+    expect((await get(`/api/employees/${OTHER_EMPLOYEE}`, managerToken)).status).toBe(404);
+    expect((await get(`/api/payroll/salary-records/${pay!.id}`, managerToken)).status).toBe(200);
+    expect((await get(`/api/payroll/salary-records/${OTHER_SALARY}`, managerToken)).status).toBe(404);
+    const adjust = (id: string) => app.request(`/api/payroll/salary-records/${id}`, { method: 'PATCH',
+      headers: { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ bonus: 20 }) });
+    expect((await adjust(pay!.id)).status).toBe(200);
+    expect((await adjust(OTHER_SALARY)).status).toBe(404);
+  } finally {
+    await db.delete(salaryRecords).where(eq(salaryRecords.id, pay!.id));
+    await db.delete(employees).where(eq(employees.id, local!.id));
+  }
+});
+
+it('limits marketing leads, exports and campaign results to the employee branch', async () => {
+  const [own, other] = await db.insert(campaigns).values([W1, W2].map(branchId =>
+    ({ branchId, name: branchId, startDate: today, endDate: today, tenantId: W }))).returning({ id: campaigns.id });
+  const [first, second] = await db.insert(leads).values([
+    { branchId: W1, campaignId: own!.id, assignedToId: OTHER_EMPLOYEE, fullName: 'Local lead' },
+    { branchId: W2, campaignId: own!.id, fullName: 'Other branch lead' },
+  ]).returning({ id: leads.id });
+  const [coupon] = await db.insert(coupons).values({ tenantId: W, code: suffix, name: '共用優惠',
+    discountType: 'FIXED', discountValue: '10', validFrom: today, validUntil: today }).returning({ id: coupons.id });
+  await db.insert(couponUsages).values([
+    { couponId: coupon!.id, contractId: C1, memberId: M1, discountAmount: '10' },
+    { couponId: coupon!.id, contractId: C2, memberId: M3, discountAmount: '20' },
+  ]);
+  await db.update(users).set({ role: 'marketing' }).where(eq(users.id, MANAGER));
+  try {
+    const headers = { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json', 'X-Branch-Id': W2 };
+    expect((await getJson(`/api/leads/${first!.id}`, managerToken)).data.assignedTo).toBeNull();
+    expect((await app.request(`/api/leads/${second!.id}`, { method: 'DELETE', headers })).status).toBe(404);
+    expect((await app.request(`/api/leads/${first!.id}`, { method: 'PATCH', headers, body: JSON.stringify({ branchId: W2 }) })).status).toBe(403);
+    const exportRes = await app.request('/api/leads/export', { headers });
+    expect(exportRes.status).toBe(200);
+    const csv = await exportRes.text();
+    expect(csv).toContain('Local lead');
+    expect(csv).not.toContain('Other branch lead');
+    expect((await get(`/api/campaigns/${other!.id}/results`, managerToken)).status).toBe(404);
+    const result = await getJson(`/api/campaigns/${own!.id}/results`, managerToken);
+    expect(result.data.leads).toBe(1);
+    const list = await getJson('/api/coupons', managerToken);
+    expect(list.data.find((c: { id: string }) => c.id === coupon!.id)?.usageCount).toBe(1);
+    const detail = await getJson(`/api/coupons/${coupon!.id}`, managerToken);
+    expect(detail.data.stats).toEqual({ totalUsage: 1, totalDiscount: 10 });
+    expect((await get(`/api/members?branchId=${W2}`, managerToken)).status).toBe(403);
+  } finally {
+    await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER));
+    await db.delete(coupons).where(eq(coupons.id, coupon!.id));
+    await db.delete(leads).where(inArray(leads.id, [first!.id, second!.id]));
+    await db.delete(campaigns).where(inArray(campaigns.id, [own!.id, other!.id]));
+  }
 });
 
 it('scopes live counters to the requested tenant branch', async () => {
@@ -398,3 +498,93 @@ describe('GET /api/admin/reports/member-growth', () => {
     expect((await get('/api/admin/reports/member-growth?days=abc')).status).toBe(400);
   });
 });
+
+it.each([
+  [`/api/members/${M3}`, { fullName: '測試更名' }],
+  [`/api/contracts/${C2}`, { notes: '修改合約' }],
+  [`/api/payroll/salary-records/${OTHER_SALARY}`, { bonus: 10 }],
+  [`/api/performance/reviews/${OTHER_REVIEW}`, { score: 10 }],
+] as const)('protects same-tenant records from another branch manager at %s', async (path, changes) => {
+  const before = await getJson(path);
+  const headers = { Authorization: `Bearer ${managerToken}`, 'X-Branch-Id': W2, 'Content-Type': 'application/json' };
+  expect([403, 404]).toContain((await app.request(path, { headers })).status);
+  expect([403, 404]).toContain((await app.request(path, { method: 'PATCH', headers, body: JSON.stringify(changes) })).status);
+  expect(await getJson(path)).toEqual(before);
+});
+
+it.each([
+  ['POST', '/api/members', { branchId: W2, fullName: '分店測試', phone: '0921123123' }],
+  ['PATCH', `/api/members/${M1}`, { branchId: W2 }],
+  ['POST', '/api/contracts', { branchId: W2, memberId: M1, planId: PLAN_TIME, totalAmount: 1000, startDate: today }],
+] as const)('rejects a manager assigning another branch on %s %s', async (method, path, data) => {
+  const headers = { Authorization: `Bearer ${managerToken}`, 'X-Branch-Id': W2, 'Content-Type': 'application/json' };
+  expect((await app.request(path, { method, headers, body: JSON.stringify(data) })).status).toBe(403);
+});
+
+it('applies the manager branch to documents, reports, exports and contract history', async () => {
+  const headers = { Authorization: `Bearer ${managerToken}`, 'X-Branch-Id': W2 };
+  const request = (path: string) => app.request('/api/' + path, { headers });
+  const [foreignPayment] = await db.select({ id: payments.id }).from(payments).where(eq(payments.contractId, C2));
+  const [log] = await db.insert(contractLogs).values({ contractId: C2, logType: 'EXTEND', branchId: W2, tenantId: W }).returning();
+  try {
+    for (const path of [
+      `pdf/contracts/${C2}/pdf`, `pdf/invoices/${foreignPayment.id}/pdf`,
+      `contract-logs/${log.id}`, `contract-logs/contract/${C2}`,
+      `reports/revenue?branch_id=${W2}`, `reports/revenue/export?branchId=${W2}`,
+      `contracts/export?branchId=${W2}`, `members/export?branchId=${W2}`,
+    ]) expect([403, 404], path).toContain((await request(path)).status);
+    for (const path of ['reports/contract-expiry', 'reports/contract-expiry/export', 'members/export', 'contracts/export']) {
+      const response = await request(path);
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(body, path).toContain('王小明');
+      expect(body, path).not.toContain('林小美');
+    }
+    expect((await (await request('contract-logs')).json()).data.map((r: { id: string }) => r.id)).not.toContain(log.id);
+
+    await db.update(members).set({ branchId: W2 }).where(eq(members.id, M1));
+    expect((await request(`pdf/contracts/${C1}/pdf`)).status).toBe(404);
+    for (const path of ['reports/contract-expiry', 'reports/contract-expiry/export', 'contracts/export', `contracts/${C1}`, 'payments', 'payments/export', 'check-ins',
+      'admin/dashboard/contract-alerts', 'admin/dashboard/export?type=revenue&format=json', 'dashboard/recent-activities']) {
+      const response = await request(path);
+      expect(response.status).toBe(200);
+      expect(await response.text(), path).not.toContain('王小明');
+    }
+  } finally {
+    await db.update(members).set({ branchId: W1 }).where(eq(members.id, M1));
+    await db.delete(contractLogs).where(eq(contractLogs.id, log.id));
+  }
+});
+
+it('scopes file lists, storage totals, downloads and mutations to the owning branch', async () => {
+  const ids = [id(), id(), id()];
+  await db.insert(files).values([W1, W2, null].map((branchId, i) => ({
+    id: ids[i], branchId, tenantId: W, filename: 'branch-test', storageKey: ids[i]!, size: 4,
+  })));
+  const headers = { Authorization: `Bearer ${managerToken}`, 'X-Branch-Id': W2, 'Content-Type': 'application/json' };
+  try {
+    const listed = await (await app.request('/api/files', { headers })).json();
+    expect(listed.data.map((f: { id: string }) => f.id)).toEqual([ids[0]]);
+    expect((await getJson('/api/files/stats', managerToken)).data.totalSizeBytes).toBe(4);
+    for (const fileId of ids.slice(1)) {
+      const path = `/api/files/${fileId}`;
+      expect((await get(path)).status).toBe(200);
+      expect((await app.request(path, { headers })).status).toBe(404);
+      expect((await app.request(path + '/download', { headers })).status).toBe(404);
+      expect((await app.request(path, { headers, method: 'PATCH', body: JSON.stringify({ title: 'changed' }) })).status).toBe(404);
+      expect((await app.request(path, { headers, method: 'DELETE' })).status).toBe(404);
+    }
+  } finally {
+    await db.delete(files).where(inArray(files.id, ids));
+  }
+});
+
+it.each([{ targetMemberId: M3 }, { targetEmployeeId: OTHER_EMPLOYEE }, { targetMemberId: MX }])(
+  'rejects notification recipients outside the sending branch', async target => {
+    const response = await app.request('/api/notifications', {
+      method: 'POST', headers: { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ branchId: W1, notificationType: 'system', title: '更新', message: '測試', ...target }),
+    });
+    expect(response.status).toBe(404);
+  },
+);

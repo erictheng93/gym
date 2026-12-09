@@ -1,0 +1,62 @@
+# R3 UI acceptance audit (admin-web :3201, member-app :3202, API :8256, DB gym_nexus_qa)
+Scripts, screenshots, logs: `/private/tmp/claude-501/s/467711425742/scratchpad/r3-ui/` (shots/, out/, *.mjs). Labels: REPRODUCED = seen 2+ times; ONCE = seen once; CODE = code-read only.
+Fixtures I created (all tagged QA-UI-): members QA-UI-A/B/C/C2/D/T2.../密碼會員 (qa-ui-pw@example.test), leads, contract C2026000008 (DRAFT), staff user qa-ui-fd@example.test (role staff, front-desk employee 吳佳琪), 4 class sessions (room QA-UI-room, one booked/cancelled), settings changed and restored. Seed row 林柏宏 name edited and restored.
+
+## Verdicts
+| Item | Verdict | Evidence (short) |
+|---|---|---|
+| B2 member edit seed with dashed phone | FIXED | Edit 林柏宏 (0988-101-101) saved, redirect to detail, persisted on reload; DB phone becomes 0988101101. Create: 0954818611, 0912-548-186, +886915481863, "0933 548 186" all accepted and normalised. Duplicate (plain/dashed/+886 of a seed phone) -> 409 `此電話已由其他會員使用`. Short/letters -> inline `請輸入有效的電話號碼（8-15 位數字）`. See bugs 4, 5. |
+| B3 signature without R2 | PARTIAL | No local fallback. UI wizard creates the draft, signature POST 503 `簽名上傳失敗：檔案儲存服務未設定或暫時無法使用` (toast, readable), draft page says 尚未簽名, 啟用合約 disabled. Meets the "clear message" alternative but a front desk can never activate a contract on a stack without storage (payments/new only lists ACTIVE contracts, so no payment either). MinIO path not testable: none on QA stack. |
+| B4 header | FIXED | admin `/checkin`: `permissions-policy: camera=(self), microphone=(), geolocation=(self)`; member-app: `camera=()` (fine, member does not scan). |
+| B4 member QR scanned by admin camera | FIXED | Chromium fake camera fed with a screenshot of member-app's real QR: admin QrScanner (jsQR) decoded it, POST /api/check-ins 201 `入場成功`, member row appears in 今日入場紀錄 (count 10), contract credits unchanged (no deduction). Replay of same token -> 409 `QR Code 已使用，請會員重新產生入場碼` (QR_REPLAY, readable on page); token older than 30 s -> 400 `QR Code 已過期，請會員重新產生入場碼` shown on page. Member already in today -> `會員今日已入場` panel. member-app home shows QR with 30 s ring + 重新整理. |
+| B4 desk QR (admin shows, member scans) | PARTIAL / REGRESSED in practice | NB: actual design is the reverse of the brief: admin `DeskEntryQr` (出示分店入場碼) shows a branch QR -> URL `<MEMBER_APP_URL>/entry#token`; member's phone opens it. Works via in-app navigation (確認入場 -> `入場成功`, check-in row ENTRY/QR_CODE, credits unchanged). Expiry (30 s) shows `入場碼已過期，請重新產生` on admin. But a direct load of `/entry` (what a phone camera does) hangs on `載入中...` forever: bug 1. QR host comes from env MEMBER_APP_URL (default :3002 = user's server; QA stack not configured). API: garbage -> `INVALID_QR`, expired -> `QR_EXPIRED`, repeat same day -> `會員今日已入場` (token is not single-use). |
+| B5 system settings | PARTIAL | Every field saved (PATCH /api/tenant/settings 200), reload shows same values, stored in `tenants.settings->'system'` (JSONB, groups generalSettings/notificationSettings/securitySettings/businessSettings). Out-of-range (密碼最小長度 99) accepted (200). NOTHING reads these values: grep of backend/src and frontend finds no consumer (CODE); behaviours (session timeout, lockout, password rules, cross-branch entry, contract signature, reminders) follow hard-coded policy. Only hint: subtitle `帳號安全與入場規則依現行系統政策執行`; switches/numbers look live, no per-field "not applied" note. Dates/currency/language also unused. |
+| B6 tablet menu 1024/820 | FIXED | Rail icons open a palette dialog; all 10 人資, 3 行銷, 5 系統 children reach real pages at both widths, no 404 (log in out). |
+| B7 change password | FIXED | Rules shown (8-72, digit, upper+lower) = backend Zod. Weak/no-upper/no-digit/mismatch: submit disabled. Wrong current -> 401 `目前密碼錯誤` toast. Success -> 200, old password 401, new 200. Forgot-password: 200 generic message, hash stored; reset with bogus token -> `重設連結無效或已過期`; client rules match backend. Success reset NOT drivable (token only in e-mail). Toast shown 3x (dup, cosmetic). |
+| B8 offline | FIXED | Workout with exercise row and empty calories, plus measurement queued offline (`已排入待同步`), IDB pending_requests=2, no clone error; after reconnect POST workouts 201 + measurements 201, DB 1 row each, extra online/visibility triggers added none. Calories stored NULL. Offline booking cancel: card shows 已取消 offline, one DELETE 200 on reconnect, DB cancelled, still 已取消 after reload. Dev mode, no SW; offline page reload not tested. |
+| B16 waitlist | PARTIAL | 0-credit/no-contract member: modal offers 加入候補 but API refuses `沒有有效合約，無法預約課程` (readable, button still misleading). Position consistent member/admin (1,2) and after promotion (member1 cancelled -> member3 CONFIRMED, member4 live position 1 in both; DB column waitlist_position stays 2). Promotion-failure notice not driven. Credit order rule unchanged (latest end date). |
+| B17 cancel | NOT FIXED vs decision 21 | Booking 15 min before class: card shows `已過線上取消期限，請洽櫃台。`, no cancel button; API DELETE -> 400 `課程開始前 2 小時內無法取消`. Decision 21 says all cancellations allowed, never deduct. No explicit deadline time shown, only that sentence. Waitlist leave before class works (confirm dialog -> 200 `取消成功`). |
+| B20 | FIXED | Member create/edit whitespace name -> inline `姓名至少需要 2 個字` / API 400 `姓名至少 2 個字元`; lead whitespace name `請輸入姓名`, short phone `請輸入有效的電話號碼`; check-in refusals readable: suspended `會員狀態無法入場` (MEMBER_INACTIVE), expired same, no active contract `此會員目前沒有生效中的合約，系統不允許入場。`. No ZodError / "400 Bad Request" text seen. Not tested: no-credits (no such seed row), paused-contract-with-active-member (seed paused members are SUSPENDED). Lead API errors are generic `欄位格式有誤`. Member profile edit with whitespace name (UI sends full_name) -> 200 no change, no message (bug 8). |
+| B22 | FIXED | Member login has no social buttons (`/api/member/oauth/providers` = []); no LINE text on notifications/security pages or admin member/settings pages. |
+| A4 UI | FIXED | After cancelling C2026000001 via UI the payments/new contract dropdown has no contract; API 400 `僅限有效合約收款`. |
+| A3 UI | FIXED | 1500 on 1000 balance -> 400 `收款金額不得超過合約未付金額` toast (plus generic `建立收款紀錄失敗` toast), DB unchanged. |
+| A2 coach STAFF in admin-web | NOT FIXED | coach.chen@gym.com logs into admin-web (API 200 role staff, job title COACH), sees full menu, every data call 403 (see bug 2). Decision 13 not implemented at login. |
+| A2/A1 manager (TPE, TXG) | PARTIAL | Lists scoped: TPE members 67/contracts 20/payments 35/branches 1/employees 10 (own branch, basicSalary visible = decision 12); TXG 9/6/13/1/10, leads+campaigns TXG 0, no other-branch rows; HQ admin sees all (members 97, contracts 32...). Roles in DB: admin, manager, staff, coach, hr, marketing, vice_manager, super_admin (not the 7 of decision 10 by name). Bugs 3, 9. |
+| A2 staff (front desk) | REGRESSED | Bug 3. |
+
+## Regression sweep
+Admin-web, HQ admin, 1440/1024/820 px, every route in navigation plus detail/edit/new per module (73 routes each, out/sweep-admin-*.txt, shots/sweep-*):
+| Page | Result |
+|---|---|
+| all 73 routes | load, no crash, no blank lists (members 97, contracts, payments 67, classes 5, bookings 143, leads, employees, payroll, performance, campaigns all with data). |
+| /hr/employees/new, /hr/job-titles/new, /hr/attendance | console error `Hydration completed but contains mismatches` (S4, all widths) |
+| /admin/tenants (HQ admin) | 403 GET /api/admin/tenants + console error (platform-only API behind visible menu path) |
+| /admin/roles, /hr/makeup, /leads/[id], /hr/performance/[id] | empty-state text only (data absent / expected) |
+Manager TPE (1440): same 73 routes; 403 on /classes, /classes/bookings, /classes/[id](+edit) (權限不足), /admin/users, /admin/roles, /admin/tenants; /hr/payroll empty (API /payroll/salary-records 403 for manager - Question 2).
+Front desk (staff): 403 on /api/branches, /api/tenant, /api/membership-plans, /api/employees, /api/dashboard/overview on nearly every page (out/sweep-fd-1440.txt).
+Member-app (member1, 390x844, 31 routes incl. detail/new/auth pages): / , bookings, contracts, entry (client-nav only), fitness (+goals list/new/detail, measurements list/new, workouts list/new/detail), profile (+checkins, issues list/new/detail, notifications, payments, security, support), login, forgot/reset/complete-profile/callback, 404: all render, no console errors, no raw ZodError. /entry direct load hangs (bug 1). Exercised: goals all 5 types create 201 (減重/增肌/體態雕塑/健康維持/其他), goal update (bug 7), booking book/cancel, measurements 7/30/90 tabs (render; <2 points shows `需要至少 2 筆數據`), future-date measurement -> `測量日期不可晚於今天`, issue report (short text -> `請詳細描述問題（至少 10 字）`, valid -> 201), profile edit, notifications page.
+
+## New bugs
+1. S2 REPRODUCED (8x): member-app `/entry` direct load never leaves `載入中...` (authed or not). Repro: open `http://localhost:3202/entry#<token>` in a fresh tab/phone camera. Cause (CODE): `pages/entry.vue` has no `definePageMeta({middleware:'auth'})`; `layouts/default.vue` shows the loader while `isAuthChecking` (initial true, `useAuthSession.ts:110`); only entry.vue's own `onMounted` calls checkAuth, which never runs because the slot is not rendered. Works only after in-app navigation. Breaks the desk-QR flow for real members. Also a second scan in the same SPA session keeps the old `入場成功`.
+2. S2 REPRODUCED: coach account can log into admin-web (decision 13). Repro: admin-web login coach.chen@gym.com / coach123 -> dashboard with full sidebar, toast `載入儀表板資料失敗`.
+3. S2 REPRODUCED: front-desk `staff` (FRONT job title, config has only checkin/members/payments/contracts) gets 403 on GET /api/branches, /membership-plans, /tenant, /employees; /contracts/new plan+branch dropdowns empty and /members/new branch dropdown empty with toasts `載入分店資料失敗`/`載入方案資料失敗`, so a front desk cannot create members or contracts. Cause (CODE): `middleware/staff-permissions.ts:63-66` denies when a policy exists and the module key (plans, branches, employees) is missing. Repro: log in qa-ui-fd@example.test / QaUiFront123, open /contracts/new. Same menu shows 員工管理, 使用者管理, 系統設定 (menu not role-aware).
+4. S3 REPRODUCED (UI+API): phone `886915481864` (no plus) is stored verbatim and coexists with `0915481864` (uniqueness/normalisation bypass).
+5. S4 duplicate-phone UX: specific message only in a transient toast; the persistent form banner says generic `建立會員失敗，請檢查輸入資料`. Landline `02-2345-6789` returned 409 dup (someone holds 0223456789) with the same generic banner.
+6. S3 manager cannot use classes: manager job title config has no `classes` key -> /classes, /classes/bookings, /classes/[id] show 權限不足 while 課程管理 stays in the menu. Probably regression (older behaviour: manager saw classes).
+7. S3 ONCE: member goal update (更新進度 -> save) fired PUT /api/member/goals/:id twice, first 400 `欄位格式有誤，請檢查輸入資料`, second 200; both toasts appear. Not isolated further.
+8. S4: member-app profile edit with whitespace-only name closes edit mode silently (API accepts snake_case `full_name:'   '` with 200, no change).
+9. S3 B17/decision 21: 2 h cancel block still enforced in API and UI (see verdict).
+10. S4: toasts duplicated 3x (contract sign error, password change, settings save, lead create).
+11. S4: member notifications page says `會籍到期前 7 天、3 天、1 天提醒` (B18 says PRD is 30/14/7).
+12. S4: payments/new member select lists only 20 most recent members until a search is typed.
+13. S4: 0-credit member still shown `加入候補` button.
+
+## Questions
+1. Brief says member shows entry QR and admin scans (DeskEntryQr). In code both exist: member QR (home) scanned by admin camera, and admin-displayed branch QR scanned by member. Is the second one meant to replace the first?
+2. Manager and /api/payroll/salary-records = 403 while manager sees own-branch basicSalary in /api/employees (decision 12): intended?
+3. Branch QR token is reusable by every member for 30 s (only same-member repeat is blocked): intended?
+
+## Not tested
+- B3 MinIO local storage path (no storage on QA stack); full contract -> payment -> sign -> activate walk impossible (stops at signature 503).
+- Password reset success (token only in e-mail); promotion-failure notice; no-credits check-in refusal and paused-contract-with-active-member refusal (no seed rows); physical phone camera; offline reload (dev, no SW); admin camera path was tested via Chromium fake device only.
+- coach-app not in scope. Other-branch pickers checked via API scoping, not every picker in UI.

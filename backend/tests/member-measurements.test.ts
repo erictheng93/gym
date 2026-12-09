@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { db, bodyMeasurements } from '../src/db/index.js';
-import { eq } from 'drizzle-orm';
+import { localToday, addDays } from '../src/utils/report-dates.js';
+import { eq, inArray } from 'drizzle-orm';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -74,7 +75,7 @@ describe('Member Measurements Routes', () => {
   describe('POST /api/member/measurements', () => {
     it('should create a measurement', async () => {
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
       const res = await memberRequest('/api/member/measurements', {
         method: 'POST',
         body: JSON.stringify({
@@ -96,6 +97,16 @@ describe('Member Measurements Routes', () => {
       createdMeasurementId = data.data.measurement.id;
     });
 
+    it('returns the same measurement on offline replay', async () => {
+      const request = { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ date: '2024-02-01', weight: 76 }) };
+      const first = await memberRequest('/api/member/measurements', request);
+      const retry = await memberRequest('/api/member/measurements', request);
+      expect(first.status).toBe(201);
+      expect(retry.status).toBe(201);
+      expect((await retry.json()).data.id).toEqual((await first.json()).data.measurement.id);
+    });
+
     it('should reject missing date', async () => {
 
       const res = await memberRequest('/api/member/measurements', {
@@ -106,6 +117,14 @@ describe('Member Measurements Routes', () => {
       });
 
       expect(res.status).toBe(400);
+    });
+
+    it('rejects a future measurement with a readable validation message', async () => {
+      const res = await memberRequest('/api/member/measurements', {
+        method: 'POST', body: JSON.stringify({ date: '2999-01-01', weight: 75 }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: '測量日期不可晚於今天', code: 'VALIDATION_ERROR' });
     });
 
     it('should reject invalid weight range', async () => {
@@ -151,6 +170,27 @@ describe('Member Measurements Routes', () => {
       expect(data.data).toHaveProperty('pagination');
       expect(Array.isArray(data.data.measurements)).toBe(true);
       expect(data.data.measurements.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('filters before pagination and counts both calendar boundaries', async () => {
+      const today = localToday();
+      const inserted = await db.insert(bodyMeasurements).values([0, 6, 7, 29, 30, 89, 90].map(age => ({
+        memberId: TEST_MEMBER_ID, date: addDays(today, -age), weight: 75, source: 'MANUAL' as const,
+      }))).returning({ id: bodyMeasurements.id });
+      try {
+        for (const period of [7, 30, 90]) {
+          const query = `startDate=${addDays(today, 1 - period)}&endDate=${today}`;
+          const { data } = await (await memberRequest('/api/member/measurements?' + query)).json();
+          const counted = data.measurements.filter((row: { id: string }) => inserted.some(m => m.id === row.id));
+          expect(counted.length).toBe(period === 7 ? 2 : period === 30 ? 4 : 6);
+          const limited = await (await memberRequest('/api/member/measurements?limit=1&' + query)).json();
+          expect(limited.data.pagination.total).toBe(data.measurements.length);
+          const stats = await (await memberRequest('/api/member/measurements/stats?period=' + period)).json();
+          expect(stats.data.stats.totalRecords).toBe(data.measurements.length);
+        }
+      } finally {
+        await db.delete(bodyMeasurements).where(inArray(bodyMeasurements.id, inserted.map(r => r.id)));
+      }
     });
 
     it('should support pagination parameters', async () => {
@@ -270,7 +310,7 @@ describe('Member Measurements Routes', () => {
       const res = await otherMemberRequest('/api/member/measurements', {
         method: 'POST',
         body: JSON.stringify({
-          date: new Date().toISOString().split('T')[0],
+          date: localToday(new Date()),
           weight: 123.4,
           source: 'MANUAL',
         }),

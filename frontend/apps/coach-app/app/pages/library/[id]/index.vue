@@ -6,6 +6,10 @@
 
     <div v-if="loading" class="state"><div class="spin" /></div>
 
+    <div v-else-if="detailError" class="empty-state" role="status">
+      <p>{{ detailError }}</p>
+      <button type="button" class="btn" @click="loadDetails">重新載入</button>
+    </div>
     <div v-else-if="!material" class="state state--text">找不到教學資源</div>
 
     <template v-else>
@@ -135,7 +139,7 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { getMaterial } = useTeachingMaterials()
+const { detailError, getMaterial } = useTeachingMaterials()
 
 const loading = ref(true)
 const material = ref<TeachingMaterial | null>(null)
@@ -161,11 +165,13 @@ const formatDate = (dateStr: string) => {
   return libraryDateFormatter.format(date)
 }
 
-onMounted(async () => {
+async function loadDetails() {
   loading.value = true
   material.value = await getMaterial(route.params.id as string)
   loading.value = false
-})
+}
+
+onMounted(loadDetails)
 </script>
 
 <style scoped>

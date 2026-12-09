@@ -256,6 +256,15 @@ export function getRecoveryTokenHash(jti: string): string {
     .digest('hex');
 }
 
+// Bind the server-only PKCE verifier to this single-use authorization transaction.
+export function oauthCodeVerifier(state: string) {
+  return createHmac('sha256', JWT_SECRET).update('oauth-pkce:' + state).digest('base64url');
+}
+
+export function phoneLogIdentifier(phone: string) {
+  return createHmac('sha256', JWT_SECRET).update('otp-log:' + phone).digest('hex');
+}
+
 // Backwards compatibility aliases
 export const generatePasswordResetToken = generateRecoveryToken;
 export const verifyPasswordResetToken = verifyRecoveryToken;

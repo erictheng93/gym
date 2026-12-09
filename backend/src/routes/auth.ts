@@ -1,13 +1,16 @@
+import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
+import { isCoachStaffAccount } from '../middleware/auth.js';
+import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
-import { lucia } from '../auth/lucia.js';
-import { db, users, employees, branches, jobTitles } from '../db/index.js';
+import { lucia, createStaffSession } from '../auth/lucia.js';
+import { db, users, tenants, employees, branches, jobTitles } from '../db/index.js';
 import { eq, and, sql } from 'drizzle-orm';
-import { requireAuth, authRateLimiter } from '../middleware/index.js';
+import { requireAuth, authRateLimiter, getClientIp } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 const EMPLOYEE_WITH_RELATIONS_SELECT = {
@@ -19,6 +22,7 @@ const EMPLOYEE_WITH_RELATIONS_SELECT = {
   branchName: branches.name,
   jobTitleId: employees.jobTitleId,
   jobTitleName: jobTitles.name,
+  permissions: sql`coalesce(${employees.customPermissions}, ${jobTitles.permissionsConfig}, '{}'::jsonb)`,
 };
 
 const AUTH_USER_SELECT = {
@@ -59,31 +63,37 @@ async function getEmployeeWithRelations(employeeId: string) {
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 const loginSchema = z.object({
+  tenantSlug: z.string().trim().min(1).max(100).optional(),
   email: z.string().email('請輸入有效的電子郵件'),
   password: z.string().min(1, '請輸入密碼'),
 });
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, '請輸入目前密碼'),
-  newPassword: z.string().min(8, '新密碼至少 8 個字元'),
+  newPassword: newPasswordSchema,
 });
 
-app.post('/login', authRateLimiter, zValidator('json', loginSchema), async (c) => {
-  const { email, password } = c.req.valid('json');
-
-  const [user] = await db
-    .select(AUTH_USER_SELECT)
-    .from(users)
-    .where(and(eq(users.email, email.toLowerCase()), eq(users.isActive, true)))
-    .limit(1);
-
-  if (!user || !user.passwordHash) {
-    return c.json({ success: false, error: '電子郵件或密碼錯誤' }, 401);
+app.post('/login', authRateLimiter, zValidator('json', loginSchema), accountLoginLimiter(['email'], 15), async (c) => {
+  const { email, password, tenantSlug } = c.req.valid('json');
+  const candidates = await db.select(AUTH_USER_SELECT).from(users)
+    .leftJoin(tenants, eq(tenants.id, users.tenantId))
+    .where(and(eq(users.email, email.toLowerCase()), eq(users.isActive, true), tenantSlug ? eq(tenants.slug, tenantSlug) : undefined))
+    .limit(11);
+  const invalid = () => c.json({ success: false, error: loginFailureMessage }, 401);
+  if (candidates.length > 10) return invalid();
+  const source = getClientIp(c);
+  if (!candidates.length) await verifyLoginPassword('user', null, password, null, source);
+  const verified = [];
+  for (const candidate of candidates) {
+    const result = await verifyLoginPassword('user', candidate, password, candidate.tenantId, source);
+    if (result) verified.push(candidate);
   }
+  if (!verified.length) return invalid();
+  if (verified.length !== 1) return c.json({ success: false, error: '請從所屬場館登入', code: 'MULTIPLE_ACCOUNTS' }, 409);
+  const [user] = verified;
 
-  const validPassword = await verify(user.passwordHash, password);
-  if (!validPassword) {
-    return c.json({ success: false, error: '電子郵件或密碼錯誤' }, 401);
+  if (await isCoachStaffAccount(user)) {
+    return c.json({ success: false, error: '請使用教練端登入', code: 'COACH_APP_REQUIRED' }, 403);
   }
 
   if (user.role !== 'super_admin' && await isTenantBlocked(user.tenantId)) {
@@ -91,8 +101,8 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema), async (c) =
   }
 
   const [session, , employee] = await Promise.all([
-    lucia.createSession(user.id, {}),
-    db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id)),
+    createStaffSession(user),
+    db.update(users).set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 }).where(eq(users.id, user.id)),
     user.employeeId ? getEmployeeWithRelations(user.employeeId) : Promise.resolve(null),
   ]);
 
@@ -108,6 +118,7 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema), async (c) =
         id: user.id,
         email: user.email,
         role: user.role,
+        permissions: employee?.permissions ?? {},
         employeeId: user.employeeId,
         tenantId: user.tenantId,
       },
@@ -155,6 +166,7 @@ app.get('/me', requireAuth, async (c) => {
         id: user.id,
         email: user.email,
         role: user.role,
+        permissions: employee?.permissions ?? {},
         employeeId: user.employeeId,
         tenantId: user.tenantId,
         isActive: user.isActive,
@@ -196,6 +208,8 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
     return c.json({ success: false, error: '目前密碼錯誤' }, 401);
   }
 
+  const passwordError = await passwordLengthError(newPassword, user.tenantId);
+  if (passwordError) return c.json({ success: false, error: passwordError }, 400);
   const newPasswordHash = await hash(newPassword, {
     memoryCost: 19456,
     timeCost: 2,
@@ -212,7 +226,7 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
   await invalidateAuthChecks();
   await lucia.invalidateUserSessions(user.id);
 
-  const session = await lucia.createSession(user.id, {});
+  const session = await createStaffSession(user);
   const sessionCookie = lucia.createSessionCookie(session.id);
   c.header('Set-Cookie', sessionCookie.serialize());
 
@@ -227,7 +241,7 @@ app.post('/refresh', async (c) => {
     return c.json({ success: false, error: '未授權' }, 401);
   }
 
-  const newSession = await lucia.createSession(user.id, {});
+  const newSession = await createStaffSession(user);
   const sessionCookie = lucia.createSessionCookie(newSession.id);
   c.header('Set-Cookie', sessionCookie.serialize());
 

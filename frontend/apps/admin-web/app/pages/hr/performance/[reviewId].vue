@@ -68,10 +68,14 @@ onMounted(async () => {
   syncEditForm()
 })
 
-// Reviews never get a reviewer assigned, and the backend lets any HR reader (manager and up)
-// edit / submit a DRAFT; approving and rejecting a SUBMITTED review is admin only.
-const canEditDraft = computed(() => canViewHr.value && currentReview.value?.status === 'DRAFT')
-const canApprove = computed(() => canApproveReviews.value && currentReview.value?.status === 'SUBMITTED')
+const { user } = useAuth()
+const canEditDraft = computed(() => {
+  const review = currentReview.value
+  if (!canViewHr.value || review?.status !== 'DRAFT' || review.employee_id === user.value?.employeeId) return false
+  return canApproveReviews.value || (!!user.value?.employeeId && review.reviewer_id === user.value.employeeId)
+})
+const canDecide = computed(() => canApproveReviews.value && currentReview.value?.status === 'SUBMITTED'
+  && currentReview.value.employee_id !== user.value?.employeeId)
 
 // Save edits
 const saveEdits = async () => {
@@ -199,7 +203,7 @@ const typeBadge: Record<string, string> = { MONTHLY: 'badge-info', QUARTERLY: 'b
             提交審核
           </button>
         </template>
-        <template v-if="canApprove">
+        <template v-if="canDecide">
           <button class="btn btn-danger" @click="showRejectModal = true">
             退回
           </button>

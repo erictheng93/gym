@@ -1,3 +1,5 @@
+import { extractErrorMessage } from '../utils/apiHelpers'
+
 /**
  * useApiError composable
  * Centralized API error handling with user-friendly messages
@@ -11,6 +13,7 @@ interface ApiErrorOptions {
 // Error code to user-friendly message mapping
 const ERROR_MESSAGES: Record<string, string> = {
   // Authentication errors
+  'ACCOUNT_LOCKED': '帳號暫時鎖定，請稍後再試',
   'INVALID_CREDENTIALS': '帳號或密碼錯誤',
   'TOKEN_EXPIRED': '登入已過期，請重新登入',
   'UNAUTHORIZED': '請先登入',
@@ -40,6 +43,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   'ALREADY_BOOKED': '您已預約此課程',
   'BOOKING_NOT_FOUND': '找不到預約紀錄',
   'CANCEL_TOO_LATE': '已超過取消時限',
+  'NO_ACTIVE_CONTRACT': '沒有可用於入場的合約',
   'NO_REMAINING_COUNTS': '課程堂數已用完',
 
   // Network errors
@@ -76,24 +80,11 @@ export const useApiError = () => {
       if ('data' in err && typeof err.data === 'object' && err.data !== null) {
         const data = err.data as Record<string, unknown>
 
-        // Check for error code
-        if ('code' in data && typeof data.code === 'string') {
-          const message = ERROR_MESSAGES[data.code]
-          if (message) return message
-        }
-
-        // Check for message
-        if ('message' in data && typeof data.message === 'string') {
-          return data.message
-        }
-
-        // Check for errors array (validation errors)
-        if ('errors' in data && Array.isArray(data.errors)) {
-          const firstError = data.errors[0]
-          if (typeof firstError === 'object' && firstError !== null && 'message' in firstError) {
-            return String(firstError.message)
-          }
-        }
+        if (typeof data.error === 'string' && data.error) return extractErrorMessage(error, fallbackMessage)
+        if (typeof data.code === 'string' && ERROR_MESSAGES[data.code]) return ERROR_MESSAGES[data.code]!
+        if (typeof data.message === 'string') return extractErrorMessage(error, fallbackMessage)
+        const first = Array.isArray(data.errors) ? data.errors[0] : null
+        if (typeof first?.message === 'string') return first.message
       }
 
       // Check for status code
@@ -102,7 +93,7 @@ export const useApiError = () => {
         if (status === 401) return ERROR_MESSAGES.UNAUTHORIZED ?? '請先登入'
         if (status === 403) return ERROR_MESSAGES.FORBIDDEN ?? '您沒有權限執行此操作'
         if (status === 404) return '找不到資源'
-        if (status === 422) return ERROR_MESSAGES.VALIDATION_ERROR ?? '資料格式錯誤，請檢查後再試'
+        if (status === 400 || status === 422) return ERROR_MESSAGES.VALIDATION_ERROR ?? '資料格式錯誤，請檢查後再試'
         if (status >= 500) return ERROR_MESSAGES.SERVER_ERROR ?? '伺服器發生錯誤，請稍後再試'
       }
 
@@ -115,7 +106,7 @@ export const useApiError = () => {
         if (msg.includes('timeout')) {
           return ERROR_MESSAGES.TIMEOUT ?? '請求逾時，請稍後再試'
         }
-        return String(err.message)
+        return extractErrorMessage(error, fallbackMessage)
       }
     }
 

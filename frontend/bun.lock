@@ -44,8 +44,6 @@
     "apps/admin-web": {
       "name": "admin-web",
       "dependencies": {
-        "@gym-nexus/hr-composables": "workspace:*",
-        "@gym-nexus/hr-core": "workspace:*",
         "@gym-nexus/shared": "workspace:*",
         "@sentry/vue": "^10.32.1",
         "chart.js": "^4.5.1",
@@ -88,31 +86,6 @@
       "devDependencies": {
         "@types/qrcode": "^1.5.5",
         "@vite-pwa/nuxt": "^1.1.0",
-      },
-    },
-    "packages/hr-composables": {
-      "name": "@gym-nexus/hr-composables",
-      "version": "0.1.0",
-      "dependencies": {
-        "@gym-nexus/hr-core": "workspace:*",
-      },
-      "devDependencies": {
-        "typescript": "^5.9.3",
-        "vue": "^3.5.13",
-      },
-      "peerDependencies": {
-        "typescript": "^5.0.0",
-        "vue": "^3.4.0",
-      },
-    },
-    "packages/hr-core": {
-      "name": "@gym-nexus/hr-core",
-      "version": "0.1.0",
-      "devDependencies": {
-        "typescript": "^5.9.3",
-      },
-      "peerDependencies": {
-        "typescript": "^5.0.0",
       },
     },
     "packages/shared": {
@@ -456,10 +429,6 @@
     "@formatjs/icu-skeleton-parser": ["@formatjs/icu-skeleton-parser@1.8.16", "", { "dependencies": { "@formatjs/ecma402-abstract": "2.3.6", "tslib": "^2.8.0" } }, "sha512-H13E9Xl+PxBd8D5/6TVUluSpxGNvFSlN/b3coUp0e0JpuWXXnQDiavIpY3NnvSp4xhEMoXyyBvVfdFX8jglOHQ=="],
 
     "@formatjs/intl-localematcher": ["@formatjs/intl-localematcher@0.6.2", "", { "dependencies": { "tslib": "^2.8.0" } }, "sha512-XOMO2Hupl0wdd172Y06h6kLpBz6Dv+J4okPLl4LPtzbr8f66WbIoy4ev98EBuZ6ZK4h5ydTN6XneT4QVpD7cdA=="],
-
-    "@gym-nexus/hr-composables": ["@gym-nexus/hr-composables@workspace:packages/hr-composables"],
-
-    "@gym-nexus/hr-core": ["@gym-nexus/hr-core@workspace:packages/hr-core"],
 
     "@gym-nexus/shared": ["@gym-nexus/shared@workspace:packages/shared"],
 

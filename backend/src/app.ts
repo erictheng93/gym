@@ -1,10 +1,13 @@
+import { staffPermissions } from './middleware/staff-permissions.js';
 import 'dotenv/config';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { getCookie } from 'hono/cookie';
+import { lucia } from './auth/lucia.js';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { compress } from 'hono/compress';
-import { logger } from 'hono/logger';
 import { authMiddleware, tenantMiddleware, apiLogger } from './middleware/index.js';
 import type { AuthVariables } from './middleware/index.js';
 import type { TenantVariables } from './middleware/index.js';
@@ -61,6 +64,7 @@ import memberBookingsRoutes from './routes/member-bookings.js';
 
 // Coach-App routes
 import coachAuthRoutes from './routes/coach-auth.js';
+import coachNotificationsRoutes from './routes/coach-notifications.js';
 import coachProfileRoutes from './routes/coach-profile.js';
 import coachClassesRoutes from './routes/coach-classes.js';
 import coachScheduleRoutes from './routes/coach-schedule.js';
@@ -171,9 +175,18 @@ app.use('*', cors({
   maxAge: 86400,
 }));
 
+app.use('*', async (c, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && getCookie(c, lucia.sessionCookieName)) {
+    const origin = c.req.header('Origin');
+    if (!origin || origin === 'null' || !configuredCorsOrigins.includes(origin)) {
+      return c.json({ success: false, error: '不允許的請求來源' }, 403);
+    }
+  }
+  return next();
+});
+
 app.use('*', secureHeaders());
 app.use('*', compress());
-app.use('*', logger());
 app.use('*', apiLogger);
 
 // Public routes (before auth middleware)
@@ -181,6 +194,7 @@ app.route('/api/public/branding', brandingRoutes);
 
 app.use('*', authMiddleware);
 app.use('*', tenantMiddleware);
+app.use('/api/*', staffPermissions);
 
 // Core routes
 app.route('/api/auth', authRoutes);
@@ -259,6 +273,7 @@ app.route('/api/member', memberProfileRoutes);
 // Coach-App routes (authenticated via X-Coach-Token)
 app.route('/api/coach/auth', coachAuthRoutes);
 app.route('/api/coach/me', coachProfileRoutes);
+app.route('/api/coach/notifications', coachNotificationsRoutes);
 app.route('/api/coach/classes', coachClassesRoutes);
 app.route('/api/coach/schedule', coachScheduleRoutes);
 app.route('/api/coach/students', coachStudentsRoutes);
@@ -278,13 +293,16 @@ app.notFound((c) => {
 });
 
 app.onError((err, c) => {
+  if (err instanceof HTTPException && err.status === 400) {
+    return c.json({ success: false, error: '請檢查輸入資料後再試', code: 'VALIDATION_ERROR' }, 400);
+  }
   if (isInvalidInputError(err)) {
     return c.json({ success: false, error: '無效的參數' }, 400);
   }
-  console.error('[Error]', err);
+  console.error('[Error]', c.req.method, c.req.path, err.name);
   return c.json({
     success: false,
-    error: process.env.NODE_ENV === 'production' ? '伺服器錯誤' : err.message,
+    error: '伺服器錯誤',
   }, 500);
 });
 

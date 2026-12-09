@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Staff booking for one session: find a member, pick one of their ACTIVE contracts
- * (counts are deducted from it at check-in), POST /api/bookings.
+ * (or let the booking service choose), POST /api/bookings.
  */
 import { useFetch } from '~/composables/core/useFetch'
 import type { ApiMember } from '~/composables/useMembers'
@@ -16,7 +16,7 @@ interface MemberContract {
   contractNo: string
   status: string
   remainingCounts: number | null
-  plan: { id: string | null; name: string | null; planType: string | null } | null
+  plan: { id: string | null; name: string | null; planType: string | null; includesGroupClasses: boolean } | null
 }
 
 const { apiFetch } = useFetch()
@@ -79,8 +79,7 @@ const selectMember = async (member: ApiMember) => {
   try {
     const response = await apiFetch<MemberContract[]>(`/members/${member.id}/contracts`)
     if (request !== contractsRequest) return
-    contracts.value = (response.data ?? []).filter(c => c.status === 'ACTIVE')
-    contractId.value = contracts.value[0]?.id ?? ''
+    contracts.value = (response.data ?? []).filter(c => c.status === 'ACTIVE' && (c.plan?.includesGroupClasses || c.plan?.planType === 'COUNT_BASED'))
   } catch {
     if (request !== contractsRequest) return
     contracts.value = []
@@ -149,11 +148,11 @@ const submit = async (override = false) => {
         <button type="button" class="btn btn-ghost btn-small" @click="clearMember">更換會員</button>
       </div>
       <label class="contract-label field__label">
-        扣堂合約
+        預約合約
         <select v-model="contractId" class="select" :disabled="loadingContracts">
           <option value="">{{ loadingContracts ? '載入合約中…' : '自動選擇有效合約' }}</option>
           <option v-for="c in contracts" :key="c.id" :value="c.id">
-            {{ c.contractNo }} · {{ c.plan?.name ?? '—' }}{{ c.remainingCounts !== null ? `（剩 ${c.remainingCounts} 堂）` : '' }}
+            {{ c.contractNo }} · {{ c.plan?.name ?? '—' }}{{ c.plan?.planType !== 'COUNT_BASED' && c.plan?.includesGroupClasses ? '（團課免扣堂）' : c.remainingCounts !== null ? `（剩 ${c.remainingCounts} 堂）` : '' }}
           </option>
         </select>
       </label>

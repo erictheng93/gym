@@ -18,6 +18,7 @@ import {
   TEST_MEMBER_B_ID,
   TEST_COUNT_PLAN_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // Signed check-in QR (docs/product-decisions.md row 6)
 describe('Signed check-in QR', () => {
@@ -46,10 +47,10 @@ describe('Signed check-in QR', () => {
   /** A fresh member with a COUNT_BASED contract (so deduction is observable) */
   async function newMember(remainingCounts = 10, withContract = true) {
     const suffix = crypto.randomUUID().slice(0, 8);
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localToday(new Date());
     const end = new Date();
     end.setDate(end.getDate() + 90);
-    const endStr = end.toISOString().split('T')[0];
+    const endStr = localToday(end);
     const [member] = await db.insert(members).values({
       fullName: `Qr Test ${suffix}`,
       phone: `09${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,
@@ -102,6 +103,18 @@ describe('Signed check-in QR', () => {
     return row.remainingCounts;
   }
 
+  it('requires a staff session to record entry and retires both desk QR endpoints', async () => {
+    const { member } = await newMember();
+    const token = generateMemberTokens({ id: member.id, memberCode: member.memberCode,
+      branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID }).accessToken;
+    const { token: qrToken } = await fetchToken(member);
+    expect((await authRequest('/api/check-ins/branch-qr', { token: authToken })).status).toBe(404);
+    const post = (path: string, body: object) => memberAuthRequest(path, { method: 'POST', token, body: JSON.stringify(body) });
+    expect((await post('/api/member/check-in/branch-qr', { token: qrToken })).status).toBe(404);
+    expect((await post('/api/check-ins', { qrToken })).status).toBe(401);
+    expect(await db.select().from(checkIns).where(eq(checkIns.memberId, member.id))).toHaveLength(0);
+  });
+
   describe('GET /api/member/check-in/qr-token', () => {
     it('requires member auth', async () => {
       const response = await memberAuthRequest('/api/member/check-in/qr-token', { token: 'garbage' });
@@ -120,7 +133,7 @@ describe('Signed check-in QR', () => {
   });
 
   describe('POST /api/check-ins with qrToken', () => {
-    it('checks the member in through the normal path (QR_CODE, session deducted, own branch)', async () => {
+    it('checks the member in through the normal path (QR_CODE, credits preserved, own branch)', async () => {
       const { member, contractId } = await newMember(5);
       const { token } = await fetchToken(member);
 
@@ -131,9 +144,9 @@ describe('Signed check-in QR', () => {
         memberId: member.id,
         branchId: TEST_BRANCH_ID,
         checkInMethod: 'QR_CODE',
-        contract: { remainingCounts: 4, countDeducted: true },
+        contract: { remainingCounts: 5, countDeducted: false },
       });
-      expect(await remainingCounts(contractId!)).toBe(4);
+      expect(await remainingCounts(contractId!)).toBe(5);
     });
 
     it('takes the member from the token, not from a body memberId', async () => {
@@ -213,7 +226,7 @@ describe('Signed check-in QR', () => {
       const replay = await scan(token);
       expect(replay.status).toBe(409);
       expect((await replay.json()).code).toBe('QR_REPLAY');
-      expect(await remainingCounts(contractId!)).toBe(4);
+      expect(await remainingCounts(contractId!)).toBe(5);
     });
 
     it('lets the member retry the same token when the entry was refused', async () => {
@@ -234,7 +247,7 @@ describe('Signed check-in QR', () => {
       const again = await scan((await fetchToken(member)).token);
       expect(again.status).toBe(200);
       expect((await again.json()).data.alreadyCheckedIn).toBe(true);
-      expect(await remainingCounts(contractId!)).toBe(4);
+      expect(await remainingCounts(contractId!)).toBe(5);
     });
 
     it('still requires memberId and branchId for a manual entry', async () => {

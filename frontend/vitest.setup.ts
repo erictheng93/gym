@@ -174,6 +174,7 @@ Object.assign(globalThis, {
   onMounted: mockOnMounted,
   navigateTo: mockNavigateTo,
   defineNuxtRouteMiddleware: mockDefineNuxtRouteMiddleware,
+  tryUseNuxtApp: () => null,
   useRuntimeConfig: vi.fn(() => mockRuntimeConfig),
   useAuth: vi.fn(() => mockAuthInstance),
   useToast: vi.fn(() => mockToast),

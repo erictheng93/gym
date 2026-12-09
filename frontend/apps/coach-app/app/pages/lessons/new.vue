@@ -12,7 +12,7 @@
         <div class="stack">
           <div class="field">
             <label class="field__label" for="l-t">標題 <span class="req">*</span></label>
-            <input id="l-t" v-model="form.title" type="text" required class="input" placeholder="例如：上肢力量訓練" />
+            <input id="l-t" v-model.trim="form.title" type="text" required class="input" placeholder="例如：上肢力量訓練" />
           </div>
           <div class="field">
             <span class="field__label">課程時長（分鐘）</span>
