@@ -1,7 +1,6 @@
-import { getSystemSettings } from '../services/system-settings.js';
 import type { coachSessionSchema, coachSessionDetailSchema } from '../api-contracts/coach-session.js';
 import { runIdempotent } from '../services/idempotency.js';
-import { markBookingAttendance } from '../services/booking.js';
+import { classEndTime, completeClassSession, markBookingAttendance } from '../services/booking.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -509,7 +508,7 @@ app.post(
       )).orderBy(bookings.contractId, bookings.id);
       for (const booking of charged) {
         const refund = await markBookingAttendance(tx, booking.id, {
-          attended: false, coachId: coach.id, employeeId: coach.id,
+          attended: false, coachId: coach.id, employeeId: coach.id, cancelSession: true,
         });
         if (!refund.ok) throw new CancelAttendanceError(refund.error);
       }
@@ -571,7 +570,6 @@ app.post(
 // Attendance and cancellation take the same session lock before changing bookings.
 app.post('/:id/complete', async (c) => {
   const coach = c.get('coach')!;
-  const { bookingSettings } = await getSystemSettings(coach.tenantId);
   const id = c.req.param('id');
   return db.transaction(async (tx) => {
     const [session] = await tx.select(SESSION_ACTION_SELECT).from(classSessions)
@@ -582,10 +580,7 @@ app.post('/:id/complete', async (c) => {
     if (session.sessionStatus !== 'SCHEDULED') return c.json({ success: false, error: '此課程已取消' }, 409);
 
     const now = new Date();
-    const end = Date.parse(`${session.sessionDate}T${session.endTime}+08:00`);
-    if (now.getTime() > end + bookingSettings.attendanceCloseHours * 3600_000) {
-      return c.json({ success: false, error: `已超過課後 ${bookingSettings.attendanceCloseHours} 小時的結課期限` }, 409);
-    }
+    const end = classEndTime(session);
     if (end > now.getTime()) {
       return c.json({ success: false, error: '課程結束後才能完成課程' }, 409);
     }
@@ -593,24 +588,7 @@ app.post('/:id/complete', async (c) => {
       .where(and(eq(bookings.sessionId, id), eq(bookings.bookingStatus, 'CONFIRMED'))).limit(1);
     if (pending) return c.json({ success: false, error: '請先完成所有已確認預約的點名' }, 409);
 
-    const waitlisted = await tx.update(bookings).set({
-      bookingStatus: 'CANCELLED', waitlistPosition: null, cancelReason: '課程已結束，候補未遞補',
-      cancelledAt: now, updatedAt: now,
-    }).where(and(eq(bookings.sessionId, id), eq(bookings.bookingStatus, 'WAITLIST')))
-      .returning({ id: bookings.id, memberId: bookings.memberId });
-    if (waitlisted.length) {
-      await tx.insert(notifications).values(waitlisted.map(booking => ({
-        tenantId: coach.tenantId,
-        targetMemberId: booking.memberId,
-        notificationType: 'booking_cancelled',
-        title: '候補未遞補',
-        message: `${session.sessionDate} ${session.startTime.slice(0, 5)} 的課程已結束，您的候補未遞補。`,
-        referenceType: 'booking',
-        referenceId: booking.id,
-      })));
-    }
-    await tx.update(classSessions).set({ sessionStatus: 'COMPLETED', waitlistCount: 0, updatedAt: now })
-      .where(eq(classSessions.id, id));
+    await completeClassSession(tx, session, coach.tenantId, now);
     return c.json({ success: true, message: '課程已完成' });
   });
 });

@@ -10,12 +10,12 @@ import {
   contracts,
   contractLogs,
   classRecords, notifications,
-  users, tenants, employees, jobTitles, classes,
+  users, employees, jobTitles, classes,
 } from '../src/db/index.js';
 import {
   createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
-  getCoachToken,
+  getCoachToken, authRequest,
   TEST_COACH_SESSION_ID,
   TEST_COACH_CLASS_ID,
   TEST_COACH_EMPLOYEE_ID,
@@ -688,19 +688,16 @@ describe('Coach Profile, Schedule & Classes API', () => {
         method: 'POST', body: JSON.stringify({ attended }),
       });
       expect((await mark(present.id, true)).status).toBe(400);
-      const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
-      await db.update(tenants).set({ settings: { system: { bookingSettings: { attendanceCloseHours: 8 } } } }).where(eq(tenants.id, TEST_TENANT_ID));
-      try {
-        expect((await mark(present.id, true)).status).toBe(200);
-        expect((await complete()).status).toBe(409);
-        expect((await mark(absent.id, false)).status).toBe(200);
-        expect((await complete()).status).toBe(200);
-        expect((await complete()).status).toBe(200);
-        const [saved] = await db.select().from(classSessions).where(eq(classSessions.id, session.id));
-        expect(saved.sessionStatus).toBe('COMPLETED');
-      } finally {
-        await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, TEST_TENANT_ID));
-      }
+      const staffMark = (id: string, attended: boolean) => authRequest(`/api/bookings/${id}/attend`, {
+        method: 'POST', body: JSON.stringify({ attended }),
+      });
+      expect((await staffMark(present.id, true)).status).toBe(200);
+      expect((await complete()).status).toBe(409);
+      expect((await staffMark(absent.id, false)).status).toBe(200);
+      expect((await complete()).status).toBe(200);
+      expect((await complete()).status).toBe(200);
+      const [saved] = await db.select().from(classSessions).where(eq(classSessions.id, session.id));
+      expect(saved.sessionStatus).toBe('COMPLETED');
     });
 
     it('keeps roll-call notes and refunds the charged class once on cancellation', async () => {

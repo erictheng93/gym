@@ -87,7 +87,13 @@ const form = defineModel<PlanBase>('form', { required: true })
 
       <section class="form-section">
         <h2 class="form-section__title">{{ PAGES.PLANS.RULES_SETTINGS }}</h2>
-        <p class="form-section__desc">轉讓與暫停規則</p>
+        <div class="rule">
+          <div>
+            <b>包含團課</b>
+            <span>{{ form.includes_group_classes ? '團課免扣堂' : '上團課須以計次合約扣一堂' }}</span>
+          </div>
+          <button type="button" class="switch" role="switch" :aria-checked="form.includes_group_classes" aria-label="包含團課" @click="form.includes_group_classes = !form.includes_group_classes" />
+        </div>
 
         <div class="rule">
           <div>
@@ -132,6 +138,7 @@ const form = defineModel<PlanBase>('form', { required: true })
         </div>
         <div class="plan__body">
           <ul class="feat">
+            <li>{{ form.includes_group_classes ? '團課免扣堂' : '團課須以計次合約扣一堂' }}</li>
             <li :class="{ off: !form.allow_transfer }">
               <span :class="form.allow_transfer ? 'ok' : 'no'"><template v-if="form.allow_transfer"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></template><template v-else><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></template></span>
               {{ form.allow_transfer ? LABELS.TRANSFERABLE : LABELS.NON_TRANSFERABLE }}

@@ -17,7 +17,7 @@ const timePlan: ApiPlan = {
   durationMonths: 12,
   classCounts: null,
   price: '30000.00',
-  allowPause: true,
+  includesGroupClasses: true, allowPause: true,
   maxPauseDays: 30,
   allowTransfer: false,
   isActive: true,
@@ -127,7 +127,7 @@ describe('usePlans', () => {
       price: 30000,
       description: '',
       allowTransfer: false,
-      allowPause: true,
+      includesGroupClasses: true, allowPause: true,
       isActive: true
     }
 

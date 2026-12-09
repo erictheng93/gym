@@ -128,7 +128,8 @@ describe('BookSessionPanel member switch', () => {
 
     const options = wrapper.findAll('select option').map(o => o.attributes('value'))
     expect(options).toEqual(['', 'cB'])
-    expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('cB')
+    expect((wrapper.find('select').element as HTMLSelectElement).value).toBe('')
+    await wrapper.find('select').setValue('cB')
 
     await confirmButton(wrapper).trigger('click')
     await flushPromises()

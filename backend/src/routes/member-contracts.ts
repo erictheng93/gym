@@ -53,6 +53,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
         paymentStatus: contracts.paymentStatus,
         planName: membershipPlans.name,
         planType: membershipPlans.planType,
+        includesGroupClasses: membershipPlans.includesGroupClasses,
         totalCounts: membershipPlans.classCounts,
       })
       .from(contracts)

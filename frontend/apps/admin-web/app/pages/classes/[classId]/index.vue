@@ -164,7 +164,7 @@ const onBooked = async () => {
             </dd>
             <dt>分店</dt><dd>{{ classItem.branch?.name || '—' }}</dd>
             <dt>教練</dt><dd>{{ classItem.instructor?.fullName || '未指定' }}</dd>
-            <dt>扣堂</dt><dd>{{ classItem.requiresCount ? '每次 1 堂' : '不扣堂' }}</dd>
+            <dt>扣堂</dt><dd>依會員方案，包含團課者免扣堂</dd>
           </dl>
         </section>
 

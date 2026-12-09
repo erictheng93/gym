@@ -18,6 +18,21 @@ test.describe('Member Booking', () => {
     await expect(page.getByRole('tab', { name: /我的預約/ })).toBeVisible()
   })
 
+  test('can browse a later week and include other branches', async ({ page }) => {
+    const start = page.getByLabel('課表起日')
+    const day = new Date((await start.inputValue()) + 'T12:00:00Z')
+    day.setUTCDate(day.getUTCDate() + 10)
+    const selected = day.toISOString().slice(0, 10)
+    const sessionsRequest = (allBranches: boolean) => page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname.endsWith('/member/classes/sessions') && url.searchParams.get('startDate') === selected
+        && url.searchParams.has('branchId') !== allBranches && response.ok()
+    })
+    await Promise.all([sessionsRequest(false), start.fill(selected)])
+    await expect(page.getByRole('group', { name: '選擇日期' }).getByRole('button').first()).toContainText(String(day.getUTCDate()))
+    await Promise.all([sessionsRequest(true), page.getByLabel('顯示其他分店').check()])
+  })
+
   test('should show empty state in my bookings tab and link back to schedule', async ({ page }) => {
     await page.route(/\/api\/member\/bookings(\?|$)/, route => route.fulfill({ json: { success: true, data: { bookings: [] } } }))
     await goto(page, '/bookings')

@@ -96,8 +96,8 @@ export interface ClassInput {
   category?: ClassCategoryCode | null
   difficultyLevel: DifficultyLevel
   imageUrl?: string | null
-  requiresCount: boolean
-  countDeduction: number
+  requiresCount?: boolean
+  countDeduction?: number
 }
 
 /** Body of POST /api/classes/schedules */

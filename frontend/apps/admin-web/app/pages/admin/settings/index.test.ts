@@ -23,11 +23,14 @@ it('loads the effective settings and saves reminder offsets as numbers with the 
   await flushPromises()
   expect(page.get('input[aria-label="登入失敗鎖定次數"]').element).toHaveProperty('value', '4')
   await page.get('button[aria-label="允許跨分店入場"]').trigger('click')
+  await page.get('button[aria-label="未到場扣堂"]').trigger('click')
+  await page.get('input[aria-label="最早可預約時間"]').setValue('21')
   await page.findAll('input[type="text"]')[0]!.setValue('21，7')
   await page.get('form').trigger('submit')
   await flushPromises()
   expect(apiFetch).toHaveBeenLastCalledWith('/tenant/settings', expect.objectContaining({
     method: 'PATCH', body: { system: expect.objectContaining({
+      bookingSettings: expect.objectContaining({ advanceBookingDays: 21, deductNoShow: true }),
       businessSettings: expect.objectContaining({ allowCrossBranchEntry: false }),
       notificationSettings: expect.objectContaining({ contractExpiryDays: [21, 7] })
     }) }

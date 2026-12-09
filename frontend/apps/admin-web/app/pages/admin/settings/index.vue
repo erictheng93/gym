@@ -15,11 +15,11 @@ const toast = useToast()
 const isSaving = ref(false)
 const { apiFetch } = useFetch()
 const { user } = useAuthV2()
-const canSave = computed(() => user.value?.role === 'admin' || user.value?.role === 'super_admin')
+const canSave = computed(() => ['admin', 'super_admin', 'manager'].includes(user.value?.role ?? ''))
 const settingsLoaded = ref(false)
 
 const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sessionTimeout: 480, passwordMinLength: 8 })
-const bookingSettings = reactive({ cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
+const bookingSettings = reactive({ advanceBookingDays: 14, deductNoShow: false, cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
 const businessSettings = reactive({ allowCrossBranchEntry: true, requireContractSignature: true })
 const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, smsEnabled: false, contractExpiryDays: [30,14,7], classReminderHours: [24,2] })
 const system = { securitySettings, bookingSettings, businessSettings, notificationSettings }
@@ -60,9 +60,10 @@ const handleSave = async () => {
   }
 }
 
+type RowNumberModel = Record<string, number | boolean>
 type Row =
   | { type: 'text', label: string, model: Record<string, string>, key: string }
-  | { type: 'number', label: string, model: Record<string, number>, key: string, min: number, max: number, unit: string }
+  | { type: 'number', label: string, model: RowNumberModel, key: string, min: number, max: number, unit: string }
   | { type: 'switch', label: string, model: Record<string, any>, key: string }
 
 const ICONS = {
@@ -72,7 +73,7 @@ const ICONS = {
   business: '<rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'
 }
 
-const n = (label: string, model: Record<string, number>, key: string, min: number, max: number, unit: string): Row =>
+const n = (label: string, model: RowNumberModel, key: string, min: number, max: number, unit: string): Row =>
   ({ type: 'number', label, model, key, min, max, unit })
 const sw = (label: string, model: Record<string, any>, key: string): Row => ({ type: 'switch', label, model, key })
 const groups = [
@@ -82,7 +83,9 @@ const groups = [
     n('員工工作階段時效', securitySettings, 'sessionTimeout', 30, 1440, '分鐘'),
     n('密碼最小長度', securitySettings, 'passwordMinLength', 8, 32, '字元')
   ] },
-  { id: 'general', tile: 'sky', title: '預約與點名', desc: '取消期限與教練點名時段', rows: [
+  { id: 'general', tile: 'sky', title: '預約與點名', desc: '預約期限、點名時段與未到場扣堂', rows: [
+    n('最早可預約時間', bookingSettings, 'advanceBookingDays', 1, 90, '天前'),
+    sw('未到場扣堂', bookingSettings, 'deductNoShow'),
     n('取消期限（0 不限制）', bookingSettings, 'cancelBeforeHours', 0, 72, '小時前'),
     n('點名開放時間', bookingSettings, 'attendanceOpenMinutes', 0, 120, '分鐘前'),
     n('點名截止時間', bookingSettings, 'attendanceCloseHours', 0, 48, '小時後')

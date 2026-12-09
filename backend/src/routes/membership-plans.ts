@@ -20,6 +20,7 @@ const planFieldsSchema = z.object({
   classCounts: z.number().int().min(1).optional(),
   price: z.string().or(z.number()),
   description: z.string().optional(),
+  includesGroupClasses: z.boolean(),
   allowTransfer: z.boolean(),
   allowPause: z.boolean(),
   isActive: z.boolean(),
@@ -27,6 +28,7 @@ const planFieldsSchema = z.object({
 });
 
 const createPlanSchema = planFieldsSchema.extend({
+  includesGroupClasses: planFieldsSchema.shape.includesGroupClasses.default(true),
   allowTransfer: planFieldsSchema.shape.allowTransfer.optional().default(false),
   allowPause: planFieldsSchema.shape.allowPause.optional().default(false),
   isActive: planFieldsSchema.shape.isActive.optional().default(true),
@@ -45,6 +47,7 @@ const MEMBERSHIP_PLAN_SELECT = {
   durationMonths: membershipPlans.durationMonths,
   classCounts: membershipPlans.classCounts,
   price: membershipPlans.price,
+  includesGroupClasses: membershipPlans.includesGroupClasses,
   allowPause: membershipPlans.allowPause,
   maxPauseDays: membershipPlans.maxPauseDays,
   allowTransfer: membershipPlans.allowTransfer,

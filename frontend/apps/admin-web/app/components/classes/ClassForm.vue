@@ -43,8 +43,7 @@ const form = ref({
   branchId: props.initial?.branchId ?? '',
   category: (props.initial?.category ?? '') as ClassCategoryCode | '',
   difficultyLevel: (props.initial?.difficultyLevel ?? 'BEGINNER') as DifficultyLevel,
-  imageUrl: props.initial?.imageUrl ?? '',
-  requiresCount: props.initial?.requiresCount ?? true
+  imageUrl: props.initial?.imageUrl ?? ''
 })
 
 const errors = ref<Record<string, string>>({})
@@ -78,9 +77,7 @@ const handleSubmit = () => {
     // 未分類: omitted on create, null on edit so PATCH clears a category the class had
     ...(f.category ? { category: f.category } : props.initial ? { category: null } : {}),
     difficultyLevel: f.difficultyLevel,
-    imageUrl: f.imageUrl.trim() || null,
-    requiresCount: f.requiresCount,
-    countDeduction: 1
+    imageUrl: f.imageUrl.trim() || null
   })
 }
 
@@ -186,26 +183,6 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="form-section">
-      <h2 class="form-section__title">堂數扣除設定</h2>
-      <p class="form-section__desc">開啟後，次數型合約在課程點名出席時扣 1 堂。</p>
-
-      <div class="toggle-row">
-        <div>
-          <strong>{{ PAGES.CLASSES.REQUIRES_COUNT }}</strong>
-          <span class="footnote">關閉則此課程不從合約扣堂</span>
-        </div>
-        <button
-          type="button"
-          class="switch"
-          role="switch"
-          :aria-checked="form.requiresCount"
-          :aria-label="PAGES.CLASSES.REQUIRES_COUNT"
-          @click="form.requiresCount = !form.requiresCount"
-        />
-      </div>
-    </div>
-
     <div class="form-actions">
       <NuxtLink :to="cancelTo" class="btn btn-tinted-gray">{{ MESSAGES.FORM.CANCEL }}</NuxtLink>
       <button type="submit" class="btn btn-primary" :disabled="submitting">
@@ -231,8 +208,6 @@ onMounted(async () => {
 .suffix { position: relative; }
 .suffix :deep(input) { padding-right: 52px; }
 .suffix span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--color-text-secondary); pointer-events: none; }
-.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); }
-.toggle-row strong { display: block; font-size: 15px; }
 @media (max-width: 768px) {
   .class-form :deep(.form-grid) { grid-template-columns: 1fr; }
 }
