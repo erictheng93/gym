@@ -32,6 +32,11 @@ test('front desk signs and activates a new member contract, collects payment, an
   await expect(page.locator('.hero-revenue')).toHaveCount(0)
   expect(homeRequests).not.toContain('/api/dashboard/overview')
   expect(homeRequests).not.toContain('/api/reports/revenue')
+  await test.step('櫃檯無法查看系統分析', async () => {
+    await goto(page, '/admin/analytics')
+    await expect(page.getByRole('heading', { name: /^(權限不足|存取被拒)$/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'API 使用統計' })).toHaveCount(0)
+  })
   const memberName = '櫃台會員' + crypto.randomUUID().slice(0, 8)
   await goto(page, '/members/new')
   await expect(page.getByRole('navigation').locator('a[href="/hr/employees"], a[href="/admin/users"], a[href="/admin/settings"]')).toHaveCount(0)
