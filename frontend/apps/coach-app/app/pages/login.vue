@@ -43,10 +43,7 @@
       </div>
 
       <div class="field">
-        <div class="lbl">
-          <label class="field__label" for="password">密碼</label>
-          <a href="#">忘記密碼？</a>
-        </div>
+        <label class="field__label" for="password">密碼</label>
         <div class="iw">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
@@ -78,6 +75,11 @@
           </button>
         </div>
       </div>
+
+      <details class="recovery">
+        <summary>忘記密碼？</summary>
+        <p>請向所屬場館的管理員提供員工編號，由管理員重設密碼。</p>
+      </details>
 
       <div v-if="error" class="alert alert--error" role="alert">
         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -222,17 +224,8 @@ const handleLogin = async () => {
   place-items: center;
   color: var(--color-text-secondary);
 }
-.lbl { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
-.lbl a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin: -10px 0;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-accent);
-  text-decoration: none;
-}
+.recovery { font-size: 14px; }
+.recovery summary { cursor: pointer; color: var(--color-accent); }
 .submit { height: 56px; margin-top: 4px; gap: 10px; }
 .login__foot {
   margin-top: auto;

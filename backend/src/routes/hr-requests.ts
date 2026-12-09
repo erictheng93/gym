@@ -5,11 +5,11 @@ import { sql } from 'drizzle-orm';
 import type { User } from 'lucia';
 import { z } from 'zod';
 import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
-import { requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
+import { coachAuthMiddleware, requireCoach, type CoachVariables, requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { localToday } from '../utils/report-dates.js';
 
-const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
+const app = new Hono<{ Variables: AuthVariables & TenantVariables & CoachVariables }>();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const uuid = z.string().uuid();
 const idParam = z.object({ id: uuid });
@@ -64,8 +64,8 @@ app.onError((error, c) => {
   throw error;
 });
 
-async function lockApplicant(tx: Tx, applicant: string, user: User, tenant: string) {
-  if (user.employeeId !== applicant) reject(403, '只能為自己提交申請');
+async function lockApplicant(tx: Tx, applicant: string, actorId: string | null, tenant: string) {
+  if (actorId !== applicant) reject(403, '只能為自己提交申請');
   const [employee] = await tx.execute<{ branch_id: string }>(sql`
     SELECT e.branch_id FROM employees e JOIN branches b ON b.id=e.branch_id
     WHERE e.id=${applicant} AND b.tenant_id=${tenant} FOR NO KEY UPDATE OF e`);
@@ -99,7 +99,7 @@ app.post('/leave_requests', requireAuth, requireTenant, zValidator('json', leave
   const days = input.is_half_day ? 0.5 : (Date.parse(input.end_date) - Date.parse(input.start_date)) / 86400000 + 1;
   if (days > 9999.99) reject(400, '請假天數超出可記錄範圍');
   const row = await db.transaction(async tx => {
-    await lockApplicant(tx, input.employee_id, c.get('user')!, c.get('tenantId')!);
+    await lockApplicant(tx, input.employee_id, c.get('user')!.employeeId, c.get('tenantId')!);
     const overlap = await tx.execute(sql`SELECT id FROM leave_requests WHERE employee_id=${input.employee_id}
       AND leave_status IN ('PENDING','APPROVED') AND (start_date AT TIME ZONE 'Asia/Taipei')::date<=${input.end_date}::date
       AND (end_date AT TIME ZONE 'Asia/Taipei')::date>=${input.start_date}::date
@@ -128,10 +128,9 @@ app.post('/leave_requests', requireAuth, requireTenant, zValidator('json', leave
   return c.json({ success: true, data: row }, 201);
 });
 
-app.post('/makeup_requests', requireAuth, requireTenant, zValidator('json', makeupBody), async c => {
-  const input = c.req.valid('json');
-  const row = await db.transaction(async tx => {
-    const employee = await lockApplicant(tx, input.employee_id, c.get('user')!, c.get('tenantId')!);
+async function submitMakeup(input: z.infer<typeof makeupBody>, actorId: string | null, tenantId: string) {
+  return db.transaction(async tx => {
+    const employee = await lockApplicant(tx, input.employee_id, actorId, tenantId);
     if (input.branch_id !== employee.branch_id) reject(400, '分店與員工不符');
     const [request] = await tx.execute<{id: string}>(sql`INSERT INTO makeup_requests
       (employee_id,branch_id,target_date,makeup_type,requested_check_in,requested_check_out,reason,submitted_at)
@@ -141,7 +140,25 @@ app.post('/makeup_requests', requireAuth, requireTenant, zValidator('json', make
     await logAction(tx, 'makeup', request!.id, input.employee_id, 'SUBMIT', 'PENDING');
     return request;
   });
+}
+
+app.post('/makeup_requests', requireAuth, requireTenant, zValidator('json', makeupBody), async c => {
+  const row = await submitMakeup(c.req.valid('json'), c.get('user')!.employeeId, c.get('tenantId')!);
   return c.json({ success: true, data: row }, 201);
+});
+
+app.post('/coach/me/makeup_requests', coachAuthMiddleware, requireCoach, zValidator('json', makeupBody), async c => {
+  const coach = c.get('coach')!;
+  const row = await submitMakeup(c.req.valid('json'), coach.id, coach.tenantId);
+  return c.json({ success: true, data: row }, 201);
+});
+
+app.get('/coach/me/makeup_requests', coachAuthMiddleware, requireCoach, async c => {
+  const coach = c.get('coach')!;
+  const rows = await db.execute(sql`SELECT r.id,r.target_date::text AS target_date,r.request_status FROM makeup_requests r
+    JOIN branches b ON b.id=r.branch_id WHERE r.employee_id=${coach.id} AND b.tenant_id=${coach.tenantId}
+    ORDER BY r.submitted_at DESC, r.id LIMIT 30`);
+  return c.json({ success: true, data: rows });
 });
 
 type HRRequest = {

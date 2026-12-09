@@ -173,7 +173,7 @@
             </div>
             <div class="field" style="margin-top: 16px">
               <label class="field__label" for="note-content">內容</label>
-              <textarea id="note-content" v-model="noteForm.content" class="textarea" rows="4" placeholder="輸入筆記內容..." required />
+              <textarea id="note-content" v-model.trim="noteForm.content" class="textarea" rows="4" placeholder="輸入筆記內容..." required />
             </div>
             <div class="sheet-actions">
               <button type="button" class="btn btn-secondary btn-xl" @click="showNoteForm = false">取消</button>

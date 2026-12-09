@@ -22,6 +22,7 @@ const details = computed(() => [
       </div>
     </dl>
     <nav class="list" aria-label="帳號功能">
+      <NuxtLink to="/account/makeup" class="list-row list-row--interactive">補打卡申請</NuxtLink>
       <NuxtLink to="/account/notifications" class="list-row list-row--interactive">通知</NuxtLink>
       <NuxtLink to="/account/settings" class="list-row list-row--interactive">設定</NuxtLink>
     </nav>

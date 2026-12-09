@@ -86,7 +86,7 @@ app.use('*', coachAuthMiddleware, requireCoach);
 // -----------------------------------------------------------------------------
 
 const copyPlanSchema = z.object({
-  title: z.string().optional(),
+  title: z.string().trim().min(1, '請輸入標題').optional(),
   session_id: z.string().uuid().optional(),
 });
 

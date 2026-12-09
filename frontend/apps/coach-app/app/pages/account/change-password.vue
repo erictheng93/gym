@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { newPasswordSchema } from '@gym-nexus/shared/utils'
 definePageMeta({ middleware: 'auth' })
 
 const { changePassword, coach } = useCoachAuth()
@@ -15,6 +16,11 @@ async function submit() {
   success.value = false
   if (next.value !== confirm.value) {
     message.value = '兩次輸入的新密碼不一致'
+    return
+  }
+  const result = newPasswordSchema.safeParse(next.value)
+  if (!result.success) {
+    message.value = result.error.issues[0]!.message
     return
   }
   saving.value = true
@@ -36,7 +42,7 @@ async function submit() {
     <form class="card password-form" @submit.prevent="submit">
       <label>目前密碼<input v-model="current" class="input" type="password" autocomplete="current-password" required></label>
       <label>新密碼<input v-model="next" class="input" type="password" autocomplete="new-password" :minlength="minimum" maxlength="72" required></label>
-      <small>新密碼長度為 {{ minimum }}–72 個字元</small>
+      <small>新密碼長度為 {{ minimum }}–72 個字元，須含大小寫字母與數字</small>
       <label>確認新密碼<input v-model="confirm" class="input" type="password" autocomplete="new-password" :minlength="minimum" maxlength="72" required></label>
       <button type="submit" class="btn btn-primary" :disabled="saving">{{ saving ? '儲存中…' : '更新密碼' }}</button>
       <p v-if="message" :role="success ? 'status' : 'alert'">{{ message }}</p>

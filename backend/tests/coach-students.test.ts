@@ -407,7 +407,7 @@ describe('Coach Students API', () => {
           method: 'POST',
           body: JSON.stringify({
             note_type: 'PROGRESS',
-            content: '',
+            content: '  ',
           }),
         });
 
@@ -580,7 +580,7 @@ describe('Coach Students API', () => {
       it('should reject an empty content update with 400', async () => {
         const response = await makeCoachRequest(
           `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
-          { method: 'PATCH', body: JSON.stringify({ content: '' }) }
+          { method: 'PATCH', body: JSON.stringify({ content: '  ' }) }
         );
 
         expect(response.status).toBe(400);

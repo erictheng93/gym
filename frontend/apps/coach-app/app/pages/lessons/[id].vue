@@ -105,7 +105,7 @@
           <div class="stack">
             <div class="field">
               <label class="field__label" for="e-t">標題 <span class="req">*</span></label>
-              <input id="e-t" v-model="form.title" type="text" required class="input" />
+              <input id="e-t" v-model.trim="form.title" type="text" required class="input" />
             </div>
             <div class="row">
               <div><b>儲存為範本</b></div>

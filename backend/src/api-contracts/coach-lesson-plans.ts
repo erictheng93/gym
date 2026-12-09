@@ -14,7 +14,7 @@ const exerciseSchema = z.object({
 });
 
 const planFieldsSchema = z.object({
-  title: z.string().min(1, '請輸入標題'),
+  title: z.string().trim().min(1, '請輸入標題'),
   objectives: z.array(z.string()),
   warmup_exercises: z.array(exerciseSchema),
   main_exercises: z.array(exerciseSchema),

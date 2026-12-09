@@ -329,7 +329,7 @@ describe('Coach Lesson Plans API', () => {
     it('should return 400 with an empty title', async () => {
       const res = await makeCoachRequest('/api/coach/lesson-plans', {
         method: 'POST',
-        body: JSON.stringify({ title: '' }),
+        body: JSON.stringify({ title: '  ' }),
       });
 
       expect(res.status).toBe(400);
