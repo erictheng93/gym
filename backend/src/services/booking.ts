@@ -142,7 +142,7 @@ function lockMemberBookings(tx: DbTransaction, memberId: string) {
 }
 
 function futureMemberBookings(tx: DbTransaction, tenantId: string, memberId: string) {
-  return tx.select({ id: bookings.id, status: bookings.bookingStatus, sessionId: classSessions.id,
+  return tx.select({ id: bookings.id, status: bookings.bookingStatus, contractId: bookings.contractId, sessionId: classSessions.id,
     branchId: classSessions.branchId, sessionDate: classSessions.sessionDate, startTime: classSessions.startTime })
     .from(bookings)
     .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
@@ -166,8 +166,9 @@ export async function prepareRefundBookings(tx: DbTransaction, input: { tenantId
     .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
 }
 
-export async function cancelRefundBookings(tx: DbTransaction, input: { tenantId: string; memberId: string }) {
-  const open = await futureMemberBookings(tx, input.tenantId, input.memberId);
+export async function cancelRefundBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
+  // Decision 44: only bookings made under the refunded contract are cancelled.
+  const open = (await futureMemberBookings(tx, input.tenantId, input.memberId)).filter(b => b.contractId === input.contractId);
   for (const booking of open) {
     const result = await cancelBooking(tx, { branchIds: [booking.branchId], bookingId: booking.id,
       memberId: input.memberId, reason: '合約已全額退款', waiveCancellationDeadline: true });

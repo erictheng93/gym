@@ -867,7 +867,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
 
       const totals = await recalculateContractPayment(tx, id, tenantId);
       if (totals?.paymentStatus === 'REFUNDED') {
-        await cancelRefundBookings(tx, { tenantId, memberId: contract.memberId });
+        await cancelRefundBookings(tx, { tenantId, memberId: contract.memberId, contractId: id });
       }
     }
 

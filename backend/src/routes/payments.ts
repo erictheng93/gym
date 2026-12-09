@@ -503,7 +503,7 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
         contractId, tenantId, branchId: contract.branchId, logType: 'CANCEL', reason: '合約全額退款',
         startDate: today, endDate: today, daysAffected: 0, createdByEmployee: user.employeeId,
       });
-      await cancelRefundBookings(tx, { tenantId, memberId: data.memberId });
+      await cancelRefundBookings(tx, { tenantId, memberId: data.memberId, contractId });
     }
     if (data.paymentType === 'INCOME' && totals && toCents(totals.paidAmount) > toCents(totals.totalAmount)) {
       // The stored balance can lag the ledger on older contracts. Roll back both writes.
