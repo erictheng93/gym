@@ -1,4 +1,4 @@
-import { passwordLengthError, recordFailedLogin } from '../services/login-policy.js';
+import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
 import { isCoachStaffAccount } from '../middleware/auth.js';
 import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
@@ -8,9 +8,9 @@ import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
 import { lucia, createStaffSession } from '../auth/lucia.js';
-import { db, users, employees, branches, jobTitles } from '../db/index.js';
+import { db, users, tenants, employees, branches, jobTitles } from '../db/index.js';
 import { eq, and, sql } from 'drizzle-orm';
-import { requireAuth, authRateLimiter } from '../middleware/index.js';
+import { requireAuth, authRateLimiter, getClientIp } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 const EMPLOYEE_WITH_RELATIONS_SELECT = {
@@ -22,6 +22,7 @@ const EMPLOYEE_WITH_RELATIONS_SELECT = {
   branchName: branches.name,
   jobTitleId: employees.jobTitleId,
   jobTitleName: jobTitles.name,
+  permissions: sql`coalesce(${employees.customPermissions}, ${jobTitles.permissionsConfig}, '{}'::jsonb)`,
 };
 
 const AUTH_USER_SELECT = {
@@ -29,7 +30,6 @@ const AUTH_USER_SELECT = {
   email: users.email,
   role: users.role,
   passwordHash: users.passwordHash,
-  lockedUntil: users.lockedUntil,
   employeeId: users.employeeId,
   tenantId: users.tenantId,
 };
@@ -63,37 +63,34 @@ async function getEmployeeWithRelations(employeeId: string) {
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 const loginSchema = z.object({
+  tenantSlug: z.string().trim().min(1).max(100).optional(),
   email: z.string().email('請輸入有效的電子郵件'),
   password: z.string().min(1, '請輸入密碼'),
 });
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, '請輸入目前密碼'),
-  newPassword: z.string().min(8, '新密碼至少 8 個字元'),
+  newPassword: newPasswordSchema,
 });
 
 app.post('/login', authRateLimiter, zValidator('json', loginSchema), accountLoginLimiter(['email'], 15), async (c) => {
-  const { email, password } = c.req.valid('json');
-
-  const [user] = await db
-    .select(AUTH_USER_SELECT)
-    .from(users)
-    .where(and(eq(users.email, email.toLowerCase()), eq(users.isActive, true)))
-    .limit(1);
-
-  if (!user || !user.passwordHash) {
-    return c.json({ success: false, error: '電子郵件或密碼錯誤' }, 401);
+  const { email, password, tenantSlug } = c.req.valid('json');
+  const candidates = await db.select(AUTH_USER_SELECT).from(users)
+    .leftJoin(tenants, eq(tenants.id, users.tenantId))
+    .where(and(eq(users.email, email.toLowerCase()), eq(users.isActive, true), tenantSlug ? eq(tenants.slug, tenantSlug) : undefined))
+    .limit(11);
+  const invalid = () => c.json({ success: false, error: loginFailureMessage }, 401);
+  if (candidates.length > 10) return invalid();
+  const source = getClientIp(c);
+  if (!candidates.length) await verifyLoginPassword('user', null, password, null, source);
+  const verified = [];
+  for (const candidate of candidates) {
+    const result = await verifyLoginPassword('user', candidate, password, candidate.tenantId, source);
+    if (result) verified.push(candidate);
   }
-
-  if (user.lockedUntil && user.lockedUntil > new Date()) {
-    return c.json({ success: false, error: '帳號暫時鎖定', code: 'ACCOUNT_LOCKED' }, 403);
-  }
-  const validPassword = await verify(user.passwordHash, password);
-  if (!validPassword) {
-    const failure = await recordFailedLogin(users, user.id, user.tenantId);
-    if (failure.lockedUntil) return c.json({ success: false, error: `帳號已鎖定 ${failure.lockoutMinutes} 分鐘`, code: 'ACCOUNT_LOCKED' }, 403);
-    return c.json({ success: false, error: '電子郵件或密碼錯誤' }, 401);
-  }
+  if (!verified.length) return invalid();
+  if (verified.length !== 1) return c.json({ success: false, error: '請從所屬場館登入', code: 'MULTIPLE_ACCOUNTS' }, 409);
+  const [user] = verified;
 
   if (await isCoachStaffAccount(user)) {
     return c.json({ success: false, error: '請使用教練端登入', code: 'COACH_APP_REQUIRED' }, 403);
@@ -121,6 +118,7 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema), accountLogi
         id: user.id,
         email: user.email,
         role: user.role,
+        permissions: employee?.permissions ?? {},
         employeeId: user.employeeId,
         tenantId: user.tenantId,
       },
@@ -168,6 +166,7 @@ app.get('/me', requireAuth, async (c) => {
         id: user.id,
         email: user.email,
         role: user.role,
+        permissions: employee?.permissions ?? {},
         employeeId: user.employeeId,
         tenantId: user.tenantId,
         isActive: user.isActive,

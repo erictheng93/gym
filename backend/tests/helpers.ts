@@ -86,7 +86,7 @@ export async function createTestFixtures() {
     id: TEST_JOB_TITLE_ID,
     name: 'Admin',
     code: 'ADMIN',
-    permissionsConfig: '{}',
+    permissionsConfig: Object.fromEntries(['members', 'contracts', 'payments', 'plans', 'branches', 'employees', 'classes', 'bookings', 'checkin', 'reports', 'hr'].map(key => [key, { read: true, create: true, update: true, delete: true }])),
     tenantId: TEST_TENANT_ID,
   }).onConflictDoNothing();
 
@@ -148,7 +148,7 @@ export async function createTestFixtures() {
     id: TEST_COUNT_PLAN_ID,
     name: 'Test Count Plan',
     code: 'PLAN002',
-    planType: 'COUNT_BASED',
+    planType: 'COUNT_BASED', includesGroupClasses: false,
     classCounts: 10,
     price: '2000',
     tenantId: TEST_TENANT_ID,
@@ -689,6 +689,7 @@ export async function getCoachToken(): Promise<string> {
     body: JSON.stringify({
       email: TEST_COACH_EMAIL,
       password: TEST_COACH_PASSWORD,
+      tenantSlug: 'test-gym',
     }),
   });
 

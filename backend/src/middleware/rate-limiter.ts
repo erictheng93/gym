@@ -141,7 +141,7 @@ export function accountLoginLimiter(fields: string[], max: number) {
       const body = await c.req.json<Record<string, string>>();
       const identifier = fields.map(field => body[field]).find(Boolean)!.trim().toLowerCase();
       const account = /^[+0-9() -]/.test(identifier) ? normalizeMemberPhone(identifier) : identifier;
-      return createHash('sha256').update(account).digest('hex');
+      return createHash('sha256').update(JSON.stringify([getClientIp(c), body.tenantSlug, account])).digest('hex');
     },
   });
 }

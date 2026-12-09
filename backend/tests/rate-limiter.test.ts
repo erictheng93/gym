@@ -165,7 +165,7 @@ describe('isPublicAddress', () => {
   });
 });
 
-it('shares an account budget across IPs and equivalent member phone identifiers', async () => {
+it('shares a source budget across equivalent phone identifiers and isolates other sources', async () => {
   const app = new Hono();
   app.post('/login', accountLoginLimiter(['account', 'phone'], 5), c => c.text('ok'));
   const hit = (key: string, value: string, ip: string) => app.request('/login', {
@@ -175,7 +175,8 @@ it('shares an account budget across IPs and equivalent member phone identifiers'
   vi.stubEnv('TRUST_PROXY', '1');
   try {
     for (let i = 0; i < limitMax(5); i++) expect((await hit('phone', '0912345678', '192.0.2.1')).status).toBe(200);
-    expect((await hit('account', '+886912345678', '192.0.2.2')).status).toBe(429);
+    expect((await hit('account', '+886912345678', '192.0.2.1')).status).toBe(429);
+    expect((await hit('account', '+886912345678', '192.0.2.2')).status).toBe(200);
     expect((await hit('phone', '0912345679', '192.0.2.2')).status).toBe(200);
   } finally {
     vi.unstubAllEnvs();

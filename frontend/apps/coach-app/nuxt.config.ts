@@ -72,6 +72,7 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
+      tenantSlug: process.env.TENANT_SLUG || 'gym-nexus',
       apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:8056',
       apiUrl: `${process.env.API_BASE_URL || 'http://localhost:8056'}/api`,
       // Sentry error monitoring

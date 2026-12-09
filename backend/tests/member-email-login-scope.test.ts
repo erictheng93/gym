@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { eq, inArray, like } from 'drizzle-orm';
 import { hash } from '@node-rs/argon2';
 import app from '../src/app.js';
-import { db, members, memberCredentials, otpTokens, otpSendLogs } from '../src/db/index.js';
+import { db, members, memberCredentials, loginFailures, otpTokens, otpSendLogs } from '../src/db/index.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { emailService } from '../src/services/email.js';
 import { escapeHtml } from '../src/utils/html.js';
@@ -96,6 +96,8 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
     await db.update(members).set({ email: MEMBER_A_EMAIL }).where(eq(members.id, TEST_MEMBER_ID));
     await db.delete(otpTokens).where(like(otpTokens.identifier, 'member:%'));
     await db.delete(otpTokens).where(eq(otpTokens.identifier, EVIL_EMAIL));
+    await db.delete(loginFailures).where(inArray(loginFailures.memberCredentialId, db.select({ id: memberCredentials.id }).from(memberCredentials)
+      .where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID]))));
     await db.update(memberCredentials).set({ failedAttempts: 0, lockedUntil: null, passwordResetTokenHash: null })
       .where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID]));
   });
@@ -263,8 +265,8 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
       expect(wrong.status).toBe(401);
       expect(await wrong.json()).toEqual(await unknown.json());
 
-      const rows = await db.select({ failed: memberCredentials.failedAttempts })
-        .from(memberCredentials)
+      const rows = await db.select({ failed: loginFailures.attempts })
+        .from(memberCredentials).innerJoin(loginFailures, eq(loginFailures.memberCredentialId, memberCredentials.id))
         .where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID]));
       expect(rows.map(r => r.failed ?? 0)).toEqual([1, 1]);
     });
@@ -274,8 +276,8 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
       // both candidates are now locked, so even the right password is refused generically
       const right = await login({ email: SHARED_EMAIL, password: PASSWORD_A });
       expect(right.status).toBe(401);
-      const rows = await db.select({ lockedUntil: memberCredentials.lockedUntil })
-        .from(memberCredentials)
+      const rows = await db.select({ lockedUntil: loginFailures.lockedUntil })
+        .from(memberCredentials).innerJoin(loginFailures, eq(loginFailures.memberCredentialId, memberCredentials.id))
         .where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID]));
       expect(rows.every(r => r.lockedUntil && r.lockedUntil > new Date())).toBe(true);
     });

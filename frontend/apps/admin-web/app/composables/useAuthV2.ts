@@ -10,6 +10,7 @@ export interface User {
   id: string
   email: string
   role: string
+  permissions?: Record<string, Record<string, boolean>>
   employeeId: string | null
   tenantId: string | null
   first_name?: string | null
@@ -86,7 +87,7 @@ export const useAuthV2 = () => {
 
       const response = await apiRequest<LoginData>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, tenantSlug: config.public?.tenantSlug || undefined }),
       })
 
       if (!response.success || !response.data) {
@@ -149,14 +150,7 @@ export const useAuthV2 = () => {
   }
 
   interface MeData {
-    user: {
-      id: string
-      email: string
-      role: string
-      employeeId: string | null
-      tenantId: string | null
-      isActive: boolean
-    }
+    user: User & { isActive: boolean }
     employee: {
       id: string
       fullName: string
@@ -177,6 +171,7 @@ export const useAuthV2 = () => {
           id: response.data.user.id,
           email: response.data.user.email,
           role: response.data.user.role,
+          permissions: response.data.user.permissions,
           employeeId: response.data.user.employeeId,
           tenantId: response.data.user.tenantId,
         }

@@ -57,9 +57,11 @@ export const useCoachAuth = () => {
         refresh_token: string
       }>(`${apiUrl}/api/coach/auth/login`, {
         method: 'POST',
-        body: isEmail
-          ? { email: identifier, password }
-          : { employee_code: identifier, password },
+        body: {
+          ...(isEmail ? { email: identifier } : { employee_code: identifier }),
+          password,
+          ...(config.public.tenantSlug && { tenantSlug: config.public.tenantSlug }),
+        },
       })
 
       if (response.success) {

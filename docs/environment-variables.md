@@ -58,6 +58,8 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:15432/gym_nexus
 
 ### Authentication
 
+Set `TENANT_SLUG` to the deployment’s `tenants.slug` for the coach and admin apps. The coach app and its API default to `gym-nexus`.
+
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SESSION_SECRET` | **Yes** | - | Staff session signing secret (min 32 chars) |

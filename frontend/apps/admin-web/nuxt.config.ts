@@ -98,6 +98,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       // Backend API URL
+      tenantSlug: process.env.TENANT_SLUG || '',
       apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:8056',
       // API URL with /api prefix for composables (replaces old /gym prefix)
       apiUrl: (process.env.API_BASE_URL || 'http://localhost:8056') + '/api',
