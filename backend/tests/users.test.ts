@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { hash, verify } from '@node-rs/argon2';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, users, employees, sessions } from '../src/db/index.js';
+import { db, users, employees, sessions, branches } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
   authRequest,
+  createAuthClient,
   TEST_TENANT_ID,
   TEST_TENANT_B_ID,
   TEST_EMPLOYEE_B_ID,
@@ -201,7 +202,7 @@ describe('Users API', () => {
       expect(data.success).toBe(true);
     });
 
-    it('should reject non-admin users', async () => {
+    it('should reject staff users', async () => {
       const staffToken = await getStaffAuthToken();
 
       const response = await app.request('/api/users', {
@@ -223,11 +224,76 @@ describe('Users API', () => {
       ['DELETE', `/api/users/${TEST_USER_ID}`, undefined],
       ['POST', `/api/users/${TEST_USER_ID}/reset-password`, JSON.stringify({ newPassword: 'Password123!' })],
       ['GET', '/api/users/available-employees', undefined],
-    ])('should reject non-admin users on %s %s', async (method, path, body) => {
+    ])('should reject staff users on %s %s', async (method, path, body) => {
       const staffToken = await getStaffAuthToken();
       const response = await authRequest(path, { method, token: staffToken, body });
       expect(response.status).toBe(403);
     });
+  });
+
+  it('limits manager account reads and writes to employees in their own branch', async () => {
+    const otherBranchId = crypto.randomUUID();
+    const otherEmployeeId = crypto.randomUUID();
+    const availableOtherId = crypto.randomUUID();
+    const unassignedId = crypto.randomUUID();
+    const otherUserId = crypto.randomUUID();
+    const admin = createAuthClient(adminToken);
+    const base = '/api/users';
+    const email = 'branch-created@test.test';
+    const password = 'BranchManager123!';
+    try {
+      await db.insert(branches).values({ id: otherBranchId, name: 'Sibling', code: 'USR02', tenantId: TEST_TENANT_ID });
+      const employee = { branchId: otherBranchId, jobTitleId: TEST_JOB_TITLE_ID, tenantId: TEST_TENANT_ID,
+        employmentType: 'FULL_TIME' as const, hireDate: '2026-01-01' };
+      await db.insert(employees).values([
+        { ...employee, id: otherEmployeeId, fullName: 'Sibling staff', employeeCode: 'USR02' },
+        { ...employee, id: availableOtherId, fullName: 'Sibling unlinked', employeeCode: 'USR03' },
+      ]);
+      await db.insert(users).values([
+        { id: otherUserId, email: 'sibling@test.test', role: 'staff', employeeId: otherEmployeeId, tenantId: TEST_TENANT_ID },
+        { id: unassignedId, email: 'unassigned@test.test', role: 'staff', tenantId: TEST_TENANT_ID },
+      ]);
+      expect((await admin.patch(`${base}/${TEST_STAFF_USER_ID}`, { role: 'manager' })).status).toBe(200);
+      const manager = createAuthClient(await getStaffAuthToken());
+      const list = await manager.get(base);
+      expect(list.status).toBe(200);
+      const page = await list.json();
+      expect(page.data.map((user: { id: string }) => user.id)).toEqual([TEST_STAFF_USER_ID]);
+      expect(page.pagination.total).toBe(1);
+      expect((await (await manager.get(`${base}/role-counts`)).json()).data).toEqual({ manager: 1 });
+      const available = (await (await manager.get(`${base}/available-employees`)).json()).data;
+      expect(available).toContainEqual(expect.objectContaining({ id: TEST_UNLINKED_EMPLOYEE_ID }));
+      expect(available).not.toContainEqual(expect.objectContaining({ id: availableOtherId }));
+
+      for (const id of [TEST_USER_ID, otherUserId, unassignedId]) {
+        const path = `${base}/${id}`;
+        expect((await manager.get(path)).status).toBe(404);
+        expect((await manager.patch(path, { isActive: false })).status).toBe(404);
+        expect((await manager.post(`${path}/reset-password`, { newPassword: password })).status).toBe(404);
+        expect((await manager.delete(path)).status).toBe(404);
+      }
+
+      const input = { email, password, role: 'staff' };
+      expect((await manager.post(base, input)).status).toBe(403);
+      expect((await manager.post(base, { ...input, employeeId: availableOtherId })).status).toBe(400);
+      expect((await manager.post(base, { ...input, employeeId: TEST_UNLINKED_EMPLOYEE_ID, role: 'admin' })).status).toBe(403);
+      const created = await manager.post(base, { ...input, employeeId: TEST_UNLINKED_EMPLOYEE_ID });
+      expect(created.status).toBe(201);
+      const path = `${base}/${(await created.json()).data.id}`;
+      expect((await manager.get(path)).status).toBe(200);
+      expect((await manager.patch(path, { role: 'admin' })).status).toBe(403);
+      expect((await manager.patch(path, { employeeId: null })).status).toBe(403);
+      expect((await manager.patch(path, { employeeId: availableOtherId })).status).toBe(400);
+      expect((await manager.patch(path, { role: 'coach' })).status).toBe(200);
+      expect((await manager.post(`${path}/reset-password`, { newPassword: password })).status).toBe(200);
+      expect((await manager.delete(path)).status).toBe(200);
+    } finally {
+      await admin.patch(`${base}/${TEST_STAFF_USER_ID}`, { role: 'staff' });
+      await db.update(employees).set({ userId: null }).where(eq(employees.id, TEST_UNLINKED_EMPLOYEE_ID));
+      await db.delete(users).where(inArray(users.email, [email, 'sibling@test.test', 'unassigned@test.test']));
+      await db.delete(employees).where(inArray(employees.id, [otherEmployeeId, availableOtherId]));
+      await db.delete(branches).where(eq(branches.id, otherBranchId));
+    }
   });
 
   // ============================================
