@@ -206,20 +206,23 @@ export const useMeasurements = () => {
           return showPending(cached ?? [])
         }
 
-        // The backend lists newest first with page-based paging (no date filter).
-        const limit = options?.limit ?? 20
-        const params = new URLSearchParams()
-        params.append('limit', String(limit))
-        params.append('page', String(Math.floor((options?.offset ?? 0) / limit) + 1))
-
-        const response = await sessionFetch<MeasurementsResponse>(`${apiUrl}/api/member/measurements?${params}`, {
-          headers: getAuthHeader(),
-        })
-
-        if (!response.success) return []
-        let list = response.data.measurements.map(m => toMeasurement(m, member.value!.id))
-        if (options?.start_date) list = list.filter(m => m.date >= options.start_date!)
-        if (options?.end_date) list = list.filter(m => m.date <= options.end_date!)
+        const fetchRange = !!options?.start_date && !!options.end_date && options.limit === undefined
+        const limit = options?.limit ?? (fetchRange ? 100 : 20)
+        let page = Math.floor((options?.offset ?? 0) / limit) + 1
+        const params = new URLSearchParams({ limit: String(limit) })
+        if (options?.start_date) params.set('startDate', options.start_date)
+        if (options?.end_date) params.set('endDate', options.end_date)
+        const list: Measurement[] = []
+        while (true) {
+          params.set('page', String(page))
+          const response = await sessionFetch<MeasurementsResponse>(`${apiUrl}/api/member/measurements?${params}`, {
+            headers: getAuthHeader(),
+          })
+          if (!response.success) return []
+          list.push(...response.data.measurements.map(m => toMeasurement(m, member.value!.id)))
+          if (!fetchRange || page >= response.data.pagination.totalPages) break
+          page++
+        }
         await setCache(cacheKey, list, CACHE_TTL)
         return showPending(list)
       } catch (error) {

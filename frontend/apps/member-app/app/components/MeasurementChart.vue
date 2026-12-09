@@ -15,12 +15,10 @@ const props = defineProps<{
   color?: string
 }>()
 
-// Get the last N measurements for the chart
 const chartData = computed(() => {
   const sorted = [...props.measurements]
     .filter(m => m[props.metric] != null)
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-    .slice(-10) // Last 10 measurements
 
   return sorted.map(m => ({
     date: m.date,

@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { db, bodyMeasurements } from '../src/db/index.js';
-import { eq } from 'drizzle-orm';
+import { localToday, addDays } from '../src/utils/report-dates.js';
+import { eq, inArray } from 'drizzle-orm';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -169,6 +170,27 @@ describe('Member Measurements Routes', () => {
       expect(data.data).toHaveProperty('pagination');
       expect(Array.isArray(data.data.measurements)).toBe(true);
       expect(data.data.measurements.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('filters before pagination and counts both calendar boundaries', async () => {
+      const today = localToday();
+      const inserted = await db.insert(bodyMeasurements).values([0, 6, 7, 29, 30, 89, 90].map(age => ({
+        memberId: TEST_MEMBER_ID, date: addDays(today, -age), weight: 75, source: 'MANUAL' as const,
+      }))).returning({ id: bodyMeasurements.id });
+      try {
+        for (const period of [7, 30, 90]) {
+          const query = `startDate=${addDays(today, 1 - period)}&endDate=${today}`;
+          const { data } = await (await memberRequest('/api/member/measurements?' + query)).json();
+          const counted = data.measurements.filter((row: { id: string }) => inserted.some(m => m.id === row.id));
+          expect(counted.length).toBe(period === 7 ? 2 : period === 30 ? 4 : 6);
+          const limited = await (await memberRequest('/api/member/measurements?limit=1&' + query)).json();
+          expect(limited.data.pagination.total).toBe(data.measurements.length);
+          const stats = await (await memberRequest('/api/member/measurements/stats?period=' + period)).json();
+          expect(stats.data.stats.totalRecords).toBe(data.measurements.length);
+        }
+      } finally {
+        await db.delete(bodyMeasurements).where(inArray(bodyMeasurements.id, inserted.map(r => r.id)));
+      }
     });
 
     it('should support pagination parameters', async () => {

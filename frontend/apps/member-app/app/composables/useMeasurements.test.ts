@@ -199,7 +199,7 @@ describe('useMeasurements', () => {
     })
 
     it('should pass filter parameters', async () => {
-      mockFetch.mockResolvedValueOnce({ success: true, data: page([api(mockMeasurement1), api(mockMeasurement2)]) })
+      mockFetch.mockResolvedValueOnce({ success: true, data: page([api(mockMeasurement1)]) })
 
       const { fetchMeasurements } = useMeasurements()
       const result = await fetchMeasurements({
@@ -209,10 +209,11 @@ describe('useMeasurements', () => {
         offset: 40,
       })
 
-      // backend pages by page/limit; the date range is applied client-side
       const url = mockFetch.mock.calls[0]![0] as string
       expect(url).toContain('limit=20')
       expect(url).toContain('page=3')
+      expect(url).toContain('startDate=2024-01-10')
+      expect(url).toContain('endDate=2024-01-31')
       expect(result).toEqual([mockMeasurement1])
     })
 
