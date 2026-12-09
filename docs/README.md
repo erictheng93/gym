@@ -47,9 +47,6 @@
 #### 環境設定 (Environment)
 - **[environment-variables.md](./environment-variables.md)** - 環境變數說明
 
-#### 其他 (Other)
-- `RUST_PORT_FUNCTIONAL_SPEC.md` - Rust (Axum) 後端移植規格（見 `/rust-backend/`）
-
 #### 歷史參考 (Historical Reference，可能過時)
 - `健身房系統架構設計.md`、`ARCHITECTURE_IMPROVEMENTS.md` - 早期架構設計
 - `GEMINI.md` / `GEMINI_TW.md` - 舊版 AI 助理指引（已由 `/CLAUDE.md` 取代）

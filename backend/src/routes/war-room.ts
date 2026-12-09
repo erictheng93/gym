@@ -1,7 +1,7 @@
 /**
  * War room (戰情室) and member-analytics endpoints for admin-web.
  *
- * Ported from rust-backend/src/http/dashboard_reports.rs (dashboard_kpis,
+ * Ported from the removed Rust port (dashboard_reports.rs: dashboard_kpis,
  * contract_alerts, revenue_targets, dashboard_export, admin_member_demographics,
  * admin_contract_analytics, admin_revenue_breakdown, admin_checkin_heatmap,
  * admin_member_growth_report) with the Rust shortcuts replaced by real figures:

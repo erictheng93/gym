@@ -12,7 +12,7 @@
 
 A comprehensive security audit of the Gym Nexus repository (`erictheng93/gym`) was conducted across all subsystems:
 - **Backend Service (`backend/`)**: TypeScript / Hono API handling multi-tenant gym management, authentication, contracts, members, payments, and PDF generation.
-- **Rust Backend (`rust-backend/`)**: Axum HTTP service with CORS and database connectivity.
+- **Rust Backend (`rust-backend/`)**: Axum HTTP service with CORS and database connectivity. *(Removed from the repository on 2026-12-09; the TypeScript `backend/` is the only API backend.)*
 - **HR Service (`hr-service/`)**: Express service handling attendance, leave, and employee synchronization.
 - **Frontend Applications (`frontend/`)**: Nuxt/Vue applications (`admin-web`, `member-app`, `coach-app`).
 
@@ -90,7 +90,7 @@ The assessment identified **10 significant security findings**, including **1 Cr
 
 ### 8. Overly permissive CORS with reflected origin and credentials enabled in Rust backend
 - **Severity:** Medium (CVSS: 6.5)
-- **Location:** `rust-backend/src/main.rs` (Lines 66-68)
+- **Location:** `rust-backend/src/main.rs` (Lines 66-68) — *component removed on 2026-12-09, finding no longer applicable.*
 - **GitHub Issue:** [#8](https://github.com/erictheng93/gym/issues/8)
 - **Impact:** Allows malicious third-party websites to perform authenticated cross-origin requests and read private API responses.
 - **Remediation:** Replace `AllowOrigin::mirror_request()` with an explicit allowlist of authorized origins.
