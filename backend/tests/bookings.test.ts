@@ -730,7 +730,11 @@ describe('Bookings API', () => {
   // =========================================================================
 
   describe('POST /api/bookings/:id/attend', () => {
-    beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${localToday()}T12:00:00+08:00`) }); });
+    let attendanceToken: string;
+    beforeAll(async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${localToday()}T12:00:00+08:00`) });
+      attendanceToken = await getAuthToken();
+    });
     afterAll(() => { vi.useRealTimers(); });
     it('should mark as attended and deduct count', async () => {
       const today = localToday();
@@ -789,7 +793,7 @@ describe('Bookings API', () => {
 
       const attend = () => authRequest(`/api/bookings/${booking.id}/attend`, {
         method: 'POST',
-        token: authToken,
+        token: attendanceToken,
       });
 
       const responses = await Promise.all([attend(), attend()]);
@@ -804,13 +808,13 @@ describe('Bookings API', () => {
       expect(storedBooking).toMatchObject({ bookingStatus: 'ATTENDED', countDeducted: true });
 
       // attending the same booking again must not deduct a second session
-      const again = await authRequest(`/api/bookings/${booking.id}/attend`, { method: 'POST', token: authToken });
+      const again = await authRequest(`/api/bookings/${booking.id}/attend`, { method: 'POST', token: attendanceToken });
       expect(again.status).toBe(400);
       const [afterRepeat] = await db.select().from(contracts).where(eq(contracts.id, countContract.id));
       expect(afterRepeat.remainingCounts).toBe(9);
       const key = crypto.randomUUID();
       const correct = (attended: boolean, requestKey = key) => authRequest(`/api/bookings/${booking.id}/attend`, {
-        method: 'POST', token: authToken, headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify({ attended }),
+        method: 'POST', token: attendanceToken, headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify({ attended }),
       });
       const refunds = await Promise.all([correct(false), correct(false)]);
       for (const response of refunds) {
@@ -838,7 +842,7 @@ describe('Bookings API', () => {
         bookingStatus: 'ATTENDED', countDeducted: true, deductedCounts: 2, attendedAt: new Date() }).returning();
       const key = crypto.randomUUID();
       const mark = (attended: boolean, requestKey = key) => authRequest(`/api/bookings/${booking.id}/attend`, {
-        method: 'POST', token: authToken, headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify({ attended }),
+        method: 'POST', token: attendanceToken, headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify({ attended }),
       });
       for (const res of await Promise.all([mark(false), mark(false)])) {
         expect(res.status).toBe(200);
@@ -880,7 +884,7 @@ describe('Bookings API', () => {
 
       const response = await authRequest(`/api/bookings/${attendedBooking.id}/attend`, {
         method: 'POST',
-        token: authToken,
+        token: attendanceToken,
       });
 
       expect(response.status).toBe(400);
@@ -898,7 +902,7 @@ describe('Bookings API', () => {
         sessionId: session.id, memberId: TEST_MEMBER_B_ID, bookingStatus: 'ATTENDED',
       }).returning();
       const response = await authRequest(`/api/bookings/${booking.id}/attend`, {
-        method: 'POST', token: authToken, body: JSON.stringify({ attended: false }),
+        method: 'POST', token: attendanceToken, body: JSON.stringify({ attended: false }),
       });
       expect(response.status).toBe(404);
       expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus).toBe('ATTENDED');
@@ -928,7 +932,7 @@ describe('Bookings API', () => {
 
       const response = await authRequest(`/api/bookings/${booking.id}/attend`, {
         method: 'POST',
-        token: authToken, body: JSON.stringify({ attended: false }),
+        token: attendanceToken, body: JSON.stringify({ attended: false }),
       });
 
       expect(response.status).toBe(400);
@@ -991,7 +995,7 @@ describe('Bookings API', () => {
 
       const response = await authRequest(`/api/bookings/${booking.id}/attend`, {
         method: 'POST',
-        token: authToken,
+        token: attendanceToken,
       });
 
       expect(response.status).toBe(400);
@@ -1003,7 +1007,7 @@ describe('Bookings API', () => {
     it('should return 404 for non-existent booking', async () => {
       const response = await authRequest('/api/bookings/00000000-0000-4000-8000-999999999999/attend', {
         method: 'POST',
-        token: authToken,
+        token: attendanceToken,
       });
 
       expect(response.status).toBe(404);
@@ -1072,6 +1076,7 @@ describe('Bookings API', () => {
         method: 'POST',
         body: JSON.stringify({ email: TEST_STAFF_EMAIL, password: TEST_STAFF_PASSWORD }),
       });
+      expect(login.status).toBe(200);
       staffToken = (await login.json()).data.token;
     });
 

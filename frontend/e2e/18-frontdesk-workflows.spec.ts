@@ -6,7 +6,7 @@ import { apiData, staffSession } from './fixtures/api'
 
 const frontDesk = {
   email: process.env.TEST_FRONTDESK_EMAIL || 'frontdesk@gym.com',
-  password: process.env.TEST_FRONTDESK_PASSWORD || 'desk-e2e-123',
+  password: process.env.TEST_FRONTDESK_PASSWORD || 'Desk-e2e-123',
 }
 
 function posted(page: Page, path: string | RegExp) {
@@ -110,13 +110,13 @@ test('front desk signs and activates a new member contract, collects payment, an
         await staffPage.getByPlaceholder('會員姓名、編號或電話').fill(memberName)
         await staffPage.getByRole('button', { name: '搜尋', exact: true }).click()
         await staffPage.getByRole('button', { name: new RegExp(memberName) }).click()
-        await expect(staffPage.getByLabel('扣堂合約')).toHaveValue(contract.id)
+        await expect(staffPage.getByLabel('預約合約')).toHaveValue('')
         const created = posted(staffPage, '/api/bookings')
         await staffPage.getByRole('button', { name: '確認預約' }).click()
         const booked = await created
         expect(booked.status()).toBe(201)
         const booking = (await booked.json()).data
-        expect(booking).toMatchObject({ bookingStatus: 'CONFIRMED', sessionId: fixture.session.id, memberId: member.id })
+        expect(booking).toMatchObject({ bookingStatus: 'CONFIRMED', sessionId: fixture.session.id, memberId: member.id, contractId: contract.id })
         await goto(staffPage, '/classes/bookings')
         const row = staffPage.getByRole('row').filter({ hasText: fixture.course.name })
         await row.getByRole('button', { name: '取消預約' }).click()
