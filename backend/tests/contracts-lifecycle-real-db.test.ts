@@ -299,7 +299,7 @@ describe('Contract lifecycle (real DB)', () => {
 
     it('activate does not resurrect a DRAFT cancelled after it was read', async () => {
       const id = await createContract({ status: 'DRAFT' });
-      await db.update(contracts).set({ digitalSignature: crypto.randomUUID() }).where(eq(contracts.id, id));
+      await db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
 
       const res = await whileLocked(id, () => post(`/api/contracts/${id}/activate`), { status: 'CANCELLED' });
 

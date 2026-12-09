@@ -123,10 +123,13 @@ const mockIsOnline = { value: true }
 const mockGetCache = vi.fn().mockResolvedValue(null)
 const mockSetCache = vi.fn().mockResolvedValue(undefined)
 
+const mockQueueRequest = vi.fn().mockResolvedValue('queued')
 vi.stubGlobal('useOfflineSync', () => ({
   isOnline: mockIsOnline,
   getCache: mockGetCache,
   setCache: mockSetCache,
+  getPendingRequests: vi.fn().mockResolvedValue([]),
+  queueRequest: mockQueueRequest,
 }))
 
 // Import after mocks
@@ -410,7 +413,7 @@ describe('useMeasurements', () => {
         'http://localhost:8056/api/member/measurements',
         expect.objectContaining({
           method: 'POST',
-          headers: { 'X-Member-Token': 'test-token' },
+          headers: expect.objectContaining({ 'X-Member-Token': 'test-token', 'Idempotency-Key': expect.any(String) }),
           body: { date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), weight: 75.5, bodyFat: 20.0, source: 'MANUAL' },
         })
       )
@@ -425,14 +428,14 @@ describe('useMeasurements', () => {
       expect(mockFetch.mock.calls[0]![1].body).toEqual({ date: '2024-02-01', muscleMass: 33 })
     })
 
-    it('should handle create error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Server error'))
+    it('queues a measurement after a network failure with the original key', async () => {
+      mockFetch.mockRejectedValueOnce(new TypeError('network error'))
 
       const { createMeasurement } = useMeasurements()
       const result = await createMeasurement({ weight: 75 })
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result.success).toBe(true)
+      expect(mockQueueRequest).toHaveBeenCalledWith(expect.objectContaining({ headers: { 'Idempotency-Key': mockFetch.mock.calls[0]![1].headers['Idempotency-Key'] }, body: { date: expect.any(String), weight: 75 } }))
     })
   })
 
@@ -499,7 +502,7 @@ describe('useMeasurements', () => {
     })
 
     it('should handle delete error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Delete failed'))
+      mockFetch.mockRejectedValueOnce(Object.assign(new Error('Delete failed'), { status: 400 }))
 
       const { deleteMeasurement } = useMeasurements()
       const result = await deleteMeasurement('meas-1')

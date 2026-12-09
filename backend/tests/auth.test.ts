@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../src/app.js';
 import { eq } from 'drizzle-orm';
-import { db, users } from '../src/db/index.js';
+import { db, users, tenants } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -40,6 +40,36 @@ describe('Auth API', () => {
       expect(data.data.user.email).toBe(TEST_USER_EMAIL);
       expect(data.data.user.role).toBe('admin');
       expect(data.data).toHaveProperty('employee');
+    });
+
+    it('applies the gym password length, session lifetime and failed login policy', async () => {
+      const post = (path: string, body: object, token?: string) => app.request('/api/auth/' + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+        body: JSON.stringify(body),
+      });
+      const login = (password: string) => post('login', { email: TEST_USER_EMAIL, password });
+      const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+      await db.update(tenants).set({ settings: { system: { securitySettings: {
+        maxLoginAttempts: 3, lockoutMinutes: 2, sessionTimeout: 45, passwordMinLength: 16,
+      } } } }).where(eq(tenants.id, TEST_TENANT_ID));
+      try {
+        const valid = await login(TEST_USER_PASSWORD);
+        const { data } = await valid.json();
+        expect(Math.abs(Date.parse(data.expiresAt) - Date.now() - 45 * 60_000)).toBeLessThan(5000);
+        const changed = await post('change-password', { currentPassword: TEST_USER_PASSWORD, newPassword: 'ShortPass123' }, data.token);
+        expect(changed.status).toBe(400);
+        expect((await changed.json()).error).toContain('16');
+        for (const status of [401, 401, 403]) expect((await login('incorrect')).status).toBe(status);
+        expect((await login(TEST_USER_PASSWORD)).status).toBe(403);
+        const [locked] = await db.select({ until: users.lockedUntil }).from(users).where(eq(users.id, TEST_USER_ID));
+        expect(Math.abs(locked.until!.getTime() - Date.now() - 120_000)).toBeLessThan(5000);
+        await db.update(users).set({ lockedUntil: new Date(Date.now() - 1) }).where(eq(users.id, TEST_USER_ID));
+        expect((await login('incorrect')).status).toBe(401);
+        expect((await login(TEST_USER_PASSWORD)).status).toBe(200);
+      } finally {
+        await db.update(users).set({ lockedUntil: null, failedAttempts: 0 }).where(eq(users.id, TEST_USER_ID));
+        await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, TEST_TENANT_ID));
+      }
     });
 
     it('should reject invalid email', async () => {

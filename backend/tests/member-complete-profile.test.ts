@@ -202,13 +202,13 @@ describe('Member complete-profile phone verification', () => {
     }
   });
 
-  it('lets a member keep their own phone even when another member shares it', async () => {
-    await db.update(members).set({ phone: OTHER_MEMBER_PHONE }).where(eq(members.id, TEST_MEMBER_ID));
+  it('lets a member keep and normalize their own phone', async () => {
+    await db.update(members).set({ phone: '+886 912-345-678' }).where(eq(members.id, TEST_MEMBER_ID));
 
-    const code = await sendCode(OTHER_MEMBER_PHONE);
-    const res = await completeProfile({ phone: OTHER_MEMBER_PHONE, otpCode: code, fullName: 'Shared Phone Member' });
+    const code = await sendCode(ORIGINAL_PHONE);
+    const res = await completeProfile({ phone: ORIGINAL_PHONE, otpCode: code, fullName: 'Same Phone Member' });
 
     expect(res.status).toBe(200);
-    expect((await res.json()).data.member).toMatchObject({ phone: OTHER_MEMBER_PHONE, fullName: 'Shared Phone Member' });
+    expect((await res.json()).data.member).toMatchObject({ phone: ORIGINAL_PHONE, fullName: 'Same Phone Member' });
   });
 });

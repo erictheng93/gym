@@ -87,6 +87,26 @@ export const PERMISSION_MODULES: PermissionModule[] = [
     ]
   },
   {
+    key: 'classes',
+    label: '課程管理',
+    description: '管理課程與排程',
+    actions: [
+      { key: 'read', label: '檢視課程' },
+      { key: 'create', label: '新增課程' },
+      { key: 'update', label: '編輯課程與排程' }
+    ]
+  },
+  {
+    key: 'bookings',
+    label: '課程預約',
+    description: '管理會員的課程預約',
+    actions: [
+      { key: 'read', label: '檢視預約' },
+      { key: 'create', label: '建立預約' },
+      { key: 'update', label: '取消預約與點名' }
+    ]
+  },
+  {
     key: 'checkin',
     label: '會員入場',
     description: '管理會員簽到紀錄',
@@ -142,6 +162,18 @@ export const createEmptyPermissions = (): Record<string, Record<PermissionAction
   })
 
   return permissions
+}
+
+/** Overlay stored policies on the form, including older titles that shared class and booking grants. */
+export function editablePermissions(saved: Record<string, Record<string, boolean>>) {
+  const result = createEmptyPermissions()
+  const modules = { ...saved, bookings: saved.bookings ?? saved.classes ?? {} }
+  for (const [key, actions] of Object.entries(modules)) {
+    if (actions && typeof actions === 'object') {
+      result[key] = { ...result[key], ...actions } as typeof result[string]
+    }
+  }
+  return result
 }
 
 /**

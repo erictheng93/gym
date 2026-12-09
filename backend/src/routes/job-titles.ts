@@ -1,6 +1,6 @@
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, jobTitles } from '../db/index.js';
 import { eq, and } from 'drizzle-orm';
@@ -22,9 +22,6 @@ const createJobTitleSchema = z.object({
 });
 
 const updateJobTitleSchema = createJobTitleSchema.partial();
-
-// A job title's permissionsConfig is every holder's default permission set: admins only.
-const PERMISSION_ADMIN_ROLES = ['super_admin', 'admin'];
 
 const JOB_TITLE_SELECT = {
   id: jobTitles.id,
@@ -81,13 +78,10 @@ app.get('/:id', async (c) => {
   });
 });
 
-// Create job title (admin/manager only)
-app.post('/', requireRole('super_admin', 'admin', 'manager'), zValidator('json', createJobTitleSchema), async (c) => {
+// Create job title
+app.post('/', requireRole('admin'), zValidator('json', createJobTitleSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
-  if (data.permissionsConfig !== undefined && !PERMISSION_ADMIN_ROLES.includes(c.get('user')!.role)) {
-    return c.json({ success: false, error: '權限不足' }, 403);
-  }
 
   const [newJobTitle] = await db.insert(jobTitles).values({
     ...data,
@@ -101,13 +95,10 @@ app.post('/', requireRole('super_admin', 'admin', 'manager'), zValidator('json',
 });
 
 // Update job title
-app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('json', updateJobTitleSchema), async (c) => {
+app.patch('/:id', requireRole('admin'), zValidator('json', updateJobTitleSchema), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
-  if (data.permissionsConfig !== undefined && !PERMISSION_ADMIN_ROLES.includes(c.get('user')!.role)) {
-    return c.json({ success: false, error: '權限不足' }, 403);
-  }
 
   const [updated] = await db
     .update(jobTitles)
@@ -127,7 +118,7 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
 });
 
 // Delete job title
-app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
+app.delete('/:id', requireRole('admin'), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 

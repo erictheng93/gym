@@ -1,6 +1,8 @@
+import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
+import { localToday } from '../src/utils/report-dates.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { db, checkIns, contracts, members, bookings } from '../src/db/index.js';
+import { db, branches, tenants, checkIns, contracts, members, bookings, classSessions } from '../src/db/index.js';
 import { eq, inArray } from 'drizzle-orm';
 import {
   createTestFixtures,
@@ -13,7 +15,7 @@ import {
   TEST_TENANT_ID,
   TEST_PLAN_ID,
   TEST_COUNT_PLAN_ID,
-  TEST_SESSION_ID,
+  TEST_SESSION_ID, TEST_CLASS_ID,
 } from './helpers.js';
 
 describe('Check-ins API', () => {
@@ -85,6 +87,30 @@ describe('Check-ins API', () => {
   });
 
   describe('POST /api/check-ins', () => {
+    it('honors the cross-branch entry setting without recording a rejected visit', async () => {
+      const [branch] = await db.insert(branches).values({ tenantId: TEST_TENANT_ID, code: 'R3-OTHER', name: 'Other branch' })
+        .returning({ id: branches.id });
+      const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+      invalidateTenantBranchesCache(TEST_TENANT_ID);
+      const enter = () => authRequest('/api/check-ins', { method: 'POST', token: authToken,
+        body: JSON.stringify({ memberId: TEST_MEMBER_ID, branchId: branch.id }) });
+      try {
+        await db.update(tenants).set({ settings: { system: { businessSettings: { allowCrossBranchEntry: false } } } })
+          .where(eq(tenants.id, TEST_TENANT_ID));
+        const rejected = await enter();
+        expect(rejected.status).toBe(403);
+        expect((await rejected.json()).code).toBe('CROSS_BRANCH_ENTRY_DISABLED');
+        await db.update(tenants).set({ settings: { system: { businessSettings: { allowCrossBranchEntry: true } } } })
+          .where(eq(tenants.id, TEST_TENANT_ID));
+        expect((await enter()).status).toBe(201);
+      } finally {
+        await db.delete(checkIns).where(eq(checkIns.branchId, branch.id));
+        await db.delete(branches).where(eq(branches.id, branch.id));
+        await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, TEST_TENANT_ID));
+        invalidateTenantBranchesCache(TEST_TENANT_ID);
+      }
+    });
+
     it('should create check-in for member with active contract', async () => {
       const response = await authRequest('/api/check-ins', {
         method: 'POST',
@@ -223,31 +249,31 @@ describe('Check-ins API', () => {
       await db.delete(members).where(inArray(members.id, createdMemberIds));
     });
 
-    it('deducts one session per check-in and not again for a same-day repeat', async () => {
+    it('preserves class credits on entry and on a same-day repeat', async () => {
       const { member, contract } = await memberWithContract({ remainingCounts: 10 });
 
       expect((await checkIn(member.id)).status).toBe(201);
-      expect(await remainingCounts(contract.id)).toBe(9);
+      expect(await remainingCounts(contract.id)).toBe(10);
 
       const repeat = await checkIn(member.id);
       expect(repeat.status).toBe(200);
       expect((await repeat.json()).data.alreadyCheckedIn).toBe(true);
-      expect(await remainingCounts(contract.id)).toBe(9);
+      expect(await remainingCounts(contract.id)).toBe(10);
     });
 
-    it('records a concurrent member QR and front-desk check-in exactly once', async () => {
+    it('refuses unsigned self check-in while allowing the authorized front desk entry', async () => {
       const { member, contract } = await memberWithContract({ remainingCounts: 1 });
       const token = generateMemberTokens({ id: member.id, memberCode: member.memberCode,
         branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID }).accessToken;
       const qr = () => memberAuthRequest('/api/member/check-in/qr', { method: 'POST', token,
         body: JSON.stringify({ branchId: TEST_BRANCH_ID, qrPayload: { m: member.memberCode, t: Date.now() } }) });
       const responses = await Promise.all([qr(), checkIn(member.id), qr()]);
-      expect(responses.map(r => r.status).sort()).toEqual([200, 200, 201]);
+      expect(responses.map(r => r.status).sort()).toEqual([201, 404, 404]);
       expect(await db.select().from(checkIns).where(eq(checkIns.memberId, member.id))).toHaveLength(1);
-      expect(await remainingCounts(contract.id)).toBe(0);
+      expect(await remainingCounts(contract.id)).toBe(1);
     });
 
-    it('allows either an entry or a booking to claim the last credit', async () => {
+    it('allows entry alongside a booking that reserves the last credit', async () => {
       const { member, contract } = await memberWithContract({ remainingCounts: 1 });
       try {
         const [booking, entry] = await Promise.all([
@@ -255,17 +281,17 @@ describe('Check-ins API', () => {
             body: JSON.stringify({ memberId: member.id, contractId: contract.id, sessionId: TEST_SESSION_ID }) }),
           checkIn(member.id),
         ]);
-        expect([booking.status, entry.status].sort()).toEqual([201, 400]);
+        expect([booking.status, entry.status].sort()).toEqual([201, 201]);
         const storedBookings = await db.select().from(bookings).where(eq(bookings.memberId, member.id));
         const entries = await db.select().from(checkIns).where(eq(checkIns.memberId, member.id));
-        expect(storedBookings.length + entries.length).toBe(1);
+        expect(storedBookings.length + entries.length).toBe(2);
         expect(await remainingCounts(contract.id)).toBe(storedBookings.length);
       } finally {
         await db.delete(bookings).where(eq(bookings.memberId, member.id));
       }
     });
 
-    it('returns the sessions left after the deduction and records the check-in method', async () => {
+    it('returns the sessions left after entry and records the check-in method', async () => {
       const { member, contract } = await memberWithContract({ remainingCounts: 5 });
 
       const response = await checkIn(member.id, { checkInMethod: 'QR_CODE' });
@@ -275,15 +301,15 @@ describe('Check-ins API', () => {
         id: contract.id,
         contractNo: contract.contractNo,
         planType: 'COUNT_BASED',
-        remainingCounts: 4,
-        countDeducted: true,
+        remainingCounts: 5,
+        countDeducted: false,
       });
       const [row] = await db.select().from(checkIns).where(eq(checkIns.id, body.data.id));
       expect(row.checkInMethod).toBe('QR_CODE');
 
       const repeat = await (await checkIn(member.id)).json();
       expect(repeat.data.alreadyCheckedIn).toBe(true);
-      expect(repeat.data.contract).toMatchObject({ remainingCounts: 4, countDeducted: false });
+      expect(repeat.data.contract).toMatchObject({ remainingCounts: 5, countDeducted: false });
     });
 
     it('defaults the check-in method to MANUAL and reports no deduction for TIME_BASED', async () => {
@@ -306,11 +332,27 @@ describe('Check-ins API', () => {
       const paused = await memberWithContract({ status: 'PAUSED' });
       const expired = await memberWithContract({ endOffsetDays: -1 });
 
-      for (const { member, contract } of [paused, expired]) {
+      for (const [code, { member, contract }] of [['CONTRACT_PAUSED', paused], ['CONTRACT_EXPIRED', expired]] as const) {
         const response = await checkIn(member.id);
         expect(response.status).toBe(400);
-        expect((await response.json()).data.hasActiveContract).toBe(false);
+        expect(await response.json()).toMatchObject({ code, data: { hasActiveContract: false } });
         expect(await remainingCounts(contract.id)).toBe(10);
+      }
+    });
+
+    it('admits the member after roll call has used their last credit at this branch', async () => {
+      const { member, contract } = await memberWithContract({ remainingCounts: 0 });
+      const [session] = await db.insert(classSessions).values({ classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID,
+        sessionDate: localToday(),
+        startTime: '08:00', endTime: '09:00', maxCapacity: 1 }).returning();
+      try {
+        await db.insert(bookings).values({ sessionId: session.id, memberId: member.id, contractId: contract.id,
+          bookingStatus: 'ATTENDED', countDeducted: true, deductedCounts: 1 });
+        expect((await checkIn(member.id)).status).toBe(201);
+        expect(await remainingCounts(contract.id)).toBe(0);
+      } finally {
+        await db.delete(bookings).where(eq(bookings.sessionId, session.id));
+        await db.delete(classSessions).where(eq(classSessions.id, session.id));
       }
     });
 

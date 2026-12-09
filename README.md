@@ -32,7 +32,7 @@
 - **多場館擴展**：支援 **50+ 間分店** 規模的數據隔離與高頻查詢效能。
 - **合約生命週期自動化**：精準計算會籍到期日、請假順延、轉讓、逾期與扣點核銷。
 - **權限與資料隔離**：總部 (HQ) 與各分店 (Branch) 資料嚴格隔離，支援多租戶與角色權限管控 (RBAC)。
-- **全渠道通知與金流**：整合台灣在地簡訊 (三竹 Mitake)、LINE Messaging API、Email、Web Push 及多元支付 (Stripe / ECPay / LINE Pay)。
+- **全渠道通知與金流**：整合台灣在地簡訊 (三竹 Mitake)、Email、Web Push 及多元支付 (Stripe / ECPay / LINE Pay)。
 
 ### 技術目標
 - **高並發與資料一致性 (Data Integrity)**：金流 Webhook 交易事務保護與冪等性、防止併發重複扣款與展期。
@@ -118,7 +118,7 @@ gym/
 │   ├── src/
 │   │   ├── routes/            # API 路由模組 (57 個檔案)
 │   │   ├── services/          # 核心業務邏輯 (預約、簽到 QR、合約付款、冪等、Email、Push、LINE、SMS、PDF...)
-│   │   ├── middleware/        # 認證、CSRF、Rate Limiting、Tenant 隔離
+│   │   ├── middleware/        # 認證、Rate Limiting、Tenant 隔離
 │   │   ├── db/                # Drizzle Schema (60+ 張表)、Seed 與 Migration
 │   │   ├── auth/              # Lucia 員工認證
 │   │   └── cron/              # 定時排程 (月結帳、日營收統計、RFM 分群、合約到期；多副本只執行一次)
@@ -135,9 +135,7 @@ gym/
 │   │   └── coach-app/         # 教練端行動應用 (Port 3003)
 │   ├── packages/
 │   │   ├── ui/                # 共用 UI 元件庫 (Layer 機制)
-│   │   ├── shared/            # 共用型別、Composables (離線同步、網路請求)
-│   │   ├── hr-core/           # 人資考勤核心運算邏輯
-│   │   └── hr-composables/    # 人資考勤 Composables
+│   │   └── shared/            # 共用型別、Composables (離線同步、網路請求)
 │   ├── tests/integration/     # 前端整合測試
 │   ├── e2e/                   # Playwright E2E 測試 (admin 主流程 + member-app/ + coach-app/)
 │   ├── package.json           # bun workspaces 管理
@@ -223,7 +221,7 @@ COACH_JWT_SECRET=your-coach-jwt-secret
 API_BASE_URL=http://localhost:8056
 ```
 
-其餘整合依需求設定：Email (`SMTP_*`)、檔案儲存 (`R2_*`)、LINE 推播 (`LINE_CHANNEL_ACCESS_TOKEN`)、Web Push (`VAPID_*`)、簡訊 (`MITAKE_*`)、金流 (`STRIPE_*`、`ECPAY_*`、`LINEPAY_*`)、社群登入 (`GOOGLE_*`、`LINE_CHANNEL_*`、`APPLE_*`)。
+其餘整合依需求設定：Email (`SMTP_*`)、檔案儲存 (`R2_*`)、Web Push (`VAPID_*`)、簡訊 (`MITAKE_*`)、金流 (`STRIPE_*`、`ECPAY_*`、`LINEPAY_*`)、社群登入 (`GOOGLE_*`、`LINE_CHANNEL_*`、`APPLE_*`)。
 
 ---
 

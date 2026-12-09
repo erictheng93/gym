@@ -6,6 +6,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mockNavigateTo } from '@test/setup'
+import { loadSession, saveSession } from '~/utils/session-storage'
 
 // Unmock useFetch to test the actual implementation
 vi.unmock('~/composables/core/useFetch')
@@ -21,6 +23,24 @@ describe('useFetch', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockFetch.mockReset()
+  })
+
+  it('clears cached staff auth and redirects on a 401', async () => {
+    saveSession({ id: 'admin', email: 'admin@example.test', role: 'admin', employeeId: null, tenantId: null }, null)
+    const state = useState<unknown>('auth_user')
+    state.value = { id: 'admin' }
+    mockFetch.mockResolvedValueOnce(Response.json({ error: '未授權' }, { status: 401 }))
+    const previous = Reflect.get(globalThis, 'tryUseNuxtApp')
+    const runWithContext = <T>(fn: () => T) => fn()
+    Object.assign(globalThis, { tryUseNuxtApp: () => ({ runWithContext }) })
+    try {
+      await expect(useFetch().apiFetch('/members')).rejects.toMatchObject({ status: 401 })
+      expect(loadSession()).toBeNull()
+      expect(state.value).toBeNull()
+      expect(mockNavigateTo).toHaveBeenCalledExactlyOnceWith('/login')
+    } finally {
+      Object.assign(globalThis, { tryUseNuxtApp: previous })
+    }
   })
 
   describe('apiFetch - 基本請求', () => {

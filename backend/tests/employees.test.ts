@@ -185,6 +185,7 @@ describe('Employees API', () => {
       });
 
       expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ success: false, code: 'VALIDATION_ERROR', error: expect.any(String) });
     });
   });
 

@@ -1,0 +1,55 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { db, tenants } from '../db/index.js';
+
+const integer = (min: number, max: number, fallback: number) => z.number().int().min(min).max(max).default(fallback);
+const offsets = (max: number, limit: number, fallback: number[]) =>
+  z.array(z.number().int().min(1).max(max)).min(1).max(limit)
+    .refine(values => new Set(values).size === values.length, '提醒時間不可重複').default(fallback);
+
+const security = z.strictObject({
+  maxLoginAttempts: integer(3, 10, 5), lockoutMinutes: integer(1, 60, 5),
+  sessionTimeout: integer(30, 1440, 480), passwordMinLength: integer(8, 32, 8),
+});
+const booking = z.strictObject({
+  cancelBeforeHours: integer(0, 72, 0), attendanceOpenMinutes: integer(0, 120, 30), attendanceCloseHours: integer(0, 48, 2),
+});
+const business = z.strictObject({
+  allowCrossBranchEntry: z.boolean().default(true), requireContractSignature: z.boolean().default(true),
+});
+const notification = z.strictObject({
+  contractExpiryDays: offsets(90, 3, [30, 14, 7]), classReminderHours: offsets(72, 2, [24, 2]),
+  emailEnabled: z.boolean().default(true), pushEnabled: z.boolean().default(true), smsEnabled: z.boolean().default(false),
+});
+const groups = { securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
+export const systemSettingsSchema = z.strictObject(groups);
+export type SystemSettings = z.infer<typeof systemSettingsSchema>;
+
+export function readSystemSettings(settings: unknown): SystemSettings {
+  const raw = (settings as { system?: Record<string, Record<string, unknown>> } | null)?.system;
+  const result = Object.fromEntries(Object.entries(groups).map(([name, group]) => {
+    const stored = raw?.[name];
+    const values = Object.fromEntries(Object.entries(group.shape).map(([key, field]) => {
+      const value = field.safeParse(stored?.[key]);
+      return [key, value.success ? value.data : field.parse(undefined)];
+    }));
+    return [name, values];
+  }));
+  return result as SystemSettings;
+}
+
+export function validateSystemPatch(current: unknown, patch: unknown) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return systemSettingsSchema.safeParse(patch);
+  const stored = readSystemSettings(current);
+  const merged: Record<string, unknown> = Object.assign(Object.create(null), stored);
+  for (const [key, value] of Object.entries(patch)) {
+    merged[key] = Object.hasOwn(stored, key) && value && typeof value === 'object' && !Array.isArray(value)
+      ? { ...stored[key as keyof SystemSettings], ...value } : value;
+  }
+  return systemSettingsSchema.safeParse(merged);
+}
+
+export async function getSystemSettings(tenantId: string) {
+  const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+  return readSystemSettings(tenant?.settings);
+}

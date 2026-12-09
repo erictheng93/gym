@@ -116,7 +116,9 @@ const transferForm = reactive({
 const transferResults = ref<ApiMember[]>([])
 const hasSearchedRecipient = ref(false)
 
+const representativeImage = ref('')
 const signatureImage = ref('')
+const contractApiBase = useRuntimeConfig().public.apiBaseUrl
 
 const contractId = computed(() => route.params.contractId as string)
 
@@ -236,7 +238,7 @@ const handleResume = async () => {
 
 // 啟用草稿合約（金流只付部分金額時不會自動啟用，由櫃台確認後手動啟用；須先完成會員簽名）
 const handleActivate = async () => {
-  if (!contract.value || !isSigned.value) return
+  if (!contract.value || !activationReady.value) return
 
   const confirmed = await confirm({
     title: PAGES.CONTRACTS.ACTIVATE_CONTRACT,
@@ -255,7 +257,9 @@ const status = computed(() => contract.value?.status)
 
 // 檢查是否可以啟用（後端要求已簽名）
 const canActivate = computed(() => status.value === 'DRAFT')
-const isSigned = computed(() => !!contract.value?.digitalSignature)
+const isSigned = computed(() => !!contract.value?.contractPdf)
+const activationReady = computed(() => isSigned.value || contract.value?.requireContractSignature === false)
+const keepMemberSignature = computed(() => status.value !== 'DRAFT' && !!contract.value?.digitalSignature)
 
 // 簽名：草稿可重簽；有效/暫停中的合約只能補簽一次（例如轉讓取得的合約），不可覆蓋
 const canSign = computed(() =>
@@ -416,14 +420,15 @@ const handleRenew = async () => {
 // 會員簽名（POST /contracts/:id/signature）
 const openSignModal = () => {
   signatureImage.value = ''
+  representativeImage.value = ''
   showSignModal.value = true
 }
 
 const handleSaveSignature = async () => {
-  if (!contract.value || !signatureImage.value) return
+  if (!contract.value || !representativeImage.value || (!keepMemberSignature.value && !signatureImage.value)) return
   const id = contract.value.id
   const image = signatureImage.value
-  await runAction(() => signContract(id, image), MESSAGES.SUCCESS.CONTRACT_SIGNED, () => {
+  await runAction(() => signContract(id, image || undefined, representativeImage.value), MESSAGES.SUCCESS.CONTRACT_SIGNED, () => {
     showSignModal.value = false
   })
 }
@@ -467,8 +472,8 @@ const openTerminateModal = () => {
           <button
             v-if="canActivate"
             class="btn btn-primary"
-            :disabled="isProcessing || !isSigned"
-            :title="isSigned ? undefined : PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE"
+            :disabled="isProcessing || !activationReady"
+            :title="activationReady ? undefined : PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE"
             @click="handleActivate"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -591,15 +596,16 @@ const openTerminateModal = () => {
 
         <!-- Signature + change log -->
         <div class="span-5 side-stack">
-          <section v-if="isSigned || canSign" class="card card-pad signature-card" data-testid="signature-card">
+          <section v-if="contract.digitalSignature || isSigned || canSign" class="card card-pad signature-card" data-testid="signature-card">
             <h3 class="card-title">{{ PAGES.CONTRACTS.E_SIGNATURE }}</h3>
             <div v-if="contract.signatureUrl" class="signature-preview">
               <img :src="contract.signatureUrl" :alt="PAGES.CONTRACTS.E_SIGNATURE" />
             </div>
             <p v-else-if="isSigned" class="signature-status text-success">{{ PAGES.CONTRACTS.SIGNED }}</p>
             <p v-else class="signature-status text-secondary">
-              {{ PAGES.CONTRACTS.NOT_SIGNED }}<template v-if="canActivate">：{{ PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE }}</template>
+              {{ PAGES.CONTRACTS.NOT_SIGNED }}<template v-if="canActivate && !activationReady">：{{ PAGES.CONTRACTS.SIGN_REQUIRED_TO_ACTIVATE }}</template>
             </p>
+            <a v-if="isSigned" class="btn btn-secondary btn-small" :href="`${contractApiBase}/api/pdf/contracts/${contract.id}/pdf`">下載簽署版 PDF</a>
             <button v-if="canSign" class="btn btn-secondary btn-small signature-action" @click="openSignModal">
               {{ isSigned ? PAGES.CONTRACTS.RESIGN_CONTRACT : PAGES.CONTRACTS.SIGN_CONTRACT }}
             </button>
@@ -840,13 +846,19 @@ const openTerminateModal = () => {
         <div class="modal-content glass-card modal-wide">
           <h3 class="modal-title">{{ PAGES.CONTRACTS.SIGN_CONTRACT }}</h3>
           <p class="modal-desc text-secondary">{{ PAGES.CONTRACTS.SIGN_INSTRUCTION }}</p>
-          <LazySignaturePad v-model="signatureImage" />
+          <template v-if="!keepMemberSignature">
+            <p>會員簽名</p>
+            <LazySignaturePad v-model="signatureImage" />
+          </template>
+          <p v-else>已保存原會員簽名。</p>
+          <p>健身房代表簽名</p>
+          <LazySignaturePad v-model="representativeImage" />
           <div class="modal-actions">
             <button class="btn btn-secondary" @click="showSignModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
             <button
               class="btn btn-primary"
               data-testid="save-signature"
-              :disabled="isProcessing || !signatureImage"
+              :disabled="isProcessing || !representativeImage || (!keepMemberSignature && !signatureImage)"
               @click="handleSaveSignature"
             >
               {{ isProcessing ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.SAVE_SIGNATURE }}

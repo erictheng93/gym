@@ -8,6 +8,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { createPlanSchema, updatePlanSchema } from '../../../../../backend/src/api-contracts/coach-lesson-plans'
+
 // Mock data
 const mockPlans = [
   {
@@ -219,6 +221,7 @@ describe('useLessonPlans', () => {
         title: 'New Plan',
         objectives: ['Objective 1'],
         duration_minutes: 60,
+        warmup_exercises: [{ name: '深蹲', rest_seconds: '60' }],
       })
 
       expect(result.success).toBe(true)
@@ -226,13 +229,15 @@ describe('useLessonPlans', () => {
         'http://localhost:8056/api/coach/lesson-plans',
         expect.objectContaining({
           method: 'POST',
-          body: {
+          body: expect.objectContaining({
             title: 'New Plan',
             objectives: ['Objective 1'],
             duration_minutes: 60,
-          },
+          }),
         })
       )
+      const body = mockFetch.mock.calls[0]![1].body
+      expect(createPlanSchema.parse(body).warmup_exercises).toEqual([{ name: '深蹲', rest_seconds: '60' }])
     })
 
     it('should handle create error', async () => {
@@ -259,6 +264,7 @@ describe('useLessonPlans', () => {
       const result = await updatePlan('plan-1', {
         title: 'Updated Title',
         objectives: ['New Objective'],
+        main_exercises: [{ name: '硬舉', rest_seconds: 90 }],
       })
 
       expect(result.success).toBe(true)
@@ -266,12 +272,14 @@ describe('useLessonPlans', () => {
         'http://localhost:8056/api/coach/lesson-plans/plan-1',
         expect.objectContaining({
           method: 'PATCH',
-          body: {
+          body: expect.objectContaining({
             title: 'Updated Title',
             objectives: ['New Objective'],
-          },
+          }),
         })
       )
+      const body = mockFetch.mock.calls[0]![1].body
+      expect(updatePlanSchema.parse(body).main_exercises).toEqual([{ name: '硬舉', rest_seconds: 90 }])
     })
   })
 

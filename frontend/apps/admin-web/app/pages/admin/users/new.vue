@@ -1,15 +1,11 @@
 <script lang="ts">
+import { roleOptions } from '~/utils/staff-roles'
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-const roleOptions = [
-  { value: 'staff', label: '員工', description: '基本存取權限' },
-  { value: 'coach', label: '教練', description: '教練專屬功能' },
-  { value: 'manager', label: '經理', description: '分店管理權限' },
-  { value: 'admin', label: '管理員', description: '完整系統權限' }
-]
 </script>
 
 <script setup lang="ts">
+import type { StaffRole } from '~/utils/staff-roles'
 /**
  * Admin User Management - Create Page
  * 新增使用者頁面
@@ -20,6 +16,9 @@ definePageMeta({
 })
 
 const router = useRouter()
+const { tenantInfo, fetchTenantInfo } = useTenant()
+const minimum = computed(() => tenantInfo.value?.settings?.system?.securitySettings?.passwordMinLength ?? 8)
+onMounted(() => fetchTenantInfo())
 const { createUser, fetchAvailableEmployees, isLoading } = useUsers()
 
 // Form state
@@ -27,7 +26,7 @@ const formData = ref({
   email: '',
   password: '',
   confirmPassword: '',
-  role: 'staff' as 'admin' | 'manager' | 'coach' | 'staff',
+  role: 'staff' as StaffRole,
   employeeId: '' as string | null
 })
 
@@ -47,8 +46,8 @@ const validate = () => {
 
   if (!formData.value.password) {
     errors.value.password = '請輸入密碼'
-  } else if (formData.value.password.length < 8) {
-    errors.value.password = '密碼至少 8 個字元'
+  } else if (formData.value.password.length < minimum.value) {
+    errors.value.password = `密碼至少 ${minimum.value} 個字元`
   }
 
   if (formData.value.password !== formData.value.confirmPassword) {
@@ -134,8 +133,8 @@ onMounted(() => {
             </div>
             <div class="field">
               <label class="field__label" for="password">密碼 <span class="req">*</span></label>
-              <input id="password" v-model="formData.password" type="password" class="input" :class="{ 'input--invalid': errors.password }" placeholder="至少 8 個字元" />
-              <span class="field__hint">至少 8 個字元</span>
+              <input id="password" v-model="formData.password" type="password" class="input" :class="{ 'input--invalid': errors.password }" :placeholder="`至少 ${minimum} 個字元`" />
+              <span class="field__hint">至少 {{ minimum }} 個字元</span>
               <span v-if="errors.password" class="field__error">{{ errors.password }}</span>
             </div>
             <div class="field">

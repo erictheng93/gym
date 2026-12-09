@@ -211,6 +211,14 @@ describe('useAuth', () => {
       expect(mockGlobalFetch).toHaveBeenCalledOnce()
     })
 
+    it('clears a legacy coach session even when the server is offline', async () => {
+      saveSession({ ...apiUser, role: 'coach' }, expectedEmployee)
+      mockGlobalFetch.mockRejectedValueOnce(new TypeError('offline'))
+      const { checkAuth } = useAuth()
+      expect(await checkAuth()).toBe(false)
+      expect(loadSession()).toBeNull()
+    })
+
     it('clears the cached disabled account without refreshing', async () => {
       saveSession({ ...apiUser }, expectedEmployee)
       mockGlobalFetch.mockResolvedValueOnce(new Response(JSON.stringify({ success: false, code: 'ACCOUNT_DISABLED' }), { status: 403 }))

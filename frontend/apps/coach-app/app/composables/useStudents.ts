@@ -5,6 +5,7 @@
  */
 
 import type { Student, StudentNote } from '../types/coach'
+import { loadErrorMessage } from '../utils/loadError'
 import { deduplicateRequest } from '../utils/debounce'
 
 interface StudentsResponse {
@@ -79,6 +80,8 @@ export const useStudents = () => {
 
   const students = ref<Student[]>([])
   const loading = ref(false)
+  const listError = ref('')
+  const detailError = ref('')
   const total = ref(0)
 
   /**
@@ -91,6 +94,7 @@ export const useStudents = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
+    listError.value = ''
     loading.value = true
     const dedupKey = `coach:students:${JSON.stringify(params || {})}`
     try {
@@ -107,8 +111,7 @@ export const useStudents = () => {
       }
     } catch (error) {
       console.error('Failed to fetch students:', error)
-      students.value = []
-      total.value = 0
+      listError.value = loadErrorMessage(error)
     } finally {
       loading.value = false
     }
@@ -118,6 +121,7 @@ export const useStudents = () => {
    * Get student details
    */
   const getStudent = async (id: string): Promise<StudentDetailResponse['data'] | null> => {
+    detailError.value = ''
     return deduplicateRequest(`coach:student:${id}`, async () => {
       try {
         const response = await sessionFetch<StudentDetailResponse>(
@@ -130,6 +134,7 @@ export const useStudents = () => {
         return response.success ? response.data : null
       } catch (error) {
         console.error('Failed to fetch student:', error)
+        detailError.value = loadErrorMessage(error, true)
         return null
       }
     })
@@ -250,6 +255,8 @@ export const useStudents = () => {
     // State
     students,
     loading,
+    listError,
+    detailError,
     total,
 
     // Actions

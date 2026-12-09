@@ -130,18 +130,21 @@ export const useAuthV2 = () => {
     }
   }
 
+  const expireSession = async () => {
+    clearSession()
+    clearNuxtState()
+    user.value = null
+    currentEmployee.value = null
+    await navigateTo('/login')
+  }
+
   const logout = async () => {
     try {
       await apiRequest('/api/auth/logout', { method: 'POST' })
     } catch {
       // Ignore logout errors
     } finally {
-      clearSession()
-
-      user.value = null
-      currentEmployee.value = null
-      clearNuxtState()
-      await navigateTo('/login')
+      await expireSession()
     }
   }
 
@@ -236,7 +239,7 @@ export const useAuthV2 = () => {
       saveSession(user.value, currentEmployee.value)
       return true
     }
-    if (status === 'unavailable') {
+    if (status === 'unavailable' && user.value?.role !== 'coach' && cached?.user.role !== 'coach') {
       if (!user.value && cached) {
         user.value = cached.user
         currentEmployee.value = cached.employee
@@ -276,6 +279,7 @@ export const useAuthV2 = () => {
     isLoading,
     login,
     logout,
+    expireSession,
     fetchUser,
     fetchCurrentEmployee,
     checkAuth,

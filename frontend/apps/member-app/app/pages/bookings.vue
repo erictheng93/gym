@@ -22,6 +22,8 @@ const {
   isLoading: bookingsLoading
 } = useBookings()
 const { checkEligibility } = useReviews()
+const { lastSyncAt } = useOfflineSync()
+watch(lastSyncAt, () => fetchMyBookings())
 
 // State
 const activeTab = ref<'schedule' | 'my-bookings'>('schedule')
@@ -104,10 +106,7 @@ const handleBook = async () => {
   isProcessing.value = true
   error.value = ''
 
-  const result = await bookSession(
-    selectedSession.value.id,
-    member.value?.activeContract?.id
-  )
+  const result = await bookSession(selectedSession.value.id)
 
   if (result.success) {
     showSessionModal.value = false
@@ -128,6 +127,7 @@ const handleBook = async () => {
 
 // Start cancel flow
 const startCancel = (booking: Booking) => {
+  error.value = ''
   bookingToCancel.value = booking
   showCancelConfirm.value = true
 }
@@ -144,7 +144,7 @@ const confirmCancel = async () => {
   if (result.success) {
     showCancelConfirm.value = false
     bookingToCancel.value = null
-    setSuccessMessage('預約已取消')
+    setSuccessMessage(result.message || '預約已取消')
 
     // Refresh data
     await Promise.all([
@@ -166,6 +166,7 @@ const closeSessionModal = () => {
 }
 
 const closeCancelConfirm = () => {
+  error.value = ''
   showCancelConfirm.value = false
   bookingToCancel.value = null
 }
@@ -278,6 +279,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
             v-for="booking in displayedPastBookings"
             :key="booking.id"
             :booking="booking"
+            @cancel="startCancel(booking)"
             @review="handleReview(booking)"
           />
         </div>
@@ -350,7 +352,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
               <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
             </span>
             <h2>確認取消預約</h2>
-            <p>確定要取消以下課程的預約嗎？</p>
+            <p>確定要取消以下課程的預約嗎？取消不扣堂。</p>
 
             <div v-if="bookingToCancel" class="card--nested cancel-details">
               <b>{{ bookingToCancel.class_name || bookingToCancel.session?.schedule?.class?.name }}</b>

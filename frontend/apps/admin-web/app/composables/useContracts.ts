@@ -85,6 +85,7 @@ export interface ApiContractDetail extends ApiContractListRow {
   branch: { id: string; name: string } | null
   salesPerson: { id: string; fullName: string } | null
   /** Short-lived URL of the signature image; null when unsigned or storage is not configured */
+  requireContractSignature?: boolean
   signatureUrl?: string | null
   logs: ApiContractLog[]
 }
@@ -100,6 +101,7 @@ export interface ContractView extends Omit<ApiContract, 'totalAmount' | 'paidAmo
 export interface ContractDetail extends ContractView {
   branch: { id: string; name: string } | null
   salesPerson: { id: string; fullName: string } | null
+  requireContractSignature?: boolean
   signatureUrl: string | null
   logs: ApiContractLog[]
 }
@@ -180,6 +182,7 @@ export const normalizeContractDetail = (detail: ApiContractDetail): ContractDeta
   branch: detail.branch ?? null,
   salesPerson: detail.salesPerson ?? null,
   signatureUrl: detail.signatureUrl ?? null,
+  requireContractSignature: detail.requireContractSignature ?? true,
   logs: detail.logs ?? []
 })
 
@@ -378,8 +381,8 @@ export const useContracts = () => {
   }
 
   // 會員簽名：PNG data URL 上傳至檔案儲存，合約指向該檔案（啟用前必須簽名）
-  const signContract = async (id: string, image: string): Promise<ContractView | null> => {
-    const data = await runAction<ApiContract>(`/contracts/${id}/signature`, { image }, 'useContracts.signContract', MESSAGES.ERRORS.CONTRACT_SIGNATURE_FAILED)
+  const signContract = async (id: string, image: string | undefined, representativeImage: string): Promise<ContractView | null> => {
+    const data = await runAction<ApiContract>(`/contracts/${id}/signature`, { image, representativeImage }, 'useContracts.signContract', MESSAGES.ERRORS.CONTRACT_SIGNATURE_FAILED)
     return data ? normalizeContract(data) : null
   }
 

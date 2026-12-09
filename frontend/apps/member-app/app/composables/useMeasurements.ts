@@ -155,7 +155,7 @@ export const useMeasurements = () => {
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
-  const { isOnline, getCache, setCache } = useOfflineSync()
+  const { isOnline, getCache, setCache, getPendingRequests, queueRequest } = useOfflineSync()
 
   const measurements = useState<Measurement[]>('member_measurements', () => [])
   const latestMeasurement = useState<Measurement | null>('member_latest_measurement', () => null)
@@ -181,16 +181,29 @@ export const useMeasurements = () => {
 
       const cacheKey = `${CACHE_KEY_MEASUREMENTS}:${member.value!.id}:${JSON.stringify(options || {})}`
 
+      const showPending = async (list: Measurement[]) => {
+        const pending = await getPendingRequests().catch(() => [])
+        const rows = new Map(list.map(m => [m.id, m]))
+        for (const request of pending.filter(r => r.type === 'measurement')) {
+          if (request.method === 'DELETE') rows.delete(request.optimisticId!)
+          if (request.method === 'POST') {
+            const body = request.body as Partial<ApiMeasurement> & { date: string }
+            const measurement = toMeasurement({ weight: null, bodyFat: null, muscleMass: null, bmi: null,
+              ...body, source: body.source ?? 'MANUAL', id: 'pending-' + request.id }, member.value!.id)
+            if ((!options?.start_date || measurement.date >= options.start_date) && (!options?.end_date || measurement.date <= options.end_date)) {
+              rows.set(measurement.id, measurement)
+            }
+          }
+        }
+        measurements.value = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
+        return measurements.value
+      }
       try {
         // If offline, try cached data
         if (!isOnline.value) {
           const cached = await getCache<Measurement[]>(cacheKey)
-          if (cached) {
-            measurements.value = cached
-            isOfflineData.value = true
-            return cached
-          }
-          return []
+          isOfflineData.value = !!cached
+          return showPending(cached ?? [])
         }
 
         // The backend lists newest first with page-based paging (no date filter).
@@ -207,19 +220,14 @@ export const useMeasurements = () => {
         let list = response.data.measurements.map(m => toMeasurement(m, member.value!.id))
         if (options?.start_date) list = list.filter(m => m.date >= options.start_date!)
         if (options?.end_date) list = list.filter(m => m.date <= options.end_date!)
-        measurements.value = list
         await setCache(cacheKey, list, CACHE_TTL)
-        return list
+        return showPending(list)
       } catch (error) {
         if (!isRetryableError(error)) return []
         // Try cached data on network error
         const cached = await getCache<Measurement[]>(cacheKey)
-        if (cached) {
-          measurements.value = cached
-          isOfflineData.value = true
-          return cached
-        }
-        return []
+        isOfflineData.value = !!cached
+        return showPending(cached ?? [])
       } finally {
         isLoading.value = false
       }
@@ -289,11 +297,24 @@ export const useMeasurements = () => {
       return { success: false, message: '請先登入' }
     }
 
+    const body = toMeasurementBody(data)
+    const url = `${apiUrl}/api/member/measurements`
+    const key = crypto.randomUUID()
+    const enqueue = async () => {
+      try {
+        await queueRequest({ type: 'measurement', description: '新增體態測量', method: 'POST', url,
+          body: JSON.parse(JSON.stringify(body)), headers: { 'Idempotency-Key': key }, maxRetries: 5 })
+        return { success: true, message: '體態測量已排入待同步清單' }
+      } catch (error) {
+        return { success: false, message: extractErrorMessage(error, '無法儲存離線測量') }
+      }
+    }
+    if (!isOnline.value) return enqueue()
     try {
-      const response = await sessionFetch<MeasurementResponse>(`${apiUrl}/api/member/measurements`, {
+      const response = await sessionFetch<MeasurementResponse>(url, {
         method: 'POST',
-        headers: getAuthHeader(),
-        body: toMeasurementBody(data),
+        headers: { ...getAuthHeader(), 'Idempotency-Key': key },
+        body,
       })
 
       const created = response.success && response.data?.measurement
@@ -306,6 +327,7 @@ export const useMeasurements = () => {
 
       return { success: response.success, message: response.message ?? '', data: created }
     } catch (error: unknown) {
+      if (isRetryableError(error)) return enqueue()
       return {
         success: false,
         message: extractErrorMessage(error, '記錄數據失敗'),
@@ -321,8 +343,20 @@ export const useMeasurements = () => {
       return { success: false, message: '請先登入' }
     }
 
+    const url = `${apiUrl}/api/member/measurements/${id}`
+    const enqueue = async () => {
+      try {
+        await queueRequest({ type: 'measurement', description: '刪除體態測量', method: 'DELETE', url, optimisticId: id, maxRetries: 5 })
+        measurements.value = measurements.value.filter(m => m.id !== id)
+        if (latestMeasurement.value?.id === id) latestMeasurement.value = measurements.value[0] ?? null
+        return { success: true, message: '刪除測量已排入待同步清單' }
+      } catch (error) {
+        return { success: false, message: extractErrorMessage(error, '無法儲存離線操作') }
+      }
+    }
+    if (!isOnline.value || id.startsWith('pending-')) return enqueue()
     try {
-      const response = await sessionFetch<MeasurementResult>(`${apiUrl}/api/member/measurements/${id}`, {
+      const response = await sessionFetch<MeasurementResult>(url, {
         method: 'DELETE',
         headers: getAuthHeader(),
       })
@@ -337,6 +371,7 @@ export const useMeasurements = () => {
 
       return response
     } catch (error: unknown) {
+      if (isRetryableError(error)) return enqueue()
       return {
         success: false,
         message: extractErrorMessage(error, '刪除記錄失敗'),

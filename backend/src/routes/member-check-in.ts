@@ -1,9 +1,9 @@
+import type { memberQrResponseSchema } from '../api-contracts/member-qr.js';
 import { localToday, timestampInDays } from '../utils/report-dates.js';
-import { reservedClassCounts } from '../services/booking.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, checkIns, members, contracts, branches, membershipPlans } from '../db/index.js';
+import { db, checkIns, branches, contracts, membershipPlans } from '../db/index.js';
 import { eq, and, gte, lte, desc, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
@@ -13,45 +13,9 @@ import { signCheckInQrToken, CHECKIN_QR_TTL_SECONDS } from '../services/checkin-
 // MEMBER CHECK-IN ROUTES
 // =============================================================================
 // QR code check-in for member-app
-// Endpoints: /qr (POST), /qr-token (GET), /history (GET), /today (GET)
+// Endpoints: /qr-token (GET), /history (GET), /today (GET)
 
 const app = new Hono<{ Variables: MemberVariables }>();
-
-const MEMBER_CHECKIN_VERIFY_SELECT = {
-  id: members.id,
-  memberCode: members.memberCode,
-  fullName: members.fullName,
-  status: members.status,
-  branchId: members.branchId,
-};
-
-const BRANCH_CHECKIN_VERIFY_SELECT = {
-  id: branches.id,
-  name: branches.name,
-  tenantId: branches.tenantId,
-};
-
-const CONTRACT_PLAN_CHECKIN_SELECT = {
-  contract: {
-    id: contracts.id,
-    contractNo: contracts.contractNo,
-    remainingCounts: contracts.remainingCounts,
-    endDate: contracts.endDate,
-  },
-  plan: {
-    planType: membershipPlans.planType,
-  },
-};
-
-const CHECK_IN_EXISTING_SELECT = {
-  id: checkIns.id,
-  checkInTime: checkIns.checkInTime,
-};
-
-const CHECK_IN_INSERT_RETURNING = {
-  id: checkIns.id,
-  checkInTime: checkIns.checkInTime,
-};
 
 const CHECK_IN_HISTORY_COUNT_SELECT = {
   total: sql<number>`count(*)`,
@@ -95,211 +59,12 @@ app.use('*', requireMember);
 // Validation Schemas
 // -----------------------------------------------------------------------------
 
-const qrCheckInSchema = z.object({
-  // QR payload format: { m: memberCode, t: timestamp_ms, c: contractId (optional) }
-  qrPayload: z.object({
-    m: z.string().min(1, '會員代碼不可為空'),
-    t: z.number().positive('時間戳記不可為空'),
-    c: z.string().uuid().optional(),
-  }),
-  branchId: z.string().uuid('請提供有效的分店 ID'),
-});
-
 const historyQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
 });
-
-// -----------------------------------------------------------------------------
-// POST /api/member/check-in/qr - QR Code Check-in
-// -----------------------------------------------------------------------------
-
-app.post(
-  '/qr',
-  rateLimiter({
-    windowMs: 60 * 1000,
-    max: limitMax(10),
-    keyGenerator: (c) => {
-      const member = c.get('member');
-      return `checkin:qr:${member?.id || 'unknown'}`;
-    },
-    message: '入場請求過於頻繁，請稍後再試',
-  }),
-  zValidator('json', qrCheckInSchema),
-  async (c) => {
-    const memberInfo = c.get('member')!;
-    const { qrPayload, branchId } = c.req.valid('json');
-
-    // Validate QR timestamp (must be within 30 seconds)
-    const qrAge = Date.now() - qrPayload.t;
-    if (qrAge > 30 * 1000 || qrAge < 0) {
-      return c.json({
-        success: false,
-        error: 'QR Code 已過期，請重新產生',
-        code: 'QR_EXPIRED',
-      }, 400);
-    }
-
-    // Validate member code matches
-    if (qrPayload.m !== memberInfo.memberCode) {
-      return c.json({
-        success: false,
-        error: 'QR Code 無效',
-        code: 'INVALID_QR',
-      }, 400);
-    }
-
-    return db.transaction(async tx => {
-      const [member] = await tx
-        .select(MEMBER_CHECKIN_VERIFY_SELECT)
-        .from(members)
-        .where(eq(members.id, memberInfo.id))
-        .limit(1).for('no key update');
-      // Date ranges for contract and check-in checks
-      const checkInTime = new Date();
-      const today = localToday(checkInTime);
-      const contractConditions = [
-        eq(contracts.memberId, memberInfo.id),
-        eq(contracts.tenantId, memberInfo.tenantId),
-        eq(contracts.status, 'ACTIVE'),
-        lte(contracts.startDate, today),
-        gte(contracts.endDate, today),
-      ];
-
-      // If specific contract provided in QR, use it
-      if (qrPayload.c) {
-        contractConditions.push(eq(contracts.id, qrPayload.c));
-      }
-      const [branch] = await tx.select(BRANCH_CHECKIN_VERIFY_SELECT).from(branches)
-        .where(and(eq(branches.id, branchId), eq(branches.tenantId, memberInfo.tenantId))).limit(1);
-      const [contractResult] = await tx
-        .select(CONTRACT_PLAN_CHECKIN_SELECT)
-        .from(contracts)
-        .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
-        .where(and(...contractConditions))
-        .orderBy(desc(contracts.endDate))
-        .limit(1).for('no key update', { of: contracts });
-      const [existingCheckIn] = await tx
-        .select(CHECK_IN_EXISTING_SELECT)
-        .from(checkIns)
-        .where(and(
-          eq(checkIns.memberId, memberInfo.id),
-          eq(checkIns.branchId, branchId),
-          timestampInDays(checkIns.checkInTime, today, today),
-        ))
-        .limit(1);
-
-      if (!member || member.status !== 'ACTIVE') {
-        return c.json({
-          success: false,
-          error: '會員狀態無效',
-          code: 'MEMBER_INACTIVE',
-          memberStatus: member?.status,
-        }, 403);
-      }
-
-      if (!branch) {
-        return c.json({
-          success: false,
-          error: '分店不存在',
-          code: 'BRANCH_NOT_FOUND',
-        }, 404);
-      }
-
-      const activeContract = contractResult?.contract;
-      const activePlan = contractResult?.plan;
-
-      if (!activeContract) {
-        return c.json({
-          success: false,
-          error: '無有效合約',
-          code: 'NO_ACTIVE_CONTRACT',
-        }, 400);
-      }
-
-      if (existingCheckIn) {
-        return c.json({
-          success: true,
-          data: {
-            alreadyCheckedIn: true,
-            message: '今日已入場',
-            checkIn: {
-              id: existingCheckIn.id,
-              checkInTime: existingCheckIn.checkInTime,
-            },
-            member: {
-              id: member.id,
-              memberCode: member.memberCode,
-              fullName: member.fullName,
-            },
-            branch: {
-              id: branch.id,
-              name: branch.name,
-            },
-          },
-        });
-      }
-
-      // For COUNT_BASED contracts, check remaining counts
-      if (activePlan?.planType === 'COUNT_BASED') {
-        const remainingCounts = activeContract.remainingCounts ?? 0;
-        if (remainingCounts <= await reservedClassCounts(tx, activeContract.id)) {
-          return c.json({
-            success: false,
-            error: '剩餘次數不足',
-            code: 'NO_REMAINING_COUNTS',
-            contract: {
-              id: activeContract.id,
-              contractNo: activeContract.contractNo,
-              remainingCounts,
-            },
-          }, 400);
-        }
-      }
-
-      let newRemainingCounts: number | null = null;
-      if (activePlan?.planType === 'COUNT_BASED') {
-        newRemainingCounts = activeContract.remainingCounts! - 1;
-        await tx.update(contracts).set({ remainingCounts: newRemainingCounts, updatedAt: new Date() })
-          .where(eq(contracts.id, activeContract.id));
-      }
-      const [newCheckIn] = await tx.insert(checkIns).values({
-        memberId: member.id, branchId, contractId: activeContract.id, checkInType: 'ENTRY',
-        checkInMethod: 'QR_CODE', checkInTime,
-      }).returning(CHECK_IN_INSERT_RETURNING);
-
-      return c.json({
-        success: true,
-        data: {
-          alreadyCheckedIn: false,
-          message: '入場成功',
-          checkIn: {
-            id: newCheckIn.id,
-            checkInTime: newCheckIn.checkInTime,
-          },
-          member: {
-            id: member.id,
-            memberCode: member.memberCode,
-            fullName: member.fullName,
-          },
-          branch: {
-            id: branch.id,
-            name: branch.name,
-          },
-          contract: {
-            id: activeContract.id,
-            contractNo: activeContract.contractNo,
-            planType: activePlan?.planType,
-            remainingCounts: newRemainingCounts,
-            endDate: activeContract.endDate,
-          },
-        },
-      }, 201);
-    });
-  }
-);
 
 // -----------------------------------------------------------------------------
 // GET /api/member/check-in/qr-token - Signed, short-lived token for the entry QR
@@ -324,7 +89,7 @@ app.get(
     return c.json({
       success: true,
       data: { token, expiresAt: expiresAt.toISOString(), ttlSeconds: CHECKIN_QR_TTL_SECONDS },
-    });
+    } satisfies z.input<typeof memberQrResponseSchema>);
   },
 );
 

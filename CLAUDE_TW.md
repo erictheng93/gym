@@ -43,7 +43,7 @@ cd backend && docker compose up -d
 ```
 backend/src/  → routes/, services/, middleware/, db/, cron/, auth/, types/, utils/
 frontend/apps/  → admin-web/, member-app/, coach-app/
-frontend/packages/  → ui/, shared/, hr-core/, hr-composables/
+frontend/packages/  → ui/, shared/
 frontend/tests/  → integration/    frontend/e2e/  → Playwright
 ```
 

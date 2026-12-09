@@ -19,6 +19,8 @@ const permissionTypes = [
 </script>
 
 <script setup lang="ts">
+import { roleLabels } from '~/utils/staff-roles'
+import { useFetch } from '~/composables/core/useFetch'
 /**
  * Admin Role Management - List Page
  * 角色權限管理頁面
@@ -43,7 +45,6 @@ interface Role {
   id: string
   name: string
   description: string
-  userCount: number
   tone: 'lavender' | 'peach' | 'mint' | 'sky'
   permissions: RolePermissions
 }
@@ -52,9 +53,8 @@ interface Role {
 const roles = ref<Role[]>([
   {
     id: 'admin',
-    name: '管理員',
+    name: roleLabels.admin!,
     description: '完整系統權限，可管理所有功能和用戶',
-    userCount: 2,
     tone: 'lavender',
     permissions: {
       members: { read: true, create: true, update: true, delete: true },
@@ -69,9 +69,8 @@ const roles = ref<Role[]>([
   },
   {
     id: 'manager',
-    name: '經理',
+    name: roleLabels.manager!,
     description: '分店管理權限，可管理分店內所有資料',
-    userCount: 5,
     tone: 'peach',
     permissions: {
       members: { read: true, create: true, update: true, delete: false },
@@ -88,7 +87,6 @@ const roles = ref<Role[]>([
     id: 'coach',
     name: '教練',
     description: '教練專屬功能，可查看自己的會員和課程',
-    userCount: 12,
     tone: 'mint',
     permissions: {
       members: { read: true, create: false, update: false, delete: false },
@@ -103,9 +101,8 @@ const roles = ref<Role[]>([
   },
   {
     id: 'staff',
-    name: '員工',
+    name: roleLabels.staff!,
     description: '基本存取權限，可處理日常業務',
-    userCount: 8,
     tone: 'sky',
     permissions: {
       members: { read: true, create: true, update: true, delete: false },
@@ -117,8 +114,49 @@ const roles = ref<Role[]>([
       settings: { read: false, create: false, update: false, delete: false },
       users: { read: false, create: false, update: false, delete: false },
     }
+  },
+  {
+    id: 'vice_manager', name: roleLabels.vice_manager!, tone: 'peach',
+    description: '管理本店會員及合約，收款與考核依職稱授權',
+    permissions: {
+      members: { read: true, create: true, update: true, delete: false },
+      contracts: { read: true, create: true, update: true, delete: false },
+      branches: { read: true, create: false, update: false, delete: false },
+    },
+  },
+  {
+    id: 'marketing', name: roleLabels.marketing!, tone: 'mint',
+    description: '管理行銷活動並查看已遮蔽個資的會員名單',
+    permissions: {
+      members: { read: true, create: false, update: false, delete: false },
+      branches: { read: true, create: false, update: false, delete: false },
+    },
+  },
+  {
+    id: 'hr', name: roleLabels.hr!, tone: 'sky',
+    description: '管理員工、薪資與績效考核',
+    permissions: {
+      employees: { read: true, create: true, update: true, delete: false },
+      branches: { read: true, create: false, update: false, delete: false },
+    },
   }
 ])
+
+const roleCounts = ref<Record<string, number> | null>(null)
+const countsError = ref(false)
+const { apiFetch } = useFetch()
+onMounted(async () => {
+  try {
+    const { data } = await apiFetch<Record<string, number>>('/users/role-counts')
+    if (!data) {
+      countsError.value = true
+      return
+    }
+    roleCounts.value = data
+  } catch {
+    countsError.value = true
+  }
+})
 
 const selectedRole = ref<string | null>(null)
 
@@ -186,7 +224,7 @@ const moduleGrants = (role: Role, moduleKey: string) =>
                     <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
                     <circle cx="9" cy="7" r="4" />
                   </svg>
-                  {{ role.userCount }} 位使用者
+                  {{ roleCounts ? `${roleCounts[role.id] ?? 0} 位使用者` : countsError ? '人數載入失敗' : '載入人數中…' }}
                 </span>
                 <span class="num">{{ grantedCount(role) }}/{{ totalPerms }} 項權限</span>
               </span>
@@ -252,7 +290,7 @@ const moduleGrants = (role: Role, moduleKey: string) =>
         </table>
         <div class="table-footer matrix-foot">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" /></svg>
-          <span>此頁僅供檢視，權限內容無法在此修改</span>
+          <span>此表列出預設權限。職稱與個別員工的權限可在人資管理中設定。</span>
         </div>
       </div>
 

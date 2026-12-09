@@ -1,5 +1,6 @@
+import { preferencesSchema, memberPreferences, DEFAULT_PREFERENCES, type NotificationPreferences } from '../api-contracts/member-notifications.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, notifications, pushSubscriptions, members, memberSocialAccounts } from '../db/index.js';
 import { eq, and, desc, sql, or, isNull } from 'drizzle-orm';
@@ -55,9 +56,10 @@ const NOTIFICATION_HISTORY_SELECT = {
 };
 
 // Older personal notifications were stored without a tenant.
-const memberInbox = (member: { id: string; tenantId: string }) => and(
+const memberInbox = (member: { id: string; tenantId: string; branchId: string }) => and(
   eq(notifications.targetMemberId, member.id),
-  or(eq(notifications.tenantId, member.tenantId), isNull(notifications.tenantId)),
+  sql`${notifications.status} IS DISTINCT FROM 'suppressed'`,
+  or(eq(notifications.tenantId, member.tenantId), and(isNull(notifications.tenantId), eq(notifications.branchId, member.branchId))),
 )!;
 
 const NOTIFICATION_ID_RETURNING = {
@@ -77,83 +79,9 @@ type NotificationChannel = 'push' | 'email' | 'line' | 'sms';
 type NotificationType = 'booking_confirmation' | 'booking_reminder' | 'contract_expiry' | 'class_cancelled' | 'payment_confirmation' | 'promotions' | 'system';
 void (0 as unknown as NotificationType); // prevent unused warning
 
-interface NotificationPreferences {
-  channels: {
-    push: boolean;
-    email: boolean;
-    line: boolean;
-    sms: boolean;
-  };
-  types: {
-    booking_confirmation: boolean;
-    booking_reminder: boolean;
-    contract_expiry: boolean;
-    class_cancelled: boolean;
-    payment_confirmation: boolean;
-    promotions: boolean;
-    system: boolean;
-  };
-  quietHours: {
-    enabled: boolean;
-    start: string; // HH:mm
-    end: string;   // HH:mm
-  };
-  /** Fall back to SMS when the other channels fail (member-app 簡訊備援). */
-  smsFallback: boolean;
-}
-
-// Default preferences stored as member metadata
-const DEFAULT_PREFERENCES: NotificationPreferences = {
-  channels: {
-    push: true,
-    email: true,
-    line: true,
-    sms: false,
-  },
-  types: {
-    booking_confirmation: true,
-    booking_reminder: true,
-    contract_expiry: true,
-    class_cancelled: true,
-    payment_confirmation: true,
-    promotions: false,
-    system: true,
-  },
-  quietHours: {
-    enabled: false,
-    start: '22:00',
-    end: '08:00',
-  },
-  smsFallback: false,
-};
-
 // -----------------------------------------------------------------------------
 // Validation Schemas
 // -----------------------------------------------------------------------------
-
-const preferencesSchema = z.object({
-  channels: z.object({
-    push: z.boolean().optional(),
-    email: z.boolean().optional(),
-    line: z.boolean().optional(),
-    sms: z.boolean().optional(),
-  }).optional(),
-  types: z.object({
-    booking_confirmation: z.boolean().optional(),
-    booking_reminder: z.boolean().optional(),
-    contract_expiry: z.boolean().optional(),
-    class_cancelled: z.boolean().optional(),
-    payment_confirmation: z.boolean().optional(),
-    promotions: z.boolean().optional(),
-    system: z.boolean().optional(),
-  }).optional(),
-  quietHours: z.object({
-    enabled: z.boolean().optional(),
-    start: z.string().regex(/^\d{2}:\d{2}$/, '時間格式: HH:mm').optional(),
-    end: z.string().regex(/^\d{2}:\d{2}$/, '時間格式: HH:mm').optional(),
-  }).optional(),
-  smsFallback: z.boolean().optional(),
-});
 
 const historyQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
@@ -176,20 +104,7 @@ app.get('/preferences', async (c) => {
     .where(and(eq(members.id, memberInfo.id), eq(members.tenantId, memberInfo.tenantId)))
     .limit(1);
 
-  // Extract preferences from member data
-  let preferences = DEFAULT_PREFERENCES;
-  if (member?.tags && typeof member.tags === 'object') {
-    const tags = member.tags as { notificationPreferences?: NotificationPreferences };
-    if (tags.notificationPreferences) {
-      preferences = {
-        ...DEFAULT_PREFERENCES,
-        ...tags.notificationPreferences,
-        channels: { ...DEFAULT_PREFERENCES.channels, ...tags.notificationPreferences.channels },
-        types: { ...DEFAULT_PREFERENCES.types, ...tags.notificationPreferences.types },
-        quietHours: { ...DEFAULT_PREFERENCES.quietHours, ...tags.notificationPreferences.quietHours },
-      };
-    }
-  }
+  const preferences = memberPreferences(member?.tags);
 
   return c.json({
     success: true,

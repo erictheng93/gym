@@ -29,6 +29,8 @@ definePageMeta({
 })
 
 const { bookings, totalCount, isLoading, fetchBookings, cancelBooking, attendClass, getBookingStats } = useClassBookings()
+const { user } = useAuth()
+const canRecordClasses = computed(() => ['admin', 'manager', 'vice_manager'].includes(user.value?.role ?? ''))
 const toast = useToast()
 const { confirm } = useConfirm()
 
@@ -79,7 +81,7 @@ const avatarTone = (name: string | undefined) => {
 const handleCancelBooking = async (booking: ApiBooking) => {
   const confirmed = await confirm({
     title: PAGES.CLASS_BOOKINGS.CANCEL_BOOKING,
-    message: `${PAGES.CLASS_BOOKINGS.CONFIRM_CANCEL}（課程開始前 2 小時內無法取消）`,
+    message: `${PAGES.CLASS_BOOKINGS.CONFIRM_CANCEL}（取消不扣堂）`,
     confirmText: '確定取消',
     confirmVariant: 'danger'
   })
@@ -97,7 +99,7 @@ const handleCancelBooking = async (booking: ApiBooking) => {
 const canMarkAttendance = (booking: ApiBooking) => {
   const session = booking.session
   const today = taipeiDate.format(new Date())
-  if (!session || session.sessionDate > today || !['SCHEDULED', 'COMPLETED'].includes(session.sessionStatus ?? '')) return false
+  if (!canRecordClasses.value || !session || session.sessionDate > today || !['SCHEDULED', 'COMPLETED'].includes(session.sessionStatus ?? '')) return false
   return session.sessionDate === today && session.sessionStatus === 'SCHEDULED'
     || booking.bookingStatus === 'ATTENDED' || booking.bookingStatus === 'NO_SHOW'
 }

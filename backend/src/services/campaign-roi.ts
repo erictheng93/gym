@@ -1,5 +1,5 @@
-import { db, campaigns, leads, coupons, couponUsages, contracts, payments } from '../db/index.js';
-import { and, eq, inArray, gte, lte, sql } from 'drizzle-orm';
+import { db, campaigns, members, leads, coupons, couponUsages, contracts, payments } from '../db/index.js';
+import { and, eq, inArray, gte, lte, sql, or, isNull } from 'drizzle-orm';
 
 export interface CampaignRoi {
   campaignId: string;
@@ -124,16 +124,18 @@ export async function getCampaignRoi(
 
   const [leadRows, usageRows] = await Promise.all([
     db.select({ campaignId: leads.campaignId, memberId: leads.convertedMemberId, convertedAt: leads.convertedAt })
-      .from(leads).where(inArray(leads.campaignId, ids)),
+      .from(leads).where(and(inArray(leads.campaignId, ids), opts.branchId ? eq(leads.branchId, opts.branchId) : undefined)),
     db.select({ campaignId: coupons.campaignId, memberId: couponUsages.memberId, contractId: couponUsages.contractId })
       .from(couponUsages).innerJoin(coupons, eq(couponUsages.couponId, coupons.id))
-      .where(and(eq(coupons.tenantId, tenantId), inArray(coupons.campaignId, ids))),
+      .leftJoin(members, eq(couponUsages.memberId, members.id)).leftJoin(contracts, eq(couponUsages.contractId, contracts.id))
+      .where(and(eq(coupons.tenantId, tenantId), inArray(coupons.campaignId, ids),
+        opts.branchId ? or(eq(contracts.branchId, opts.branchId), and(isNull(couponUsages.contractId), eq(members.branchId, opts.branchId))) : undefined)),
   ]);
 
   const memberIds = [...new Set(leadRows.flatMap((l) => (l.memberId ? [l.memberId] : [])))];
   const memberContracts = memberIds.length
     ? await db.select({ id: contracts.id, memberId: contracts.memberId, createdAt: contracts.createdAt })
-      .from(contracts).where(and(eq(contracts.tenantId, tenantId), inArray(contracts.memberId, memberIds)))
+      .from(contracts).where(and(eq(contracts.tenantId, tenantId), inArray(contracts.memberId, memberIds), opts.branchId ? eq(contracts.branchId, opts.branchId) : undefined))
     : [];
   const contractIds = [...new Set([
     ...memberContracts.map((c) => c.id),
@@ -145,7 +147,7 @@ export async function getCampaignRoi(
       contractId: payments.contractId,
       net: sql<string>`coalesce(sum(case when ${payments.type} = 'REFUND' then -${payments.amount} else ${payments.amount} end), 0)`,
     }).from(payments)
-      .where(and(eq(payments.tenantId, tenantId), eq(payments.status, 'COMPLETED'), inArray(payments.contractId, contractIds)))
+      .where(and(eq(payments.tenantId, tenantId), eq(payments.status, 'COMPLETED'), inArray(payments.contractId, contractIds), opts.branchId ? eq(payments.branchId, opts.branchId) : undefined))
       .groupBy(payments.contractId);
     for (const s of sums) netByContract.set(s.contractId, Number(s.net));
   }

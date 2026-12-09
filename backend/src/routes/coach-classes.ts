@@ -1,7 +1,9 @@
+import { getSystemSettings } from '../services/system-settings.js';
+import type { coachSessionSchema, coachSessionDetailSchema } from '../api-contracts/coach-session.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { markBookingAttendance } from '../services/booking.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import {
   db,
@@ -11,6 +13,7 @@ import {
   members,
   classRecords,
   lessonPlans,
+  notifications,
 } from '../db/index.js';
 import { eq, and, desc, count, inArray } from 'drizzle-orm';
 import { coachAuthMiddleware, requireCoach } from '../middleware/index.js';
@@ -117,11 +120,13 @@ const CLASS_RECORD_ID_SELECT = {
   id: classRecords.id,
 };
 
-const SESSION_CANCEL_VERIFY_SELECT = {
+const SESSION_ACTION_SELECT = {
   id: classSessions.id,
   instructorId: classSessions.instructorId,
   sessionStatus: classSessions.sessionStatus,
   sessionDate: classSessions.sessionDate,
+  startTime: classSessions.startTime,
+  endTime: classSessions.endTime,
 };
 
 // -----------------------------------------------------------------------------
@@ -140,6 +145,8 @@ const attendanceSchema = z.object({
     next_plan: z.string().optional(),
   }).optional(),
 });
+
+class CancelAttendanceError extends Error {}
 
 const cancelSchema = z.object({
   reason: z.string().min(1, '請填寫取消原因'),
@@ -248,7 +255,7 @@ app.get('/', async (c) => {
     cancelled_at: session.cancelledAt,
     branch_id: session.branchId,
     bookings: bookingsBySession[session.id] || [],
-  }));
+  }) satisfies z.input<typeof coachSessionSchema> & Record<string, unknown>);
 
   return c.json({
     success: true,
@@ -394,7 +401,7 @@ app.get('/:id', async (c) => {
         main_exercises: lessonPlan.mainExercises,
         cooldown_exercises: lessonPlan.cooldownExercises,
       } : null,
-    },
+    } satisfies z.input<typeof coachSessionDetailSchema> & Record<string, unknown>,
   });
 });
 
@@ -414,14 +421,14 @@ app.post(
       const result = await markBookingAttendance(tx, id, { attended, coachId: coach.id, employeeId: coach.id });
       if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
       const now = new Date();
-      if (class_record) {
+      if (class_record || notes !== undefined) {
         const fields = {
-          warmupContent: class_record.warmup,
-          mainContent: class_record.main,
-          cooldownContent: class_record.cooldown,
-          memberCondition: class_record.member_condition,
-          coachNotes: class_record.coach_notes || notes,
-          nextPlan: class_record.next_plan,
+          warmupContent: class_record?.warmup,
+          mainContent: class_record?.main,
+          cooldownContent: class_record?.cooldown,
+          memberCondition: class_record?.member_condition,
+          coachNotes: class_record?.coach_notes || notes,
+          nextPlan: class_record?.next_plan,
         };
         const [existing] = await tx.select(CLASS_RECORD_ID_SELECT)
           .from(classRecords).where(eq(classRecords.bookingId, id)).limit(1);
@@ -456,9 +463,9 @@ app.post(
     const { id } = c.req.param();
     const { reason } = c.req.valid('json');
 
-    return runIdempotent(c, 'coach:' + coach.id, c.req.valid('json'), async tx => {
+    return Promise.resolve(runIdempotent(c, 'coach:' + coach.id, c.req.valid('json'), async tx => {
       const [session] = await tx
-        .select(SESSION_CANCEL_VERIFY_SELECT)
+        .select(SESSION_ACTION_SELECT)
         .from(classSessions)
         .where(eq(classSessions.id, id))
         .for('no key update');
@@ -495,6 +502,18 @@ app.post(
         }, 400);
       }
 
+      const charged = await tx.select({ id: bookings.id }).from(bookings).where(and(
+        eq(bookings.sessionId, session.id),
+        inArray(bookings.bookingStatus, ['ATTENDED', 'NO_SHOW']),
+        eq(bookings.countDeducted, true),
+      )).orderBy(bookings.contractId, bookings.id);
+      for (const booking of charged) {
+        const refund = await markBookingAttendance(tx, booking.id, {
+          attended: false, coachId: coach.id, employeeId: coach.id,
+        });
+        if (!refund.ok) throw new CancelAttendanceError(refund.error);
+      }
+
       const now = new Date();
       await tx
         .update(classSessions)
@@ -509,8 +528,8 @@ app.post(
         })
         .where(eq(classSessions.id, session.id));
 
-      // Keep finalized attendance records.
-      await tx
+      // Keep class notes and contract logs for audit.
+      const affected = await tx
         .update(bookings)
         .set({
           bookingStatus: 'CANCELLED',
@@ -522,18 +541,78 @@ app.post(
         .where(
           and(
             eq(bookings.sessionId, session.id),
-            inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST'])
+            inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST', 'ATTENDED', 'NO_SHOW'])
           )
-        );
+        ).returning({ id: bookings.id, memberId: bookings.memberId });
 
-      // TODO: Send notifications to members about cancellation
+      if (affected.length) {
+        await tx.insert(notifications).values(affected.map(booking => ({
+          tenantId: coach.tenantId,
+          targetMemberId: booking.memberId,
+          notificationType: 'booking_cancelled',
+          title: '課程已取消',
+          message: `${session.sessionDate} ${session.startTime.slice(0, 5)} 的課程已由教練取消。原因：${reason}`,
+          referenceType: 'booking',
+          referenceId: booking.id,
+        })));
+      }
 
       return c.json({
         success: true,
         message: '課程已取消',
       });
+    })).catch((error: unknown) => {
+      if (error instanceof CancelAttendanceError) return c.json({ success: false, error: error.message }, 409);
+      throw error;
     });
   }
 );
+
+// Attendance and cancellation take the same session lock before changing bookings.
+app.post('/:id/complete', async (c) => {
+  const coach = c.get('coach')!;
+  const { bookingSettings } = await getSystemSettings(coach.tenantId);
+  const id = c.req.param('id');
+  return db.transaction(async (tx) => {
+    const [session] = await tx.select(SESSION_ACTION_SELECT).from(classSessions)
+      .where(eq(classSessions.id, id)).for('no key update');
+    if (!session) return c.json({ success: false, error: '找不到課程' }, 404);
+    if (session.instructorId !== coach.id) return c.json({ success: false, error: '無權完成此課程' }, 403);
+    if (session.sessionStatus === 'COMPLETED') return c.json({ success: true, message: '課程已完成' });
+    if (session.sessionStatus !== 'SCHEDULED') return c.json({ success: false, error: '此課程已取消' }, 409);
+
+    const now = new Date();
+    const end = Date.parse(`${session.sessionDate}T${session.endTime}+08:00`);
+    if (now.getTime() > end + bookingSettings.attendanceCloseHours * 3600_000) {
+      return c.json({ success: false, error: `已超過課後 ${bookingSettings.attendanceCloseHours} 小時的結課期限` }, 409);
+    }
+    if (end > now.getTime()) {
+      return c.json({ success: false, error: '課程結束後才能完成課程' }, 409);
+    }
+    const [pending] = await tx.select({ id: bookings.id }).from(bookings)
+      .where(and(eq(bookings.sessionId, id), eq(bookings.bookingStatus, 'CONFIRMED'))).limit(1);
+    if (pending) return c.json({ success: false, error: '請先完成所有已確認預約的點名' }, 409);
+
+    const waitlisted = await tx.update(bookings).set({
+      bookingStatus: 'CANCELLED', waitlistPosition: null, cancelReason: '課程已結束，候補未遞補',
+      cancelledAt: now, updatedAt: now,
+    }).where(and(eq(bookings.sessionId, id), eq(bookings.bookingStatus, 'WAITLIST')))
+      .returning({ id: bookings.id, memberId: bookings.memberId });
+    if (waitlisted.length) {
+      await tx.insert(notifications).values(waitlisted.map(booking => ({
+        tenantId: coach.tenantId,
+        targetMemberId: booking.memberId,
+        notificationType: 'booking_cancelled',
+        title: '候補未遞補',
+        message: `${session.sessionDate} ${session.startTime.slice(0, 5)} 的課程已結束，您的候補未遞補。`,
+        referenceType: 'booking',
+        referenceId: booking.id,
+      })));
+    }
+    await tx.update(classSessions).set({ sessionStatus: 'COMPLETED', waitlistCount: 0, updatedAt: now })
+      .where(eq(classSessions.id, id));
+    return c.json({ success: true, message: '課程已完成' });
+  });
+});
 
 export default app;

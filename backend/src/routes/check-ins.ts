@@ -1,14 +1,15 @@
+import { getSystemSettings } from '../services/system-settings.js';
+import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { localToday, timestampInDays } from '../utils/report-dates.js';
-import { reservedClassCounts } from '../services/booking.js';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
+import { createCheckInSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
-import { db, checkIns, members, contracts, branches, employees, membershipPlans } from '../db/index.js';
+import { db, checkIns, members, contracts, branches, employees, membershipPlans, bookings, classSessions } from '../db/index.js';
 import { eq, and, sql, desc, gte, lte, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 import {
   verifyCheckInQrToken,
   reserveCheckInQrJti,
@@ -91,6 +92,7 @@ const CHECK_IN_HOURLY_STATS_SELECT = {
 };
 
 const CHECK_IN_MEMBER_SELECT = {
+  branchId: members.branchId,
   id: members.id,
   memberCode: members.memberCode,
   fullName: members.fullName,
@@ -128,20 +130,6 @@ const COUNT_SELECT = {
 app.use('*', requireAuth);
 app.use('*', requireTenant);
 
-// Either a manual entry (memberId + branchId) or a scanned member QR (qrToken, signed by the
-// backend: services/checkin-qr.ts). With a token the member comes from the token, never the body.
-const createCheckInSchema = z.object({
-  memberId: z.string().uuid().optional(),
-  branchId: z.string().uuid().optional(),
-  qrToken: z.string().min(1).max(1024).optional(),
-  contractId: z.string().uuid().optional(),
-  checkInType: z.enum(['ENTRY', 'CLASS', 'FACILITY']).optional().default('ENTRY'),
-  checkInMethod: z.enum(['QR_CODE', 'MANUAL', 'CARD']).optional().default('MANUAL'),
-  notes: z.string().optional(),
-}).refine((d) => d.qrToken || (d.memberId && d.branchId), {
-  message: 'memberId 與 branchId 為必填',
-});
-
 type CreateCheckInBody = z.infer<typeof createCheckInSchema>;
 type CheckInContext = Context<{ Variables: AuthVariables & TenantVariables }>;
 
@@ -152,7 +140,6 @@ const QR_ERRORS = {
 
 // List check-ins
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const memberId = c.req.query('memberId');
   const startDate = c.req.query('startDate');
@@ -162,7 +149,7 @@ app.get('/', async (c) => {
   const offset = (page - 1) * limit;
 
   try {
-    const tenantBranchIds = await getTenantBranchIds(tenantId);
+    const tenantBranchIds = await getStaffBranchIds(c);
     if (tenantBranchIds.length === 0) {
       return c.json({
         success: true,
@@ -203,7 +190,7 @@ app.get('/', async (c) => {
       db
         .select(CHECK_IN_LIST_SELECT)
         .from(checkIns)
-        .innerJoin(members, eq(checkIns.memberId, members.id))
+        .leftJoin(members, and(eq(checkIns.memberId, members.id), inArray(members.branchId, tenantBranchIds)))
         .innerJoin(branches, eq(checkIns.branchId, branches.id))
         .leftJoin(employees, eq(checkIns.processedById, employees.id))
         .where(whereCondition)
@@ -294,12 +281,18 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
     checkInMethod: qr ? ('QR_CODE' as const) : body.checkInMethod,
   };
 
-  const tenantBranchIds = await getTenantBranchIds(tenantId);
+  const tenantBranchIds = await getStaffBranchIds(c);
+  const employeeId = user.employeeId;
+  const { businessSettings } = await getSystemSettings(tenantId);
+  // A signed pass identifies this visiting member; staff may still only record a visit at their own desk.
+  const restrictToBranch = user.role === 'manager' && !(qr && businessSettings.allowCrossBranchEntry);
+  const contractScope = restrictToBranch ? inArray(contracts.branchId, tenantBranchIds) : undefined;
   return db.transaction(async tx => {
     const [member] = await tx
       .select(CHECK_IN_MEMBER_SELECT)
       .from(members)
-      .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId)))
+      .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId),
+        restrictToBranch ? inArray(members.branchId, tenantBranchIds) : undefined))
       .limit(1).for('no key update');
     // Calculate today bounds
     const checkInTime = new Date();
@@ -313,6 +306,7 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
           eq(contracts.memberId, data.memberId),
           eq(contracts.tenantId, tenantId),
           eq(contracts.status, 'ACTIVE'),
+          contractScope,
           lte(contracts.startDate, today),
           gte(contracts.endDate, today),
           // An explicit contract must itself be ACTIVE and in date
@@ -341,27 +335,36 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
       return c.json({ success: false, error: '會員不存在' }, 404);
     }
 
+    if (!businessSettings.allowCrossBranchEntry && member.branchId !== data.branchId) {
+      return c.json({ success: false, error: '本館未開放跨分店入場', code: 'CROSS_BRANCH_ENTRY_DISABLED' }, 403);
+    }
+    if (member.status !== 'ACTIVE') {
+      return c.json({ success: false, error: '會員狀態無法入場，請確認會員資格', code: 'MEMBER_INACTIVE' }, 403);
+    }
+
     const activeContract = activeContractResult?.contract;
     const activePlan = activeContractResult?.plan;
 
     if (!activeContract) {
-      if (data.contractId) {
-        const [ownContract] = await tx
-          .select({ id: contracts.id })
-          .from(contracts)
-          .where(and(
-            eq(contracts.id, data.contractId),
-            eq(contracts.memberId, data.memberId),
-            eq(contracts.tenantId, tenantId),
-          ))
-          .limit(1);
-        if (!ownContract) {
-          return c.json({ success: false, error: '合約不存在' }, 404);
-        }
+      const inactiveContracts = await tx
+        .select({ status: contracts.status, endDate: contracts.endDate })
+        .from(contracts)
+        .where(and(
+          eq(contracts.memberId, data.memberId),
+          eq(contracts.tenantId, tenantId),
+          contractScope,
+          data.contractId ? eq(contracts.id, data.contractId) : undefined,
+        ));
+      if (data.contractId && inactiveContracts.length === 0) {
+        return c.json({ success: false, error: '合約不存在' }, 404);
       }
+      const paused = inactiveContracts.some(row => row.status === 'PAUSED' && row.endDate >= today);
+      const expired = inactiveContracts.some(row => row.status === 'EXPIRED' ||
+        ((row.status === 'ACTIVE' || row.status === 'PAUSED') && row.endDate < today));
       return c.json({
         success: false,
-        error: '會員無有效合約',
+        error: paused ? '會員合約已暫停' : expired ? '會員合約已過期' : '會員無有效合約',
+        code: paused ? 'CONTRACT_PAUSED' : expired ? 'CONTRACT_EXPIRED' : 'NO_ACTIVE_CONTRACT',
         data: { member, hasActiveContract: false },
       }, 400);
     }
@@ -390,25 +393,28 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
       });
     }
 
-    // Same rule as the member QR check-in: a class package with no sessions left does not admit
-    if (activePlan?.planType === 'COUNT_BASED' && (activeContract.remainingCounts ?? 0) <= await reservedClassCounts(tx, activeContract.id)) {
-      return c.json({
-        success: false,
-        error: '剩餘次數不足',
-        data: { member, hasActiveContract: true, remainingCounts: activeContract.remainingCounts },
-      }, 400);
+    // A member may already have spent the final credit at roll call for this visit.
+    if (activePlan?.planType === 'COUNT_BASED' && (activeContract.remainingCounts ?? 0) <= 0) {
+      const [attended] = await tx.select({ id: bookings.id }).from(bookings)
+        .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
+        .where(and(eq(bookings.memberId, data.memberId), eq(bookings.contractId, activeContract.id),
+          eq(bookings.bookingStatus, 'ATTENDED'), eq(bookings.countDeducted, true),
+          eq(classSessions.branchId, data.branchId), eq(classSessions.sessionDate, today))).limit(1);
+      if (!attended) {
+        return c.json({
+          success: false,
+          error: '剩餘次數不足',
+          code: 'NO_REMAINING_COUNTS',
+          data: { member, hasActiveContract: true, remainingCounts: activeContract.remainingCounts },
+        }, 400);
+      }
     }
 
-    let contract = contractSummary(activeContract.remainingCounts);
-    if (activePlan?.planType === 'COUNT_BASED') {
-      const remainingCounts = activeContract.remainingCounts! - 1;
-      await tx.update(contracts).set({ remainingCounts, updatedAt: new Date() }).where(eq(contracts.id, activeContract.id));
-      contract = { ...contractSummary(remainingCounts), countDeducted: true };
-    }
+    const contract = contractSummary(activeContract.remainingCounts);
     const [newCheckIn] = await tx.insert(checkIns).values({
       memberId: data.memberId, branchId: data.branchId, contractId: activeContract.id,
       checkInType: data.checkInType, checkInMethod: data.checkInMethod, checkInTime,
-      processedById: user.employeeId, notes: data.notes,
+      processedById: employeeId, notes: data.notes,
     }).returning(CHECK_IN_RETURNING);
 
     return c.json({
@@ -426,15 +432,17 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
 // Get check-in by ID
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
+  if (!z.string().uuid().safeParse(id).success) return c.notFound();
   const tenantId = c.get('tenantId')!;
+  const branchIds = await getStaffBranchIds(c);
 
   const [result] = await db
     .select(CHECK_IN_DETAIL_SELECT)
     .from(checkIns)
-    .innerJoin(members, eq(checkIns.memberId, members.id))
+    .leftJoin(members, and(eq(checkIns.memberId, members.id), inArray(members.branchId, branchIds)))
     .innerJoin(branches, eq(checkIns.branchId, branches.id))
-    .leftJoin(contracts, eq(checkIns.contractId, contracts.id))
-    .where(and(eq(checkIns.id, id), eq(branches.tenantId, tenantId)))
+    .leftJoin(contracts, and(eq(checkIns.contractId, contracts.id), inArray(contracts.branchId, branchIds)))
+    .where(and(eq(checkIns.id, id), eq(branches.tenantId, tenantId), inArray(checkIns.branchId, branchIds)))
     .limit(1);
 
   if (!result) {
@@ -454,10 +462,9 @@ app.get('/:id', async (c) => {
 
 // Today's check-in stats
 app.get('/stats/today', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
 
-  const tenantBranchIds = await getTenantBranchIds(tenantId);
+  const tenantBranchIds = await getStaffBranchIds(c);
   if (tenantBranchIds.length === 0) {
     return c.json({
       success: true,

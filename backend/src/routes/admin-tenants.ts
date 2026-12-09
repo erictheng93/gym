@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, tenants, members, employees, branches, contracts, auditLogs } from '../db/index.js';
 import { eq, and, count, asc, desc, sql } from 'drizzle-orm';

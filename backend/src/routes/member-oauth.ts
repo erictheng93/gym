@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, members, branches, tenants, memberOauthStates, memberSocialAccounts } from '../db/index.js';
 import { eq, and, gt, isNull, lte, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
-import { memberJwtService } from '../services/member-jwt.js';
+import { memberJwtService, oauthCodeVerifier } from '../services/member-jwt.js';
 
 // =============================================================================
 // MEMBER OAUTH ROUTES
@@ -57,17 +58,17 @@ function getAvailableProviders() {
   const list = [
     {
       provider: 'google',
-      enabled: !!process.env.GOOGLE_CLIENT_ID,
+      enabled: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
       name: 'Google',
     },
     {
       provider: 'line',
-      enabled: !!process.env.LINE_CHANNEL_ID,
+      enabled: !!(process.env.LINE_CHANNEL_ID && process.env.LINE_CHANNEL_SECRET),
       name: 'LINE',
     },
     {
       provider: 'apple',
-      enabled: !!process.env.APPLE_CLIENT_ID,
+      enabled: !!(process.env.APPLE_CLIENT_ID && process.env.APPLE_CLIENT_SECRET),
       name: 'Apple',
     },
   ].filter(p => p.enabled);
@@ -89,7 +90,6 @@ interface OAuthConfig {
   redirectUri: string;
   authUrl: string;
   tokenUrl: string;
-  userInfoUrl: string;
   scope: string;
 }
 
@@ -104,8 +104,7 @@ function getOAuthConfig(provider: OAuthProvider): OAuthConfig | null {
         redirectUri: `${baseRedirectUri}/auth/callback/google`,
         authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
         tokenUrl: 'https://oauth2.googleapis.com/token',
-        userInfoUrl: 'https://www.googleapis.com/oauth2/v2/userinfo',
-        scope: 'email profile',
+        scope: 'openid email profile',
       };
 
     case 'line':
@@ -115,7 +114,6 @@ function getOAuthConfig(provider: OAuthProvider): OAuthConfig | null {
         redirectUri: `${baseRedirectUri}/auth/callback/line`,
         authUrl: 'https://access.line.me/oauth2/v2.1/authorize',
         tokenUrl: 'https://api.line.me/oauth2/v2.1/token',
-        userInfoUrl: 'https://api.line.me/v2/profile',
         scope: 'profile openid email',
       };
 
@@ -126,7 +124,6 @@ function getOAuthConfig(provider: OAuthProvider): OAuthConfig | null {
         redirectUri: `${baseRedirectUri}/auth/callback/apple`,
         authUrl: 'https://appleid.apple.com/auth/authorize',
         tokenUrl: 'https://appleid.apple.com/auth/token',
-        userInfoUrl: '', // Apple returns user info in ID token
         scope: 'name email',
       };
 
@@ -163,9 +160,6 @@ const linkAccountSchema = z.object({
 // -----------------------------------------------------------------------------
 
 interface OAuthTokens {
-  accessToken: string;
-  refreshToken?: string;
-  expiresIn?: number;
   idToken?: string;
 }
 
@@ -177,7 +171,7 @@ interface OAuthUserInfo {
   picture?: string;
 }
 
-async function exchangeCodeForTokens(provider: OAuthProvider, code: string): Promise<OAuthTokens | null> {
+async function exchangeCodeForTokens(provider: OAuthProvider, code: string, verifier: string): Promise<OAuthTokens | null> {
   const config = getOAuthConfig(provider);
   if (!config || !config.clientId) {
     return null;
@@ -192,7 +186,9 @@ async function exchangeCodeForTokens(provider: OAuthProvider, code: string): Pro
       grant_type: 'authorization_code',
     });
 
+    if (provider !== 'apple') params.set('code_verifier', verifier);
     const response = await fetch(config.tokenUrl, {
+      signal: AbortSignal.timeout(10_000),
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -201,83 +197,55 @@ async function exchangeCodeForTokens(provider: OAuthProvider, code: string): Pro
     });
 
     if (!response.ok) {
-      console.error(`[OAuth] Token exchange failed for ${provider}:`, await response.text());
+      console.error(`[OAuth] Token exchange failed for ${provider}:`, response.status);
       return null;
     }
 
     const data = await response.json() as {
-      access_token: string;
-      refresh_token?: string;
-      expires_in?: number;
       id_token?: string;
     };
 
     return {
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token,
-      expiresIn: data.expires_in,
       idToken: data.id_token,
     };
-  } catch (error) {
-    console.error(`[OAuth] Token exchange error for ${provider}:`, error);
+  } catch {
+    console.error(`[OAuth] Token exchange error for ${provider}`);
     return null;
   }
 }
 
-async function getUserInfo(provider: OAuthProvider, accessToken: string, idToken?: string): Promise<OAuthUserInfo | null> {
+const signingKeys = {
+  google: createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs')),
+  apple: createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys')),
+};
+
+function oauthNonce(verifier: string) {
+  return createHash('sha256').update('oauth-nonce:' + verifier).digest('base64url');
+}
+
+async function getUserInfo(provider: OAuthProvider, idToken: string | undefined, verifier: string): Promise<OAuthUserInfo | null> {
   const config = getOAuthConfig(provider);
-  if (!config) {
-    return null;
-  }
-
+  if (!config || !idToken) return null;
+  const issuer = {
+    google: ['accounts.google.com', 'https://accounts.google.com'],
+    apple: 'https://appleid.apple.com',
+    line: 'https://access.line.me',
+  }[provider];
+  const options = { issuer, audience: config.clientId, requiredClaims: ['exp', 'iat', 'sub', 'nonce'] };
   try {
-    if (provider === 'apple' && idToken) {
-      // Decode Apple ID token (JWT)
-      const [, payloadBase64] = idToken.split('.');
-      const payload = JSON.parse(Buffer.from(payloadBase64, 'base64').toString('utf8'));
-      return {
-        id: payload.sub,
-        email: payload.email,
-        emailVerified: payload.email_verified === true || payload.email_verified === 'true',
-        name: undefined, // Apple only sends name on first auth
-      };
-    }
-
-    const response = await fetch(config.userInfoUrl, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    });
-
-    if (!response.ok) {
-      console.error(`[OAuth] User info fetch failed for ${provider}:`, await response.text());
-      return null;
-    }
-
-    const data = await response.json() as Record<string, unknown>;
-
-    if (provider === 'google') {
-      return {
-        id: data.id as string,
-        email: data.email as string | undefined,
-        emailVerified: data.verified_email === true || data.email_verified === true,
-        name: data.name as string | undefined,
-        picture: data.picture as string | undefined,
-      };
-    }
-
-    if (provider === 'line') {
-      return {
-        id: data.userId as string,
-        email: undefined, // LINE doesn't always return email
-        name: data.displayName as string | undefined,
-        picture: data.pictureUrl as string | undefined,
-      };
-    }
-
-    return null;
-  } catch (error) {
-    console.error(`[OAuth] User info error for ${provider}:`, error);
+    if (provider === 'line' && !config.clientSecret) return null;
+    const { payload } = provider === 'line'
+      ? await jwtVerify(idToken, new TextEncoder().encode(config.clientSecret), { ...options, algorithms: ['HS256'] })
+      : await jwtVerify(idToken, signingKeys[provider], { ...options, algorithms: ['RS256'] });
+    if (payload.nonce !== oauthNonce(verifier) || !payload.sub) return null;
+    return {
+      id: payload.sub,
+      email: typeof payload.email === 'string' ? payload.email : undefined,
+      emailVerified: payload.email_verified === true || payload.email_verified === 'true',
+      name: typeof payload.name === 'string' ? payload.name : undefined,
+      picture: typeof payload.picture === 'string' ? payload.picture : undefined,
+    };
+  } catch {
     return null;
   }
 }
@@ -354,6 +322,14 @@ async function buildInitResponse(c: Context, provider: OAuthProvider, purpose: '
     state,
   });
 
+  const verifier = oauthCodeVerifier(state);
+  params.set('nonce', oauthNonce(verifier));
+  // Apple's discovery document does not advertise PKCE.
+  if (provider !== 'apple') {
+    params.set('code_challenge', createHash('sha256').update(verifier).digest('base64url'));
+    params.set('code_challenge_method', 'S256');
+  }
+
   // Provider-specific params
   if (provider === 'line') {
     params.set('bot_prompt', 'normal');
@@ -420,7 +396,8 @@ app.post(
     }
 
     // Exchange code for tokens
-    const tokens = await exchangeCodeForTokens(provider, code);
+    const verifier = oauthCodeVerifier(state!);
+    const tokens = await exchangeCodeForTokens(provider, code, verifier);
 
     if (!tokens) {
       return c.json({
@@ -431,7 +408,7 @@ app.post(
     }
 
     // Get user info
-    let userInfo = await getUserInfo(provider, tokens.accessToken, tokens.idToken);
+    let userInfo = await getUserInfo(provider, tokens.idToken, verifier);
 
     // For Apple first-time auth, user info may come from form post
     if (provider === 'apple' && appleUser) {
@@ -492,19 +469,6 @@ app.post(
         }, 403);
       }
 
-      // Update tokens
-      await db
-        .update(memberSocialAccounts)
-        .set({
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
-          tokenExpiresAt: tokens.expiresIn
-            ? new Date(Date.now() + tokens.expiresIn * 1000)
-            : null,
-          updatedAt: new Date(),
-        })
-        .where(eq(memberSocialAccounts.id, existingSocial.id));
-
       // Get branch for tenantId
       const [branch] = await db
         .select(BRANCH_OAUTH_SELECT)
@@ -563,10 +527,6 @@ app.post(
           displayName: userInfo.name,
           avatarUrl: userInfo.picture,
         },
-        tempToken: {
-          accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
-        },
       },
     });
   }
@@ -599,7 +559,8 @@ app.post(
     }
 
     // Exchange code for tokens
-    const tokens = await exchangeCodeForTokens(provider, code);
+    const verifier = oauthCodeVerifier(state!);
+    const tokens = await exchangeCodeForTokens(provider, code, verifier);
 
     if (!tokens) {
       return c.json({
@@ -610,7 +571,7 @@ app.post(
     }
 
     // Get user info
-    const userInfo = await getUserInfo(provider, tokens.accessToken, tokens.idToken);
+    const userInfo = await getUserInfo(provider, tokens.idToken, verifier);
 
     if (!userInfo || !userInfo.id) {
       return c.json({
@@ -674,11 +635,6 @@ app.post(
       email: userInfo.email,
       displayName: userInfo.name,
       avatarUrl: userInfo.picture,
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      tokenExpiresAt: tokens.expiresIn
-        ? new Date(Date.now() + tokens.expiresIn * 1000)
-        : null,
       rawProfile: userInfo as unknown as Record<string, unknown>,
     }).onConflictDoNothing().returning({ id: memberSocialAccounts.id });
     if (!linked.length) return c.json({ success: false, error: '社群帳號連結已變更，請重試', code: 'LINK_CONFLICT' }, 409);

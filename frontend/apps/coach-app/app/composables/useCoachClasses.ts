@@ -335,6 +335,17 @@ export const useCoachClasses = () => {
     }
   }
 
+  const completeClass = async (sessionId: string) => {
+    if (!isOnline.value) return { success: false, message: '請連線後完成課程' }
+    try {
+      return await sessionFetch<{ success: boolean; message: string }>(
+        `${apiUrl}/api/coach/classes/${sessionId}/complete`, { method: 'POST', headers: getAuthHeader() },
+      )
+    } catch (error) {
+      return actionError(error, '完成課程失敗')
+    }
+  }
+
   return {
     // State
     classes,
@@ -350,5 +361,6 @@ export const useCoachClasses = () => {
     getSchedule,
     markAttendance,
     cancelClass,
+    completeClass,
   }
 }

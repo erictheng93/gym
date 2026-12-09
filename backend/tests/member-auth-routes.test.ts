@@ -315,13 +315,13 @@ describe('Member Auth Routes', () => {
       expect(data.data.member.id).toBe(TEST_MEMBER_ID);
     });
 
-    it('POST /login should succeed with formatted dashed phone number', async () => {
+    it.each(['0912-345-678', '+886 912 345 678', '886912345678'])('POST /login accepts formatted phone %s', async account => {
 
       const res = await app.request('/api/member/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          account: '0912-345-678',
+          account,
           password: TEST_MEMBER_PASSWORD,
         }),
       });

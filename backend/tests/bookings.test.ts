@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { db, classSessions, bookings, notifications, members, contracts, membershipPlans, users, sessions } from '../src/db/index.js';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { db, classSessions, bookings, notifications, members, tenants, contracts, membershipPlans, users, sessions } from '../src/db/index.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { localToday, addDays } from '../src/utils/report-dates.js';
 import { hash } from '@node-rs/argon2';
@@ -17,6 +17,7 @@ import {
   TEST_COUNT_PLAN_ID,
   TEST_USER_ID,
   TEST_STAFF_USER_ID,
+  TEST_EMPLOYEE_ID,
   TEST_STAFF_EMAIL,
   TEST_STAFF_PASSWORD,
   memberAuthRequest,
@@ -230,6 +231,27 @@ describe('Bookings API', () => {
       expect(stored).toMatchObject({ currentCount: 1, waitlistCount: 1 });
     });
 
+    it('prefers a covering time-based plan before a later-ending package, and honours an explicitly selected package', async () => {
+      const [member] = await db.insert(members).values({ memberCode: 'M-MIXED-PLANS', fullName: 'Mixed Plans',
+        phone: '0966234521', joinDate: localToday(), branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID }).returning();
+      const common = { memberId: member.id, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+        startDate: localToday(), totalAmount: '1000', status: 'ACTIVE' as const };
+      const [period, pack] = await db.insert(contracts).values([
+        { ...common, contractNo: 'C-PERIOD-MIX', planId: TEST_PLAN_ID, endDate: '2099-07-07', originalEndDate: '2099-07-07' },
+        { ...common, contractNo: 'C-PACK-MIX', planId: TEST_COUNT_PLAN_ID, remainingCounts: 3, endDate: '2099-07-16', originalEndDate: '2099-07-16' },
+      ]).returning();
+      const slots = await db.insert(classSessions).values(['2099-07-06','2099-07-07','2099-07-08'].map(sessionDate => ({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate, startTime: '18:11', endTime: '19:11', maxCapacity: 2,
+      }))).returning();
+      for (const [index, expected] of [period.id, pack.id, pack.id].entries()) {
+        const res = await authRequest('/api/bookings', { method: 'POST', token: authToken, body: JSON.stringify({
+          memberId: member.id, sessionId: slots[index].id, ...(index === 1 ? { contractId: pack.id } : {}),
+        }) });
+        expect(res.status).toBe(201);
+        expect((await res.json()).data.contractId).toBe(expected);
+      }
+    });
+
     it('reserves the last credit once across concurrent bookings and releases it on cancellation', async () => {
       const [contract] = await db.insert(contracts).values({
         contractNo: 'C-RACE-1', memberId: TEST_MEMBER_ID, planId: TEST_COUNT_PLAN_ID,
@@ -272,16 +294,21 @@ describe('Bookings API', () => {
       const book = (sessionId: string) => memberAuthRequest('/api/member/bookings', {
         method: 'POST', body: JSON.stringify({ sessionId, contractId: contract.id }),
       });
+      await db.update(contracts).set({ remainingCounts: 0 }).where(eq(contracts.id, contract.id));
+      expect((await book(slots[0].id)).status).toBe(400);
+      await db.update(contracts).set({ remainingCounts: 1 }).where(eq(contracts.id, contract.id));
       expect((await (await book(slots[0].id)).json()).data.booking.bookingStatus).toBe('WAITLIST');
       expect((await (await book(slots[1].id)).json()).data.booking.bookingStatus).toBe('CONFIRMED');
       expect((await authRequest(`/api/bookings/${occupied.id}/cancel`, { method: 'POST', token: authToken, body: '{}' })).status).toBe(200);
       expect((await db.select().from(classSessions).where(eq(classSessions.id, slots[0].id)))[0])
         .toMatchObject({ currentCount: 0, waitlistCount: 1 });
+      expect(await db.select().from(notifications).where(and(eq(notifications.targetMemberId, TEST_MEMBER_ID),
+        eq(notifications.notificationType, 'waitlist_credit')))).toHaveLength(1);
       // Restored credit makes the original candidate eligible ahead of a new booking.
       await db.update(contracts).set({ remainingCounts: 2 }).where(eq(contracts.id, contract.id));
       const newcomer = await authRequest('/api/bookings', { method: 'POST', token: authToken,
         body: JSON.stringify({ sessionId: slots[0].id, memberId: occupant.id, override: { reason: '補課' } }) });
-      expect((await newcomer.json()).data).toMatchObject({ bookingStatus: 'WAITLIST', waitlistPosition: 2 });
+      expect((await newcomer.json()).data).toMatchObject({ bookingStatus: 'WAITLIST', waitlistPosition: 1 });
       const [first] = await db.select().from(bookings).where(and(eq(bookings.memberId, TEST_MEMBER_ID), eq(bookings.sessionId, slots[0].id)));
       expect(first.bookingStatus).toBe('CONFIRMED');
       expect((await db.select().from(classSessions).where(eq(classSessions.id, slots[0].id)))[0])
@@ -296,7 +323,7 @@ describe('Bookings API', () => {
         maxCapacity: 1, currentCount: 0, waitlistCount: 1,
       }).returning();
       const [member] = await db.insert(members).values({ memberCode: 'W-' + reason, fullName: 'Waiting member',
-        phone: '0990011223', joinDate: '2020-01-01', tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID }).returning();
+        phone: reason === 'paused' ? '0990011223' : '0990011224', joinDate: '2020-01-01', tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID }).returning();
       const [contract] = await db.insert(contracts).values({ memberId: member.id, tenantId: TEST_TENANT_ID,
         planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID, contractNo: 'CW-' + reason, totalAmount: '1000',
         startDate: reason === 'future' ? '2099-02-01' : '2020-01-01', endDate: '2099-02-03',
@@ -321,7 +348,7 @@ describe('Bookings API', () => {
           sessionDate: '2099-01-03', startTime: { expired: '10:00', transferred: '11:00', 'inactive-member': '12:00' }[reason],
           endTime: '13:00', maxCapacity: 1, currentCount: 0, waitlistCount: 1 }).returning();
         const [member] = await db.insert(members).values({ memberCode: 'W-' + reason, fullName: 'Waitlist member',
-          phone: '0990011223', status: reason === 'inactive-member' ? 'SUSPENDED' : 'ACTIVE', joinDate: '2020-01-01',
+          phone: { expired: '0990011225', transferred: '0990011226', 'inactive-member': '0990011227' }[reason], status: reason === 'inactive-member' ? 'SUSPENDED' : 'ACTIVE', joinDate: '2020-01-01',
           tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID }).returning();
         const [contract] = await db.insert(contracts).values({ memberId: member.id, tenantId: TEST_TENANT_ID,
           planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID, contractNo: 'CW-' + reason, startDate: '2020-01-01',
@@ -447,6 +474,65 @@ describe('Bookings API', () => {
   // =========================================================================
 
   describe('POST /api/bookings/:id/cancel', () => {
+    it.each([30, -30])('cancels confirmed bookings without a fee or credit deduction at %i minutes before class', async minutes => {
+      const starts = new Date(Date.now() + minutes * 60_000);
+      const [session] = await db.insert(classSessions).values({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: localToday(starts),
+        startTime: starts.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }), endTime: '23:59',
+        maxCapacity: 1, currentCount: 1,
+      }).returning();
+      const [contract] = await db.insert(contracts).values({ memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+        planId: TEST_COUNT_PLAN_ID, contractNo: `LATE-CANCEL-${minutes}`, startDate: localToday(),
+        endDate: '2099-12-31', originalEndDate: '2099-12-31', remainingCounts: 3, totalAmount: '1000', status: 'ACTIVE',
+      }).returning();
+      const [booking] = await db.insert(bookings).values({
+        sessionId: session.id, memberId: TEST_MEMBER_ID, contractId: contract.id, bookingStatus: 'CONFIRMED',
+      }).returning();
+      expect((await memberAuthRequest(`/api/member/bookings/${booking.id}`, { method: 'DELETE' })).status).toBe(200);
+      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]).toMatchObject({
+        bookingStatus: 'CANCELLED', countDeducted: false,
+      });
+      expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(3);
+      await db.delete(bookings).where(eq(bookings.id, booking.id));
+      await db.delete(classSessions).where(eq(classSessions.id, session.id));
+      await db.delete(contracts).where(eq(contracts.id, contract.id));
+    });
+
+    it('applies the tenant cancellation window to confirmed bookings but allows withdrawing from the waitlist', async () => {
+      const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+      const starts = new Date(Date.now() + 45 * 60_000);
+      const [session] = await db.insert(classSessions).values({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: localToday(starts),
+        startTime: starts.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }), endTime: '23:59',
+        maxCapacity: 1, currentCount: 1,
+      }).returning();
+      const [booking] = await db.insert(bookings).values({ sessionId: session.id, memberId: TEST_MEMBER_ID, bookingStatus: 'CONFIRMED' }).returning();
+      try {
+        await db.update(tenants).set({ settings: { system: { bookingSettings: { cancelBeforeHours: 6 } } } }).where(eq(tenants.id, TEST_TENANT_ID));
+        const cancel = () => memberAuthRequest(`/api/member/bookings/${booking.id}`, { method: 'DELETE' });
+        expect((await cancel()).status).toBe(400);
+        await db.update(bookings).set({ bookingStatus: 'WAITLIST' }).where(eq(bookings.id, booking.id));
+        expect((await cancel()).status).toBe(200);
+      } finally {
+        await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, TEST_TENANT_ID));
+      }
+    });
+
+    it('allows withdrawing from the waitlist until the class starts', async () => {
+      const starts = new Date(Date.now() + 30 * 60_000);
+      const [session] = await db.insert(classSessions).values({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: localToday(starts),
+        startTime: starts.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }), endTime: '23:59',
+        maxCapacity: 1, currentCount: 1, waitlistCount: 1,
+      }).returning();
+      const [booking] = await db.insert(bookings).values({
+        sessionId: session.id, memberId: TEST_MEMBER_ID, bookingStatus: 'WAITLIST', waitlistPosition: 1,
+      }).returning();
+      expect((await memberAuthRequest(`/api/member/bookings/${booking.id}`, { method: 'DELETE' })).status).toBe(200);
+      expect((await db.select().from(classSessions).where(eq(classSessions.id, session.id)))[0])
+        .toMatchObject({ currentCount: 1, waitlistCount: 0 });
+    });
+
     it('should cancel a confirmed booking', async () => {
       // Create a far-future session so cancellation is allowed (>2hr before)
       const futureDate = new Date();
@@ -639,6 +725,8 @@ describe('Bookings API', () => {
   // =========================================================================
 
   describe('POST /api/bookings/:id/attend', () => {
+    beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${localToday()}T12:00:00+08:00`) }); });
+    afterAll(() => { vi.useRealTimers(); });
     it('should mark as attended and deduct count', async () => {
       const today = localToday();
 
@@ -730,7 +818,7 @@ describe('Bookings API', () => {
       expect((await (await correct(true, crypto.randomUUID())).json()).data.remainingCounts).toBe(9);
     });
 
-    it('refunds a past completed attendance once, rejects first attendance and protects cancelled classes', async () => {
+    it('refunds past attendance once and allows first attendance only while the session is scheduled', async () => {
       const yesterday = addDays(localToday(), -1);
       const [session] = await db.insert(classSessions).values({
         classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: yesterday,
@@ -759,7 +847,7 @@ describe('Bookings API', () => {
       await db.update(bookings).set({ bookingStatus: 'CONFIRMED' }).where(eq(bookings.id, booking.id));
       for (const sessionStatus of ['COMPLETED', 'SCHEDULED'] as const) {
         await db.update(classSessions).set({ sessionStatus }).where(eq(classSessions.id, session.id));
-        expect((await mark(true, crypto.randomUUID())).status).toBe(400);
+        expect((await mark(true, crypto.randomUUID())).status).toBe(sessionStatus === 'SCHEDULED' ? 200 : 400);
       }
     });
 
@@ -970,6 +1058,7 @@ describe('Bookings API', () => {
         email: TEST_STAFF_EMAIL,
         passwordHash: await hash(TEST_STAFF_PASSWORD),
         role: 'staff',
+        employeeId: TEST_EMPLOYEE_ID,
         tenantId: TEST_TENANT_ID,
         isActive: true,
         emailVerified: true,
@@ -1085,11 +1174,12 @@ describe('Bookings API', () => {
       const response = await book(authToken, { sessionId, memberId: leadId, override: { reason: '補課' } });
       expect(response.status).toBe(201);
       const data = await response.json();
-      expect(data.data).toMatchObject({ bookingStatus: 'WAITLIST', waitlistPosition: 4 });
+      expect(data.data).toMatchObject({ bookingStatus: 'WAITLIST', waitlistPosition: 2 });
     });
 
     it('attends an override booking without deducting any session or failing', async () => {
       const sessionId = await newSession(today);
+      await db.update(classSessions).set({ startTime: '00:00' }).where(eq(classSessions.id, sessionId));
       // A same-day session is already "past" for the booking API, so insert the override booking directly.
       const [booking] = await db.insert(bookings).values({
         sessionId, memberId: leadId, contractId: null, bookingStatus: 'CONFIRMED',

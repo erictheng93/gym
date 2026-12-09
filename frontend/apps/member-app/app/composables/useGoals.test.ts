@@ -4,6 +4,7 @@
  * Tests goal CRUD, offline caching, progress calculation, and computed properties
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createGoalSchema, updateGoalSchema } from '../../../../../backend/src/api-contracts/member-goals'
 
 // Mock state stores
 const stateStore = new Map<string, { value: unknown }>()
@@ -345,9 +346,13 @@ describe('useGoals', () => {
       })
 
       const { createGoal, goals } = useGoals()
+      const targetDate = '2027-03-31'
+      const notes = '每週記錄體重'
       const result = await createGoal({
         goal_type: 'WEIGHT_LOSS',
         target_value: { value: 70 },
+        target_date: targetDate,
+        notes,
       })
 
       expect(result.success).toBe(true)
@@ -358,9 +363,24 @@ describe('useGoals', () => {
         expect.objectContaining({
           method: 'POST',
           headers: { 'X-Member-Token': 'test-token' },
-          body: expect.objectContaining({ goal_type: 'WEIGHT_LOSS' }),
+          body: expect.objectContaining({ goalType: 'WEIGHT_LOSS', targetValue: { value: 70 }, targetDate, notes }),
         })
       )
+      const body = JSON.parse(JSON.stringify(mockFetch.mock.calls[0]![1].body))
+      expect(createGoalSchema.parse(body)).toEqual(body)
+    })
+
+    it('keeps a description-only target and sends a Taiwan start date', async () => {
+      const target = { description: '每週運動三次' }
+      mockFetch.mockResolvedValueOnce({ success: true, data: mockGoalInProgress })
+      await useGoals().createGoal({ goal_type: 'HEALTH', target_value: target })
+
+      const body = JSON.parse(JSON.stringify(mockFetch.mock.calls[0]![1].body))
+      expect(createGoalSchema.parse(body)).toEqual({
+        goalType: 'HEALTH',
+        targetValue: target,
+        startDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date()),
+      })
     })
 
     it('should handle create error', async () => {
@@ -398,7 +418,10 @@ describe('useGoals', () => {
       stateStore.set('member_goals', { value: [mockGoalInProgress] })
 
       const { updateGoal, goals } = useGoals()
-      const result = await updateGoal('goal-1', { status: 'ACHIEVED' })
+      const progress = { value: 70, unit: 'kg' }
+      const targetDate = '2027-03-31'
+      const notes = '已達標'
+      const result = await updateGoal('goal-1', { status: 'ACHIEVED', current_value: progress, target_date: targetDate, notes })
 
       expect(result.success).toBe(true)
       expect(goals.value[0]!.status).toBe('ACHIEVED')
@@ -406,9 +429,11 @@ describe('useGoals', () => {
         'http://localhost:8056/api/member/goals/goal-1',
         expect.objectContaining({
           method: 'PUT',
-          body: { status: 'ACHIEVED' },
+          body: expect.objectContaining({ status: 'ACHIEVED', currentValue: progress, targetDate, notes }),
         })
       )
+      const body = JSON.parse(JSON.stringify(mockFetch.mock.calls[0]![1].body))
+      expect(updateGoalSchema.parse(body)).toEqual(body)
     })
 
     it('should handle update error', async () => {

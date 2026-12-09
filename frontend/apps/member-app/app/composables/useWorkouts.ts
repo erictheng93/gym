@@ -122,7 +122,7 @@ export const useWorkouts = () => {
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const { getAuthHeader, member } = useMemberAuth()
-  const { isOnline, getCache, setCache, queueCreateWorkout: queueCreate, queueUpdateWorkout: queueUpdate, queueDeleteWorkout: queueDelete } = useOfflineSync()
+  const { isOnline, getCache, setCache, getPendingRequests, queueCreateWorkout: queueCreate, queueUpdateWorkout: queueUpdate, queueDeleteWorkout: queueDelete } = useOfflineSync()
 
   const workouts = useState<Workout[]>('member_workouts', () => [])
   const totalWorkouts = useState<number>('member_workouts_total', () => 0)
@@ -149,16 +149,30 @@ export const useWorkouts = () => {
 
       const cacheKey = `${CACHE_KEY_WORKOUTS}:${member.value!.id}:${JSON.stringify(options || {})}`
 
+      const showWorkouts = async (list: Workout[], total = list.length) => {
+        const rows = new Map(list.map(w => [w.id, w]))
+        for (const request of await getPendingRequests().catch(() => [])) {
+          if (request.type !== 'workout') continue
+          const body = request.body as Partial<Workout>
+          if (request.method === 'POST') {
+            const workout = createOptimisticWorkout(request.id, body as Parameters<typeof createOptimisticWorkout>[1])
+            if (options?.start_date && workout.date < options.start_date || options?.end_date && workout.date > options.end_date) continue
+            rows.set(workout.id, workout)
+          } else if (request.optimisticId) {
+            if (request.method === 'DELETE') rows.delete(request.optimisticId)
+            else if (rows.has(request.optimisticId)) Object.assign(rows.get(request.optimisticId)!, body)
+          }
+        }
+        workouts.value = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
+        totalWorkouts.value = total + rows.size - list.length
+        return workouts.value
+      }
       try {
         // If offline, try cached data
         if (!isOnline.value) {
           const cached = await getCache<Workout[]>(cacheKey)
-          if (cached) {
-            workouts.value = cached
-            isOfflineData.value = true
-            return cached
-          }
-          return []
+          isOfflineData.value = !!cached
+          return showWorkouts(cached ?? [])
         }
 
         const limit = options?.limit ?? 20
@@ -174,20 +188,14 @@ export const useWorkouts = () => {
 
         if (!response.success) return []
         const list = response.data.workouts.map(w => toWorkout(w, member.value!.id))
-        workouts.value = list
-        totalWorkouts.value = response.data.pagination.total
         await setCache(cacheKey, list, CACHE_TTL)
-        return list
+        return showWorkouts(list, response.data.pagination.total)
       } catch (error) {
         if (!isRetryableError(error)) return []
         // Try cached data on network error
         const cached = await getCache<Workout[]>(cacheKey)
-        if (cached) {
-          workouts.value = cached
-          isOfflineData.value = true
-          return cached
-        }
-        return []
+        isOfflineData.value = !!cached
+        return showWorkouts(cached ?? [])
       } finally {
         isLoading.value = false
       }
@@ -200,6 +208,9 @@ export const useWorkouts = () => {
   const getWorkout = async (id: string): Promise<Workout | null> => {
     if (!member.value) return null
 
+    if (!isOnline.value || id.startsWith('pending-')) {
+      return workouts.value.find(w => w.id === id) ?? (await fetchWorkouts({ limit: 20 })).find(w => w.id === id) ?? null
+    }
     const dedupKey = `workout:${member.value.id}:${id}`
     return deduplicateRequest(dedupKey, async () => {
       try {
@@ -344,7 +355,7 @@ export const useWorkouts = () => {
     }
 
     // If offline, queue the request
-    if (!isOnline.value) {
+    if (!isOnline.value || id.startsWith('pending-')) {
       try {
         await queueUpdate(id, data as Record<string, unknown>)
         optimisticMergeWorkout(id, data as Record<string, unknown>)
@@ -400,7 +411,7 @@ export const useWorkouts = () => {
     }
 
     // If offline, queue the request
-    if (!isOnline.value) {
+    if (!isOnline.value || id.startsWith('pending-')) {
       try {
         await queueDelete(id)
         optimisticRemoveWorkout(id)

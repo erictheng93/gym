@@ -26,7 +26,10 @@ const {
   getStatusVariant,
   formatCurrency
 } = usePayroll()
-const { canViewHr, canManagePayroll } = useHrAccess()
+const { canViewPayroll, canManagePayroll, canPay } = useHrAccess()
+const { user } = useAuth()
+const canAdjust = computed(() => canViewPayroll.value && currentSalaryRecord.value?.status === 'PENDING'
+  && currentSalaryRecord.value.employee_id !== user.value?.employeeId)
 
 // list rows nest job title / branch under employee, the detail endpoint returns plain strings
 const jobTitleName = computed(() => {
@@ -46,6 +49,8 @@ const diffLabel = computed(() => {
 const isEditing = ref(false)
 const editForm = ref({
   overtime_hours: 0,
+  overtime_pay: 0,
+  commission: 0,
   bonus: 0,
   deductions: 0,
   notes: ''
@@ -56,6 +61,8 @@ const syncEditForm = () => {
   if (currentSalaryRecord.value) {
     editForm.value = {
       overtime_hours: currentSalaryRecord.value.overtime_hours || 0,
+      overtime_pay: currentSalaryRecord.value.overtime_pay || 0,
+      commission: currentSalaryRecord.value.commission || 0,
       bonus: currentSalaryRecord.value.bonus || 0,
       deductions: currentSalaryRecord.value.deductions || 0,
       notes: currentSalaryRecord.value.notes || ''
@@ -64,7 +71,7 @@ const syncEditForm = () => {
 }
 
 onMounted(async () => {
-  if (!canViewHr.value) return
+  if (!canViewPayroll.value) return
   await fetchSalaryRecord(recordId.value)
   syncEditForm()
 })
@@ -74,10 +81,8 @@ onMounted(async () => {
 const netSalaryPreview = computed(() => {
   if (!currentSalaryRecord.value) return 0
   const base = currentSalaryRecord.value.base_salary || 0
-  // same formula as the backend: hours x hourly rate (monthly base / 240) x 1.33
-  const hourlyRate = currentSalaryRecord.value.hourly_rate ?? base / 240
-  const overtime = (Number(editForm.value.overtime_hours) || 0) * hourlyRate * 1.33
-  const commission = currentSalaryRecord.value.commission || 0
+  const overtime = Number(editForm.value.overtime_pay) || 0
+  const commission = Number(editForm.value.commission) || 0
   const bonus = Number(editForm.value.bonus) || 0
   const deductions = Number(editForm.value.deductions) || 0
   return Math.round((base + overtime + commission + bonus - deductions) * 100) / 100
@@ -151,21 +156,21 @@ const handlePaid = async () => {
 <template>
   <PageContainer class="page">
     <PageHeader
-      :title="currentSalaryRecord?.employee?.full_name ? `${currentSalaryRecord.employee.full_name} - ${currentSalaryRecord.period}` : '載入中...'"
+      :title="canViewPayroll && currentSalaryRecord?.employee?.full_name ? `${currentSalaryRecord.employee.full_name} - ${currentSalaryRecord.period}` : '薪資明細'"
       description="薪資明細與調整"
       back-to="/hr/payroll"
       back-label="薪資管理"
     >
-      <template v-if="canManagePayroll" #actions>
-        <template v-if="currentSalaryRecord?.status === 'PENDING'">
+      <template v-if="canViewPayroll" #actions>
+        <template v-if="canAdjust">
           <button class="btn btn-tinted-gray" @click="isEditing = !isEditing">
             {{ isEditing ? '取消' : '調整' }}
           </button>
-          <button class="btn btn-primary" @click="handleApprove">
+          <button v-if="canManagePayroll" class="btn btn-primary" @click="handleApprove">
             核准
           </button>
         </template>
-        <template v-else-if="currentSalaryRecord?.status === 'APPROVED'">
+        <template v-else-if="canPay && currentSalaryRecord?.status === 'APPROVED'">
           <button class="btn btn-primary" @click="handlePaid">
             標記已發放
           </button>
@@ -174,9 +179,9 @@ const handlePaid = async () => {
     </PageHeader>
 
     <EmptyState
-      v-if="!canViewHr"
+      v-if="!canViewPayroll"
       title="無權限"
-      description="薪資資料僅限管理員與店長檢視"
+      description="薪資資料僅限管理員、店長與人資檢視"
       icon="alert-circle"
       action-label="返回列表"
       action-to="/hr/payroll"
@@ -221,14 +226,19 @@ const handlePaid = async () => {
               <span>底薪</span>
               <span class="amt">{{ formatCurrency(currentSalaryRecord.base_salary || 0) }}</span>
             </div>
+            <div v-if="isEditing" class="slip__row">
+              <span>加班時數</span>
+              <FormInput v-model="editForm.overtime_hours" aria-label="加班時數" type="number" :min="0" class="inline-input" />
+            </div>
             <div class="slip__row">
-              <span>加班費<small v-if="!isEditing">{{ currentSalaryRecord.overtime_hours || 0 }} 小時</small></span>
-              <FormInput v-if="isEditing" v-model="editForm.overtime_hours" type="number" :min="0" class="inline-input" />
+              <span>加班費<small v-if="!isEditing">{{ currentSalaryRecord.overtime_hours || 0 }} 小時<span v-if="currentSalaryRecord.overtime_rate != null"> × {{ currentSalaryRecord.overtime_rate }} 元</span></small></span>
+              <FormInput v-if="isEditing" v-model="editForm.overtime_pay" aria-label="核算後的加班費" type="number" :min="0" class="inline-input" />
               <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.overtime_pay || 0) }}</span>
             </div>
             <div class="slip__row">
               <span>業績獎金</span>
-              <span class="amt">{{ formatCurrency(currentSalaryRecord.commission || 0) }}</span>
+              <FormInput v-if="isEditing" v-model="editForm.commission" aria-label="業績獎金" type="number" :min="0" class="inline-input" />
+              <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.commission || 0) }}</span>
             </div>
             <div class="slip__row">
               <span>其他獎金</span>
@@ -286,8 +296,8 @@ const handlePaid = async () => {
               </i>{{ label }}
             </li>
           </ol>
-          <div v-if="canManagePayroll && currentSalaryRecord.status === 'PENDING'" class="rcard-actions">
-            <button class="btn btn-primary" @click="handleApprove">核准</button>
+          <div v-if="canAdjust" class="rcard-actions">
+            <button v-if="canManagePayroll" class="btn btn-primary" @click="handleApprove">核准</button>
           </div>
         </section>
       </aside>

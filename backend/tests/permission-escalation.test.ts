@@ -126,11 +126,27 @@ describe('Permission self-escalation', () => {
     expect(own.status).toBe(403);
   });
 
+  it('requires HQ authority for title changes through payroll promotions', async () => {
+    await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
+    await db.update(users).set({ role: 'hr' }).where(eq(users.id, MANAGER_USER_ID));
+    try {
+      const res = await authRequest('/api/payroll/promotions', {
+        method: 'POST', token: managerToken,
+        body: JSON.stringify({ employee_id: TEST_EMPLOYEE_ID, type: 'PROMOTION', effective_date: '2026-01-01', to_job_title_id: TEST_JOB_TITLE_ID }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('無權限變更此職稱');
+    } finally {
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER_USER_ID));
+    }
+  });
+
   it("a manager cannot change a job title's permissionsConfig", async () => {
+    await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
     const res = await patch(`/api/job-titles/${TEST_JOB_TITLE_ID}`, managerToken, { permissionsConfig: GRANT_ALL });
     expect(res.status).toBe(403);
-    const ok = await patch(`/api/job-titles/${TEST_JOB_TITLE_ID}`, managerToken, { description: 'still editable' });
-    expect(ok.status).toBe(200);
+    const assignment = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, managerToken, { jobTitleId: TEST_JOB_TITLE_ID });
+    expect(assignment.status).toBe(403);
     const [row] = await db.select().from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
     expect(row.permissionsConfig).not.toEqual(GRANT_ALL);
   });

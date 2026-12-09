@@ -4,6 +4,7 @@ import { pushService } from '../src/services/push.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { db, pushSubscriptions } from '../src/db/index.js';
 import { eq } from 'drizzle-orm';
+import webPush from 'web-push';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -11,6 +12,15 @@ import {
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
+
+vi.hoisted(() => {
+  vi.stubEnv('VAPID_PUBLIC_KEY', 'test-public-key');
+  vi.stubEnv('VAPID_PRIVATE_KEY', 'test-private-key');
+});
+
+vi.mock('web-push', () => ({
+  default: { setVapidDetails: vi.fn(), sendNotification: vi.fn() },
+}));
 
 // =============================================================================
 // Member Push Notification Route Tests
@@ -49,6 +59,7 @@ describe('Member Push Routes', () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await db.delete(pushSubscriptions).where(eq(pushSubscriptions.memberId, TEST_MEMBER_ID));
     await cleanupTestFixtures();
   });
@@ -129,11 +140,28 @@ describe('Member Push Routes', () => {
       const res = await memberRequest('/api/member/push/subscribe', {
         method: 'POST',
         body: JSON.stringify({
-          endpoint: 'https://push.example.com/test',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/test',
         }),
       });
 
       expect(res.status).toBe(400);
+    });
+
+    it.each([
+      'https://192.168.1.1/push',
+      'https://[::1]/push',
+      'https://fcm.googleapis.com.example.test/push',
+      'https://unrelated-notify.windows.com/push',
+      'http://fcm.googleapis.com/fcm/send/test',
+      'https://fcm.googleapis.com:8443/fcm/send/test',
+    ])('rejects unsupported endpoint %s', async (endpoint) => {
+      const res = await memberRequest('/api/member/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ endpoint, keys: { p256dh: 'test', auth: 'test' } }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
     });
 
     it('should subscribe successfully with valid data', async () => {
@@ -141,7 +169,7 @@ describe('Member Push Routes', () => {
       const res = await memberRequest('/api/member/push/subscribe', {
         method: 'POST',
         body: JSON.stringify({
-          endpoint: 'https://push.example.com/test-endpoint-1',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/test-endpoint-1',
           keys: {
             p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8p8unFWVg',
             auth: 'tBHItJI5svbpC7htR-Ew_A',
@@ -203,7 +231,7 @@ describe('Member Push Routes', () => {
     it('should unsubscribe specific endpoint', async () => {
 
       const res = await memberRequest(
-        '/api/member/push/unsubscribe?endpoint=https://push.example.com/test-endpoint-1',
+        '/api/member/push/unsubscribe?endpoint=https://fcm.googleapis.com/fcm/send/test-endpoint-1',
         { method: 'DELETE' }
       );
 
@@ -223,18 +251,29 @@ describe('Member Push Routes', () => {
       expect(res.status).toBe(401);
     });
 
-    it('sends a test push only to the calling member and reports the count', async () => {
-      const spy = vi.spyOn(pushService, 'sendToMember').mockResolvedValue(2);
-      try {
-        const res = await memberRequest('/api/member/push/test', { method: 'POST' });
-        expect(res.status).toBe(200);
-        const data = await res.json();
-        expect(data.success).toBe(true);
-        expect(data.data.sent).toBe(2);
-        expect(spy).toHaveBeenCalledWith(TEST_MEMBER_ID, expect.objectContaining({ title: '測試通知' }));
-      } finally {
-        spy.mockRestore();
-      }
+    it('sends to stored provider endpoints and skips unsupported legacy subscriptions', async () => {
+      const allowedEndpoints = [
+        'https://fcm.googleapis.com/fcm/send/stored-test',
+        'https://updates.push.services.mozilla.com/wpush/v2/stored-test',
+        'https://web.push.apple.com/stored-test',
+        'https://wns2-by3p.notify.windows.com/stored-test',
+      ];
+      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.memberId, TEST_MEMBER_ID));
+      await db.insert(pushSubscriptions).values(
+        [...allowedEndpoints, 'https://192.168.1.1/stored-test'].map(endpoint => ({
+          endpoint, memberId: TEST_MEMBER_ID, p256dh: 'test', auth: 'test', isActive: true,
+        })),
+      );
+      const sendNotification = vi.mocked(webPush.sendNotification).mockResolvedValue({
+        statusCode: 201, body: '', headers: {},
+      });
+
+      const res = await memberRequest('/api/member/push/test', { method: 'POST' });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ success: true, data: { sent: allowedEndpoints.length } });
+      expect(sendNotification.mock.calls.map(([subscription]) => subscription.endpoint).sort())
+        .toEqual(allowedEndpoints.sort());
     });
 
     it('is rate limited per member', async () => {

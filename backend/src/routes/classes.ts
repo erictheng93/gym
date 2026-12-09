@@ -1,12 +1,12 @@
+import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { localToday, addDays } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, classes, classSchedules, classSessions, branches, employees } from '../db/index.js';
 import { eq, and, gte, lte, inArray, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -25,7 +25,7 @@ const classFieldsSchema = z.object({
   difficultyLevel: z.enum(['BEGINNER', 'INTERMEDIATE', 'ADVANCED']),
   imageUrl: z.string().url().optional().nullable(),
   requiresCount: z.boolean(),
-  countDeduction: z.coerce.number().min(1),
+  countDeduction: z.literal(1),
 });
 
 const createClassSchema = classFieldsSchema.extend({
@@ -69,7 +69,7 @@ const CLASS_RETURNING = {
   imageUrl: classes.imageUrl,
   isActive: classes.isActive,
   requiresCount: classes.requiresCount,
-  countDeduction: classes.countDeduction,
+  countDeduction: sql<number>`1`.as('count_deduction'),
 };
 
 const CLASS_SESSION_SELECT = {
@@ -131,10 +131,9 @@ const CLASS_SESSION_WITH_INSTRUCTOR_SELECT = {
 };
 
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   const emptyPagination = { total: 0, page: 1, limit: 0, totalPages: 0 };
   if (branchIds.length === 0) {
@@ -190,7 +189,6 @@ app.get('/', async (c) => {
 
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
   const [[classItem], branchIds, schedules] = await Promise.all([
     db
@@ -200,7 +198,7 @@ app.get('/:id', async (c) => {
       .leftJoin(branches, eq(classes.branchId, branches.id))
       .where(eq(classes.id, id))
       .limit(1),
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
     db
       .select(CLASS_SCHEDULE_LIST_SELECT)
       .from(classSchedules)
@@ -242,10 +240,9 @@ const CLASS_SCHEDULE_RETURNING = {
 };
 
 app.post('/', zValidator('json', createClassSchema), async (c) => {
-  const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId)) {
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
@@ -257,10 +254,9 @@ app.post('/', zValidator('json', createClassSchema), async (c) => {
 
 app.patch('/:id', zValidator('json', updateClassSchema), async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '課程不存在' }, 404);
   }
@@ -288,7 +284,6 @@ app.patch('/:id', zValidator('json', updateClassSchema), async (c) => {
 
 app.get('/:id/sessions', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
   const now = new Date();
   const startDate = c.req.query('startDate') || localToday(now);
   const endDate = c.req.query('endDate') || addDays(localToday(now), 14);
@@ -299,7 +294,7 @@ app.get('/:id/sessions', async (c) => {
       .from(classes)
       .where(eq(classes.id, id))
       .limit(1),
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
     db
       .select(CLASS_SESSION_WITH_INSTRUCTOR_SELECT)
       .from(classSessions)
@@ -334,11 +329,10 @@ app.get('/:id/sessions', async (c) => {
 });
 
 app.post('/schedules', zValidator('json', createScheduleSchema), async (c) => {
-  const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
   const [tenantBranchIds, [classItem]] = await Promise.all([
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
     db
       .select(CLASS_BRANCH_ID_SELECT)
       .from(classes)

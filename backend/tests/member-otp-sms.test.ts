@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, members, otpTokens, otpSendLogs } from '../src/db/index.js';
-import { generateMemberTokens, memberJwtService } from '../src/services/member-jwt.js';
+import { db, branches, members, otpTokens, otpSendLogs, tenants } from '../src/db/index.js';
+import { generateMemberTokens, memberJwtService, phoneLogIdentifier } from '../src/services/member-jwt.js';
 import { smsService } from '../src/services/sms.js';
 import { memberPhoneOtpIdentifier } from '../src/services/otp.js';
 import {
@@ -47,7 +47,7 @@ const verifyLogin = (identifier: string, code: string, extra: Record<string, unk
 async function latestSendLog(identifier: string) {
   const [row] = await db.select({ success: otpSendLogs.success, errorMessage: otpSendLogs.errorMessage })
     .from(otpSendLogs)
-    .where(eq(otpSendLogs.identifier, identifier))
+    .where(eq(otpSendLogs.identifier, phoneLogIdentifier(identifier)))
     .orderBy(desc(otpSendLogs.sentAt))
     .limit(1);
   return row;
@@ -108,7 +108,7 @@ describe('Phone OTP delivery and tenant-scoped login', () => {
   });
 
   afterAll(async () => {
-    await db.delete(otpSendLogs).where(inArray(otpSendLogs.identifier, [MEMBER_PHONE, MEMBER_B_PHONE, FREE_PHONE, TAKEN_PHONE, '0900000001', '0900000002', '0900000003']));
+    await db.delete(otpSendLogs).where(inArray(otpSendLogs.identifier, [MEMBER_PHONE, MEMBER_B_PHONE, FREE_PHONE, TAKEN_PHONE, '0900000001', '0900000002', '0900000003'].map(phoneLogIdentifier)));
     await db.delete(members).where(eq(members.id, TAKEN_MEMBER_ID));
     await cleanupTestFixtures();
   });
@@ -359,17 +359,20 @@ describe('Phone OTP delivery and tenant-scoped login', () => {
       await shareMemberPhoneWithGymB();
       // Nine banned memberships created before both usable ones: with the
       // limit applied before the BANNED filter, the second gym fell out
-      const bannedIds = Array.from({ length: 9 }, (_, i) => `00000000-0000-4000-8000-0000000000d${i}`);
-      await db.insert(members).values(bannedIds.map((id, i) => ({
-        id,
-        fullName: `Banned ${i}`,
-        phone: MEMBER_PHONE,
-        memberCode: `MBAN00${i}`,
-        branchId: TEST_BRANCH_ID,
-        tenantId: TEST_TENANT_ID,
-        status: 'BANNED' as const,
-        joinDate: '2020-01-01',
-        createdAt: new Date(Date.UTC(2020, 0, 1 + i)),
+      const bannedGyms = Array.from({ length: 9 }, (_, i) => ({
+        tenantId: crypto.randomUUID(), branchId: crypto.randomUUID(), memberId: crypto.randomUUID(), i,
+      }));
+      await db.insert(tenants).values(bannedGyms.map(gym => ({
+        id: gym.tenantId, name: `Banned member gym ${gym.i}`, slug: `banned-${gym.tenantId}`,
+        email: `${gym.tenantId}@test.test`,
+      })));
+      await db.insert(branches).values(bannedGyms.map(gym => ({
+        id: gym.branchId, name: 'Banned member branch', code: 'BAN', tenantId: gym.tenantId,
+      })));
+      await db.insert(members).values(bannedGyms.map(gym => ({
+        id: gym.memberId, fullName: `Banned ${gym.i}`, phone: MEMBER_PHONE, memberCode: `MBAN00${gym.i}`,
+        branchId: gym.branchId, tenantId: gym.tenantId, status: 'BANNED' as const, joinDate: '2020-01-01',
+        createdAt: new Date(Date.UTC(2020, 0, 1 + gym.i)),
       })));
       try {
         const send = await sendLogin(MEMBER_PHONE);
@@ -377,7 +380,9 @@ describe('Phone OTP delivery and tenant-scoped login', () => {
         expect(res.status).toBe(409);
         expect((await res.json()).code).toBe('MULTIPLE_ACCOUNTS');
       } finally {
-        await db.delete(members).where(inArray(members.id, bannedIds));
+        await db.delete(members).where(inArray(members.id, bannedGyms.map(gym => gym.memberId)));
+        await db.delete(branches).where(inArray(branches.id, bannedGyms.map(gym => gym.branchId)));
+        await db.delete(tenants).where(inArray(tenants.id, bannedGyms.map(gym => gym.tenantId)));
       }
     });
 

@@ -1,13 +1,14 @@
+import { getSystemSettings } from '../services/system-settings.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, bookings, classSessions, classes, employees, classReviews, BOOKING_STATUS } from '../db/index.js';
 import { eq, and, sql, inArray, desc, asc } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
-import { createBooking, cancelBooking } from '../services/booking.js';
+import { liveWaitlistRank, createBooking, cancelBooking } from '../services/booking.js';
 
 // =============================================================================
 // MEMBER BOOKINGS ROUTES
@@ -44,7 +45,7 @@ const BOOKING_LIST_SELECT = {
   contractId: bookings.contractId,
   bookingStatus: bookings.bookingStatus,
   // Live 1-based rank among the session's current waitlist (stored positions can have gaps)
-  waitlistPosition: sql<number | null>`case when ${bookings.bookingStatus} = 'WAITLIST' then (select count(*)::int from bookings w where w.session_id = ${bookings.sessionId} and w.booking_status = 'WAITLIST' and (w.waitlist_position, w.booked_at, w.id) <= (${bookings.waitlistPosition}, ${bookings.bookedAt}, ${bookings.id})) end`,
+  waitlistPosition: liveWaitlistRank,
   waitlistTotal: sql<number | null>`case when ${bookings.bookingStatus} = 'WAITLIST' then (select count(*)::int from bookings w where w.session_id = ${bookings.sessionId} and w.booking_status = 'WAITLIST') end`,
   bookedAt: bookings.bookedAt,
   cancelledAt: bookings.cancelledAt,
@@ -88,6 +89,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
   if (status) conditions.push(eq(bookings.bookingStatus, status));
   if (upcoming === 'true') conditions.push(eq(classSessions.sessionStatus, 'SCHEDULED'), sql`(${classSessions.sessionDate} + ${classSessions.endTime}) > (now() AT TIME ZONE 'Asia/Taipei')`);
 
+  const { bookingSettings } = await getSystemSettings(memberInfo.tenantId);
   const rows = await db
     .select(BOOKING_LIST_SELECT)
     .from(bookings)
@@ -104,6 +106,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
     data: {
       bookings: rows.map(({ reviewId, instructor, ...r }) => ({
         ...r,
+        cancelBeforeHours: bookingSettings.cancelBeforeHours,
         instructor: instructor?.id ? instructor : null,
         hasReview: reviewId !== null,
       })),

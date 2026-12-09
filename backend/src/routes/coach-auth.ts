@@ -1,8 +1,10 @@
+import { passwordLengthError, recordFailedLogin } from '../services/login-policy.js';
+import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { verify, hash } from '@node-rs/argon2';
 import { db, employees, branches, users, jobTitles } from '../db/index.js';
@@ -35,10 +37,10 @@ const ARGON2_OPTIONS = {
 // -----------------------------------------------------------------------------
 
 const loginRateLimiter = rateLimiter({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: limitMax(10),
+  windowMs: 60_000,
+  max: limitMax(30),
   keyGenerator: (c) => `coach:login:${getClientIp(c)}`,
-  message: '登入嘗試過多，請 15 分鐘後再試',
+  message: '登入嘗試過於頻繁，請稍後再試',
 });
 
 // -----------------------------------------------------------------------------
@@ -49,8 +51,8 @@ const loginSchema = z.object({
   email: z.string().email().optional(),
   employee_code: z.string().optional(),
   password: z.string().min(1, '請輸入密碼'),
-}).refine(data => data.email || data.employee_code, {
-  message: '請提供 Email 或員工編號',
+}).refine(data => Boolean(data.email) !== Boolean(data.employee_code), {
+  message: '請擇一提供 Email 或員工編號',
 });
 
 const refreshSchema = z.object({
@@ -77,6 +79,7 @@ const COACH_LOGIN_EMPLOYEE_SELECT = {
 };
 
 const COACH_USER_AUTH_SELECT = {
+  lockedUntil: users.lockedUntil,
   tokenVersion: users.tokenVersion,
   id: users.id,
   passwordHash: users.passwordHash,
@@ -146,7 +149,7 @@ const COACH_ME_BRANCH_SELECT = {
 app.post(
   '/login',
   loginRateLimiter,
-  zValidator('json', loginSchema),
+  zValidator('json', loginSchema), accountLoginLimiter(['email', 'employee_code'], 15),
   async (c) => {
     const { email, employee_code, password } = c.req.valid('json');
 
@@ -216,10 +219,15 @@ app.post(
       }, 403);
     }
 
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      return c.json({ success: false, message: '帳號暫時鎖定', code: 'ACCOUNT_LOCKED' }, 403);
+    }
     // Verify password
     const isValid = await verify(user.passwordHash, password, ARGON2_OPTIONS);
 
     if (!isValid) {
+      const failure = await recordFailedLogin(users, user.id, employee.tenantId);
+      if (failure.lockedUntil) return c.json({ success: false, message: `帳號已鎖定 ${failure.lockoutMinutes} 分鐘`, code: 'ACCOUNT_LOCKED' }, 403);
       return c.json({
         success: false,
         message: '帳號或密碼錯誤',
@@ -257,7 +265,7 @@ app.post(
     // Update last login
     await db
       .update(users)
-      .set({ lastLoginAt: new Date() })
+      .set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 })
       .where(eq(users.id, user.id));
 
     return c.json({
@@ -409,6 +417,8 @@ app.post(
     }
 
     // Hash and update new password
+    const passwordError = await passwordLengthError(new_password, coach.tenantId);
+    if (passwordError) return c.json({ success: false, message: passwordError }, 400);
     const newPasswordHash = await hash(new_password, ARGON2_OPTIONS);
 
     const [updated] = await db

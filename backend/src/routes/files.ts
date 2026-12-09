@@ -3,14 +3,19 @@
  * Handles file uploads, downloads, and management
  */
 
-import { Hono } from 'hono';
+import { getStaffBranchIds, managerBranchFilter } from '../middleware/staff-scope.js';
+import { Hono, type Context } from 'hono';
 import { db, files, contracts } from '../db/index.js';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, or } from 'drizzle-orm';
 import { fileService } from '../services/files.js';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 type Variables = AuthVariables & TenantVariables;
+
+async function fileScope(c: Context<{ Variables: Variables }>) {
+  return and(eq(files.tenantId, c.get('tenantId')!), await managerBranchFilter(c, files.branchId));
+}
 
 const FILE_RETURNING = {
   id: files.id,
@@ -22,7 +27,6 @@ const FILE_RETURNING = {
   originalFilename: files.originalFilename,
   mimeType: files.mimeType,
   size: files.size,
-  storageKey: files.storageKey,
   folder: files.folder,
   title: files.title,
   description: files.description,
@@ -33,6 +37,7 @@ const FILE_RETURNING = {
 
 const FILE_ID_SELECT = {
   id: files.id,
+  folder: files.folder,
 };
 
 const FILE_STORAGE_STATS_SELECT = {
@@ -51,14 +56,13 @@ app.use('*', requireTenant);
  * List files with pagination
  */
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const { page = '1', limit = '20', folder } = c.req.query();
 
   const pageNum = Math.max(1, parseInt(page));
   const limitNum = Math.min(100, Math.max(1, parseInt(limit)));
   const offset = (pageNum - 1) * limitNum;
 
-  const conditions = [eq(files.tenantId, tenantId)];
+  const conditions = [await fileScope(c)];
   if (folder) {
     conditions.push(eq(files.folder, folder));
   }
@@ -74,7 +78,7 @@ app.get('/', async (c) => {
   // Add public URLs to files
   const filesWithUrls = allFiles.map(file => ({
     ...file,
-    url: fileService.getPublicUrl(file.storageKey),
+    url: fileService.downloadPath(file.id),
   }));
 
   return c.json({
@@ -93,12 +97,11 @@ app.get('/', async (c) => {
  * Must be registered before GET /:id, which would otherwise match "stats" (#108)
  */
 app.get('/stats', async (c) => {
-  const tenantId = c.get('tenantId')!;
 
   const allFiles = await db
     .select(FILE_STORAGE_STATS_SELECT)
     .from(files)
-    .where(eq(files.tenantId, tenantId));
+    .where(await fileScope(c));
 
   const totalSize = allFiles.reduce((sum, f) => sum + (f.size || 0), 0);
   const totalCount = allFiles.length;
@@ -134,7 +137,6 @@ app.get('/stats', async (c) => {
  * Get file by ID
  */
 app.get('/:id', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const { id } = c.req.param();
 
   const [file] = await db
@@ -143,7 +145,7 @@ app.get('/:id', async (c) => {
     .where(
       and(
         eq(files.id, id),
-        eq(files.tenantId, tenantId)
+        await fileScope(c)
       )
     )
     .limit(1);
@@ -156,7 +158,7 @@ app.get('/:id', async (c) => {
     success: true,
     data: {
       ...file,
-      url: fileService.getPublicUrl(file.storageKey),
+      url: fileService.downloadPath(file.id),
     },
   });
 });
@@ -171,12 +173,12 @@ app.get('/:id/download', async (c) => {
   const { expires = '3600' } = c.req.query();
 
   const [file] = await db
-    .select(FILE_ID_SELECT)
+    .select({ storageKey: files.storageKey })
     .from(files)
     .where(
       and(
         eq(files.id, id),
-        eq(files.tenantId, tenantId)
+        await fileScope(c)
       )
     )
     .limit(1);
@@ -185,17 +187,31 @@ app.get('/:id/download', async (c) => {
     return c.json({ success: false, error: '檔案不存在' }, 404);
   }
 
-  const signedUrl = await fileService.getSignedUrl(id, parseInt(expires), tenantId);
+  const ttl = Number(expires);
+  if (!Number.isInteger(ttl) || ttl < 1 || ttl > 3600) {
+    return c.json({ success: false, error: '下載連結效期必須介於 1 至 3600 秒' }, 400);
+  }
+  c.header('Cache-Control', 'private, no-store');
+  if (file.storageKey.startsWith('db:')) {
+    if (c.req.query('redirect') !== '1') {
+      return c.json({ success: true, data: { url: fileService.downloadPath(id), expiresIn: null } });
+    }
+    const content = await fileService.getContent(id, tenantId);
+    if (!content) return c.json({ success: false, error: '無法讀取檔案' }, 500);
+    return c.body(new Uint8Array(content.data), 200, { 'Content-Type': content.mimeType || 'application/octet-stream' });
+  }
+  const signedUrl = await fileService.getSignedUrl(id, ttl, tenantId);
 
   if (!signedUrl) {
     return c.json({ success: false, error: '無法生成下載連結' }, 500);
   }
 
+  if (c.req.query('redirect') === '1') return c.redirect(signedUrl);
   return c.json({
     success: true,
     data: {
       url: signedUrl,
-      expiresIn: parseInt(expires),
+      expiresIn: ttl,
     },
   });
 });
@@ -215,7 +231,17 @@ app.post('/', async (c) => {
     return c.json({ success: false, error: '請選擇檔案' }, 400);
   }
 
+  const branchIds = await getStaffBranchIds(c);
+  const tenantAdmin = user?.role === 'admin' || user?.role === 'super_admin';
+  const branchId = typeof body.branchId === 'string' ? body.branchId : tenantAdmin ? undefined : branchIds[0];
+  if ((!tenantAdmin && !branchId) || (branchId !== undefined && !branchIds.includes(branchId))) {
+    return c.json({ success: false, error: '無法存取此分店' }, 403);
+  }
+
   const folder = typeof body['folder'] === 'string' ? body['folder'] : undefined;
+  if (folder === 'contract-signatures' || folder === 'signed-contracts') {
+    return c.json({ success: false, error: '請透過合約簽署流程存入此資料夾' }, 400);
+  }
   const title = typeof body['title'] === 'string' ? body['title'] : undefined;
   const description = typeof body['description'] === 'string' ? body['description'] : undefined;
 
@@ -248,6 +274,7 @@ app.post('/', async (c) => {
     },
     {
       folder,
+      branchId,
       tenantId,
       uploadedBy: user?.id,
     }
@@ -283,7 +310,6 @@ app.post('/', async (c) => {
  * Update file metadata
  */
 app.patch('/:id', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const { id } = c.req.param();
 
   const body = await c.req.json<{
@@ -303,7 +329,7 @@ app.patch('/:id', async (c) => {
     .where(
       and(
         eq(files.id, id),
-        eq(files.tenantId, tenantId)
+        await fileScope(c)
       )
     )
     .returning(FILE_RETURNING);
@@ -316,7 +342,7 @@ app.patch('/:id', async (c) => {
     success: true,
     data: {
       ...updated,
-      url: fileService.getPublicUrl(updated.storageKey),
+      url: fileService.downloadPath(updated.id),
     },
   });
 });
@@ -335,7 +361,7 @@ app.delete('/:id', async (c) => {
     .where(
       and(
         eq(files.id, id),
-        eq(files.tenantId, tenantId)
+        await fileScope(c)
       )
     )
     .limit(1);
@@ -346,8 +372,8 @@ app.delete('/:id', async (c) => {
 
   // A signed contract's signature is immutable; deleting the image would leave it "signed" without one.
   const [signedContract] = await db.select({ id: contracts.id }).from(contracts)
-    .where(eq(contracts.digitalSignature, id)).limit(1);
-  if (signedContract) {
+    .where(or(eq(contracts.digitalSignature, id), eq(contracts.contractPdf, id))).limit(1);
+  if (signedContract || ['contract-signatures', 'signed-contracts'].includes(existingFile.folder ?? '')) {
     return c.json({ success: false, error: '此檔案為合約簽名，無法刪除' }, 409);
   }
 

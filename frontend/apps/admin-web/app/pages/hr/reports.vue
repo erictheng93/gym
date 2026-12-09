@@ -1,9 +1,10 @@
 <script lang="ts">
-const reportDateFormatter = new Intl.DateTimeFormat('zh-TW', { month: 'short', day: 'numeric', weekday: 'short' })
-const reportTimeFormatter = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit' })
+const reportDateFormatter = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: 'short', day: 'numeric', weekday: 'short' })
+const reportTimeFormatter = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' })
 </script>
 
 <script setup lang="ts">
+import { taipeiDate } from '@gym-nexus/shared/utils'
 import { MESSAGES } from '~/constants'
 import { useAttendance } from '~/composables/hr'
 
@@ -15,8 +16,9 @@ const { fetchMonthlyAttendanceStats, fetchEmployeeMonthlyAttendance } = useAtten
 const { branches, fetchBranches } = useBranches()
 
 const selectedBranch = ref('')
-const selectedYear = ref(new Date().getFullYear())
-const selectedMonth = ref(new Date().getMonth() + 1)
+const today = taipeiDate.format(new Date())
+const selectedYear = ref(Number(today.slice(0, 4)))
+const selectedMonth = ref(Number(today.slice(5, 7)))
 const isLoading = ref(false)
 const stats = ref<Awaited<ReturnType<typeof fetchMonthlyAttendanceStats>>>([])
 const showDetailModal = ref(false)
@@ -25,7 +27,7 @@ const employeeAttendances = ref<Awaited<ReturnType<typeof fetchEmployeeMonthlyAt
 const isLoadingDetail = ref(false)
 
 const years = computed(() => {
-  const currentYear = new Date().getFullYear()
+  const currentYear = Number(today.slice(0, 4))
   return [currentYear, currentYear - 1, currentYear - 2]
 })
 

@@ -1,5 +1,6 @@
+import { createGoalSchema, updateGoalSchema } from '../api-contracts/member-goals.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, memberGoals } from '../db/index.js';
 import { eq, and, desc, count } from 'drizzle-orm';
@@ -62,28 +63,6 @@ app.use('*', requireMember);
 // -----------------------------------------------------------------------------
 // Validation Schemas
 // -----------------------------------------------------------------------------
-
-const targetValueSchema = z.object({
-  value: z.number(),
-  unit: z.string().optional(),
-});
-
-const createGoalSchema = z.object({
-  goalType: z.enum(['WEIGHT_LOSS', 'MUSCLE_GAIN', 'BODY_SHAPE', 'HEALTH', 'OTHER']),
-  targetValue: targetValueSchema,
-  currentValue: targetValueSchema.optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD'),
-  targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  notes: z.string().max(1000).optional(),
-});
-
-const updateGoalSchema = z.object({
-  targetValue: targetValueSchema.optional(),
-  currentValue: targetValueSchema.optional(),
-  targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  status: z.enum(['IN_PROGRESS', 'ACHIEVED', 'ABANDONED']).optional(),
-  notes: z.string().max(1000).optional(),
-});
 
 const listQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),

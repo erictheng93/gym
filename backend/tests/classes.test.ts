@@ -150,6 +150,13 @@ describe('Classes API', () => {
   // =========================================================================
 
   describe('PATCH /api/classes/:id', () => {
+    it('rejects a multi-credit cost for new and existing classes', async () => {
+      const body = JSON.stringify({ name: 'Multi-credit', branchId: TEST_BRANCH_ID, countDeduction: 2 });
+      for (const [path, method] of [['/api/classes', 'POST'], [`/api/classes/${TEST_CLASS_ID}`, 'PATCH']] as const) {
+        expect((await authRequest(path, { method, token: authToken, body })).status).toBe(400);
+      }
+    });
+
     it('should update class', async () => {
       const response = await authRequest(`/api/classes/${TEST_CLASS_ID}`, {
         method: 'PATCH',

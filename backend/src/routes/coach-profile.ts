@@ -1,9 +1,14 @@
+import { readSystemSettings } from '../services/system-settings.js';
+import { z } from 'zod';
+import { contactPhoneSchema } from '../services/member-phone.js';
+import { zValidator } from '../utils/member-validator.js';
 import { localToday, addDays, periodWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import {
   db,
   employees,
   branches,
+  tenants,
   jobTitles,
   coachMemberAssignments,
   classSessions,
@@ -33,7 +38,7 @@ const COACH_PROFILE_EMPLOYEE_SELECT = {
   jobTitleName: jobTitles.name,
   jobTitleCode: jobTitles.code,
   status: employees.status,
-  tenantId: employees.tenantId,
+  settings: tenants.settings,
 };
 
 // Apply auth middleware to all routes
@@ -63,6 +68,7 @@ app.get('/', async (c) => {
       .from(employees)
       .leftJoin(branches, eq(employees.branchId, branches.id))
       .leftJoin(jobTitles, eq(employees.jobTitleId, jobTitles.id))
+      .leftJoin(tenants, eq(tenants.id, branches.tenantId))
       .where(eq(employees.id, coach.id))
       .limit(1),
     db
@@ -117,6 +123,7 @@ app.get('/', async (c) => {
       job_title: employee.jobTitleName,
       job_title_code: employee.jobTitleCode,
       status: employee.status,
+      password_min_length: readSystemSettings(employee.settings).securitySettings.passwordMinLength,
       stats: {
         student_count: Number(studentCountResult?.count || 0),
         today_class_count: Number(todayClassCountResult?.count || 0),
@@ -124,6 +131,16 @@ app.get('/', async (c) => {
       },
     },
   });
+});
+
+app.patch('/', zValidator('json', z.object({ phone: contactPhoneSchema.nullable() })), async (c) => {
+  const coach = c.get('coach')!;
+  const { phone } = c.req.valid('json');
+  const [updated] = await db.update(employees).set({ phone, updatedAt: new Date() })
+    .where(and(eq(employees.id, coach.id), eq(employees.tenantId, coach.tenantId)))
+    .returning({ phone: employees.phone });
+  if (!updated) return c.json({ success: false, error: '找不到教練資料' }, 404);
+  return c.json({ success: true, data: updated });
 });
 
 export default app;

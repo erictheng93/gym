@@ -1,6 +1,6 @@
 import { addDays, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, classes, classSessions, branches, employees } from '../db/index.js';
 import { eq, and, gte, lte, inArray, asc } from 'drizzle-orm';

@@ -31,6 +31,7 @@ async function fetchBranding(apiBaseUrl: string, slug?: string): Promise<TenantB
       : `${apiBaseUrl}/api/public/branding`;
 
     const response = await fetch(url, {
+      signal: AbortSignal.timeout(5_000),
       headers: { 'Accept': 'application/json' }
     });
 

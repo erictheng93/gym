@@ -5,6 +5,7 @@ import cron from 'node-cron';
 import { runBillingTasks } from './billing.js';
 import { runAnalyticsTasks } from './analytics.js';
 import { runContractExpiryCheck } from './contract-expiry.js';
+import { runMemberReminders } from './reminders.js';
 import { runRFMSegmentation } from './rfm.js';
 
 // Leader connections stay independent of the pool used for the job itself.
@@ -46,6 +47,7 @@ export function initCronJobs() {
   schedule('analytics', '0 4 * * *', runAnalyticsTasks);
   schedule('rfm', '0 5 * * 0', runRFMSegmentation);
   schedule('contract-expiry', '0 9 * * *', runContractExpiryCheck);
+  schedule('member-reminders', '*/5 * * * *', runMemberReminders);
   schedule('cleanup', '0 * * * *', runHourlyCleanup);
 
   console.log('[Cron] Scheduled jobs initialized');

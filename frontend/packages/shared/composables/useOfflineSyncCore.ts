@@ -154,6 +154,13 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
         syncPendingRequests().catch(() => {})
       })
       window.addEventListener('offline', updateOnlineStatus)
+      // Network reachability can recover without an online event (e.g. after a cold start).
+      window.setInterval(() => {
+        if (navigator.onLine && pendingCount.value && document.visibilityState === 'visible') {
+          updateOnlineStatus()
+          syncPendingRequests().catch(() => {})
+        }
+      }, 15_000)
 
       updateOnlineStatus()
       loadPendingCount()
@@ -170,6 +177,7 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
 
         countRequest.onsuccess = () => {
           pendingCount.value = countRequest.result
+          if (isOnline.value && pendingCount.value > 0) syncPendingRequests().catch(() => {})
         }
       } catch {
         // IndexedDB not available

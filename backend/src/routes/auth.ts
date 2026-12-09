@@ -1,10 +1,13 @@
+import { passwordLengthError, recordFailedLogin } from '../services/login-policy.js';
+import { isCoachStaffAccount } from '../middleware/auth.js';
+import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
-import { lucia } from '../auth/lucia.js';
+import { lucia, createStaffSession } from '../auth/lucia.js';
 import { db, users, employees, branches, jobTitles } from '../db/index.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { requireAuth, authRateLimiter } from '../middleware/index.js';
@@ -26,6 +29,7 @@ const AUTH_USER_SELECT = {
   email: users.email,
   role: users.role,
   passwordHash: users.passwordHash,
+  lockedUntil: users.lockedUntil,
   employeeId: users.employeeId,
   tenantId: users.tenantId,
 };
@@ -68,7 +72,7 @@ const changePasswordSchema = z.object({
   newPassword: z.string().min(8, '新密碼至少 8 個字元'),
 });
 
-app.post('/login', authRateLimiter, zValidator('json', loginSchema), async (c) => {
+app.post('/login', authRateLimiter, zValidator('json', loginSchema), accountLoginLimiter(['email'], 15), async (c) => {
   const { email, password } = c.req.valid('json');
 
   const [user] = await db
@@ -81,9 +85,18 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema), async (c) =
     return c.json({ success: false, error: '電子郵件或密碼錯誤' }, 401);
   }
 
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    return c.json({ success: false, error: '帳號暫時鎖定', code: 'ACCOUNT_LOCKED' }, 403);
+  }
   const validPassword = await verify(user.passwordHash, password);
   if (!validPassword) {
+    const failure = await recordFailedLogin(users, user.id, user.tenantId);
+    if (failure.lockedUntil) return c.json({ success: false, error: `帳號已鎖定 ${failure.lockoutMinutes} 分鐘`, code: 'ACCOUNT_LOCKED' }, 403);
     return c.json({ success: false, error: '電子郵件或密碼錯誤' }, 401);
+  }
+
+  if (await isCoachStaffAccount(user)) {
+    return c.json({ success: false, error: '請使用教練端登入', code: 'COACH_APP_REQUIRED' }, 403);
   }
 
   if (user.role !== 'super_admin' && await isTenantBlocked(user.tenantId)) {
@@ -91,8 +104,8 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema), async (c) =
   }
 
   const [session, , employee] = await Promise.all([
-    lucia.createSession(user.id, {}),
-    db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id)),
+    createStaffSession(user),
+    db.update(users).set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 }).where(eq(users.id, user.id)),
     user.employeeId ? getEmployeeWithRelations(user.employeeId) : Promise.resolve(null),
   ]);
 
@@ -196,6 +209,8 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
     return c.json({ success: false, error: '目前密碼錯誤' }, 401);
   }
 
+  const passwordError = await passwordLengthError(newPassword, user.tenantId);
+  if (passwordError) return c.json({ success: false, error: passwordError }, 400);
   const newPasswordHash = await hash(newPassword, {
     memoryCost: 19456,
     timeCost: 2,
@@ -212,7 +227,7 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
   await invalidateAuthChecks();
   await lucia.invalidateUserSessions(user.id);
 
-  const session = await lucia.createSession(user.id, {});
+  const session = await createStaffSession(user);
   const sessionCookie = lucia.createSessionCookie(session.id);
   c.header('Set-Cookie', sessionCookie.serialize());
 
@@ -227,7 +242,7 @@ app.post('/refresh', async (c) => {
     return c.json({ success: false, error: '未授權' }, 401);
   }
 
-  const newSession = await lucia.createSession(user.id, {});
+  const newSession = await createStaffSession(user);
   const sessionCookie = lucia.createSessionCookie(newSession.id);
   c.header('Set-Cookie', sessionCookie.serialize());
 

@@ -1,15 +1,18 @@
+import { getSystemSettings } from '../services/system-settings.js';
+import { generateContractPdf } from '../services/pdf.js';
+import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
+import { createContractSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
 import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classes, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
-import { eq, and, or, desc, asc, sql, inArray, ilike, gte } from 'drizzle-orm';
+import { eq, and, or, desc, asc, sql, inArray, ilike, gte, isNull } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 import { exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
-import { recalculateContractPayment, toCents } from '../services/contract-payment.js';
+import { recalculateContractPayment, refundAmountError } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { cancelBooking } from '../services/booking.js';
@@ -136,6 +139,7 @@ const MEMBER_ID_SELECT = {
 };
 
 const PLAN_CONTRACT_SELECT = {
+  price: membershipPlans.price,
   id: membershipPlans.id,
   planType: membershipPlans.planType,
   durationMonths: membershipPlans.durationMonths,
@@ -153,6 +157,7 @@ const CONTRACT_STATUS_CHECK_SELECT = {
   status: contracts.status,
   memberId: contracts.memberId,
   digitalSignature: contracts.digitalSignature,
+  contractPdf: contracts.contractPdf,
 };
 
 const CONTRACT_PAUSE_CHECK_SELECT = {
@@ -165,18 +170,7 @@ const CONTRACT_PAUSE_CHECK_SELECT = {
 const UUID_SCHEMA = z.string().uuid();
 
 app.use('*', requireAuth);
-app.use('*', requireTenant);
-
-const createContractSchema = z.object({
-  memberId: z.string().uuid(),
-  planId: z.string().uuid(),
-  startDate: z.string(),
-  endDate: z.string().optional(),
-  totalAmount: z.coerce.number().min(0),
-  branchId: z.string().uuid(),
-  salesPersonId: z.string().uuid().optional().nullable(),
-  notes: z.string().optional().nullable(),
-});
+app.use('*', requireTenant, requireNonCoachStaff);
 
 // YYYY-MM-DD strings compare correctly as plain strings
 const pauseContractSchema = z.object({
@@ -257,7 +251,6 @@ function listConditions(branchIds: string[], branchId?: string, status?: string,
 }
 
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const page = Number(c.req.query('page')) || 1;
   const limit = Math.min(Number(c.req.query('limit')) || 20, 100);
   const offset = (page - 1) * limit;
@@ -274,7 +267,7 @@ app.get('/', async (c) => {
     }
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0) {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit }, pagination: { total: 0, page, limit, totalPages: 0 } });
@@ -291,12 +284,12 @@ app.get('/', async (c) => {
     db
       .select(COUNT_SELECT)
       .from(contracts)
-      .leftJoin(members, eq(contracts.memberId, members.id))
+      .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
       .where(and(...conditions)),
     db
       .select(CONTRACT_LIST_JOIN_SELECT)
       .from(contracts)
-      .leftJoin(members, eq(contracts.memberId, members.id))
+      .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
       .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
       .where(and(...conditions))
       .orderBy(orderFn)
@@ -321,10 +314,9 @@ app.get('/', async (c) => {
 app.get('/export', async (c) => {
   const ids = exportIds.safeParse(c.req.query('ids'));
   if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
-  const tenantId = c.get('tenantId')!;
   const { status, branchId, search, format = 'csv' } = c.req.query();
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0) {
     const result = generateCsv(contractsColumns, []);
@@ -343,7 +335,7 @@ app.get('/export', async (c) => {
   const result = await db
     .select(CONTRACT_EXPORT_JOIN_SELECT)
     .from(contracts)
-    .leftJoin(members, eq(contracts.memberId, members.id))
+    .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
     .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
     .where(and(...conditions))
     .orderBy(desc(contracts.createdAt));
@@ -395,17 +387,17 @@ app.get('/:id', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  const [[contract], branchIds, logs, contractPayments] = await Promise.all([
+  const branchIds = await getStaffBranchIds(c);
+  const [[contract], logs, contractPayments] = await Promise.all([
     db
       .select(CONTRACT_DETAIL_JOIN_SELECT)
       .from(contracts)
-      .leftJoin(members, eq(contracts.memberId, members.id))
+      .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
       .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
       .leftJoin(branches, eq(contracts.branchId, branches.id))
       .leftJoin(employees, eq(contracts.salesPersonId, employees.id))
       .where(eq(contracts.id, id))
       .limit(1),
-    getTenantBranchIds(tenantId),
     db
       .select(CONTRACT_LOGS_SELECT)
       .from(contractLogs)
@@ -415,7 +407,7 @@ app.get('/:id', async (c) => {
     db
       .select(CONTRACT_PAYMENTS_SELECT)
       .from(payments)
-      .where(eq(payments.contractId, id))
+      .where(and(eq(payments.contractId, id), inArray(payments.branchId, branchIds)))
       .orderBy(desc(payments.createdAt)),
   ]);
 
@@ -433,6 +425,7 @@ app.get('/:id', async (c) => {
     data: {
       ...contract,
       signatureUrl,
+      requireContractSignature: (await getSystemSettings(tenantId)).businessSettings.requireContractSignature,
       logs,
       payments: contractPayments,
     },
@@ -444,21 +437,23 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
   // User context available for future audit logging: c.get('user')
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId)) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
   }
 
   const [[member], [plan]] = await Promise.all([
     db
       .select(MEMBER_ID_SELECT)
       .from(members)
-      .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId)))
+      .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId),
+        inArray(members.branchId, branchIds)))
       .limit(1),
     db
       .select(PLAN_CONTRACT_SELECT)
       .from(membershipPlans)
-      .where(and(eq(membershipPlans.id, data.planId), eq(membershipPlans.tenantId, tenantId)))
+      .where(and(eq(membershipPlans.id, data.planId), eq(membershipPlans.tenantId, tenantId),
+        or(eq(membershipPlans.branchId, data.branchId), isNull(membershipPlans.branchId))))
       .limit(1),
   ]);
 
@@ -470,6 +465,9 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
     return c.json({ success: false, error: '會籍方案不存在' }, 404);
   }
 
+  if (c.get('user')?.role === 'staff' && Number(plan.price) !== data.totalAmount) {
+    return c.json({ success: false, error: '櫃檯只能使用方案定價' }, 403);
+  }
   const { endDate, remainingCounts } = computeContractTerm(plan, data.startDate, data.endDate);
 
   const [newContract] = await db.transaction(async tx => tx.insert(contracts).values({
@@ -500,11 +498,10 @@ const updateContractSchema = z.object({
 
 app.patch('/:id', zValidator('json', updateContractSchema), async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
   const [branchIds, [contract]] = await Promise.all([
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
     db
       .select(CONTRACT_BRANCH_CHECK_SELECT)
       .from(contracts)
@@ -530,10 +527,9 @@ app.patch('/:id', zValidator('json', updateContractSchema), async (c) => {
 
 app.post('/:id/activate', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
   const [branchIds, [contract]] = await Promise.all([
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
     db
       .select(CONTRACT_STATUS_CHECK_SELECT)
       .from(contracts)
@@ -550,8 +546,9 @@ app.post('/:id/activate', async (c) => {
   }
 
   // PRD FR-CON-004 / product decision 5: a contract takes effect only once the member has signed
-  if (!contract.digitalSignature) {
-    return c.json({ success: false, error: '請先完成會員簽名再啟用合約' }, 400);
+  const { businessSettings } = await getSystemSettings(c.get('tenantId')!);
+  if (businessSettings.requireContractSignature && !(contract.digitalSignature && contract.contractPdf)) {
+    return c.json({ success: false, error: '請先完成會員與健身房代表雙方簽名再啟用合約' }, 400);
   }
 
   // Only a still-DRAFT row moves: a cancellation (and refund) committed after the read
@@ -584,7 +581,7 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
   const data = c.req.valid('json');
 
   const [branchIds, [contract]] = await Promise.all([
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
     db
       .select(CONTRACT_PAUSE_CHECK_SELECT)
       .from(contracts)
@@ -670,7 +667,7 @@ app.post('/:id/resume', async (c) => {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   const today = localToday();
 
   // One transaction behind the row lock: a concurrent second resume waits, then
@@ -776,11 +773,7 @@ const CONTRACT_LOCK_SELECT = {
   endDate: contracts.endDate,
   remainingCounts: contracts.remainingCounts,
   digitalSignature: contracts.digitalSignature,
-};
-
-const PAYMENT_TYPE_TOTALS_SELECT = {
-  income: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'INCOME' THEN ${payments.amount} ELSE 0 END), 0)`,
-  refund: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'REFUND' THEN ${payments.amount} ELSE 0 END), 0)`,
+  contractPdf: contracts.contractPdf,
 };
 
 const REFUND_PAYMENT_RETURNING = {
@@ -820,7 +813,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   const reason = data.reason || '合約終止';
   const today = localToday();
 
@@ -835,19 +828,8 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
     }
 
     if (data.refund) {
-      const [totals] = await tx
-        .select(PAYMENT_TYPE_TOTALS_SELECT)
-        .from(payments)
-        .where(and(
-          eq(payments.contractId, id),
-          eq(payments.tenantId, tenantId),
-          eq(payments.status, 'COMPLETED'),
-        ));
-      const refundableCents = toCents(totals?.income) - toCents(totals?.refund);
-      if (toCents(data.refund.amount) > refundableCents) {
-        const refundable = (Math.max(refundableCents, 0) / 100).toFixed(2);
-        return { ok: false, status: 400, error: `退款金額不可超過已收金額（可退 NT$ ${refundable}）` } satisfies TxFailure;
-      }
+      const error = await refundAmountError(tx, id, tenantId, data.refund.amount);
+      if (error) return { ok: false, status: 400, error } satisfies TxFailure;
     }
 
     const [updated] = await tx
@@ -918,7 +900,7 @@ app.post('/:id/extend', zValidator('json', extendContractSchema), async (c) => {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   const outcome = await db.transaction(async (tx) => {
     const contract = await lockContract(tx, id, tenantId, branchIds);
@@ -1023,7 +1005,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
@@ -1067,7 +1049,8 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       tx
         .select(TRANSFER_MEMBER_SELECT)
         .from(members)
-        .where(and(eq(members.id, data.toMemberId), eq(members.tenantId, tenantId)))
+        .where(and(eq(members.id, data.toMemberId), eq(members.tenantId, tenantId),
+          inArray(members.branchId, branchIds)))
         .limit(1),
     ]);
 
@@ -1103,7 +1086,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
         .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
     }
     for (const booking of open) {
-      const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', ignoreCutoff: true });
+      const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', contractTransfer: true });
       if (!cancelled.ok) throw new Error(`Transfer could not cancel booking ${booking.id}: ${cancelled.error}`);
     }
     // Includes sessions about to start: the member must not turn up for a booking that is gone.
@@ -1230,7 +1213,7 @@ app.post('/:id/renew', async (c) => {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
@@ -1321,89 +1304,81 @@ app.post('/:id/renew', async (c) => {
 // -----------------------------------------------------------------------------
 // POST /api/contracts/:id/signature - Store the member's signature
 // -----------------------------------------------------------------------------
-// Product decision 5 / PRD FR-CON-004: the canvas PNG goes to R2 through the
-// shared file service (tenant-scoped key and files row) and
-// contracts.digital_signature points at the files row. Activation requires it.
-// A DRAFT may be re-signed; an ACTIVE / PAUSED contract may only be signed when it
-// has no signature yet (e.g. a transferred one), never overwritten.
+// Decision 25 archives both signatures together. An active or paused contract can
+// retain its original member signature while the representative countersigns.
 
 const SIGNATURE_MAX_BYTES = 512 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex');
 const SIGNATURE_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
 
-const signatureSchema = z.object({
-  // base64 is 4/3 of the bytes; cap the string before decoding it
-  image: z.string().max(Math.ceil(SIGNATURE_MAX_BYTES / 3) * 4 + 32),
-});
+const signatureImage = z.string().max(Math.ceil(SIGNATURE_MAX_BYTES / 3) * 4 + 32);
+const signatureSchema = z.object({ image: signatureImage.optional(), representativeImage: signatureImage });
+
+function signaturePng(dataUrl: string) {
+  const match = SIGNATURE_DATA_URL.exec(dataUrl);
+  const png = match ? Buffer.from(match[1]!, 'base64') : null;
+  if (!png || png.length < 45 || png.length > SIGNATURE_MAX_BYTES ||
+      !png.subarray(0, 8).equals(PNG_MAGIC) || png.toString('ascii', 12, 16) !== 'IHDR' ||
+      !png.subarray(-12).equals(PNG_END)) return null;
+  return png;
+}
 
 app.post('/:id/signature', zValidator('json', signatureSchema), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
-  const user = c.get('user');
-  const { image } = c.req.valid('json');
-
-  if (!UUID_SCHEMA.safeParse(id).success) {
-    return c.json({ success: false, error: '合約不存在' }, 404);
+  const { image, representativeImage } = c.req.valid('json');
+  if (!UUID_SCHEMA.safeParse(id).success) return c.json({ success: false, error: '合約不存在' }, 404);
+  const branchIds = await getStaffBranchIds(c);
+  const [existing] = await db.select({ ...CONTRACT_STATUS_CHECK_SELECT, version: sql<string>`xmin::text` })
+    .from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds)));
+  if (!existing) return c.json({ success: false, error: '合約不存在' }, 404);
+  if (existing.status !== 'DRAFT' && (!['ACTIVE', 'PAUSED'].includes(existing.status ?? '') || existing.contractPdf)) {
+    return c.json({ success: false, error: '此合約已簽名或狀態不允許簽名' }, 400);
   }
 
-  const match = SIGNATURE_DATA_URL.exec(image);
-  const png = match ? Buffer.from(match[1]!, 'base64') : null;
-  if (!png || png.length === 0 || png.length > SIGNATURE_MAX_BYTES || !png.subarray(0, 8).equals(PNG_MAGIC)) {
-    return c.json({ success: false, error: '簽名必須是 512KB 以內的 PNG 圖檔' }, 400);
+  // Preserve the original member signature when completing a legacy contract.
+  const keepMember = !!existing.digitalSignature && !image;
+  if (existing.status !== 'DRAFT' && existing.digitalSignature && image) {
+    return c.json({ success: false, error: '已生效合約僅可補簽健身房代表，不能覆寫會員簽名' }, 400);
   }
-
-  const branchIds = await getTenantBranchIds(tenantId);
-
-  // Tenant check before uploading anything
-  const [existing] = await db
-    .select(CONTRACT_BRANCH_CHECK_SELECT)
-    .from(contracts)
-    .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId)))
-    .limit(1);
-  if (!existing || !branchIds.includes(existing.branchId)) {
-    return c.json({ success: false, error: '合約不存在' }, 404);
+  const png = image && signaturePng(image);
+  if ((!keepMember && !png) || !signaturePng(representativeImage)) {
+    return c.json({ success: false, error: '請提供雙方簽名，簽名須為 512KB 以內的 PNG' }, 400);
   }
-
-  const uploaded = await fileService.upload(
-    { name: `signature-${id}.png`, type: 'image/png', size: png.length, data: new Uint8Array(png).buffer },
-    { folder: 'contract-signatures', tenantId, uploadedBy: user?.id },
-  );
-  if (!uploaded) {
-    return c.json({ success: false, error: '簽名上傳失敗：檔案儲存服務未設定或暫時無法使用' }, 503);
-  }
-
-  let outcome;
+  const staged: string[] = [];
+  const storage = { tenantId, branchId: existing.branchId, uploadedBy: c.get('user')?.id };
   try {
-    outcome = await db.transaction(async (tx) => {
-      const contract = await lockContract(tx, id, tenantId, branchIds);
-      if (!contract) {
-        return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
+    let memberFile = existing.digitalSignature;
+    if (png) {
+      const saved = await fileService.upload({ name: `signature-${id}.png`, type: 'image/png', size: png.length,
+        data: new Uint8Array(png).buffer }, { ...storage, folder: 'contract-signatures' });
+      if (!saved) return c.json({ success: false, error: '簽名上傳失敗：檔案儲存服務未設定或暫時無法使用' }, 503);
+      staged.push(saved.id);
+      memberFile = saved.id;
+    }
+    const pdf = await generateContractPdf(id, tenantId, branchIds, { image, representativeImage });
+    if (!pdf.buffer) return c.json({ success: false, error: '無法產生簽署版 PDF，請確認原始簽名及 PDF 服務後重試' }, 503);
+    const savedPdf = await fileService.upload({ name: `contract-${id}.pdf`, type: 'application/pdf', size: pdf.buffer.length,
+      data: new Uint8Array(pdf.buffer).buffer }, { ...storage, folder: 'signed-contracts' });
+    if (!savedPdf) return c.json({ success: false, error: '合約 PDF 儲存失敗，請稍後重試' }, 503);
+    staged.push(savedPdf.id);
+
+    // Publish both files together only if the contract still has the terms and state that were signed.
+    const [updated] = await db.update(contracts).set({ digitalSignature: memberFile, contractPdf: savedPdf.id,
+      termsAccepted: true, updatedAt: new Date() }).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId),
+      sql`xmin::text = ${existing.version}`)).returning(CONTRACT_RETURNING);
+    if (!updated) return c.json({ success: false, error: '合約已變更，請重新載入並確認內容後簽署' }, 409);
+    staged.length = 0;
+    if (existing.status === 'DRAFT') {
+      for (const old of [existing.contractPdf, existing.digitalSignature !== memberFile && existing.digitalSignature]) {
+        if (old) await fileService.delete(old, tenantId);
       }
-      const canSign = contract.status === 'DRAFT'
-        || ((contract.status === 'ACTIVE' || contract.status === 'PAUSED') && !contract.digitalSignature);
-      if (!canSign) {
-        return { ok: false, status: 400, error: '此合約已簽名或狀態不允許簽名' } satisfies TxFailure;
-      }
-
-      const [updated] = await tx
-        .update(contracts)
-        .set({ digitalSignature: uploaded.id, termsAccepted: true, updatedAt: new Date() })
-        .where(eq(contracts.id, id))
-        .returning(CONTRACT_RETURNING);
-      return { ok: true as const, contract: updated! };
-    });
-  } catch (error) {
-    await fileService.delete(uploaded.id, tenantId);
-    throw error;
+    }
+    return c.json({ success: true, data: updated });
+  } finally {
+    await Promise.all(staged.map(fileId => fileService.delete(fileId, tenantId)));
   }
-
-  if (!outcome.ok) {
-    // Nothing points at the upload; don't leave it behind
-    await fileService.delete(uploaded.id, tenantId);
-    return c.json({ success: false, error: outcome.error }, outcome.status);
-  }
-
-  return c.json({ success: true, data: outcome.contract });
 });
 
 export default app;

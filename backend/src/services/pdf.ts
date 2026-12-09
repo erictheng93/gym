@@ -1,14 +1,10 @@
 import { localToday } from '../utils/report-dates.js';
-// Note: Run `pnpm add puppeteer` to install PDF generation dependencies
+import puppeteer, { type Browser } from 'puppeteer-core';
 import { db, contracts, members, membershipPlans, branches, payments } from '../db/index.js';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { escapeHtml } from '../utils/html.js';
 import { fileService } from './files.js';
 export { escapeHtml };
-
-// Browser instance for PDF generation (puppeteer)
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Browser = any;
 
 // =============================================================================
 // PDF GENERATION SERVICE
@@ -42,6 +38,8 @@ export interface ContractData {
   createdAt: string;
   /** The member's signature PNG as a data: URI (the renderer only loads data:/about: URLs) */
   signatureDataUri?: string;
+  representativeDataUri?: string;
+  signedAt?: string;
 }
 
 interface InvoiceData {
@@ -72,9 +70,9 @@ let browser: Browser | null = null;
  */
 async function getBrowser(): Promise<Browser> {
   if (!browser || !browser.connected) {
-    // Dynamic import to avoid build-time dependency
-    const puppeteer = await (Function('return import("puppeteer")')() as Promise<{ default: { launch: (opts: unknown) => Promise<Browser> } }>);
-    browser = await puppeteer.default.launch({
+    browser = await puppeteer.launch({
+      channel: 'chrome',
+      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
       headless: true,
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
@@ -102,6 +100,7 @@ const PDF_CONTRACT_SELECT = {
   planId: contracts.planId,
   branchId: contracts.branchId,
   digitalSignature: contracts.digitalSignature,
+  contractPdf: contracts.contractPdf,
 };
 
 const PDF_CONTRACT_MEMBER_SELECT = {
@@ -150,25 +149,30 @@ const PDF_INVOICE_BRANCH_SELECT = {
 /**
  * Generate contract PDF
  */
-export async function generateContractPdf(contractId: string, tenantId: string): Promise<PdfGenerationResult> {
+export async function generateContractPdf(contractId: string, tenantId: string, branchIds: string[], signing?: { image?: string; representativeImage: string }): Promise<PdfGenerationResult> {
   try {
     // Fetch contract data
     const [contract] = await db
       .select(PDF_CONTRACT_SELECT)
       .from(contracts)
-      .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId)))
+      .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds)))
       .limit(1);
 
     if (!contract) {
       return { success: false, error: 'Contract not found', notFound: true };
     }
 
+    if (!signing && contract.contractPdf) {
+      const file = await fileService.getContent(contract.contractPdf, tenantId);
+      return file?.mimeType === 'application/pdf' ? { success: true, buffer: file.data }
+        : { success: false, error: '暫時無法讀取已簽署的合約 PDF' };
+    }
     // Fetch related data in parallel
     const [[member], [plan], [branch], signature] = await Promise.all([
       db
         .select(PDF_CONTRACT_MEMBER_SELECT)
         .from(members)
-        .where(and(eq(members.id, contract.memberId), eq(members.tenantId, tenantId)))
+        .where(and(eq(members.id, contract.memberId), eq(members.tenantId, tenantId), inArray(members.branchId, branchIds)))
         .limit(1),
       db
         .select(PDF_CONTRACT_PLAN_SELECT)
@@ -180,9 +184,13 @@ export async function generateContractPdf(contractId: string, tenantId: string):
         .from(branches)
         .where(and(eq(branches.id, contract.branchId), eq(branches.tenantId, tenantId)))
         .limit(1),
-      contract.digitalSignature ? fileService.getContent(contract.digitalSignature, tenantId) : null,
+      !signing?.image && contract.digitalSignature ? fileService.getContent(contract.digitalSignature, tenantId) : null,
     ]);
 
+    if (!member) return { success: false, notFound: true, error: 'Contract not found' };
+    if (contract.digitalSignature && !signing?.image && signature?.mimeType !== 'image/png') {
+      return { success: false, error: '暫時無法讀取原始會員簽名' };
+    }
     const contractData: ContractData = {
       contractNo: contract.contractNo,
       memberName: member?.fullName || 'Unknown',
@@ -197,9 +205,11 @@ export async function generateContractPdf(contractId: string, tenantId: string):
       branchName: branch?.name || 'Unknown Branch',
       branchAddress: branch?.address || undefined,
       createdAt: contract.createdAt?.toISOString() || new Date().toISOString(),
-      signatureDataUri: signature?.mimeType === 'image/png'
+      representativeDataUri: signing?.representativeImage,
+      signedAt: signing ? new Date().toISOString() : undefined,
+      signatureDataUri: signing?.image ?? (signature?.mimeType === 'image/png'
         ? `data:image/png;base64,${signature.data.toString('base64')}`
-        : undefined,
+        : undefined),
     };
 
     // Generate HTML
@@ -403,12 +413,14 @@ export function generateContractHtml(data: ContractData): string {
           <div class="signature-line">會員簽名</div>
         </div>
         <div class="signature-box">
+          ${data.representativeDataUri ? `<img class="signature-image" src="${escapeHtml(data.representativeDataUri)}" alt="健身房代表簽名">` : ''}
           <div class="signature-line">健身房代表</div>
         </div>
       </div>
 
       <div class="footer">
-        合約生成日期：${new Date(data.createdAt).toLocaleDateString('zh-TW')}
+        合約建立日期：${new Date(data.createdAt).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })}
+        ${data.signedAt ? ` 雙方簽署完成日期：${new Date(data.signedAt).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })}` : ''}
       </div>
     </body>
     </html>
@@ -422,13 +434,13 @@ export function generateContractHtml(data: ContractData): string {
 /**
  * Generate invoice PDF for a payment
  */
-export async function generateInvoicePdf(paymentId: string, tenantId: string): Promise<PdfGenerationResult> {
+export async function generateInvoicePdf(paymentId: string, tenantId: string, branchIds: string[]): Promise<PdfGenerationResult> {
   try {
     // Fetch payment data
     const [payment] = await db
       .select(PDF_PAYMENT_SELECT)
       .from(payments)
-      .where(and(eq(payments.id, paymentId), eq(payments.tenantId, tenantId)))
+      .where(and(eq(payments.id, paymentId), eq(payments.tenantId, tenantId), inArray(payments.branchId, branchIds)))
       .limit(1);
 
     if (!payment) {
@@ -440,7 +452,7 @@ export async function generateInvoicePdf(paymentId: string, tenantId: string): P
       db
         .select(PDF_INVOICE_MEMBER_SELECT)
         .from(members)
-        .where(and(eq(members.id, payment.memberId), eq(members.tenantId, tenantId)))
+        .where(and(eq(members.id, payment.memberId), eq(members.tenantId, tenantId), inArray(members.branchId, branchIds)))
         .limit(1),
       db
         .select(PDF_INVOICE_BRANCH_SELECT)
@@ -449,6 +461,7 @@ export async function generateInvoicePdf(paymentId: string, tenantId: string): P
         .limit(1),
     ]);
 
+    if (!member) return { success: false, notFound: true, error: 'Payment not found' };
     const invoiceData: InvoiceData = {
       invoiceNo: payment.receiptNo || `INV-${payment.id.substring(0, 8).toUpperCase()}`,
       memberName: member?.fullName || 'Unknown',
@@ -711,7 +724,7 @@ async function renderPdf(html: string): Promise<Buffer> {
     // Templates are self-contained: no JS, and no network access beyond data:/about:
     await page.setJavaScriptEnabled(false);
     await page.setRequestInterception(true);
-    page.on('request', (request: { url(): string; abort(): Promise<void>; continue(): Promise<void> }) => {
+    page.on('request', (request) => {
       if (isAllowedPdfRequest(request.url())) {
         void request.continue();
       } else {
@@ -720,6 +733,7 @@ async function renderPdf(html: string): Promise<Buffer> {
     });
 
     await page.setContent(html, { waitUntil: 'load' });
+    await page.$$eval('img', images => Promise.all(images.map(image => image.decode())));
 
     const pdfBuffer = await page.pdf({
       format: 'A4',

@@ -21,6 +21,8 @@ const mockPaid = vi.fn()
 const mockFetchRecord = vi.fn()
 const canManage = ref(true)
 const canView = ref(true)
+const actor = ref({ employeeId: 'other' })
+vi.stubGlobal('useAuth', () => ({ user: actor }))
 
 vi.mock('~/composables/hr', () => ({
   usePayroll: () => ({
@@ -34,7 +36,7 @@ vi.mock('~/composables/hr', () => ({
     getStatusVariant: () => 'default',
     formatCurrency: (n: number) => `NT$${n}`
   }),
-  useHrAccess: () => ({ canViewHr: canView, canManagePayroll: canManage })
+  useHrAccess: () => ({ canViewPayroll: canView, canManagePayroll: canManage, canPay: canManage })
 }))
 
 const PageHeader = defineComponent({
@@ -87,6 +89,7 @@ describe('hr/payroll/[recordId].vue', () => {
     vi.clearAllMocks()
     canManage.value = true
     canView.value = true
+    actor.value.employeeId = 'other'
     record.value = makeRecord('PENDING')
     mockFetchRecord.mockResolvedValue(undefined)
     mockApprove.mockResolvedValue(undefined)
@@ -122,16 +125,24 @@ describe('hr/payroll/[recordId].vue', () => {
     expect(toast.error).toHaveBeenCalledWith('權限不足')
   })
 
-  it('hides the approve action for a manager (read-only role)', async () => {
+  it('lets managers adjust another employee’s pending record and hides approvals', async () => {
     canManage.value = false
     const wrapper = await mountPage()
-
-    expect(wrapper.findAll('button').some(b => b.text().includes('核准'))).toBe(false)
+    expect(mockFetchRecord).toHaveBeenCalledWith('rec-1')
     expect(wrapper.text()).toContain('張三')
+    expect(wrapper.findAll('button').some(button => button.text() === '調整')).toBe(true)
+    expect(wrapper.findAll('button').some(button => button.text() === '核准')).toBe(false)
   })
 
-  it('shows a no-permission state and does not fetch for a role without read access', async () => {
+  it('hides adjustment and approval on the actor’s own record', async () => {
+    actor.value.employeeId = 'e1'
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('button').some(button => button.text() === '核准' || button.text() === '調整')).toBe(false)
+  })
+
+  it('hides payroll data from staff without read access', async () => {
     canView.value = false
+    canManage.value = false
     const wrapper = await mountPage()
 
     expect(wrapper.find('.empty-state').text()).toBe('無權限')

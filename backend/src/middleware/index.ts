@@ -8,10 +8,4 @@ export { coachAuthMiddleware, requireCoach, getCoachFromToken } from './coach-au
 export type { CoachVariables } from './coach-auth.js';
 export { rateLimiter, strictRateLimiter, authRateLimiter, limitMax } from './rate-limiter.js';
 export { apiLogger } from './api-logger.js';
-export {
-  csrfProtection,
-  getCsrfToken,
-  extraSecurityHeaders,
-  requestId,
-} from './csrf.js';
 export { getClientIp, trustedProxyHops, isPublicAddress } from './client-ip.js';

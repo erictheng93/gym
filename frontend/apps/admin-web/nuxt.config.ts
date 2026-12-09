@@ -119,7 +119,7 @@ export default defineNuxtConfig({
         'X-Content-Type-Options': 'nosniff',
         'X-XSS-Protection': '1; mode=block',
         'Referrer-Policy': 'strict-origin-when-cross-origin',
-        'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)',
+        'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(self)',
         // CSP - Allow Backend API, Google APIs, Sentry
         'Content-Security-Policy': [
           "default-src 'self'",
@@ -293,18 +293,7 @@ export default defineNuxtConfig({
     }
   },
 
-  typescript: {
-    strict: true,
-    tsConfig: {
-      exclude: [
-        '**/*.test.ts',
-        '**/*.test.tsx',
-        '**/*.spec.ts',
-        '**/*.spec.tsx',
-        '**/test-setup.ts'
-      ]
-    }
-  },
+  typescript: { strict: true },
 
   // Ignore test files and test-setup.ts in nuxt build (they're validated by vitest)
   ignore: [

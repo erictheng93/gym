@@ -132,6 +132,7 @@ vi.stubGlobal('useOfflineSync', () => ({
   isOnline: mockIsOnline,
   getCache: mockGetCache,
   setCache: mockSetCache,
+  getPendingRequests: vi.fn().mockResolvedValue([]),
   queueCreateWorkout: mockQueueCreateWorkout,
   queueUpdateWorkout: mockQueueUpdateWorkout,
   queueDeleteWorkout: mockQueueDeleteWorkout,

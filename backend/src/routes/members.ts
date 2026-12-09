@@ -1,13 +1,15 @@
+import { nextMemberCode } from '../services/member-code.js';
+import { invalidStaffBranch, getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../middleware/staff-scope.js';
+import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, members, contracts, membershipPlans, MEMBER_STATUS } from '../db/index.js';
 import { eq, and, or, ilike, sql, desc, asc, inArray } from 'drizzle-orm';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds, getTenantBranches } from '../utils/tenant-cache.js';
 import { exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -97,11 +99,11 @@ const MEMBER_CONTRACT_WITH_PLAN_SELECT = {
 };
 
 app.use('*', requireAuth);
-app.use('*', requireTenant);
+app.use('*', requireTenant, requireNonCoachStaff);
 
 const createMemberSchema = z.object({
-  fullName: z.string().min(2, '姓名至少 2 個字元'),
-  phone: z.string().min(1, '電話號碼必填'),
+  fullName: z.string().trim().min(2, '姓名至少 2 個字元').max(100, '姓名最多 100 個字元'),
+  phone: contactPhoneSchema.or(z.literal('')).nullable().optional(),
   email: z.string().email().optional().nullable(),
   branchId: z.string().uuid(),
   status: z.enum(['ACTIVE', 'EXPIRED', 'SUSPENDED', 'BANNED']).optional(),
@@ -131,20 +133,21 @@ const querySchema = z.object({
 
 function memberFilter(branchIds: string[], branchId?: string, status?: string, search?: string) {
   const pattern = `%${search}%`;
+  const phone = search ? normalizeMemberPhone(search) : '';
   return and(
     branchId ? eq(members.branchId, branchId) : inArray(members.branchId, branchIds),
     status ? eq(members.status, status.toUpperCase() as typeof MEMBER_STATUS[number]) : undefined,
     search ? or(ilike(members.fullName, pattern), ilike(members.memberCode, pattern),
-      ilike(members.phone, pattern), ilike(members.email, pattern)) : undefined,
+      ilike(members.phone, pattern), /^\+?\d+$/.test(phone) ? ilike(normalizedPhoneColumn, `%${phone}%`) : undefined,
+      ilike(members.email, pattern)) : undefined,
   );
 }
 
 app.get('/', zValidator('query', querySchema), async (c) => {
-  const tenantId = c.get('tenantId')!;
   const { page, limit, search, branchId, status, sortBy, sortOrder } = c.req.valid('query');
   const offset = (page - 1) * limit;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0) {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit, totalPages: 0 } });
@@ -183,7 +186,7 @@ app.get('/', zValidator('query', querySchema), async (c) => {
 
   return c.json({
     success: true,
-    data: result,
+    data: c.get('user')?.role === 'marketing' ? result.map(({ id, memberCode, branchId, status, joinDate }) => ({ id, memberCode, branchId, status, joinDate })) : result,
     pagination: {
       total,
       page,
@@ -200,10 +203,9 @@ app.get('/', zValidator('query', querySchema), async (c) => {
 app.get('/export', async (c) => {
   const ids = exportIds.safeParse(c.req.query('ids'));
   if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
-  const tenantId = c.get('tenantId')!;
   const { branchId, status, search, format = 'csv' } = c.req.query();
 
-  const tenantBranches = await getTenantBranches(tenantId);
+  const tenantBranches = await getStaffBranches(c);
   const branchIds = tenantBranches.map(b => b.id);
   const branchMap = new Map(tenantBranches.map(b => [b.id, b.name]));
 
@@ -231,9 +233,9 @@ app.get('/export', async (c) => {
     const m = result[i]!;
     exportData[i] = {
       memberCode: m.memberCode || '',
-      fullName: m.fullName || '',
-      phone: m.phone || '',
-      email: m.email || '',
+      fullName: c.get('user')?.role === 'marketing' ? '' : m.fullName || '',
+      phone: c.get('user')?.role === 'marketing' ? '' : m.phone || '',
+      email: c.get('user')?.role === 'marketing' ? '' : m.email || '',
       gender: translateGender(m.gender),
       status: translateStatus(m.status),
       joinDate: m.joinDate || '',
@@ -270,19 +272,18 @@ app.get('/export', async (c) => {
 
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
-  const [[member], branchIds, memberContracts] = await Promise.all([
+  const branchIds = await getStaffBranchIds(c);
+  const [[member], memberContracts] = await Promise.all([
     db
       .select(MEMBER_RETURNING)
       .from(members)
       .where(eq(members.id, id))
       .limit(1),
-    getTenantBranchIds(tenantId),
     db
       .select(MEMBER_CONTRACT_SELECT)
       .from(contracts)
-      .where(eq(contracts.memberId, id))
+      .where(and(eq(contracts.memberId, id), inArray(contracts.branchId, branchIds)))
       .orderBy(desc(contracts.createdAt)),
   ]);
 
@@ -303,29 +304,23 @@ app.post('/', zValidator('json', createMemberSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId)) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
   }
 
-  const branchFilter = branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds);
-  const [countResult] = await db
-    .select(COUNT_SELECT)
-    .from(members)
-    .where(branchFilter);
-
-  const memberCount = Number(countResult?.count || 0);
-
-  const memberCode = `M${String(memberCount + 1).padStart(6, '0')}`;
-
-  const [newMember] = await db.insert(members).values({
-    ...data,
-    memberCode,
-    joinDate: data.joinDate || localToday(),
-    tenantId,
-  }).returning(MEMBER_RETURNING);
-
-  return c.json({ success: true, data: newMember }, 201);
+  try {
+    const [newMember] = await db.transaction(async tx => {
+      if (data.phone) await claimMemberPhone(tx, tenantId, data.phone);
+      return tx.insert(members).values({
+        ...data, phone: data.phone ?? '', memberCode: await nextMemberCode(tx), joinDate: data.joinDate || localToday(), tenantId,
+      }).returning(MEMBER_RETURNING);
+    });
+    return c.json({ success: true, data: newMember }, 201);
+  } catch (error) {
+    if (isPhoneTakenError(error)) return c.json({ success: false, error: '此電話已由其他會員使用' }, 409);
+    throw error;
+  }
 });
 
 app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
@@ -333,24 +328,32 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '無權限修改此會員' }, 403);
   }
 
   if (data.branchId && !branchIds.includes(data.branchId)) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
   }
 
   const branchCondition = branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds);
-  const [updatedMember] = await db
-    .update(members)
-    .set({
-      ...data,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(members.id, id), branchCondition))
-    .returning(MEMBER_RETURNING);
+  const [updatedMember] = await db.transaction(async tx => {
+    if (data.phone !== undefined) {
+      const [own] = await tx.select(MEMBER_ID_SELECT).from(members)
+        .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition)).limit(1);
+      if (!own) return [];
+      if (data.phone) await claimMemberPhone(tx, tenantId, data.phone, id);
+    }
+    return tx.update(members).set({ ...data, phone: data.phone === null ? '' : data.phone, updatedAt: new Date() })
+      .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition))
+      .returning(MEMBER_RETURNING);
+  }).catch((error: unknown) => {
+    if (isPhoneTakenError(error)) return [false] as const;
+    throw error;
+  });
+
+  if (updatedMember === false) return c.json({ success: false, error: '此電話已由其他會員使用' }, 409);
 
   if (!updatedMember) {
     return c.json({ success: false, error: '會員不存在' }, 404);
@@ -363,9 +366,8 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
 // Suspends the member; front-desk and coach roles may not
 app.delete('/:id', requireRole('super_admin', 'admin', 'manager'), async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '無權限刪除此會員' }, 403);
   }
@@ -388,20 +390,19 @@ app.delete('/:id', requireRole('super_admin', 'admin', 'manager'), async (c) => 
 // Get member's contracts
 app.get('/:id/contracts', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
-  const [[member], branchIds, result] = await Promise.all([
+  const branchIds = await getStaffBranchIds(c);
+  const [[member], result] = await Promise.all([
     db
       .select(MEMBER_BRANCH_SELECT)
       .from(members)
       .where(eq(members.id, id))
       .limit(1),
-    getTenantBranchIds(tenantId),
     db
       .select(MEMBER_CONTRACT_WITH_PLAN_SELECT)
       .from(contracts)
       .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
-      .where(eq(contracts.memberId, id))
+      .where(and(eq(contracts.memberId, id), inArray(contracts.branchId, branchIds)))
       .orderBy(desc(contracts.createdAt)),
   ]);
 

@@ -481,7 +481,7 @@ const getActionLabel = (action: string) => {
                 </svg>
               </button>
               <button
-                v-if="leave.leave_status === 'PENDING'"
+                v-if="leave.leave_status === 'PENDING' || leave.leave_status === 'APPROVED'"
                 class="icon-btn icon-btn--danger"
                 title="取消申請"
                 aria-label="取消申請"
@@ -545,7 +545,7 @@ const getActionLabel = (action: string) => {
               <p class="q-reason">{{ leave.reason }}</p>
 
               <div class="q-act">
-                <button class="btn btn-reject" @click="openReviewModal(leave, 'REJECT')">
+                <button v-if="leave.employee_id !== currentEmployee?.id" class="btn btn-reject" @click="openReviewModal(leave, 'REJECT')">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="18" x2="6" y1="6" y2="18" />
                     <line x1="6" x2="18" y1="6" y2="18" />

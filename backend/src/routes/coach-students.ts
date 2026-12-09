@@ -1,6 +1,8 @@
+import { normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
+import { createNoteSchema, updateNoteSchema, type studentRoleSchema } from '../api-contracts/coach-students.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
-import { z } from 'zod';
+import { zValidator } from '../utils/member-validator.js';
+import type { z } from 'zod';
 import {
   db,
   members,
@@ -158,18 +160,6 @@ const STUDENT_DETAIL_CLASS_RECORD_SELECT = {
 // Validation Schemas
 // -----------------------------------------------------------------------------
 
-const createNoteSchema = z.object({
-  note_type: z.enum(['PROGRESS', 'INJURY', 'PREFERENCE', 'GOAL', 'OTHER']),
-  content: z.string().min(1, '請輸入內容'),
-  is_private: z.boolean().optional().default(false),
-});
-
-const updateNoteSchema = z.object({
-  note_type: z.enum(['PROGRESS', 'INJURY', 'PREFERENCE', 'GOAL', 'OTHER']).optional(),
-  content: z.string().min(1, '請輸入內容').optional(),
-  is_private: z.boolean().optional(),
-});
-
 // -----------------------------------------------------------------------------
 // GET /api/coach/students - List Assigned Students
 // -----------------------------------------------------------------------------
@@ -192,11 +182,12 @@ app.get('/', async (c) => {
   }
 
   if (search) {
+    const phone = normalizeMemberPhone(search);
     conditions.push(
       or(
         like(members.fullName, `%${search}%`),
         like(members.memberCode, `%${search}%`),
-        like(members.phone, `%${search}%`)
+        /^\+?\d+$/.test(phone) ? like(normalizedPhoneColumn, `%${phone}%`) : undefined
       )!
     );
   }
@@ -292,7 +283,7 @@ app.get('/', async (c) => {
     role: member.role || 'PRIMARY',
     assigned_at: member.assignedAt,
     active_contracts: contractsByMember.get(member.id) || [],
-  }));
+  }) satisfies z.input<typeof studentRoleSchema> & Record<string, unknown>);
 
   return c.json({
     success: true,
@@ -470,7 +461,7 @@ app.get('/:id', async (c) => {
         id: h.id,
         scheduled_at: h.scheduledAt,
         status: h.status,
-        duration_minutes: h.durationMinutes,
+        duration_minutes: Number(h.durationMinutes),
         main_content: recordsMap[h.id]?.mainContent,
         coach_notes: recordsMap[h.id]?.coachNotes,
         next_plan: recordsMap[h.id]?.nextPlan,
@@ -483,7 +474,7 @@ app.get('/:id', async (c) => {
         created_at: n.createdAt,
         updated_at: n.updatedAt,
       })),
-    },
+    } satisfies z.input<typeof studentRoleSchema> & Record<string, unknown>,
   });
 });
 

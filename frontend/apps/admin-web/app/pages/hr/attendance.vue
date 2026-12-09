@@ -1,6 +1,7 @@
 <script lang="ts">
 // 格式化器快取
 const attendanceTimeFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
   hour: '2-digit',
   minute: '2-digit',
   second: '2-digit',
@@ -8,6 +9,7 @@ const attendanceTimeFormatter = new Intl.DateTimeFormat('zh-TW', {
 })
 
 const attendanceDateFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
   year: 'numeric',
   month: 'long',
   day: 'numeric',
@@ -15,12 +17,14 @@ const attendanceDateFormatter = new Intl.DateTimeFormat('zh-TW', {
 })
 
 const attendanceTimeOnlyFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
   hour: '2-digit',
   minute: '2-digit',
   hour12: false
 })
 
 const attendanceDateShortFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
   month: 'short',
   day: 'numeric',
   weekday: 'short'
@@ -57,7 +61,6 @@ const todayAttendance = ref<Awaited<ReturnType<typeof getTodayAttendance>> | nul
 // 使用 null 作為初始值避免 SSR hydration mismatch
 const currentTime = ref<Date | null>(null)
 const isProcessing = ref(false)
-const locationInfo = ref<{ ip?: string; gps?: string }>({})
 const showSuccessAnimation = ref(false)
 const successMessage = ref('')
 const isClient = ref(false)
@@ -81,8 +84,6 @@ onMounted(async () => {
   ])
   await loadAttendanceData()
 
-  // 取得位置資訊
-  fetchLocationInfo()
 })
 
 onUnmounted(() => {
@@ -102,45 +103,6 @@ const loadAttendanceData = async () => {
     fetchRecentAttendances(currentEmployee.value.id, 7)
   ])
   todayAttendance.value = attendance
-}
-
-// 取得位置資訊
-const fetchLocationInfo = async () => {
-  // 取得 IP - 透過後端 API 獲取，避免 CSP 問題
-  // 注意：若需要 IP 功能，應在後端實作 /api/ip endpoint
-  // 目前暫時跳過 IP 取得，因為外部 API 被 CSP 阻擋
-
-  // 取得 GPS - 先檢查權限狀態
-  // 目前 Permissions-Policy 設定為 geolocation=()，表示禁用
-  // 若需要此功能，需修改 nuxt.config.ts 中的 Permissions-Policy 為 geolocation=(self)
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    return
-  }
-
-  // 使用 Permissions API 檢查是否被 Permissions-Policy 阻擋
-  if (navigator.permissions) {
-    try {
-      const permissionStatus = await navigator.permissions.query({ name: 'geolocation' })
-      // 如果權限被拒絕或不可用，不嘗試呼叫 geolocation API
-      if (permissionStatus.state === 'denied') {
-        return
-      }
-    } catch {
-      // Permissions API 查詢失敗，可能被 Permissions-Policy 阻擋
-      return
-    }
-  }
-
-  // 嘗試取得位置
-  navigator.geolocation.getCurrentPosition(
-    (position) => {
-      locationInfo.value.gps = `${position.coords.latitude},${position.coords.longitude}`
-    },
-    () => {
-      // 位置取得失敗，靜默處理
-    },
-    { timeout: 5000, enableHighAccuracy: false }
-  )
 }
 
 // 格式化時間
@@ -359,8 +321,7 @@ const showRemaining = computed(() => !!todayAttendance.value?.check_in && !today
             </div>
           </div>
 
-          <div v-if="locationInfo.ip || locationInfo.gps" class="punch-hero__loc">
-            <div v-if="locationInfo.ip">{{ PAGES.HR.ATTENDANCE.IP_ADDRESS }}<b>{{ locationInfo.ip }}</b></div>
+          <div v-if="currentBranchName" class="punch-hero__loc">
             <div v-if="currentBranchName">分店<b>{{ currentBranchName }}</b></div>
           </div>
         </div>

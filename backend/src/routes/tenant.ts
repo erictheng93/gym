@@ -1,7 +1,8 @@
+import { readSystemSettings, validateSystemPatch } from '../services/system-settings.js';
 import { Hono } from 'hono';
 import { db, tenants, members, employees, branches } from '../db/index.js';
-import { eq, count } from 'drizzle-orm';
-import { requireAuth, requireTenant } from '../middleware/index.js';
+import { eq, count, sql } from 'drizzle-orm';
+import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { validateBranding, mergeBranding } from '../types/branding.js';
 import type { TenantBranding } from '../types/branding.js';
@@ -76,9 +77,13 @@ app.get('/', async (c) => {
     return c.json({ success: false, error: '找不到租戶' }, 404);
   }
 
+  if (c.get('user')?.role === 'staff') {
+    const { id, name, slug, status, planType, trialEndsAt } = tenant;
+    return c.json({ success: true, data: { id, name, slug, status, planType, trialEndsAt } });
+  }
   return c.json({
     success: true,
-    data: tenant,
+    data: { ...tenant, settings: { ...(tenant.settings as Record<string, unknown>), system: readSystemSettings(tenant.settings) } },
   });
 });
 
@@ -219,7 +224,7 @@ app.get('/quota/check/:resource', async (c) => {
  * - branding: TenantBranding configuration
  * - other settings as needed
  */
-app.patch('/settings', async (c) => {
+app.patch('/settings', requireRole('super_admin', 'admin'), async (c) => {
   const tenantId = c.get('tenantId');
 
   if (!tenantId) {
@@ -228,61 +233,73 @@ app.patch('/settings', async (c) => {
 
   try {
     const body = await c.req.json();
-    const { branding, ...otherSettings } = body;
-
-    // Fetch current tenant settings
-    const [tenant] = await db
-      .select(TENANT_SETTINGS_SELECT)
-      .from(tenants)
-      .where(eq(tenants.id, tenantId))
-      .limit(1);
-
-    if (!tenant) {
-      return c.json({ success: false, error: '找不到租戶' }, 404);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return c.json({ success: false, error: '請輸入有效的設定資料' }, 400);
     }
+    const { branding, system, ...otherSettings } = body;
+    return await db.transaction(async tx => {
+      // Fetch current tenant settings
+      const [tenant] = await tx
+        .select(TENANT_SETTINGS_SELECT)
+        .from(tenants)
+        .where(eq(tenants.id, tenantId))
+        .limit(1).for('update');
 
-    const currentSettings = (tenant.settings || {}) as Record<string, unknown>;
-
-    // Validate and merge branding if provided
-    let newBranding: TenantBranding | undefined;
-    if (branding) {
-      const validationErrors = validateBranding(branding);
-      if (validationErrors.length > 0) {
-        return c.json({
-          success: false,
-          error: '品牌設定格式錯誤',
-          details: validationErrors
-        }, 400);
+      if (!tenant) {
+        return c.json({ success: false, error: '找不到租戶' }, 404);
       }
-      // Merge with existing branding or defaults
-      const existingBranding = currentSettings.branding as Partial<TenantBranding> | undefined;
-      newBranding = mergeBranding({ ...existingBranding, ...branding });
-    }
 
-    // Build new settings object
-    const newSettings = {
-      ...currentSettings,
-      ...otherSettings,
-      ...(newBranding && { branding: newBranding })
-    };
+      const currentSettings = (tenant.settings || {}) as Record<string, unknown>;
 
-    // Update tenant settings
-    await db
-      .update(tenants)
-      .set({
-        settings: newSettings,
-        updatedAt: new Date()
-      })
-      .where(eq(tenants.id, tenantId));
+      const validatedSystem = system === undefined ? undefined : validateSystemPatch(currentSettings, system);
+      if (validatedSystem && !validatedSystem.success) {
+        const issue = validatedSystem.error.issues[0];
+        return c.json({ success: false, error: `設定格式或範圍錯誤（${issue?.path.join('.') || 'system'}）` }, 400);
+      }
 
-    if (tenant.slug) {
-      invalidateBrandingCache(tenant.slug);
-    }
+      // Validate and merge branding if provided
+      let newBranding: TenantBranding | undefined;
+      if (branding) {
+        const validationErrors = validateBranding(branding);
+        if (validationErrors.length > 0) {
+          return c.json({
+            success: false,
+            error: '品牌設定格式錯誤',
+            details: validationErrors
+          }, 400);
+        }
+        // Merge with existing branding or defaults
+        const existingBranding = currentSettings.branding as Partial<TenantBranding> | undefined;
+        newBranding = mergeBranding({ ...existingBranding, ...branding });
+      }
 
-    return c.json({
-      success: true,
-      message: '設定已更新',
-      data: { settings: newSettings }
+      // Build new settings object
+      const patch = {
+        ...otherSettings,
+        ...(validatedSystem?.success && { system: validatedSystem.data }),
+        ...(newBranding && { branding: newBranding })
+      };
+
+      // Update tenant settings
+      const [saved] = await tx
+        .update(tenants)
+        .set({
+          settings: sql`coalesce(${tenants.settings}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+          updatedAt: new Date()
+        })
+        .where(eq(tenants.id, tenantId)).returning({ settings: tenants.settings });
+
+      if (!saved) return c.json({ success: false, error: '找不到租戶' }, 404);
+
+      if (tenant.slug) {
+        invalidateBrandingCache(tenant.slug);
+      }
+
+      return c.json({
+        success: true,
+        message: '設定已更新',
+        data: { settings: saved.settings }
+      });
     });
   } catch (error) {
     console.error('[Tenant API] Error updating settings:', error);

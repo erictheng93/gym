@@ -52,6 +52,7 @@ const mockOfflineSync = {
   isOnline: { value: true },
   getCache: vi.fn().mockResolvedValue(null),
   setCache: vi.fn().mockResolvedValue(undefined),
+  getPendingRequests: vi.fn().mockResolvedValue([]),
   queueCancelBooking: vi.fn().mockResolvedValue('queue-id'),
 }
 
@@ -128,6 +129,7 @@ describe('useBookings', () => {
         })
       )
       expect(result).toEqual([{
+        cancel_before_hours: 0,
         id: 'booking-1',
         session_id: 'session-x',
         member_id: 'member-1',
@@ -147,6 +149,15 @@ describe('useBookings', () => {
         room: undefined,
         has_review: false,
       }])
+    })
+
+    it('keeps a pending cancellation visible after an offline reload', async () => {
+      mockOfflineSync.isOnline.value = false
+      mockOfflineSync.getCache.mockResolvedValueOnce([{ id: 'booking-1', booking_status: 'CONFIRMED' }])
+      mockOfflineSync.getPendingRequests.mockResolvedValueOnce([{ type: 'booking', method: 'DELETE', optimisticId: 'booking-1' }])
+      const { fetchMyBookings, upcomingBookings } = useBookings()
+      expect(await fetchMyBookings()).toMatchObject([{ id: 'booking-1', booking_status: 'CANCELLED' }])
+      expect(upcomingBookings.value).toHaveLength(0)
     })
 
     it('should pass filter options to API', async () => {
@@ -450,19 +461,12 @@ describe('useBookings', () => {
       expect(canCancel(booking)).toBe(true)
     })
 
-    it('should return false if less than 2 hours before session', () => {
+    it('allows confirmed and waitlisted cancellations less than 2 hours before the session', () => {
       const { canCancel } = useBookings()
 
-      // Use current date/time + 30 minutes
-      const nearFuture = new Date()
-      nearFuture.setMinutes(nearFuture.getMinutes() + 30)
-
-      // Format properly for the composable
-      const year = nearFuture.getFullYear()
-      const month = String(nearFuture.getMonth() + 1).padStart(2, '0')
-      const day = String(nearFuture.getDate()).padStart(2, '0')
-      const hours = String(nearFuture.getHours()).padStart(2, '0')
-      const minutes = String(nearFuture.getMinutes()).padStart(2, '0')
+      const nearFuture = new Date(Date.now() + 30 * 60_000)
+      const date = nearFuture.toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' })
+      const time = nearFuture.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' })
 
       const booking: Booking = {
         id: '1',
@@ -470,11 +474,12 @@ describe('useBookings', () => {
         member_id: 'm1',
         booking_status: 'CONFIRMED',
         booked_at: '2025-01-01',
-        session_date: `${year}-${month}-${day}`,
-        start_time: `${hours}:${minutes}`,
+        session_date: date,
+        start_time: time,
       }
 
-      expect(canCancel(booking)).toBe(false)
+      expect(canCancel(booking)).toBe(true)
+      expect(canCancel({ ...booking, booking_status: 'WAITLISTED' })).toBe(true)
     })
   })
 

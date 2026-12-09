@@ -9,6 +9,7 @@ import {
   TEST_BRANCH_ID,
   TEST_MEMBER_B_ID,
   TEST_USER_ID,
+  TEST_TENANT_ID,
 } from './helpers.js';
 import { eq } from 'drizzle-orm';
 import { db, users, members } from '../src/db/index.js';
@@ -131,6 +132,43 @@ describe('Members API', () => {
       expect(data.data.fullName).toBe(newMember.fullName);
       expect(data.data.phone).toBe(newMember.phone);
       expect(data.data.memberCode).toBeTruthy(); // Auto-generated
+    });
+
+    it.each(['+886', '886'])('rejects another member claiming the same phone with %s', async prefix => {
+      const [own] = await db.select({ phone: members.phone }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+      const formatted = own.phone.replace(/[- ]/g, '').replace(/^0(9\d{2})(\d{3})(\d{3})$/, prefix + ' $1-$2-$3');
+      const create = await authRequest('/api/members', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ fullName: 'Duplicate Phone', phone: formatted, branchId: TEST_BRANCH_ID }),
+      });
+      expect(create.status).toBe(409);
+      const result = await authRequest(`/api/members?search=${encodeURIComponent(formatted)}`, { token: authToken });
+      expect((await result.json()).data).toEqual(expect.arrayContaining([expect.objectContaining({ id: TEST_MEMBER_ID })]));
+    });
+
+    it.each(['+886 912 345 678', '886912345678'])('rejects duplicate %s on direct database writes', async phone => {
+      await expect(db.insert(members).values({
+        fullName: 'Database phone check', memberCode: 'DB-PHONE-TEST',
+        phone, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, joinDate: '2020-01-01',
+      })).rejects.toMatchObject({ cause: { code: '23505', constraint_name: 'members_tenant_normalized_phone_uidx' } });
+    });
+
+    it('allows multiple members without a phone while rejecting malformed nonempty values', async () => {
+      for (const phone of [undefined, null, '', 'invalid']) {
+        const response = await authRequest('/api/members', {
+          method: 'POST', token: authToken,
+          body: JSON.stringify({ fullName: 'Optional Phone', branchId: TEST_BRANCH_ID, phone }),
+        });
+        expect(response.status).toBe(phone === 'invalid' ? 400 : 201);
+      }
+    });
+
+    it('rejects an all-whitespace name', async () => {
+      const response = await authRequest('/api/members', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ fullName: '   ', phone: '0977888801', branchId: TEST_BRANCH_ID }),
+      });
+      expect(response.status).toBe(400);
     });
 
     it('should validate required fields', async () => {

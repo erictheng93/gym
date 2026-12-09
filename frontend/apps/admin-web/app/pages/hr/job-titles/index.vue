@@ -5,6 +5,7 @@
  * 管理職位與權限設定
  */
 import { MESSAGES } from '~/constants'
+import { useHrAccess } from '~/composables/hr/useHrAccess'
 import type { ApiJobTitle } from '~/composables/useJobTitles'
 import { PERMISSION_MODULES } from '~/constants/permissions'
 
@@ -13,6 +14,7 @@ definePageMeta({
 })
 
 const router = useRouter()
+const { canManageTitles } = useHrAccess()
 const { jobTitles, isLoading, fetchJobTitles, deleteJobTitle } = useJobTitles()
 
 // Modal state
@@ -83,7 +85,7 @@ const getPermissionCount = (jobTitle: ApiJobTitle) => {
       description="管理職位與權限設定"
     >
       <template #actions>
-        <NuxtLink to="/hr/job-titles/new" class="btn btn-primary">
+        <NuxtLink v-if="canManageTitles" to="/hr/job-titles/new" class="btn btn-primary">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <path d="M5 12h14" /><path d="M12 5v14" />
           </svg>
@@ -110,8 +112,8 @@ const getPermissionCount = (jobTitle: ApiJobTitle) => {
           </svg>
         </div>
         <h3 class="empty-state__title">尚無職位</h3>
-        <p class="empty-state__desc">建立您的第一個職位以開始管理員工權限</p>
-        <NuxtLink to="/hr/job-titles/new" class="btn btn-primary">
+        <p v-if="canManageTitles" class="empty-state__desc">建立您的第一個職位以開始管理員工權限</p>
+        <NuxtLink v-if="canManageTitles" to="/hr/job-titles/new" class="btn btn-primary">
           新增職位
         </NuxtLink>
       </div>
@@ -133,7 +135,7 @@ const getPermissionCount = (jobTitle: ApiJobTitle) => {
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" /><path d="m9 12 2 2 4-4" />
               </svg>
             </span>
-            <div class="jt__acts">
+            <div v-if="canManageTitles" class="jt__acts">
               <button
                 class="icon-btn icon-btn--sm"
                 title="編輯"

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { db, payments, contracts } from '../db/index.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sum } from 'drizzle-orm';
 import {
   isGatewayEnabled,
   verifyStripeWebhook,
@@ -14,11 +14,6 @@ import { recalculateContractPayment, toCents } from '../services/contract-paymen
 // PAYMENT WEBHOOK ROUTES
 // =============================================================================
 // Handles callbacks from payment gateways
-
-const PAYMENT_CONFIRM_SELECT = {
-  amount: payments.amount,
-  receiptNo: payments.receiptNo,
-};
 
 const PAYMENT_SUCCESS_SELECT = {
   amount: payments.amount,
@@ -70,7 +65,7 @@ app.post('/stripe', async (c) => {
         if (paymentId && session.payment_status === 'paid') {
           // Payment was successful
           // amount_total is in the smallest currency unit; checkout sessions are
-          // created with unit_amount = amount * 100 (see services/payment.ts)
+          // stored as minor units by Stripe (1 TWD = 100 minor units)
           await handlePaymentSuccess(paymentId, {
             gateway: 'stripe',
             transactionId: session.id ?? '',
@@ -190,6 +185,8 @@ app.post('/ecpay', async (c) => {
 // LINE Pay redirects the user's browser here (GET) with ?transactionId&orderId
 // after they approve the payment. orderId is our payment id.
 
+class CaptureRejected extends Error {}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 app.on(['GET', 'POST'], '/linepay/confirm', async (c) => {
@@ -204,44 +201,12 @@ app.on(['GET', 'POST'], '/linepay/confirm', async (c) => {
   const successUrl = `${frontendUrl}/payment/success?payment_id=${orderId}`;
 
   try {
-    const [payment] = await db
-      .select(PAYMENT_CONFIRM_SELECT)
-      .from(payments)
-      .where(eq(payments.id, orderId))
-      .limit(1);
-
-    if (!payment) {
-      throw new Error(`Payment ${orderId} not found`);
-    }
-
-    // Already confirmed (page refresh / back button): LINE Pay would reject a
-    // second confirm, so show success instead of an error
-    if (payment.receiptNo === transactionId) {
-      return c.redirect(successUrl);
-    }
-
-    const result = await confirmLinePayPayment(transactionId, Number(payment.amount));
-
-    if (!result.success) {
-      console.error(`[LINE Pay Webhook] Confirm failed: ${result.error}`);
-      return c.redirect(`${frontendUrl}/payment/error?message=${encodeURIComponent(result.error || 'Confirm failed')}`);
-    }
-
-    if (result.orderId && result.orderId !== orderId) {
-      throw new Error(`Order mismatch: expected ${orderId}, got ${result.orderId}`);
-    }
-
-    console.log(`[LINE Pay Webhook] Payment confirmed for order ${orderId}`);
-    await handlePaymentSuccess(orderId, {
-      gateway: 'linepay',
-      transactionId,
-      paidAmount: result.paidAmount ?? NaN,
-    });
-
-    return c.redirect(successUrl);
+    const paid = await handlePaymentSuccess(orderId, { gateway: 'linepay', transactionId });
+    return c.redirect(paid ? successUrl : `${frontendUrl}/payment/error?message=Processing failed`);
   } catch (error) {
     console.error('[LINE Pay Webhook] Error:', error);
-    return c.redirect(`${frontendUrl}/payment/error?message=Processing failed`);
+    const message = error instanceof CaptureRejected ? error.message : 'Processing failed';
+    return c.redirect(`${frontendUrl}/payment/error?message=${encodeURIComponent(message)}`);
   }
 });
 
@@ -302,7 +267,7 @@ interface PaymentSuccessDetails {
   /** Gateway transaction id; stored in payments.receiptNo as the processed marker */
   transactionId: string;
   /** Amount reported by the gateway, in the same unit as payments.amount */
-  paidAmount: number;
+  paidAmount?: number;
 }
 
 /**
@@ -315,14 +280,14 @@ interface PaymentSuccessDetails {
  * is already COMPLETED (or carries a transaction id) is never processed again,
  * and only COMPLETED rows count towards the contract's paid total.
  */
-async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDetails): Promise<void> {
+async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDetails): Promise<boolean> {
   if (!details.transactionId) {
     console.warn(`[Payment Success] Payment ${paymentId} via ${details.gateway} has no transaction id; ignored`);
-    return;
+    return false;
   }
 
   try {
-    await db.transaction(async (tx) => {
+    return await db.transaction(async (tx) => {
       const [payment] = await tx
         .select(PAYMENT_SUCCESS_SELECT)
         .from(payments)
@@ -332,7 +297,7 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
 
       if (!payment) {
         console.warn(`[Payment Success] Payment ${paymentId} not found`);
-        return;
+        return false;
       }
 
       if (payment.status === 'COMPLETED' || payment.receiptNo) {
@@ -349,22 +314,42 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
             `via ${details.gateway} (not counted, reconcile manually)`,
           );
         }
-        return;
+        return payment.receiptNo === details.transactionId;
       }
 
-      const paidCents = toCents(details.paidAmount);
-      // ECPay charges whole TWD (TotalAmount is rounded, see services/payment.ts)
+      let amount = details.paidAmount;
+      if (details.gateway === 'linepay') {
+        if (payment.status !== 'PENDING') return false;
+        // Serialize the capture with front-desk collections and cancellations.
+        if (payment.contractId) {
+          const [contract] = await tx.select({ status: contracts.status, total: contracts.totalAmount })
+            .from(contracts).where(and(eq(contracts.id, payment.contractId), eq(contracts.tenantId, payment.tenantId)))
+            .limit(1).for('update');
+          if (!contract || contract.status !== 'ACTIVE') return false;
+          const [ledger] = await tx.select({ total: sum(payments.amount) }).from(payments)
+            .where(and(eq(payments.contractId, payment.contractId), eq(payments.tenantId, payment.tenantId),
+              eq(payments.type, 'INCOME'), eq(payments.status, 'COMPLETED')));
+          if (toCents(payment.amount) > toCents(contract.total) - toCents(ledger?.total)) return false;
+        }
+        const result = await confirmLinePayPayment(details.transactionId, Number(payment.amount));
+        if (!result.success) throw new CaptureRejected(result.error || 'Confirm failed');
+        if (result.orderId !== paymentId) throw new Error('Payment order mismatch');
+        amount = result.paidAmount;
+      }
+
+      const paidCents = toCents(amount ?? NaN);
+      // ECPay reports TotalAmount in whole TWD
       const expectedCents = details.gateway === 'ecpay'
         ? toCents(Math.round(Number(payment.amount)))
         : toCents(payment.amount);
 
       // A missing amount (NaN) also fails this check
-      if (!(paidCents >= expectedCents)) {
+      if (paidCents !== expectedCents) {
         console.warn(
-          `[Payment Success] Payment ${paymentId} underpaid via ${details.gateway}: ` +
-          `paid ${details.paidAmount}, expected ${payment.amount}`,
+          `[Payment Success] Payment ${paymentId} amount mismatch via ${details.gateway}: ` +
+          `paid ${amount}, expected ${payment.amount}`,
         );
-        return;
+        return false;
       }
 
       // Mark the payment processed with the gateway transaction details
@@ -379,6 +364,10 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
 
       if (payment.contractId) {
         const summary = await recalculateContractPayment(tx, payment.contractId, payment.tenantId);
+
+        if (summary && toCents(summary.paidAmount) > toCents(summary.totalAmount)) {
+          throw new Error(`Payment ${paymentId} exceeds the contract balance; reconcile gateway transaction ${details.transactionId}`);
+        }
 
         // Partial payments (deposits/instalments) never auto-activate; staff do that manually
         if (summary && paidCents >= toCents(summary.totalAmount)) {
@@ -396,12 +385,13 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
         } else {
           console.warn(
             `[Payment Success] Contract ${payment.contractId} not activated: ` +
-            `paid ${details.paidAmount} does not cover contract total`,
+            `paid ${amount} does not cover contract total`,
           );
         }
       }
 
       console.log(`[Payment Success] Payment ${paymentId} completed via ${details.gateway}`);
+      return true;
     });
   } catch (error) {
     console.error('[Payment Success] Error:', error);

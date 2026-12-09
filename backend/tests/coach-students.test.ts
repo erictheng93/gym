@@ -162,6 +162,9 @@ describe('Coach Students API', () => {
       const byCode = await (await makeCoachRequest('/api/coach/students?search=M000001')).json();
       expect(byCode.data.map((s: { id: string }) => s.id)).toEqual([TEST_MEMBER_ID]);
 
+      const byPhone = await (await makeCoachRequest('/api/coach/students?search=%2B886%20912-345-678')).json();
+      expect(byPhone.data.map((s: { id: string }) => s.id)).toEqual([TEST_MEMBER_ID]);
+
       const miss = await (await makeCoachRequest('/api/coach/students?search=NoSuchPerson')).json();
       expect(miss.data).toEqual([]);
       expect(miss.meta.total).toBe(0);

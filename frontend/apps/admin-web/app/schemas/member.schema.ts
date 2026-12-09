@@ -7,7 +7,7 @@ import { VALIDATION } from '~/constants'
 import type { ApiMember, MemberGender, MemberInput } from '~/composables/useMembers'
 
 // 電話驗證正則表達式
-const phoneRegex = /^[0-9]{8,15}$/
+const phoneRegex = /^\+?[0-9]{8,15}$/
 
 // UUID 驗證正則表達式 (Zod v4 compatible)
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -24,13 +24,13 @@ export const GenderEnum = z.enum(['M', 'F', 'O'])
 export const memberBaseSchema = z.object({
   full_name: z
     .string({ error: VALIDATION.REQUIRED })
-    .min(2, VALIDATION.NAME_MIN)
+    .trim().min(2, VALIDATION.NAME_MIN)
     .max(50, VALIDATION.NAME_MAX),
 
   phone: z
     .string()
-    .min(1, VALIDATION.REQUIRED)
-    .regex(phoneRegex, VALIDATION.PHONE_INVALID),
+    .trim()
+    .refine(phone => !phone || phoneRegex.test(phone.replace(/[\s()-]/g, '')), VALIDATION.PHONE_INVALID),
 
   email: z
     .string()
@@ -76,7 +76,7 @@ export const memberBaseSchema = z.object({
 
   emergency_phone: z
     .string()
-    .regex(phoneRegex, VALIDATION.PHONE_INVALID)
+    .refine(phone => phoneRegex.test(phone.replace(/[\s()-]/g, '')), VALIDATION.PHONE_INVALID)
     .nullable()
     .optional()
     .or(z.literal('')),

@@ -24,7 +24,8 @@ definePageMeta({
 const toast = useToast()
 const router = useRouter()
 const { createPromotion } = usePayroll()
-const { canManagePayroll } = useHrAccess()
+const { canManagePayroll, canManageTitles } = useHrAccess()
+const allowedTypes = computed(() => TYPE_OPTIONS.filter(option => canManageTitles.value || option.value === 'TRANSFER'))
 const { fetchAllEmployees } = useEmployees()
 
 // GET /api/employees (active, unpaginated) answers in camelCase
@@ -61,6 +62,7 @@ const salaryDelta = computed(() => {
 
 onMounted(async () => {
   if (!canManagePayroll.value) return
+  if (!canManageTitles.value) formData.value.type = 'TRANSFER'
   const [all] = await Promise.all([fetchAllEmployees(), fetchBranches(), fetchJobTitles()])
   employees.value = all as unknown as ApiEmployee[]
 })
@@ -168,7 +170,7 @@ const handleSubmit = async () => {
                 <span class="field__label">異動類型<span class="req"> *</span></span>
                 <div class="segmented" role="group" aria-label="異動類型">
                   <button
-                    v-for="opt in TYPE_OPTIONS"
+                    v-for="opt in allowedTypes"
                     :key="opt.value"
                     type="button"
                     :aria-pressed="formData.type === opt.value"

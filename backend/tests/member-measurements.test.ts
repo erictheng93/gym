@@ -96,6 +96,16 @@ describe('Member Measurements Routes', () => {
       createdMeasurementId = data.data.measurement.id;
     });
 
+    it('returns the same measurement on offline replay', async () => {
+      const request = { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ date: '2024-02-01', weight: 76 }) };
+      const first = await memberRequest('/api/member/measurements', request);
+      const retry = await memberRequest('/api/member/measurements', request);
+      expect(first.status).toBe(201);
+      expect(retry.status).toBe(201);
+      expect((await retry.json()).data.id).toEqual((await first.json()).data.measurement.id);
+    });
+
     it('should reject missing date', async () => {
 
       const res = await memberRequest('/api/member/measurements', {
@@ -106,6 +116,14 @@ describe('Member Measurements Routes', () => {
       });
 
       expect(res.status).toBe(400);
+    });
+
+    it('rejects a future measurement with a readable validation message', async () => {
+      const res = await memberRequest('/api/member/measurements', {
+        method: 'POST', body: JSON.stringify({ date: '2999-01-01', weight: 75 }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: '測量日期不可晚於今天', code: 'VALIDATION_ERROR' });
     });
 
     it('should reject invalid weight range', async () => {

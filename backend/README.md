@@ -2,6 +2,8 @@
 
 Modern REST API for Gym Nexus built with Hono.js and Drizzle ORM.
 
+Contract and invoice PDFs use Chrome. Contract signatures and signed PDFs use the configured R2 or S3-compatible bucket. Without a configured bucket these documents are stored in PostgreSQL and included in database backups. The Docker image includes Chromium. For local development, install Google Chrome or set `PUPPETEER_EXECUTABLE_PATH` to your Chromium executable.
+
 ## Tech Stack
 
 - **Runtime:** Node.js 22 (production image); [bun](https://bun.sh/) for package management and scripts
@@ -74,7 +76,6 @@ src/
 ├── services/           # Business services (21 services + index)
 │   ├── email.ts        # SMTP email with templates
 │   ├── push.ts         # Web push notifications (VAPID)
-│   ├── line.ts         # LINE Messaging API
 │   ├── sms.ts          # Mitake SMS (Taiwan)
 │   ├── otp.ts          # Member OTP codes
 │   ├── payment.ts      # Multi-gateway payments
@@ -100,7 +101,6 @@ src/
 │   ├── tenant-context.ts # Multi-tenant context
 │   ├── client-ip.ts    # Trusted-proxy client IP resolution
 │   ├── rate-limiter.ts # Rate limiting
-│   ├── csrf.ts         # CSRF protection, security headers, request ID
 │   └── api-logger.ts   # Request/response logging
 ├── cron/               # Scheduled jobs (4 jobs + hourly cleanup)
 │   ├── index.ts        # Scheduler (leader-locked, Asia/Taipei)

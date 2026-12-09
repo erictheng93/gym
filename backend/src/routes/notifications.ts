@@ -1,11 +1,13 @@
+import { getStaffBranchIds } from '../middleware/staff-scope.js';
+import { pushService } from '../services/push.js';
+import { getSystemSettings } from '../services/system-settings.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, notifications, branches, members, employees } from '../db/index.js';
-import { eq, and, sql, desc, isNull, inArray } from 'drizzle-orm';
-import { requireAuth, requireTenant } from '../middleware/index.js';
+import { eq, and, or, sql, desc, isNull, inArray } from 'drizzle-orm';
+import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -59,7 +61,6 @@ const NOTIFICATION_ID_RETURNING = {
 
 // List notifications
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const user = c.get('user')!;
   const branchId = c.req.query('branchId');
   const unreadOnly = c.req.query('unreadOnly') === 'true';
@@ -67,7 +68,7 @@ app.get('/', async (c) => {
   const limit = Math.min(Number(c.req.query('limit')) || 20, 100);
   const offset = (page - 1) * limit;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({
       success: true,
@@ -159,9 +160,9 @@ app.get('/:id', async (c) => {
     .select(NOTIFICATION_DETAIL_JOIN_SELECT)
     .from(notifications)
     .innerJoin(branches, eq(notifications.branchId, branches.id))
-    .leftJoin(members, eq(notifications.targetMemberId, members.id))
-    .leftJoin(employees, eq(notifications.targetEmployeeId, employees.id))
-    .where(and(eq(notifications.id, id), eq(branches.tenantId, tenantId)))
+    .leftJoin(members, and(eq(notifications.targetMemberId, members.id), eq(members.branchId, notifications.branchId)))
+    .leftJoin(employees, and(eq(notifications.targetEmployeeId, employees.id), eq(employees.branchId, notifications.branchId)))
+    .where(and(eq(notifications.id, id), eq(branches.tenantId, tenantId), inArray(notifications.branchId, await getStaffBranchIds(c))))
     .limit(1);
 
   if (!result) {
@@ -206,33 +207,61 @@ const NOTIFICATION_RETURNING = {
 };
 
 // Create notification
-app.post('/', zValidator('json', createNotificationSchema), async (c) => {
-  const tenantId = c.get('tenantId')!;
+app.post('/', requireRole('admin', 'manager'), zValidator('json', createNotificationSchema), async (c) => {
   const data = c.req.valid('json');
 
   // Verify branch
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId)) {
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
-  const [newNotification] = await db.insert(notifications).values({
-    ...data,
-    expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
-  }).returning(NOTIFICATION_RETURNING);
+  const tenantId = c.get('tenantId')!;
+  const newNotification = await db.transaction(async tx => {
+    let recipientUserId: string | null = null;
+    if (data.targetMemberId) {
+      const [member] = await tx.select({ id: members.id }).from(members)
+        .where(and(eq(members.id, data.targetMemberId), eq(members.branchId, data.branchId), eq(members.tenantId, tenantId)))
+        .for('share');
+      if (!member) return null;
+    }
+    if (data.targetEmployeeId) {
+      const [employee] = await tx.select({ userId: employees.userId }).from(employees)
+        .where(and(eq(employees.id, data.targetEmployeeId), eq(employees.branchId, data.branchId),
+          or(eq(employees.tenantId, tenantId), isNull(employees.tenantId))))
+        .for('share');
+      if (!employee) return null;
+      recipientUserId = employee.userId;
+    }
+    const [row] = await tx.insert(notifications).values({
+      ...data, tenantId,
+      expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+    }).returning(NOTIFICATION_RETURNING);
+    return { row, recipientUserId };
+  });
+  if (!newNotification) return c.json({ success: false, error: '找不到此分店的收件人' }, 404);
 
+  const { recipientUserId, row } = newNotification;
+  if (recipientUserId && (!row.expiresAt || row.expiresAt > new Date())) {
+    try {
+      if ((await getSystemSettings(tenantId)).notificationSettings.pushEnabled) {
+        await pushService.sendToUser(recipientUserId, { title: data.title, body: data.message, data: { url: '/account/notifications' } });
+      }
+    } catch {
+      console.error('[Notifications] Could not deliver employee push', row.id);
+    }
+  }
   return c.json({
     success: true,
-    data: newNotification,
+    data: row,
   }, 201);
 });
 
 // Mark as read
 app.post('/:id/read', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '通知不存在' }, 404);
   }
@@ -256,11 +285,10 @@ app.post('/:id/read', async (c) => {
 
 // Mark all as read
 app.post('/read-all', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const user = c.get('user')!;
   const branchId = c.req.query('branchId');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({
       success: true,
@@ -310,9 +338,8 @@ app.post('/read-all', async (c) => {
 // Delete notification
 app.delete('/:id', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '通知不存在' }, 404);
   }
@@ -332,11 +359,10 @@ app.delete('/:id', async (c) => {
 
 // Get unread count
 app.get('/count/unread', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const user = c.get('user')!;
   const branchId = c.req.query('branchId');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({
       success: true,

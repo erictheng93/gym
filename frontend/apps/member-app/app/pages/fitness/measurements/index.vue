@@ -13,6 +13,8 @@ const { measurements, isLoading, fetchMeasurements, fetchStats, formatDate, dele
 const toast = useToast()
 
 // Period selection
+const { lastSyncAt } = useOfflineSync()
+watch(lastSyncAt, () => fetchMeasurements({ limit: 50 }))
 const selectedPeriod = ref<string>('30')
 
 // Load measurements on mount
@@ -41,7 +43,7 @@ const handleDelete = async () => {
 
   const result = await deleteMeasurement(id)
   if (result.success) {
-    toast.success('記錄已刪除')
+    toast.success(result.message || '記錄已刪除')
   } else {
     toast.error(result.message)
   }

@@ -143,7 +143,7 @@ export class AttendanceRepository implements IAttendanceRepository {
     return result.rows.map(mapDbToEntity)
   }
 
-  async findTodayByBranch(branchId?: string): Promise<IAttendanceRecord[]> {
+  async findTodayByBranch(branchId?: string, employeeId?: string): Promise<IAttendanceRecord[]> {
     const today = attendanceDay()
 
     let sql = `SELECT * FROM attendances WHERE attendance_date = $1`
@@ -154,6 +154,10 @@ export class AttendanceRepository implements IAttendanceRepository {
       params.push(branchId)
     }
 
+    if (employeeId) {
+      params.push(employeeId)
+      sql += ` AND employee_id = $${params.length}`
+    }
     sql += ` ORDER BY check_in DESC`
 
     const result = await query<DbAttendance>(sql, params)

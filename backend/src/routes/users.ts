@@ -1,10 +1,11 @@
+import { passwordLengthError } from '../services/login-policy.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
-import { Hono, Context, Next } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { Hono } from 'hono';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { hash } from '@node-rs/argon2';
-import { db, users, employees, branches, jobTitles, sessions } from '../db/index.js';
-import { eq, and, desc, sql, like } from 'drizzle-orm';
+import { db, users, employees, branches, jobTitles, USER_ROLE, STAFF_ROLES } from '../db/index.js';
+import { eq, and, desc, sql, like, count, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { lucia } from '../auth/lucia.js';
@@ -93,27 +94,23 @@ const USER_DELETE_SELECT = {
 app.use('*', requireAuth);
 app.use('*', requireTenant);
 
-// Require admin role for all user management operations
-const requireAdmin = async (c: Context<{ Variables: AuthVariables & TenantVariables }>, next: Next) => {
-  const user = c.get('user');
-  if (!user || !['admin', 'super_admin'].includes(user.role)) {
-    return c.json({ success: false, error: '需要管理員權限' }, 403);
-  }
+app.use('*', async (c, next) => {
+  if (c.get('user')?.role !== 'admin') return c.json({ success: false, error: '需要管理員權限' }, 403);
   return next();
-};
+});
 
-app.use('*', requireAdmin);
+const tenantStaff = (tenantId: string) => and(eq(users.tenantId, tenantId), inArray(users.role, [...STAFF_ROLES]));
 
 const createUserSchema = z.object({
   email: z.string().email('請輸入有效的電子郵件'),
   password: z.string().min(8, '密碼至少 8 個字元'),
-  role: z.enum(['admin', 'manager', 'coach', 'staff']),
+  role: z.enum(STAFF_ROLES),
   employeeId: z.string().uuid().optional().nullable(),
 });
 
 const updateUserSchema = z.object({
   email: z.string().email('請輸入有效的電子郵件').optional(),
-  role: z.enum(['admin', 'manager', 'coach', 'staff']).optional(),
+  role: z.enum(STAFF_ROLES).optional(),
   isActive: z.boolean().optional(),
   employeeId: z.string().uuid().optional().nullable(),
 });
@@ -149,14 +146,14 @@ app.get('/', async (c) => {
   const roleFilter = c.req.query('role');
   const activeFilter = c.req.query('isActive');
 
-  const conditions = [eq(users.tenantId, tenantId)];
+  const conditions = [tenantStaff(tenantId)];
 
   if (search) {
     conditions.push(like(users.email, `%${search}%`));
   }
 
-  if (roleFilter && ['super_admin', 'admin', 'manager', 'coach', 'staff'].includes(roleFilter)) {
-    conditions.push(eq(users.role, roleFilter as 'super_admin' | 'admin' | 'manager' | 'coach' | 'staff'));
+  if (roleFilter && z.enum(USER_ROLE).safeParse(roleFilter).success) {
+    conditions.push(eq(users.role, roleFilter as typeof USER_ROLE[number]));
   }
 
   if (activeFilter !== undefined) {
@@ -195,6 +192,12 @@ app.get('/', async (c) => {
   });
 });
 
+app.get('/role-counts', async (c) => {
+  const rows = await db.select({ role: users.role, total: count() }).from(users)
+    .where(tenantStaff(c.get('tenantId')!)).groupBy(users.role);
+  return c.json({ success: true, data: Object.fromEntries(rows.map(row => [row.role, row.total])) });
+});
+
 // Get user by ID
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
@@ -206,7 +209,7 @@ app.get('/:id', async (c) => {
     .leftJoin(employees, eq(users.employeeId, employees.id))
     .leftJoin(branches, eq(employees.branchId, branches.id))
     .leftJoin(jobTitles, eq(employees.jobTitleId, jobTitles.id))
-    .where(and(eq(users.id, id), eq(users.tenantId, tenantId)))
+    .where(and(eq(users.id, id), tenantStaff(tenantId)))
     .limit(1);
 
   if (!result) {
@@ -269,6 +272,8 @@ app.post('/', zValidator('json', createUserSchema), async (c) => {
     }
   }
 
+  const passwordError = await passwordLengthError(data.password, tenantId);
+  if (passwordError) return c.json({ success: false, error: passwordError }, 400);
   const passwordHash = await hash(data.password, {
     memoryCost: 19456,
     timeCost: 2,
@@ -309,82 +314,88 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     return c.json({ success: false, error: '無法停用自己的帳號' }, 400);
   }
 
-  const [existingUser] = await db
-    .select(USER_EXISTING_SELECT)
-    .from(users)
-    .where(and(eq(users.id, id), eq(users.tenantId, tenantId)))
-    .limit(1);
-
-  if (!existingUser) {
-    return c.json({ success: false, error: '使用者不存在' }, 404);
-  }
-
-  // Check email uniqueness if changing
-  if (data.email && data.email.toLowerCase() !== existingUser.email) {
-    const [emailExists] = await db
-      .select(USER_ID_SELECT)
+  const result = await db.transaction(async (tx) => {
+    const [existingUser] = await tx
+      .select(USER_EXISTING_SELECT)
       .from(users)
-      .where(eq(users.email, data.email.toLowerCase()))
-      .limit(1);
+      .where(and(eq(users.id, id), tenantStaff(tenantId)))
+      .limit(1).for('update');
 
-    if (emailExists) {
-      return c.json({ success: false, error: '此電子郵件已被使用' }, 400);
-    }
-  }
-
-  // Handle employee linking/unlinking
-  if (data.employeeId !== undefined) {
-    // Unlink old employee if any
-    if (existingUser.employeeId && existingUser.employeeId !== data.employeeId) {
-      await db.update(employees).set({
-        userId: null,
-        updatedAt: new Date(),
-      }).where(eq(employees.id, existingUser.employeeId));
+    if (!existingUser) {
+      return c.json({ success: false, error: '使用者不存在' }, 404);
     }
 
-    // Link new employee if provided
-    if (data.employeeId) {
-      const [employee] = await db
-        .select(EMPLOYEE_USER_SELECT)
-        .from(employees)
-        .where(and(eq(employees.id, data.employeeId), eq(employees.tenantId, tenantId)))
+    // Check email uniqueness if changing
+    if (data.email && data.email.toLowerCase() !== existingUser.email) {
+      const [emailExists] = await tx
+        .select(USER_ID_SELECT)
+        .from(users)
+        .where(eq(users.email, data.email.toLowerCase()))
         .limit(1);
 
-      if (!employee) {
-        return c.json({ success: false, error: '員工不存在' }, 400);
+      if (emailExists) {
+        return c.json({ success: false, error: '此電子郵件已被使用' }, 400);
       }
-
-      // Check if employee already has another user
-      if (employee.userId && employee.userId !== id) {
-        return c.json({ success: false, error: '此員工已有其他帳號' }, 400);
-      }
-
-      await db.update(employees).set({
-        userId: id,
-        updatedAt: new Date(),
-      }).where(eq(employees.id, data.employeeId));
     }
-  }
 
-  const [updatedUser] = await db
-    .update(users)
-    .set({
-      ...(data.email && { email: data.email.toLowerCase() }),
-      ...(data.role && { role: data.role }),
-      ...(data.isActive !== undefined && { isActive: data.isActive }),
-      ...(data.employeeId !== undefined && { employeeId: data.employeeId }),
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, id))
-    .returning(USER_RETURNING);
+    // Handle employee linking/unlinking
+    if (data.employeeId !== undefined) {
+      // Validate the new link before changing the previous one.
+      if (data.employeeId) {
+        const [employee] = await tx
+          .select(EMPLOYEE_USER_SELECT)
+          .from(employees)
+          .where(and(eq(employees.id, data.employeeId), eq(employees.tenantId, tenantId)))
+          .limit(1).for('update');
 
-  if (data.isActive !== undefined || data.employeeId !== undefined) await invalidateAuthChecks();
+        if (!employee) {
+          return c.json({ success: false, error: '員工不存在' }, 400);
+        }
+
+        // Check if employee already has another user
+        if (employee.userId && employee.userId !== id) {
+          return c.json({ success: false, error: '此員工已有其他帳號' }, 400);
+        }
+      }
+
+      // Unlink old employee if any
+      if (existingUser.employeeId && existingUser.employeeId !== data.employeeId) {
+        await tx.update(employees).set({
+          userId: null,
+          updatedAt: new Date(),
+        }).where(eq(employees.id, existingUser.employeeId));
+      }
+
+      if (data.employeeId) {
+        await tx.update(employees).set({
+          userId: id,
+          updatedAt: new Date(),
+        }).where(eq(employees.id, data.employeeId));
+      }
+    }
+
+    const [updatedUser] = await tx
+      .update(users)
+      .set({
+        ...(data.email && { email: data.email.toLowerCase() }),
+        ...(data.role && { role: data.role }),
+        ...(data.isActive !== undefined && { isActive: data.isActive }),
+        ...(data.employeeId !== undefined && { employeeId: data.employeeId }),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(users.id, id), tenantStaff(tenantId)))
+      .returning(USER_RETURNING);
+    return c.json({ success: true, data: updatedUser });
+  });
+  if (result.status !== 200) return result;
+
+  if (data.isActive !== undefined || data.employeeId !== undefined || data.role !== undefined) await invalidateAuthChecks();
   // Invalidate sessions if user is deactivated
   if (data.isActive === false) {
     await lucia.invalidateUserSessions(id);
   }
 
-  return c.json({ success: true, data: updatedUser });
+  return result;
 });
 
 // Reset user password (admin action)
@@ -393,16 +404,8 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
   const tenantId = c.get('tenantId')!;
   const { newPassword } = c.req.valid('json');
 
-  const [existingUser] = await db
-    .select(USER_ID_SELECT)
-    .from(users)
-    .where(and(eq(users.id, id), eq(users.tenantId, tenantId)))
-    .limit(1);
-
-  if (!existingUser) {
-    return c.json({ success: false, error: '使用者不存在' }, 404);
-  }
-
+  const passwordError = await passwordLengthError(newPassword, tenantId);
+  if (passwordError) return c.json({ success: false, error: passwordError }, 400);
   const passwordHash = await hash(newPassword, {
     memoryCost: 19456,
     timeCost: 2,
@@ -410,11 +413,12 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
     parallelism: 1,
   });
 
-  await db.update(users).set({
+  const [updated] = await db.update(users).set({
     tokenVersion: sql`${users.tokenVersion} + 1`,
     passwordHash,
     updatedAt: new Date(),
-  }).where(eq(users.id, id));
+  }).where(and(eq(users.id, id), tenantStaff(tenantId))).returning(USER_ID_SELECT);
+  if (!updated) return c.json({ success: false, error: '使用者不存在' }, 404);
   await invalidateAuthChecks();
   await lucia.invalidateUserSessions(id);
 
@@ -432,30 +436,15 @@ app.delete('/:id', async (c) => {
     return c.json({ success: false, error: '無法刪除自己的帳號' }, 400);
   }
 
-  const [existingUser] = await db
-    .select(USER_DELETE_SELECT)
-    .from(users)
-    .where(and(eq(users.id, id), eq(users.tenantId, tenantId)))
-    .limit(1);
-
-  if (!existingUser) {
-    return c.json({ success: false, error: '使用者不存在' }, 404);
-  }
-
-  // Unlink employee and delete sessions in parallel
-  await Promise.all([
-    existingUser.employeeId
-      ? db.update(employees).set({
-          userId: null,
-          updatedAt: new Date(),
-        }).where(eq(employees.id, existingUser.employeeId))
-      : Promise.resolve(),
-    db.delete(sessions).where(eq(sessions.userId, id)),
-  ]);
-
-  // Delete user
-  await db.delete(users).where(eq(users.id, id));
-
+  const deleted = await db.transaction(async (tx) => {
+    const target = and(eq(users.id, id), tenantStaff(tenantId));
+    const [existingUser] = await tx.select(USER_DELETE_SELECT).from(users).where(target).for('update');
+    if (!existingUser) return false;
+    await tx.update(employees).set({ userId: null, updatedAt: new Date() }).where(eq(employees.userId, id));
+    await tx.delete(users).where(target); // Sessions cascade on delete.
+    return true;
+  });
+  if (!deleted) return c.json({ success: false, error: '使用者不存在' }, 404);
   await invalidateAuthChecks();
   return c.json({ success: true, message: '使用者已刪除' });
 });

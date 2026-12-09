@@ -199,7 +199,6 @@ const handleSubmit = async () => {
             :label="MESSAGES.FORM.PHONE"
             type="tel"
             placeholder="0912345678"
-            :required="true"
             :error="errors.phone"
           />
 

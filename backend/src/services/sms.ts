@@ -59,8 +59,12 @@ interface UsageStatsResult {
 type SmsNotificationType =
   | 'otp'
   | 'booking_confirmation'
+  | 'booking_reminder'
+  | 'contract_expiry'
   | 'booking_reminder_24h'
   | 'booking_reminder_2h'
+  | 'contract_expiry_30d'
+  | 'contract_expiry_14d'
   | 'contract_expiry_7d'
   | 'contract_expiry_3d'
   | 'contract_expiry_1d'
@@ -295,6 +299,7 @@ export async function sendSms(options: SendSmsOptions): Promise<SmsResult> {
     });
 
     const response = await fetch(`${branchConfig.apiUrl}?${params.toString()}`, {
+      signal: AbortSignal.timeout(10_000),
       method: 'POST',
     });
 
@@ -305,7 +310,6 @@ export async function sendSms(options: SendSmsOptions): Promise<SmsResult> {
     await logSmsMessage({
       memberId,
       branchId,
-      phoneNumber: normalizedPhone,
       notificationType: type,
       messageContent: loggedMessageContent(type, data, message),
       characterCount: charCount,
@@ -319,14 +323,14 @@ export async function sendSms(options: SendSmsOptions): Promise<SmsResult> {
     });
 
     if (!result.success) {
-      console.error('[SMSService] Send failed:', result);
+      console.error('[SMSService] Send failed');
       return {
         success: false,
         error: result.error || `Mitake error: ${result.statuscode}`,
       };
     }
 
-    console.log(`[SMSService] SMS sent to ${normalizedPhone}: ${type} (${segmentCount} segments)`);
+    console.log(`[SMSService] SMS sent: ${type} (${segmentCount} segments)`);
     return {
       success: true,
       msgid: result.msgid || undefined,
@@ -334,14 +338,13 @@ export async function sendSms(options: SendSmsOptions): Promise<SmsResult> {
       cost: totalCost,
     };
 
-  } catch (error) {
-    console.error('[SMSService] Send error:', error);
+  } catch {
+    console.error('[SMSService] Send error');
 
     // Log failure
     await logSmsMessage({
       memberId,
       branchId,
-      phoneNumber: normalizedPhone,
       notificationType: type,
       messageContent: loggedMessageContent(type, data, buildSmsMessage(type, data)),
       characterCount: 0,
@@ -351,7 +354,7 @@ export async function sendSms(options: SendSmsOptions): Promise<SmsResult> {
       referenceId,
     });
 
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    return { success: false, error: 'SMS service error' };
   }
 }
 
@@ -370,14 +373,19 @@ export function buildSmsMessage(type: SmsNotificationType, data: Record<string, 
     booking_confirmation: () =>
       `【Gym Nexus】${data.memberName || ''}您好，已為您預約 ${data.sessionDate} ${data.startTime} 的${data.className}課程。`,
 
+    booking_reminder: () => `【Gym Nexus】${data.message}`,
+    contract_expiry: () => `【Gym Nexus】${data.message}`,
+
     booking_reminder_24h: () =>
-      `【Gym Nexus】提醒您，明天 ${data.startTime} 有${data.className}課程。地點：${data.branchName}`,
+      `【Gym Nexus】提醒您，${data.startTime} 有${data.className}課程。地點：${data.branchName}`,
 
     booking_reminder_2h: () =>
-      `【Gym Nexus】${data.className}課程將在2小時後開始，請準時出席！`,
+      `【Gym Nexus】${data.className}課程將於 ${data.startTime} 開始，請準時出席！`,
 
+    contract_expiry_30d: () => `【Gym Nexus】您的會籍將於 ${data.endDate} 到期，請洽櫃台續約。`,
+    contract_expiry_14d: () => `【Gym Nexus】您的會籍將於 ${data.endDate} 到期，請洽櫃台續約。`,
     contract_expiry_7d: () =>
-      `【Gym Nexus】您的會籍將於7天後到期，請盡快續約以享優惠！`,
+      `【Gym Nexus】您的會籍將於 ${data.endDate || '7天後'} 到期，請盡快續約以享優惠！`,
 
     contract_expiry_3d: () =>
       `【Gym Nexus】您的會籍將於3天後到期，續約優惠即將截止！`,
@@ -562,7 +570,6 @@ function getMitakeErrorMessage(statuscode: string): string {
 async function logSmsMessage(options: {
   memberId?: string;
   branchId?: string;
-  phoneNumber: string;
   notificationType: string;
   messageContent: string;
   characterCount: number;
@@ -578,7 +585,7 @@ async function logSmsMessage(options: {
     await db.insert(smsLogs).values({
       memberId: options.memberId || null,
       branchId: options.branchId || null,
-      phoneNumber: options.phoneNumber,
+      phoneNumber: '[redacted]',
       notificationType: options.notificationType,
       messageContent: options.messageContent,
       characterCount: options.characterCount,
@@ -591,8 +598,8 @@ async function logSmsMessage(options: {
       referenceType: options.referenceType || null,
       referenceId: options.referenceId || null,
     });
-  } catch (error) {
-    console.error('[SMSService] Log error:', error);
+  } catch {
+    console.error('[SMSService] Log error');
   }
 }
 
@@ -616,7 +623,7 @@ export async function checkBalance(branchId?: string): Promise<BalanceResult> {
     });
 
     const response = await fetch(
-      `https://smsapi.mitake.com.tw/api/mtk/SmQuery?${params.toString()}`
+      `https://smsapi.mitake.com.tw/api/mtk/SmQuery?${params.toString()}`, { signal: AbortSignal.timeout(10_000) }
     );
 
     const text = await response.text();
@@ -644,8 +651,8 @@ export async function checkBalance(branchId?: string): Promise<BalanceResult> {
       error: 'Unable to parse balance response',
     };
 
-  } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+  } catch {
+    return { success: false, error: 'SMS service error' };
   }
 }
 
@@ -709,8 +716,8 @@ export async function getUsageStats(
       },
     };
 
-  } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+  } catch {
+    return { success: false, error: 'SMS service error' };
   }
 }
 

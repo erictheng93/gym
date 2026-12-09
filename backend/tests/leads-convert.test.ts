@@ -36,6 +36,18 @@ describe('POST /api/leads/:id/convert', () => {
     await cleanupTestFixtures();
   });
 
+  it('rejects a two-digit lead phone on both create and edit', async () => {
+    const create = await authRequest('/api/leads', {
+      method: 'POST', token,
+      body: JSON.stringify({ fullName: 'Invalid Phone', phone: '12', branchId: TEST_BRANCH_ID }),
+    });
+    expect(create.status).toBe(400);
+    const edit = await authRequest(`/api/leads/${LEAD_ID}`, {
+      method: 'PATCH', token, body: JSON.stringify({ phone: '12' }),
+    });
+    expect(edit.status).toBe(400);
+  });
+
   it('exports selected leads and preserves the stage and source labels', async () => {
     const res = await authRequest(`/api/leads/export?ids=${LEAD_ID}`, { token });
     const csv = await res.text();

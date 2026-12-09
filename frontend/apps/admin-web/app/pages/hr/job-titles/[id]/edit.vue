@@ -5,8 +5,8 @@
  * 修改職位名稱與權限設定
  */
 import { MESSAGES } from '~/constants'
-import { PERMISSION_MODULES, createEmptyPermissions, createFullPermissions } from '~/constants/permissions'
-import { HR_ADMIN_ROLES } from '~/composables/hr/useHrAccess'
+import { useHrAccess } from '~/composables/hr/useHrAccess'
+import { PERMISSION_MODULES, createEmptyPermissions, createFullPermissions, editablePermissions } from '~/constants/permissions'
 
 definePageMeta({
   middleware: 'auth'
@@ -18,9 +18,7 @@ const { getJobTitle, updateJobTitle } = useJobTitles()
 
 const jobTitleId = computed(() => route.params.id as string)
 
-// Backend: only super_admin / admin may send permissionsConfig
-const { user } = useAuth()
-const canEditPermissions = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
+const { canManageTitles } = useHrAccess()
 
 // Form state
 const isLoading = ref(true)
@@ -44,13 +42,7 @@ const loadJobTitle = async () => {
     form.name = jobTitle.name
     // the API sends camelCase `permissionsConfig`; overlay it on the full module list so every checkbox has a slot
     const saved = jobTitle.permissionsConfig ?? {}
-    const merged = createEmptyPermissions()
-    for (const [moduleKey, actions] of Object.entries(saved) as [string, unknown][]) {
-      if (actions && typeof actions === 'object') {
-        merged[moduleKey] = { ...merged[moduleKey], ...actions } as typeof merged[string]
-      }
-    }
-    form.permissions_config = merged
+    form.permissions_config = editablePermissions(saved)
   } catch (error) {
     console.error('Failed to load job title:', error)
     useToast().error(MESSAGES.ERRORS.JOB_TITLE_FETCH_FAILED)
@@ -133,7 +125,7 @@ const handleSubmit = async () => {
     // updateJobTitle toasts the backend's reason and returns null on failure
     const updated = await updateJobTitle(jobTitleId.value, {
       name: form.name.trim(),
-      ...(canEditPermissions.value ? { permissionsConfig: form.permissions_config } : {})
+      permissionsConfig: form.permissions_config
     })
     if (!updated) return
     useToast().success(MESSAGES.SUCCESS.JOB_TITLE_UPDATED)
@@ -145,7 +137,7 @@ const handleSubmit = async () => {
 
 // Initial load
 onMounted(() => {
-  loadJobTitle()
+  if (canManageTitles.value) loadJobTitle()
 })
 
 // 權限矩陣：欄為共通動詞，缺少的動作以「—」佔位
@@ -178,7 +170,8 @@ const selectedCount = computed(() =>
 </script>
 
 <template>
-  <div class="page fp">
+  <div v-if="!canManageTitles" class="page"><p>僅總部管理員可管理職位</p></div>
+  <div v-else class="page fp">
     <!-- Loading State -->
     <template v-if="isLoading">
       <header class="page-header">
@@ -229,26 +222,25 @@ const selectedCount = computed(() =>
             <div>
               <h2 class="form-section__title">權限設定</h2>
               <p class="form-section__desc ro__desc">依模組勾選可執行的動作，或使用快速套用。</p>
-              <p v-if="!canEditPermissions" class="field__hint">僅管理員可調整權限</p>
             </div>
             <span class="sum">已選 <b>{{ selectedCount }}</b> / {{ totalPermissions }} 項</span>
           </div>
 
           <!-- Quick Presets -->
           <div class="chips presets">
-            <button type="button" class="chip" :disabled="!canEditPermissions" @click="applyFullAccess">
+            <button type="button" class="chip" @click="applyFullAccess">
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
               全部權限
             </button>
-            <button type="button" class="chip" :disabled="!canEditPermissions" @click="applyReadOnly">
+            <button type="button" class="chip" @click="applyReadOnly">
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" />
               </svg>
               僅檢視
             </button>
-            <button type="button" class="chip" :disabled="!canEditPermissions" @click="clearAllPermissions">
+            <button type="button" class="chip" @click="clearAllPermissions">
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" />
               </svg>
@@ -281,7 +273,6 @@ const selectedCount = computed(() =>
                         :aria-label="`${module.label} 全選`"
                         :checked="isModuleFullyEnabled(module.key)"
                         :indeterminate="isModulePartiallyEnabled(module.key)"
-                        :disabled="!canEditPermissions"
                         @change="toggleModuleAll(module.key, ($event.target as HTMLInputElement).checked)"
                       >
                       <svg v-if="isModulePartiallyEnabled(module.key)" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="5" x2="19" y1="12" y2="12" /></svg>
@@ -299,7 +290,6 @@ const selectedCount = computed(() =>
                         type="checkbox"
                         :aria-label="findAction(module, col.key)?.label"
                         data-testid="action-checkbox"
-                        :disabled="!canEditPermissions"
                         :checked="isChecked(module.key, col.key)"
                         @change="setChecked(module.key, col.key, ($event.target as HTMLInputElement).checked)"
                       >

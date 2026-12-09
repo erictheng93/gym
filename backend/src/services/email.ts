@@ -15,6 +15,10 @@ class EmailService {
   constructor() {
     if (process.env.SMTP_HOST) {
       this.transporter = nodemailer.createTransport({
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 10_000,
+        dnsTimeout: 10_000,
         host: process.env.SMTP_HOST,
         port: Number(process.env.SMTP_PORT) || 587,
         secure: process.env.SMTP_SECURE === 'true',
@@ -114,7 +118,7 @@ class EmailService {
             <p><strong>時間：</strong>${escapeHtml(time)}</p>
             <p><strong>地點：</strong>${escapeHtml(branchName)}</p>
           </div>
-          <p>請準時出席，如需取消請提前 2 小時操作。</p>
+          <p>請準時出席，如需取消，可在會員 App 取消預約，不扣堂。</p>
         </div>
       `,
     });

@@ -28,7 +28,9 @@
 
    許多斷言依賴 seed 資料（例如會員 `趙小明` / `MEM001`、方案、合約）。請使用剛 seed 過的資料庫。
 
-2. 安裝瀏覽器：`cd frontend && bunx playwright install chromium`
+2. 營收流程需要可寫入的 S3 相容 bucket。CI 會啟動 MinIO 並建立 `gym-nexus-files`。本機可沿用 CI 的容器指令，並在啟動後端時設定 `S3_COMPATIBLE_ENDPOINT=http://127.0.0.1:29000`、`R2_ACCESS_KEY_ID=gym-e2e` 和 `R2_SECRET_ACCESS_KEY=gym-e2e-password`。
+3. 教練點名會建立並清除自己的場次資料。請讓 Playwright 的 `DATABASE_URL` 指向後端使用的同一個測試資料庫。營收流程會建立會員、合約和付款，請使用可丟棄的測試資料庫。
+4. 安裝瀏覽器：`cd frontend && bunx playwright install chromium`
 
 三個前端 dev server 由 `playwright.config.ts` 的 `webServer` 自動啟動；若已在執行則直接沿用。
 
@@ -49,7 +51,7 @@ bun run test:e2e                          # 全部
 bunx playwright test --project=admin-web  # 單一應用
 bunx playwright test e2e/01-auth-flow.spec.ts
 bun run test:e2e:ui                       # UI 模式除錯
-bunx playwright test --list               # 只檢查能否解析
+bunx playwright test --list               # 列出目前測試數與檔案數
 bunx playwright show-report
 ```
 
@@ -61,7 +63,7 @@ bunx playwright show-report
 `test-results/`（含 trace 與 `backend.log`）為 artifact：`gh run download <run-id>`。
 
 - `E2E_APPS`（逗號分隔）決定 `webServer` 啟動哪些 dev server，未設定時三個都啟動。
-- `RELAX_RATE_LIMITS=true`：整套測試約登入 50 次，正式環境的登入限制（15 分鐘 5 次）會鎖住；
+- `RELAX_RATE_LIMITS=true`：同一輪測試會重複登入，請在測試環境放寬正式環境的登入頻率限制；
   `NODE_ENV=production` 時此變數無效。
 
 ### member-app 使用的會員 API
@@ -77,14 +79,9 @@ bunx playwright show-report
 | 課程預約 | `GET /api/member/classes/sessions`、`GET/POST /api/member/bookings`、`DELETE /api/member/bookings/:id` |
 | 我的合約 | `GET /api/member/contracts`（唯讀；暫停／恢復請洽櫃檯，#121） |
 
-seed 沒有課程場次與預約，所以 booking spec 只檢查空狀態；預約規則（容量／候補、需有效合約、上課簽到時才扣堂數）由後端測試 `backend/tests/member-app-endpoints.test.ts` 涵蓋。
+約課案例使用種子資料或測試自行建立的場次。容量、候補、合約資格與點名扣堂也有後端整合測試。
 
-### 已知的 production bug（`test.fail()`）
-
-下列測試以 `test.fail()` 標記：測試照常執行，且必須失敗；bug 修好後 Playwright 會回報
-「expected to fail」，屆時移除標記即可。
-
-目前沒有以 `test.fail()` 標記的測試。
+使用 `bunx playwright test --list` 查詢目前的案例與檔案數，可加上 `--project=<app>` 篩選。執行結果與瀏覽器錄製資料以 Playwright 報告為準。
 
 ## 撰寫原則
 

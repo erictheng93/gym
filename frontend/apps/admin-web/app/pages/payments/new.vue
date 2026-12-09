@@ -58,7 +58,9 @@ const memberCode = (m?: MemberOption) => m?.memberCode ?? m?.member_code ?? ''
 
 const { members, query: memberQuery, loadOptions } = useMemberPicker(() => form.memberId)
 const selectedMember = computed(() => (members.value as MemberOption[]).find(m => m.id === form.memberId))
-const selectedContract = computed(() => memberContracts.value.find(c => c.id === form.contractId))
+const availableContracts = computed(() => memberContracts.value.filter(contract =>
+  contract.status === 'ACTIVE' && (form.paymentType === 'REFUND' || contract.paidAmount < contract.totalAmount)))
+const selectedContract = computed(() => availableContracts.value.find(c => c.id === form.contractId))
 const remainingAmount = (c: PayableContract) => Math.max(c.totalAmount - c.paidAmount, 0)
 
 const loadMemberContracts = async (memberId: string) => {
@@ -66,8 +68,8 @@ const loadMemberContracts = async (memberId: string) => {
   if (form.memberId !== memberId) return
   memberContracts.value = rows
   // keep a preset contract (?contract=) only when it belongs to this member
-  if (!memberContracts.value.some(c => c.id === form.contractId)) {
-    form.contractId = memberContracts.value.length === 1 ? memberContracts.value[0]!.id : ''
+  if (!availableContracts.value.some(c => c.id === form.contractId)) {
+    form.contractId = availableContracts.value.length === 1 ? availableContracts.value[0]!.id : ''
   }
 }
 
@@ -75,7 +77,8 @@ const loadMemberContracts = async (memberId: string) => {
 watch(() => form.memberId, (memberId) => loadMemberContracts(memberId))
 
 // 當選擇合約時：收款預設帶入尚未付清的金額，分店預設為合約分店
-watch(() => form.contractId, () => {
+watch([() => form.contractId, () => form.paymentType], () => {
+  if (!selectedContract.value) form.contractId = ''
   const contract = selectedContract.value
   if (!contract) return
   if (form.paymentType === 'INCOME') form.amount = remainingAmount(contract)
@@ -217,16 +220,16 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
                 v-model="form.contractId"
                 class="select"
                 :class="{ 'input--invalid': errors.contractId }"
-                :disabled="!form.memberId || memberContracts.length === 0"
+                :disabled="!form.memberId || availableContracts.length === 0"
               >
                 <option value="">{{ PAGES.PAYMENTS.SELECT_CONTRACT_PLACEHOLDER }}</option>
-                <option v-for="contract in memberContracts" :key="contract.id" :value="contract.id">
+                <option v-for="contract in availableContracts" :key="contract.id" :value="contract.id">
                   {{ contract.contractNo }} - {{ contract.plan?.name }} ({{ formatCurrency(contract.totalAmount) }})
                 </option>
               </select>
               <span v-if="errors.contractId" class="field__error">{{ errors.contractId }}</span>
               <span v-else-if="!form.memberId" class="field__hint">{{ PAGES.PAYMENTS.SELECT_MEMBER_FIRST }}</span>
-              <span v-else-if="memberContracts.length === 0" class="field__hint">{{ PAGES.PAYMENTS.NO_MEMBER_CONTRACTS }}</span>
+              <span v-else-if="availableContracts.length === 0" class="field__hint">{{ PAGES.PAYMENTS.NO_MEMBER_CONTRACTS }}</span>
             </div>
           </div>
 

@@ -1,9 +1,11 @@
+import { digest, jwk, key, mockProvider } from './oauth-provider-fixture.js';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { generateKeyPair, SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, tenants, branches, members, memberSocialAccounts } from '../src/db/index.js';
-import { generateMemberTokens } from '../src/services/member-jwt.js';
+import { generateMemberTokens, oauthCodeVerifier } from '../src/services/member-jwt.js';
 
 // OAuth state: link states are bound to the authenticated member, provider,
 // a 10 minute lifetime and a single use (account-linking CSRF), and the login
@@ -34,6 +36,7 @@ beforeAll(async () => {
   process.env.GOOGLE_CLIENT_ID = 'test-client';
   process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
   process.env.LINE_CHANNEL_ID = 'test-line';
+  process.env.APPLE_CLIENT_ID = 'test-apple';
   await db.insert(tenants).values({ id: T, name: 'State Gym', slug: `state-${suffix}`, email: `s-${suffix}@test.test` });
   await db.insert(branches).values({ id: B, name: 'State 店', code: 'ST', tenantId: T });
   await db.insert(members).values([
@@ -55,12 +58,6 @@ afterAll(async () => {
   await db.delete(tenants).where(inArray(tenants.id, [T]));
 });
 
-const mockProvider = (userId: string) =>
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
-    String(input).includes('token')
-      ? new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }), { status: 200 })
-      : new Response(JSON.stringify({ id: userId, email: 'x@x.test', name: 'G' }), { status: 200 }));
-
 describe('POST /api/member/oauth/link state', () => {
   it('link-init requires a member session', async () => {
     expect((await app.request('/api/member/oauth/google/link-init')).status).toBe(401);
@@ -71,6 +68,9 @@ describe('POST /api/member/oauth/link state', () => {
     const res = await link(tokenA, { state: await getState('google', tokenA) });
     expect(res.status).toBe(200);
     expect((await res.json()).success).toBe(true);
+    const [saved] = await db.select().from(memberSocialAccounts).where(inArray(memberSocialAccounts.memberId, [A]));
+    expect(saved.accessToken).toBeNull();
+    expect(saved.refreshToken).toBeNull();
   });
 
   it('refuses a missing or invented state without calling the provider', async () => {
@@ -160,7 +160,35 @@ describe('POST /api/member/oauth/:provider/callback state', () => {
     expect(provider).not.toHaveBeenCalled();
     const results = await Promise.all([callback(original), callback(original)]);
     expect(results.map(result => result.status).sort()).toEqual([200, 400]);
-    expect(provider).toHaveBeenCalledTimes(2); // token exchange and user info for the winner
+    const successful = results.find(result => result.status === 200)!;
+    expect(await successful.text()).not.toContain('provider-private');
+    const authorize = new URL(original.authUrl).searchParams;
+    const verifier = oauthCodeVerifier(original.state);
+    expect(authorize.get('nonce')).toBe(digest('oauth-nonce:' + verifier));
+    expect(authorize.get('code_challenge')).toBe(digest(verifier));
+    expect(authorize.get('code_challenge_method')).toBe('S256');
+    const exchange = provider.mock.calls.filter(([url]) => String(url).endsWith('/token'));
+    expect(exchange).toHaveLength(1);
+    expect(new URLSearchParams(String(exchange[0][1]?.body)).get('code_verifier')).toBe(verifier);
+  });
+
+  it.each(['valid', 'signature', 'issuer', 'audience', 'nonce', 'expired'])('checks Apple token %s', async variant => {
+    const start = await init('apple');
+    const nonce = new URL(start.authUrl).searchParams.get('nonce');
+    const signer = variant === 'signature' ? await generateKeyPair('RS256') : key;
+    const token = await new SignJWT({ nonce: variant === 'nonce' ? 'wrong' : nonce })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test' }).setSubject('apple-user')
+      .setIssuer(variant === 'issuer' ? 'wrong' : 'https://appleid.apple.com')
+      .setAudience(variant === 'audience' ? 'wrong' : 'test-apple')
+      .setIssuedAt().setExpirationTime(variant === 'expired' ? 1 : '5m').sign(signer.privateKey);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => Response.json(
+      String(input).endsWith('/auth/keys') ? { keys: [jwk] } : { id_token: token },
+    ));
+    const response = await app.request('/api/member/oauth/apple/callback', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...start, code: 'apple-code' }),
+    });
+    expect(response.status).toBe(variant === 'valid' ? 200 : 400);
   });
 
   it('refuses to initiate a redirect that would lose the originating browser storage', async () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePasswordMinimum } from '../../composables/usePasswordMinimum'
 /**
  * 重置密碼頁面
  *
@@ -13,6 +14,7 @@ const { resetPassword } = useMemberAuth()
 const route = useRoute()
 
 const token = computed(() => route.query.token as string)
+const minimum = usePasswordMinimum(token)
 const password = ref('')
 const confirmPassword = ref('')
 const showPassword = ref(false)
@@ -27,7 +29,7 @@ const passwordStrength = computed(() => {
   if (!pwd) return { level: 0, text: '' }
 
   let score = 0
-  if (pwd.length >= 8) score++
+  if (pwd.length >= minimum.value) score++
   if (pwd.length >= 12) score++
   if (/\d/.test(pwd)) score++
   if (/[a-z]/.test(pwd) && /[A-Z]/.test(pwd)) score++
@@ -56,13 +58,18 @@ const handleSubmit = async () => {
     return
   }
 
-  if (password.value.length < 8) {
-    error.value = '密碼至少需要 8 個字元'
+  if (password.value.length < minimum.value || password.value.length > 72) {
+    error.value = `密碼長度需為 ${minimum.value}–72 個字元`
     return
   }
 
   if (!/\d/.test(password.value)) {
     error.value = '密碼需要包含至少一個數字'
+    return
+  }
+
+  if (!/[a-z]/.test(password.value) || !/[A-Z]/.test(password.value)) {
+    error.value = '密碼需要包含大小寫英文字母'
     return
   }
 
@@ -73,7 +80,7 @@ const handleSubmit = async () => {
 
   isLoading.value = true
 
-  const result = await resetPassword(token.value, password.value)
+  const result = await resetPassword(token.value, password.value, confirmPassword.value)
 
   isLoading.value = false
 
@@ -126,7 +133,7 @@ const handleSubmit = async () => {
               v-model="password"
               class="input"
               :type="showPassword ? 'text' : 'password'"
-              placeholder="至少 8 個字元"
+              :placeholder="`${minimum}–72 個字元`"
               autocomplete="new-password"
             >
             <button type="button" class="trail" :aria-label="showPassword ? '隱藏密碼' : '顯示密碼'" @click="showPassword = !showPassword">
@@ -144,8 +151,9 @@ const handleSubmit = async () => {
           </div>
 
           <div class="reqs">
-            <span class="req" :class="{ met: password.length >= 8 }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>至少 8 個字元</span>
+            <span class="req" :class="{ met: password.length >= minimum && password.length <= 72 }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>{{ minimum }}–72 個字元</span>
             <span class="req" :class="{ met: /\d/.test(password) }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 6-11 11-5-5" /></svg>包含數字</span>
+            <span class="req" :class="{ met: /[a-z]/.test(password) && /[A-Z]/.test(password) }">包含大小寫英文字母</span>
           </div>
         </div>
 

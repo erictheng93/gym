@@ -1,11 +1,13 @@
+import { mobilePhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
+import { normalizedPhoneSql } from '../utils/phone.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, otpTokens, otpSendLogs, members, branches, tenants } from '../db/index.js';
 import { eq, ne, and, asc, inArray, sql, type SQL } from 'drizzle-orm';
 import { rateLimiter, limitMax, getClientIp, isPublicAddress } from '../middleware/index.js';
-import { memberJwtService } from '../services/member-jwt.js';
+import { memberJwtService, phoneLogIdentifier } from '../services/member-jwt.js';
 import { emailService } from '../services/email.js';
 import { smsService } from '../services/sms.js';
 import {
@@ -127,8 +129,7 @@ const otpVerifyRateLimiter = rateLimiter({
 const otpIdentifierSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('phone'),
-    identifier: z.string().trim().regex(/^09\d{2}[- ]?\d{3}[- ]?\d{3}$/, '請輸入有效的手機號碼')
-      .transform(phone => phone.replace(/[- ]/g, '')),
+    identifier: mobilePhoneSchema,
   }),
   z.object({
     type: z.literal('email'),
@@ -172,14 +173,14 @@ function otpClientIp(c: Context): string | undefined {
 
 function memberIdentifierMatches(type: 'phone' | 'email', identifier: string) {
   return type === 'phone'
-    ? eq(sql`translate(${members.phone}, '- ', '')`, identifier)
+    ? eq(normalizedPhoneColumn, identifier)
     : eq(sql`lower(${members.email})`, identifier);
 }
 
 function tokenIdentifierMatches(type: 'phone' | 'email', identifier: string) {
   // Pending phone tokens issued before normalization may still contain separators.
   return type === 'phone'
-    ? eq(sql`translate(${otpTokens.identifier}, '- ', '')`, identifier)
+    ? eq(normalizedPhoneSql(otpTokens.identifier), identifier)
     : eq(sql`lower(${otpTokens.identifier})`, identifier);
 }
 
@@ -240,7 +241,7 @@ app.post(
     // member lookup, so the answer does not reveal whether the number exists)
     if (type === 'phone' && !otpDevMode() && !(await smsService.isAnySmsConfigured())) {
       await db.insert(otpSendLogs).values({
-        identifier,
+        identifier: type === 'phone' ? phoneLogIdentifier(identifier) : identifier,
         identifierType: type,
         ipAddress,
         success: false,
@@ -255,7 +256,7 @@ app.post(
     // But only send OTP if a usable member exists
     if (candidates.length === 0) {
       await db.insert(otpSendLogs).values({
-        identifier,
+        identifier: type === 'phone' ? phoneLogIdentifier(identifier) : identifier,
         identifierType: type,
         ipAddress,
         success: false,
@@ -316,7 +317,7 @@ app.post(
 
     // Log send attempt
     await db.insert(otpSendLogs).values({
-      identifier,
+      identifier: type === 'phone' ? phoneLogIdentifier(identifier) : identifier,
       identifierType: type,
       ipAddress,
       success: sendSuccess,

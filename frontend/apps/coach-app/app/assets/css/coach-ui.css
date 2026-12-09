@@ -6,6 +6,8 @@
 .tone-rose { background: linear-gradient(180deg, #ffd6d2 0%, #ffecea 100%); color: #92403a; }
 .tone-gray { background: linear-gradient(180deg, #e6e6eb 0%, #f2f2f6 100%); color: #5f5f66; }
 
+a.list-row--interactive { color: var(--color-accent); text-decoration: none; }
+
 .btn-xl { height: 52px; padding: 0 24px; font-size: 16px; }
 
 .sec { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 0 12px; }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mockFetchInstance, mockHandleError, mockGlobalFetch } from '@test/setup'
 import { usePayments, normalizePayment, type ApiPayment } from './usePayments'
 import { MESSAGES } from '~/constants'
+import { createPaymentSchema } from '../../../../../backend/src/api-contracts/admin-writes'
 
 // =============================================================================
 // Fixtures in the exact wire format of backend/src/routes/payments.ts:
@@ -206,6 +207,7 @@ describe('usePayments', () => {
       const [endpoint, options] = lastCall()
       expect(endpoint).toBe('/payments')
       expect(options.method).toBe('POST')
+      expect(createPaymentSchema.parse(options.body)).toEqual(options.body)
       expect(options.body).toEqual({
         contractId: input.contractId,
         memberId: input.memberId,
@@ -226,6 +228,7 @@ describe('usePayments', () => {
       await createPayment({ ...input, paymentType: 'REFUND', paymentDate: undefined, notes: '退費' })
 
       expect(lastCall()[1].body).toEqual(expect.objectContaining({ paymentType: 'REFUND', notes: '退費' }))
+      expect(createPaymentSchema.parse(lastCall()[1].body)).toEqual(lastCall()[1].body)
       expect(lastCall()[1].body).not.toHaveProperty('paymentDate')
     })
 

@@ -2,13 +2,14 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { lucia } from '../src/auth/lucia.js';
-import { db, employees, users, sessions, leaveBalances, leaveApprovalLogs, leaveRequests, makeupRequests, makeupApprovalLogs, attendances, employeeShifts, shiftSchedules } from '../src/db/index.js';
+import { db, branches, employees, users, sessions, leaveBalances, leaveApprovalLogs, leaveRequests, makeupRequests, makeupApprovalLogs, attendances, employeeShifts, shiftSchedules } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
-import { authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken, TEST_TENANT_ID, TEST_JOB_TITLE_ID, TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_BRANCH_B_ID } from './helpers.js';
+import { authRequest, createTestFixtures, cleanupTestFixtures, TEST_TENANT_ID, TEST_JOB_TITLE_ID, TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_BRANCH_B_ID } from './helpers.js';
 
 const employee = randomUUID();
 const account = randomUUID();
-const shiftIds = [randomUUID(), randomUUID()];
+const manager = randomUUID();
+const shiftIds = [randomUUID(), randomUUID(), randomUUID()];
 const day = addDays(localToday(), 7);
 let applicant: string;
 let reviewer: string;
@@ -18,9 +19,10 @@ const send = (token: string, path: string, method = 'GET', body?: unknown) =>
 
 beforeAll(async () => {
   await createTestFixtures();
-  reviewer = await getAuthToken();
+  await db.insert(users).values({ id: manager, email: 'hr-reviewer@example.test', passwordHash: 'unused', role: 'manager', tenantId: TEST_TENANT_ID, employeeId: TEST_EMPLOYEE_ID });
+  reviewer = (await lucia.createSession(manager, {})).id;
   await db.insert(employees).values({ id: employee, fullName: 'HR Applicant', employeeCode: 'HR-REQ',
-    branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, supervisorId: TEST_EMPLOYEE_ID, employmentType: 'FULL_TIME', hireDate: localToday() });
+    branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: localToday() });
   await db.insert(users).values({ id: account, email: 'hr-request@example.test', passwordHash: 'unused', role: 'staff', tenantId: TEST_TENANT_ID, employeeId: employee });
   applicant = (await lucia.createSession(account, {})).id;
   await db.insert(leaveBalances).values({ employeeId: employee, year: Number(day.slice(0,4)), leaveType: 'ANNUAL', totalDays: '1' });
@@ -36,8 +38,8 @@ afterAll(async () => {
   }
   await db.delete(employeeShifts).where(eq(employeeShifts.employeeId, employee));
   await db.delete(shiftSchedules).where(inArray(shiftSchedules.id, shiftIds));
-  await db.delete(sessions).where(eq(sessions.userId, account));
-  await db.delete(users).where(eq(users.id, account));
+  await db.delete(sessions).where(inArray(sessions.userId, [account, manager]));
+  await db.delete(users).where(inArray(users.id, [account, manager]));
   await db.delete(employees).where(eq(employees.id, employee));
   await cleanupTestFixtures();
 });
@@ -61,6 +63,51 @@ it('serializes applications and reviews, scopes lists and counts distinct employ
   expect(summary.data.onLeave).toBe(1);
   const foreign = await (await send(reviewer, `hr/attendance-summary?date=${day}&branch_id=${TEST_BRANCH_B_ID}`)).json();
   expect(foreign.data.totalEmployees).toBe(0);
+});
+
+it('records a manager approving their own leave and forbids approving their own missed punch', async () => {
+  const leave = await send(reviewer, 'leave_requests', 'POST', {
+    employee_id: TEST_EMPLOYEE_ID, leave_type: 'PERSONAL', start_date: day, end_date: day,
+  });
+  expect(leave.status).toBe(201);
+  const { data: { id } } = await leave.json();
+  const makeup = await send(reviewer, 'makeup_requests', 'POST', {
+    employee_id: TEST_EMPLOYEE_ID, branch_id: TEST_BRANCH_ID, target_date: addDays(localToday(), -2),
+    makeup_type: 'CHECK_IN', requested_check_in: '08:00', reason: '補登',
+  });
+  expect(makeup.status).toBe(201);
+  const { data: { id: makeupId } } = await makeup.json();
+  try {
+    const pending = await (await send(reviewer, 'leave_requests?reviewable=true')).json();
+    expect(pending.data.map((row: { id: string }) => row.id)).toContain(id);
+    expect((await send(reviewer, 'leave_requests/' + id, 'PATCH', { action: 'APPROVE' })).status).toBe(200);
+    const audit = await db.select().from(leaveApprovalLogs).where(eq(leaveApprovalLogs.requestId, id));
+    expect(audit).toContainEqual(expect.objectContaining({ action: 'APPROVE', actionBy: TEST_EMPLOYEE_ID }));
+    expect((await send(reviewer, 'makeup_requests/' + makeupId, 'PATCH', { action: 'APPROVE' })).status).toBe(403);
+  } finally {
+    await db.delete(makeupApprovalLogs).where(eq(makeupApprovalLogs.requestId, makeupId));
+    await db.delete(leaveApprovalLogs).where(eq(leaveApprovalLogs.requestId, id));
+    await db.delete(makeupRequests).where(eq(makeupRequests.id, makeupId));
+    await db.delete(leaveRequests).where(eq(leaveRequests.id, id));
+  }
+});
+
+it('keeps another branch’s applications out of the manager’s queue and decisions', async () => {
+  const branch = randomUUID();
+  await db.insert(branches).values({ id: branch, tenantId: TEST_TENANT_ID, name: 'HR second branch', code: 'HR02' });
+  try {
+    await db.update(employees).set({ branchId: branch }).where(eq(employees.id, employee));
+    const result = await send(applicant, 'makeup_requests', 'POST', { employee_id: employee, branch_id: branch,
+      target_date: addDays(localToday(), -3), makeup_type: 'CHECK_IN', requested_check_in:'08:00', reason:'補登' });
+    expect(result.status).toBe(201);
+    const { data: { id } } = await result.json();
+    const queue = await (await send(reviewer, 'makeup_requests?reviewable=true')).json();
+    expect(queue.data.map((row: { id: string }) => row.id)).not.toContain(id);
+    expect((await send(reviewer, 'makeup_requests/' + id, 'PATCH', { action: 'APPROVE' })).status).toBe(404);
+  } finally {
+    await db.update(employees).set({ branchId: TEST_BRANCH_ID }).where(eq(employees.id, employee));
+    // The branch and its request are removed in the shared fixture cleanup.
+  }
 });
 
 it('applies approved makeup times once and leaves attendance intact on cancellation', async () => {
@@ -104,6 +151,11 @@ it('allocates cross-year leave atomically and releases the same balances on canc
   const next = (await (await submit()).json()).data.id;
   expect((await send(reviewer, 'leave_requests/' + next, 'PATCH', {action:'APPROVE'})).status).toBe(200);
   expect(await balances()).toEqual([[0,1],[0,2]]);
+  const cancel = () => send(applicant, 'leave_requests/' + next, 'PATCH', {action:'CANCEL'});
+  expect((await Promise.all([cancel(), cancel()])).map(r => r.status).sort()).toEqual([200,409]);
+  expect(await balances()).toEqual([[0,0],[0,0]]);
+  const history = await (await send(applicant, 'leave_approval_logs?leave_request_id=' + next)).json();
+  expect(history.data.at(-1)).toMatchObject({action:'CANCEL', previous_status:'APPROVED'});
 });
 
 const makeupDate = addDays(localToday(), -10);
@@ -220,10 +272,19 @@ it('uses published shifts and grace periods consistently in attendance details a
   expect((await detail()).late_minutes).toBe(0);
   expect((await summary()).late).toBe(0);
   await db.update(attendances).set({ checkIn: new Date(shiftDay + 'T16:11:00+08:00') }).where(eq(attendances.id, punch!.id));
-  expect((await detail()).late_minutes).toBe(1);
+  await db.insert(shiftSchedules).values({ ...shift, id: shiftIds[2], name: 'Weekend', startTime: '08:00', applicableDays: ['SUNDAY'] });
+  await db.insert(employeeShifts).values({ employeeId: employee, shiftScheduleId: shiftIds[2]!, effectiveDate: shiftDay, tenantId: TEST_TENANT_ID });
+  await db.update(shiftSchedules).set({ overtimeStartAfter: '17:30' }).where(eq(shiftSchedules.id, shiftIds[1]!));
+  await db.update(attendances).set({ checkOut: new Date(shiftDay + 'T18:15:00+08:00') }).where(eq(attendances.id, punch!.id));
+  expect(await detail()).toMatchObject({ late_minutes: 1, overtime_hours: 0.75 });
   expect((await summary()).late).toBe(1);
   await db.update(attendances).set({ checkIn: new Date('2032-07-06T16:11:00+08:00') }).where(eq(attendances.id, punch!.id));
   expect((await detail()).late_minutes).toBe(0);
+  await db.update(shiftSchedules).set({ startTime: '22:00', endTime: '06:00', overtimeStartAfter: '06:15' })
+    .where(eq(shiftSchedules.id, shiftIds[1]!));
+  await db.update(attendances).set({ checkIn: new Date('2032-07-06T00:30:00+08:00'), checkOut: new Date('2032-07-06T06:45:00+08:00') })
+    .where(eq(attendances.id, punch!.id));
+  expect(await detail()).toMatchObject({ late_minutes: 140, early_leave_minutes: 0, overtime_hours: 0.5 });
 });
 
 it('rejects invalid direct balance writes in PostgreSQL', async () => {

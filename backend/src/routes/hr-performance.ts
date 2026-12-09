@@ -1,11 +1,12 @@
+import { getStaffBranchIds } from '../middleware/staff-scope.js';
+import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { eq, and, or, sql, desc, inArray, isNull } from 'drizzle-orm';
+import { eq, ne, and, or, sql, desc, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { performanceReviews, kpiTemplates, employees, jobTitles, branches } from '../db/schema.js';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 // =============================================================================
 // HR PERFORMANCE ROUTES
@@ -20,8 +21,8 @@ const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 // Apply auth middleware
 // Performance reviews are managed by managers; approving/rejecting a review and
 // deleting a KPI template need an admin (same split as payroll).
-const HR_READ_ROLES = ['super_admin', 'admin', 'manager'];
-const HR_ADMIN_ROLES = ['super_admin', 'admin'];
+const HR_READ_ROLES = ['super_admin', 'admin', 'hr', 'manager', 'vice_manager'];
+const HR_ADMIN_ROLES = ['super_admin', 'admin', 'hr'];
 
 app.use('*', authMiddleware, requireAuth, requireTenant, requireRole(...HR_READ_ROLES));
 
@@ -34,13 +35,21 @@ function tenantEmployeeIds(branchIds: string[]) {
   return db.select(TENANT_EMPLOYEE_ID_SELECT).from(employees).where(inArray(employees.branchId, branchIds));
 }
 
-async function reviewScope(tenantId: string) {
-  const branchIds = await getTenantBranchIds(tenantId);
+async function reviewScope(c: Context<{ Variables: AuthVariables & TenantVariables }>) {
+  const branchIds = await getStaffBranchIds(c);
   return inArray(performanceReviews.employeeId, tenantEmployeeIds(branchIds));
 }
 
-async function isTenantEmployee(employeeId: string, tenantId: string): Promise<boolean> {
-  const branchIds = await getTenantBranchIds(tenantId);
+async function editScope(c: Context<{ Variables: AuthVariables & TenantVariables }>) {
+  const scope = await reviewScope(c);
+  const user = c.get('user')!;
+  const otherEmployee = user.employeeId ? ne(performanceReviews.employeeId, user.employeeId) : undefined;
+  if (!['manager', 'vice_manager'].includes(user.role)) return and(scope, otherEmployee);
+  return and(scope, otherEmployee, user.employeeId ? eq(performanceReviews.reviewerId, user.employeeId) : sql`false`);
+}
+
+async function isTenantEmployee(employeeId: string, c: Context<{ Variables: AuthVariables & TenantVariables }>): Promise<boolean> {
+  const branchIds = await getStaffBranchIds(c);
   const [row] = await db.select(TENANT_EMPLOYEE_ID_SELECT)
     .from(employees)
     .where(and(eq(employees.id, employeeId), inArray(employees.branchId, branchIds)))
@@ -133,7 +142,7 @@ const PERFORMANCE_TEMPLATE_KPIS_SELECT = { kpis: kpiTemplates.kpis };
 const PERFORMANCE_ID_SELECT = { id: performanceReviews.id };
 
 const PERFORMANCE_STATUS_SELECT = {
-  id: performanceReviews.id,
+  employeeId: performanceReviews.employeeId,
   status: performanceReviews.status,
 };
 
@@ -180,7 +189,7 @@ app.get('/reviews', async (c) => {
     offset = '0'
   } = c.req.query();
 
-  const conditions = [await reviewScope(c.get('tenantId')!)];
+  const conditions = [await reviewScope(c)];
 
   if (employee_id) {
     conditions.push(eq(performanceReviews.employeeId, employee_id));
@@ -262,7 +271,7 @@ app.get('/reviews/:id', async (c) => {
 
   const review = await db.select(PERFORMANCE_REVIEW_SELECT)
     .from(performanceReviews)
-    .where(and(eq(performanceReviews.id, id), await reviewScope(c.get('tenantId')!)))
+    .where(and(eq(performanceReviews.id, id), await reviewScope(c)))
     .limit(1);
 
   if (review.length === 0) {
@@ -322,7 +331,7 @@ app.post('/reviews', async (c) => {
     }
   }
 
-  if (!(await isTenantEmployee(employee_id, tenantId))) {
+  if (!(await isTenantEmployee(employee_id, c))) {
     return c.json({ success: false, error: '找不到員工' }, 404);
   }
 
@@ -330,6 +339,7 @@ app.post('/reviews', async (c) => {
   // (e.g. a pure admin login) may still create reviews: reviewer stays null and
   // can be assigned later via PATCH, rather than locking those admins out.
   const reviewerId = user?.employeeId ?? null;
+  if (reviewerId && String(employee_id).toLowerCase() === reviewerId) return c.json({ success: false, error: '不可考核自己' }, 403);
 
   // If template_id is provided, fetch KPIs from template
   let kpiData: unknown[] = [];
@@ -386,14 +396,13 @@ app.patch('/reviews/:id', async (c) => {
   if (body.improvement_plan !== undefined) updateData.improvementPlan = body.improvement_plan;
   if (body.reviewer_id !== undefined) updateData.reviewerId = body.reviewer_id;
 
-  const tenantId = c.get('tenantId')!;
-  if (body.reviewer_id && !(await isTenantEmployee(body.reviewer_id, tenantId))) {
+  if (body.reviewer_id && !(await isTenantEmployee(body.reviewer_id, c))) {
     return c.json({ success: false, error: '無效的考核人' }, 400);
   }
 
   const [updated] = await db.update(performanceReviews)
     .set(updateData)
-    .where(and(eq(performanceReviews.id, id), await reviewScope(tenantId)))
+    .where(and(eq(performanceReviews.id, id), eq(performanceReviews.status, 'DRAFT'), body.reviewer_id ? ne(performanceReviews.employeeId, body.reviewer_id) : undefined, await editScope(c)))
     .returning(REVIEW_RETURNING);
 
   if (!updated) {
@@ -409,7 +418,7 @@ app.patch('/reviews/:id', async (c) => {
 
 app.post('/reviews/:id/submit', async (c) => {
   const id = c.req.param('id');
-  const scope = await reviewScope(c.get('tenantId')!);
+  const scope = await editScope(c);
 
   // Fast-path atomic update if in DRAFT status
   const [updated] = await db.update(performanceReviews)
@@ -449,36 +458,27 @@ app.post('/reviews/:id/submit', async (c) => {
 app.post('/reviews/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c) => {
   const id = c.req.param('id');
   const user = c.get('user');
-  const scope = await reviewScope(c.get('tenantId')!);
+  const scope = await reviewScope(c);
 
-  // Concurrently fetch existing review and approver's employee record
-  const [existingList, approverEmployeeList] = await Promise.all([
-    db.select(PERFORMANCE_STATUS_SELECT)
-      .from(performanceReviews)
-      .where(and(eq(performanceReviews.id, id), scope))
-      .limit(1),
-    user?.id
-      ? db.select(EMPLOYEE_ID_SELECT)
-          .from(employees)
-          .where(eq(employees.userId, user.id))
-          .limit(1)
-      : Promise.resolve([]),
-  ]);
+  const [review] = await db.select(PERFORMANCE_STATUS_SELECT)
+    .from(performanceReviews)
+    .where(and(eq(performanceReviews.id, id), scope))
+    .limit(1);
 
-  if (existingList.length === 0) {
+  if (!review) {
     return c.json({ success: false, error: '找不到績效考核記錄' }, 404);
   }
-
-  if (existingList[0].status !== 'SUBMITTED') {
+  if (review.employeeId === user?.employeeId) {
+    return c.json({ success: false, error: '不能核准自己的績效考核' }, 403);
+  }
+  if (review.status !== 'SUBMITTED') {
     return c.json({ success: false, error: '只有已提交狀態才能核准' }, 400);
   }
-
-  const approverId = approverEmployeeList.length > 0 ? approverEmployeeList[0].id : null;
 
   const [updated] = await db.update(performanceReviews)
     .set({
       status: 'APPROVED',
-      approvedBy: approverId,
+      approvedBy: user?.employeeId ?? null,
       approvedAt: new Date(),
       reviewedAt: new Date(),
       updatedAt: new Date(),
@@ -501,7 +501,7 @@ app.post('/reviews/:id/reject', requireRole(...HR_ADMIN_ROLES), async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json();
   const { reason } = body;
-  const scope = await reviewScope(c.get('tenantId')!);
+  const scope = await editScope(c);
 
   const existing = await db.select(PERFORMANCE_REJECT_SELECT)
     .from(performanceReviews)
@@ -627,12 +627,10 @@ app.delete('/kpi-templates/:id', requireRole(...HR_ADMIN_ROLES), async (c) => {
 
 app.get('/team-dashboard', async (c) => {
   const { period, branch_id } = c.req.query();
-  const tenantId = c.get('tenantId')!;
-
-  const conditions = [await reviewScope(tenantId)];
+  const conditions = [await reviewScope(c)];
   if (branch_id) {
     // A branch outside the caller's tenant is indistinguishable from a missing one
-    const branchIds = await getTenantBranchIds(tenantId);
+    const branchIds = await getStaffBranchIds(c);
     if (!branchIds.includes(branch_id)) {
       return c.json({ success: false, error: '找不到分店' }, 404);
     }

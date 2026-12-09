@@ -38,6 +38,7 @@ const form = reactive({
   start_date: toLocalDateString(),
   total_amount: 0,
   notes: '',
+  representative_signature: '',
   digital_signature: ''
 })
 
@@ -101,6 +102,7 @@ const validateStep = (step: number) => {
 
   if (step === 3) {
     return validate(form, {
+      representative_signature: [required('請健身房代表簽名')],
       digital_signature: [required(PAGES.CONTRACTS.ERROR_SIGNATURE_REQUIRED)]
     })
   }
@@ -128,15 +130,12 @@ const formatDate = (dateStr: string | undefined | null) => {
 }
 
 
-const handleSubmit = async () => {
-  if (!validateStep(3)) return
+const handleSubmit = async (saveDraft = false) => {
+  if (isSubmitting.value || (!saveDraft && !validateStep(3))) return
 
   isSubmitting.value = true
   try {
-    // POST /api/contracts schema. The backend derives endDate / remainingCounts from the
-    // plan and creates the contract as DRAFT (activated on the detail page once paid).
-    // The drawn signature is then stored with POST /contracts/:id/signature (R2 + digital_signature);
-    // activation requires it.
+    // Creating the draft first lets staff resume signing on its detail page after a storage failure.
     const created = await createContract({
       memberId: form.member_id,
       planId: form.plan_id,
@@ -153,7 +152,11 @@ const handleSubmit = async () => {
     }
 
     // The contract exists as a DRAFT either way; if the signature fails to save, staff re-sign on its page
-    const signed = await signContract(created.id, form.digital_signature)
+    if (saveDraft) {
+      await router.push(`/contracts/${created.id}`)
+      return
+    }
+    const signed = await signContract(created.id, form.digital_signature, form.representative_signature)
     if (signed) {
       useToast().success(MESSAGES.SUCCESS.CONTRACT_CREATED)
     } else {
@@ -213,7 +216,7 @@ const handleSubmit = async () => {
       </div>
 
       <!-- Form -->
-      <form class="contract-form" @submit.prevent="handleSubmit">
+      <form class="contract-form" @submit.prevent="handleSubmit()">
         <!-- Step 1: Select Plan -->
         <section v-if="currentStep === 1" class="form-step card">
           <h2 class="section-title">
@@ -392,8 +395,13 @@ const handleSubmit = async () => {
             </p>
 
             <!-- 使用 Lazy 前缀按需加載簽名組件 -->
+            <p>會員簽名</p>
             <LazySignaturePad v-model="form.digital_signature" />
             <span v-if="errors.digital_signature" class="error-text">{{ errors.digital_signature }}</span>
+
+            <p>健身房代表簽名</p>
+            <LazySignaturePad v-model="form.representative_signature" />
+            <span v-if="errors.representative_signature" class="error-text">{{ errors.representative_signature }}</span>
 
             <!-- Contract Terms -->
             <div class="contract-terms">
@@ -427,6 +435,7 @@ const handleSubmit = async () => {
           </button>
           <button v-else type="button" class="btn btn-ghost" @click="router.back()">{{ MESSAGES.FORM.CANCEL }}</button>
 
+          <button v-if="currentStep === totalSteps" type="button" class="btn btn-ghost" :disabled="isSubmitting" @click="handleSubmit(true)">先存草稿</button>
           <button v-if="currentStep < totalSteps" type="button" class="btn btn-primary btn-large" @click="nextStep">
             {{ MESSAGES.ACTIONS.NEXT }}
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

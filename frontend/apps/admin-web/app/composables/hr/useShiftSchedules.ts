@@ -278,18 +278,6 @@ export const useShiftSchedules = () => {
     effectiveDate: string
     endDate?: string
   }) => {
-    const currentShift = await getEmployeeCurrentShift(data.employeeId)
-
-    if (currentShift && currentShift.shift_schedule_id !== data.shiftScheduleId) {
-      await apiFetch<EmployeeShift>(`/employee_shifts/${currentShift.id}`, {
-        method: 'PATCH',
-        body: {
-          end_date: new Date(new Date(data.effectiveDate).getTime() - 86400000).toISOString().slice(0, 10)
-        }
-      })
-      invalidateShiftReads()
-    }
-
     const { data: created } = await apiFetch<EmployeeShift>('/employee_shifts', {
       method: 'POST',
       body: {

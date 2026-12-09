@@ -114,7 +114,8 @@ export default defineNuxtConfig({
         { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#1e3a5f' }
       ],
       link: [
-        { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
+        { rel: 'manifest', href: '/manifest.webmanifest' },
+        { rel: 'icon', type: 'image/png', href: '/icons/icon-192x192.png' },
         { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' }
       ]
     },
@@ -157,6 +158,7 @@ export default defineNuxtConfig({
       ]
     },
     workbox: {
+      importScripts: ['/push-events.js'],
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
       runtimeCaching: [
         {
@@ -207,6 +209,7 @@ export default defineNuxtConfig({
 
   // Security headers
   routeRules: {
+    '/': { ssr: false, prerender: true },
     '/**': {
       headers: {
         'X-Frame-Options': 'DENY',

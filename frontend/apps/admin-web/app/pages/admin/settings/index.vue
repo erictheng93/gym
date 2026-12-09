@@ -4,97 +4,65 @@
  * 系統設定頁面
  */
 
+import { useAuthV2 } from '~/composables/useAuthV2'
+import { useFetch } from '~/composables/core/useFetch'
+
 definePageMeta({
   middleware: 'auth'
 })
 
 const toast = useToast()
 const isSaving = ref(false)
+const { apiFetch } = useFetch()
+const { user } = useAuthV2()
+const canSave = computed(() => user.value?.role === 'admin' || user.value?.role === 'super_admin')
+const settingsLoaded = ref(false)
 
-// General settings
-const generalSettings = ref({
-  siteName: 'Gym Nexus',
-  timezone: 'Asia/Taipei',
-  dateFormat: 'YYYY-MM-DD',
-  currency: 'TWD',
-  language: 'zh-TW'
+const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sessionTimeout: 480, passwordMinLength: 8 })
+const bookingSettings = reactive({ cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
+const businessSettings = reactive({ allowCrossBranchEntry: true, requireContractSignature: true })
+const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, smsEnabled: false, contractExpiryDays: [30,14,7], classReminderHours: [24,2] })
+const system = { securitySettings, bookingSettings, businessSettings, notificationSettings }
+const reminders = reactive({ contractExpiryDays: '', classReminderHours: '' })
+
+onMounted(async () => {
+  try {
+    const { data } = await apiFetch<{ settings: { system: typeof system } }>('/tenant')
+    if (!data?.settings?.system) throw new Error('無法載入租戶設定')
+    for (const key of Object.keys(system) as Array<keyof typeof system>) {
+      Object.assign(system[key], data.settings.system[key])
+    }
+    reminders.contractExpiryDays = notificationSettings.contractExpiryDays.join(', ')
+    reminders.classReminderHours = notificationSettings.classReminderHours.join(', ')
+    settingsLoaded.value = true
+  } catch {
+    toast.error('載入設定失敗，請重新整理')
+  }
 })
 
-// Notification settings
-const notificationSettings = ref({
-  emailEnabled: true,
-  pushEnabled: true,
-  lineEnabled: false,
-  smsEnabled: false,
-  contractExpiryDays: 7,
-  paymentReminderDays: 3
-})
-
-// Security settings
-const securitySettings = ref({
-  sessionTimeout: 480,
-  maxLoginAttempts: 5,
-  passwordMinLength: 8,
-  requireUppercase: true,
-  requireNumbers: true,
-  requireSpecialChars: false
-})
-
-// Business settings
-const businessSettings = ref({
-  defaultContractDuration: 12,
-  allowCrossBranchEntry: true,
-  requireContractSignature: true,
-  autoExtendPauseDays: true,
-  maxPauseDaysPerYear: 30
-})
-
-const timezones = [
-  { value: 'Asia/Taipei', label: '台北時間 (UTC+8)' },
-  { value: 'Asia/Tokyo', label: '東京時間 (UTC+9)' },
-  { value: 'Asia/Hong_Kong', label: '香港時間 (UTC+8)' },
-  { value: 'Asia/Singapore', label: '新加坡時間 (UTC+8)' }
-]
-
-const dateFormats = [
-  { value: 'YYYY-MM-DD', label: '2024-01-15' },
-  { value: 'DD/MM/YYYY', label: '15/01/2024' },
-  { value: 'MM/DD/YYYY', label: '01/15/2024' },
-  { value: 'YYYY/MM/DD', label: '2024/01/15' }
-]
-
-const currencies = [
-  { value: 'TWD', label: '新台幣 (TWD)' },
-  { value: 'USD', label: '美元 (USD)' },
-  { value: 'JPY', label: '日圓 (JPY)' },
-  { value: 'HKD', label: '港幣 (HKD)' }
-]
-
-const languages = [
-  { value: 'zh-TW', label: '繁體中文' },
-  { value: 'zh-CN', label: '简体中文' },
-  { value: 'en', label: 'English' },
-  { value: 'ja', label: '日本語' }
-]
-
+const parseOffsets = (input: string) => input.split(/[,，]/).map(value => Number(value.trim()))
 const handleSave = async () => {
+  if (!canSave.value || !settingsLoaded.value || isSaving.value) return
   isSaving.value = true
   try {
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1000))
+    await apiFetch('/tenant/settings', {
+      method: 'PATCH',
+      body: { system: { ...system, notificationSettings: { ...notificationSettings,
+        contractExpiryDays: parseOffsets(reminders.contractExpiryDays),
+        classReminderHours: parseOffsets(reminders.classReminderHours)
+      } } }
+    })
     toast.success('設定已儲存')
-  } catch {
-    toast.error('儲存失敗，請稍後再試')
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : '儲存失敗，請檢查輸入值')
   } finally {
     isSaving.value = false
   }
 }
 
-// Declarative rows: each control writes straight into the settings refs above
 type Row =
-  | { type: 'text', label: string, model: Record<string, any>, key: string }
-  | { type: 'select', label: string, model: Record<string, any>, key: string, options: { value: string, label: string }[] }
-  | { type: 'number', label: string, model: Record<string, any>, key: string, min: number, max: number, unit: string, aria: string }
+  | { type: 'text', label: string, model: Record<string, string>, key: string }
+  | { type: 'number', label: string, model: Record<string, number>, key: string, min: number, max: number, unit: string }
   | { type: 'switch', label: string, model: Record<string, any>, key: string }
 
 const ICONS = {
@@ -104,78 +72,50 @@ const ICONS = {
   business: '<rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'
 }
 
-const n = (label: string, model: Record<string, any>, key: string, min: number, max: number, unit: string, aria: string): Row =>
-  ({ type: 'number', label, model, key, min, max, unit, aria })
+const n = (label: string, model: Record<string, number>, key: string, min: number, max: number, unit: string): Row =>
+  ({ type: 'number', label, model, key, min, max, unit })
 const sw = (label: string, model: Record<string, any>, key: string): Row => ({ type: 'switch', label, model, key })
-
-const groups = computed(() => [
-  {
-    id: 'general', tile: 'sky', title: '一般設定', desc: '基本系統配置',
-    summary: `${timezones.find(t => t.value === generalSettings.value.timezone)?.label.split(' ')[0] ?? ''} · ${generalSettings.value.currency} · ${languages.find(l => l.value === generalSettings.value.language)?.label ?? ''}`,
-    rows: [
-      { type: 'text', label: '系統名稱', model: generalSettings.value, key: 'siteName' },
-      { type: 'select', label: '時區', model: generalSettings.value, key: 'timezone', options: timezones },
-      { type: 'select', label: '日期格式', model: generalSettings.value, key: 'dateFormat', options: dateFormats },
-      { type: 'select', label: '貨幣', model: generalSettings.value, key: 'currency', options: currencies },
-      { type: 'select', label: '系統語言', model: generalSettings.value, key: 'language', options: languages }
-    ] as Row[]
-  },
-  {
-    id: 'notify', tile: 'peach', title: '通知設定', desc: '配置通知管道和提醒',
-    summary: `${[notificationSettings.value.emailEnabled, notificationSettings.value.pushEnabled, notificationSettings.value.lineEnabled, notificationSettings.value.smsEnabled].filter(Boolean).length} 個管道啟用`,
-    rows: [
-      sw('Email 通知', notificationSettings.value, 'emailEnabled'),
-      sw('推播通知', notificationSettings.value, 'pushEnabled'),
-      sw('LINE 通知', notificationSettings.value, 'lineEnabled'),
-      sw('簡訊通知', notificationSettings.value, 'smsEnabled'),
-      n('合約到期提醒', notificationSettings.value, 'contractExpiryDays', 1, 30, '天前', '合約到期提醒天數'),
-      n('付款提醒', notificationSettings.value, 'paymentReminderDays', 1, 14, '天前', '付款提醒天數')
-    ]
-  },
-  {
-    id: 'security', tile: 'mint', title: '安全設定', desc: '帳號安全和密碼政策',
-    summary: `Session ${securitySettings.value.sessionTimeout} 分鐘`,
-    rows: [
-      n('Session 逾時', securitySettings.value, 'sessionTimeout', 15, 1440, '分鐘', 'Session 逾時分鐘'),
-      n('最大登入嘗試次數', securitySettings.value, 'maxLoginAttempts', 3, 10, '次', '最大登入嘗試次數'),
-      n('密碼最小長度', securitySettings.value, 'passwordMinLength', 6, 20, '字元', '密碼最小長度'),
-      sw('需包含大寫字母', securitySettings.value, 'requireUppercase'),
-      sw('需包含數字', securitySettings.value, 'requireNumbers'),
-      sw('需包含特殊字元', securitySettings.value, 'requireSpecialChars')
-    ]
-  },
-  {
-    id: 'business', tile: 'lav', title: '業務設定', desc: '合約和會籍相關設定',
-    summary: `預設合約 ${businessSettings.value.defaultContractDuration} 個月`,
-    rows: [
-      n('預設合約期限', businessSettings.value, 'defaultContractDuration', 1, 36, '個月', '預設合約期限月數'),
-      n('每年最大暫停天數', businessSettings.value, 'maxPauseDaysPerYear', 0, 90, '天', '每年最大暫停天數'),
-      sw('允許跨店進場', businessSettings.value, 'allowCrossBranchEntry'),
-      sw('合約需簽名', businessSettings.value, 'requireContractSignature'),
-      sw('暫停自動延長到期日', businessSettings.value, 'autoExtendPauseDays')
-    ]
-  }
-])
-
-const activeGroup = ref('general')
+const groups = [
+  { id: 'security', tile: 'mint', title: '帳號安全', desc: '登入、工作階段與密碼', rows: [
+    n('登入失敗鎖定次數', securitySettings, 'maxLoginAttempts', 3, 10, '次'),
+    n('鎖定時間', securitySettings, 'lockoutMinutes', 1, 60, '分鐘'),
+    n('員工工作階段時效', securitySettings, 'sessionTimeout', 30, 1440, '分鐘'),
+    n('密碼最小長度', securitySettings, 'passwordMinLength', 8, 32, '字元')
+  ] },
+  { id: 'general', tile: 'sky', title: '預約與點名', desc: '取消期限與教練點名時段', rows: [
+    n('取消期限（0 不限制）', bookingSettings, 'cancelBeforeHours', 0, 72, '小時前'),
+    n('點名開放時間', bookingSettings, 'attendanceOpenMinutes', 0, 120, '分鐘前'),
+    n('點名截止時間', bookingSettings, 'attendanceCloseHours', 0, 48, '小時後')
+  ] },
+  { id: 'business', tile: 'lav', title: '入場與合約', desc: '櫃檯入場與合約啟用', rows: [
+    sw('允許跨分店入場', businessSettings, 'allowCrossBranchEntry'),
+    sw('合約啟用前必須完成簽名', businessSettings, 'requireContractSignature')
+  ] },
+  { id: 'notify', tile: 'peach', title: '通知', desc: '提醒時段與發送管道', rows: [
+    { type: 'text', label: '到期提醒（提前 1–90 天，以逗號分隔，最多 3 個）', model: reminders, key: 'contractExpiryDays' },
+    { type: 'text', label: '課前提醒（提前 1–72 小時，以逗號分隔，最多 2 個）', model: reminders, key: 'classReminderHours' },
+    sw('啟用 Email', notificationSettings, 'emailEnabled'), sw('啟用推播', notificationSettings, 'pushEnabled'),
+    sw('啟用簡訊', notificationSettings, 'smsEnabled')
+  ] as Row[] }
+]
+const activeGroup = ref('security')
 </script>
 
 <template>
-  <main class="page">
+  <form class="page" @submit.prevent="handleSave">
     <header class="page-header rise">
       <div>
         <p class="eyebrow">系統管理</p>
         <h1 class="page-header__title">系統設定</h1>
-        <p class="page-header__subtitle">管理系統全域設定和偏好</p>
       </div>
       <div class="page-header__actions">
-        <button type="button" class="btn btn-primary" :disabled="isSaving" @click="handleSave">
+        <button type="submit" class="btn btn-primary" :disabled="!canSave || !settingsLoaded || isSaving">
           {{ isSaving ? '儲存中...' : '儲存變更' }}
         </button>
       </div>
     </header>
 
-    <div class="set-layout">
+    <div v-if="settingsLoaded" class="set-layout">
       <nav class="rail rise" style="--i: 1" aria-label="設定分類">
         <div class="list">
           <a
@@ -191,7 +131,7 @@ const activeGroup = ref('general')
             </span>
             <span class="list-row__main">
               <span class="list-row__title">{{ g.title }}</span>
-              <span class="list-row__sub rail__sum">{{ g.summary }}</span>
+              <span class="list-row__sub rail__sum">{{ g.desc }}</span>
             </span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="list-row__chevron" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </a>
@@ -216,11 +156,8 @@ const activeGroup = ref('general')
                 <span v-if="row.type === 'number'" class="list-row__sub rail__sum">可設定 {{ row.min }}–{{ row.max }} {{ row.unit.replace('前', '') }}</span>
               </span>
               <input v-if="row.type === 'text'" v-model="row.model[row.key]" type="text" class="input ctl ctl--text">
-              <select v-else-if="row.type === 'select'" v-model="row.model[row.key]" class="select ctl" :aria-label="row.label">
-                <option v-for="o in row.options" :key="o.value" :value="o.value">{{ o.label }}</option>
-              </select>
               <span v-else-if="row.type === 'number'" class="numctl">
-                <input v-model.number="row.model[row.key]" type="number" class="input ctl ctl--num" :min="row.min" :max="row.max" :aria-label="row.aria">
+                <input v-model.number="row.model[row.key]" required type="number" class="input ctl ctl--num" :min="row.min" :max="row.max" :aria-label="row.label">
                 <span class="unit">{{ row.unit }}</span>
               </span>
               <button
@@ -237,7 +174,7 @@ const activeGroup = ref('general')
         </section>
       </div>
     </div>
-  </main>
+  </form>
 </template>
 
 <style scoped>

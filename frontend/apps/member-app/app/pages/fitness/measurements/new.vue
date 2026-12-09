@@ -44,7 +44,7 @@ const handleSubmit = async () => {
     })
 
     if (result.success) {
-      toast.success('數據已記錄')
+      toast.success(result.message || '數據已記錄')
       router.replace('/fitness/measurements')
     } else {
       toast.error(result.message)

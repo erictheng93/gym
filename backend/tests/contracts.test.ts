@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { lucia } from '../src/auth/lucia.js';
 import app from '../src/app.js';
-import { db, contracts, contractLogs, users } from '../src/db/index.js';
+import { db, contracts, contractLogs, tenants, users } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -19,12 +19,13 @@ import {
   TEST_PLAN_B_ID,
   TEST_BRANCH_B_ID,
   TEST_TENANT_B_ID,
+  TEST_TENANT_ID,
 } from './helpers.js';
 
 // Activation requires a stored signature (POST /:id/signature); these tests are not
 // about signing, so they point digital_signature at a placeholder file id.
 const markSigned = (id: string) =>
-  db.update(contracts).set({ digitalSignature: crypto.randomUUID() }).where(eq(contracts.id, id));
+  db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
 
 describe('Contracts API', () => {
   let authToken: string;
@@ -335,6 +336,23 @@ describe('Contracts API', () => {
       expect((await response.json()).error).toContain('簽名');
       const [row] = await db.select().from(contracts).where(eq(contracts.id, created.id));
       expect(row!.status).toBe('DRAFT');
+    });
+
+    it('allows activation of an unsigned draft when the tenant makes signing optional', async () => {
+      const [tenant] = await db.select({settings: tenants.settings}).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+      await db.update(tenants).set({settings: {system: {businessSettings: {requireContractSignature: false}}}}).where(eq(tenants.id, TEST_TENANT_ID));
+      try {
+        const created = await authRequest('/api/contracts', { method: 'POST', token: authToken,
+          body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID,
+            startDate: new Date().toISOString().slice(0, 10), totalAmount: 1000 }) });
+        const {data} = await created.json();
+        const detail = await authRequest(`/api/contracts/${data.id}`, {token: authToken});
+        expect((await detail.json()).data.requireContractSignature).toBe(false);
+        const activated = await authRequest(`/api/contracts/${data.id}/activate`, {method: 'POST', token: authToken});
+        expect((await activated.json()).data.status).toBe('ACTIVE');
+      } finally {
+        await db.update(tenants).set({settings: tenant.settings}).where(eq(tenants.id, TEST_TENANT_ID));
+      }
     });
 
     it('should reject activating a non-DRAFT contract', async () => {

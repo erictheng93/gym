@@ -654,7 +654,7 @@ describe('Payment Webhook Routes', () => {
     });
 
     it('LINE Pay 未設定應該重定向到錯誤頁', async () => {
-      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null }]);
+      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null, status: 'PENDING' }]);
       mockConfirmLinePay.mockResolvedValueOnce({ success: false, error: 'LINE Pay not configured' });
 
       const res = await app.request(
@@ -670,8 +670,9 @@ describe('Payment Webhook Routes', () => {
     });
 
     it('returnCode=0000 應該觸發 handlePaymentSuccess 並重定向到成功頁', async () => {
-      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null }]); // confirm lookup
       mockSelectLimit.mockResolvedValueOnce([PAYMENT_ROW]);
+      mockSelectLimit.mockResolvedValueOnce([{ status: 'ACTIVE', total: '5000' }]);
+      mockSelectSum.mockReturnValueOnce([{ total: '0' }]);
       mockSelectLimit.mockResolvedValueOnce([CONTRACT_ROW]);
       mockConfirmLinePay.mockResolvedValueOnce({ success: true, orderId: PAY_ID, paidAmount: 5000 });
 
@@ -690,8 +691,9 @@ describe('Payment Webhook Routes', () => {
     });
 
     it('GET 請求（LINE Pay 瀏覽器導回）也應該完成確認並重定向到成功頁', async () => {
-      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null }]);
       mockSelectLimit.mockResolvedValueOnce([PAYMENT_ROW]);
+      mockSelectLimit.mockResolvedValueOnce([{ status: 'ACTIVE', total: '5000' }]);
+      mockSelectSum.mockReturnValueOnce([{ total: '0' }]);
       mockSelectLimit.mockResolvedValueOnce([CONTRACT_ROW]);
       mockConfirmLinePay.mockResolvedValueOnce({ success: true, orderId: PAY_ID, paidAmount: 5000 });
 
@@ -733,7 +735,7 @@ describe('Payment Webhook Routes', () => {
     });
 
     it('LINE Pay 回傳的 orderId 不符時不應該更新付款', async () => {
-      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null }]);
+      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null, status: 'PENDING' }]);
       mockConfirmLinePay.mockResolvedValueOnce({
         success: true,
         orderId: '00000000-0000-4000-8000-000000000000',
@@ -750,8 +752,9 @@ describe('Payment Webhook Routes', () => {
     });
 
     it('payInfo 金額不足時不應該更新付款或合約', async () => {
-      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null }]);
       mockSelectLimit.mockResolvedValueOnce([PAYMENT_ROW]);
+      mockSelectLimit.mockResolvedValueOnce([{ status: 'ACTIVE', total: '5000' }]);
+      mockSelectSum.mockReturnValueOnce([{ total: '0' }]);
       mockConfirmLinePay.mockResolvedValueOnce({ success: true, orderId: PAY_ID, paidAmount: 1 });
 
       await app.request(
@@ -763,7 +766,7 @@ describe('Payment Webhook Routes', () => {
     });
 
     it('非 0000 returnCode 應該重定向到錯誤頁並帶上錯誤訊息', async () => {
-      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null }]);
+      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null, status: 'PENDING' }]);
       mockConfirmLinePay.mockResolvedValueOnce({ success: false, error: 'Transaction expired' });
 
       const res = await app.request(
@@ -779,7 +782,7 @@ describe('Payment Webhook Routes', () => {
     });
 
     it('LINE Pay 呼叫拋出例外應該重定向到錯誤頁', async () => {
-      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null }]);
+      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null, status: 'PENDING' }]);
       mockConfirmLinePay.mockRejectedValueOnce(new Error('Network error'));
 
       const res = await app.request(
@@ -793,7 +796,6 @@ describe('Payment Webhook Routes', () => {
     });
 
     it('應該以 orderId 作為 paymentId 並以 transactionId 作為 receiptNo', async () => {
-      mockSelectLimit.mockResolvedValueOnce([{ amount: '5000', receiptNo: null }]);
       mockSelectLimit.mockResolvedValueOnce([{ ...PAYMENT_ROW, contractId: null }]);
       mockConfirmLinePay.mockResolvedValueOnce({ success: true, orderId: PAY_ID, paidAmount: 5000 });
 

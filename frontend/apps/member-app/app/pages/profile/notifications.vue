@@ -22,7 +22,6 @@ const NOTIFICATION_STATUS_CLASS_MAP: Record<string, string> = {
 
 // Channel icons
 const channelIcons = {
-  line: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 5.94 2 10.7c0 4.18 3.71 7.68 8.72 8.52.34.07.8.22.92.51.11.26.07.66.04.93l-.15.91c-.05.28-.22 1.08.95.59 1.17-.49 6.31-3.72 8.61-6.36C22.61 13.13 22 11.02 22 10.7 22 5.94 17.52 2 12 2z"/></svg>`,
   push: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
   email: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>`,
   sms: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
@@ -104,6 +103,7 @@ const {
   isLoading: pushLoading,
   canSubscribe: pushCanSubscribe,
   isDenied: pushDenied,
+  errorMessage: pushError,
   subscribe: subscribePush,
   unsubscribe: unsubscribePush,
 } = usePushNotifications()
@@ -144,7 +144,7 @@ const handlePushSubscribe = async () => {
     addToast({ message: '推播通知已開啟', type: 'success' })
     await fetchPreferences()
   } else {
-    addToast({ message: '開啟推播通知失敗', type: 'error' })
+    addToast({ message: pushError.value || '開啟推播通知失敗', type: 'error' })
   }
 }
 
@@ -154,12 +154,14 @@ const handlePushUnsubscribe = async () => {
     if (success) {
       addToast({ message: '推播通知已關閉', type: 'success' })
       await fetchPreferences()
+    } else {
+      addToast({ message: pushError.value, type: 'error' })
     }
   }
 }
 
 // Handle channel toggle
-const handleChannelToggle = async (channel: 'line' | 'push' | 'email' | 'sms') => {
+const handleChannelToggle = async (channel: 'email' | 'sms') => {
   if (!preferences.value) return
 
   const key = `enable_${channel}` as keyof typeof preferences.value
@@ -297,38 +299,13 @@ const getStatusLabel = (status: string) => {
       </div>
 
       <div class="ch">
-        <!-- LINE -->
-        <section class="card chc">
-          <div class="chc__head">
-            <span class="chc__icon line" v-html="channelIcons.line"></span>
-            <h3>LINE</h3>
-          </div>
-          <p v-if="channelDetails?.line.available" class="chc__status ok">
-            已連結<span v-if="channelDetails.line.displayName"> ({{ channelDetails.line.displayName }})</span>
-          </p>
-          <p v-else class="chc__status">未連結</p>
-          <div class="chc__foot">
-            <button
-              v-if="availableChannels.line"
-              type="button"
-              class="switch"
-              role="switch"
-              aria-label="LINE 通知"
-              :aria-checked="!!preferences?.enable_line"
-              :disabled="isSaving"
-              @click="handleChannelToggle('line')"
-            ></button>
-            <NuxtLink v-else to="/profile/security" class="btn btn-tinted-gray">前往綁定</NuxtLink>
-          </div>
-        </section>
-
         <!-- Push -->
         <section class="card chc">
           <div class="chc__head">
             <span class="chc__icon push" v-html="channelIcons.push"></span>
             <h3>推播通知</h3>
           </div>
-          <p v-if="pushDenied" class="chc__status bad">權限已封鎖</p>
+          <p v-if="pushDenied" class="chc__status bad">請在瀏覽器設定允許本站通知。</p>
           <p v-else-if="pushSubscribed" class="chc__status ok">已開啟</p>
           <p v-else-if="!pushSupported" class="chc__status">不支援</p>
           <p v-else class="chc__status">未開啟</p>
@@ -471,7 +448,7 @@ const getStatusLabel = (status: string) => {
             <div class="list-row">
               <span class="list-row__main">
                 <span class="list-row__title">簡訊備用</span>
-                <span class="list-row__sub sub-block">當 LINE 和推播無法送達時，使用簡訊發送重要通知</span>
+                <span class="list-row__sub sub-block">當推播無法送達時，使用簡訊發送重要通知</span>
               </span>
               <button
                 type="button"
@@ -494,15 +471,6 @@ const getStatusLabel = (status: string) => {
           </p>
         </template>
       </template>
-
-      <div class="alert alert--info help">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" class="help__icon">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-          <line x1="12" y1="17" x2="12.01" y2="17" />
-        </svg>
-        <span>建議開啟 LINE 通知以獲得最佳體驗。若尚未綁定 LINE 帳號，可前往「安全設定」進行綁定。</span>
-      </div>
     </div>
 
     <div v-else-if="activeTab === 'history'">
@@ -567,7 +535,6 @@ const getStatusLabel = (status: string) => {
 .chc__head { display: flex; align-items: center; gap: 8px; }
 .chc__head h3 { font-size: 16px; font-weight: 600; }
 .chc__icon { display: inline-flex; flex-shrink: 0; color: var(--color-accent); }
-.chc__icon.line { color: var(--color-success-ink); }
 .chc__icon.email { color: var(--pastel-peach-ink); }
 .chc__icon.sms { color: var(--pastel-lavender-ink); }
 .chc__icon :deep(svg) { width: 20px; height: 20px; }
@@ -594,8 +561,6 @@ const getStatusLabel = (status: string) => {
 .note { display: flex; gap: 8px; margin: 10px 4px 0; font-size: 13px; color: var(--color-text-secondary); line-height: 1.5; }
 .note svg { flex: none; margin-top: 2px; }
 
-.help { margin-top: 18px; align-items: flex-start; }
-.help__icon { flex: none; margin-top: 2px; }
 
 .history-list { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 .history-item { padding: 16px; display: flex; flex-direction: column; gap: 6px; }

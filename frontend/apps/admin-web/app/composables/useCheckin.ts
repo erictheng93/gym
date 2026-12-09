@@ -135,7 +135,8 @@ export const pickActiveContract = (rows: ApiMemberContract[], today = localDate(
 /** in-flight key of a today's-list read that is not limited to one branch */
 const ALL_BRANCHES_KEY = '__all__'
 const inFlightTodayCheckinsMap = new Map<string, Promise<void>>()
-const inFlightMemberContractMap = new Map<string, Promise<ActiveContract | null>>()
+type ContractEligibility = { contract: ActiveContract | null; reason: 'paused' | 'expired' | null }
+const inFlightMemberContractMap = new Map<string, Promise<ContractEligibility>>()
 const inFlightHasCheckedInMap = new Map<string, Promise<boolean>>()
 // Bumped by every successful check-in: a list read started before it must not write its result
 let checkinsGeneration = 0
@@ -157,7 +158,7 @@ export const useCheckin = () => {
     checkinsGeneration++
     inFlightTodayCheckinsMap.clear()
     inFlightHasCheckedInMap.clear()
-    inFlightMemberContractMap.clear() // a COUNT_BASED check-in deducts a session
+    inFlightMemberContractMap.clear()
     isLoading.value = false
     for (const key of pendingListKeys) {
       void fetchTodayCheckins(key === ALL_BRANCHES_KEY ? undefined : key)
@@ -250,7 +251,7 @@ export const useCheckin = () => {
 
   /**
    * POST /api/check-ins. The backend validates the ACTIVE contract and the sessions left,
-   * deducts one session of a COUNT_BASED contract, and reports what is left.
+   * reports the class credits left on the contract.
    * Returns null after showing the backend's reason (e.g. 會員無有效合約 / 剩餘次數不足).
    */
   const performCheckin = async (options: {
@@ -271,7 +272,7 @@ export const useCheckin = () => {
   }
 
   /** The contract the member would be admitted on, from GET /api/members/:id/contracts */
-  const getMemberActiveContract = async (memberId: string): Promise<ActiveContract | null> => {
+  const getMemberContractEligibility = async (memberId: string): Promise<ContractEligibility> => {
     const existing = inFlightMemberContractMap.get(memberId)
     if (existing) return existing
 
@@ -279,13 +280,20 @@ export const useCheckin = () => {
     const promise = (async () => {
       try {
         const { data } = await apiFetch<ApiMemberContract[]>(`/members/${memberId}/contracts`)
-        return pickActiveContract(data || [])
+        const rows = data ?? []
+        const today = localDate()
+        const contract = pickActiveContract(rows, today)
+        if (contract) return { contract, reason: null } as const
+        const paused = rows.some(row => row.status === 'PAUSED' && row.endDate >= today)
+        const expired = rows.some(row => row.status === 'EXPIRED' ||
+          (['ACTIVE', 'PAUSED'].includes(row.status) && row.endDate < today))
+        return { contract, reason: paused ? 'paused' : expired ? 'expired' : null } as const
       } catch (error) {
         handleError(error, {
-          context: 'useCheckin.getMemberActiveContract',
+          context: 'useCheckin.getMemberContractEligibility',
           showToast: false
         })
-        return null
+        throw error
       } finally {
         if (generation === checkinsGeneration) inFlightMemberContractMap.delete(memberId)
       }
@@ -351,7 +359,7 @@ export const useCheckin = () => {
     todayCount,
     fetchTodayCheckins,
     performCheckin,
-    getMemberActiveContract,
+    getMemberContractEligibility,
     hasCheckedInToday,
     verifyQrCheckin
   }

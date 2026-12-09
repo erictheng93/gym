@@ -46,3 +46,17 @@ test.describe('Member Entry (QR Code)', () => {
     })
   })
 })
+
+test('retired desk links direct the visitor to show their member QR at reception', async ({ page }) => {
+  await page.goto('/entry#desk-token')
+  await expect(page.getByRole('status')).toHaveText('請在櫃台出示會員入場碼，由櫃台人員掃描。')
+  await expect(page).toHaveURL(/\/entry$/)
+})
+
+test('a signed-in member can open their personal code from an old desk link', async ({ page }) => {
+  await loginAsMember(page)
+  await page.goto('/entry#desk-token')
+  await expect(page.getByRole('button', { name: '確認入場' })).toHaveCount(0)
+  await page.getByRole('link', { name: '開啟會員入場碼' }).click()
+  await expect(page.locator('img.qr-image')).toBeVisible()
+})

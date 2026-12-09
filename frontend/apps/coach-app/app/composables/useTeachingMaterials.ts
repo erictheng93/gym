@@ -5,6 +5,7 @@
  */
 
 import type { TeachingMaterial } from '../types/coach'
+import { loadErrorMessage } from '../utils/loadError'
 import { deduplicateRequest } from '../utils/debounce'
 
 interface MaterialsResponse {
@@ -44,6 +45,8 @@ export const useTeachingMaterials = () => {
 
   const materials = ref<TeachingMaterial[]>([])
   const loading = ref(false)
+  const listError = ref('')
+  const detailError = ref('')
   const total = ref(0)
   const categoriesByType = ref<Record<string, Array<{ category: string; count: number }>>>({})
   const muscleGroups = ref<string[]>([])
@@ -62,6 +65,7 @@ export const useTeachingMaterials = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
+    listError.value = ''
     loading.value = true
     const dedupKey = `coach:teaching-materials:${JSON.stringify(params || {})}`
     try {
@@ -78,8 +82,7 @@ export const useTeachingMaterials = () => {
       })
     } catch (error) {
       console.error('Failed to fetch materials:', error)
-      materials.value = []
-      total.value = 0
+      listError.value = loadErrorMessage(error)
     } finally {
       loading.value = false
     }
@@ -185,6 +188,7 @@ export const useTeachingMaterials = () => {
    * Get material details
    */
   const getMaterial = async (id: string): Promise<MaterialDetailResponse['data'] | null> => {
+    detailError.value = ''
     return deduplicateRequest(`coach:teaching-material:${id}`, async () => {
       try {
         const response = await sessionFetch<MaterialDetailResponse>(
@@ -197,6 +201,7 @@ export const useTeachingMaterials = () => {
         return response.success ? response.data : null
       } catch (error) {
         console.error('Failed to fetch material:', error)
+        detailError.value = loadErrorMessage(error, true)
         return null
       }
     })
@@ -298,6 +303,8 @@ export const useTeachingMaterials = () => {
     // State
     materials,
     loading,
+    listError,
+    detailError,
     total,
     categoriesByType,
     muscleGroups,

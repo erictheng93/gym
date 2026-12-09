@@ -61,13 +61,13 @@ export const useHomeDashboard = () => {
   const { handleError } = useErrorHandler()
 
   /** Load everything the home page shows; null (after showing an error) when a request fails */
-  const fetchHomeDashboard = async (branchId?: string): Promise<HomeDashboard | null> => {
+  const fetchHomeDashboard = async (branchId?: string, { includeOverview = true } = {}): Promise<HomeDashboard | null> => {
     const today = toLocalDateString()
     try {
       const [overview, drafts, todayRevenue, members, contracts] = await Promise.all([
-        apiFetch<DashboardOverview>('/dashboard/overview', { params: { branchId } }),
+        includeOverview ? apiFetch<DashboardOverview>('/dashboard/overview', { params: { branchId } }) : {},
         apiFetch<ApiContractListRow[]>('/contracts', { params: { status: 'DRAFT', limit: 1, branchId } }),
-        apiFetch<{ total: number }>('/reports/revenue', { params: { startDate: today, endDate: today, branchId } }),
+        includeOverview ? apiFetch<{ total: number }>('/reports/revenue', { params: { startDate: today, endDate: today, branchId } }) : {},
         apiFetch<ApiMember[]>('/members', { params: { limit: 5, sortBy: 'dateCreated', sortOrder: 'desc', branchId } }),
         apiFetch<ApiContractListRow[]>('/contracts', { params: { limit: 5, sortOrder: 'desc', branchId } })
       ]) as [Envelope<DashboardOverview>, Envelope<ApiContractListRow[]>, Envelope<{ total: number }>, Envelope<ApiMember[]>, Envelope<ApiContractListRow[]>]

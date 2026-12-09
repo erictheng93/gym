@@ -5,6 +5,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { preferencesSchema } from '../../../../../backend/src/api-contracts/member-notifications'
+
 // Mock state stores
 const stateStore = new Map<string, { value: unknown }>()
 const cookieStore = new Map<string, { value: string | null | undefined }>()
@@ -307,7 +309,9 @@ describe('useNotificationPreferences', () => {
         sms_fallback_enabled: false,
       })
 
-      expect(mockFetch.mock.calls[0]![1].body).toEqual({
+      const body = mockFetch.mock.calls[0]![1].body
+      expect(preferencesSchema.parse(body)).toEqual(body)
+      expect(body).toEqual({
         channels: { sms: true },
         types: { class_cancelled: false },
         quietHours: { enabled: true, start: '23:00', end: '07:00' },

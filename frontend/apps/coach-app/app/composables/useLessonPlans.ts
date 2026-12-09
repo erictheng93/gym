@@ -5,6 +5,7 @@
  */
 
 import type { LessonPlan, Exercise } from '../types/coach'
+import { loadErrorMessage } from '../utils/loadError'
 import { deduplicateRequest } from '../utils/debounce'
 
 interface LessonPlansResponse {
@@ -38,6 +39,8 @@ export const useLessonPlans = () => {
   const templates = ref<LessonPlan[]>([])
   const categories = ref<string[]>([])
   const loading = ref(false)
+  const listError = ref('')
+  const detailError = ref('')
   const total = ref(0)
 
   /**
@@ -51,6 +54,7 @@ export const useLessonPlans = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
+    listError.value = ''
     loading.value = true
     const dedupKey = `coach:lesson-plans:${JSON.stringify(params || {})}`
     try {
@@ -67,8 +71,7 @@ export const useLessonPlans = () => {
       })
     } catch (error) {
       console.error('Failed to fetch lesson plans:', error)
-      plans.value = []
-      total.value = 0
+      listError.value = loadErrorMessage(error)
     } finally {
       loading.value = false
     }
@@ -83,6 +86,7 @@ export const useLessonPlans = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
+    listError.value = ''
     loading.value = true
     const dedupKey = `coach:lesson-plan-templates:${JSON.stringify(params || {})}`
     try {
@@ -99,7 +103,7 @@ export const useLessonPlans = () => {
       })
     } catch (error) {
       console.error('Failed to fetch templates:', error)
-      templates.value = []
+      listError.value = loadErrorMessage(error)
     } finally {
       loading.value = false
     }
@@ -109,6 +113,7 @@ export const useLessonPlans = () => {
    * Get lesson plan details
    */
   const getPlan = async (id: string): Promise<LessonPlan | null> => {
+    detailError.value = ''
     return deduplicateRequest(`coach:lesson-plan:${id}`, async () => {
       try {
         const response = await sessionFetch<LessonPlanResponse>(
@@ -121,6 +126,7 @@ export const useLessonPlans = () => {
         return response.success ? response.data : null
       } catch (error) {
         console.error('Failed to fetch lesson plan:', error)
+        detailError.value = loadErrorMessage(error, true)
         return null
       }
     })
@@ -250,6 +256,8 @@ export const useLessonPlans = () => {
     templates,
     categories,
     loading,
+    listError,
+    detailError,
     total,
 
     // Actions

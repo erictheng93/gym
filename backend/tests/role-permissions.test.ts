@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
-import { inArray } from 'drizzle-orm';
+import { inArray, eq, sql } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, users, sessions } from '../src/db/index.js';
+import { db, users, sessions, employees, jobTitles } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   authRequest,
-  TEST_TENANT_ID,
+  TEST_TENANT_ID, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD, getAuthToken,
   TEST_BRANCH_ID,
   TEST_JOB_TITLE_ID,
   TEST_EMPLOYEE_ID,
@@ -88,18 +88,75 @@ describe('Role permissions', () => {
     ['POST', '/api/branches', JSON.stringify({ name: 'X', type: 'BRANCH' })],
     ['DELETE', `/api/branches/${TEST_BRANCH_ID}`, undefined],
     ['DELETE', `/api/employees/${TEST_EMPLOYEE_ID}`, undefined],
+    ['POST', '/api/job-titles', JSON.stringify({ name: 'X', code: 'X' })],
+    ['PATCH', `/api/job-titles/${TEST_JOB_TITLE_ID}`, JSON.stringify({ description: 'by manager' })],
     ['DELETE', `/api/job-titles/${TEST_JOB_TITLE_ID}`, undefined],
   ])('manager is rejected on admin-only route: %s %s', async (method, path, body) => {
     const res = await authRequest(path, { method, token: managerToken, body });
     expect(res.status).toBe(403);
   });
 
-  it('manager may update a job title', async () => {
-    const res = await authRequest(`/api/job-titles/${TEST_JOB_TITLE_ID}`, {
-      method: 'PATCH',
-      token: managerToken,
-      body: JSON.stringify({ description: 'by manager' }),
-    });
-    expect(res.status).toBe(200);
+  it.each([
+    ['admin', '/api/payroll/salary-records', '/api/admin/tenants'],
+    ['manager', '/api/payroll/salary-records', '/api/admin/tenants'],
+    ['vice_manager', '/api/members', '/api/payments'],
+    ['staff', '/api/payments', '/api/payroll/salary-records'],
+    ['marketing', '/api/members', '/api/payments'],
+    ['hr', '/api/payroll/salary-records', '/api/contracts'],
+  ] as const)('%s allows %s and refuses %s', async (role, allowed, denied) => {
+    const token = await getAuthToken();
+    await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+    try {
+      expect((await authRequest(allowed, { token })).status).toBe(200);
+      expect((await authRequest(denied, { token })).status).toBe(403);
+    } finally {
+      await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    }
   });
+
+  it.each(['coach', 'staff'] as const)('refuses admin login and prior sessions for a %s coach', async role => {
+    const token = await getAuthToken();
+    const [title] = await db.select({ code: jobTitles.code }).from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+    await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+    await db.update(jobTitles).set({ code: 'COACH' }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+    try {
+      const login = await app.request('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD }) });
+      expect(login.status).toBe(403);
+      expect(login.headers.get('Set-Cookie')).toBeNull();
+      expect(await login.json()).toMatchObject({ code: 'COACH_APP_REQUIRED' });
+      expect((await authRequest('/api/auth/me', { token })).status).toBe(401);
+      expect((await authRequest('/api/auth/refresh', { token, method: 'POST' })).status).toBe(401);
+    } finally {
+      await db.update(jobTitles).set({ code: title!.code }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+      await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    }
+  });
+
+  it('denies an unrecognized stored staff role', async () => {
+    const token = await getAuthToken();
+    await db.execute(sql`UPDATE users SET role='legacy_unknown' WHERE id=${TEST_USER_ID}`);
+    try {
+      expect((await authRequest('/api/payments', { token })).status).toBe(403);
+    } finally {
+      await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    }
+  });
+
+  it('enforces job-title payment permissions and employee overrides', async () => {
+    const token = await getAuthToken();
+    await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, TEST_USER_ID));
+    try {
+      await db.update(jobTitles).set({ permissionsConfig: { payments: { read: true } } }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+      expect((await authRequest('/api/payments', { token })).status).toBe(200);
+      await db.update(employees).set({ customPermissions: { payments: { read: false } } }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+      expect((await authRequest('/api/payments', { token })).status).toBe(403);
+    } finally {
+      await db.update(jobTitles).set({ permissionsConfig: {} }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+      await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+      await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    }
+  });
+
+
 });

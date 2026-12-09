@@ -4,8 +4,9 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 import BookingsPage from './bookings.vue'
 
-describe('櫃台預約點名', () => {
-  it('lets staff change an attended booking to no-show for today and previously marked classes', async () => {
+describe('後台上課紀錄', () => {
+  it.each(['staff', 'manager', 'vice_manager'])('shows attendance corrections according to the %s role', async role => {
+    vi.stubGlobal('useAuth', () => ({ user: ref({ role }) }))
     const today = taipeiDate.format(new Date())
     const session = { sessionDate: today, sessionStatus: 'SCHEDULED' }
     const rows = [
@@ -37,6 +38,13 @@ describe('櫃台預約點名', () => {
     } } })
     await flushPromises()
     const buttons = wrapper.findAll('button[title="標記未出席"]')
+    if (role === 'staff') {
+      expect(buttons).toHaveLength(0)
+      expect(wrapper.find('button[title="簽到"]').exists()).toBe(false)
+      expect(wrapper.find('button[title="取消預約"]').exists()).toBe(true)
+      wrapper.unmount()
+      return
+    }
     expect(buttons).toHaveLength(3)
     await buttons[1]!.trigger('click')
     await flushPromises()

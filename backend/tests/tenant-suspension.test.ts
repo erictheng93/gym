@@ -5,7 +5,7 @@ import { db, tenants, users } from '../src/db/index.js';
 import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import {
   createTestFixtures, cleanupTestFixtures, getAuthToken, memberAuthRequest,
-  TEST_TENANT_ID, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD,
+  TEST_TENANT_ID, TEST_EMPLOYEE_ID, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD,
 } from './helpers.js';
 
 const staffGet = (token: string) => app.request('/api/members', { headers: { Authorization: `Bearer ${token}` } });
@@ -27,7 +27,7 @@ describe('Suspended tenants lose access', () => {
   });
   afterEach(async () => {
     await setStatus('active');
-    await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    await db.update(users).set({ role: 'admin', tenantId: TEST_TENANT_ID, employeeId: TEST_EMPLOYEE_ID }).where(eq(users.id, TEST_USER_ID));
   });
   afterAll(cleanupTestFixtures);
 
@@ -49,9 +49,10 @@ describe('Suspended tenants lose access', () => {
   });
 
   it('keeps platform admins in so they can reactivate the gym', async () => {
-    await db.update(users).set({ role: 'super_admin' }).where(eq(users.id, TEST_USER_ID));
+    await db.update(users).set({ role: 'super_admin', tenantId: null, employeeId: null }).where(eq(users.id, TEST_USER_ID));
     await setStatus('suspended');
-    expect((await staffGet(token)).status).toBe(200);
+    expect((await app.request('/api/admin/tenants', { headers: { Authorization: `Bearer ${token}` } })).status).toBe(200);
+    expect((await staffGet(token)).status).toBe(403);
     expect((await login()).status).toBe(200);
   });
 });

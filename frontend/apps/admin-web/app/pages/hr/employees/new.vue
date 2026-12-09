@@ -13,6 +13,7 @@ const employmentTypeOptions = [
 </script>
 
 <script setup lang="ts">
+import { PAYROLL_ROLES } from '~/composables/hr/useHrAccess'
 /**
  * 新增員工頁面
  *
@@ -24,6 +25,8 @@ definePageMeta({
   middleware: 'auth'
 })
 
+const { user } = useAuth()
+const canEditSalary = computed(() => PAYROLL_ROLES.includes(user.value?.role ?? ''))
 const router = useRouter()
 const { createEmployee } = useEmployees()
 const { branches, fetchBranches } = useBranches()
@@ -92,7 +95,7 @@ const handleSubmit = async () => {
       phone: form.phone.trim() || null,
       email: form.email.trim() || null,
       hireDate: form.hire_date || null,
-      basicSalary: form.basic_salary ? Number(form.basic_salary) : null
+      ...(canEditSalary.value ? { basicSalary: form.basic_salary } : {})
     })
     // createEmployee toasts the backend's reason and returns null on failure
     if (!created) {
@@ -185,7 +188,7 @@ const handleSubmit = async () => {
               </div>
             </div>
             <FormInput v-model="form.hire_date" label="到職日期" type="date" />
-            <FormInput v-model="form.basic_salary" label="基本薪資" type="number" placeholder="請輸入金額" prefix="NT$" :min="0" />
+            <FormInput v-if="canEditSalary" v-model="form.basic_salary" label="基本薪資" type="number" placeholder="請輸入金額" prefix="NT$" :min="0" />
           </div>
         </section>
 

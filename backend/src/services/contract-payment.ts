@@ -1,6 +1,6 @@
 import { db, payments, contracts } from '../db/index.js';
 import type { PAYMENT_STATUS } from '../db/index.js';
-import { eq, and, sum } from 'drizzle-orm';
+import { eq, and, sum, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 
 // =============================================================================
@@ -25,6 +25,23 @@ const PAYMENT_TOTAL_AMOUNT_SELECT = { total: sum(payments.amount) };
 /** Compare money values in cents to avoid floating point drift */
 export function toCents(value: number | string | null | undefined): number {
   return Math.round(Number(value ?? 0) * 100);
+}
+
+/** Caller holds the contract row lock until the refund is recorded. */
+export async function refundAmountError(tx: DbTransaction, contractId: string, tenantId: string, amount: number) {
+  if (amount <= 0 || Number(amount.toFixed(2)) !== amount) return '退款金額須為正數且最多兩位小數';
+  const [row] = await tx.select({
+    net: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'INCOME' THEN ${payments.amount} ELSE -${payments.amount} END), 0)`,
+  }).from(payments).where(and(
+    eq(payments.contractId, contractId),
+    eq(payments.tenantId, tenantId),
+    eq(payments.status, 'COMPLETED'),
+  ));
+  const refundableCents = toCents(row?.net);
+  if (toCents(amount) > refundableCents) {
+    return `退款金額不可超過已收金額（可退 NT$ ${(Math.max(refundableCents, 0) / 100).toFixed(2)}）`;
+  }
+  return null;
 }
 
 /**

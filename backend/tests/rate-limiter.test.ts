@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { limitMax, rateLimiter } from '../src/middleware/rate-limiter.js';
+import { accountLoginLimiter, limitMax, rateLimiter } from '../src/middleware/rate-limiter.js';
 import { getClientIp, isPublicAddress, trustedProxyHops } from '../src/middleware/client-ip.js';
 
 describe('limitMax', () => {
@@ -37,6 +37,15 @@ describe('rateLimiter client address', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it('keeps independent middleware budgets for the same client', async () => {
+    const app = limitedApp(1);
+    app.post('/refresh', rateLimiter({ max: 1 }), (c) => c.text('ok'));
+
+    expect((await post(app, '1.1.1.1', '10.0.0.25')).status).toBe(200);
+    expect((await post(app, '1.1.1.1', '10.0.0.25')).status).toBe(429);
+    expect((await app.request('/refresh', { method: 'POST' }, socket('10.0.0.25'))).status).toBe(200);
   });
 
   it('ignores a spoofed X-Forwarded-For when TRUST_PROXY is off', async () => {
@@ -154,4 +163,21 @@ describe('isPublicAddress', () => {
   it.each(['unknown', '', '10.0.0.5', '172.17.0.2', '192.168.1.10', '127.0.0.1', '100.64.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.5'])('%s is not', ip => {
     expect(isPublicAddress(ip)).toBe(false);
   });
+});
+
+it('shares an account budget across IPs and equivalent member phone identifiers', async () => {
+  const app = new Hono();
+  app.post('/login', accountLoginLimiter(['account', 'phone'], 5), c => c.text('ok'));
+  const hit = (key: string, value: string, ip: string) => app.request('/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
+    body: JSON.stringify({ [key]: value }),
+  });
+  vi.stubEnv('TRUST_PROXY', '1');
+  try {
+    for (let i = 0; i < limitMax(5); i++) expect((await hit('phone', '0912345678', '192.0.2.1')).status).toBe(200);
+    expect((await hit('account', '+886912345678', '192.0.2.2')).status).toBe(429);
+    expect((await hit('phone', '0912345679', '192.0.2.2')).status).toBe(200);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

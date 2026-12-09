@@ -1,3 +1,5 @@
+import { removePushOnLogout } from '@shared/composables/useWebPush'
+
 /**
  * useCoachAuth - Unified Coach Authentication Composable (Facade)
  *
@@ -82,6 +84,7 @@ export const useCoachAuth = () => {
     checkAuthPromise = null
     // Before clearTokens: pending requests still need this coach's token to flush
     await useOfflineSync().resetForLogout()
+    await removePushOnLogout(apiUrl, 'coach', sessionFetch, tokens.getAuthHeader()).catch(() => undefined)
     await sessionFetch(`${apiUrl}/api/coach/auth/logout`, { method: 'POST', timeout: 5000, headers: tokens.getAuthHeader(), body: { refresh_token: tokens.refreshToken.value } }).catch(() => undefined)
     tokens.clearTokens()
     session.clearSession()
@@ -145,7 +148,8 @@ export const useCoachAuth = () => {
       if (response.success && response.access_token && response.refresh_token) tokens.setTokens(response.access_token, response.refresh_token)
       return { success: response.success, message: response.message }
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '修改密碼失敗'
+      const data = (error as { data?: { error?: string; message?: string } })?.data
+      const message = data?.error || data?.message || '修改密碼失敗'
       return { success: false, message }
     }
   }

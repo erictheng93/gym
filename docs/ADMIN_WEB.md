@@ -1,7 +1,7 @@
 # Admin Web Dashboard (apps/admin-web) Documentation
 
-**上次更新時間:** 2026-12-03
-**狀態:** 維護與優化階段 (Production Ready)；視覺為 Soft Precision 設計系統
+**上次更新時間:** 2026-12-09
+**狀態:** 核心營運流程已實作，持續修正與驗收。介面採用 Soft Precision 設計系統。
 
 ## 1. 專案概述
 `admin-web` 是 Gym Nexus 系統的核心管理後台，專為健身房管理者、教練及櫃檯人員設計。採用 **Nuxt 4** 框架構建，支援多門店 (Multi-Store/Chain) 架構與 SaaS 租戶管理。
@@ -14,7 +14,7 @@
 - **API Client:** 自有 composables（`core/useApi`、`core/useFetch`、`useAuthV2` 內的 `fetch`）呼叫 Hono.js 後端（`runtimeConfig.public.apiBaseUrl`，預設 `http://localhost:8056`）
 - **Validation:** Zod
 - **圖表 / QR:** Chart.js、jsQR
-- **Workspace 套件:** `@gym-nexus/shared`、`@gym-nexus/hr-core`、`@gym-nexus/hr-composables`；共用樣式與元件來自 `packages/ui`
+- **Workspace 套件:** `@gym-nexus/shared`；共用樣式與元件來自 `packages/ui`
 - **Error Monitoring:** Sentry（`@sentry/vue`，client plugin）
 - **PWA:** @vite-pwa/nuxt
 
@@ -38,7 +38,7 @@
 - 新增會員 (`/members/new`)
 - 會員詳細資料 (`/members/[memberId]`)
 - 編輯會員資料 (`/members/[memberId]/edit`)
-- 會員時間軸 (Timeline)：記錄所有互動與變更
+- 會員標籤與基本資料
 
 #### 合約管理 (`/contracts`)
 - 合約列表與搜尋
@@ -57,7 +57,7 @@
 
 #### 入場簽到 (`/checkin`)
 - 會員掃碼/輸入 ID 入場（整合 QR Code 掃描器）
-- 即時顯示會員狀態（是否欠費、合約有效性）
+- 顯示入場資格，並區分會員狀態、合約有效性、剩餘堂數與當日入場紀錄
 - 身份驗證方式選擇
 
 #### 課程管理 (`/classes`)

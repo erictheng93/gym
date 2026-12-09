@@ -64,6 +64,8 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
       }
     }
 
+    if ('data' in err || 'statusCode' in err || 'status' in err || err.name === 'ZodError' || err.name === 'FetchError') return fallback
+
     // Check direct message property
     if ('message' in err && typeof err.message === 'string') {
       return err.message || fallback

@@ -256,14 +256,12 @@ describe('Tenant Context Middleware', () => {
       app.use('*', tenantMiddleware);
       app.get('/test', (c) => c.json({
         tenantId: c.get('tenantId'),
-        branchId: c.get('branchId'),
       }));
 
       const res = await app.request('/test');
       const data = await res.json();
 
       expect(data.tenantId).toBe('tenant-001');
-      expect(data.branchId).toBeNull();
     });
 
     it('should set tenantId to null when no user', async () => {
@@ -280,51 +278,6 @@ describe('Tenant Context Middleware', () => {
       expect(data.tenantId).toBeNull();
     });
 
-    it('should extract branchId from X-Branch-Id header', async () => {
-      const app = new Hono<{ Variables: TenantVariables & AuthVariables }>();
-      app.use('*', async (c, next) => {
-        c.set('user', { tenantId: 'tenant-001' } as any);
-        return next();
-      });
-      app.use('*', tenantMiddleware);
-      app.get('/test', (c) => c.json({ branchId: c.get('branchId') }));
-
-      const res = await app.request('/test', {
-        headers: { 'X-Branch-Id': 'branch-abc' },
-      });
-      const data = await res.json();
-      expect(data.branchId).toBe('branch-abc');
-    });
-
-    it('should extract branchId from branch_id query param', async () => {
-      const app = new Hono<{ Variables: TenantVariables & AuthVariables }>();
-      app.use('*', async (c, next) => {
-        c.set('user', { tenantId: 'tenant-001' } as any);
-        return next();
-      });
-      app.use('*', tenantMiddleware);
-      app.get('/test', (c) => c.json({ branchId: c.get('branchId') }));
-
-      const res = await app.request('/test?branch_id=branch-xyz');
-      const data = await res.json();
-      expect(data.branchId).toBe('branch-xyz');
-    });
-
-    it('should prefer X-Branch-Id header over query param', async () => {
-      const app = new Hono<{ Variables: TenantVariables & AuthVariables }>();
-      app.use('*', async (c, next) => {
-        c.set('user', { tenantId: 'tenant-001' } as any);
-        return next();
-      });
-      app.use('*', tenantMiddleware);
-      app.get('/test', (c) => c.json({ branchId: c.get('branchId') }));
-
-      const res = await app.request('/test?branch_id=from-query', {
-        headers: { 'X-Branch-Id': 'from-header' },
-      });
-      const data = await res.json();
-      expect(data.branchId).toBe('from-header');
-    });
   });
 
   describe('requireTenant', () => {

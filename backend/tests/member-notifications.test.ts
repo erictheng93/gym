@@ -7,6 +7,7 @@ import {
   createTestFixtures,
   cleanupTestFixtures,
   TEST_MEMBER_ID,
+  TEST_BRANCH_B_ID,
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
@@ -63,6 +64,17 @@ describe('Member Notification Routes', () => {
       readStatus: false,
     }).returning();
     testNotificationId = notif.id;
+  });
+
+  it('hides legacy notices sent from a branch outside the member tenant', async () => {
+    const [foreign] = await db.insert(notifications).values({
+      title: 'Legacy', message: 'Message', notificationType: 'system',
+      targetMemberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_B_ID, tenantId: null,
+    }).returning({ id: notifications.id });
+    const res = await memberRequest('/api/member/notifications/history');
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(await res.json())).not.toContain(foreign!.id);
+    expect((await memberRequest('/api/member/notifications/' + foreign!.id + '/read', { method: 'POST' })).status).toBe(404);
   });
 
   afterAll(async () => {

@@ -19,7 +19,7 @@ const toast = useToast()
 const { generatePayroll } = usePayroll()
 const { branches, fetchBranches } = useBranches()
 const { fetchAllEmployees } = useEmployees()
-const { canManagePayroll } = useHrAccess()
+const { canViewPayroll } = useHrAccess()
 
 // GET /api/employees (active, unpaginated) answers in camelCase
 const employees = ref<ApiEmployee[]>([])
@@ -48,6 +48,7 @@ const {
 const { isSubmitting, submit } = useFormSubmit()
 
 // Selection mode
+const overtimeRate = ref<number | string>('')
 const selectionMode = ref<'all' | 'branch' | 'selected'>('all')
 const selectedEmployeeIds = ref<string[]>([])
 
@@ -60,7 +61,7 @@ const filteredEmployees = computed(() => {
 })
 
 onMounted(async () => {
-  if (!canManagePayroll.value) return
+  if (!canViewPayroll.value) return
   const [, all] = await Promise.all([fetchBranches(), fetchAllEmployees()])
   employees.value = all as unknown as ApiEmployee[]
 })
@@ -100,6 +101,7 @@ const handleSubmit = async () => {
         period: form.period
       }
 
+      if (overtimeRate.value !== '') payload.overtime_rate = Number(overtimeRate.value)
       if (selectionMode.value === 'branch' && form.branch_id) {
         payload.branch_id = form.branch_id
       } else if (selectionMode.value === 'selected' && selectedEmployeeIds.value.length > 0) {
@@ -111,11 +113,7 @@ const handleSubmit = async () => {
     {
       showSuccessToast: false,
       onSuccess: async (result) => {
-        if (result.generated === 0) {
-          toast.warning(`沒有新增薪資紀錄（${result.skipped} 筆本期已存在，或沒有符合條件的在職員工）`)
-        } else {
-          toast.success(`已產生 ${result.generated} 筆薪資紀錄` + (result.skipped ? `，略過 ${result.skipped} 筆已存在` : ''))
-        }
+        toast.success(`已新增 ${result.generated} 筆、重算 ${result.recalculated} 筆，略過 ${result.skipped} 筆`)
         await router.push('/hr/payroll')
       },
       onError: (error) => setError('submit', error.message)
@@ -145,7 +143,7 @@ const avatarTones = ['', 'avatar--lavender', 'avatar--mint', 'avatar--peach']
 const avatarTone = (name?: string) => avatarTones[(name?.charCodeAt(0) ?? 0) % avatarTones.length]
 
 const modeOptions = [
-  { value: 'all', title: '全部員工', desc: '為所有員工產生薪資' },
+  { value: 'all', title: '全部員工', desc: '為可管理範圍內的所有員工產生薪資' },
   { value: 'branch', title: '依分店', desc: '選擇特定分店的員工' },
   { value: 'selected', title: '自選員工', desc: '手動選擇特定員工' }
 ] as const
@@ -185,9 +183,9 @@ const scopeSummary = computed(() =>
       </header>
 
       <EmptyState
-        v-if="!canManagePayroll"
+        v-if="!canViewPayroll"
         title="無權限"
-        description="僅管理員可產生薪資"
+        description="薪資單僅限管理員、店長與人資製作"
         icon="alert-circle"
         action-label="返回列表"
         action-to="/hr/payroll"
@@ -297,9 +295,13 @@ const scopeSummary = computed(() =>
                   <p class="form-section__desc">產生前請確認以下說明</p>
                 </div>
               </div>
+              <label class="field">
+                本次適用的每小時加班費（元，選填）
+                <input v-model.number="overtimeRate" class="input" type="number" min="0" max="999999.99" step="0.01">
+              </label>
               <div class="alert alert--info">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>
-                <div><b>薪資計算說明</b><br>系統會依員工底薪建立本期薪資紀錄（本期已存在的紀錄會略過）；加班、獎金與扣款請在薪資明細頁調整。</div>
+                <div><b>薪資計算說明</b><br>產生或重算待核准薪資，更新出勤、加班時數與已核准假別。填寫費率會套用至所選員工，以加班時數乘上此費率計薪。留白沿用各明細的費率或人工金額。獎金、扣款以及已核准或已發放的薪資會保留。</div>
               </div>
               <div v-if="errors.submit" class="alert alert--error submit-error" role="alert">{{ errors.submit }}</div>
             </section>
@@ -308,7 +310,7 @@ const scopeSummary = computed(() =>
               <button type="button" class="btn btn-tinted-gray" @click="router.back()">{{ MESSAGES.FORM.CANCEL }}</button>
               <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
                 <svg v-if="isSubmitting" class="spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
-                {{ isSubmitting ? '產生中...' : '產生薪資' }}
+                {{ isSubmitting ? '計算中...' : '產生或重算薪資' }}
               </button>
             </div>
           </form>

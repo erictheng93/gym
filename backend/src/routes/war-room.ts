@@ -1,3 +1,4 @@
+import { getStaffBranches } from '../middleware/staff-scope.js';
 /**
  * War room (戰情室) and member-analytics endpoints for admin-web.
  *
@@ -10,12 +11,8 @@
  * percentage, and the export returns data instead of an empty placeholder.
  *
  * Access: super_admin, admin and manager of the tenant (WAR_ROOM_ROLES); coach
- * and staff get 403. /api/dashboard and /api/reports have no role gate to copy,
- * and these figures (tenant-wide revenue, member phone numbers in alerts and
- * exports) are management data. Managers are not limited to a branch anywhere
- * else in the API, so they see all of the tenant's branches here too. Every
- * query is limited to the tenant's branches; an unknown or foreign branch_id
- * yields empty figures.
+ * and staff get 403. Managers see their assigned branch. An unknown or
+ * out-of-scope branch_id yields empty figures.
  */
 import { Hono } from 'hono';
 import type { Context } from 'hono';
@@ -24,7 +21,6 @@ import type { AnyColumn, SQL } from 'drizzle-orm';
 import { db, members, contracts, payments, checkIns, branches, membershipPlans, bookings, classSessions, revenueTargets } from '../db/index.js';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranches } from '../utils/tenant-cache.js';
 import type { TenantBranchInfo } from '../utils/tenant-cache.js';
 import { generateCsv } from '../services/export.js';
 import type { ExportColumn } from '../services/export.js';
@@ -56,7 +52,7 @@ const requireWarRoomRole = requireRole(...WAR_ROOM_ROLES);
 
 /** Branches the request covers: all of the tenant's, or the one in branch_id if it is the tenant's. */
 async function scopeBranches(c: Ctx): Promise<TenantBranchInfo[]> {
-  const all = await getTenantBranches(c.get('tenantId')!);
+  const all = await getStaffBranches(c);
   const requested = c.req.query('branch_id') || c.req.query('branchId');
   return requested ? all.filter(b => b.id === requested) : all;
 }
@@ -431,7 +427,7 @@ adminDashboardRoutes.get('/contract-alerts', async (c) => {
     }).from(contracts).where(expiring),
     db.select(CONTRACT_ALERT_SELECT)
       .from(contracts)
-      .innerJoin(members, eq(contracts.memberId, members.id))
+      .leftJoin(members, and(eq(contracts.memberId, members.id), inBranches(members.branchId, branchList)))
       .innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
       .innerJoin(branches, eq(contracts.branchId, branches.id))
       .where(expiring)
@@ -551,7 +547,7 @@ adminDashboardRoutes.put('/revenue-targets', requireRole('super_admin', 'admin')
     return c.json({ success: false, error: 'branch_id、month (YYYY-MM) 與 target_amount (>= 0) 為必填' }, 400);
   }
   const tenantId = c.get('tenantId')!;
-  const branch = (await getTenantBranches(tenantId)).find(b => b.id === branchId);
+  const branch = (await getStaffBranches(c)).find(b => b.id === branchId);
   if (!branch) return c.json({ success: false, error: '找不到分店' }, 404);
 
   const [row] = await db.insert(revenueTargets)
@@ -638,7 +634,7 @@ async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantB
       })
         .from(payments)
         .innerJoin(branches, eq(payments.branchId, branches.id))
-        .innerJoin(members, eq(payments.memberId, members.id))
+        .leftJoin(members, and(eq(payments.memberId, members.id), inBranches(members.branchId, branchList)))
         .where(and(completedIncome(branchList), timestampInDays(payments.paymentDate, start, end)))
         .orderBy(payments.paymentDate)
         .limit(EXPORT_ROW_LIMIT + 1);
@@ -657,7 +653,7 @@ async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantB
         paidAmount: contracts.paidAmount,
       })
         .from(contracts)
-        .innerJoin(members, eq(contracts.memberId, members.id))
+        .leftJoin(members, and(eq(contracts.memberId, members.id), inBranches(members.branchId, branchList)))
         .innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
         .innerJoin(branches, eq(contracts.branchId, branches.id))
         .where(and(inBranches(contracts.branchId, branchList), ne(contracts.status, 'DRAFT'), timestampInDays(contracts.createdAt, start, end)))
@@ -675,7 +671,7 @@ async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantB
         method: checkIns.checkInMethod,
       })
         .from(checkIns)
-        .innerJoin(members, eq(checkIns.memberId, members.id))
+        .leftJoin(members, and(eq(checkIns.memberId, members.id), inBranches(members.branchId, branchList)))
         .innerJoin(branches, eq(checkIns.branchId, branches.id))
         .where(and(inBranches(checkIns.branchId, branchList), timestampInDays(checkIns.checkInTime, start, end)))
         .orderBy(checkIns.checkInTime)

@@ -18,6 +18,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
+import { normalizedPhoneSql } from '../utils/phone';
 
 // =============================================================================
 // ENUMS (as const for type safety)
@@ -44,7 +45,8 @@ export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLA
 export const TENANT_STATUS = ['trial', 'active', 'suspended', 'cancelled'] as const;
 export const TENANT_PLAN = ['starter', 'professional', 'enterprise', 'custom'] as const;
 export const BILLING_CYCLE = ['monthly', 'yearly'] as const;
-export const USER_ROLE = ['super_admin', 'admin', 'manager', 'coach', 'staff'] as const;
+export const STAFF_ROLES = ['admin', 'manager', 'vice_manager', 'coach', 'staff', 'marketing', 'hr'] as const;
+export const USER_ROLE = ['super_admin', ...STAFF_ROLES] as const;
 export const CLASS_CATEGORY = ['YOGA', 'CARDIO', 'STRENGTH', 'DANCE', 'SPINNING', 'PILATES', 'BOXING', 'SWIMMING', 'OTHER'] as const;
 export const DIFFICULTY_LEVEL = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const;
 export const SESSION_STATUS = ['SCHEDULED', 'CANCELLED', 'COMPLETED'] as const;
@@ -63,6 +65,8 @@ export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   email: varchar('email', { length: 255 }).unique().notNull(),
   passwordHash: varchar('password_hash', { length: 255 }),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
   role: varchar('role', { length: 50 }).notNull().$type<typeof USER_ROLE[number]>(),
   employeeId: uuid('employee_id'),
   tenantId: uuid('tenant_id'),
@@ -71,7 +75,9 @@ export const users = pgTable('users', {
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }),
-});
+}, (table) => [
+  check('users_platform_detached', sql`${table.role} <> 'super_admin' OR (${table.tenantId} IS NULL AND ${table.employeeId} IS NULL)`),
+]);
 
 export const sessions = pgTable('sessions', {
   id: varchar('id', { length: 255 }).primaryKey(),
@@ -203,6 +209,8 @@ export const members = pgTable('members', {
   memberCode: varchar('member_code', { length: 20 }).notNull().unique(),
   fullName: varchar('full_name', { length: 100 }).notNull(),
   phone: varchar('phone', { length: 50 }).notNull(),
+  normalizedPhone: text('normalized_phone')
+    .generatedAlwaysAs(sql`nullif(${normalizedPhoneSql(sql.identifier('phone'))}, '')`),
   email: varchar('email', { length: 255 }),
   gender: varchar('gender', { length: 10 }).$type<typeof GENDER[number]>(),
   birthday: date('birthday'),
@@ -224,6 +232,7 @@ export const members = pgTable('members', {
 }, (table) => [
   index('idx_members_fullname_trgm').using('gin', table.fullName.op('gin_trgm_ops')),
   index('idx_members_membercode_trgm').using('gin', table.memberCode.op('gin_trgm_ops')),
+  uniqueIndex('members_tenant_normalized_phone_uidx').on(table.tenantId, table.normalizedPhone),
   index('idx_members_phone_trgm').using('gin', table.phone.op('gin_trgm_ops')),
   index('idx_members_email_trgm').using('gin', table.email.op('gin_trgm_ops')),
   index('idx_members_branch').on(table.branchId),
@@ -325,6 +334,8 @@ export const attendances = pgTable('attendances', {
   branchId: uuid('branch_id').references(() => branches.id),
   locationIp: varchar('location_ip', { length: 50 }),
   locationGps: varchar('location_gps', { length: 255 }),
+  checkoutIp: varchar('checkout_ip', { length: 50 }),
+  checkoutGps: varchar('checkout_gps', { length: 255 }),
 }, (table) => [
   index('idx_attendances_employee').on(table.employeeId),
 ]);
@@ -866,12 +877,14 @@ export const files = pgTable('files', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }),
   tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').references(() => branches.id),
   uploadedBy: uuid('uploaded_by').references(() => users.id),
   filename: varchar('filename', { length: 255 }).notNull(),
   originalFilename: varchar('original_filename', { length: 255 }),
   mimeType: varchar('mime_type', { length: 100 }),
   size: integer('size'),
   storageKey: varchar('storage_key', { length: 500 }).notNull(),
+  localContent: text('local_content'),
   folder: varchar('folder', { length: 255 }),
   title: varchar('title', { length: 255 }),
   description: text('description'),
@@ -1618,6 +1631,7 @@ export const salaryRecords = pgTable('salary_records', {
   branchId: uuid('branch_id').notNull().references(() => branches.id),
   period: varchar('period', { length: 7 }).notNull(), // YYYY-MM format
   baseSalary: decimal('base_salary', { precision: 12, scale: 2 }).notNull(),
+  overtimeRate: decimal('overtime_rate', { precision: 8, scale: 2 }),
   overtimeHours: decimal('overtime_hours', { precision: 6, scale: 2 }).default('0'),
   overtimePay: decimal('overtime_pay', { precision: 12, scale: 2 }).default('0'),
   commission: decimal('commission', { precision: 12, scale: 2 }).default('0'),

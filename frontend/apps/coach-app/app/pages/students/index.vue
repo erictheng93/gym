@@ -3,7 +3,7 @@
     <header class="lt rise">
       <div>
         <h1>學員管理</h1>
-        <p>共 {{ total }} 位指派學員</p>
+        <p v-if="!loading && !listError">共 {{ total }} 位指派學員</p>
       </div>
     </header>
 
@@ -38,6 +38,10 @@
       <p>載入學員資料中...</p>
     </div>
 
+    <div v-else-if="listError" class="empty-state" role="status">
+      <p>{{ listError }}</p>
+      <button type="button" class="btn" @click="loadStudents()">重新載入</button>
+    </div>
     <div v-else-if="students.length === 0" class="empty-state">
       <div class="empty-state__art">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -55,12 +59,12 @@
         class="list-row list-row--interactive"
         @click="goToStudent(student.id)"
       >
-        <span class="avatar" :class="{ 'avatar--lavender': student.coach_role !== 'PRIMARY' }">{{ getInitials(student.full_name) }}</span>
+        <span class="avatar" :class="{ 'avatar--lavender': student.role !== 'PRIMARY' }">{{ getInitials(student.full_name) }}</span>
         <span class="list-row__main">
           <span class="nm">
             <b>{{ student.full_name }}</b>
-            <span class="badge" :class="student.coach_role === 'PRIMARY' ? 'badge-accent' : 'badge-purple'">
-              {{ student.coach_role === 'PRIMARY' ? '主教練' : '副教練' }}
+            <span class="badge" :class="student.role === 'PRIMARY' ? 'badge-accent' : 'badge-purple'">
+              {{ student.role === 'PRIMARY' ? '主教練' : '副教練' }}
             </span>
           </span>
           <span class="sub">{{ student.member_code }} · {{ formatPhone(student.phone ?? '') }}</span>
@@ -97,7 +101,7 @@ definePageMeta({
 })
 
 const router = useRouter()
-const { students, loading, total, fetchStudents } = useStudents()
+const { students, loading, listError, total, fetchStudents } = useStudents()
 
 const searchQuery = ref('')
 const roleFilter = ref('')

@@ -13,6 +13,7 @@ import {
   TEST_BRANCH_B_ID,
   TEST_EMPLOYEE_B_ID,
   TEST_COACH_EMPLOYEE_ID,
+  TEST_EMPLOYEE_ID,
 } from './helpers.js';
 
 // =============================================================================
@@ -421,6 +422,23 @@ describe('Coach Teaching Materials API', () => {
         difficulty: 'ADVANCED', // unchanged
         common_mistakes: ['腰部下塌'], // unchanged
       });
+    });
+
+    it('can read shared materials but cannot modify those owned by another employee', async () => {
+      const [material] = await db.insert(teachingMaterials).values({
+        type: 'EXERCISE', category: '測試', name: '同店他人教材',
+        tenantId: TEST_TENANT_ID, createdBy: TEST_EMPLOYEE_ID,
+      }).returning({ id: teachingMaterials.id });
+      try {
+        const path = `/api/coach/teaching-materials/${material.id}`;
+        expect((await makeCoachRequest(path)).status).toBe(200);
+        expect((await makeCoachRequest(path, {
+          method: 'PATCH', body: JSON.stringify({ name: '不應儲存' }),
+        })).status).toBe(404);
+        expect((await makeCoachRequest(path, { method: 'DELETE' })).status).toBe(404);
+      } finally {
+        await db.delete(teachingMaterials).where(eq(teachingMaterials.id, material.id));
+      }
     });
 
     it('sets and clears the thumbnail', async () => {

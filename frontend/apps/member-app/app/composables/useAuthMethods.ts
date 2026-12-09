@@ -1,3 +1,5 @@
+import { removePushOnLogout } from '@shared/composables/useWebPush'
+
 /**
  * useAuthMethods - Authentication Methods Composable
  *
@@ -174,7 +176,7 @@ export const useAuthMethods = () => {
   /**
    * Email/Password login
    */
-  const login = async (email: string, password: string): Promise<AuthResult> => {
+  const login = async (email: string, password: string): Promise<AuthResult & { code?: string }> => {
     setLoading(true)
     try {
       const response = await sessionFetch<EmailLoginResponse>(`${apiUrl}/api/member/auth/login`, {
@@ -192,12 +194,9 @@ export const useAuthMethods = () => {
         return { success: true, message: response.message || '登入成功' }
       }
 
-      return { success: false, message: response.error || response.message || '登入失敗' }
+      return { success: false, message: response.error || response.message || '登入失敗，請稍後再試' }
     } catch (error: unknown) {
-      return {
-        success: false,
-        message: extractErrorMessage(error, '帳號或密碼錯誤'),
-      }
+      return toProfileApiFailure(error, '登入失敗，請稍後再試')
     } finally {
       setLoading(false)
     }
@@ -232,7 +231,7 @@ export const useAuthMethods = () => {
 
       return { success: await fetchMember(headers['X-Member-Token']) }
     } catch (error) {
-      const message = error instanceof Error ? error.message : '登入失敗'
+      const message = extractErrorMessage(error, '登入失敗')
       return { success: false, error: message }
     } finally {
       setLoading(false)
@@ -257,7 +256,7 @@ export const useAuthMethods = () => {
 
       return { success: true }
     } catch (error) {
-      const message = error instanceof Error ? error.message : '登入失敗'
+      const message = extractErrorMessage(error, '登入失敗')
       return { success: false, error: message }
     } finally {
       setLoading(false)
@@ -294,13 +293,14 @@ export const useAuthMethods = () => {
   /**
    * Reset password using token
    */
-  const resetPassword = async (token: string, newPassword: string): Promise<AuthResult> => {
+  const resetPassword = async (token: string, newPassword: string, confirmPassword = newPassword): Promise<AuthResult> => {
     try {
       const response = await sessionFetch<{ success: boolean; message: string }>(`${apiUrl}/api/member/auth/reset-password`, {
         method: 'POST',
         body: {
           token,
           password: newPassword,
+          confirmPassword,
         },
       })
 
@@ -319,7 +319,7 @@ export const useAuthMethods = () => {
   /**
    * Change password for logged-in user
    */
-  const changePassword = async (currentPassword: string, newPassword: string): Promise<AuthResult> => {
+  const changePassword = async (currentPassword: string, newPassword: string, confirmPassword = newPassword): Promise<AuthResult> => {
     const headers = getAuthHeader()
     if (!headers['X-Member-Token']) {
       return { success: false, message: '請先登入' }
@@ -332,6 +332,7 @@ export const useAuthMethods = () => {
         body: {
           currentPassword,
           newPassword,
+          confirmPassword,
         },
       })
 
@@ -495,6 +496,7 @@ export const useAuthMethods = () => {
   const logout = async () => {
     // Before clearTokens: pending requests still need this member's token to flush
     await useOfflineSync().resetForLogout()
+    await removePushOnLogout(apiUrl, 'member', sessionFetch, getAuthHeader()).catch(() => undefined)
     await sessionFetch(`${apiUrl}/api/member/auth/logout`, { method: 'POST', timeout: 5000, headers: getAuthHeader(), body: { refreshToken: refreshToken?.value } }).catch(() => undefined)
     clearTokens()
     clearSession()

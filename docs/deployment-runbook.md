@@ -86,20 +86,16 @@ VAPID_PUBLIC_KEY=<generated-vapid-public-key>
 VAPID_PRIVATE_KEY=<generated-vapid-private-key>
 VAPID_SUBJECT=mailto:admin@gym-nexus.com
 
-# LINE Messaging
-LINE_CHANNEL_ACCESS_TOKEN=<your-line-token>
-LINE_MESSAGING_CHANNEL_SECRET=<your-line-secret>
-
 # SMS (Mitake) - Required for member phone OTP (login, phone change, complete-profile)
 MITAKE_USERNAME=<username>
 MITAKE_PASSWORD=<password>
 
-# File Storage (Cloudflare R2)
+# Private file storage (required for contract signing and activation)
 R2_ACCOUNT_ID=<account-id>
 R2_BUCKET=gym-nexus-files
 R2_ACCESS_KEY_ID=<r2-access-key>
 R2_SECRET_ACCESS_KEY=<r2-secret-key>
-R2_PUBLIC_URL=https://files.gym-nexus.com
+# Keep the file bucket private. Disable public bucket domains and anonymous object reads.
 
 # Payment (if using)
 STRIPE_SECRET_KEY=sk_live_xxx
@@ -174,6 +170,8 @@ npx web-push generate-vapid-keys
 ---
 
 ## Backend Deployment
+
+Before starting this version against an existing Hono database, apply the [database migrations](#database-migrations), including `0011_member_phone_uniqueness.sql`. It normalizes member phone numbers and enforces uniqueness within each gym. If it reports conflicting member codes, verify those records and correct the phone numbers before rerunning. The migration rolls back on a conflict.
 
 ### Option 1: Docker Deployment (Recommended)
 
@@ -327,6 +325,19 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0009_ui_redesig
 #    login addresses). Run it before db:push: push treats this change as data loss
 #    and would TRUNCATE otp_send_logs. Metadata-only, re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0010_otp_identifier_length.sql
+# Reconcile the reported member codes before retrying if phone normalization finds duplicates.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0011_member_phone_uniqueness.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0012_redact_provider_secrets.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0013_attendance_checkout_location.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0014_front_desk_and_manager_permissions.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0015_detach_platform_admins.sql
+# Files linked to contracts inherit their contract branch. Unattributed historical files stay visible to HQ only.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0016_file_branches.sql
+# Rebuild the stored phone column and its index during a maintenance window. A collision reports member codes and rolls back.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0017_member_phone_country_prefix.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0018_payroll_overtime_rate.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0019_contract_file_content.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0020_user_login_lock.sql
 #    0009 also links users.employee_id to employees and converts flat job-title
 #    permissions ({"members": true}) to { module: { action: true } }. Re-run safe.
 #    A flat module `true` becomes create/read/update WITHOUT delete; only {"all": true}
@@ -336,11 +347,15 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0010_otp_identi
 
 # Tenant management (/admin/tenants) is platform-only: role super_admin.
 # Existing admin accounts are tenant admins and will see 「需要平台管理員權限」.
-# Promote the platform operator's own account (never run db:seed on a live DB;
-# it refuses under NODE_ENV=production and its demo accounts have public passwords):
-psql "$DATABASE_URL" -c "UPDATE users SET role = 'super_admin' WHERE email = '<operator email>';"
-#    Then sign out and back in. Suspending a gym (tenant_status suspended/cancelled)
-#    now blocks its staff, coach and member logins and API calls; super_admin is exempt.
+# Migration 0015 detaches existing platform operators and revokes their old
+# tenant-linked sessions. Rotate any platform password previously controlled by
+# a tenant. For a new operator, provision a dedicated account with a fresh
+# Argon2id password hash through a trusted database connection.
+# In an interactive psql session:
+#   \prompt 'Platform operator email: ' operator_email
+#   \prompt 'Argon2id password hash: ' operator_hash
+#   INSERT INTO users (email, password_hash, role, email_verified)
+#   VALUES (lower(:'operator_email'), :'operator_hash', 'super_admin', true);
 
 # 3. Apply the schema. One db:push covers every schema change since the old version:
 #    - members/contracts/payments.tenant_id NOT NULL      (#116)

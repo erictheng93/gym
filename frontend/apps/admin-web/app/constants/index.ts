@@ -586,12 +586,12 @@ export const PAGES = {
     RENEW_SUCCESS: '續約成功，已建立新合約',
     RENEW_CONFIRM_MESSAGE: '將以方案目前價格建立新的草稿合約（舊合約不變），可於草稿套用優惠券後再啟用。',
     // Signature
-    SIGN_CONTRACT: '會員簽名',
+    SIGN_CONTRACT: '合約簽署',
     RESIGN_CONTRACT: '重新簽名',
     SAVE_SIGNATURE: '儲存簽名',
     SIGNED: '已簽名',
     NOT_SIGNED: '尚未簽名',
-    SIGN_REQUIRED_TO_ACTIVATE: '會員簽名後才能啟用合約',
+    SIGN_REQUIRED_TO_ACTIVATE: '雙方簽名後才能啟用合約',
     SIGNATURE_SAVE_FAILED_AFTER_CREATE: '合約已建立，但簽名儲存失敗，請於合約頁重新簽名',
     // New Contract
     CREATE_TITLE: '新增合約',

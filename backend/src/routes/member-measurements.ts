@@ -1,6 +1,7 @@
-import { localToday } from '../utils/report-dates.js';
+import { runIdempotent } from '../services/idempotency.js';
+import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, bodyMeasurements } from '../db/index.js';
 import { eq, and, desc, asc, count, sql } from 'drizzle-orm';
@@ -88,7 +89,7 @@ app.use('*', requireMember);
 // -----------------------------------------------------------------------------
 
 const createMeasurementSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD'),
+  date: z.string().refine(isIsoDate, '請輸入有效日期').refine(date => date <= localToday(), '測量日期不可晚於今天'),
   weight: z.number().min(20).max(500).optional(), // kg
   bodyFat: z.number().min(1).max(80).optional(), // %
   muscleMass: z.number().min(10).max(200).optional(), // kg
@@ -164,32 +165,35 @@ app.post(
     const memberInfo = c.get('member')!;
     const data = c.req.valid('json');
 
-    const [measurement] = await db.insert(bodyMeasurements).values({
-      memberId: memberInfo.id,
-      date: data.date,
-      weight: data.weight,
-      bodyFat: data.bodyFat,
-      muscleMass: data.muscleMass,
-      bmi: data.bmi,
-      source: data.source,
-      rawData: data.rawData,
-    }).returning(MEASUREMENT_INSERT_RETURNING);
+    return runIdempotent(c, 'member:' + memberInfo.id, data, async tx => {
+      const [measurement] = await tx.insert(bodyMeasurements).values({
+        memberId: memberInfo.id,
+        date: data.date,
+        weight: data.weight,
+        bodyFat: data.bodyFat,
+        muscleMass: data.muscleMass,
+        bmi: data.bmi,
+        source: data.source,
+        rawData: data.rawData,
+      }).returning(MEASUREMENT_INSERT_RETURNING);
 
-    return c.json({
-      success: true,
-      message: '身體數據已記錄',
-      data: {
-        measurement: {
+      return c.json({
+        success: true,
+        message: '身體數據已記錄',
+        data: {
           id: measurement.id,
-          date: measurement.date,
-          weight: measurement.weight,
-          bodyFat: measurement.bodyFat,
-          muscleMass: measurement.muscleMass,
-          bmi: measurement.bmi,
-          source: measurement.source,
+          measurement: {
+            id: measurement.id,
+            date: measurement.date,
+            weight: measurement.weight,
+            bodyFat: measurement.bodyFat,
+            muscleMass: measurement.muscleMass,
+            bmi: measurement.bmi,
+            source: measurement.source,
+          },
         },
-      },
-    }, 201);
+      }, 201);
+    });
   }
 );
 

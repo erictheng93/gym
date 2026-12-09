@@ -39,6 +39,7 @@ export interface SalaryRecord {
   bonus: number
   deductions: number
   net_salary: number
+  overtime_rate?: number | null
   hourly_rate?: number
   work_days: number
   leave_days: Record<string, number> | null
@@ -101,6 +102,7 @@ export interface PromotionCreated {
 /** Body of PATCH /api/payroll/salary-records/:id (updateSchema); commission is accepted too */
 export interface UpdateSalaryInput {
   overtime_hours?: number
+  overtime_pay?: number
   commission?: number
   bonus?: number
   deductions?: number
@@ -244,21 +246,22 @@ export const usePayroll = () => {
   }
 
   /**
-   * Generate salary records for a period (admin). Existing (employee, period) rows are skipped.
+   * Generate salary records for a period (admin). Pending records are refreshed, and approved or paid records are skipped.
    * Throws the backend error on failure.
    */
   const generateSalaryRecords = async (data: {
     period: string
     branch_id?: string
     employee_ids?: string[]
-  }): Promise<{ generated: number; skipped: number }> => {
-    const response = await apiFetch<{ generated: number; skipped?: number }>('/payroll/generate', {
+    overtime_rate?: number
+  }): Promise<{ generated: number; recalculated: number; skipped: number }> => {
+    const response = await apiFetch<{ generated: number; recalculated?: number; skipped?: number }>('/payroll/generate', {
       method: 'POST',
       body: data
     })
     if (!response.data) throw new Error('產生薪資紀錄失敗')
     invalidatePayrollReads()
-    return { generated: response.data.generated, skipped: response.data.skipped ?? 0 }
+    return { generated: response.data.generated, recalculated: response.data.recalculated ?? 0, skipped: response.data.skipped ?? 0 }
   }
 
   /**
@@ -270,6 +273,7 @@ export const usePayroll = () => {
     // number inputs may hand over strings; the backend schema is strictly z.number()
     const body: UpdateSalaryInput = {}
     if (data.overtime_hours !== undefined) body.overtime_hours = Number(data.overtime_hours) || 0
+    if (data.overtime_pay !== undefined) body.overtime_pay = Number(data.overtime_pay) || 0
     if (data.commission !== undefined) body.commission = Number(data.commission) || 0
     if (data.bonus !== undefined) body.bonus = Number(data.bonus) || 0
     if (data.deductions !== undefined) body.deductions = Number(data.deductions) || 0

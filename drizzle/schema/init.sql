@@ -14,7 +14,9 @@ CREATE TABLE "attendances" (
 	"work_hours" numeric(5, 2),
 	"branch_id" uuid,
 	"location_ip" varchar(50),
-	"location_gps" varchar(255)
+	"location_gps" varchar(255),
+	"checkout_ip" varchar(50),
+	"checkout_gps" varchar(255)
 );
 
 CREATE TABLE "audit_logs" (
@@ -395,12 +397,14 @@ CREATE TABLE "files" (
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid,
+	"branch_id" uuid,
 	"uploaded_by" uuid,
 	"filename" varchar(255) NOT NULL,
 	"original_filename" varchar(255),
 	"mime_type" varchar(100),
 	"size" integer,
 	"storage_key" varchar(500) NOT NULL,
+	"local_content" text,
 	"folder" varchar(255),
 	"title" varchar(255),
 	"description" text,
@@ -724,6 +728,7 @@ CREATE TABLE "members" (
 	"member_code" varchar(20) NOT NULL,
 	"full_name" varchar(100) NOT NULL,
 	"phone" varchar(50) NOT NULL,
+	"normalized_phone" text GENERATED ALWAYS AS (nullif(regexp_replace(regexp_replace("phone", '[[:space:]()-]', '', 'g'), '^[+]?886(9[0-9]{8})$', '0\1'), '')) STORED,
 	"email" varchar(255),
 	"gender" varchar(10),
 	"birthday" date,
@@ -909,6 +914,7 @@ CREATE TABLE "salary_records" (
 	"branch_id" uuid NOT NULL,
 	"period" varchar(7) NOT NULL,
 	"base_salary" numeric(12, 2) NOT NULL,
+	"overtime_rate" numeric(8, 2),
 	"overtime_hours" numeric(6, 2) DEFAULT '0',
 	"overtime_pay" numeric(12, 2) DEFAULT '0',
 	"commission" numeric(12, 2) DEFAULT '0',
@@ -1063,6 +1069,8 @@ CREATE TABLE "users" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"email" varchar(255) NOT NULL,
 	"password_hash" varchar(255),
+	"failed_attempts" integer DEFAULT 0 NOT NULL,
+	"locked_until" timestamp with time zone,
 	"role" varchar(50) NOT NULL,
 	"employee_id" uuid,
 	"tenant_id" uuid,
@@ -1071,7 +1079,8 @@ CREATE TABLE "users" (
 	"last_login_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
-	CONSTRAINT "users_email_unique" UNIQUE("email")
+	CONSTRAINT "users_email_unique" UNIQUE("email"),
+	CONSTRAINT "users_platform_detached" CHECK ("users"."role" <> 'super_admin' OR ("users"."tenant_id" IS NULL AND "users"."employee_id" IS NULL))
 );
 
 CREATE TABLE "workout_logs" (
@@ -1156,6 +1165,7 @@ ALTER TABLE "employees" ADD CONSTRAINT "employees_user_id_users_id_fk" FOREIGN K
 ALTER TABLE "employees" ADD CONSTRAINT "employees_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "employees" ADD CONSTRAINT "employees_job_title_id_job_titles_id_fk" FOREIGN KEY ("job_title_id") REFERENCES "public"."job_titles"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "files" ADD CONSTRAINT "files_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "files" ADD CONSTRAINT "files_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "files" ADD CONSTRAINT "files_uploaded_by_users_id_fk" FOREIGN KEY ("uploaded_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_subscription_id_subscriptions_id_fk" FOREIGN KEY ("subscription_id") REFERENCES "public"."subscriptions"("id") ON DELETE set null ON UPDATE no action;
@@ -1344,6 +1354,7 @@ CREATE UNIQUE INDEX "uq_member_social_provider" ON "member_social_accounts" USIN
 CREATE UNIQUE INDEX "uq_member_weekly_targets_member" ON "member_weekly_targets" USING btree ("member_id");
 CREATE INDEX "idx_members_fullname_trgm" ON "members" USING gin ("full_name" gin_trgm_ops);
 CREATE INDEX "idx_members_membercode_trgm" ON "members" USING gin ("member_code" gin_trgm_ops);
+CREATE UNIQUE INDEX "members_tenant_normalized_phone_uidx" ON "members" USING btree ("tenant_id","normalized_phone");
 CREATE INDEX "idx_members_phone_trgm" ON "members" USING gin ("phone" gin_trgm_ops);
 CREATE INDEX "idx_members_email_trgm" ON "members" USING gin ("email" gin_trgm_ops);
 CREATE INDEX "idx_members_branch" ON "members" USING btree ("branch_id");

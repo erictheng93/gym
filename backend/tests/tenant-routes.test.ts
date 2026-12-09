@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../src/app.js';
+import { getSystemSettings, readSystemSettings } from '../src/services/system-settings.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -71,6 +72,23 @@ describe('Tenant Routes', () => {
         expect(data.data).toHaveProperty('name');
         expect(data.data.id).toBe(TEST_TENANT_ID);
         expect(data.data.name).toBe('Test Gym');
+      });
+    });
+
+    it('merges validated tenant settings and preserves valid fields in older data', async () => {
+      const patch = (system: unknown) => app.request('/api/tenant/settings', {
+        method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ system }),
+      });
+      expect(readSystemSettings({ system: { securitySettings: { passwordMinLength: 99, maxLoginAttempts: 3 } } }).securitySettings)
+        .toMatchObject({ passwordMinLength: 8, maxLoginAttempts: 3 });
+      expect((await patch({ securitySettings: { passwordMinLength: 10 } })).status).toBe(200);
+      expect((await patch({ notificationSettings: { contractExpiryDays: [21, 7] } })).status).toBe(200);
+      expect((await patch({ securitySettings: { passwordMinLength: 99 } })).status).toBe(400);
+      expect((await patch({ notificationSettings: { classReminderHours: [2, 2] } })).status).toBe(400);
+      expect((await patch({ unused: {} })).status).toBe(400);
+      expect(await getSystemSettings(TEST_TENANT_ID)).toMatchObject({
+        securitySettings: { passwordMinLength: 10 }, notificationSettings: { contractExpiryDays: [21, 7], classReminderHours: [24, 2] },
       });
     });
 

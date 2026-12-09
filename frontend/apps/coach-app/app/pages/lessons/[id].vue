@@ -9,6 +9,10 @@
       <div class="skeleton" style="height: 140px" />
     </div>
 
+    <div v-else-if="detailError" class="empty-state" role="status">
+      <p>{{ detailError }}</p>
+      <button type="button" class="btn" @click="loadDetails">重新載入</button>
+    </div>
     <div v-else-if="!plan" class="empty-state">
       <h3 class="empty-state__title">找不到教案</h3>
     </div>
@@ -196,7 +200,7 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { success, error: showError } = useToast()
-const { getPlan, updatePlan } = useLessonPlans()
+const { detailError, getPlan, updatePlan } = useLessonPlans()
 
 const loading = ref(true)
 const plan = ref<LessonPlan | null>(null)
@@ -274,14 +278,16 @@ const handleUpdate = async () => {
   submitting.value = false
 }
 
-onMounted(async () => {
+async function loadDetails() {
   loading.value = true
   const result = await getPlan(route.params.id as string)
   if (result) {
     plan.value = result
   }
   loading.value = false
-})
+}
+
+onMounted(loadDetails)
 </script>
 
 <style scoped>

@@ -3,6 +3,8 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
+import { memberQrResponseSchema } from '../../../../../backend/src/api-contracts/member-qr'
+
 vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: 'http://localhost:8056' } }))
 vi.stubGlobal('useMemberAuth', () => ({ getAuthHeader: () => ({ 'X-Member-Token': 'member-jwt' }) }))
 const mockFetch = vi.fn()
@@ -13,7 +15,9 @@ import { useCheckInQr, QR_REFRESH_MS } from './useCheckInQr'
 let n = 0
 const issued = () => {
   n++
-  return { success: true, data: { token: `payload${n}.sig${n}`, expiresAt: new Date(Date.now() + 30_000).toISOString(), ttlSeconds: 30 } }
+  return memberQrResponseSchema.parse({
+    success: true, data: { token: `payload${n}.sig${n}`, expiresAt: new Date(Date.now() + 30_000).toISOString(), ttlSeconds: 30 },
+  })
 }
 
 const setVisibility = (state: 'visible' | 'hidden') => {

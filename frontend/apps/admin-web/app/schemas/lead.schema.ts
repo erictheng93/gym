@@ -18,13 +18,13 @@ export const LeadStatusEnum = z.enum(['NEW', 'CONTACTED', 'QUALIFIED', 'TRIAL', 
 export const createLeadSchema = z.object({
   fullName: z
     .string({ error: '請輸入姓名' })
-    .min(1, '請輸入姓名')
+    .trim().min(1, '請輸入姓名')
     .max(100, '姓名不能超過 100 個字'),
 
   phone: z
     .string({ error: '請輸入電話' })
     .min(1, '請輸入電話')
-    .regex(/^[0-9+-]+$/, '請輸入有效的電話號碼'),
+    .refine(phone => /^\+?\d{8,15}$/.test(phone.replace(/[\s()-]/g, '')), '請輸入有效的電話號碼'),
 
   // The form keeps an empty input as '' and the page omits it from the request
   email: z
@@ -63,13 +63,13 @@ export const createLeadSchema = z.object({
 export const updateLeadSchema = z.object({
   fullName: z
     .string()
-    .min(1, '請輸入姓名')
+    .trim().min(1, '請輸入姓名')
     .max(100, '姓名不能超過 100 個字')
     .optional(),
 
   phone: z
     .string()
-    .regex(/^[0-9+-]+$/, '請輸入有效的電話號碼')
+    .refine(phone => /^\+?\d{8,15}$/.test(phone.replace(/[\s()-]/g, '')), '請輸入有效的電話號碼')
     .optional(),
 
   email: z

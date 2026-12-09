@@ -99,14 +99,7 @@ describe('useSocialAuth', () => {
       const { useSocialAuth } = await import('./useSocialAuth')
       const { availableProviders } = useSocialAuth()
 
-      // Default enabled providers are line, google, apple
-      const providers = availableProviders.value
-      expect(providers).toHaveLength(3)
-
-      const ids = providers.map((p: { id: string }) => p.id)
-      expect(ids).toContain('google')
-      expect(ids).toContain('line')
-      expect(ids).toContain('apple')
+      expect(availableProviders.value).toEqual([])
     })
   })
 

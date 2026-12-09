@@ -122,7 +122,7 @@ describe('usePayroll', () => {
 
       expect(lastCall()[0]).toBe('/payroll/generate')
       expect(lastCall()[1]).toEqual({ method: 'POST', body: { period: '2026-01', branch_id: 'b1' } })
-      expect(result).toEqual({ generated: 3, skipped: 2 })
+      expect(result).toEqual({ generated: 3, recalculated: 0, skipped: 2 })
     })
 
     it('後端錯誤直接拋出，讓頁面顯示後端訊息', async () => {

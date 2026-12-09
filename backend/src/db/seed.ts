@@ -1,3 +1,4 @@
+import { normalizeMemberPhone } from '../utils/phone.js';
 import { localToday } from '../utils/report-dates.js';
 import { db } from './index.js';
 import { tenants, branches, jobTitles, users, employees, members, memberCredentials, membershipPlans, contracts, payments } from './schema.js';
@@ -83,12 +84,12 @@ async function seed() {
   console.log('👔 建立職稱...');
   const jobTitleData = [
     { name: '總經理', code: 'GM', level: 100, permissions: perms({ members: 'crud', contracts: 'crud', payments: 'crud', plans: 'crud', employees: 'crud', branches: 'crud', checkin: 'crud', hr: 'crud', reports: 'r', settings: 'ru' }) },
-    { name: '店長', code: 'MGR', level: 80, permissions: perms({ members: 'cru', contracts: 'cru', payments: 'cru', plans: 'r', employees: 'cru', branches: 'ru', checkin: 'cru', hr: 'cru', reports: 'r' }) },
-    { name: '副店長', code: 'AMGR', level: 70, permissions: perms({ members: 'cru', contracts: 'cru', payments: 'cr', plans: 'r', employees: 'r', branches: 'r', checkin: 'cru', hr: 'r', reports: 'r' }) },
+    { name: '店長', code: 'MGR', level: 80, permissions: perms({ classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cru', payments: 'cru', plans: 'r', employees: 'cru', branches: 'ru', checkin: 'cru', hr: 'cru', reports: 'r' }) },
+    { name: '副店長', code: 'AMGR', level: 70, permissions: perms({ classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cru', payments: 'cr', plans: 'r', employees: 'r', branches: 'r', checkin: 'cru', hr: 'r', reports: 'r' }) },
     { name: '教練主管', code: 'CMGR', level: 60, permissions: perms({ members: 'ru', contracts: 'r', employees: 'r', checkin: 'cr', hr: 'r' }) },
     { name: '資深教練', code: 'SRCOACH', level: 50, permissions: perms({ members: 'ru', contracts: 'r', checkin: 'cr' }) },
     { name: '教練', code: 'COACH', level: 40, permissions: perms({ members: 'r', checkin: 'cr' }) },
-    { name: '櫃檯人員', code: 'FRONT', level: 30, permissions: perms({ members: 'cru', contracts: 'r', payments: 'cr', checkin: 'cru' }) },
+    { name: '櫃檯人員', code: 'FRONT', level: 30, permissions: perms({ branches: 'r', plans: 'r', employees: 'r', classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cr', payments: 'cr', checkin: 'cru' }) },
     { name: '清潔人員', code: 'CLEAN', level: 10, permissions: perms({ checkin: 'r' }) },
   ];
 
@@ -131,7 +132,7 @@ async function seed() {
     email: 'platform@gym.com',
     passwordHash: await hash('platform123', ARGON2_OPTIONS),
     role: 'super_admin',
-    tenantId: tenant.id,
+    tenantId: null,
     isActive: true,
     emailVerified: true,
   });
@@ -216,7 +217,7 @@ async function seed() {
       memberCode: mem.code,
       fullName: mem.fullName,
       email: mem.email,
-      phone: mem.phone,
+      phone: normalizeMemberPhone(mem.phone),
       gender: mem.gender,
       branchId: mem.branch.id,
       status: 'ACTIVE',

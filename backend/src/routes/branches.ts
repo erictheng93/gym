@@ -1,8 +1,9 @@
+import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, branches, employees, members } from '../db/index.js';
-import { eq, and, sql, desc, count } from 'drizzle-orm';
+import { eq, and, inArray, sql, desc, count } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { invalidateTenantBranchesCache } from '../utils/tenant-cache.js';
@@ -38,6 +39,14 @@ const BRANCH_SELECT = {
   taxId: branches.taxId,
   settings: branches.settings,
   tenantId: branches.tenantId,
+};
+
+const BRANCH_DIRECTORY_SELECT = {
+  id: branches.id,
+  name: branches.name,
+  code: branches.code,
+  type: branches.type,
+  status: branches.status,
 };
 
 const BRANCH_RETURNING = BRANCH_SELECT;
@@ -77,11 +86,18 @@ const BRANCH_DELETE_CHECK_SELECT = {
 app.get('/', async (c) => {
   const tenantId = c.get('tenantId')!;
 
+  const allowedIds = await getStaffBranchIds(c);
+  if (c.get('user')?.role === 'staff') {
+    const data = await db.select(BRANCH_DIRECTORY_SELECT).from(branches)
+      .where(and(eq(branches.tenantId, tenantId), inArray(branches.id, allowedIds)))
+      .orderBy(desc(branches.type), branches.name);
+    return c.json({ success: true, data });
+  }
   const [tenantBranches, employeeCounts, memberCounts] = await Promise.all([
     db
       .select(BRANCH_SELECT)
       .from(branches)
-      .where(eq(branches.tenantId, tenantId))
+      .where(and(eq(branches.tenantId, tenantId), inArray(branches.id, allowedIds)))
       .orderBy(desc(branches.type), branches.name),
     db
       .select(BRANCH_EMP_AGG_SELECT)
@@ -128,10 +144,14 @@ app.get('/:id', async (c) => {
     .where(eq(branches.id, id))
     .limit(1);
 
-  if (!branch || branch.tenantId !== tenantId) {
+  if (!branch || branch.tenantId !== tenantId || !(await getStaffBranchIds(c)).includes(id)) {
     return c.json({ success: false, error: '分店不存在' }, 404);
   }
 
+  if (c.get('user')?.role === 'staff') {
+    const { id, name, code, type, status } = branch;
+    return c.json({ success: true, data: { id, name, code, type, status } });
+  }
   const [branchEmployees, [memberCount]] = await Promise.all([
     db
       .select(BRANCH_EMPLOYEE_LIST_SELECT)
@@ -182,6 +202,8 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
+
+  if (!(await getStaffBranchIds(c)).includes(id)) return c.json({ success: false, error: '分店不存在' }, 404);
 
   const [updatedBranch] = await db
     .update(branches)

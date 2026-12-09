@@ -1,13 +1,17 @@
+import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, employees, branches, jobTitles, users, attendances } from '../db/index.js';
 import { eq, and, or, ilike, sql, desc, inArray, type SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
+
+function canSeeSalary(user: AuthVariables['user'], employeeId: string) {
+  return user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'hr' || user?.role === 'manager' || user?.employeeId === employeeId;
+}
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -15,7 +19,7 @@ app.use('*', requireAuth);
 app.use('*', requireTenant);
 
 const createEmployeeSchema = z.object({
-  fullName: z.string().min(2, '姓名至少 2 個字元'),
+  fullName: z.string().trim().min(2, '姓名至少 2 個字元').max(100, '姓名最多 100 個字元'),
   phone: z.string().optional().nullable(),
   email: z.string().email().optional().nullable(),
   branchId: z.string().uuid(),
@@ -23,15 +27,21 @@ const createEmployeeSchema = z.object({
   status: z.enum(['ACTIVE', 'RESIGNED', 'LEAVE']).optional(),
   employmentType: z.enum(['FULL_TIME', 'PART_TIME', 'FREELANCE']),
   hireDate: z.string().optional().nullable(),
-  basicSalary: z.coerce.number().optional().nullable(),
+  basicSalary: z.coerce.number().nonnegative().optional().nullable(),
 });
+
+async function tenantHasTitle(id: string, tenantId: string) {
+  const [title] = await db.select({ id: jobTitles.id }).from(jobTitles)
+    .where(and(eq(jobTitles.id, id), eq(jobTitles.tenantId, tenantId))).limit(1);
+  return !!title;
+}
 
 const PERMISSION_ADMIN_ROLES = ['super_admin', 'admin'];
 const SELF_LOCKED_FIELDS = ['customPermissions', 'basicSalary', 'jobTitleId'] as const;
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const updateEmployeeSchema = z.object({
-  fullName: z.string().min(2, '姓名至少 2 個字元').optional(),
+  fullName: z.string().trim().min(2, '姓名至少 2 個字元').max(100, '姓名最多 100 個字元').optional(),
   phone: z.string().optional().nullable(),
   email: z.string().email().optional().nullable(),
   branchId: z.string().uuid().optional(),
@@ -39,7 +49,7 @@ const updateEmployeeSchema = z.object({
   status: z.enum(['ACTIVE', 'RESIGNED', 'LEAVE']).optional(),
   employmentType: z.enum(['FULL_TIME', 'PART_TIME', 'FREELANCE']).optional(),
   hireDate: z.string().optional().nullable(),
-  basicSalary: z.coerce.number().optional().nullable(),
+  basicSalary: z.coerce.number().nonnegative().optional().nullable(),
   // module -> action -> allowed; per-employee override of the job title's permissionsConfig
   customPermissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional().nullable(),
 });
@@ -111,18 +121,18 @@ const EMPLOYEE_RESIGNED_RETURNING = {
 };
 
 app.get('/', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const status = c.req.query('status');
   const jobTitleId = c.req.query('jobTitleId');
   const search = c.req.query('search')?.trim();
+  const directoryOnly = c.get('user')?.role === 'staff';
   const pageParam = c.req.query('page');
 
   if (status && !['ACTIVE', 'RESIGNED', 'LEAVE'].includes(status)) {
     return c.json({ success: false, error: '無效的員工狀態' }, 400);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (branchIds.length === 0) {
     return c.json({ success: true, data: [] });
@@ -144,8 +154,7 @@ app.get('/', async (c) => {
     conditions.push(or(
       ilike(employees.fullName, pattern),
       ilike(employees.employeeCode, pattern),
-      ilike(employees.email, pattern),
-      ilike(employees.phone, pattern),
+      ...(directoryOnly ? [] : [ilike(employees.email, pattern), ilike(employees.phone, pattern)]),
     )!);
   }
   const condition = and(...conditions)!;
@@ -175,8 +184,14 @@ app.get('/', async (c) => {
   const data = new Array(result.length);
   for (let i = 0; i < result.length; i++) {
     const r = result[i];
+    if (directoryOnly) {
+      const { id, fullName, branchId, employeeCode, jobTitleId, status } = r.employee;
+      data[i] = { id, fullName, branchId, employeeCode, jobTitleId, status, jobTitle: r.jobTitle, branch: r.branch };
+      continue;
+    }
     data[i] = {
       ...r.employee,
+      basicSalary: canSeeSalary(c.get('user'), r.employee.id) ? r.employee.basicSalary : null,
       jobTitle: r.jobTitle,
       branch: r.branch,
     };
@@ -191,7 +206,9 @@ app.get('/', async (c) => {
 
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
+
+  const viewer = c.get('user');
+  if (viewer?.role === 'staff' && viewer.employeeId !== id) return c.json({ success: false, error: '權限不足' }, 403);
 
   const [[employee], branchIds, recentAttendances] = await Promise.all([
     db
@@ -201,7 +218,7 @@ app.get('/:id', async (c) => {
       .leftJoin(branches, eq(employees.branchId, branches.id))
       .where(eq(employees.id, id))
       .limit(1),
-    getTenantBranchIds(tenantId),
+    getStaffBranchIds(c),
     db
       .select(EMPLOYEE_ATTENDANCE_SELECT)
       .from(attendances)
@@ -219,6 +236,7 @@ app.get('/:id', async (c) => {
     success: true,
     data: {
       ...employee.employee,
+      basicSalary: canSeeSalary(c.get('user'), employee.employee.id) ? employee.employee.basicSalary : null,
       jobTitle: employee.jobTitle,
       branch: employee.branch,
       recentAttendances,
@@ -226,15 +244,18 @@ app.get('/:id', async (c) => {
   });
 });
 
-app.post('/', requireRole('super_admin', 'admin', 'manager'), zValidator('json', createEmployeeSchema), async (c) => {
+app.post('/', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_manager'), zValidator('json', createEmployeeSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
+  if (data.basicSalary != null && !['super_admin', 'admin', 'hr'].includes(c.get('user')!.role)) return c.json({ success: false, error: '權限不足' }, 403);
   if (!branchIds.includes(data.branchId)) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
   }
+
+  if (!await tenantHasTitle(data.jobTitleId, tenantId)) return c.json({ success: false, error: '無效的職稱' }, 400);
 
   const branchFilter =branchIds.length === 1 ? eq(employees.branchId, branchIds[0]) : inArray(employees.branchId, branchIds);
   const [countResult] = await db
@@ -253,12 +274,11 @@ app.post('/', requireRole('super_admin', 'admin', 'manager'), zValidator('json',
     tenantId,
   }).returning(EMPLOYEE_RETURNING);
 
-  return c.json({ success: true, data: newEmployee }, 201);
+  return c.json({ success: true, data: { ...newEmployee, basicSalary: canSeeSalary(c.get('user'), newEmployee!.id) ? newEmployee!.basicSalary : null } }, 201);
 });
 
-app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('json', updateEmployeeSchema), async (c) => {
+app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_manager'), zValidator('json', updateEmployeeSchema), async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
   const user = c.get('user')!;
   // Postgres also matches uppercase/braced/unhyphenated uuids; only accept the canonical
@@ -268,21 +288,26 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
   }
 
   // Permission overrides grant UI capabilities: admins only.
-  if (data.customPermissions !== undefined && !PERMISSION_ADMIN_ROLES.includes(user.role)) {
+  if ((data.customPermissions !== undefined || data.jobTitleId !== undefined) && !PERMISSION_ADMIN_ROLES.includes(user.role)) {
     return c.json({ success: false, error: '權限不足' }, 403);
   }
+  if (data.basicSalary !== undefined && !['super_admin', 'admin', 'hr'].includes(user.role)) return c.json({ success: false, error: '權限不足' }, 403);
   // Nobody raises their own salary, job title or permissions.
   if (id === user.employeeId && SELF_LOCKED_FIELDS.some((f) => data[f] !== undefined)) {
     return c.json({ success: false, error: '不可修改自己的薪資、職稱或權限' }, 403);
   }
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '無權限修改此員工' }, 403);
   }
 
   if (data.branchId && !branchIds.includes(data.branchId)) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
+  }
+
+  if (data.jobTitleId && !await tenantHasTitle(data.jobTitleId, c.get('tenantId')!)) {
+    return c.json({ success: false, error: '無效的職稱' }, 400);
   }
 
   // Build update data, excluding null values for non-nullable fields
@@ -312,14 +337,13 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
   }
 
   if (data.status !== undefined || data.jobTitleId !== undefined) await invalidateAuthChecks();
-  return c.json({ success: true, data: updatedEmployee });
+  return c.json({ success: true, data: { ...updatedEmployee, basicSalary: canSeeSalary(user, id) ? updatedEmployee.basicSalary : null } });
 });
 
 app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '無權限刪除此員工' }, 403);
   }
@@ -342,7 +366,7 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
     await db.update(users).set({
       isActive: false,
       updatedAt: new Date(),
-    }).where(eq(users.id, resignedEmployee.userId));
+    }).where(and(eq(users.id, resignedEmployee.userId), eq(users.tenantId, c.get('tenantId')!), sql`${users.role} <> 'super_admin'`));
   }
 
   await invalidateAuthChecks();

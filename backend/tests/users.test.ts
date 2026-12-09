@@ -158,6 +158,25 @@ describe('Users API', () => {
   // Authorization Tests
   // ============================================
   describe('Authorization', () => {
+    it('keeps platform accounts outside tenant account management', async () => {
+      const [platform] = await db.insert(users).values({ email: 'platform@accounts.test', role: 'super_admin' }).returning({ id: users.id });
+      const id = platform!.id;
+      try {
+        const request = (path: string, method = 'GET', body?: object) =>
+          authRequest(`/api/users${path}`, { token: adminToken, method, body: JSON.stringify(body) });
+        expect((await (await request('?role=super_admin')).json()).data).toEqual([]);
+        expect((await (await request('/role-counts')).json()).data).not.toHaveProperty('super_admin');
+        expect((await request(`/${id}`)).status).toBe(404);
+        expect((await request(`/${id}`, 'PATCH', { role: 'staff' })).status).toBe(404);
+        expect((await request(`/${id}/reset-password`, 'POST', { newPassword: 'UpdatedPassword123' })).status).toBe(404);
+        expect((await request(`/${id}`, 'DELETE')).status).toBe(404);
+        expect((await request(`/${TEST_STAFF_USER_ID}`, 'PATCH', { role: 'super_admin' })).status).toBe(400);
+        await expect(db.update(users).set({ tenantId: TEST_TENANT_ID }).where(eq(users.id, id))).rejects.toThrow();
+      } finally {
+        await db.delete(users).where(eq(users.id, id));
+      }
+    });
+
     it('should reject unauthenticated requests', async () => {
       const response = await app.request('/api/users', {
         method: 'GET',

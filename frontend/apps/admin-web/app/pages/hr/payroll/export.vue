@@ -19,7 +19,7 @@ definePageMeta({
 
 const toast = useToast()
 const { exportPayroll } = usePayroll()
-const { canViewHr } = useHrAccess()
+const { canViewPayroll } = useHrAccess()
 const isExporting = ref(false)
 const { branches, fetchBranches } = useBranches()
 
@@ -93,9 +93,9 @@ const handleExport = async () => {
     />
 
     <EmptyState
-      v-if="!canViewHr"
+      v-if="!canViewPayroll"
       title="無權限"
-      description="薪資資料僅限管理員與店長檢視"
+      description="薪資資料僅限管理員、店長與人資匯出"
       icon="alert-circle"
       action-label="返回列表"
       action-to="/hr/payroll"

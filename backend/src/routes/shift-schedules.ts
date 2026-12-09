@@ -1,11 +1,11 @@
+import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { Hono } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, shiftSchedules, employeeShifts, employees, branches } from '../db/index.js';
 import { eq, and, desc, asc, sql, lte, or, inArray } from 'drizzle-orm';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 // =============================================================================
 // SHIFT SCHEDULES (/api/shift_schedules) and EMPLOYEE SHIFTS (/api/employee_shifts)
@@ -154,7 +154,7 @@ shiftSchedulesRoutes.get('/', async (c) => {
       sortOrder = 'asc'
     } = c.req.query();
 
-    const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+    const branchIds = await getStaffBranchIds(c);
     const conditions = [inArray(shiftSchedules.branchId, branchIds)];
 
     // Filter by status (exclude archived by default)
@@ -215,7 +215,7 @@ shiftSchedulesRoutes.get('/', async (c) => {
 // GET /api/shift_schedules/:id - Get Single Shift Schedule
 shiftSchedulesRoutes.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
   const [record] = await db
     .select(SHIFT_SCHEDULE_LIST_SELECT)
@@ -250,7 +250,7 @@ const createShiftSchema = z.object({
 shiftSchedulesRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json', createShiftSchema), async (c) => {
   const data = c.req.valid('json');
   const tenantId = c.get('tenantId')!;
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (!branchIds.includes(data.branch_id)) {
     return c.json({ success: false, error: INVALID_BRANCH }, 400);
@@ -289,7 +289,7 @@ const updateShiftSchema = createShiftSchema.partial();
 shiftSchedulesRoutes.patch('/:id', requireRole(...MANAGER_ROLES), zValidator('json', updateShiftSchema), async (c) => {
   const id = c.req.param('id');
   const data = c.req.valid('json');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
   if (data.branch_id !== undefined && !branchIds.includes(data.branch_id)) {
     return c.json({ success: false, error: INVALID_BRANCH }, 400);
@@ -328,7 +328,7 @@ shiftSchedulesRoutes.patch('/:id', requireRole(...MANAGER_ROLES), zValidator('js
 // DELETE /api/shift_schedules/:id - Delete (Archive) Shift Schedule
 shiftSchedulesRoutes.delete('/:id', requireRole(...MANAGER_ROLES), async (c) => {
   const id = c.req.param('id');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
   // Atomic soft delete by setting status to archived
   const [updated] = await db
@@ -375,7 +375,7 @@ employeeShiftsRoutes.get('/', async (c) => {
       sortOrder = 'desc'
     } = c.req.query();
 
-    const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+    const branchIds = await getStaffBranchIds(c);
     const conditions = [inArray(employees.branchId, branchIds)];
 
     if (employee_id) {
@@ -462,7 +462,7 @@ const createEmployeeShiftSchema = z.object({
 employeeShiftsRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json', createEmployeeShiftSchema), async (c) => {
   const data = c.req.valid('json');
   const tenantId = c.get('tenantId')!;
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   const [[employee], [schedule]] = await Promise.all([
     db.select({ id: employees.id }).from(employees)
@@ -506,7 +506,7 @@ const updateEmployeeShiftSchema = z.object({
 employeeShiftsRoutes.patch('/:id', requireRole(...MANAGER_ROLES), zValidator('json', updateEmployeeShiftSchema), async (c) => {
   const id = c.req.param('id');
   const data = c.req.valid('json');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
   if (!await findTenantEmployeeShift(id, branchIds)) {
     return c.json({ success: false, error: ASSIGNMENT_NOT_FOUND }, 404);
@@ -531,7 +531,7 @@ employeeShiftsRoutes.patch('/:id', requireRole(...MANAGER_ROLES), zValidator('js
 // DELETE /api/employee_shifts/:id - Delete Employee Shift Assignment
 employeeShiftsRoutes.delete('/:id', requireRole(...MANAGER_ROLES), async (c) => {
   const id = c.req.param('id');
-  const branchIds = await getTenantBranchIds(c.get('tenantId')!);
+  const branchIds = await getStaffBranchIds(c);
 
   if (!await findTenantEmployeeShift(id, branchIds)) {
     return c.json({ success: false, error: ASSIGNMENT_NOT_FOUND }, 404);

@@ -1,14 +1,16 @@
+import { nextMemberCode } from '../services/member-code.js';
+import { getStaffBranchIds, invalidStaffBranch, managerBranchFilter } from '../middleware/staff-scope.js';
+import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError } from '../services/member-phone.js';
 import { localToday } from '../utils/report-dates.js';
 import { generateCsv, exportIds } from '../services/export.js';
 import { Hono, type Context } from 'hono';
-import { zValidator } from '@hono/zod-validator';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, leads, leadActivities, campaigns, branches, employees, members } from '../db/index.js';
 import { diffLeadChanges, type LeadActivityDraft } from '../services/lead-activity.js';
 import { eq, and, sql, desc, ilike, or, inArray, isNull } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -16,8 +18,8 @@ app.use('*', requireAuth);
 app.use('*', requireTenant);
 
 const leadFieldsSchema = z.object({
-  fullName: z.string().min(1, '姓名必填'),
-  phone: z.string().optional(),
+  fullName: z.string().trim().min(1, '姓名必填').max(100, '姓名最多 100 個字元'),
+  phone: z.literal('').or(contactPhoneSchema).optional(),
   email: z.string().email().optional(),
   source: z.enum(['WALK_IN', 'REFERRAL', 'WEBSITE', 'SOCIAL_MEDIA', 'EVENT', 'AD', 'OTHER']).optional(),
   sourceDetail: z.string().optional(),
@@ -94,7 +96,6 @@ const LEAD_BY_ID_SELECT = {
   },
 };
 
-const LAST_MEMBER_CODE_SELECT = { memberCode: members.memberCode };
 
 const NEW_MEMBER_RETURNING = {
   id: members.id,
@@ -141,10 +142,10 @@ function activityRows(leadId: string, tenantId: string, actorId: string | null |
   return drafts.map((d) => ({ leadId, tenantId, createdBy: actorId ?? null, activityType: d.type, content: d.content ?? null, oldValue: d.oldValue ?? null, newValue: d.newValue ?? null }));
 }
 
-async function employeeNames(ids: (string | null | undefined)[]) {
+async function employeeNames(ids: (string | null | undefined)[], branchIds: string[]) {
   const wanted = [...new Set(ids.filter((x): x is string => !!x))];
   if (!wanted.length) return new Map<string, string>();
-  const rows = await db.select({ id: employees.id, fullName: employees.fullName }).from(employees).where(inArray(employees.id, wanted));
+  const rows = await db.select({ id: employees.id, fullName: employees.fullName }).from(employees).where(and(inArray(employees.id, wanted), inArray(employees.branchId, branchIds)));
   return new Map(rows.map((r) => [r.id, r.fullName]));
 }
 
@@ -157,7 +158,6 @@ const stageLabels: Record<string, string> = {
 };
 
 async function listLeads(c: Context<{ Variables: AuthVariables & TenantVariables }>, csv = false) {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
   const status = c.req.query('status');
   const assignedToId = c.req.query('assignedToId');
@@ -166,7 +166,7 @@ async function listLeads(c: Context<{ Variables: AuthVariables & TenantVariables
   const limit = Math.min(Number(c.req.query('limit')) || 20, 100);
   const offset = (page - 1) * limit;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   const allowed = branchId ? branchIds.filter(id => id === branchId.toLowerCase()) : branchIds;
   const conditions = [allowed.length ? inArray(leads.branchId, allowed) : sql`false`];
@@ -213,7 +213,7 @@ async function listLeads(c: Context<{ Variables: AuthVariables & TenantVariables
       .select(LEAD_LIST_SELECT)
       .from(leads)
       .innerJoin(branches, eq(leads.branchId, branches.id))
-      .leftJoin(employees, eq(leads.assignedToId, employees.id))
+      .leftJoin(employees, and(eq(leads.assignedToId, employees.id), inArray(employees.branchId, branchIds)))
       .where(and(...conditions))
       .orderBy(desc(leads.createdAt))
       .limit(limit)
@@ -254,9 +254,8 @@ app.get('/export', c => listLeads(c, true));
 // Get single lead
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
   }
@@ -267,8 +266,8 @@ app.get('/:id', async (c) => {
     .select(LEAD_BY_ID_SELECT)
     .from(leads)
     .leftJoin(branches, eq(leads.branchId, branches.id))
-    .leftJoin(employees, eq(leads.assignedToId, employees.id))
-    .leftJoin(members, eq(leads.convertedMemberId, members.id))
+    .leftJoin(employees, and(eq(leads.assignedToId, employees.id), inArray(employees.branchId, branchIds)))
+    .leftJoin(members, and(eq(leads.convertedMemberId, members.id), inArray(members.branchId, branchIds)))
     .where(and(eq(leads.id, id), branchCondition))
     .limit(1);
 
@@ -279,7 +278,7 @@ app.get('/:id', async (c) => {
   const activities = await db
     .select(ACTIVITY_SELECT)
     .from(leadActivities)
-    .leftJoin(employees, eq(leadActivities.createdBy, employees.id))
+    .leftJoin(employees, and(eq(leadActivities.createdBy, employees.id), inArray(employees.branchId, branchIds)))
     .where(eq(leadActivities.leadId, id))
     .orderBy(desc(leadActivities.createdAt), desc(leadActivities.id))
     .limit(100);
@@ -296,22 +295,34 @@ app.get('/:id', async (c) => {
   });
 });
 
+async function validateLeadLinks(c: Context<{ Variables: AuthVariables & TenantVariables }>,
+  data: { assignedToId?: string; campaignId?: string }, branchIds: string[]) {
+  const tenantId = c.get('tenantId')!;
+  if (data.assignedToId) {
+    const [assignee] = await db.select({ id: employees.id }).from(employees)
+      .where(and(eq(employees.id, data.assignedToId), inArray(employees.branchId, branchIds))).limit(1);
+    if (!assignee) return c.json({ success: false, error: '無效的負責員工' }, 400);
+  }
+  if (data.campaignId) {
+    const [camp] = await db.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.id, data.campaignId), eq(campaigns.tenantId, tenantId), await managerBranchFilter(c, campaigns.branchId, true))).limit(1);
+    if (!camp) return c.json({ success: false, error: '無效的行銷活動' }, 400);
+  }
+  return null;
+}
+
 // Create lead
 app.post('/', zValidator('json', createLeadSchema), async (c) => {
-  const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
   // Verify branch
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
 
   if (!branchIds.includes(data.branchId.toLowerCase())) {
-    return c.json({ success: false, error: '無效的分店' }, 400);
+    return invalidStaffBranch(c);
   }
 
-  if (data.campaignId) {
-    const [camp] = await db.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.id, data.campaignId), eq(campaigns.tenantId, tenantId))).limit(1);
-    if (!camp) return c.json({ success: false, error: '無效的行銷活動' }, 400);
-  }
+  const linkError = await validateLeadLinks(c, data, branchIds);
+  if (linkError) return linkError;
 
   const [newLead] = await db.insert(leads).values({
     ...data,
@@ -330,10 +341,12 @@ app.patch('/:id', zValidator('json', updateLeadSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
   }
+
+  if (data.branchId && !branchIds.includes(data.branchId.toLowerCase())) return invalidStaffBranch(c);
 
   const updateData: Record<string, unknown> = {
     ...data,
@@ -346,17 +359,15 @@ app.patch('/:id', zValidator('json', updateLeadSchema), async (c) => {
 
   const branchCondition = branchIds.length === 1 ? eq(leads.branchId, branchIds[0]) : inArray(leads.branchId, branchIds);
 
-  if (data.campaignId) {
-    const [camp] = await db.select({ id: campaigns.id }).from(campaigns).where(and(eq(campaigns.id, data.campaignId), eq(campaigns.tenantId, tenantId))).limit(1);
-    if (!camp) return c.json({ success: false, error: '無效的行銷活動' }, 400);
-  }
+  const linkError = await validateLeadLinks(c, data, branchIds);
+  if (linkError) return linkError;
 
   const actorId = c.get('user')?.employeeId;
   const updated = await db.transaction(async (tx) => {
     const [before] = await tx.select(LEAD_SELECT).from(leads).where(and(eq(leads.id, id), branchCondition)).for('update').limit(1);
     if (!before) return null;
     const [row] = await tx.update(leads).set(updateData).where(eq(leads.id, id)).returning(LEAD_RETURNING);
-    const names = await employeeNames([before.assignedToId, row.assignedToId]);
+    const names = await employeeNames([before.assignedToId, row.assignedToId], branchIds);
     const drafts = diffLeadChanges(before, row, names);
     if (drafts.length) await tx.insert(leadActivities).values(activityRows(id, tenantId, actorId, drafts));
     return row;
@@ -377,7 +388,7 @@ app.post('/:id/activities', zValidator('json', createActivitySchema), async (c) 
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
   const { type, content } = c.req.valid('json');
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (!z.string().uuid().safeParse(id).success || branchIds.length === 0) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
   }
@@ -388,7 +399,7 @@ app.post('/:id/activities', zValidator('json', createActivitySchema), async (c) 
     .values(activityRows(id, tenantId, c.get('user')?.employeeId, [{ type, content }]))
     .returning({ id: leadActivities.id });
   const [row] = await db.select(ACTIVITY_SELECT).from(leadActivities)
-    .leftJoin(employees, eq(leadActivities.createdBy, employees.id)).where(eq(leadActivities.id, created.id));
+    .leftJoin(employees, and(eq(leadActivities.createdBy, employees.id), inArray(employees.branchId, branchIds))).where(eq(leadActivities.id, created.id));
   return c.json({ success: true, data: toActivityItem(row) }, 201);
 });
 
@@ -397,25 +408,15 @@ app.post('/:id/convert', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
   }
 
   const branchCondition = branchIds.length === 1 ? eq(leads.branchId, branchIds[0]) : inArray(leads.branchId, branchIds);
 
-  const [[lead], [lastMember]] = await Promise.all([
-    db
-      .select(LEAD_SELECT)
-      .from(leads)
-      .where(and(eq(leads.id, id), branchCondition))
-      .limit(1),
-    db
-      .select(LAST_MEMBER_CODE_SELECT)
-      .from(members)
-      .orderBy(desc(members.createdAt))
-      .limit(1),
-  ]);
+  const [lead] = await db.select(LEAD_SELECT).from(leads)
+    .where(and(eq(leads.id, id), branchCondition)).limit(1);
 
   if (!lead) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
@@ -427,24 +428,26 @@ app.post('/:id/convert', async (c) => {
     return c.json({ success: false, error: '此潛在客戶已轉換' }, 400);
   }
 
-  const lastNum = lastMember?.memberCode ? parseInt(lastMember.memberCode.slice(1)) : 0;
-  const memberCode = `M${String(lastNum + 1).padStart(6, '0')}`;
-
   // Ensure phone is provided for member creation
-  const phone = lead.phone;
-  if (!phone) {
-    return c.json({ success: false, error: '需要電話號碼才能轉換為會員' }, 400);
+  const parsedPhone = contactPhoneSchema.safeParse(lead.phone);
+  if (!parsedPhone.success) {
+    return c.json({ success: false, error: '需要有效的電話號碼才能轉換為會員' }, 400);
   }
+
+  const fullName = lead.fullName.trim();
+  if (!fullName) return c.json({ success: false, error: '姓名必填' }, 400);
 
   const now = new Date();
   // The member insert and the lead update commit together. The update only matches a lead
   // that is still unconverted, so a concurrent second convert rolls back its member.
   const newMember = await db.transaction(async (tx) => {
+    const phone = parsedPhone.data;
+    await claimMemberPhone(tx, tenantId, phone);
     const [member] = await tx.insert(members).values({
-      fullName: lead.fullName,
+      fullName,
       phone,
       email: lead.email,
-      memberCode,
+      memberCode: await nextMemberCode(tx),
       branchId: lead.branchId,
       tenantId,
       status: 'ACTIVE',
@@ -467,9 +470,11 @@ app.post('/:id/convert', async (c) => {
     return member;
   }).catch((error: unknown) => {
     if (error instanceof AlreadyConvertedError) return null;
+    if (isPhoneTakenError(error)) return false;
     throw error;
   });
 
+  if (newMember === false) return c.json({ success: false, error: '此電話已由其他會員使用' }, 409);
   if (!newMember) {
     return c.json({ success: false, error: '此潛在客戶已轉換' }, 400);
   }
@@ -487,9 +492,8 @@ app.post('/:id/convert', async (c) => {
 // Delete lead
 app.delete('/:id', async (c) => {
   const id = c.req.param('id');
-  const tenantId = c.get('tenantId')!;
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
   }
@@ -510,10 +514,9 @@ app.delete('/:id', async (c) => {
 
 // Lead stats
 app.get('/stats/summary', async (c) => {
-  const tenantId = c.get('tenantId')!;
   const branchId = c.req.query('branchId');
 
-  const branchIds = await getTenantBranchIds(tenantId);
+  const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
     return c.json({
       success: true,

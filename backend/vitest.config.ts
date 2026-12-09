@@ -13,6 +13,7 @@ export default defineConfig({
     },
     coverage: {
       provider: 'v8',
+      thresholds: { statements: 74, branches: 61, functions: 67, lines: 75 },
       reporter: ['text', 'html'],
       include: ['src/**/*.ts'],
       exclude: ['src/db/migrations/**', 'src/**/*.d.ts'],

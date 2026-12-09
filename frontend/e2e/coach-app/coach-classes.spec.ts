@@ -3,8 +3,23 @@
  *
  * Covers class list filters and attendance on a two-member session.
  */
-import { test, expect, type Page } from '@playwright/test'
-import { loginAsCoach, goto } from '../fixtures/auth'
+import { test as base, expect, type Page } from '@playwright/test'
+import { loginAsCoach, goto, TEST_USERS } from '../fixtures/auth'
+import { apiData, staffSession } from '../fixtures/api'
+import { createCoachRollCallFixture } from '../../../backend/tests/e2e-coach-fixture'
+
+const test = base.extend<{ rollCall: Awaited<ReturnType<typeof createCoachRollCallFixture>> }>({
+  rollCall: async ({ page }, use) => {
+    if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL to the seeded E2E database')
+    const fixture = await createCoachRollCallFixture(TEST_USERS.coach.email)
+    try {
+      await loginAsCoach(page)
+      await use(fixture)
+    } finally {
+      await fixture.cleanup()
+    }
+  },
+})
 
 const dateStrip = (page: Page) => page.getByRole('group', { name: '日期' })
 const statusFilters = (page: Page) => page.getByRole('group', { name: '課程狀態' })
@@ -47,56 +62,43 @@ test.describe('Classes List', () => {
   })
 })
 
-test('records attendance for the selected booking in a group session', async ({ page, context, baseURL }) => {
-  await context.addCookies([{ name: 'coach_access_token', value: 'coach-test-token', url: baseURL! }])
-  await page.route('**/api/coach/me', route => route.fulfill({ json: {
-    success: true, data: { id: 'coach', full_name: '測試教練', job_title: { code: 'COACH' } },
-  } }))
-  const group = {
-    id: 'group-session', class_name: '團體肌力', scheduled_at: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }) + 'T10:00:00',
-    duration_minutes: 60, status: 'SCHEDULED',
-    bookings: [
-      { id: 'booking-a', member_code: 'A', member_name: '學員甲', booking_status: 'CONFIRMED' },
-      { id: 'booking-b', member_code: 'B', member_name: '學員乙', booking_status: 'CONFIRMED' },
-    ],
-  }
-  await page.route('**/api/coach/classes/group-session', route => route.fulfill({ json: { success: true, data: group } }))
-  await page.route('**/api/coach/classes/booking-b/attendance', route => {
-    expect(route.request().postDataJSON()).toEqual({ attended: true })
-    group.bookings[1]!.booking_status = 'ATTENDED'
-    return route.fulfill({ json: { success: true, status: 'ATTENDED', message: '已標記出席' } })
-  })
-  await goto(page, '/classes/group-session')
-  const second = page.getByRole('group', { name: '學員乙' })
+test('records attendance for only the selected booking and adjusts the pass', async ({ page, request, rollCall }) => {
+  await staffSession(request)
+  await goto(page, `/classes/${rollCall.session.id}`)
+
+  const [first, second] = rollCall.roster.map(member => page.getByRole('group', { name: member.fullName }))
+  const [firstBooking, secondBooking] = rollCall.reservations
+  const [firstPass, secondPass] = rollCall.passes
+  const readBooking = (id: string) => apiData(request, `/bookings/${id}`)
+  const readPass = async (id: string) => (await apiData<{ contract: object }>(request, `/contracts/${id}`)).contract
+
+  expect(await readPass(secondPass.id)).toMatchObject({ remainingCounts: 5 })
   await second.getByRole('button', { name: '已出席' }).click()
   await page.getByRole('button', { name: '確認', exact: true }).click()
-  await expect(second).toContainText('已出席')
   await expect(second.getByRole('button', { name: '未到' })).toBeVisible()
-  const first = page.getByRole('group', { name: '學員甲' })
-  await page.route('**/api/coach/classes/booking-a/attendance', route => route.fulfill({ status: 503, json: {} }))
-  await first.getByRole('button', { name: '已出席' }).click()
+  await expect.poll(() => readBooking(secondBooking.id)).toMatchObject({
+    bookingStatus: 'ATTENDED', countDeducted: true, attendedAt: expect.any(String),
+  })
+  expect(await readPass(secondPass.id)).toMatchObject({ remainingCounts: 4 })
+  expect(await readBooking(firstBooking.id)).toMatchObject({ bookingStatus: 'CONFIRMED', countDeducted: false })
+  expect(await readPass(firstPass.id)).toMatchObject({ remainingCounts: 5 })
+
+  await goto(page, `/classes/${rollCall.session.id}`)
+  await expect(first.getByRole('button', { name: '已出席' })).toBeVisible()
+  await second.getByRole('button', { name: '未到' }).click()
   await page.getByRole('button', { name: '確認', exact: true }).click()
-  await expect(first.getByText('點名待同步')).toBeVisible()
-  await expect(first.getByRole('button', { name: '已出席' })).toBeDisabled()
-  await page.reload()
-  await expect(first.getByRole('button', { name: '未到' })).toBeDisabled()
+  await expect.poll(() => readBooking(secondBooking.id)).toMatchObject({
+    bookingStatus: 'NO_SHOW', countDeducted: false, attendedAt: null,
+  })
+  expect(await readPass(secondPass.id)).toMatchObject({ remainingCounts: 5 })
 })
 
-test('shows session rosters on the home page and weekly schedule', async ({ page, context, baseURL }) => {
-  await context.addCookies([{ name: 'coach_access_token', value: 'coach-test-token', url: baseURL! }])
-  await page.route('**/api/coach/me', route => route.fulfill({ json: {
-    success: true, data: { id: 'coach', full_name: '測試教練', job_title: { code: 'COACH' } },
-  } }))
-  const today = new Date().toLocaleDateString('en-CA')
-  const session = { id: 'class-group', scheduled_at: `${today}T10:00:00`, duration_minutes: 60,
-    class_name: '團體肌力', status: 'SCHEDULED', bookings: [{ member_name: '學員甲' }, { member_name: '學員乙' }] }
-  const roster = [session, { ...session, id: 'class-empty', class_name: '伸展課', bookings: [] }]
-  await page.route('**/api/coach/classes?*', route => route.fulfill({ json: { success: true, data: roster, meta: { total: 2 } } }))
-  await page.route('**/api/coach/schedule?*', route => route.fulfill({ json: { success: true, data: { bookings: roster, availability: [] } } }))
+test('shows the persisted session rosters on the home page and weekly schedule', async ({ page, rollCall }) => {
   for (const path of ['/', '/schedule']) {
     await goto(page, path)
-    // Each session is one button whose name carries time, class name, roster and status
-    await expect(page.getByRole('button', { name: /團體肌力 學員甲、學員乙/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /伸展課 尚無學員/ })).toBeVisible()
+    const group = page.getByRole('button', { name: new RegExp(rollCall.group.name) })
+    await expect(group).toBeVisible()
+    for (const member of rollCall.roster) await expect(group).toHaveAccessibleName(new RegExp(member.fullName))
+    await expect(page.getByRole('button', { name: new RegExp(`${rollCall.empty.name} 尚無學員`) })).toBeVisible()
   }
 })

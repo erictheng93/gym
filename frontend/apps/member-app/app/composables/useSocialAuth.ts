@@ -1,3 +1,5 @@
+import { extractErrorMessage } from '../utils/apiHelpers'
+
 /**
  * Social Authentication Composable
  *
@@ -112,16 +114,13 @@ export const useSocialAuth = () => {
    * 取得可用的社群登入提供者
    * 從後端 API 獲取已啟用的提供者
    */
-  const availableProviders = computed(() => {
-    // 啟用 LINE、Google、Apple 登入
-    const enabledProviders = ['line', 'google', 'apple']
-    return SOCIAL_PROVIDERS.filter(p => enabledProviders.includes(p.id))
-  })
+  const availableProviders = ref<SocialProvider[]>([])
 
   /**
    * 從 API 獲取已啟用的提供者列表
    */
   const fetchEnabledProviders = async (): Promise<SocialProvider[]> => {
+    availableProviders.value = []
     try {
       const response = await fetch(`${apiBaseUrl}/api/member/oauth/providers`, {
         method: 'GET',
@@ -137,7 +136,8 @@ export const useSocialAuth = () => {
       const result = await response.json()
       if (result.success && result.data?.providers) {
         const enabledIds = result.data.providers.map((p: { provider: string }) => p.provider)
-        return SOCIAL_PROVIDERS.filter(p => enabledIds.includes(p.id))
+        availableProviders.value = SOCIAL_PROVIDERS.filter(p => enabledIds.includes(p.id))
+        return availableProviders.value
       }
 
       return []
@@ -206,7 +206,7 @@ export const useSocialAuth = () => {
       window.location.href = result.data.authUrl
     }
     catch (err) {
-      const message = (err as { data?: { error?: string } })?.data?.error || (err instanceof Error ? err.message : '登入失敗，請重試')
+      const message = extractErrorMessage(err, '登入失敗，請重試')
       error.value = message
       loadingProvider.value = null
     }
@@ -282,7 +282,7 @@ export const useSocialAuth = () => {
       }
     }
     catch (err) {
-      const message = (err as { data?: { error?: string } })?.data?.error || (err instanceof Error ? err.message : '登入失敗，請重試')
+      const message = extractErrorMessage(err, '登入失敗，請重試')
       error.value = message
       return { success: false, error: message }
     }
@@ -341,7 +341,7 @@ export const useSocialAuth = () => {
       return { success: true }
     }
     catch (err) {
-      const message = (err as { data?: { error?: string } })?.data?.error || (err instanceof Error ? err.message : '連結失敗，請重試')
+      const message = extractErrorMessage(err, '連結失敗，請重試')
       error.value = message
       return { success: false, error: message }
     }
@@ -378,7 +378,7 @@ export const useSocialAuth = () => {
       return { success: true }
     }
     catch (err) {
-      const message = (err as { data?: { error?: string } })?.data?.error || (err instanceof Error ? err.message : '取消連結失敗，請重試')
+      const message = extractErrorMessage(err, '取消連結失敗，請重試')
       error.value = message
       return { success: false, error: message }
     }

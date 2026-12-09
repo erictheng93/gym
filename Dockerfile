@@ -38,11 +38,11 @@ RUN apk add --no-cache \
     freetype \
     harfbuzz \
     ca-certificates \
+    font-noto-cjk \
     ttf-freefont \
     && rm -rf /var/cache/apk/*
 
 # Set Puppeteer to use system Chromium
-ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 # Create non-root user
