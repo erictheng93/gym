@@ -33,8 +33,9 @@ describe('escapeHtml', () => {
 });
 
 describe('PDF request allowlist', () => {
-  it('only allows data: and about: requests', () => {
-    expect(isAllowedPdfRequest('data:text/html,hi')).toBe(true);
+  it('only allows inline PNGs and about:blank', () => {
+    expect(isAllowedPdfRequest('data:image/png;base64,AA==')).toBe(true);
+    expect(isAllowedPdfRequest('data:text/html,hi')).toBe(false);
     expect(isAllowedPdfRequest('about:blank')).toBe(true);
     expect(isAllowedPdfRequest('http://169.254.169.254/latest/meta-data')).toBe(false);
     expect(isAllowedPdfRequest('file:///etc/passwd')).toBe(false);

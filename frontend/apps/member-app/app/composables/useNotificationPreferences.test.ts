@@ -241,8 +241,6 @@ describe('useNotificationPreferences', () => {
     })
 
     it('should set loading state during fetch', async () => {
-      let loadingDuringFetch = false
-
       mockFetch.mockImplementation(() => {
         return new Promise((resolve) => {
           setTimeout(() => resolve({ success: true, data: { preferences: apiPreferences } }), 100)
@@ -253,11 +251,10 @@ describe('useNotificationPreferences', () => {
       const fetchPromise = fetchPreferences()
 
       // Check loading is true during fetch
-      loadingDuringFetch = isLoading.value
+      expect(isLoading.value).toBe(true)
 
       await fetchPromise
 
-      expect(loadingDuringFetch).toBe(true)
       expect(isLoading.value).toBe(false)
     })
   })

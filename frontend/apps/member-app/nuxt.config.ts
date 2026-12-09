@@ -1,3 +1,4 @@
+import { appendFile } from 'node:fs/promises'
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
@@ -168,8 +169,9 @@ export default defineNuxtConfig({
         }
       ]
     },
-    workbox: {
-      importScripts: ['/push-events.js'],
+    generateSW: {
+      // Nuxt also globs for optional prerendered _payload.json files.
+      globStrict: false,
       globIgnores: ['**/sentry-vendor.*.js'],
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
       runtimeCaching: [
@@ -247,6 +249,13 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    hooks: {
+      // generateSW v2 builds the cache worker without custom imports.
+      async compiled(nitro) {
+        if (nitro.options.preset === 'nitro-prerender') return
+        await appendFile(resolve(nitro.options.output.publicDir, 'sw.js'), '\nimportScripts("/push-events.js");\n')
+      },
+    },
     // Cloudflare Pages deployment
     preset: 'cloudflare-pages',
     // Additional security headers for Nitro server

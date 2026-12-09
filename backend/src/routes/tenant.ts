@@ -232,7 +232,7 @@ app.patch('/settings', requireRole('super_admin', 'admin', 'manager'), async (c)
   }
 
   try {
-    const body = await c.req.json();
+    const body = await c.req.json<Record<string, unknown> & { branding?: Partial<TenantBranding> }>();
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return c.json({ success: false, error: '請輸入有效的設定資料' }, 400);
     }

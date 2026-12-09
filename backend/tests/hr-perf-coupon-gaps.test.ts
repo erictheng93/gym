@@ -118,7 +118,11 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
         expect((await send(path, 'PATCH', { comments: 'unassigned' })).status).toBe(404);
         expect((await send(path + '/submit', 'POST')).status).toBe(404);
         await db.update(performanceReviews).set({ reviewerId: TEST_EMPLOYEE_ID }).where(eq(performanceReviews.id, data.id));
-        expect((await send(path, 'PATCH', { comments: 'reviewed' })).status).toBe(200);
+        const edited = await send(path, 'PATCH', { comments: 'reviewed', score: 85 });
+        expect(edited.status).toBe(200);
+        const { data: review } = await edited.json();
+        expect(review.reviewerComments).toBe('reviewed');
+        expect(Number(review.overallScore)).toBe(85);
         expect((await send(path + '/submit', 'POST')).status).toBe(200);
         expect((await send(path, 'PATCH', { score: 99 })).status).toBe(404);
       } finally {

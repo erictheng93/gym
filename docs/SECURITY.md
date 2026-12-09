@@ -1,6 +1,6 @@
 # Gym Nexus 安全架構文檔
 
-**更新日期：** 2026-12-03
+**更新日期：** 2026-12-10
 **版本：** 2.0.0
 
 本文檔描述目前程式碼中實際存在的安全機制（backend：Hono.js + Drizzle + PostgreSQL；frontend：Nuxt 4）。弱點與修補歷史見 [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md)（針對 commit `e043d17` 的稽核快照，部分項目之後已修復，未隨程式碼更新）。
@@ -39,13 +39,21 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 
 | 類型 | 機制 | 標頭 / Cookie | 位置 |
 |------|------|---------------|------|
-| Staff | Lucia session（資料庫 `sessions`，30 天效期，cookie `gym_session`，`SameSite=Lax`、正式環境 `Secure`） | Cookie，或 `Authorization: Bearer <sessionId>` | `auth/lucia.ts`、`middleware/auth.ts` |
+| Staff | Lucia session（資料庫 `sessions`，效期依租戶 sessionTimeout 設定，cookie `gym_session`，`SameSite=Lax`、正式環境 `Secure`） | Cookie，或 `Authorization: Bearer <sessionId>` | `auth/lucia.ts`、`middleware/auth.ts` |
 | Member | 自簽 HS256 JWT（access 1 小時、refresh 7 天，含 `sid` 裝置 session 與 `tokenVersion`） | `X-Member-Token` | `services/member-jwt.ts`、`middleware/member-auth.ts` |
 | Coach | 同 Member 機制（`COACH_JWT_SECRET`），且須為有效教練職稱的在職員工 | `X-Coach-Token` | `services/coach-jwt.ts`、`middleware/coach-auth.ts` |
 
 - **Staff：** 密碼以 argon2 雜湊；登入失敗統一回覆「電子郵件或密碼錯誤」。`POST /api/auth/refresh` 建立新 session 並作廢舊的；`POST /api/auth/change-password` 遞增 `users.tokenVersion`、作廢該使用者所有 session 並呼叫 `invalidateAuthChecks()`。`requireAuth` 拒絕停用帳號（403 `ACCOUNT_DISABLED`）；`requireRole(...roles)` 檢查 `user.role`。
 - **Member / Coach：** 中介層驗證 JWT 簽章後，再檢查 (a) 裝置 session 未被撤銷（`isDeviceActive`）、(b) 資料庫中的 `tokenVersion` 相符且帳號有效（會員未 `BANNED`；教練帳號啟用、在職、職稱為教練）。`requireMember` / `requireCoach` 在無有效身分時回 401。
 - **正式環境密鑰檢查：** `MEMBER_JWT_SECRET`、`COACH_JWT_SECRET`、`CHECKIN_QR_SECRET` 在 production 必須設定、長度至少 32 且不得為已知預設值；`CHECKIN_QR_SECRET` 另不得與其他 JWT / session 密鑰相同，否則啟動即失敗。
+
+#### 員工 session 遷移計畫
+
+Lucia v3 已停止維護。以下分三次發版，範圍限員工登入。[Lucia 官方遷移參考](https://lucia-auth.com/)
+
+1. **封裝與契約測試。** 將登入、驗證、續期、單筆及整戶撤銷、cookie 序列化集中到員工 session 模組。用現有 PostgreSQL 測試鎖定 `gym_session`、Bearer 備援、cookie 屬性、CSRF、租戶縮短逾時、停權及轉任教練的行為。
+2. **相容切換。** 以 Node crypto 與 Drizzle 實作不透明隨機 token，資料庫只存新 token 的雜湊。先部署能辨識兩種格式的讀取及撤銷邏輯，等所有副本更新後才切換簽發。新舊 session 都必須遵守同一套租戶逾時政策。既有登入在 refresh 時輪替成新格式；改密碼、管理員停權及登出均須能撤銷舊格式。
+3. **驗收與退場。** 在預備環境驗證跨副本登入、並行 refresh、登出後重播及回滾。監測 401、登入成功率與尚有效的舊 session 數。異常時切回舊格式簽發，保留雙格式讀取。設定舊格式最終到期日，避免滑動續期無限展延；確認有效舊 session 歸零後移除 Lucia 與 Drizzle adapter。
 
 ### 2. 裝置 session 與 refresh rotation（`services/device-sessions.ts`）
 
@@ -105,6 +113,16 @@ Staff 的工作階段使用 `SameSite=Lax` cookie，正式環境也設定 `Secur
 ### 12. 審計日誌
 
 資料庫已有 `audit_logs` 資料表（`AUDIT_ACTION`、`AUDIT_SEVERITY` 定義於 `db/schema.ts`），但目前沒有對外的審計日誌路由，admin-web 也沒有審計頁面；請求記錄由 `middleware/api-logger.ts` 輸出。尚未實作的項目請勿視為已提供。
+
+### 13. 合約與收據 PDF
+
+兩份 HTML 模板都用 `escapeHtml` 處理自由文字與簽名圖片屬性。金額經數值格式化，日期經轉換或跳脫。簽名端點限制 PNG 格式與 512 KiB 大小。渲染頁停用 JavaScript，請求只允許內嵌 base64 PNG 與 `about:blank`。
+
+Chromium 預設啟用 sandbox。隨附的兩份後端 Dockerfile 設定 `PDF_DISABLE_SANDBOX=true` 以支援一般容器環境；容器內的圖片解碼仍依賴 Chromium 與容器的隔離。部署環境支援 Chromium sandbox 時，可覆寫為 `false`，並用已簽合約及收據實測。
+
+## 依賴稽核
+
+Dependency audit 在 PR、推送到 main 與每日排程逐一檢查四份 Bun 鎖檔。已知公告記在 `.github/bun-audit-known.txt`，依目錄與 GHSA 編號比對。修正套件時，在同一個 PR 移除對應例外，以便日後重新引入時能被偵測。各目錄執行 `bun audit` 可查看完整報告。
 
 ## 安全最佳實踐
 

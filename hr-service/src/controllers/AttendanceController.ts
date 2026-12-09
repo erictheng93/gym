@@ -60,10 +60,10 @@ export class AttendanceController {
   /**
    * POST /attendance/:id/check-out
    */
-  static async checkOut(req: Request, res: Response, next: NextFunction) {
+  static async checkOut(req: Request<{ id: string }>, res: Response, next: NextFunction) {
     try {
       const { id } = req.params
-      const data = checkOutSchema.parse(req.body)
+      const data = checkOutSchema.parse(req.body ?? {})
       const record = await attendanceRepo.findById(id)
       if (!record || !req.user?.employeeId || record.employeeId !== req.user.employeeId) {
         throw new NotFoundError('Attendance')
@@ -114,7 +114,7 @@ export class AttendanceController {
   /**
    * GET /attendance/employee/:employeeId/today
    */
-  static async getEmployeeTodayAttendance(req: Request, res: Response, next: NextFunction) {
+  static async getEmployeeTodayAttendance(req: Request<{ id?: string; employeeId?: string }>, res: Response, next: NextFunction) {
     try {
       const targetId = (req.params.id || req.params.employeeId) || req.user?.employeeId
 
@@ -141,7 +141,7 @@ export class AttendanceController {
   /**
    * GET /attendance/employee/:employeeId
    */
-  static async getEmployeeAttendances(req: Request, res: Response, next: NextFunction) {
+  static async getEmployeeAttendances(req: Request<{ id?: string; employeeId?: string }>, res: Response, next: NextFunction) {
     try {
       const targetId = (req.params.id || req.params.employeeId) || req.user?.employeeId
       const { startDate, endDate } = req.query
@@ -180,7 +180,7 @@ export class AttendanceController {
   /**
    * GET /attendance/:id
    */
-  static async getById(req: Request, res: Response, next: NextFunction) {
+  static async getById(req: Request<{ id: string }>, res: Response, next: NextFunction) {
     try {
       const { id } = req.params
 

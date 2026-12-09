@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    "ignoreDeprecations": "6.0",
+    "types": ["node"],
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -29,8 +31,7 @@
       "@/middleware/*": ["./src/middleware/*"],
       "@/utils/*": ["./src/utils/*"],
       "@/types/*": ["./src/types/*"]
-    },
-    "baseUrl": "."
+    }
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist"]

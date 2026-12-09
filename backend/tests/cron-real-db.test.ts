@@ -146,9 +146,7 @@ describe('cron jobs against the real database', () => {
   });
 
   it('logs a rejected scheduled job and allows the next tick to run', async () => {
-    const original = cron.schedule.bind(cron);
-    const schedule = vi.spyOn(cron, 'schedule').mockImplementation((expression, task, options) =>
-      original(expression, task, { ...options, scheduled: false }));
+    const schedule = vi.spyOn(cron, 'schedule').mockImplementation(cron.createTask);
     const failure = new Error('billing unavailable');
     const job = vi.spyOn(billing, 'runBillingTasks').mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -156,10 +154,12 @@ describe('cron jobs against the real database', () => {
       initCronJobs();
       const callback = schedule.mock.calls[0][1];
       if (typeof callback !== 'function') throw new Error('Expected billing callback');
-      await callback(new Date(2026, 11, 1, 3));
+      const dateLocalIso = '2026-12-01T03:00:00.000+08:00';
+      const tick = { date: new Date(dateLocalIso), dateLocalIso, triggeredAt: new Date() };
+      await callback(tick);
       expect(log).toHaveBeenCalledWith('[Cron] billing failed', failure);
-      await callback(new Date(2026, 11, 1, 3));
-      await callback(new Date(2026, 11, 1, 3, 0, 15));
+      await callback(tick);
+      await callback({ ...tick, dateLocalIso: '2026-12-01T03:00:15.000+08:00' });
       expect(job).toHaveBeenCalledTimes(2);
     } finally {
       for (const result of schedule.mock.results) result.value?.stop();
@@ -175,7 +175,7 @@ describe('cron jobs against the real database', () => {
     const release = new Promise<void>(resolve => { finish = resolve; });
     let runs = 0;
     const name = 'test-overlap-' + crypto.randomUUID();
-    const tick = new Date(2026, 11, 1, 3);
+    const tick = '2026-12-01T03:00';
     const log = vi.spyOn(console, 'info');
     const first = runAsLeader(name, async () => {
       runs++;
@@ -197,7 +197,7 @@ describe('cron jobs against the real database', () => {
     await runAsLeader(name, job, tick);
     expect(runs).toBe(2);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('slot already processed'));
-    await runAsLeader(name, job, new Date(2026, 11, 1, 4));
+    await runAsLeader(name, job, '2026-12-01T04:00');
     expect(runs).toBe(3);
     log.mockRestore();
     await db.delete(cronJobSlots).where(eq(cronJobSlots.name, name));

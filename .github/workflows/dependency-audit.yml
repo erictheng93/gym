@@ -1,0 +1,36 @@
+name: Dependency audit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [backend, backend/packages/hr-business-logic, frontend, hr-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Check lockfile for new advisories
+        working-directory: ${{ matrix.directory }}
+        run: |
+          # Each exception is scoped to one lockfile. Remove entries as upgrades fix them.
+          args=(audit)
+          while read -r directory advisory package; do
+            if [[ "$directory" == "${{ matrix.directory }}" ]]; then
+              args+=(--ignore "$advisory")
+            fi
+          done < "$GITHUB_WORKSPACE/.github/bun-audit-known.txt"
+          bun "${args[@]}"

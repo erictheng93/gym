@@ -607,7 +607,7 @@ app.post(
 
 app.post('/logout', memberAuthMiddleware, async (c) => {
   const member = c.get('member');
-  const body = await c.req.json().catch(() => ({}));
+  const body = await c.req.json<{ refreshToken?: unknown }>().catch(() => null);
   const refresh = typeof body?.refreshToken === 'string' ? memberJwtService.verifyRefreshToken(body.refreshToken) : null;
   if (member && refresh && (member.id !== refresh.memberId || member.sessionId !== refresh.sessionId)) return c.json({ success: false, error: '登入資訊不符' }, 401);
   const id = member?.sessionId || refresh?.sessionId;

@@ -31,7 +31,7 @@
     "@gym-nexus/hr-business-logic": "file:../backend/packages/hr-business-logic",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
-    "express": "^4.21.0",
+    "express": "^5",
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
@@ -43,23 +43,21 @@
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
-    "@types/express": "^4.17.21",
+    "@types/express": "^5",
     "@types/jsonwebtoken": "^9.0.6",
     "@types/node": "^22.7.5",
     "@types/pg": "^8.11.10",
     "pino-pretty": "^11.2.2",
     "tsx": "^4.19.1",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=20.0.0"
   },
   "overrides": {
-    "body-parser": "^1.20.9",
     "fast-copy": "^3.1.0",
     "nanoid": "^3.3.18",
-    "path-to-regexp": "^0.1.13",
     "picomatch": "^4.0.4",
     "postcss": "^8.5.23",
     "proxy-addr": "^2.0.8",
@@ -69,8 +67,8 @@
     "tinypool": "^2.1.2",
     "uuid": "^11.1.1",
     "vite": "^7.3.7",
-    "vitest": "^4.1.12",
-    "@vitest/mocker": "^4.1.12",
+    "vitest": "^5.1.2",
+    "@vitest/mocker": "^5.1.2",
     "zod": "^4.6.6"
   },
   "trustedDependencies": [

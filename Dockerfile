@@ -43,6 +43,8 @@ RUN apk add --no-cache \
     && rm -rf /var/cache/apk/*
 
 # Set Puppeteer to use system Chromium
+# Default Docker seccomp restricts Chromium user namespaces.
+ENV PDF_DISABLE_SANDBOX=true
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
 # Create non-root user
