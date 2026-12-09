@@ -90,3 +90,7 @@ bunx playwright show-report
 - 不要寫 `if (await x.isVisible()) { ... }` 的條件分支，這種測試永遠不會失敗。
 - 選擇器以實際畫面文字（繁體中文）與 role 為主；應用程式碼目前沒有 `data-testid`。
 - 不要用 `test.skip` 讓測試通過：測試錯就修測試，應用程式錯就修應用程式；修不了的 production bug 用 `test.fail()` 並加上 `// BUG:` 說明。
+
+### 實際 Web Push 送達
+
+使用有桌面環境的 Google Chrome 與已執行 seed 的測試 API。於 frontend 執行 `bun e2e/live-push.mjs`，設定 `API_BASE_URL`、測試資料庫的 `DATABASE_URL` 及與測試 API 相同的 `VAPID_PUBLIC_KEY`、`VAPID_PRIVATE_KEY`。腳本用獨立瀏覽器設定檔登入會員與教練、向各自的 API 訂閱，只向該次訂閱送出一則通知，並確認各自的 service worker 已顯示通知後解除訂閱。
