@@ -144,7 +144,6 @@ gym/
 │   └── bun.lock               # bun lockfile
 │
 ├── hr-service/                 # 人資 API 服務 (Express, bun)
-├── rust-backend/               # Rust (Axum) 後端移植 MVP，非正式環境主後端 (Cargo)
 ├── .github/workflows/          # CI 與 CodeQL
 ├── docs/                       # 系統技術文件、設計系統與 design-preview 對照稿
 ├── scripts/                    # check.sh（Claude Code 編輯後自動檢查）與舊版工具腳本
