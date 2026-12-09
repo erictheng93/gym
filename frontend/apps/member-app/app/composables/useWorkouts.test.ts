@@ -742,10 +742,12 @@ describe('useWorkouts', () => {
       expect(recentWorkouts.value).toHaveLength(1)
     })
 
-    it('hasWorkoutToday should return true when workout exists today', () => {
-      const today = new Date().toISOString().slice(0, 10)
+    it('hasWorkoutToday should return true when workout exists today', ({ onTestFinished }) => {
+      vi.useFakeTimers()
+      onTestFinished(() => { vi.useRealTimers() })
+      vi.setSystemTime(new Date(2026, 0, 15, 0, 5))
       stateStore.set('member_workouts', {
-        value: [{ ...mockWorkout, date: today }],
+        value: [{ ...mockWorkout, date: '2026-01-15' }],
       })
 
       const { hasWorkoutToday } = useWorkouts()
