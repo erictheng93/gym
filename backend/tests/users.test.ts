@@ -178,6 +178,70 @@ describe('Users API', () => {
       }
     });
 
+    it('allows managing a peer administrator while protecting the acting administrator', async () => {
+      const admin = createAuthClient(adminToken);
+      const base = '/api/users';
+      const res = await admin.post(base, { email: 'peer@admin.test', password: 'PeerPassword123!', role: 'staff' });
+      expect(res.status).toBe(201);
+      const { data: peer } = await res.json();
+      const path = `${base}/${peer.id}`;
+      try {
+        expect((await admin.patch(path, { role: 'admin' })).status).toBe(200);
+        expect((await admin.patch(`${base}/${TEST_USER_ID}`, { role: 'manager' })).status).toBe(400);
+        expect((await admin.delete(`${base}/${TEST_USER_ID}`)).status).toBe(400);
+        expect((await admin.post(`${path}/reset-password`, { newPassword: 'NewPeerPassword123!' })).status).toBe(200);
+        expect((await admin.patch(path, { role: 'manager' })).status).toBe(200);
+        expect((await admin.patch(path, { role: 'admin' })).status).toBe(200);
+        expect((await admin.delete(path)).status).toBe(200);
+      } finally {
+        await db.delete(users).where(eq(users.id, peer.id));
+      }
+    });
+
+    it('keeps the last active administrator and their employee record when archiving staff', async () => {
+      const extras = await db.insert(users).values([
+        { email: 'inactive@admin.test', role: 'admin', tenantId: TEST_TENANT_ID, isActive: false },
+        { email: 'elsewhere@admin.test', role: 'admin', tenantId: TEST_TENANT_B_ID },
+        { email: 'platform@admin.test', role: 'super_admin' },
+      ]).returning({ id: users.id });
+      try {
+        const admin = createAuthClient(adminToken);
+        const path = `/api/users/${TEST_USER_ID}`;
+        expect((await admin.patch(path, { isActive: false })).status).toBe(400);
+        expect((await admin.patch(path, { role: 'staff' })).status).toBe(400);
+        expect((await admin.delete(path)).status).toBe(400);
+        const res = await admin.delete(`/api/employees/${TEST_EMPLOYEE_ID}`);
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toContain('最高權限帳號');
+        const [user] = await db.select().from(users).where(eq(users.id, TEST_USER_ID));
+        const [employee] = await db.select().from(employees).where(eq(employees.id, TEST_EMPLOYEE_ID));
+        expect(user.isActive).toBe(true);
+        expect(employee.status).toBe('ACTIVE');
+      } finally {
+        await db.delete(users).where(inArray(users.id, extras.map(row => row.id)));
+      }
+    });
+
+    it('keeps an active manager when the only two managers concurrently demote each other', async () => {
+      const ids = [TEST_USER_ID, TEST_STAFF_USER_ID];
+      try {
+        await db.update(users).set({ role: 'manager' }).where(inArray(users.id, ids));
+        const first = createAuthClient(await getAuthToken());
+        const second = createAuthClient(await getStaffAuthToken());
+        const responses = await Promise.all([
+          first.patch(`/api/users/${TEST_STAFF_USER_ID}`, { role: 'staff' }),
+          second.patch(`/api/users/${TEST_USER_ID}`, { role: 'staff' }),
+        ]);
+        expect(responses.filter(res => res.status === 200)).toHaveLength(1);
+        expect(responses.every(res => [200, 400, 403].includes(res.status))).toBe(true);
+        const rows = await db.select().from(users).where(inArray(users.id, ids));
+        expect(rows.filter(row => row.isActive && row.role === 'manager')).toHaveLength(1);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+        await db.update(users).set({ role: 'staff' }).where(eq(users.id, TEST_STAFF_USER_ID));
+      }
+    });
+
     it('should reject unauthenticated requests', async () => {
       const response = await app.request('/api/users', {
         method: 'GET',

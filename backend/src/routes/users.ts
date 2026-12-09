@@ -1,3 +1,4 @@
+import { lastManagerError, lockTenantAccounts } from '../services/account-protection.js';
 import { passwordLengthError } from '../services/login-policy.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono, type Context } from 'hono';
@@ -83,12 +84,9 @@ const EMPLOYEE_USER_SELECT = {
 };
 
 const USER_EXISTING_SELECT = {
-  id: users.id,
   email: users.email,
-  employeeId: users.employeeId,
-};
-
-const USER_DELETE_SELECT = {
+  role: users.role,
+  isActive: users.isActive,
   id: users.id,
   employeeId: users.employeeId,
 };
@@ -304,12 +302,9 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
   if (c.get('managedBranchId') && (data.role === 'admin' || data.employeeId === null)) {
     return c.json({ success: false, error: '只能管理本店員工帳號' }, 403);
   }
-  // Prevent self-deactivation
-  if (id === currentUser.id && data.isActive === false) {
-    return c.json({ success: false, error: '無法停用自己的帳號' }, 400);
-  }
-
+  const tenantId = c.get('tenantId')!;
   const result = await db.transaction(async (tx) => {
+    await lockTenantAccounts(tx, tenantId);
     const [existingUser] = await tx
       .select(USER_EXISTING_SELECT)
       .from(users)
@@ -319,6 +314,13 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     if (!existingUser) {
       return c.json({ success: false, error: '使用者不存在' }, 404);
     }
+
+    if (existingUser.id === currentUser.id) {
+      if (data.isActive === false) return c.json({ success: false, error: '無法停用自己的帳號' }, 400);
+      if (data.role && data.role !== existingUser.role) return c.json({ success: false, error: '無法降級自己的帳號' }, 400);
+    }
+    const error = await lastManagerError(tx, tenantId, existingUser, data);
+    if (error) return c.json({ success: false, error }, 400);
 
     // Check email uniqueness if changing
     if (data.email && data.email.toLowerCase() !== existingUser.email) {
@@ -427,22 +429,22 @@ app.delete('/:id', async (c) => {
   const id = c.req.param('id');
   const currentUser = c.get('user')!;
 
-  // Prevent self-deletion
-  if (id === currentUser.id) {
-    return c.json({ success: false, error: '無法刪除自己的帳號' }, 400);
-  }
-
-  const deleted = await db.transaction(async (tx) => {
+  const tenantId = c.get('tenantId')!;
+  const result = await db.transaction(async (tx) => {
+    await lockTenantAccounts(tx, tenantId);
     const target = and(eq(users.id, id), tenantStaff(c));
-    const [existingUser] = await tx.select(USER_DELETE_SELECT).from(users).where(target).for('update');
-    if (!existingUser) return false;
+    const [existingUser] = await tx.select(USER_EXISTING_SELECT).from(users).where(target).for('update');
+    if (!existingUser) return c.json({ success: false, error: '使用者不存在' }, 404);
+    if (existingUser.id === currentUser.id) return c.json({ success: false, error: '無法刪除自己的帳號' }, 400);
+    const error = await lastManagerError(tx, tenantId, existingUser, { isActive: false });
+    if (error) return c.json({ success: false, error }, 400);
     await tx.update(employees).set({ userId: null, updatedAt: new Date() }).where(eq(employees.userId, id));
     await tx.delete(users).where(target); // Sessions cascade on delete.
-    return true;
+    return c.json({ success: true, message: '使用者已刪除' });
   });
-  if (!deleted) return c.json({ success: false, error: '使用者不存在' }, 404);
+  if (result.status !== 200) return result;
   await invalidateAuthChecks();
-  return c.json({ success: true, message: '使用者已刪除' });
+  return result;
 });
 
 export default app;

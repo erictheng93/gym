@@ -1,3 +1,4 @@
+import { lastManagerError, lockTenantAccounts } from '../services/account-protection.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { localToday } from '../utils/report-dates.js';
@@ -349,28 +350,29 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
   }
 
   const branchCondition = branchIds.length === 1 ? eq(employees.branchId, branchIds[0]) : inArray(employees.branchId, branchIds);
-  const [resignedEmployee] = await db
-    .update(employees)
-    .set({
-      status: 'RESIGNED',
-      updatedAt: new Date(),
-    })
-    .where(and(eq(employees.id, id), branchCondition))
-    .returning(EMPLOYEE_RESIGNED_RETURNING);
+  const tenantId = c.get('tenantId')!;
+  const result = await db.transaction(async tx => {
+    await lockTenantAccounts(tx, tenantId);
+    const target = and(eq(employees.id, id), branchCondition);
+    const [employee] = await tx.select(EMPLOYEE_RESIGNED_RETURNING).from(employees).where(target).for('update');
+    if (!employee) return c.json({ success: false, error: '員工不存在' }, 404);
 
-  if (!resignedEmployee) {
-    return c.json({ success: false, error: '員工不存在' }, 404);
-  }
+    if (employee.userId) {
+      const accountScope = and(eq(users.id, employee.userId), eq(users.tenantId, tenantId));
+      const [account] = await tx.select({ id: users.id, role: users.role, isActive: users.isActive })
+        .from(users).where(accountScope).for('update');
+      if (account && account.role !== 'super_admin') {
+        const error = await lastManagerError(tx, tenantId, account, { isActive: false });
+        if (error) return c.json({ success: false, error }, 400);
+        await tx.update(users).set({ isActive: false, updatedAt: new Date() }).where(accountScope);
+      }
+    }
 
-  if (resignedEmployee.userId) {
-    await db.update(users).set({
-      isActive: false,
-      updatedAt: new Date(),
-    }).where(and(eq(users.id, resignedEmployee.userId), eq(users.tenantId, c.get('tenantId')!), sql`${users.role} <> 'super_admin'`));
-  }
-
-  await invalidateAuthChecks();
-  return c.json({ success: true, message: '員工已封存' });
+    await tx.update(employees).set({ status: 'RESIGNED', updatedAt: new Date() }).where(target);
+    return c.json({ success: true, message: '員工已封存' });
+  });
+  if (result.status === 200) await invalidateAuthChecks();
+  return result;
 });
 
 export default app;
