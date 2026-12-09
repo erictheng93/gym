@@ -108,6 +108,7 @@ vi.mock('drizzle-orm', () => ({
   eq: vi.fn((a: unknown, b: unknown) => ({ _op: 'eq', a, b })),
   and: vi.fn((...args: unknown[]) => ({ _op: 'and', args })),
   sum: vi.fn((col: unknown) => ({ _op: 'sum', col })),
+  sql: vi.fn((...parts: unknown[]) => parts),
 }));
 
 // handlePaymentSuccess query results

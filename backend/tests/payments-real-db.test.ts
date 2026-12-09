@@ -3,7 +3,8 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import webhookRoutes from '../src/routes/payment-webhooks.js';
-import { db, payments, contracts } from '../src/db/index.js';
+import { db, payments, contracts, contractLogs } from '../src/db/index.js';
+import { recalculateContractPayment } from '../src/services/contract-payment.js';
 import { initPaymentService } from '../src/services/payment.js';
 import {
   createTestFixtures,
@@ -131,6 +132,7 @@ describe('Payments (real DB)', () => {
 
   afterEach(async () => {
     if (createdContractIds.length === 0) return;
+    await db.delete(contractLogs).where(inArray(contractLogs.contractId, createdContractIds));
     await db.delete(payments).where(inArray(payments.contractId, createdContractIds));
     await db.delete(contracts).where(inArray(contracts.id, createdContractIds));
     createdContractIds.length = 0;
@@ -175,6 +177,13 @@ describe('Payments (real DB)', () => {
     expect((await refund(30.001)).status).toBe(400);
     const responses = await Promise.all([refund(20), refund(20)]);
     expect(responses.map(r => r.status).sort()).toEqual([201, 400]);
+    expect(await getContract(id)).toMatchObject({ status: 'ACTIVE', paymentStatus: 'PARTIAL', paidAmount: '30.00' });
+    expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, id))).toHaveLength(0);
+    const recorded = await responses.find(r => r.status === 201)!.json();
+    // Older gateway refunds store a signed amount.
+    await db.update(payments).set({ amount: '-20' }).where(eq(payments.id, recorded.data.id));
+    const summary = await authRequest(`/api/payments/summary?contractId=${id}`, { token });
+    expect((await summary.json()).data).toMatchObject({ totalIncome: 30, totalRefund: 20, netIncome: 10 });
     for (const status of ['DRAFT', 'PAUSED', 'EXPIRED', 'TRANSFERRED', 'CANCELLED'] as const) {
       await db.update(contracts).set({ status }).where(eq(contracts.id, id));
       expect((await refund(10)).status, status).toBe(400);
@@ -182,7 +191,13 @@ describe('Payments (real DB)', () => {
     await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, id));
     expect((await refund(10)).status).toBe(201);
     expect((await refund(0.01)).status).toBe(400);
-    expect(await getContract(id)).toMatchObject({ paidAmount: '30.00' });
+    const closed = { status: 'CANCELLED', paymentStatus: 'REFUNDED', paidAmount: '30.00' };
+    expect(await getContract(id)).toMatchObject(closed);
+    await db.transaction(tx => recalculateContractPayment(tx, id, TEST_TENANT_ID));
+    expect(await getContract(id)).toMatchObject(closed);
+    expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, id))).toMatchObject([
+      { logType: 'CANCEL', reason: '合約全額退款', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID },
+    ]);
   });
 
   it('POST /api/payments: each staff payment is added to the contract total', async () => {

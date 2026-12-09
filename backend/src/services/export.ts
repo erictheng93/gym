@@ -336,6 +336,7 @@ const STATUS_MAP: Record<string, string> = {
   PAID: '已發放',
   UNPAID: '未付款',
   PARTIAL: '部分付款',
+  REFUNDED: '已退款',
 };
 
 const PAYMENT_METHOD_MAP: Record<string, string> = {

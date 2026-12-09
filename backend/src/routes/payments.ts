@@ -3,12 +3,13 @@ import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { createPaymentSchema } from '../api-contracts/admin-writes.js';
-import { db, payments, contracts, members } from '../db/index.js';
+import { db, payments, contracts, members, contractLogs } from '../db/index.js';
 import { eq, and, or, ilike, sql, desc, inArray } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
+import { prepareRefundBookings, cancelRefundBookings } from '../services/booking.js';
 import { generateExcel, generateCsv, paymentsColumns, translatePaymentMethod, translatePaymentType } from '../services/export.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -59,7 +60,7 @@ const PAYMENT_LIST_JOIN_SELECT = {
 
 const PAYMENT_SUMMARY_SELECT = {
   totalIncome: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'INCOME' THEN ${payments.amount} ELSE 0 END), 0)`,
-  totalRefund: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'REFUND' THEN ${payments.amount} ELSE 0 END), 0)`,
+  totalRefund: sql<string>`COALESCE(SUM(CASE WHEN ${payments.type} = 'REFUND' THEN ABS(${payments.amount}) ELSE 0 END), 0)`,
   count: sql<number>`count(*)`,
 };
 
@@ -452,6 +453,12 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
   // afterwards (in recalculateContractPayment) lets two concurrent payments
   // each hold KEY SHARE and wait for the other's FOR UPDATE -> deadlock.
   const newPayment = await db.transaction(async (tx) => {
+    if (data.paymentType === 'REFUND') {
+      const [target] = await tx.select({ id: contracts.id }).from(contracts)
+        .where(and(contractCondition, eq(contracts.memberId, data.memberId), inArray(contracts.branchId, branchIds))).limit(1);
+      if (!target) return null;
+      await prepareRefundBookings(tx, { tenantId, memberId: data.memberId, contractId });
+    }
     const [contract] = await tx
       .select(CONTRACT_TOTAL_AMOUNT_SELECT)
       .from(contracts)
@@ -489,6 +496,15 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
     }).returning(PAYMENT_RETURNING);
 
     const totals = await recalculateContractPayment(tx, contractId, tenantId);
+    if (data.paymentType === 'REFUND' && totals?.paymentStatus === 'REFUNDED') {
+      await tx.update(contracts).set({ status: 'CANCELLED' }).where(contractCondition);
+      const today = localToday();
+      await tx.insert(contractLogs).values({
+        contractId, tenantId, branchId: contract.branchId, logType: 'CANCEL', reason: '合約全額退款',
+        startDate: today, endDate: today, daysAffected: 0, createdByEmployee: user.employeeId,
+      });
+      await cancelRefundBookings(tx, { tenantId, memberId: data.memberId });
+    }
     if (data.paymentType === 'INCOME' && totals && toCents(totals.paidAmount) > toCents(totals.totalAmount)) {
       // The stored balance can lag the ledger on older contracts. Roll back both writes.
       throw new OverpaymentError();

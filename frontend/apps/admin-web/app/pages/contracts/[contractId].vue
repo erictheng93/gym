@@ -20,7 +20,8 @@ const CONTRACT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }
 const PAYMENT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }> = {
   UNPAID: { label: STATUS.PAYMENT.UNPAID, class: 'badge-error' },
   PARTIAL: { label: STATUS.PAYMENT.PARTIAL, class: 'badge-warning' },
-  PAID: { label: STATUS.PAYMENT.PAID, class: 'badge-success' }
+  PAID: { label: STATUS.PAYMENT.PAID, class: 'badge-success' },
+  REFUNDED: { label: STATUS.PAYMENT.REFUNDED, class: '' }
 }
 
 /** A payment row's status → label + design-system status color */
@@ -163,10 +164,11 @@ const periodPct = computed(() => {
 const paymentStats = ref<PaymentSummary | null>(null)
 // getPaymentStats returns all zeros on failure; then fall back to the server-kept paidAmount
 // (COMPLETED income, refunds not subtracted) instead of showing a paid contract as unpaid
-const paidTotal = computed(() => paymentStats.value?.paymentCount
+const fullyRefunded = computed(() => contract.value?.paymentStatus === 'REFUNDED')
+const paidTotal = computed(() => fullyRefunded.value ? 0 : paymentStats.value?.paymentCount
   ? paymentStats.value.netIncome
   : Number(contract.value?.paidAmount || 0))
-const owedTotal = computed(() => Math.max(0, Number(contract.value?.totalAmount || 0) - paidTotal.value))
+const owedTotal = computed(() => fullyRefunded.value ? 0 : Math.max(0, Number(contract.value?.totalAmount || 0) - paidTotal.value))
 const payPct = computed(() => {
   const total = Number(contract.value?.totalAmount || 0)
   return total > 0 ? Math.min(100, Math.max(0, Math.round((paidTotal.value / total) * 100))) : 0

@@ -167,6 +167,22 @@ describe('Contract lifecycle (real DB)', () => {
       expect((await logsOf(id)).map(l => l.logType)).toEqual(['CANCEL']);
     });
 
+    it('returns the final gross receipts and REFUNDED state on a full termination refund', async () => {
+      const id = await createContract({ totalAmount: '1000' });
+      await addPayment(id, '300');
+      await addPayment(id, '125', 'REFUND');
+      const cancel = () => post(`/api/contracts/${id}/cancel`, { refund: { amount: 175, paymentMethod: 'CASH' } });
+
+      const response = await cancel();
+      expect(response.status).toBe(200);
+      const closed = { status: 'CANCELLED', paymentStatus: 'REFUNDED', paidAmount: '300.00' };
+      expect((await response.json()).data.contract).toMatchObject(closed);
+      expect(await getContract(id)).toMatchObject(closed);
+      expect((await cancel()).status).toBe(400);
+      expect((await logsOf(id)).map(log => log.logType)).toEqual(['CANCEL']);
+      expect((await paymentsOf(id)).filter(payment => payment.type === 'REFUND')).toHaveLength(2);
+    });
+
     it('rejects a refund larger than the money still held and changes nothing', async () => {
       const id = await createContract({ totalAmount: '3000' });
       await addPayment(id, '3000');
@@ -235,7 +251,7 @@ describe('Contract lifecycle (real DB)', () => {
 
       const res = await post(`/api/contracts/${id}/cancel`, {
         reason: 'should not stick',
-        refund: { amount: 1000, paymentMethod: 'CASH' },
+        refund: { amount: 3000, paymentMethod: 'CASH' },
       });
 
       expect(res.status).toBe(500);

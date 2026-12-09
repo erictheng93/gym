@@ -288,12 +288,6 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
   const restrictToBranch = user.role === 'manager' && !(qr && businessSettings.allowCrossBranchEntry);
   const contractScope = restrictToBranch ? inArray(contracts.branchId, tenantBranchIds) : undefined;
   return db.transaction(async tx => {
-    const [member] = await tx
-      .select(CHECK_IN_MEMBER_SELECT)
-      .from(members)
-      .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId),
-        restrictToBranch ? inArray(members.branchId, tenantBranchIds) : undefined))
-      .limit(1).for('no key update');
     // Calculate today bounds
     const checkInTime = new Date();
     const today = localToday(checkInTime);
@@ -315,6 +309,12 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
       )
       .orderBy(desc(contracts.endDate))
       .limit(1).for('no key update', { of: contracts });
+    const [member] = await tx
+      .select(CHECK_IN_MEMBER_SELECT)
+      .from(members)
+      .where(and(eq(members.id, data.memberId), eq(members.tenantId, tenantId),
+        restrictToBranch ? inArray(members.branchId, tenantBranchIds) : undefined))
+      .limit(1).for('no key update');
     const [existingCheckIn] = await tx
       .select(CHECK_IN_EXISTING_SELECT)
       .from(checkIns)

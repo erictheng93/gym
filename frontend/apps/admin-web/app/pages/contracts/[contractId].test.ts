@@ -67,6 +67,7 @@ vi.stubGlobal('usePayments', () => ({ fetchPayments: mockFetchPayments, payments
 
 /** GET /api/contracts/:id exactly as the backend sends it */
 const wire = (overrides: {
+  paymentStatus?: ApiContractDetail['contract']['paymentStatus']
   status?: string; allowPause?: boolean; allowTransfer?: boolean; paidAmount?: string
   digitalSignature?: string | null; signatureUrl?: string | null; requireContractSignature?: boolean
 } = {}): ApiContractDetail => ({
@@ -86,7 +87,7 @@ const wire = (overrides: {
     remainingCounts: null,
     totalAmount: '30000.00',
     paidAmount: overrides.paidAmount ?? '12000.00',
-    paymentStatus: 'PARTIAL',
+    paymentStatus: overrides.paymentStatus ?? 'PARTIAL',
     digitalSignature: overrides.digitalSignature ?? null,
     contractPdf: overrides.digitalSignature ? 'signed-pdf' : null,
     notes: null
@@ -407,9 +408,11 @@ describe('contracts/[contractId].vue', () => {
   })
 
   it('shows no actions for a CANCELLED contract', async () => {
-    loadAs({ status: 'CANCELLED' })
+    loadAs({ status: 'CANCELLED', paymentStatus: 'REFUNDED' })
     const wrapper = await mountPage()
     expect(wrapper.findAll('.header-actions button')).toHaveLength(0)
     expect(wrapper.text()).toContain('終止')
+    expect(wrapper.text()).toContain('已退款')
+    expect(wrapper.get('.hero-c__pay').text().replace(/\s+/g, '')).toBe('已收NT$0尚欠NT$0')
   })
 })

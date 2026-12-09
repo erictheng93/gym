@@ -15,7 +15,7 @@ import { exportIds, generateExcel, generateCsv, contractsColumns, translateStatu
 import { recalculateContractPayment, refundAmountError } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
-import { cancelBooking } from '../services/booking.js';
+import { cancelBooking, prepareRefundBookings, cancelRefundBookings } from '../services/booking.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -746,8 +746,8 @@ app.post('/:id/resume', async (c) => {
 //   4. if a refund is given, insert it exactly like POST /api/payments does for
 //      paymentType REFUND: `amount` is POSITIVE, `type` = 'REFUND',
 //      `status` = 'COMPLETED' (the money has been paid back);
-//   5. recalculateContractPayment. It sums COMPLETED INCOME only, so a refund does
-//      not lower paidAmount; refunds are reported separately (/payments/summary).
+//   5. Keep gross receipts in paidAmount. A full refund also marks the payment
+//      REFUNDED and cancels the member's future bookings.
 // Any failure rolls everything back: no refund without the cancellation, and no
 // cancellation log without the status change. The member's own status is not
 // touched (they may hold other contracts).
@@ -818,6 +818,12 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
   const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
+    if (data.refund) {
+      const [target] = await tx.select({ memberId: contracts.memberId }).from(contracts)
+        .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
+      if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
+      await prepareRefundBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
+    }
     const contract = await lockContract(tx, id, tenantId, branchIds);
     if (!contract) {
       return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
@@ -831,12 +837,6 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
       const error = await refundAmountError(tx, id, tenantId, data.refund.amount);
       if (error) return { ok: false, status: 400, error } satisfies TxFailure;
     }
-
-    const [updated] = await tx
-      .update(contracts)
-      .set({ status: 'CANCELLED', updatedAt: new Date() })
-      .where(eq(contracts.id, id))
-      .returning(CONTRACT_RETURNING);
 
     await tx.insert(contractLogs).values({
       contractId: id,
@@ -865,9 +865,17 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
         tenantId,
       }).returning(REFUND_PAYMENT_RETURNING);
 
-      await recalculateContractPayment(tx, id, tenantId);
+      const totals = await recalculateContractPayment(tx, id, tenantId);
+      if (totals?.paymentStatus === 'REFUNDED') {
+        await cancelRefundBookings(tx, { tenantId, memberId: contract.memberId });
+      }
     }
 
+    const [updated] = await tx
+      .update(contracts)
+      .set({ status: 'CANCELLED', updatedAt: new Date() })
+      .where(eq(contracts.id, id))
+      .returning(CONTRACT_RETURNING);
     return { ok: true as const, contract: updated!, refund: refund ?? null };
   });
 
@@ -1086,7 +1094,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
         .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
     }
     for (const booking of open) {
-      const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', contractTransfer: true });
+      const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', waiveCancellationDeadline: true });
       if (!cancelled.ok) throw new Error(`Transfer could not cancel booking ${booking.id}: ${cancelled.error}`);
     }
     // Includes sessions about to start: the member must not turn up for a booking that is gone.

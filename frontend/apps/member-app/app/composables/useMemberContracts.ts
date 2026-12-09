@@ -36,7 +36,8 @@ export const CONTRACT_STATUS_LABELS: Record<string, string> = {
 export const CONTRACT_PAYMENT_STATUS_LABELS: Record<string, string> = {
   UNPAID: '未付款',
   PARTIAL: '部分付款',
-  PAID: '已付清'
+  PAID: '已付清',
+  REFUNDED: '已退款'
 }
 
 interface ContractsResponse {

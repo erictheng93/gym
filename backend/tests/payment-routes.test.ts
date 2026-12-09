@@ -58,6 +58,11 @@ let chain: any;
   };
 })();
 
+vi.mock('../src/services/booking.js', () => ({
+  prepareRefundBookings: vi.fn(),
+  cancelRefundBookings: vi.fn(),
+}));
+
 const mockTransaction = vi.fn();
 
 vi.mock('../src/db/index.js', () => ({
@@ -514,12 +519,11 @@ describe('Payment Routes', () => {
       );
       // staff record money already received
       expect(chainFns.values).toHaveBeenCalledWith(expect.objectContaining({ status: 'COMPLETED' }));
-      // Paid total sums only this contract's COMPLETED INCOME payments in this tenant
+      // Both receipt and refund totals use this contract's completed ledger in this tenant.
       expect(chainFns.where).toHaveBeenCalledWith({
         _op: 'and',
         args: [
           { _op: 'eq', a: 'contractId', b: CONTRACT_ID },
-          { _op: 'eq', a: 'type', b: 'INCOME' },
           { _op: 'eq', a: 'payments.status', b: 'COMPLETED' },
           { _op: 'eq', a: 'tenantId', b: TEST_TENANT_ID },
         ],
@@ -672,8 +676,9 @@ describe('Payment Routes', () => {
     it('支援 REFUND 類型', async () => {
       dbResults.push([{ id: BRANCH_ID, tenantId: TEST_TENANT_ID }]);
       dbResults.push([{ id: MEMBER_ID }]);
+      dbResults.push([{ id: CONTRACT_ID }]);
       dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
-      dbResults.push([{ net: '5000' }]);
+      dbResults.push([{ total: '5000', refunded: null }]);
       dbResults.push([{ id: PAYMENT_ID, type: 'REFUND' }]);
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: '5000' }]);

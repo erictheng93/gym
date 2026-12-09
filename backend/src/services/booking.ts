@@ -2,7 +2,7 @@ import { readSystemSettings } from './system-settings.js';
 import type { DbTransaction } from './contract-payment.js';
 import { localToday } from '../utils/report-dates.js';
 import { db, bookings, classSessions, classes, branches, tenants, members, membershipPlans, contracts, contractLogs, notifications } from '../db/index.js';
-import { eq, and, lte, gte, desc, inArray, max, sql } from 'drizzle-orm';
+import { eq, and, lte, gte, desc, inArray, max, or, sql } from 'drizzle-orm';
 
 // =============================================================================
 // BOOKING SERVICE
@@ -129,6 +129,49 @@ async function promoteWaitlist(tx: DbTransaction, session: {
   return { promoted, cancelled };
 }
 
+function lockMemberBookings(tx: DbTransaction, memberId: string) {
+  return tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'member-bookings:' + memberId.toLowerCase()}, 0))`);
+}
+
+function futureMemberBookings(tx: DbTransaction, tenantId: string, memberId: string) {
+  return tx.select({ id: bookings.id, status: bookings.bookingStatus, sessionId: classSessions.id,
+    branchId: classSessions.branchId, sessionDate: classSessions.sessionDate, startTime: classSessions.startTime })
+    .from(bookings)
+    .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
+    .innerJoin(branches, eq(branches.id, classSessions.branchId))
+    .where(and(eq(bookings.memberId, memberId), eq(branches.tenantId, tenantId),
+      inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST']), eq(classSessions.sessionStatus, 'SCHEDULED'),
+      sql`(${classSessions.sessionDate} + ${classSessions.startTime}) > (now() at time zone 'Asia/Taipei')`))
+    .orderBy(classSessions.id);
+}
+
+// Reserve the member's booking set before the refund locks its contract. Cancellations
+// promote waitlists, which take session, contract and member locks in that order.
+export async function prepareRefundBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
+  await lockMemberBookings(tx, input.memberId);
+  const open = await futureMemberBookings(tx, input.tenantId, input.memberId).for('no key update', { of: classSessions });
+  if (!open.length) return;
+  const waiting = tx.select({ id: bookings.contractId }).from(bookings)
+    .where(and(inArray(bookings.sessionId, open.map(b => b.sessionId)), eq(bookings.bookingStatus, 'WAITLIST')));
+  await tx.select({ id: contracts.id }).from(contracts)
+    .where(or(eq(contracts.id, input.contractId), inArray(contracts.id, waiting)))
+    .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
+}
+
+export async function cancelRefundBookings(tx: DbTransaction, input: { tenantId: string; memberId: string }) {
+  const open = await futureMemberBookings(tx, input.tenantId, input.memberId);
+  for (const booking of open) {
+    const result = await cancelBooking(tx, { branchIds: [booking.branchId], bookingId: booking.id,
+      memberId: input.memberId, reason: '合約已全額退款', waiveCancellationDeadline: true });
+    if (!result.ok) throw new Error(`Refund could not cancel booking ${booking.id}: ${result.error}`);
+  }
+  if (open.length) await tx.insert(notifications).values(open.map(b => ({
+    tenantId: input.tenantId, targetMemberId: input.memberId, notificationType: 'booking_cancelled',
+    title: b.status === 'WAITLIST' ? '課程候補已取消' : '課程預約已取消', referenceType: 'booking', referenceId: b.id,
+    message: `您在 ${b.sessionDate} ${b.startTime.slice(0, 5)} 的課程因合約全額退款已取消，如有疑問請洽櫃台。`,
+  })));
+}
+
 export async function createBooking(input: {
   tenantId: string;
   branchIds: string[];
@@ -141,6 +184,7 @@ export async function createBooking(input: {
   const { branchIds, sessionId, memberId } = input;
 
   return db.transaction(async (tx) => {
+    await lockMemberBookings(tx, memberId);
     const [member] = await tx.select({ status: members.status }).from(members)
       .where(and(eq(members.id, memberId), eq(members.tenantId, input.tenantId))).limit(1);
     if (!member || member.status !== 'ACTIVE') {
@@ -278,7 +322,7 @@ export async function cancelBooking(tx: DbTransaction, input: {
   /** When set, the booking must belong to this member (member self-service). */
   memberId?: string;
   reason?: string;
-  contractTransfer?: boolean;
+  waiveCancellationDeadline?: boolean;
 }): Promise<CancelBookingResult> {
   const { branchIds, bookingId } = input;
 
@@ -331,7 +375,7 @@ export async function cancelBooking(tx: DbTransaction, input: {
 
   const sessionStart = new Date(`${session.sessionDate}T${session.startTime}+08:00`);
   const { cancelBeforeHours } = readSystemSettings(session.settings).bookingSettings;
-  if (!input.contractTransfer && found.bookingStatus === 'CONFIRMED' && cancelBeforeHours > 0 &&
+  if (!input.waiveCancellationDeadline && found.bookingStatus === 'CONFIRMED' && cancelBeforeHours > 0 &&
       sessionStart.getTime() < Date.now() + cancelBeforeHours * 3600_000) {
     return { ok: false, status: 400, error: `本館須於課前 ${cancelBeforeHours} 小時取消正式預約` } as const;
   }
