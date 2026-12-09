@@ -63,8 +63,9 @@ export async function reservedClassCounts(tx: DbTransaction, contractId: string,
 
 async function hasBookingCredit(tx: DbTransaction, contract: {
   id: string; planType: string; includesGroupClasses: boolean; remainingCounts: number | null;
-}, deductNoShow: boolean) {
-  if (contract.planType !== 'COUNT_BASED' || (contract.includesGroupClasses && !deductNoShow)) return true;
+}) {
+  // Decision 48: a class pack always spends a credit; the plan flag only covers time-based plans.
+  if (contract.planType !== 'COUNT_BASED') return true;
   return (contract.remainingCounts ?? 0) > await reservedClassCounts(tx, contract.id);
 }
 
@@ -115,7 +116,7 @@ async function promoteWaitlist(tx: DbTransaction, session: {
     }
     if (!session.allowCrossBranchEntry && candidate.branchId !== session.branchId) continue;
     if (contract && (contract.status !== 'ACTIVE' || contract.startDate > today)) continue;
-    if (contract && !await hasBookingCredit(tx, contract, session.deductNoShow)) {
+    if (contract && !await hasBookingCredit(tx, contract)) {
       const [notice] = await tx.select({ id: notifications.id }).from(notifications).where(and(
         eq(notifications.referenceId, candidate.id), eq(notifications.notificationType, 'waitlist_credit'),
         sql`${notifications.createdAt} >= (select booked_at from bookings where id = ${candidate.id})`,
@@ -287,7 +288,7 @@ export async function createBooking(input: {
       // Rows are locked latest-expiry first throughout the booking flows; spend the earliest expiry first.
       for (const contract of candidates.reverse()) {
         if (contractId) break;
-        if (!await hasBookingCredit(tx, contract, bookingSettings.deductNoShow)) continue;
+        if (!await hasBookingCredit(tx, contract)) continue;
         contractId = contract.id;
         break;
       }
@@ -491,7 +492,7 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
   if (evaluateCharge && booking.contractId && !contract) {
     return { ok: false, status: 400, code: 'CHARGE_UNAVAILABLE', error: '原合約不存在或不屬於此會員' } as const;
   }
-  const charge = !!contract && (input.attended ? !contract.includesGroupClasses : contract.planType === 'COUNT_BASED');
+  const charge = !!contract && (contract.planType === 'COUNT_BASED' || (input.attended && !contract.includesGroupClasses));
   if (contract && !booking.deducted && (input.attended || charge)) {
     const coveredDate = contract.startDate <= session.sessionDate && session.sessionDate <= contract.endDate;
     const expiredAfterClass = (booking.status === 'CONFIRMED' || (correction && !input.coachId))

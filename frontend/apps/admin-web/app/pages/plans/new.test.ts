@@ -80,11 +80,12 @@ describe('plans/new.vue', () => {
     await price!.setValue(5000)
     await counts!.setValue(20)
     await wrapper.get(`[aria-label="${PAGES.PLANS.ALLOW_TRANSFER}"]`).trigger('click')
-    await wrapper.get('[aria-label="包含團課"]').trigger('click')
+    // Class packs always spend a credit, so the coverage switch is only offered for time-based plans.
+    expect(wrapper.find('[aria-label="包含團課"]').exists()).toBe(false)
     await submit(wrapper)
 
     const body = mockCreatePlan.mock.calls[0]![0]
-    expect(body).toMatchObject({ planType: 'COUNT_BASED', classCounts: 20, allowTransfer: true, includesGroupClasses: false })
+    expect(body).toMatchObject({ planType: 'COUNT_BASED', classCounts: 20, allowTransfer: true })
     expect(body).not.toHaveProperty('durationMonths')
     expect(Object.keys(body).some(k => k.includes('_'))).toBe(false)
   })

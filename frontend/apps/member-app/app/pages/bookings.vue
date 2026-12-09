@@ -36,7 +36,7 @@ const eligibleContracts = computed(() => {
   const sessionDate = selectedSession.value?.session_date
   const today = taipeiDate.format(new Date())
   return contracts.value.filter(c => c.status === 'ACTIVE' && sessionDate && c.startDate <= today && c.endDate >= sessionDate
-    && (c.includesGroupClasses || (c.planType === 'COUNT_BASED' && (c.remainingCounts ?? 0) > 0)))
+    && (c.planType === 'COUNT_BASED' ? (c.remainingCounts ?? 0) > 0 : c.includesGroupClasses))
 })
 const showSessionModal = ref(false)
 const showCancelConfirm = ref(false)
@@ -357,7 +357,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
               <select v-model="selectedContract" class="input">
                 <option value="">自動選擇有效合約</option>
                 <option v-for="c in eligibleContracts" :key="c.id" :value="c.id">
-                  {{ c.planName }} · {{ c.contractNo }} · {{ c.includesGroupClasses ? '團課免扣堂' : `剩 ${c.remainingCounts} 堂` }}
+                  {{ c.planName }} · {{ c.contractNo }} · {{ c.planType !== 'COUNT_BASED' && c.includesGroupClasses ? '團課免扣堂' : `剩 ${c.remainingCounts} 堂` }}
                 </option>
               </select>
             </label>

@@ -152,7 +152,7 @@ const submit = async (override = false) => {
         <select v-model="contractId" class="select" :disabled="loadingContracts">
           <option value="">{{ loadingContracts ? '載入合約中…' : '自動選擇有效合約' }}</option>
           <option v-for="c in contracts" :key="c.id" :value="c.id">
-            {{ c.contractNo }} · {{ c.plan?.name ?? '—' }}{{ c.plan?.includesGroupClasses ? '（團課免扣堂）' : c.remainingCounts !== null ? `（剩 ${c.remainingCounts} 堂）` : '' }}
+            {{ c.contractNo }} · {{ c.plan?.name ?? '—' }}{{ c.plan?.planType !== 'COUNT_BASED' && c.plan?.includesGroupClasses ? '（團課免扣堂）' : c.remainingCounts !== null ? `（剩 ${c.remainingCounts} 堂）` : '' }}
           </option>
         </select>
       </label>

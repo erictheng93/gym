@@ -36,11 +36,11 @@ it('uses plan coverage, earliest available package, and the explicitly chosen co
     name: 'Inclusive count', code: 'GROUP-FREE', planType: 'COUNT_BASED', classCounts: 1, price: '100', tenantId,
   }).returning();
   const common = { memberId: member.id, branchId, tenantId, startDate: day, totalAmount: '100', status: 'ACTIVE' as const };
-  const [period, last, first, free] = await db.insert(contracts).values([
+  const [period, last, first, flagged] = await db.insert(contracts).values([
     { planId: TEST_PLAN_ID, remainingCounts: null, expiry: 6 },
     { planId: TEST_COUNT_PLAN_ID, remainingCounts: 1, expiry: 4 },
     { planId: TEST_COUNT_PLAN_ID, remainingCounts: 1, expiry: 2 },
-    { planId: includedCount.id, remainingCounts: 0, expiry: 8 },
+    { planId: includedCount.id, remainingCounts: 1, expiry: 8 },
   ].map(({ expiry, ...row }) => ({ ...common, ...row, contractNo: 'GROUP-' + expiry,
     originalEndDate: addDays(day, expiry), endDate: addDays(day, expiry) }))).returning();
   // The historical class-level switch does not determine the credit cost.
@@ -58,8 +58,9 @@ it('uses plan coverage, earliest available package, and the explicitly chosen co
     expect(await book(1, period!.id)).toMatchObject({ ok: false, code: 'NO_VALID_CONTRACT' });
     expect(await book(1)).toMatchObject({ ok: true, booking: { contractId: first!.id } });
     expect(await book(2)).toMatchObject({ ok: true, booking: { contractId: last!.id } });
-    expect(await book(3, free!.id)).toMatchObject({ ok: true, booking: { contractId: free!.id } });
-    for (const [contractId, expectedCharge] of [[first!.id, 1], [free!.id, 0]] as const) {
+    expect(await book(3, flagged!.id)).toMatchObject({ ok: true, booking: { contractId: flagged!.id } });
+    // A class pack spends a credit even when its plan is flagged as including group classes.
+    for (const [contractId, expectedCharge] of [[first!.id, 1], [flagged!.id, 1]] as const) {
       const [booking] = await db.select().from(bookings).where(eq(bookings.contractId, contractId));
       const result = await db.transaction(tx => markBookingAttendance(tx, booking.id, {
         attended: true, now: new Date(tomorrow + 'T12:00:00+08:00'), branchIds: [branchId],
@@ -75,7 +76,7 @@ it('uses plan coverage, earliest available package, and the explicitly chosen co
   }
 });
 
-it('promotes a waitlisted member whose package includes groups even with no credits remaining', async () => {
+it('refuses a class pack with no credits remaining even when its plan includes group classes', async () => {
   const day = localToday();
   const tenantId = TEST_TENANT_ID;
   const branchId = TEST_BRANCH_ID;
@@ -97,15 +98,11 @@ it('promotes a waitlisted member whose package includes groups even with no cred
   const confirmed = await createBooking({ ...common, memberId: TEST_MEMBER_ID });
   expect(confirmed.ok).toBe(true);
   if (!confirmed.ok) throw new Error(confirmed.error);
-  const waiting = await createBooking({ ...common, memberId: member.id, contractId: contract.id });
-  expect(waiting).toMatchObject({ ok: true, booking: { bookingStatus: 'WAITLIST' } });
-  const cancelled = await authRequest('/api/bookings/' + confirmed.booking.id + '/cancel', { method: 'POST', body: '{}' });
-  expect(cancelled.status).toBe(200);
-  const [promoted] = await db.select().from(bookings).where(eq(bookings.memberId, member.id));
-  expect(promoted?.bookingStatus).toBe('CONFIRMED');
+  expect(await createBooking({ ...common, memberId: member.id, contractId: contract.id })).toMatchObject({ ok: false });
+  expect(await db.select().from(bookings).where(eq(bookings.memberId, member.id))).toHaveLength(0);
 });
 
-it('reserves a potential no-show fee on a normally free package and rechecks it at promotion', async () => {
+it('reserves the credit of a booked class, rechecks it at promotion and spends it on attendance', async () => {
   const tenantId = TEST_TENANT_ID;
   const branchId = TEST_BRANCH_ID;
   const today = localToday();
@@ -144,10 +141,6 @@ it('reserves a potential no-show fee on a normally free package and rechecks it 
     }));
     const balance = async () => (await db.select({ n: contracts.remainingCounts }).from(contracts).where(eq(contracts.id, contract.id)))[0]!.n;
     expect((await mark(present.booking.id, true)).ok).toBe(true);
-    expect(await balance()).toBe(1);
-    const absent = await book(2);
-    if (!absent.ok) throw new Error(absent.error);
-    expect((await mark(absent.booking.id, false)).ok).toBe(true);
     expect(await balance()).toBe(0);
     expect(await book(3)).toMatchObject({ ok: false, error: '合約可預約堂數不足' });
   } finally {

@@ -81,7 +81,7 @@ describe('automatic class completion', () => {
     expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id))).toHaveLength(1);
   });
 
-  it('penalizes a no-show independently of a count plan including attendance, and refunds on correction', async () => {
+  it('charges a flagged count plan once whether the member attends or is penalized as a no-show', async () => {
     await db.update(tenants).set({ settings: { system: { bookingSettings: { deductNoShow: true } } } }).where(eq(tenants.id, TEST_TENANT_ID));
     await db.update(membershipPlans).set({ includesGroupClasses: true }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
     try {
@@ -89,12 +89,12 @@ describe('automatic class completion', () => {
       const mark = (attended: boolean) => db.transaction(tx => markBookingAttendance(tx, booking.id, {
         attended, now: new Date('2020-03-05T10:15:00+08:00'),
       }));
-      for (const [attended, remaining] of [[true, 1], [false, 0], [true, 1]] as const) {
+      for (const [attended, remaining] of [[true, 0], [false, 0], [true, 0]] as const) {
         expect((await mark(attended)).ok).toBe(true);
         expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(remaining);
       }
-      expect((await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id))).map(row => row.logType).sort())
-        .toEqual(['CLASS_REFUND', 'CLASS_USED']);
+      expect((await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id))).map(row => row.logType))
+        .toEqual(['CLASS_USED']);
     } finally {
       await db.update(membershipPlans).set({ includesGroupClasses: false }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
     }
