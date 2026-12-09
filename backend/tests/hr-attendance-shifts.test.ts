@@ -192,6 +192,20 @@ describe('HR attendance, shifts and payroll roles', () => {
       expect((await send(staffToken, `/api/attendances/${otherId}`, 'DELETE')).status).toBe(403);
       expect((await send(managerToken, `/api/attendances/${otherId}`, 'DELETE')).status).toBe(200);
     });
+
+    it.each([-1, 25])('leaves an open record untouched when clock-out computes %i hours', async hours => {
+      const [record] = await db.insert(attendances).values({
+        employeeId: TEST_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date(Date.now() - hours * 3_600_000),
+      }).returning();
+      try {
+        const response = await send(staffToken, `/api/attendances/${record!.id}`, 'PATCH', { check_out: new Date().toISOString() });
+        expect(response.status).toBe(400);
+        const [saved] = await db.select().from(attendances).where(eq(attendances.id, record!.id));
+        expect(saved).toMatchObject({ checkOut: null, workHours: null });
+      } finally {
+        await db.delete(attendances).where(eq(attendances.id, record!.id));
+      }
+    });
   });
 
   describe('attendances of another tenant', () => {

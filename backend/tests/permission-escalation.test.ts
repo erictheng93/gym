@@ -12,6 +12,7 @@ import {
   TEST_BRANCH_ID,
   TEST_JOB_TITLE_ID,
   TEST_EMPLOYEE_ID,
+  TEST_USER_ID,
 } from './helpers.js';
 
 // Managers may manage employees, but must not grant permissions or raise their own pay/title.
@@ -66,6 +67,21 @@ describe('Permission self-escalation', () => {
 
   const patch = (path: string, token: string, body: object) =>
     authRequest(path, { method: 'PATCH', token, body: JSON.stringify(body) });
+
+  it("masks a colleague's salary in the deputy manager's directory and detail view", async () => {
+    await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, TEST_USER_ID));
+    try {
+      const list = await authRequest('/api/employees', { token: adminToken });
+      const detail = await authRequest(`/api/employees/${MANAGER_EMPLOYEE_ID}`, { token: adminToken });
+      expect(list.status).toBe(200);
+      expect(detail.status).toBe(200);
+      const masked = { id: MANAGER_EMPLOYEE_ID, basicSalary: null };
+      expect((await list.json()).data).toContainEqual(expect.objectContaining(masked));
+      expect((await detail.json()).data).toMatchObject(masked);
+    } finally {
+      await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    }
+  });
 
   it.each([
     ['customPermissions', { customPermissions: GRANT_ALL }],

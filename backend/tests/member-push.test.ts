@@ -151,6 +151,7 @@ describe('Member Push Routes', () => {
       'https://192.168.1.1/push',
       'https://[::1]/push',
       'https://fcm.googleapis.com.example.test/push',
+      'https://storage.googleapis.com/push',
       'https://unrelated-notify.windows.com/push',
       'http://fcm.googleapis.com/fcm/send/test',
       'https://fcm.googleapis.com:8443/fcm/send/test',

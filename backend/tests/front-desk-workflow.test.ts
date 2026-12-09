@@ -142,6 +142,7 @@ it('only authorized senders can notify recipients in the selected branch and ten
   const [other] = await db.insert(branches).values({ code: 'P0B', name: '其他分店', type: 'BRANCH', tenantId: TEST_TENANT_ID }).returning();
   await db.update(members).set({ branchId: other!.id }).where(eq(members.id, TEST_MEMBER_ID));
   expect((await send({ targetMemberId: TEST_MEMBER_ID })).status).toBe(404);
+  expect((await send({ branchId: other!.id, targetMemberId: TEST_MEMBER_ID })).status).toBe(400);
   await useRole('admin');
   expect((await send({ targetMemberId: TEST_MEMBER_B_ID })).status).toBe(404);
   expect((await send({ targetEmployeeId: TEST_EMPLOYEE_B_ID })).status).toBe(404);
