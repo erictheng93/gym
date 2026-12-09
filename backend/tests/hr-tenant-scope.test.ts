@@ -128,30 +128,32 @@ describe('HR routes are scoped to the caller tenant', () => {
 
       const mine = rows.find(r => r.employeeId === TEST_EMPLOYEE_ID)!;
       expect(mine).toMatchObject({ workDays: 1, leaveDays: { sick: 2 } });
-      expect(Number(mine.hourlyRate)).toBe(200); // 48000 / 240
+      expect(mine).toMatchObject({ overtimePay: '0.00', netSalary: '48000.00' });
     });
 
-    it('recalculates draft pay at the explicitly supplied rate, retaining adjustments and locked records', async () => {
+    it('refreshes attendance only, preserving manual amounts even on drafts with a legacy rate', async () => {
       const [shift] = await db.insert(shiftSchedules).values({ name: 'Payroll regular', branchId: TEST_BRANCH_ID,
         tenantId: TEST_TENANT_ID, isDefault: true, startTime: '09:00', endTime: '17:00', overtimeStartAfter: '17:00' })
         .returning({ id: shiftSchedules.id });
       const [mine] = await db.select().from(salaryRecords).where(eq(salaryRecords.employeeId, TEST_EMPLOYEE_ID));
       const url = `/api/payroll/salary-records/${mine.id}`;
-      const refresh = (rate?: number) => send('/api/payroll/generate', 'POST', { period: PERIOD, employee_ids: [TEST_EMPLOYEE_ID], overtime_rate: rate });
+      const refresh = () => send('/api/payroll/generate', 'POST', { period: PERIOD, employee_ids: [TEST_EMPLOYEE_ID] });
       const detail = async () => (await (await send(url)).json()).data;
       try {
-        expect((await send('/api/payroll/generate', 'POST', { period: PERIOD, employee_ids: [ACTOR], overtime_rate: 200 })).status).toBe(403);
-        expect((await send(url, 'PATCH', { commission: 300, bonus: 600, deductions: 100 })).status).toBe(200);
+        expect((await send('/api/payroll/generate', 'POST', { period: PERIOD, employee_ids: [TEST_EMPLOYEE_ID], overtime_rate: 200 })).status).toBe(400);
+        await db.update(salaryRecords).set({ overtimeRate: '200' }).where(eq(salaryRecords.id, mine.id));
+        expect((await send(url, 'PATCH', { overtime_pay: 275, commission: 300, bonus: 600, deductions: 100 })).status).toBe(200);
         await db.update(attendances).set({ checkOut: new Date(`${PERIOD}-02T18:30:00+08:00`) }).where(eq(attendances.employeeId, TEST_EMPLOYEE_ID));
-        expect((await (await refresh(200)).json()).data).toEqual({ generated: 0, recalculated: 1, skipped: 0 });
-        expect(await detail()).toMatchObject({ overtime_hours: 1.5, overtime_rate: 200, overtime_pay: 300, net_salary: 49100 });
-        await db.update(attendances).set({ checkOut: new Date(`${PERIOD}-02T19:00:00+08:00`) }).where(eq(attendances.employeeId, TEST_EMPLOYEE_ID));
+        expect((await (await refresh()).json()).data).toEqual({ generated: 0, recalculated: 1, skipped: 0 });
+        expect(await detail()).toMatchObject({ overtime_hours: 1.5, overtime_pay: 275, net_salary: 49075 });
+        const [punch] = await db.select().from(attendances).where(eq(attendances.employeeId, TEST_EMPLOYEE_ID));
+        expect((await send('/api/attendances/' + punch.id, 'PATCH', { corrected_check_out: `${PERIOD}-02T19:00:00+08:00` })).status).toBe(200);
         expect((await refresh()).status).toBe(200);
-        expect(await detail()).toMatchObject({ overtime_hours: 2, overtime_pay: 400, net_salary: 49200 });
+        expect(await detail()).toMatchObject({ overtime_hours: 2, overtime_pay: 275, commission: 300, bonus: 600, deductions: 100, net_salary: 49075 });
         for (const status of ['APPROVED','PAID'] as const) {
           await db.update(salaryRecords).set({ status }).where(eq(salaryRecords.id, mine.id));
-          expect((await (await refresh(300)).json()).data.skipped).toBe(1);
-          expect(await detail()).toMatchObject({ overtime_rate: 200, net_salary: 49200 });
+          expect((await (await refresh()).json()).data.skipped).toBe(1);
+          expect(await detail()).toMatchObject({ overtime_hours: 2, overtime_pay: 275, net_salary: 49075 });
         }
       } finally {
         await db.delete(shiftSchedules).where(eq(shiftSchedules.id, shift.id));
@@ -163,11 +165,11 @@ describe('HR routes are scoped to the caller tenant', () => {
       const [mine] = await db.select().from(salaryRecords).where(eq(salaryRecords.employeeId, TEST_EMPLOYEE_ID));
       const url = `/api/payroll/salary-records/${mine.id}`;
       expect((await send(url, 'PATCH', { overtime_hours: 10 })).status).toBe(400);
-      const res = await send(url, 'PATCH', { overtime_hours: 10, overtime_pay: 2800 });
+      const res = await send(url, 'PATCH', { overtime_pay: 2800 });
       expect(res.status).toBe(200);
 
       const [after] = await db.select().from(salaryRecords).where(eq(salaryRecords.id, mine.id));
-      expect(Number(after.overtimeHours)).toBe(10);
+      expect(Number(after.overtimeHours)).toBe(2);
       expect(Number(after.overtimePay)).toBe(2800);
       expect(Number(after.netSalary)).toBe(50800);
       expect((await send(url, 'PATCH', { notes: '覆核' })).status).toBe(200);
@@ -184,9 +186,13 @@ describe('HR routes are scoped to the caller tenant', () => {
 
       const csv = await (await send('/api/payroll/export')).text();
       expect(csv).not.toContain('Other Employee');
+      expect(csv).toContain('病假 2 天');
       const excel = await send('/api/payroll/export?format=xlsx');
       expect(excel.status).toBe(200);
-      expect(Buffer.from(await excel.arrayBuffer()).subarray(0, 2).toString()).toBe('PK');
+      const { default: ExcelJS } = await import('exceljs');
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(await excel.arrayBuffer());
+      expect(JSON.stringify(workbook.worksheets[0]?.getSheetValues())).toContain('病假 2 天');
     });
 
     it.each([

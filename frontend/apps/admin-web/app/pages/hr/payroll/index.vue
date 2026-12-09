@@ -34,7 +34,11 @@ const {
   formatCurrency
 } = usePayroll()
 const { branches, fetchBranches } = useBranches()
-const { canViewPayroll, canManagePayroll } = useHrAccess()
+const { canViewPayroll, canWritePayroll } = useHrAccess()
+
+const { user } = useAuth()
+const eligibleSalary = (row: typeof salaryRecords.value[number]) => row.status === 'PENDING'
+  && (user.value?.role === 'manager' || user.value?.employeeId !== row.employee_id)
 
 // Filter state
 const selectedPeriod = ref(getCurrentPeriod())
@@ -196,7 +200,7 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
           匯出報表
         </NuxtLink>
-        <NuxtLink v-if="canViewPayroll" to="/hr/payroll/generate" class="btn btn-primary">
+        <NuxtLink v-if="canWritePayroll" to="/hr/payroll/generate" class="btn btn-primary">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           產生薪資
         </NuxtLink>
@@ -270,7 +274,7 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
           </button>
         </div>
         <div class="grow" />
-        <span v-if="canManagePayroll && selectedIds.length > 0" class="batch">
+        <span v-if="canWritePayroll && selectedIds.length > 0" class="batch">
           已選 {{ selectedIds.length }} 筆
           <button class="btn btn-primary btn-small" @click="handleBatchApprove">批量核准 ({{ selectedIds.length }})</button>
         </span>
@@ -286,7 +290,8 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
         empty-description="點擊「產生薪資」按鈕開始計算本月薪資"
         empty-icon="dollar-sign"
         row-clickable
-        :selectable="canManagePayroll"
+        :selectable="canWritePayroll"
+        :can-select-row="eligibleSalary"
         @row-click="handleRowClick"
       >
         <!-- Replace the default selection bar: the toolbar pill above already shows it -->

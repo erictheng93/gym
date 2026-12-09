@@ -203,7 +203,7 @@ export const payrollColumns: ExportColumn[] = [
   { header: '底薪', key: 'baseSalary', width: 12 },
   { header: '加班時數', key: 'overtimeHours', width: 10 },
   { header: '加班費', key: 'overtimePay', width: 12 },
-  { header: '業績獎金', key: 'commission', width: 12 },
+  { header: '抽成', key: 'commission', width: 12 },
   { header: '獎金', key: 'bonus', width: 12 },
   { header: '扣款', key: 'deductions', width: 12 },
   { header: '實發薪資', key: 'netSalary', width: 12 },

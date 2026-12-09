@@ -14,7 +14,6 @@ export const PromotionTypeEnum = z.enum(['PROMOTION', 'TRANSFER', 'DEMOTION'])
  * 產生薪資 Schema
  */
 export const generatePayrollSchema = z.object({
-  overtime_rate: z.number().min(0).max(999999.99).multipleOf(0.01).optional(),
   period: z
     .string({ error: '請選擇薪資期間' })
     .regex(/^\d{4}-\d{2}$/, '期間格式必須為 YYYY-MM'),

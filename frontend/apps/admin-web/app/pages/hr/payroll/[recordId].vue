@@ -3,6 +3,7 @@
  * 薪資明細頁面
  */
 import { usePayroll, useHrAccess } from '~/composables/hr'
+import { PAGES } from '~/constants'
 import { apiErrorMessage } from '~/utils/api-error'
 
 definePageMeta({
@@ -26,10 +27,18 @@ const {
   getStatusVariant,
   formatCurrency
 } = usePayroll()
-const { canViewPayroll, canManagePayroll, canPay } = useHrAccess()
+const { canViewPayroll, canWritePayroll, canPay } = useHrAccess()
 const { user } = useAuth()
-const canAdjust = computed(() => canViewPayroll.value && currentSalaryRecord.value?.status === 'PENDING'
+const canAdjust = computed(() => canWritePayroll.value && ['admin', 'manager'].includes(user.value?.role ?? '')
+  && currentSalaryRecord.value?.status === 'PENDING'
   && currentSalaryRecord.value.employee_id !== user.value?.employeeId)
+
+const canApprove = computed(() => canWritePayroll.value && currentSalaryRecord.value?.status === 'PENDING'
+  && (user.value?.role === 'manager' || currentSalaryRecord.value.employee_id !== user.value?.employeeId))
+
+const leaveLabels: Record<string, string> = PAGES.HR.LEAVES
+const leaveSummary = computed(() => Object.entries(currentSalaryRecord.value?.leave_days ?? {})
+  .map(([type, days]) => `${leaveLabels[type.toUpperCase()] ?? type} ${days} 天`).join('、') || '無')
 
 // list rows nest job title / branch under employee, the detail endpoint returns plain strings
 const jobTitleName = computed(() => {
@@ -48,7 +57,6 @@ const diffLabel = computed(() => {
 
 const isEditing = ref(false)
 const editForm = ref({
-  overtime_hours: 0,
   overtime_pay: 0,
   commission: 0,
   bonus: 0,
@@ -60,7 +68,6 @@ const editForm = ref({
 const syncEditForm = () => {
   if (currentSalaryRecord.value) {
     editForm.value = {
-      overtime_hours: currentSalaryRecord.value.overtime_hours || 0,
       overtime_pay: currentSalaryRecord.value.overtime_pay || 0,
       commission: currentSalaryRecord.value.commission || 0,
       bonus: currentSalaryRecord.value.bonus || 0,
@@ -162,11 +169,11 @@ const handlePaid = async () => {
       back-label="薪資管理"
     >
       <template v-if="canViewPayroll" #actions>
-        <template v-if="canAdjust">
-          <button class="btn btn-tinted-gray" @click="isEditing = !isEditing">
+        <template v-if="currentSalaryRecord?.status === 'PENDING'">
+          <button v-if="canAdjust" class="btn btn-tinted-gray" @click="isEditing = !isEditing">
             {{ isEditing ? '取消' : '調整' }}
           </button>
-          <button v-if="canManagePayroll" class="btn btn-primary" @click="handleApprove">
+          <button v-if="canApprove" class="btn btn-primary" @click="handleApprove">
             核准
           </button>
         </template>
@@ -217,6 +224,8 @@ const handlePaid = async () => {
             <div>
               <dt>員工編號</dt><dd class="num">{{ currentSalaryRecord.employee?.employee_code }}</dd>
             </div>
+            <div><dt>出勤天數</dt><dd>{{ currentSalaryRecord.work_days || 0 }} 天</dd></div>
+            <div><dt>各假別天數</dt><dd>{{ leaveSummary }}</dd></div>
           </dl>
           <div class="slip__tear" />
 
@@ -226,23 +235,19 @@ const handlePaid = async () => {
               <span>底薪</span>
               <span class="amt">{{ formatCurrency(currentSalaryRecord.base_salary || 0) }}</span>
             </div>
-            <div v-if="isEditing" class="slip__row">
-              <span>加班時數</span>
-              <FormInput v-model="editForm.overtime_hours" aria-label="加班時數" type="number" :min="0" class="inline-input" />
-            </div>
             <div class="slip__row">
-              <span>加班費<small v-if="!isEditing">{{ currentSalaryRecord.overtime_hours || 0 }} 小時<span v-if="currentSalaryRecord.overtime_rate != null"> × {{ currentSalaryRecord.overtime_rate }} 元</span></small></span>
-              <FormInput v-if="isEditing" v-model="editForm.overtime_pay" aria-label="核算後的加班費" type="number" :min="0" class="inline-input" />
+              <span>加班費<small>加班 {{ currentSalaryRecord.overtime_hours || 0 }} 小時</small></span>
+              <FormInput v-if="isEditing" v-model="editForm.overtime_pay" aria-label="核算後的加班費" type="number" :min="0" :step="0.01" class="inline-input" />
               <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.overtime_pay || 0) }}</span>
             </div>
             <div class="slip__row">
-              <span>業績獎金</span>
-              <FormInput v-if="isEditing" v-model="editForm.commission" aria-label="業績獎金" type="number" :min="0" class="inline-input" />
+              <span>抽成</span>
+              <FormInput v-if="isEditing" v-model="editForm.commission" aria-label="抽成" type="number" :min="0" :step="0.01" class="inline-input" />
               <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.commission || 0) }}</span>
             </div>
             <div class="slip__row">
-              <span>其他獎金</span>
-              <FormInput v-if="isEditing" v-model="editForm.bonus" type="number" :min="0" class="inline-input" />
+              <span>獎金</span>
+              <FormInput v-if="isEditing" v-model="editForm.bonus" aria-label="獎金" type="number" :min="0" :step="0.01" class="inline-input" />
               <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.bonus || 0) }}</span>
             </div>
             <div class="slip__sub"><span>收入小計</span><span class="amt">{{ formatCurrency(incomeSubtotal) }}</span></div>
@@ -252,7 +257,7 @@ const handlePaid = async () => {
             <div class="slip__label"><span>扣款</span><span /></div>
             <div class="slip__row">
               <span>扣款項目</span>
-              <FormInput v-if="isEditing" v-model="editForm.deductions" type="number" :min="0" class="inline-input" />
+              <FormInput v-if="isEditing" v-model="editForm.deductions" aria-label="扣款" type="number" :min="0" :step="0.01" class="inline-input" />
               <span v-else class="amt neg">-{{ formatCurrency(currentSalaryRecord.deductions || 0) }}</span>
             </div>
           </div>
@@ -296,8 +301,8 @@ const handlePaid = async () => {
               </i>{{ label }}
             </li>
           </ol>
-          <div v-if="canAdjust" class="rcard-actions">
-            <button v-if="canManagePayroll" class="btn btn-primary" @click="handleApprove">核准</button>
+          <div v-if="canApprove" class="rcard-actions">
+            <button class="btn btn-primary" @click="handleApprove">核准</button>
           </div>
         </section>
       </aside>

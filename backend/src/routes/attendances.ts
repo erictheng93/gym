@@ -315,6 +315,7 @@ app.post('/', zValidator('json', createSchema), async (c) => {
 
 const updateSchema = z.object({
   check_out: z.string().optional(),
+  corrected_check_out: z.iso.datetime({ offset: true }).optional(),
   gps,
   work_hours: z.number().min(0).max(24).multipleOf(0.01).optional(),
   notes: z.string().optional(),
@@ -331,13 +332,31 @@ app.patch('/:id', zValidator('json', updateSchema), async (c) => {
   }
 
   const isManager = MANAGER_ROLES.includes(c.get('user')!.role);
+  if (data.corrected_check_out !== undefined || data.work_hours !== undefined) {
+    if (!isManager || existing.employeeId === c.get('user')!.employeeId) {
+      return c.json({ success: false, error: '只能由主管更正其他員工的考勤' }, 403);
+    }
+    if (!existing.checkIn || !existing.checkOut || data.check_out !== undefined ||
+        (data.corrected_check_out !== undefined && data.work_hours !== undefined)) {
+      return c.json({ success: false, error: '請為已完成的打卡提供單一更正時間或工時' }, 400);
+    }
+    const end = data.corrected_check_out ? new Date(data.corrected_check_out)
+      : new Date(existing.checkIn.getTime() + data.work_hours! * 3_600_000);
+    const duration = (end.getTime() - existing.checkIn.getTime()) / 3_600_000;
+    if (duration < 0 || duration > 24) return c.json({ success: false, error: '工時必須介於 0 至 24 小時' }, 400);
+    const [changed] = await db.update(attendances).set({ checkOut: end, workHours: duration.toFixed(2) })
+      .where(and(eq(attendances.id, id), sql`date_trunc('milliseconds', ${attendances.checkIn}) = ${existing.checkIn.toISOString()}::timestamptz`,
+        sql`date_trunc('milliseconds', ${attendances.checkOut}) = ${existing.checkOut.toISOString()}::timestamptz`)).returning(ATTENDANCE_ID_SELECT);
+    if (!changed) return c.json({ success: false, error: '考勤記錄已變更' }, 409);
+    return c.json({ success: true, data: formatAttendance((await findTenantAttendance(id, branchIds))!) });
+  }
   if (data.check_out !== undefined && existing.employeeId !== c.get('user')!.employeeId) {
     return c.json({ success: false, error: '只能替自己打卡' }, 403);
   }
   if (data.check_out !== undefined && existing.checkOut !== null) {
     return c.json({ success: false, error: '此筆考勤已打卡下班' }, 409);
   }
-  const isCorrection = existing.checkOut !== null || data.work_hours !== undefined;
+  const isCorrection = existing.checkOut !== null;
   if (isCorrection && isManager && existing.employeeId === c.get('user')!.employeeId) {
     return c.json({ success: false, error: '不可更正自己的考勤記錄' }, 403);
   }
@@ -367,10 +386,6 @@ app.patch('/:id', zValidator('json', updateSchema), async (c) => {
       if (hours < 0 || hours > 24) return c.json({ success: false, error: '工時超出單日範圍，請申請補打卡' }, 400);
       updates.workHours = hours.toString();
     }
-  }
-
-  if (data.work_hours !== undefined) {
-    updates.workHours = data.work_hours.toString();
   }
 
   if (Object.keys(updates).length > 0) {

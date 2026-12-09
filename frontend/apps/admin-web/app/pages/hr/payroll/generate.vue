@@ -19,7 +19,7 @@ const toast = useToast()
 const { generatePayroll } = usePayroll()
 const { branches, fetchBranches } = useBranches()
 const { fetchAllEmployees } = useEmployees()
-const { canViewPayroll } = useHrAccess()
+const { canWritePayroll } = useHrAccess()
 
 // GET /api/employees (active, unpaginated) answers in camelCase
 const employees = ref<ApiEmployee[]>([])
@@ -48,7 +48,6 @@ const {
 const { isSubmitting, submit } = useFormSubmit()
 
 // Selection mode
-const overtimeRate = ref<number | string>('')
 const selectionMode = ref<'all' | 'branch' | 'selected'>('all')
 const selectedEmployeeIds = ref<string[]>([])
 
@@ -61,7 +60,7 @@ const filteredEmployees = computed(() => {
 })
 
 onMounted(async () => {
-  if (!canViewPayroll.value) return
+  if (!canWritePayroll.value) return
   const [, all] = await Promise.all([fetchBranches(), fetchAllEmployees()])
   employees.value = all as unknown as ApiEmployee[]
 })
@@ -101,7 +100,6 @@ const handleSubmit = async () => {
         period: form.period
       }
 
-      if (overtimeRate.value !== '') payload.overtime_rate = Number(overtimeRate.value)
       if (selectionMode.value === 'branch' && form.branch_id) {
         payload.branch_id = form.branch_id
       } else if (selectionMode.value === 'selected' && selectedEmployeeIds.value.length > 0) {
@@ -178,12 +176,12 @@ const scopeSummary = computed(() =>
       <header class="page-header rise">
         <div>
           <h1 class="page-header__title">產生薪資</h1>
-          <p class="page-header__subtitle">選擇期間與員工範圍，系統將自動計算薪資</p>
+          <p class="page-header__subtitle">選擇期間與員工範圍，彙整出勤、請假與加班時數</p>
         </div>
       </header>
 
       <EmptyState
-        v-if="!canViewPayroll"
+        v-if="!canWritePayroll"
         title="無權限"
         description="薪資單僅限管理員、店長與人資製作"
         icon="alert-circle"
@@ -295,13 +293,9 @@ const scopeSummary = computed(() =>
                   <p class="form-section__desc">產生前請確認以下說明</p>
                 </div>
               </div>
-              <label class="field">
-                本次適用的每小時加班費（元，選填）
-                <input v-model.number="overtimeRate" class="input" type="number" min="0" max="999999.99" step="0.01">
-              </label>
               <div class="alert alert--info">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>
-                <div><b>薪資計算說明</b><br>產生或重算待核准薪資，更新出勤、加班時數與已核准假別。填寫費率會套用至所選員工，以加班時數乘上此費率計薪。留白沿用各明細的費率或人工金額。獎金、扣款以及已核准或已發放的薪資會保留。</div>
+                <div><b>薪資計算說明</b><br>新薪資單帶入底薪，請在明細填入加班費、獎金、抽成與扣款。重算僅更新待核准薪資單的出勤天數、請假天數及加班時數，保留已填金額。</div>
               </div>
               <div v-if="errors.submit" class="alert alert--error submit-error" role="alert">{{ errors.submit }}</div>
             </section>

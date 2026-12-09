@@ -5,6 +5,8 @@ const reportTimeFormatter = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/T
 
 <script setup lang="ts">
 import { taipeiDate } from '@gym-nexus/shared/utils'
+import { useFetch } from '~/composables/core/useFetch'
+import { apiErrorMessage } from '~/utils/api-error'
 import { MESSAGES } from '~/constants'
 import { useAttendance } from '~/composables/hr'
 
@@ -14,6 +16,34 @@ definePageMeta({
 
 const { fetchMonthlyAttendanceStats, fetchEmployeeMonthlyAttendance } = useAttendance()
 const { branches, fetchBranches } = useBranches()
+
+const { user } = useAuth()
+const { apiFetch } = useFetch()
+const toast = useToast()
+const editingPunch = ref('')
+const correctedEnd = ref('')
+const savingPunch = ref(false)
+const canCorrect = computed(() => ['admin', 'manager'].includes(user.value?.role ?? '') && user.value?.employeeId !== selectedEmployee.value?.id)
+
+function editPunch(id: string, end: string) {
+  editingPunch.value = id
+  correctedEnd.value = new Date(Date.parse(end) + 8 * 3600000).toISOString().slice(0, 16)
+}
+async function savePunch() {
+  const employee = selectedEmployee.value
+  if (!employee || !correctedEnd.value || savingPunch.value) return
+  savingPunch.value = true
+  try {
+    await apiFetch(`/attendances/${editingPunch.value}`, { method: 'PATCH', body: { corrected_check_out: correctedEnd.value + ':00+08:00' } })
+    editingPunch.value = ''
+    await Promise.all([viewDetail({ employeeId: employee.id, employeeName: employee.name }), loadStats()])
+    toast.success('下班時間已更正，可重新產生待核准薪資')
+  } catch (error) {
+    toast.error(apiErrorMessage(error, '更正下班時間失敗'))
+  } finally {
+    savingPunch.value = false
+  }
+}
 
 const selectedBranch = ref('')
 const today = taipeiDate.format(new Date())
@@ -379,7 +409,17 @@ const summaryStats = computed(() => {
                     </span>
                   </td>
                   <td class="mono">{{ formatTime(att.check_in) }}</td>
-                  <td class="mono">{{ formatTime(att.check_out) }}</td>
+                  <td class="mono">
+                    <form v-if="editingPunch === att.id && canCorrect" @submit.prevent="savePunch">
+                      <input v-model="correctedEnd" type="datetime-local" aria-label="更正下班時間（台灣時間）" required>
+                      <button :disabled="savingPunch">儲存</button>
+                      <button type="button" @click="editingPunch = ''">取消</button>
+                    </form>
+                    <template v-else>
+                      {{ formatTime(att.check_out) }}
+                      <button v-if="canCorrect && att.check_in && att.check_out" @click="editPunch(att.id, att.check_out)">更正</button>
+                    </template>
+                  </td>
                   <td class="mono">{{ att.work_hours ? formatHours(att.work_hours) : '—' }}</td>
                   <td class="mono">{{ att.overtime_hours ? formatHours(att.overtime_hours) : '—' }}</td>
                   <td class="mono">{{ att.late_minutes ? `${att.late_minutes} 分` : '—' }}</td>

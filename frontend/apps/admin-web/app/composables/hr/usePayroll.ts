@@ -39,13 +39,15 @@ export interface SalaryRecord {
   bonus: number
   deductions: number
   net_salary: number
-  overtime_rate?: number | null
   hourly_rate?: number
   work_days: number
   leave_days: Record<string, number> | null
   notes: string | null
   status: 'PENDING' | 'APPROVED' | 'PAID'
   approved_by: string | null
+  approved_by_user_id?: string | null
+  paid_by?: string | null
+  paid_by_user_id?: string | null
   approved_at: string | null
   paid_at: string | null
   date_created: string
@@ -101,7 +103,6 @@ export interface PromotionCreated {
 
 /** Body of PATCH /api/payroll/salary-records/:id (updateSchema); commission is accepted too */
 export interface UpdateSalaryInput {
-  overtime_hours?: number
   overtime_pay?: number
   commission?: number
   bonus?: number
@@ -253,7 +254,6 @@ export const usePayroll = () => {
     period: string
     branch_id?: string
     employee_ids?: string[]
-    overtime_rate?: number
   }): Promise<{ generated: number; recalculated: number; skipped: number }> => {
     const response = await apiFetch<{ generated: number; recalculated?: number; skipped?: number }>('/payroll/generate', {
       method: 'POST',
@@ -272,7 +272,6 @@ export const usePayroll = () => {
   const updateSalaryRecord = async (id: string, data: UpdateSalaryInput): Promise<void> => {
     // number inputs may hand over strings; the backend schema is strictly z.number()
     const body: UpdateSalaryInput = {}
-    if (data.overtime_hours !== undefined) body.overtime_hours = Number(data.overtime_hours) || 0
     if (data.overtime_pay !== undefined) body.overtime_pay = Number(data.overtime_pay) || 0
     if (data.commission !== undefined) body.commission = Number(data.commission) || 0
     if (data.bonus !== undefined) body.bonus = Number(data.bonus) || 0
@@ -284,7 +283,7 @@ export const usePayroll = () => {
   }
 
   /**
-   * Approve salary record (admin). `message`-only response, throws the backend error on failure.
+   * Approve a pending salary record. `message`-only response, throws the backend error on failure.
    */
   const approveSalary = async (id: string): Promise<void> => {
     await apiFetch(`/payroll/salary-records/${id}/approve`, { method: 'POST' })
@@ -305,7 +304,7 @@ export const usePayroll = () => {
   }
 
   /**
-   * Mark salary as paid (admin). `message`-only response, throws the backend error on failure.
+   * Mark an approved salary record as paid. `message`-only response, throws the backend error on failure.
    */
   const markAsPaid = async (id: string): Promise<void> => {
     await apiFetch(`/payroll/salary-records/${id}/pay`, { method: 'POST' })
@@ -451,7 +450,7 @@ export const usePayroll = () => {
     getStatusLabel,
     getStatusVariant,
     getPromotionTypeLabel,
-    formatCurrency
+    formatCurrency: (amount: number | string | null | undefined) => formatCurrency(amount, { maximumFractionDigits: 2 })
   }
 }
 

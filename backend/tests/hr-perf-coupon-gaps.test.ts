@@ -204,7 +204,7 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
       }
     });
 
-    it('allows a manager to prepare and export only their own branch payroll', async () => {
+    it('scopes manager preparation, export, approval and payment to the manager’s branch', async () => {
       const period = addMonths(localToday(), -1).slice(0, 7);
       const [colleague] = await db.insert(employees).values({
         fullName: 'Payroll Colleague', employeeCode: 'R3-PAY', tenantId: TEST_TENANT_ID,
@@ -241,9 +241,15 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
         const csv = await exported.text();
         expect(csv).toContain('Payroll Colleague');
         expect(csv).not.toContain('Branch Two Employee');
-        expect((await send('/api/payroll/batch-approve', 'POST', { ids: [other.id, foreign.id] })).status).toBe(403);
-        expect((await send(path + other.id + '/approve', 'POST')).status).toBe(403);
-        expect((await send(path + other.id + '/pay', 'POST')).status).toBe(403);
+        const batch = await send('/api/payroll/batch-approve', 'POST', { ids: [own.id, foreign.id] });
+        expect((await batch.json()).data.approved_count).toBe(1);
+        expect((await send(path + other.id + '/approve', 'POST')).status).toBe(200);
+        expect((await send(path + own.id + '/pay', 'POST')).status).toBe(200);
+        expect((await send(path + foreign.id + '/approve', 'POST')).status).toBe(404);
+        await db.update(salaryRecords).set({ status: 'APPROVED' }).where(eq(salaryRecords.id, foreign.id));
+        expect((await send(path + foreign.id + '/pay', 'POST')).status).toBe(404);
+        const [unchanged] = await db.select().from(salaryRecords).where(eq(salaryRecords.id, foreign.id));
+        expect(unchanged).toMatchObject({ status: 'APPROVED', paidAt: null, paidBy: null, approvedBy: null });
       } finally {
         await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
         await db.update(employees).set({ jobTitleId: TEST_JOB_TITLE_ID }).where(eq(employees.id, TEST_EMPLOYEE_ID));

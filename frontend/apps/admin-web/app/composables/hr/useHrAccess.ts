@@ -21,9 +21,11 @@ export const useHrAccess = () => {
   /** Can run the money / approval actions (hide or disable them otherwise) */
   const canManagePayroll = computed(() => !mounted.value || PAYROLL_ROLES.includes(user.value?.role ?? ''))
 
-  const canPay = computed(() => mounted.value && HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
+  const canWritePayroll = computed(() => mounted.value && (user.value?.role === 'admin' ||
+    (['manager', 'hr'].includes(user.value?.role ?? '') && user.value?.permissions?.hr?.update === true)))
+  const canPay = computed(() => canWritePayroll.value && user.value?.role !== 'hr')
   const canManageTitles = computed(() => mounted.value && user.value?.role === 'admin')
-  return { canViewHr, canViewPayroll, canManagePayroll, canPay, canManageTitles }
+  return { canViewHr, canViewPayroll, canManagePayroll, canWritePayroll, canPay, canManageTitles }
 }
 
 export default useHrAccess
