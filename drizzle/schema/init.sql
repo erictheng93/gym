@@ -388,8 +388,7 @@ CREATE TABLE "employees" (
 	"custom_permissions" jsonb,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
-	"tenant_id" uuid,
-	CONSTRAINT "employees_employee_code_unique" UNIQUE("employee_code")
+	"tenant_id" uuid
 );
 
 CREATE TABLE "files" (
@@ -625,6 +624,15 @@ CREATE TABLE "line_message_logs" (
 	"tenant_id" uuid
 );
 
+CREATE TABLE "login_failures" (
+	"source_key" text PRIMARY KEY NOT NULL,
+	"user_id" uuid,
+	"member_credential_id" uuid,
+	"attempts" integer NOT NULL,
+	"locked_until" timestamp with time zone,
+	"expires_at" timestamp with time zone NOT NULL
+);
+
 CREATE TABLE "makeup_approval_logs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now(),
@@ -728,7 +736,7 @@ CREATE TABLE "members" (
 	"member_code" varchar(20) NOT NULL,
 	"full_name" varchar(100) NOT NULL,
 	"phone" varchar(50) NOT NULL,
-	"normalized_phone" text GENERATED ALWAYS AS (nullif(regexp_replace(regexp_replace("phone", '[[:space:]()-]', '', 'g'), '^[+]?886(9[0-9]{8})$', '0\1'), '')) STORED,
+	"normalized_phone" text GENERATED ALWAYS AS (nullif(regexp_replace(regexp_replace("phone", '[[:space:]()-]', '', 'g'), '^([+]|00)?8860?(9[0-9]{8})$', '0\2'), '')) STORED,
 	"email" varchar(255),
 	"gender" varchar(10),
 	"birthday" date,
@@ -747,7 +755,8 @@ CREATE TABLE "members" (
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid NOT NULL,
-	CONSTRAINT "members_member_code_unique" UNIQUE("member_code")
+	CONSTRAINT "members_member_code_unique" UNIQUE("member_code"),
+	CONSTRAINT "members_phone_valid_tw_mobile" CHECK ("members"."normalized_phone" !~ '^([+]|00)?8860?9')
 );
 
 CREATE TABLE "membership_plans" (
@@ -758,6 +767,7 @@ CREATE TABLE "membership_plans" (
 	"description" text,
 	"duration_months" integer,
 	"class_counts" integer,
+	"includes_group_classes" boolean DEFAULT true NOT NULL,
 	"price" numeric(12, 2) NOT NULL,
 	"allow_pause" boolean DEFAULT false NOT NULL,
 	"max_pause_days" integer,
@@ -835,7 +845,8 @@ CREATE TABLE "payments" (
 	"notes" varchar(255),
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"tenant_id" uuid NOT NULL
+	"tenant_id" uuid NOT NULL,
+	CONSTRAINT "payments_amount_valid" CHECK ("payments"."amount" > 0 OR ("payments"."type" = 'REFUND' AND "payments"."amount" < 0))
 );
 
 CREATE TABLE "performance_reviews" (
@@ -927,6 +938,9 @@ CREATE TABLE "salary_records" (
 	"notes" text,
 	"status" varchar(20) DEFAULT 'PENDING',
 	"approved_by" uuid,
+	"approved_by_user_id" uuid,
+	"paid_by" uuid,
+	"paid_by_user_id" uuid,
 	"approved_at" timestamp with time zone,
 	"paid_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now(),
@@ -1079,7 +1093,6 @@ CREATE TABLE "users" (
 	"last_login_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
-	CONSTRAINT "users_email_unique" UNIQUE("email"),
 	CONSTRAINT "users_platform_detached" CHECK ("users"."role" <> 'super_admin' OR ("users"."tenant_id" IS NULL AND "users"."employee_id" IS NULL))
 );
 
@@ -1196,6 +1209,8 @@ ALTER TABLE "lesson_plans" ADD CONSTRAINT "lesson_plans_tenant_id_tenants_id_fk"
 ALTER TABLE "line_message_logs" ADD CONSTRAINT "line_message_logs_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "line_message_logs" ADD CONSTRAINT "line_message_logs_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "line_message_logs" ADD CONSTRAINT "line_message_logs_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "login_failures" ADD CONSTRAINT "login_failures_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "login_failures" ADD CONSTRAINT "login_failures_member_credential_id_member_credentials_id_fk" FOREIGN KEY ("member_credential_id") REFERENCES "public"."member_credentials"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "makeup_approval_logs" ADD CONSTRAINT "makeup_approval_logs_action_by_employees_id_fk" FOREIGN KEY ("action_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "makeup_approval_logs" ADD CONSTRAINT "makeup_approval_logs_makeup_request_id_makeup_requests_id_fk" FOREIGN KEY ("makeup_request_id") REFERENCES "public"."makeup_requests"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "makeup_requests" ADD CONSTRAINT "makeup_requests_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
@@ -1238,6 +1253,9 @@ ALTER TABLE "revenue_targets" ADD CONSTRAINT "revenue_targets_created_by_users_i
 ALTER TABLE "salary_records" ADD CONSTRAINT "salary_records_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "salary_records" ADD CONSTRAINT "salary_records_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "salary_records" ADD CONSTRAINT "salary_records_approved_by_employees_id_fk" FOREIGN KEY ("approved_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "salary_records" ADD CONSTRAINT "salary_records_approved_by_user_id_users_id_fk" FOREIGN KEY ("approved_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "salary_records" ADD CONSTRAINT "salary_records_paid_by_employees_id_fk" FOREIGN KEY ("paid_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "salary_records" ADD CONSTRAINT "salary_records_paid_by_user_id_users_id_fk" FOREIGN KEY ("paid_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "salary_records" ADD CONSTRAINT "salary_records_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "shift_schedules" ADD CONSTRAINT "shift_schedules_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE cascade ON UPDATE no action;
@@ -1312,6 +1330,7 @@ CREATE INDEX "idx_employee_shifts_employee" ON "employee_shifts" USING btree ("e
 CREATE INDEX "idx_employee_shifts_shift" ON "employee_shifts" USING btree ("shift_schedule_id");
 CREATE INDEX "idx_employee_shifts_effective" ON "employee_shifts" USING btree ("effective_date");
 CREATE INDEX "idx_employee_shifts_tenant" ON "employee_shifts" USING btree ("tenant_id");
+CREATE UNIQUE INDEX "employees_tenant_code" ON "employees" USING btree ("tenant_id","employee_code");
 CREATE INDEX "idx_employees_branch" ON "employees" USING btree ("branch_id");
 CREATE INDEX "idx_employees_tenant" ON "employees" USING btree ("tenant_id");
 CREATE INDEX "idx_files_tenant" ON "files" USING btree ("tenant_id");
@@ -1344,6 +1363,7 @@ CREATE INDEX "idx_line_message_logs_line_user" ON "line_message_logs" USING btre
 CREATE INDEX "idx_line_message_logs_notification_type" ON "line_message_logs" USING btree ("notification_type");
 CREATE INDEX "idx_line_message_logs_sent_at" ON "line_message_logs" USING btree ("sent_at");
 CREATE INDEX "idx_line_message_logs_reference" ON "line_message_logs" USING btree ("reference_type","reference_id");
+CREATE INDEX "login_failures_expiry" ON "login_failures" USING btree ("expires_at");
 CREATE INDEX "idx_member_credentials_member" ON "member_credentials" USING btree ("member_id");
 CREATE INDEX "idx_member_goals_member" ON "member_goals" USING btree ("member_id");
 CREATE INDEX "idx_member_goals_status" ON "member_goals" USING btree ("status");
@@ -1408,5 +1428,7 @@ CREATE INDEX "idx_tenants_slug" ON "tenants" USING btree ("slug");
 CREATE INDEX "idx_tenants_plan_type" ON "tenants" USING btree ("plan_type");
 CREATE INDEX "idx_usage_records_tenant" ON "usage_records" USING btree ("tenant_id");
 CREATE UNIQUE INDEX "uq_usage_tenant_date" ON "usage_records" USING btree ("tenant_id","record_date");
+CREATE UNIQUE INDEX "users_tenant_email" ON "users" USING btree ("tenant_id","email");
+CREATE UNIQUE INDEX "users_platform_email" ON "users" USING btree ("email") WHERE "users"."tenant_id" is null;
 CREATE INDEX "idx_workout_logs_member" ON "workout_logs" USING btree ("member_id");
 CREATE INDEX "idx_workout_logs_date" ON "workout_logs" USING btree ("date");

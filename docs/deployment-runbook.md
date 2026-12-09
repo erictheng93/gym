@@ -60,6 +60,7 @@ DATABASE_URL=postgresql://gym_nexus:SECURE_PASSWORD@db.example.com:5432/gym_nexu
 # Server
 PORT=8056
 NODE_ENV=production
+# Process overdue classes every minute, including deadlines missed during downtime.
 ENABLE_CRON=true
 
 # Auth Secrets (Required - generate with: openssl rand -hex 32)
@@ -338,6 +339,11 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0017_member_pho
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0018_payroll_overtime_rate.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0019_contract_file_content.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0020_user_login_lock.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0021_identity_scope.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0022_member_phone_and_payment_amount.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0023_salary_audit.sql
+# Existing plans initially include group classes. Managers can change this in plan management.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0024_plan_group_classes.sql
 #    0009 also links users.employee_id to employees and converts flat job-title
 #    permissions ({"members": true}) to { module: { action: true } }. Re-run safe.
 #    A flat module `true` becomes create/read/update WITHOUT delete; only {"all": true}

@@ -63,7 +63,7 @@ export const AUDIT_SEVERITY = ['debug', 'info', 'warning', 'error', 'critical'] 
 export const users = pgTable('users', {
   tokenVersion: integer('token_version').notNull().default(0),
   id: uuid('id').primaryKey().defaultRandom(),
-  email: varchar('email', { length: 255 }).unique().notNull(),
+  email: varchar('email', { length: 255 }).notNull(),
   passwordHash: varchar('password_hash', { length: 255 }),
   failedAttempts: integer('failed_attempts').notNull().default(0),
   lockedUntil: timestamp('locked_until', { withTimezone: true }),
@@ -76,6 +76,8 @@ export const users = pgTable('users', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }),
 }, (table) => [
+  uniqueIndex('users_tenant_email').on(table.tenantId, table.email),
+  uniqueIndex('users_platform_email').on(table.email).where(sql`${table.tenantId} is null`),
   check('users_platform_detached', sql`${table.role} <> 'super_admin' OR (${table.tenantId} IS NULL AND ${table.employeeId} IS NULL)`),
 ]);
 
@@ -162,7 +164,7 @@ export const employees = pgTable('employees', {
   userId: uuid('user_id').references(() => users.id),
   branchId: uuid('branch_id').notNull().references(() => branches.id),
   jobTitleId: uuid('job_title_id').notNull().references(() => jobTitles.id),
-  employeeCode: varchar('employee_code', { length: 20 }).notNull().unique(),
+  employeeCode: varchar('employee_code', { length: 20 }).notNull(),
   fullName: varchar('full_name', { length: 100 }).notNull(),
   phone: varchar('phone', { length: 50 }),
   email: varchar('email', { length: 255 }),
@@ -176,6 +178,7 @@ export const employees = pgTable('employees', {
   updatedAt: timestamp('updated_at', { withTimezone: true }),
   tenantId: uuid('tenant_id'),
 }, (table) => [
+  uniqueIndex('employees_tenant_code').on(table.tenantId, table.employeeCode),
   index('idx_employees_branch').on(table.branchId),
   index('idx_employees_tenant').on(table.tenantId),
 ]);
@@ -188,6 +191,7 @@ export const membershipPlans = pgTable('membership_plans', {
   description: text('description'),
   durationMonths: integer('duration_months'),
   classCounts: integer('class_counts'),
+  includesGroupClasses: boolean('includes_group_classes').notNull().default(true),
   price: decimal('price', { precision: 12, scale: 2 }).notNull(),
   allowPause: boolean('allow_pause').notNull().default(false),
   maxPauseDays: integer('max_pause_days'),
@@ -232,6 +236,7 @@ export const members = pgTable('members', {
 }, (table) => [
   index('idx_members_fullname_trgm').using('gin', table.fullName.op('gin_trgm_ops')),
   index('idx_members_membercode_trgm').using('gin', table.memberCode.op('gin_trgm_ops')),
+  check('members_phone_valid_tw_mobile', sql`${table.normalizedPhone} !~ '^([+]|00)?8860?9'`),
   uniqueIndex('members_tenant_normalized_phone_uidx').on(table.tenantId, table.normalizedPhone),
   index('idx_members_phone_trgm').using('gin', table.phone.op('gin_trgm_ops')),
   index('idx_members_email_trgm').using('gin', table.email.op('gin_trgm_ops')),
@@ -313,6 +318,7 @@ export const payments = pgTable('payments', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   tenantId: uuid('tenant_id').notNull(),
 }, (table) => [
+  check('payments_amount_valid', sql`${table.amount} > 0 OR (${table.type} = 'REFUND' AND ${table.amount} < 0)`),
   index('idx_payments_contract').on(table.contractId),
   index('idx_payments_branch').on(table.branchId),
   index('idx_payments_member').on(table.memberId),
@@ -1644,6 +1650,9 @@ export const salaryRecords = pgTable('salary_records', {
   notes: text('notes'),
   status: varchar('status', { length: 20 }).default('PENDING').$type<typeof SALARY_STATUS[number]>(),
   approvedBy: uuid('approved_by').references(() => employees.id),
+  approvedByUserId: uuid('approved_by_user_id').references(() => users.id),
+  paidBy: uuid('paid_by').references(() => employees.id),
+  paidByUserId: uuid('paid_by_user_id').references(() => users.id),
   approvedAt: timestamp('approved_at', { withTimezone: true }),
   paidAt: timestamp('paid_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
@@ -1878,3 +1887,12 @@ export const revenueTargets = pgTable('revenue_targets', {
 }, (table) => [
   uniqueIndex('uq_revenue_targets_tenant_branch_month').on(table.tenantId, table.branchId, table.month),
 ]);
+
+export const loginFailures = pgTable('login_failures', {
+  sourceKey: text('source_key').primaryKey(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  memberCredentialId: uuid('member_credential_id').references(() => memberCredentials.id, { onDelete: 'cascade' }),
+  attempts: integer('attempts').notNull(),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, table => [index('login_failures_expiry').on(table.expiresAt)]);
