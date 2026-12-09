@@ -73,7 +73,7 @@ describe('Check-ins API', () => {
     });
 
     it('should filter by date range', async () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
       const response = await authRequest(`/api/check-ins?startDate=${today}`, {
         method: 'GET',
         token: authToken,
@@ -216,10 +216,10 @@ describe('Check-ins API', () => {
       endOffsetDays?: number;
     }) {
       const suffix = crypto.randomUUID().slice(0, 8);
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = localToday(new Date());
       const end = new Date();
       end.setDate(end.getDate() + (contract.endOffsetDays ?? 90));
-      const endStr = end.toISOString().split('T')[0];
+      const endStr = localToday(end);
 
       const [member] = await db.insert(members).values({
         fullName: `Count Test ${suffix}`,

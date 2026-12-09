@@ -36,7 +36,7 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
   beforeAll(async () => {
     await createTestFixtures();
     token = await getAuthToken();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday(new Date());
 
     await db.insert(branches).values({
       id: BRANCH_2_ID, name: 'Second branch', code: 'PF2', tenantId: TEST_TENANT_ID,

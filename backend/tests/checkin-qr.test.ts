@@ -18,6 +18,7 @@ import {
   TEST_MEMBER_B_ID,
   TEST_COUNT_PLAN_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // Signed check-in QR (docs/product-decisions.md row 6)
 describe('Signed check-in QR', () => {
@@ -46,10 +47,10 @@ describe('Signed check-in QR', () => {
   /** A fresh member with a COUNT_BASED contract (so deduction is observable) */
   async function newMember(remainingCounts = 10, withContract = true) {
     const suffix = crypto.randomUUID().slice(0, 8);
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localToday(new Date());
     const end = new Date();
     end.setDate(end.getDate() + 90);
-    const endStr = end.toISOString().split('T')[0];
+    const endStr = localToday(end);
     const [member] = await db.insert(members).values({
       fullName: `Qr Test ${suffix}`,
       phone: `09${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,

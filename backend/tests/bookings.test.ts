@@ -172,7 +172,7 @@ describe('Bookings API', () => {
         memberCode: 'M-WAIT-001',
         branchId: TEST_BRANCH_ID,
         status: 'ACTIVE',
-        joinDate: new Date().toISOString().split('T')[0],
+        joinDate: localToday(new Date()),
         tenantId: TEST_TENANT_ID,
       }).returning();
 
@@ -180,7 +180,7 @@ describe('Bookings API', () => {
         contractNo: 'C-WAIT-001',
         memberId: waitlistMember.id,
         planId: TEST_PLAN_ID,
-        startDate: new Date().toISOString().split('T')[0],
+        startDate: localToday(new Date()),
         originalEndDate: '2099-01-01',
         endDate: '2099-01-01',
         status: 'ACTIVE',
@@ -414,7 +414,7 @@ describe('Bookings API', () => {
         classId: TEST_CLASS_ID,
         branchId: TEST_BRANCH_ID,
         instructorId: null,
-        sessionDate: pastDate.toISOString().split('T')[0],
+        sessionDate: localToday(pastDate),
         startTime: '10:00',
         endTime: '11:00',
         maxCapacity: 20,
@@ -547,7 +547,7 @@ describe('Bookings API', () => {
         classId: TEST_CLASS_ID,
         branchId: TEST_BRANCH_ID,
         instructorId: null,
-        sessionDate: futureDate.toISOString().split('T')[0],
+        sessionDate: localToday(futureDate),
         startTime: '14:00',
         endTime: '15:00',
         maxCapacity: 20,
@@ -562,7 +562,7 @@ describe('Bookings API', () => {
         memberCode: 'M-CANCEL-01',
         branchId: TEST_BRANCH_ID,
         status: 'ACTIVE',
-        joinDate: new Date().toISOString().split('T')[0],
+        joinDate: localToday(new Date()),
         tenantId: TEST_TENANT_ID,
       }).returning();
 
@@ -592,7 +592,7 @@ describe('Bookings API', () => {
       const [futureSession] = await db.insert(classSessions).values({
         classId: TEST_CLASS_ID,
         branchId: TEST_BRANCH_ID,
-        sessionDate: futureDate.toISOString().split('T')[0],
+        sessionDate: localToday(futureDate),
         startTime: '14:00',
         endTime: '15:00',
         maxCapacity: 1,
@@ -608,7 +608,7 @@ describe('Bookings API', () => {
         memberCode: 'M-PRO-001',
         branchId: TEST_BRANCH_ID,
         status: 'ACTIVE',
-        joinDate: new Date().toISOString().split('T')[0],
+        joinDate: localToday(new Date()),
         tenantId: TEST_TENANT_ID,
       }).returning();
 
@@ -618,7 +618,7 @@ describe('Bookings API', () => {
         memberCode: 'M-PRO-002',
         branchId: TEST_BRANCH_ID,
         status: 'ACTIVE',
-        joinDate: new Date().toISOString().split('T')[0],
+        joinDate: localToday(new Date()),
         tenantId: TEST_TENANT_ID,
       }).returning();
 
@@ -701,7 +701,7 @@ describe('Bookings API', () => {
       const [futureSession] = await db.insert(classSessions).values({
         classId: TEST_CLASS_ID,
         branchId: TEST_BRANCH_ID,
-        sessionDate: futureDate.toISOString().split('T')[0],
+        sessionDate: localToday(futureDate),
         startTime: '16:00',
         endTime: '17:00',
         maxCapacity: 20,
@@ -761,8 +761,8 @@ describe('Bookings API', () => {
         memberId: TEST_MEMBER_ID,
         planId: countPlan.id,
         startDate: today,
-        originalEndDate: endDate.toISOString().split('T')[0],
-        endDate: endDate.toISOString().split('T')[0],
+        originalEndDate: localToday(endDate),
+        endDate: localToday(endDate),
         status: 'ACTIVE',
         remainingCounts: 10,
         totalAmount: '3000',
@@ -916,7 +916,7 @@ describe('Bookings API', () => {
       const [futureSession] = await db.insert(classSessions).values({
         classId: TEST_CLASS_ID,
         branchId: TEST_BRANCH_ID,
-        sessionDate: futureDate.toISOString().split('T')[0],
+        sessionDate: localToday(futureDate),
         startTime: '10:00',
         endTime: '11:00',
         maxCapacity: 20,
@@ -965,8 +965,8 @@ describe('Bookings API', () => {
         memberId: TEST_MEMBER_ID,
         planId: zeroPlan.id,
         startDate: today,
-        originalEndDate: endDate.toISOString().split('T')[0],
-        endDate: endDate.toISOString().split('T')[0],
+        originalEndDate: localToday(endDate),
+        endDate: localToday(endDate),
         status: 'ACTIVE',
         remainingCounts: 0,
         totalAmount: '3000',
@@ -1043,7 +1043,7 @@ describe('Bookings API', () => {
     const tomorrow = () => {
       const d = new Date();
       d.setDate(d.getDate() + 1);
-      return d.toISOString().split('T')[0]!;
+      return localToday(d);
     };
     const book = (token: string, body: Record<string, unknown>) =>
       authRequest('/api/bookings', { method: 'POST', token, body: JSON.stringify(body) });

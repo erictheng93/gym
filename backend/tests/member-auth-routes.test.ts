@@ -13,6 +13,7 @@ import {
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Member Auth Route Tests
@@ -460,7 +461,7 @@ describe('Member Auth Routes', () => {
         memberCode,
         branchId: TEST_BRANCH_ID,
         status: 'ACTIVE',
-        joinDate: new Date().toISOString().split('T')[0],
+        joinDate: localToday(new Date()),
         tenantId: TEST_TENANT_ID,
       }).returning();
       return member;

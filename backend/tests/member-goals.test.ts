@@ -13,6 +13,7 @@ import {
   TEST_BRANCH_B_ID,
   TEST_TENANT_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Member Goals Route Tests
@@ -74,7 +75,7 @@ describe('Member Goals Routes', () => {
   describe('POST /api/member/goals', () => {
     it('should create a goal', async () => {
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
       const res = await memberRequest('/api/member/goals', {
         method: 'POST',
         body: JSON.stringify({
@@ -307,7 +308,7 @@ describe('Member Goals Routes', () => {
         body: JSON.stringify({
           goalType: 'MUSCLE_GAIN',
           targetValue: { value: 60, unit: 'kg' },
-          startDate: new Date().toISOString().split('T')[0],
+          startDate: localToday(new Date()),
           notes: 'Other member goal',
         }),
       });

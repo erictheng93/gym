@@ -11,6 +11,7 @@ import {
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Member complete-profile phone verification
@@ -65,7 +66,7 @@ describe('Member complete-profile phone verification', () => {
       memberCode: 'MCP0001',
       branchId: TEST_BRANCH_ID,
       status: 'ACTIVE',
-      joinDate: new Date().toISOString().slice(0, 10),
+      joinDate: localToday(new Date()),
       tenantId: TEST_TENANT_ID,
     }).onConflictDoNothing();
   });

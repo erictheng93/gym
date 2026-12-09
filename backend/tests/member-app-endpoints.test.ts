@@ -22,6 +22,7 @@ import {
   TEST_BRANCH_B_ID,
   TEST_TENANT_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Endpoints the member-app calls (found by E2E against the real backend):
@@ -43,7 +44,7 @@ const PAST_SESSION_ID = crypto.randomUUID();
 const isoDay = (offset: number) => {
   const d = new Date();
   d.setDate(d.getDate() + offset);
-  return d.toISOString().slice(0, 10);
+  return localToday(d);
 };
 
 const token = (id: string, branchId: string, tenantId: string, code = 'M000001') =>

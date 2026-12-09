@@ -15,6 +15,7 @@ import {
   TEST_TENANT_ID,
   TEST_TENANT_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Email is a login identifier: verified change, per-tenant uniqueness,
@@ -51,7 +52,7 @@ function post(path: string, body: unknown, withToken: string | null = null) {
   return app.request(path, { method: 'POST', headers, body: JSON.stringify(body) });
 }
 
-const today = new Date().toISOString().slice(0, 10);
+const today = localToday(new Date());
 const newMember = (id: string, code: string, email: string, tenantId: string, branchId: string, fullName = 'Scope Member') => ({
   id, fullName, email, memberCode: code, branchId, tenantId, status: 'ACTIVE' as const, joinDate: today, phone: '09' + code.slice(-3).padStart(8, '0'),
 });

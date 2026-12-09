@@ -23,6 +23,7 @@ import {
   TEST_STAFF_EMAIL,
   TEST_STAFF_PASSWORD,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // Helper to create a non-admin user for permission tests
 async function createStaffUser() {
@@ -44,7 +45,7 @@ async function createStaffUser() {
     employeeCode: 'EMP002',
     status: 'ACTIVE',
     employmentType: 'FULL_TIME',
-    hireDate: new Date().toISOString().split('T')[0],
+    hireDate: localToday(new Date()),
     tenantId: TEST_TENANT_ID,
   });
 
@@ -81,7 +82,7 @@ async function createUnlinkedEmployee() {
     employeeCode: 'EMP003',
     status: 'ACTIVE',
     employmentType: 'FULL_TIME',
-    hireDate: new Date().toISOString().split('T')[0],
+    hireDate: localToday(new Date()),
     tenantId: TEST_TENANT_ID,
     userId: null, // Explicitly unlinked
   });

@@ -31,6 +31,7 @@ import {
   TEST_COUNT_PLAN_ID,
   TEST_CONTRACT_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Coach Profile, Schedule & Classes API Tests
@@ -44,7 +45,7 @@ import {
 //   POST /api/coach/classes/:id/attendance - Mark attendance (booking ID)
 //   POST /api/coach/classes/:id/cancel    - Cancel class (session ID)
 
-const todayStr = new Date().toISOString().split('T')[0];
+const todayStr = localToday(new Date());
 const MISSING_ID = '00000000-0000-4000-8000-ffffffffffff';
 
 async function makeCoachRequest(path: string, options: RequestInit = {}) {

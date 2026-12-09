@@ -115,6 +115,7 @@ vi.mock('drizzle-orm', () => ({
 
 import app from '../src/routes/payments.js';
 import { clearTenantCache } from '../src/utils/tenant-cache.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // TESTS
@@ -409,7 +410,7 @@ describe('Payment Routes', () => {
     });
 
     it('paymentDate 為未來日期應該返回 400', async () => {
-      const future = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+      const future = localToday(new Date(Date.now() + 3 * 86_400_000));
       const res = await postPayment({ ...validBody, paymentDate: future });
       expect(res.status).toBe(400);
     });

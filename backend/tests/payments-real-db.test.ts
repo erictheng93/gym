@@ -16,6 +16,7 @@ import {
   TEST_MEMBER_ID,
   TEST_PLAN_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // PAYMENTS AGAINST A REAL DATABASE
@@ -479,7 +480,7 @@ describe('Payments (real DB)', () => {
   });
 
   it('GET /api/payments/summary: an endDate of today includes payments recorded today', async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localToday(new Date());
     const summary = async () => {
       const res = await authRequest(
         `/api/payments/summary?branchId=${TEST_BRANCH_ID}&startDate=${today}&endDate=${today}`,

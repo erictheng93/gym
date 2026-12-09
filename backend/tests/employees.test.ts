@@ -14,6 +14,7 @@ import {
   TEST_EMPLOYEE_B_ID,
   TEST_BRANCH_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 describe('Employees API', () => {
   let authToken: string;
@@ -327,7 +328,7 @@ describe('Employees API', () => {
         status: 'ACTIVE',
         userId: linkedUserId,
         tenantId: TEST_TENANT_ID,
-        hireDate: new Date().toISOString().split('T')[0],
+        hireDate: localToday(new Date()),
       }).onConflictDoNothing();
 
       await db.update(users).set({ employeeId: linkedEmployeeId }).where(eq(users.id, linkedUserId));

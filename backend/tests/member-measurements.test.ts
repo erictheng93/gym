@@ -75,7 +75,7 @@ describe('Member Measurements Routes', () => {
   describe('POST /api/member/measurements', () => {
     it('should create a measurement', async () => {
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
       const res = await memberRequest('/api/member/measurements', {
         method: 'POST',
         body: JSON.stringify({
@@ -310,7 +310,7 @@ describe('Member Measurements Routes', () => {
       const res = await otherMemberRequest('/api/member/measurements', {
         method: 'POST',
         body: JSON.stringify({
-          date: new Date().toISOString().split('T')[0],
+          date: localToday(new Date()),
           weight: 123.4,
           source: 'MANUAL',
         }),

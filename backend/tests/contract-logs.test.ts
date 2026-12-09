@@ -7,6 +7,7 @@ import {
   TEST_CONTRACT_ID,
   TEST_MEMBER_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 describe('Contract Logs API', () => {
   let authToken: string;
@@ -23,10 +24,10 @@ describe('Contract Logs API', () => {
 
   describe('POST /api/contract-logs', () => {
     it('should create a contract log', async () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
       const endDate = new Date();
       endDate.setDate(endDate.getDate() + 7);
-      const endDateStr = endDate.toISOString().split('T')[0];
+      const endDateStr = localToday(endDate);
 
       const response = await authRequest('/api/contract-logs', {
         method: 'POST',
@@ -77,7 +78,7 @@ describe('Contract Logs API', () => {
     });
 
     it('should return 404 for invalid contractId', async () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
 
       const response = await authRequest('/api/contract-logs', {
         method: 'POST',
@@ -95,7 +96,7 @@ describe('Contract Logs API', () => {
     });
 
     it('should create a log with optional fields', async () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday(new Date());
 
       const response = await authRequest('/api/contract-logs', {
         method: 'POST',

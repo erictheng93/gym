@@ -15,6 +15,7 @@ import {
   TEST_TENANT_ID,
   TEST_TENANT_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Phone OTP delivery (Mitake SMS) and tenant-scoped OTP login
@@ -93,7 +94,7 @@ describe('Phone OTP delivery and tenant-scoped login', () => {
       memberCode: 'MSMS001',
       branchId: TEST_BRANCH_ID,
       status: 'ACTIVE',
-      joinDate: new Date().toISOString().slice(0, 10),
+      joinDate: localToday(new Date()),
       tenantId: TEST_TENANT_ID,
     }).onConflictDoNothing();
   });

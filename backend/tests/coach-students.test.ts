@@ -17,6 +17,7 @@ import {
   TEST_BRANCH_B_ID,
   TEST_EMPLOYEE_B_ID,
 } from './helpers.js';
+import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Coach Students & Notes API Tests
@@ -91,7 +92,7 @@ describe('Coach Students API', () => {
       memberCode: 'M-FORMER-01',
       branchId: TEST_BRANCH_ID,
       status: 'ACTIVE',
-      joinDate: new Date().toISOString().split('T')[0],
+      joinDate: localToday(new Date()),
       tenantId: TEST_TENANT_ID,
     }).returning();
     unassignedMemberId = former.id;
