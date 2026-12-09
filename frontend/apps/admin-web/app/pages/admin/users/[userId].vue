@@ -15,6 +15,7 @@ const userDateFormatter = new Intl.DateTimeFormat('zh-TW', {
 </script>
 
 <script setup lang="ts">
+import { newPasswordSchema } from '@gym-nexus/shared/utils'
 import type { StaffRole } from '~/utils/staff-roles'
 /**
  * Admin User Management - Edit Page
@@ -153,6 +154,9 @@ const validatePassword = () => {
     passwordErrors.value.newPassword = '請輸入新密碼'
   } else if (newPassword.value.length < minimum.value) {
     passwordErrors.value.newPassword = `密碼至少 ${minimum.value} 個字元`
+  } else {
+    const result = newPasswordSchema.safeParse(newPassword.value)
+    if (!result.success) passwordErrors.value.newPassword = result.error.issues[0]!.message
   }
 
   if (newPassword.value !== confirmNewPassword.value) {
@@ -311,7 +315,7 @@ onMounted(async () => {
           <p class="pw-desc">為使用者「{{ user?.email }}」設定新密碼。重設後所有現有工作階段將被登出。</p>
           <div class="field">
             <label class="field__label" for="newPassword">新密碼</label>
-            <input id="newPassword" v-model="newPassword" type="password" class="input" :class="{ 'input--invalid': passwordErrors.newPassword }" :placeholder="`至少 ${minimum} 個字元`" />
+            <input id="newPassword" v-model="newPassword" type="password" class="input" :class="{ 'input--invalid': passwordErrors.newPassword }" :placeholder="`${minimum}–72 個字元，須含大小寫字母與數字`" />
             <span v-if="passwordErrors.newPassword" class="field__error">{{ passwordErrors.newPassword }}</span>
           </div>
           <div class="field" style="margin-top: 16px">

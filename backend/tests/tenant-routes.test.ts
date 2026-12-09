@@ -82,12 +82,17 @@ describe('Tenant Routes', () => {
       });
       expect(readSystemSettings({ system: { securitySettings: { passwordMinLength: 99, maxLoginAttempts: 3 } } }).securitySettings)
         .toMatchObject({ passwordMinLength: 8, maxLoginAttempts: 3 });
+      expect((await getSystemSettings(TEST_TENANT_ID)).bookingSettings).toMatchObject({ advanceBookingDays: 14, deductNoShow: false });
+      expect((await patch({ bookingSettings: { advanceBookingDays: 0 } })).status).toBe(400);
+      expect((await patch({ bookingSettings: { advanceBookingDays: 91 } })).status).toBe(400);
+      expect((await patch({ bookingSettings: { advanceBookingDays: 8, deductNoShow: true } })).status).toBe(200);
       expect((await patch({ securitySettings: { passwordMinLength: 10 } })).status).toBe(200);
       expect((await patch({ notificationSettings: { contractExpiryDays: [21, 7] } })).status).toBe(200);
       expect((await patch({ securitySettings: { passwordMinLength: 99 } })).status).toBe(400);
       expect((await patch({ notificationSettings: { classReminderHours: [2, 2] } })).status).toBe(400);
       expect((await patch({ unused: {} })).status).toBe(400);
       expect(await getSystemSettings(TEST_TENANT_ID)).toMatchObject({
+        bookingSettings: { advanceBookingDays: 8, deductNoShow: true },
         securitySettings: { passwordMinLength: 10 }, notificationSettings: { contractExpiryDays: [21, 7], classReminderHours: [24, 2] },
       });
     });

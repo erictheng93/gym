@@ -57,8 +57,8 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
   const configured = rules?.[action];
   const issuingContract = c.req.method === 'POST' && resource === 'contracts'
     && (operation === 'signature' || operation === 'activate') && rules?.create === true;
-  const hasPolicy = employee?.custom != null || (config && typeof config === 'object' && Object.keys(config).length > 0);
-  if (hasPolicy && configured !== true && !issuingContract) return deny();
-  if (user.role === 'vice_manager' && (module === 'payments' || (module === 'employees' && !read) || resource === 'performance') && configured !== true) return deny();
+  // Unlinked accounts can read an empty branch directory during onboarding.
+  const directory = !user.employeeId && read && ['branches', 'employees', 'job-titles'].includes(resource);
+  if (configured !== true && !issuingContract && !directory) return deny();
   return next();
 };

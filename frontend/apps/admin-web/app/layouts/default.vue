@@ -1,12 +1,20 @@
 <script setup lang="ts">
-import { PAYROLL_READ_ROLES, HR_READ_ROLES } from '~/composables/hr/useHrAccess'
+import { canOpenStaffPage } from '~/utils/staff-navigation'
 import { APP_NAME, MESSAGES } from '~/constants'
 
 const { user, logout } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 const route = useRoute()
 
-const menuItems = [
+interface MenuItem {
+  group?: string
+  label: string
+  to: string
+  icon: string
+  submenu?: { label: string; to: string }[]
+}
+
+const menuItems: MenuItem[] = [
   {
     group: '營運',
     label: MESSAGES.NAV.DASHBOARD,
@@ -206,21 +214,15 @@ const isSubmenuActive = (item: typeof menuItems[0]) => {
 // The session user only exists on the client, so role-gated items appear after mount (no hydration mismatch)
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
-const isSuperAdmin = computed(() => mounted.value && user.value?.role === 'super_admin')
-const visibleMenuItems = computed(() => menuItems.filter(item => {
-  if (isSuperAdmin.value) return item.to === '/admin'
-  if (item.to === '/admin') return mounted.value && user.value?.role !== 'staff'
-  return true
-}).map(item =>
-  item.submenu ? { ...item, submenu: item.submenu.filter(sub => {
-    if (isSuperAdmin.value) return sub.to === '/admin/tenants'
-    if (sub.to === '/admin/tenants') return false
-    if (sub.to === '/hr/employees') return mounted.value && user.value?.role !== 'staff'
-    if (sub.to === '/hr/payroll') return mounted.value && PAYROLL_READ_ROLES.includes(user.value?.role ?? '')
-    if (sub.to === '/hr/performance') return mounted.value && HR_READ_ROLES.includes(user.value?.role ?? '')
-    return true
-  }) } : item
-))
+const visibleMenuItems = computed(() => {
+  const viewer = mounted.value && user.value
+  if (!viewer) return []
+  return menuItems.flatMap(item => {
+    if (!item.submenu) return canOpenStaffPage(viewer, item.to) ? [item] : []
+    const submenu = item.submenu.filter(sub => canOpenStaffPage(viewer, sub.to))
+    return submenu.length ? [{ ...item, submenu }] : []
+  })
+})
 
 // Nav groups: an item's `group` starts a new section, items after it inherit it
 const navGroups = computed(() => {
@@ -228,7 +230,7 @@ const navGroups = computed(() => {
   visibleMenuItems.value.forEach(item => {
     const name = (item as { group?: string }).group
     if (name || !groups.length) groups.push({ name: name ?? '', items: [] })
-    groups[groups.length - 1]!.items.push(item as typeof menuItems[0])
+    groups[groups.length - 1]!.items.push(item)
   })
   return groups
 })

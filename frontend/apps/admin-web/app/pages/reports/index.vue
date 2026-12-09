@@ -16,6 +16,8 @@ definePageMeta({
   middleware: 'auth'
 })
 
+const { user } = useAuth()
+const canReadRevenueTrend = computed(() => user.value?.role === 'admin' || user.value?.role === 'manager')
 const { branches, fetchBranches } = useBranches()
 const {
   getRevenueReport,
@@ -118,7 +120,7 @@ const loadReports = async () => {
       getMemberGrowthReport({ ...current, branchId }),
       getContractExpiryReport(EXPIRY_DAYS, branchId),
       getMemberActivityReport({ ...current, branchId }),
-      getRevenueTrend('monthly', branchId),
+      canReadRevenueTrend.value ? getRevenueTrend('monthly', branchId) : [],
       getRevenueReport({ ...previous, branchId }),
       getMemberGrowthReport({ ...previous, branchId }),
       getMemberActivityReport({ ...previous, branchId })
@@ -283,7 +285,7 @@ onMounted(async () => {
             <span :class="['delta', deltaClass(stats.revenueChange)]">{{ deltaText(stats.revenueChange) }}</span>
           </div>
         </div>
-        <div class="hero-chart">
+        <div v-if="canReadRevenueTrend" class="hero-chart">
           <p class="eyebrow ink-eyebrow" role="heading" aria-level="2">{{ PAGES.REPORTS.REVENUE_TREND }} · {{ MESSAGES.TIME.RECENT_6_MONTHS }}</p>
           <div class="chart-box">
             <canvas ref="trendCanvas" />

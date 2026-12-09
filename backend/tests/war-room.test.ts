@@ -93,7 +93,13 @@ beforeAll(async () => {
     { id: STAFF, email: `wr-staff-${suffix}@test.test`, passwordHash, role: 'staff', tenantId: W, isActive: true, emailVerified: true },
     { id: MANAGER, email: `wr-manager-${suffix}@test.test`, passwordHash, role: 'manager', tenantId: W, isActive: true, emailVerified: true },
   ]);
-  await db.insert(jobTitles).values({ id: MANAGER_TITLE, name: '店長', code: 'MANAGER', tenantId: W });
+  await db.insert(jobTitles).values({
+    id: MANAGER_TITLE, name: '店長', code: 'MANAGER', tenantId: W,
+    permissionsConfig: {
+      members: { read: true, update: true }, contracts: { read: true }, payments: { read: true },
+      employees: { read: true }, hr: { read: true, update: true }, reports: { read: true }, checkin: { read: true },
+    },
+  });
   await db.insert(employees).values({
     id: MANAGER_EMPLOYEE, fullName: '測試店長', employeeCode: `mgr-${suffix}`, branchId: W1,
     tenantId: W, jobTitleId: MANAGER_TITLE, employmentType: 'FULL_TIME', hireDate: localToday(), userId: MANAGER,

@@ -5,6 +5,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 </script>
 
 <script setup lang="ts">
+import { newPasswordSchema } from '@gym-nexus/shared/utils'
 import type { StaffRole } from '~/utils/staff-roles'
 /**
  * Admin User Management - Create Page
@@ -48,6 +49,9 @@ const validate = () => {
     errors.value.password = '請輸入密碼'
   } else if (formData.value.password.length < minimum.value) {
     errors.value.password = `密碼至少 ${minimum.value} 個字元`
+  } else {
+    const result = newPasswordSchema.safeParse(formData.value.password)
+    if (!result.success) errors.value.password = result.error.issues[0]!.message
   }
 
   if (formData.value.password !== formData.value.confirmPassword) {
@@ -133,7 +137,7 @@ onMounted(() => {
             </div>
             <div class="field">
               <label class="field__label" for="password">密碼 <span class="req">*</span></label>
-              <input id="password" v-model="formData.password" type="password" class="input" :class="{ 'input--invalid': errors.password }" :placeholder="`至少 ${minimum} 個字元`" />
+              <input id="password" v-model="formData.password" type="password" class="input" :class="{ 'input--invalid': errors.password }" :placeholder="`${minimum}–72 個字元，須含大小寫字母與數字`" />
               <span class="field__hint">至少 {{ minimum }} 個字元</span>
               <span v-if="errors.password" class="field__error">{{ errors.password }}</span>
             </div>

@@ -224,7 +224,7 @@ app.get('/quota/check/:resource', async (c) => {
  * - branding: TenantBranding configuration
  * - other settings as needed
  */
-app.patch('/settings', requireRole('super_admin', 'admin'), async (c) => {
+app.patch('/settings', requireRole('super_admin', 'admin', 'manager'), async (c) => {
   const tenantId = c.get('tenantId');
 
   if (!tenantId) {
@@ -235,6 +235,9 @@ app.patch('/settings', requireRole('super_admin', 'admin'), async (c) => {
     const body = await c.req.json();
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return c.json({ success: false, error: '請輸入有效的設定資料' }, 400);
+    }
+    if (c.get('user')?.role === 'manager' && Object.keys(body).some(key => key !== 'system')) {
+      return c.json({ success: false, error: '店長僅可修改場館系統設定' }, 403);
     }
     const { branding, system, ...otherSettings } = body;
     return await db.transaction(async tx => {

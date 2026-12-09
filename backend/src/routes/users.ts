@@ -1,5 +1,5 @@
 import { lastManagerError, lockTenantAccounts } from '../services/account-protection.js';
-import { passwordLengthError } from '../services/login-policy.js';
+import { newPasswordSchema, passwordLengthError } from '../services/login-policy.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -84,12 +84,21 @@ const EMPLOYEE_USER_SELECT = {
 };
 
 const USER_EXISTING_SELECT = {
-  email: users.email,
   role: users.role,
   isActive: users.isActive,
   id: users.id,
   employeeId: users.employeeId,
 };
+
+// The database checks the tenant-scoped email index for both creates and updates,
+// including two administrators saving the same address concurrently.
+app.onError((error, c) => {
+  const cause = (error.cause ?? error) as { code?: string; constraint_name?: string };
+  if (cause.code === '23505' && cause.constraint_name === 'users_tenant_email') {
+    return c.json({ success: false, error: '此電子郵件已被使用' }, 400);
+  }
+  throw error;
+});
 
 app.use('*', requireAuth);
 app.use('*', requireTenant);
@@ -118,7 +127,7 @@ function tenantStaff(c: Context<UserEnv>) {
 
 const createUserSchema = z.object({
   email: z.string().email('請輸入有效的電子郵件'),
-  password: z.string().min(8, '密碼至少 8 個字元'),
+  password: newPasswordSchema,
   role: z.enum(STAFF_ROLES),
   employeeId: z.string().uuid().optional().nullable(),
 });
@@ -131,7 +140,7 @@ const updateUserSchema = z.object({
 });
 
 const changePasswordSchema = z.object({
-  newPassword: z.string().min(8, '密碼至少 8 個字元'),
+  newPassword: newPasswordSchema,
 });
 
 // Get available employees (not linked to any user) - MUST be before /:id route
@@ -250,10 +259,6 @@ app.post('/', zValidator('json', createUserSchema), async (c) => {
   if (c.get('managedBranchId') && (data.role === 'admin' || !data.employeeId)) {
     return c.json({ success: false, error: '只能管理本店員工帳號' }, 403);
   }
-  const [existingUser] = await db.select(USER_ID_SELECT).from(users)
-    .where(eq(users.email, data.email.toLowerCase())).limit(1);
-  if (existingUser) return c.json({ success: false, error: '此電子郵件已被使用' }, 400);
-
   const passwordError = await passwordLengthError(data.password, tenantId);
   if (passwordError) return c.json({ success: false, error: passwordError }, 400);
   const passwordHash = await hash(data.password, {
@@ -321,19 +326,6 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     }
     const error = await lastManagerError(tx, tenantId, existingUser, data);
     if (error) return c.json({ success: false, error }, 400);
-
-    // Check email uniqueness if changing
-    if (data.email && data.email.toLowerCase() !== existingUser.email) {
-      const [emailExists] = await tx
-        .select(USER_ID_SELECT)
-        .from(users)
-        .where(eq(users.email, data.email.toLowerCase()))
-        .limit(1);
-
-      if (emailExists) {
-        return c.json({ success: false, error: '此電子郵件已被使用' }, 400);
-      }
-    }
 
     // Handle employee linking/unlinking
     if (data.employeeId !== undefined) {
@@ -414,6 +406,8 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
 
   const [updated] = await db.update(users).set({
     tokenVersion: sql`${users.tokenVersion} + 1`,
+    failedAttempts: 0,
+    lockedUntil: null,
     passwordHash,
     updatedAt: new Date(),
   }).where(and(eq(users.id, id), tenantStaff(c))).returning(USER_ID_SELECT);

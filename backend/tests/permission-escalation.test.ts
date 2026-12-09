@@ -24,10 +24,16 @@ const GRANT_ALL = { payroll: { read: true, write: true, approve: true } };
 describe('Permission self-escalation', () => {
   let adminToken: string;
   let managerToken: string;
+  let subordinateTitleId: string;
 
   beforeAll(async () => {
     await createTestFixtures();
     adminToken = await getAuthToken();
+    await db.update(jobTitles).set({ level: 8 }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID)).returning();
+    const [subordinate] = await db.insert(jobTitles).values({
+      code: 'FRONT', name: 'Front desk', level: 3, tenantId: TEST_TENANT_ID, permissionsConfig: { employees: { read: true } },
+    }).returning();
+    subordinateTitleId = subordinate.id;
     await db.insert(employees).values({
       id: MANAGER_EMPLOYEE_ID,
       fullName: 'Escalation Manager',
@@ -116,6 +122,25 @@ describe('Permission self-escalation', () => {
     expect(res.status).toBe(403);
   });
 
+  it('rejects peer-level titles on creation and protects senior accounts in the same branch', async () => {
+    const create = await authRequest('/api/employees', { method: 'POST', token: managerToken, body: JSON.stringify({
+      fullName: 'Peer Title', branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME',
+    }) });
+    expect(create.status).toBe(403);
+    // Even a misassigned lower job title cannot make an admin or peer manager editable.
+    await db.update(employees).set({ jobTitleId: subordinateTitleId }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+    try {
+      for (const role of ['admin', 'manager'] as const) {
+        await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+        const res = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, managerToken, { status: 'RESIGNED' });
+        expect(res.status).toBe(403);
+      }
+    } finally {
+      await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      await db.update(employees).set({ jobTitleId: TEST_JOB_TITLE_ID }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+    }
+  });
+
   it('customPermissions sent on create are ignored (not in the create schema)', async () => {
     const res = await authRequest('/api/employees', {
       method: 'POST',
@@ -123,7 +148,7 @@ describe('Permission self-escalation', () => {
       body: JSON.stringify({
         fullName: 'Granted',
         branchId: TEST_BRANCH_ID,
-        jobTitleId: TEST_JOB_TITLE_ID,
+        jobTitleId: subordinateTitleId,
         employmentType: 'FULL_TIME',
         customPermissions: GRANT_ALL,
       }),
@@ -132,6 +157,7 @@ describe('Permission self-escalation', () => {
     const { data } = await res.json();
     const [row] = await db.select().from(employees).where(eq(employees.id, data.id));
     expect(row.customPermissions).toBeNull();
+    expect((await patch(`/api/employees/${data.id}`, managerToken, { phone: '0912000123' })).status).toBe(200);
     await db.delete(employees).where(eq(employees.id, data.id));
   });
 

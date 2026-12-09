@@ -96,8 +96,6 @@ const CHECK_IN_MEMBER_SELECT = {
   id: members.id,
   memberCode: members.memberCode,
   fullName: members.fullName,
-  phone: members.phone,
-  email: members.email,
   status: members.status,
 };
 
@@ -285,7 +283,7 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
   const employeeId = user.employeeId;
   const { businessSettings } = await getSystemSettings(tenantId);
   // A signed pass identifies this visiting member; staff may still only record a visit at their own desk.
-  const restrictToBranch = user.role === 'manager' && !(qr && businessSettings.allowCrossBranchEntry);
+  const restrictToBranch = !(qr && businessSettings.allowCrossBranchEntry);
   const contractScope = restrictToBranch ? inArray(contracts.branchId, tenantBranchIds) : undefined;
   return db.transaction(async tx => {
     // Calculate today bounds

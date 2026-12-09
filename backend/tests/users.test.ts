@@ -568,32 +568,14 @@ describe('Users API', () => {
       expect(isValid).toBe(true);
     });
 
-    it('should reject duplicate email', async () => {
-      // First create a user
-      await authRequest('/api/users', {
-        method: 'POST',
-        token: adminToken,
-        body: JSON.stringify({
-          email: 'duplicate@test.test',
-          password: 'Password123!',
-          role: 'staff',
-        }),
+    it('returns a duplicate-email response for concurrent creates', async () => {
+      const create = () => authRequest('/api/users', {
+        method: 'POST', token: adminToken,
+        body: JSON.stringify({ email: 'duplicate@test.test', password: 'Password123!', role: 'staff' }),
       });
-
-      // Try to create another with same email
-      const response = await authRequest('/api/users', {
-        method: 'POST',
-        token: adminToken,
-        body: JSON.stringify({
-          email: 'duplicate@test.test',
-          password: 'Password123!',
-          role: 'manager',
-        }),
-      });
-
-      expect(response.status).toBe(400);
-      const data = await response.json();
-      expect(data.error).toContain('已被使用');
+      const results = await Promise.all([create(), create()]);
+      expect(results.map(res => res.status).sort()).toEqual([201, 400]);
+      expect((await results.find(res => res.status === 400)!.json()).error).toContain('已被使用');
     });
 
     it('should reject employee with existing account', async () => {
@@ -1021,7 +1003,13 @@ describe('Users API', () => {
       }
     });
 
-    it('should reset password', async () => {
+    it('resets the password and immediately unlocks the source', async () => {
+      const login = (password: string) => app.request('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'resetpw@test.test', password }),
+      });
+      for (let i = 0; i < 5; i++) expect((await login('WrongPassword1')).status).toBe(401);
+      expect((await login('OldPassword123!')).status).toBe(401);
       const response = await authRequest(`/api/users/${testUserId}/reset-password`, {
         method: 'POST',
         token: adminToken,
@@ -1034,16 +1022,7 @@ describe('Users API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
 
-      // Verify new password works
-      const loginResponse = await app.request('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: 'resetpw@test.test',
-          password: 'NewPassword456!',
-        }),
-      });
-      expect(loginResponse.status).toBe(200);
+      expect((await login('NewPassword456!')).status).toBe(200);
     });
 
     it('should invalidate all sessions after password reset', async () => {
@@ -1184,6 +1163,27 @@ describe('Users API', () => {
 
     afterAll(async () => {
       await db.delete(users).where(eq(users.id, otherUserId));
+    });
+
+    it('allows another tenant’s email and authenticates within the requested gym', async () => {
+      const email = 'other-tenant-user@test.test';
+      const res = await authRequest('/api/users', {
+        method: 'POST', token: adminToken, body: JSON.stringify({ email, password: 'LocalPass123!', role: 'staff' }),
+      });
+      expect(res.status).toBe(201);
+      const { data } = await res.json();
+      try {
+        const login = (tenantSlug: string, password: string) => app.request('/api/auth/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, tenantSlug }),
+        });
+        expect((await login('test-gym', 'OtherPass123!')).status).toBe(401);
+        expect((await (await login('test-gym', 'LocalPass123!')).json()).data.user.id).toBe(data.id);
+        expect((await (await login('other-gym', 'OtherPass123!')).json()).data.user.id).toBe(otherUserId);
+      } finally {
+        await db.delete(sessions).where(eq(sessions.userId, data.id));
+        await db.delete(sessions).where(eq(sessions.userId, otherUserId));
+        await db.delete(users).where(eq(users.id, data.id));
+      }
     });
 
     it('should not list users from another tenant', async () => {

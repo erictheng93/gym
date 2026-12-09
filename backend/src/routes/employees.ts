@@ -31,10 +31,18 @@ const createEmployeeSchema = z.object({
   basicSalary: z.coerce.number().nonnegative().optional().nullable(),
 });
 
-async function tenantHasTitle(id: string, tenantId: string) {
-  const [title] = await db.select({ id: jobTitles.id }).from(jobTitles)
+async function getTenantTitle(id: string, tenantId: string) {
+  const [title] = await db.select({ level: jobTitles.level }).from(jobTitles)
     .where(and(eq(jobTitles.id, id), eq(jobTitles.tenantId, tenantId))).limit(1);
-  return !!title;
+  return title;
+}
+
+async function getEmployeeLevel(employeeId: string | null, tenantId: string) {
+  if (!employeeId) return null;
+  const [title] = await db.select({ level: jobTitles.level }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+    .where(and(eq(employees.id, employeeId), eq(jobTitles.tenantId, tenantId)));
+  return title?.level;
 }
 
 const PERMISSION_ADMIN_ROLES = ['super_admin', 'admin'];
@@ -256,24 +264,29 @@ app.post('/', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_manager
     return invalidStaffBranch(c);
   }
 
-  if (!await tenantHasTitle(data.jobTitleId, tenantId)) return c.json({ success: false, error: '無效的職稱' }, 400);
+  const title = await getTenantTitle(data.jobTitleId, tenantId);
+  if (!title) return c.json({ success: false, error: '無效的職稱' }, 400);
+  const actor = c.get('user')!;
+  if (!PERMISSION_ADMIN_ROLES.includes(actor.role)) {
+    const actorLevel = await getEmployeeLevel(actor.employeeId, tenantId);
+    if (title.level == null || actorLevel == null || actorLevel <= title.level) {
+      return c.json({ success: false, error: '只能建立較低職級的員工' }, 403);
+    }
+  }
 
-  const branchFilter =branchIds.length === 1 ? eq(employees.branchId, branchIds[0]) : inArray(employees.branchId, branchIds);
-  const [countResult] = await db
-    .select(EMPLOYEE_COUNT_SELECT)
-    .from(employees)
-    .where(branchFilter);
-
-  const employeeCount = Number(countResult?.count || 0);
-  const employeeCode = `E${String(employeeCount + 1).padStart(5, '0')}`;
-
-  const [newEmployee] = await db.insert(employees).values({
-    ...data,
-    employeeCode,
-    hireDate: data.hireDate || localToday(),
-    basicSalary: data.basicSalary ? String(data.basicSalary) : null,
-    tenantId,
-  }).returning(EMPLOYEE_RETURNING);
+  const [newEmployee] = await db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('employee-code'), hashtext(${tenantId}))`);
+    const [row] = await tx.select({
+      next: sql<string>`coalesce(max(substring(${employees.employeeCode} from '^E([0-9]+)$')::numeric), 0) + 1`,
+    }).from(employees).where(eq(employees.tenantId, tenantId));
+    return tx.insert(employees).values({
+      ...data,
+      employeeCode: `E${String(row.next).padStart(5, '0')}`,
+      hireDate: data.hireDate || localToday(),
+      basicSalary: data.basicSalary == null ? null : String(data.basicSalary),
+      tenantId,
+    }).returning(EMPLOYEE_RETURNING);
+  });
 
   return c.json({ success: true, data: { ...newEmployee, basicSalary: canSeeSalary(c.get('user'), newEmployee!.id) ? newEmployee!.basicSalary : null } }, 201);
 });
@@ -307,8 +320,22 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
     return invalidStaffBranch(c);
   }
 
-  if (data.jobTitleId && !await tenantHasTitle(data.jobTitleId, c.get('tenantId')!)) {
+  if (data.jobTitleId && !await getTenantTitle(data.jobTitleId, c.get('tenantId')!)) {
     return c.json({ success: false, error: '無效的職稱' }, 400);
+  }
+
+  if (!PERMISSION_ADMIN_ROLES.includes(user.role) && id !== user.employeeId) {
+    const protectedRoles: (typeof users.$inferSelect.role)[] = ['super_admin', 'admin', 'manager', 'hr'];
+    if (user.role !== 'manager') protectedRoles.push('vice_manager');
+    const [target] = await db.select({ level: jobTitles.level, protectedUser: users.id }).from(employees)
+      .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+      .leftJoin(users, and(or(eq(users.id, employees.userId), eq(users.employeeId, employees.id)), inArray(users.role, protectedRoles)))
+      .where(and(eq(employees.id, id), inArray(employees.branchId, branchIds))).limit(1);
+    if (!target) return c.json({ success: false, error: '員工不存在' }, 404);
+    const actorLevel = await getEmployeeLevel(user.employeeId, c.get('tenantId')!);
+    if (actorLevel == null || target.level == null || target.level >= actorLevel || target.protectedUser) {
+      return c.json({ success: false, error: '只能修改較低職級的員工' }, 403);
+    }
   }
 
   // Build update data, excluding null values for non-nullable fields

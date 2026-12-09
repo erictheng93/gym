@@ -142,17 +142,31 @@ const WEEKDAYS = z.enum(['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY',
 export const shiftSchedulesRoutes = new Hono<{ Variables: Variables }>();
 shiftSchedulesRoutes.use('*', authMiddleware, requireAuth, requireTenant);
 
+const paging = {
+  limit: z.coerce.number().int().min(1).max(1000),
+  offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+  sortOrder: z.enum(['asc','desc']).optional(),
+};
+const scheduleQuery = z.object({
+  ...paging, limit: paging.limit.default(50), branch_id: z.uuid().optional(),
+  status: z.enum(['draft','published','archived']).optional(), sortBy: z.string().optional(),
+});
+const assignmentQuery = z.object({
+  ...paging, limit: paging.limit.default(100), employee_id: z.uuid().optional(),
+  shift_schedule_id: z.uuid().optional(), effective_date_lte: z.iso.date().optional(), sortBy: z.string().optional(),
+});
+
 // GET /api/shift_schedules - List Shift Schedules
-shiftSchedulesRoutes.get('/', async (c) => {
+shiftSchedulesRoutes.get('/', zValidator('query', scheduleQuery), async (c) => {
   try {
     const {
       branch_id,
       status,
-      limit = '50',
-      offset = '0',
+      limit,
+      offset,
       sortBy = 'start_time',
       sortOrder = 'asc'
-    } = c.req.query();
+    } = c.req.valid('query');
 
     const branchIds = await getStaffBranchIds(c);
     const conditions = [inArray(shiftSchedules.branchId, branchIds)];
@@ -188,8 +202,8 @@ shiftSchedulesRoutes.get('/', async (c) => {
         .leftJoin(branches, eq(shiftSchedules.branchId, branches.id))
         .where(where)
         .orderBy(orderFn(sortColumn))
-        .limit(parseInt(limit))
-        .offset(parseInt(offset)),
+        .limit(limit)
+        .offset(offset),
       db
         .select(COUNT_SELECT)
         .from(shiftSchedules)
@@ -201,14 +215,14 @@ shiftSchedulesRoutes.get('/', async (c) => {
       data: records.map(formatShiftSchedule),
       pagination: {
         total: Number(countResult[0]?.count || 0),
-        page: Math.floor(parseInt(offset) / parseInt(limit)) + 1,
-        limit: parseInt(limit),
-        totalPages: Math.ceil(Number(countResult[0]?.count || 0) / parseInt(limit)),
+        page: Math.floor(offset / limit) + 1,
+        limit,
+        totalPages: Math.ceil(Number(countResult[0]?.count || 0) / limit),
       },
     });
   } catch (error) {
-    console.error('[Shift Schedules Error]', error);
-    return c.json({ success: false, error: error instanceof Error ? error.message : '伺服器錯誤' }, 500);
+    console.error('[Shift Schedules Error]', error instanceof Error ? error.name : 'UnknownError');
+    return c.json({ success: false, error: '伺服器錯誤' }, 500);
   }
 });
 
@@ -278,8 +292,8 @@ shiftSchedulesRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json',
 
     return c.json({ success: true, data: formatShiftSchedule(record!) }, 201);
   } catch (error) {
-    console.error('[Create Shift Schedule Error]', error);
-    return c.json({ success: false, error: error instanceof Error ? error.message : '建立班表失敗' }, 500);
+    console.error('[Create Shift Schedule Error]', error instanceof Error ? error.name : 'UnknownError');
+    return c.json({ success: false, error: '建立班表失敗' }, 500);
   }
 });
 
@@ -363,17 +377,17 @@ async function findTenantEmployeeShift(id: string, branchIds: string[]) {
 }
 
 // GET /api/employee_shifts - List Employee Shift Assignments
-employeeShiftsRoutes.get('/', async (c) => {
+employeeShiftsRoutes.get('/', zValidator('query', assignmentQuery), async (c) => {
   try {
     const {
       employee_id,
       shift_schedule_id,
       effective_date_lte,
-      limit = '100',
-      offset = '0',
+      limit,
+      offset,
       sortBy = 'date_created',
       sortOrder = 'desc'
-    } = c.req.query();
+    } = c.req.valid('query');
 
     const branchIds = await getStaffBranchIds(c);
     const conditions = [inArray(employees.branchId, branchIds)];
@@ -397,8 +411,6 @@ employeeShiftsRoutes.get('/', async (c) => {
     const orderFn = sortOrder === 'asc' ? asc : desc;
     const where = and(...conditions);
 
-    const limitNum = parseInt(limit);
-    const offsetNum = parseInt(offset);
 
     const [records, countResult] = await Promise.all([
       db
@@ -408,8 +420,8 @@ employeeShiftsRoutes.get('/', async (c) => {
         .leftJoin(shiftSchedules, eq(employeeShifts.shiftScheduleId, shiftSchedules.id))
         .where(where)
         .orderBy(orderFn(sortColumn))
-        .limit(limitNum)
-        .offset(offsetNum),
+        .limit(limit)
+        .offset(offset),
       db
         .select(COUNT_SELECT)
         .from(employeeShifts)
@@ -440,14 +452,14 @@ employeeShiftsRoutes.get('/', async (c) => {
       data: formattedRecords,
       pagination: {
         total,
-        page: Math.floor(offsetNum / limitNum) + 1,
-        limit: limitNum,
-        totalPages: Math.ceil(total / limitNum),
+        page: Math.floor(offset / limit) + 1,
+        limit,
+        totalPages: Math.ceil(total / limit),
       },
     });
   } catch (error) {
-    console.error('[Employee Shifts Error]', error);
-    return c.json({ success: false, error: error instanceof Error ? error.message : '伺服器錯誤' }, 500);
+    console.error('[Employee Shifts Error]', error instanceof Error ? error.name : 'UnknownError');
+    return c.json({ success: false, error: '伺服器錯誤' }, 500);
   }
 });
 
@@ -492,8 +504,8 @@ employeeShiftsRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json',
 
     return c.json({ success: true, data: formatEmployeeShift(record!) }, 201);
   } catch (error) {
-    console.error('[Create Employee Shift Error]', error);
-    return c.json({ success: false, error: error instanceof Error ? error.message : '建立班表指派失敗' }, 500);
+    console.error('[Create Employee Shift Error]', error instanceof Error ? error.name : 'UnknownError');
+    return c.json({ success: false, error: '建立班表指派失敗' }, 500);
   }
 });
 

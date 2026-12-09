@@ -99,7 +99,7 @@ describe('Role permissions', () => {
   it.each([
     ['admin', '/api/payroll/salary-records', '/api/admin/tenants'],
     ['manager', '/api/payroll/salary-records', '/api/admin/tenants'],
-    ['vice_manager', '/api/members', '/api/payments'],
+    ['vice_manager', '/api/members', '/api/payroll/salary-records'],
     ['staff', '/api/payments', '/api/payroll/salary-records'],
     ['marketing', '/api/members', '/api/payments'],
     ['hr', '/api/payroll/salary-records', '/api/contracts'],
@@ -147,6 +147,9 @@ describe('Role permissions', () => {
     const token = await getAuthToken();
     await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, TEST_USER_ID));
     try {
+      await db.update(jobTitles).set({ permissionsConfig: {} }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+      expect((await authRequest('/api/members', { token })).status).toBe(403);
+      expect((await authRequest('/api/payments', { token })).status).toBe(403);
       await db.update(jobTitles).set({ permissionsConfig: { payments: { read: true } } }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
       expect((await authRequest('/api/payments', { token })).status).toBe(200);
       await db.update(employees).set({ customPermissions: { payments: { read: false } } }).where(eq(employees.id, TEST_EMPLOYEE_ID));

@@ -2,7 +2,7 @@ import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { localToday } from '../src/utils/report-dates.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { db, branches, tenants, checkIns, contracts, members, bookings, classSessions } from '../src/db/index.js';
+import { db, branches, tenants, checkIns, contracts, members, bookings, classSessions, users, employees } from '../src/db/index.js';
 import { eq, inArray } from 'drizzle-orm';
 import {
   createTestFixtures,
@@ -15,7 +15,7 @@ import {
   TEST_TENANT_ID,
   TEST_PLAN_ID,
   TEST_COUNT_PLAN_ID,
-  TEST_SESSION_ID, TEST_CLASS_ID,
+  TEST_SESSION_ID, TEST_CLASS_ID, TEST_USER_ID, TEST_EMPLOYEE_ID,
 } from './helpers.js';
 
 describe('Check-ins API', () => {
@@ -111,6 +111,24 @@ describe('Check-ins API', () => {
       }
     });
 
+    it.each(['staff', 'vice_manager'] as const)('hides visiting members on a manual %s check-in', async role => {
+      const [branch] = await db.insert(branches).values({ tenantId: TEST_TENANT_ID, code: 'VISITOR', name: 'Other' }).returning();
+      await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+      await db.update(employees).set({ customPermissions: { checkin: { create: true } } }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+      await db.update(members).set({ branchId: branch.id }).where(eq(members.id, TEST_MEMBER_ID));
+      try {
+        const response = await authRequest('/api/check-ins', { token: authToken, method: 'POST',
+          body: JSON.stringify({ branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID }) });
+        expect(response.status).toBe(404);
+        expect(await response.json()).not.toHaveProperty('data');
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+        await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+        await db.update(members).set({ branchId: TEST_BRANCH_ID }).where(eq(members.id, TEST_MEMBER_ID));
+        await db.delete(branches).where(eq(branches.id, branch.id));
+      }
+    });
+
     it('should create check-in for member with active contract', async () => {
       const response = await authRequest('/api/check-ins', {
         method: 'POST',
@@ -128,6 +146,8 @@ describe('Check-ins API', () => {
       expect(data.success).toBe(true);
       expect(data.data.memberId).toBe(TEST_MEMBER_ID);
       expect(data.data.branchId).toBe(TEST_BRANCH_ID);
+      expect(data.data.member).not.toHaveProperty('phone');
+      expect(data.data.member).not.toHaveProperty('email');
     });
 
     it('should return already checked in for same day', async () => {
