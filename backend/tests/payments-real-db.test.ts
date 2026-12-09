@@ -438,7 +438,7 @@ describe('Payments (real DB)', () => {
   it('webhook: an open checkout becomes counted once the gateway completes it', async () => {
     const contractId = await createContract('5000.00', 'ACTIVE');
     const paymentId = await createCheckoutPayment(contractId, '5000.00');
-    expect((await staffPayment(contractId, 0)).status).toBe(201); // recalculates totals
+    expect((await staffPayment(contractId, 0)).status).toBe(400);
 
     expect(await getContract(contractId)).toMatchObject({ paidAmount: '0.00', paymentStatus: 'UNPAID' });
 

@@ -15,6 +15,7 @@ vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('reactive', reactive)
 
 const mockPush = vi.fn()
+vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'admin' }) }))
 vi.stubGlobal('useRouter', () => ({ push: mockPush, back: vi.fn() }))
 vi.stubGlobal('definePageMeta', vi.fn())
 

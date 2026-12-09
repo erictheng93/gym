@@ -113,6 +113,9 @@ const {
   getStatusLabel,
   getSourceLabel
 } = useLeads()
+const { user } = useAuth()
+const canSelectAssignee = computed(() => user.value?.role === 'admin' ||
+  (user.value?.role !== 'marketing' && user.value?.permissions?.employees?.read === true))
 const { fetchAllEmployees } = useEmployees()
 const employees = ref<Awaited<ReturnType<typeof fetchAllEmployees>>>([])
 
@@ -153,7 +156,7 @@ const loadLead = async () => {
 }
 
 onMounted(async () => {
-  await Promise.all([loadLead(), fetchAllEmployees().then(rows => { employees.value = rows })])
+  await Promise.all([loadLead(), canSelectAssignee.value && fetchAllEmployees().then(rows => { employees.value = rows })])
 })
 
 // Update status
@@ -482,7 +485,7 @@ const openAssignModal = () => {
                 <div class="who__name">{{ lead.assignedTo.fullName }}</div>
               </div>
               <span v-else class="muted">尚未指派</span>
-              <button type="button" class="btn btn-secondary btn-small" @click="openAssignModal">
+              <button v-if="canSelectAssignee" type="button" class="btn btn-secondary btn-small" @click="openAssignModal">
                 {{ lead.assignedTo ? '變更負責人' : '指派負責人' }}
               </button>
             </div>

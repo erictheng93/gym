@@ -6,8 +6,7 @@ import { z } from 'zod'
 import { VALIDATION } from '~/constants'
 import type { ApiMember, MemberGender, MemberInput } from '~/composables/useMembers'
 
-// 電話驗證正則表達式
-const phoneRegex = /^\+?[0-9]{8,15}$/
+import { normalizeContactPhone, contactPhonePattern } from '@gym-nexus/shared/utils'
 
 // UUID 驗證正則表達式 (Zod v4 compatible)
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -30,7 +29,8 @@ export const memberBaseSchema = z.object({
   phone: z
     .string()
     .trim()
-    .refine(phone => !phone || phoneRegex.test(phone.replace(/[\s()-]/g, '')), VALIDATION.PHONE_INVALID),
+    .transform(normalizeContactPhone)
+    .refine(phone => !phone || contactPhonePattern.test(phone), VALIDATION.PHONE_INVALID),
 
   email: z
     .string()
@@ -76,7 +76,8 @@ export const memberBaseSchema = z.object({
 
   emergency_phone: z
     .string()
-    .refine(phone => phoneRegex.test(phone.replace(/[\s()-]/g, '')), VALIDATION.PHONE_INVALID)
+    .transform(normalizeContactPhone)
+    .pipe(z.string().regex(contactPhonePattern, VALIDATION.PHONE_INVALID))
     .nullable()
     .optional()
     .or(z.literal('')),

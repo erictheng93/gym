@@ -4,17 +4,12 @@
  */
 
 import { z } from 'zod'
+import { newPasswordSchema } from '@gym-nexus/shared/utils'
 
 // Helper to validate Taiwan mobile numbers (with or without dashes)
 const isValidTaiwanPhone = (val: string) => {
   return /^(?:09|\+?8869)\d{8}$/.test(val.replace(/[\s()-]/g, ''))
 }
-
-// Password requirements
-const newPasswordSchema = z.string()
-  .min(8, '密碼至少需要 8 個字元').max(72, '密碼最多 72 個字元')
-  .regex(/[A-Z]/, '密碼需包含大寫字母').regex(/[a-z]/, '密碼需包含小寫字母')
-  .regex(/[0-9]/, '密碼需包含數字')
 
 /**
  * Account/Password login schema (accepts Email or Phone)

@@ -655,10 +655,10 @@ describe('Payment Routes', () => {
       expect(res.status).toBe(400);
     });
 
-    it('amount 為負數應該返回 400', async () => {
+    it.each([-100, 0, 0.004, '1.011', true])('rejects invalid payment amount %s', async amount => {
       const res = await postPayment({
         ...validBody,
-        amount: -100,
+        amount,
       });
 
       expect(res.status).toBe(400);

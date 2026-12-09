@@ -5,6 +5,10 @@
  */
 
 import { z } from 'zod'
+import { contactPhonePattern, normalizeContactPhone } from '@gym-nexus/shared/utils'
+
+const optionalPhone = z.string().transform(normalizeContactPhone)
+  .pipe(z.literal('').or(z.string().regex(contactPhonePattern, '請輸入有效的電話號碼'))).optional()
 
 // Lead 來源枚舉
 export const LeadSourceEnum = z.enum(['WALK_IN', 'REFERRAL', 'WEBSITE', 'SOCIAL_MEDIA', 'EVENT', 'AD', 'OTHER'])
@@ -21,10 +25,7 @@ export const createLeadSchema = z.object({
     .trim().min(1, '請輸入姓名')
     .max(100, '姓名不能超過 100 個字'),
 
-  phone: z
-    .string({ error: '請輸入電話' })
-    .min(1, '請輸入電話')
-    .refine(phone => /^\+?\d{8,15}$/.test(phone.replace(/[\s()-]/g, '')), '請輸入有效的電話號碼'),
+  phone: optionalPhone,
 
   // The form keeps an empty input as '' and the page omits it from the request
   email: z
@@ -67,10 +68,7 @@ export const updateLeadSchema = z.object({
     .max(100, '姓名不能超過 100 個字')
     .optional(),
 
-  phone: z
-    .string()
-    .refine(phone => /^\+?\d{8,15}$/.test(phone.replace(/[\s()-]/g, '')), '請輸入有效的電話號碼')
-    .optional(),
+  phone: optionalPhone,
 
   email: z
     .string()

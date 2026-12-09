@@ -95,6 +95,7 @@ const MEMBER_CONTRACT_WITH_PLAN_SELECT = {
     id: membershipPlans.id,
     name: membershipPlans.name,
     planType: membershipPlans.planType,
+    includesGroupClasses: membershipPlans.includesGroupClasses,
   },
 };
 
@@ -113,7 +114,7 @@ const createMemberSchema = z.object({
   birthday: z.string().optional().nullable(),
   address: z.string().optional().nullable(),
   emergencyContact: z.string().optional().nullable(),
-  emergencyPhone: z.string().optional().nullable(),
+  emergencyPhone: contactPhoneSchema.or(z.literal('')).nullish(),
   height: z.number().min(50).max(300).optional().nullable(),
   tags: z.array(z.string()).optional(),
   notes: z.string().optional().nullable(),

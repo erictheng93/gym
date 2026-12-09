@@ -83,6 +83,9 @@ const {
   getSourceLabel
 } = useLeads()
 const { branches, fetchBranches } = useBranches()
+const { user } = useAuth()
+const canSelectAssignee = computed(() => user.value?.role === 'admin' ||
+  (user.value?.role !== 'marketing' && user.value?.permissions?.employees?.read === true))
 const { fetchAllEmployees } = useEmployees()
 const employees = ref<Awaited<ReturnType<typeof fetchAllEmployees>>>([])
 const toast = useToast()
@@ -134,7 +137,7 @@ watch(currentPage, () => {
 })
 
 onMounted(async () => {
-  await Promise.all([loadLeads(), fetchBranches(), fetchAllEmployees().then(rows => { employees.value = rows })])
+  await Promise.all([loadLeads(), fetchBranches(), canSelectAssignee.value && fetchAllEmployees().then(rows => { employees.value = rows })])
 })
 
 onBeforeUnmount(() => {
@@ -322,7 +325,7 @@ const confirmAssign = async () => {
           <span>已選擇 <b>{{ count }}</b> 項</span>
           <button type="button" class="ghost" @click="selectedIds = []">清除選擇</button>
           <button type="button" @click="handleExport(true)">匯出</button>
-          <button type="button" @click="openAssignModal">指派</button>
+          <button v-if="canSelectAssignee" type="button" @click="openAssignModal">指派</button>
           <button type="button" class="danger" @click="handleBatchDelete">刪除</button>
         </div>
       </template>

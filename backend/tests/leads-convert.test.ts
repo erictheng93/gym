@@ -72,6 +72,20 @@ describe('POST /api/leads/:id/convert', () => {
     expect(row.convertedAt).not.toBeNull();
   });
 
+  it('converts a lead without a phone', async () => {
+    const [lead] = await db.insert(leads).values({ fullName: 'No phone', branchId: TEST_BRANCH_ID }).returning();
+    try {
+      const response = await convert(lead.id);
+      expect(response.status).toBe(200);
+      const { data } = await response.json();
+      createdMemberIds.push(data.member.id);
+      expect(data.member.phone).toBe('');
+      expect(data.lead.convertedMemberId).toBe(data.member.id);
+    } finally {
+      await db.delete(leads).where(eq(leads.id, lead.id));
+    }
+  });
+
   it('refuses to convert the same lead twice (no second member)', async () => {
     const before = await db.select({ id: members.id }).from(members).where(eq(members.phone, '0911000001'));
 

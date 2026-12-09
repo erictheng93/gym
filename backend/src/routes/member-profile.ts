@@ -1,5 +1,5 @@
 import { phoneLogIdentifier } from '../services/member-jwt.js';
-import { claimMemberPhone, isPhoneTakenError, mobilePhoneSchema, phoneTakenByOther } from '../services/member-phone.js';
+import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, mobilePhoneSchema, phoneTakenByOther } from '../services/member-phone.js';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -52,7 +52,7 @@ const updateProfileSchema = z.object({
   birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD').optional(),
   address: z.string().max(500).optional(),
   emergencyContact: z.string().max(100).optional(),
-  emergencyPhone: z.string().regex(/^0\d{8,9}$/, '請輸入有效的電話號碼').optional().or(z.literal('')),
+  emergencyPhone: contactPhoneSchema.optional().or(z.literal('')),
   height: z.number().min(50).max(250).optional(),
 });
 
@@ -88,7 +88,7 @@ const completeProfileSchema =z.object({
   birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD').optional(),
   gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
   emergencyContact: z.string().max(100).optional(),
-  emergencyPhone: z.string().regex(/^0\d{8,9}$/, '請輸入有效的電話號碼').optional(),
+  emergencyPhone: contactPhoneSchema.optional(),
 });
 
 const MEMBER_PROFILE_FULL_SELECT = {

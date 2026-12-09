@@ -100,7 +100,7 @@ describe('Member complete-profile phone verification', () => {
       gender: 'FEMALE',
       birthday: '1990-01-02',
       emergencyContact: 'Mom',
-      emergencyPhone: '0911222333',
+      emergencyPhone: '(02) 2345-6789',
     });
 
     expect(res.status).toBe(200);
@@ -108,6 +108,8 @@ describe('Member complete-profile phone verification', () => {
     expect(json.success).toBe(true);
     expect(json.data.member).toMatchObject({ phone: FREE_PHONE, fullName: 'Verified Member', gender: 'FEMALE' });
     expect(await memberPhone()).toBe(FREE_PHONE);
+    const [member] = await db.select({ emergencyPhone: members.emergencyPhone }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+    expect(member?.emergencyPhone).toBe('0223456789');
   });
 
   it('rejects a wrong code and leaves the phone unchanged', async () => {

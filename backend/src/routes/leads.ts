@@ -428,8 +428,7 @@ app.post('/:id/convert', async (c) => {
     return c.json({ success: false, error: '此潛在客戶已轉換' }, 400);
   }
 
-  // Ensure phone is provided for member creation
-  const parsedPhone = contactPhoneSchema.safeParse(lead.phone);
+  const parsedPhone = z.literal('').or(contactPhoneSchema).safeParse(lead.phone ?? '');
   if (!parsedPhone.success) {
     return c.json({ success: false, error: '需要有效的電話號碼才能轉換為會員' }, 400);
   }
@@ -442,7 +441,7 @@ app.post('/:id/convert', async (c) => {
   // that is still unconverted, so a concurrent second convert rolls back its member.
   const newMember = await db.transaction(async (tx) => {
     const phone = parsedPhone.data;
-    await claimMemberPhone(tx, tenantId, phone);
+    if (phone) await claimMemberPhone(tx, tenantId, phone);
     const [member] = await tx.insert(members).values({
       fullName,
       phone,

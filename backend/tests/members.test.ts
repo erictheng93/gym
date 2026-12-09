@@ -113,6 +113,7 @@ describe('Members API', () => {
       const newMember = {
         fullName: 'New Test Member',
         phone: '0987654321',
+        emergencyPhone: '+886-911-234-567',
         email: 'newmember@test.test',
         branchId: TEST_BRANCH_ID,
         memberStatus: 'ACTIVE',
@@ -131,10 +132,11 @@ describe('Members API', () => {
       expect(data.success).toBe(true);
       expect(data.data.fullName).toBe(newMember.fullName);
       expect(data.data.phone).toBe(newMember.phone);
+      expect(data.data.emergencyPhone).toBe('0911234567');
       expect(data.data.memberCode).toBeTruthy(); // Auto-generated
     });
 
-    it.each(['+886', '886'])('rejects another member claiming the same phone with %s', async prefix => {
+    it.each(['+886', '886', '+8860', '00886'])('rejects another member claiming the same phone with %s', async prefix => {
       const [own] = await db.select({ phone: members.phone }).from(members).where(eq(members.id, TEST_MEMBER_ID));
       const formatted = own.phone.replace(/[- ]/g, '').replace(/^0(9\d{2})(\d{3})(\d{3})$/, prefix + ' $1-$2-$3');
       const create = await authRequest('/api/members', {
@@ -146,11 +148,19 @@ describe('Members API', () => {
       expect((await result.json()).data).toEqual(expect.arrayContaining([expect.objectContaining({ id: TEST_MEMBER_ID })]));
     });
 
-    it.each(['+886 912 345 678', '886912345678'])('rejects duplicate %s on direct database writes', async phone => {
+    it.each(['+886 912 345 678', '886912345678', '00886912345678', '+8860912345678'])('rejects duplicate %s on direct database writes', async phone => {
       await expect(db.insert(members).values({
         fullName: 'Database phone check', memberCode: 'DB-PHONE-TEST',
         phone, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, joinDate: '2020-01-01',
       })).rejects.toMatchObject({ cause: { code: '23505', constraint_name: 'members_tenant_normalized_phone_uidx' } });
+    });
+
+    it('rejects an overlong Taiwan mobile in both the API and the database', async () => {
+      const data = { phone: '+8869123456780', fullName: 'Malformed mobile', branchId: TEST_BRANCH_ID };
+      const response = await authRequest('/api/members', { method: 'POST', token: authToken, body: JSON.stringify(data) });
+      expect(response.status).toBe(400);
+      await expect(db.insert(members).values({ ...data, memberCode: 'DB-INVALID-MOBILE', tenantId: TEST_TENANT_ID, joinDate: '2020-01-01' }))
+        .rejects.toMatchObject({ cause: { constraint_name: 'members_phone_valid_tw_mobile' } });
     });
 
     it('allows multiple members without a phone while rejecting malformed nonempty values', async () => {

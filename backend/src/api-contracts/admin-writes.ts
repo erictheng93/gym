@@ -1,9 +1,13 @@
 import { z } from 'zod';
 
+export const paymentAmountSchema = z.union([z.string(), z.number()]).transform(Number).pipe(
+  z.number().positive().max(99_999_999.99).multipleOf(0.01),
+);
+
 export const createPaymentSchema = z.object({
   contractId: z.string().uuid().optional().nullable(),
   memberId: z.string().uuid(),
-  amount: z.coerce.number().min(0),
+  amount: paymentAmountSchema,
   paymentMethod: z.enum(['CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'BANK_TRANSFER', 'LINE_PAY', 'OTHER']),
   paymentType: z.enum(['INCOME', 'REFUND']).default('INCOME'),
   branchId: z.string().uuid(),

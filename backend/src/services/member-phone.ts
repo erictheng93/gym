@@ -8,7 +8,7 @@ import { normalizeMemberPhone } from '../utils/phone.js';
 export { normalizeMemberPhone };
 export const normalizedPhoneColumn = members.normalizedPhone;
 export const contactPhoneSchema = z.string().max(50).transform(normalizeMemberPhone)
-  .pipe(z.string().regex(/^\+?\d{8,15}$/, '請輸入有效的電話號碼'));
+  .pipe(z.string().regex(/^(?!(?:\+|00)?8860?9)\+?\d{8,15}$/, '請輸入有效的電話號碼'));
 export const mobilePhoneSchema = z.string().max(50).transform(normalizeMemberPhone)
   .pipe(z.string().regex(/^09[0-9]{8}$/, '請輸入有效的手機號碼'));
 

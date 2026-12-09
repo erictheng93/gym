@@ -28,6 +28,9 @@ definePageMeta({
 const router = useRouter()
 const { createLead } = useLeads()
 const { branches, fetchBranches } = useBranches()
+const { user } = useAuth()
+const canSelectAssignee = computed(() => user.value?.role === 'admin' ||
+  (user.value?.role !== 'marketing' && user.value?.permissions?.employees?.read === true))
 const { fetchAllEmployees } = useEmployees()
 const employees = ref<Awaited<ReturnType<typeof fetchAllEmployees>>>([])
 
@@ -68,7 +71,7 @@ const assigneeLabel = computed(() => employeeOptions.value.find(o => o.value ===
 
 // Initial load
 onMounted(async () => {
-  await Promise.all([fetchBranches(), fetchAllEmployees().then(rows => { employees.value = rows })])
+  await Promise.all([fetchBranches(), canSelectAssignee.value && fetchAllEmployees().then(rows => { employees.value = rows })])
   const firstBranch = branches.value[0]
   if (firstBranch && !form.branchId) {
     form.branchId = firstBranch.id
@@ -122,11 +125,11 @@ const handleSubmit = async () => {
           <p class="form-section__desc">姓名、電話與所屬分店為必填，其餘可稍後補齊。</p>
           <div class="form-grid">
             <FormInput v-model="form.fullName" label="姓名" placeholder="請輸入姓名" :required="true" :error="errors.fullName" />
-            <FormInput v-model="form.phone" label="電話" type="tel" placeholder="0912-345-678" :required="true" :error="errors.phone" />
+            <FormInput v-model="form.phone" label="電話" type="tel" placeholder="0912-345-678" :error="errors.phone" />
             <FormInput v-model="form.email" label="Email" type="email" placeholder="email@example.com" :error="errors.email" />
             <FormSelect v-model="form.source" label="來源" :options="sourceOptions" :required="true" />
             <FormSelect v-model="form.branchId" label="分店" :options="branchOptions" placeholder="請選擇分店" :required="true" :error="errors.branchId" />
-            <FormSelect v-model="form.assignedToId" label="負責人" :options="employeeOptions" placeholder="選擇負責人（可選）" allow-empty />
+            <FormSelect v-if="canSelectAssignee" v-model="form.assignedToId" label="負責人" :options="employeeOptions" placeholder="選擇負責人（可選）" allow-empty />
           </div>
         </section>
 

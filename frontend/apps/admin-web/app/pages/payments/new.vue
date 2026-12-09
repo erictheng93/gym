@@ -61,7 +61,7 @@ const selectedMember = computed(() => (members.value as MemberOption[]).find(m =
 const availableContracts = computed(() => memberContracts.value.filter(contract =>
   contract.status === 'ACTIVE' && (form.paymentType === 'REFUND' || contract.paidAmount < contract.totalAmount)))
 const selectedContract = computed(() => availableContracts.value.find(c => c.id === form.contractId))
-const remainingAmount = (c: PayableContract) => Math.max(c.totalAmount - c.paidAmount, 0)
+const remainingAmount = (c: PayableContract) => Math.max(Math.round(c.totalAmount * 100) - Math.round(c.paidAmount * 100), 0) / 100
 
 const loadMemberContracts = async (memberId: string) => {
   const rows = memberId ? await fetchMemberContracts(memberId) : []
@@ -117,7 +117,8 @@ const handleSubmit = async () => {
     contractId: [required(PAGES.PAYMENTS.ERROR_SELECT_CONTRACT)],
     amount: [
       positive(PAGES.PAYMENTS.ERROR_AMOUNT_POSITIVE),
-      between(1, 10000000, '金額需介於 1 至 10,000,000 之間')
+      between(0.01, 99_999_999.99, '金額需介於 0.01 至 99,999,999.99 之間'),
+      value => Number(value) === Number(Number(value).toFixed(2)) ? undefined : '金額最多兩位小數'
     ],
     paymentDate: [
       required(PAGES.PAYMENTS.ERROR_SELECT_DATE),
@@ -260,7 +261,8 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
               type="number"
               :class="{ 'input--invalid': errors.amount }"
               placeholder="0"
-              min="0"
+              min="0.01"
+              step="0.01"
               aria-label="金額"
             >
           </div>

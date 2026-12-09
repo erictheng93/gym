@@ -4,9 +4,9 @@ import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../
 import { addDays, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
-import { createContractSchema } from '../api-contracts/admin-writes.js';
+import { createContractSchema, paymentAmountSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
-import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classes, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
+import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
 import { eq, and, or, desc, asc, sql, inArray, ilike, gte, isNull } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
@@ -757,7 +757,7 @@ const CANCELLABLE_STATUSES: ReadonlyArray<typeof CONTRACT_STATUS[number]> = ['DR
 const cancelContractSchema = z.object({
   reason: z.string().trim().max(200).optional(),
   refund: z.object({
-    amount: z.coerce.number().positive().max(99_999_999.99),
+    amount: paymentAmountSchema,
     paymentMethod: z.enum(PAYMENT_METHOD),
   }).optional().nullable(),
 });
@@ -985,7 +985,7 @@ const INELIGIBLE_RECIPIENT_STATUSES: ReadonlyArray<string> = ['BANNED', 'SUSPEND
 
 const transferContractSchema = z.object({
   toMemberId: z.string().uuid(),
-  fee: z.coerce.number().positive().max(99_999_999.99).optional().nullable(),
+  fee: paymentAmountSchema.optional().nullable(),
   paymentMethod: z.enum(PAYMENT_METHOD).optional(),
   reason: z.string().trim().max(200).optional(),
 }).refine((d) => !d.fee || !!d.paymentMethod, {
@@ -1039,9 +1039,8 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     // ponytail: today only, the window the front desk can still settle; older unmarked bookings do not block.
     const [unsettled] = await tx.select({ id: bookings.id }).from(bookings)
       .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
-      .innerJoin(classes, eq(classes.id, classSessions.classId))
       .where(and(eq(bookings.contractId, id), eq(bookings.bookingStatus, 'CONFIRMED'),
-        eq(classSessions.sessionStatus, 'SCHEDULED'), eq(classSessions.sessionDate, today), eq(classes.requiresCount, true),
+        eq(classSessions.sessionStatus, 'SCHEDULED'), eq(classSessions.sessionDate, today),
         sql`(${classSessions.sessionDate} + ${classSessions.startTime}) at time zone 'Asia/Taipei' <= now()`))
       .limit(1);
     if (unsettled) {
