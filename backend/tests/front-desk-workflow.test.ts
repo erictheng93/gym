@@ -112,7 +112,8 @@ it.each([['staff', 'FRONT'], ['manager', 'MGR'], ['vice_manager', 'AMGR']] as co
   const path = '/api/bookings/' + (await result.json()).data.id;
   expect((await api.post(path + '/cancel', { reason: '行程調整' })).status).toBe(200);
   expect((await (await api.get(path)).json()).data.bookingStatus).toBe('CANCELLED');
-  expect((await api.post('/api/classes', {})).status).toBe(403);
+  // Decision 43: only the store manager may write classes, so its empty body reaches validation.
+  expect((await api.post('/api/classes', {})).status).toBe(role === 'manager' ? 400 : 403);
 });
 
 it.each([['staff', 'FRONT', 403, '00:00'], ['manager', 'MGR', 200, '00:01'], ['vice_manager', 'AMGR', 200, '00:02']] as const)(
@@ -128,6 +129,18 @@ it.each([['staff', 'FRONT', 403, '00:00'], ['manager', 'MGR', 200, '00:01'], ['v
     expect((await api.post(path + '/attend', { attended: true })).status).toBe(expected);
     expect((await (await api.get(path)).json()).data.bookingStatus).toBe(expected === 200 ? 'ATTENDED' : 'CONFIRMED');
   });
+
+it('store manager creates and edits plans and classes although the manager title only reads them', async () => {
+  await useRole('manager', 'MGR');
+  const plan = await api.post('/api/membership-plans', { name: '店長方案', code: 'MGR-PLAN', planType: 'TIME_BASED', durationMonths: 1, price: 1000 });
+  expect(plan.status).toBe(201);
+  expect((await api.patch('/api/membership-plans/' + (await plan.json()).data.id, { price: 900 })).status).toBe(200);
+  const created = await api.post('/api/classes', { name: '店長課程', branchId: TEST_BRANCH_ID });
+  expect(created.status).toBe(201);
+  expect((await api.patch('/api/classes/' + (await created.json()).data.id, { maxCapacity: 12 })).status).toBe(200);
+  await useRole('vice_manager', 'AMGR');
+  expect((await api.post('/api/membership-plans', { name: '副店長方案', code: 'AMGR-PLAN', planType: 'TIME_BASED', durationMonths: 1, price: 1000 })).status).toBe(403);
+});
 
 it('only authorized senders can notify recipients in the selected branch and tenant', async () => {
   const send = (target: object) => api.post('/api/notifications', {

@@ -48,6 +48,8 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
   if (coach && !scopedModules.coach!.includes(resource)) return deny();
   if ((coach || user.role === 'staff') && ['branches', 'employees', 'job-titles', 'coupons', 'membership-plans', 'classes'].includes(resource) && !read) return deny();
   if (!['members', 'contracts', 'payments', 'plans', 'employees', 'branches', 'checkin', 'hr', 'reports', 'classes'].includes(module)) return next();
+  // Decision 43: store managers administer plans and classes whatever their job title's policy says.
+  if (user.role === 'manager' && ['membership-plans', 'classes'].includes(resource)) return next();
 
   const config = employee?.custom ?? employee?.defaults;
   const policy = config && typeof config === 'object' && !Array.isArray(config)
