@@ -80,7 +80,7 @@
 
 ### 1. 多租戶架構 (Multi-Tenancy)
 - 支援總部 (HEADQUARTER) 與分店 (BRANCH) 多層級架構。
-- 透過 `tenantContextMiddleware` 與 `branch_id` 自動隔離資料與報表。
+- 透過 `tenantMiddleware` 與 `branch_id` 自動隔離資料與報表。
 
 ### 2. 會員全生命週期 CRM
 - 會員狀態自動化：合約生效/暫停/過期自動連動會員權限。
@@ -105,8 +105,8 @@
 - **金流 Webhook 冪等性與 Transaction 事務**：確保每筆第三方支付通知僅入帳一次，更新收款與合約啟動全程包裹於資料庫交易內。
 - **離線同步 FIFO 順序佇列**：解決離線資料同步時先建後修的依賴亂序問題。
 - **防踩踏單飛互斥鎖 (Token Stampede Mutex)**：多 API 同時觸發 401 時自動合併 Refresh 請求，保護使用者 Session 不被重複輪換作廢。
-- **櫃檯簽到遠端搜尋與防抖取消**：250ms 防抖搜尋結合 `AbortController`，防止快速輸入時過時回應覆蓋最新結果。
-- **資料庫複合索引優化**：針對 `check_ins` (`member_id, check_in_time`) 與 `payments` (`branch_id, type, payment_date`) 建立專屬複合索引。
+- **櫃檯簽到遠端搜尋與防抖**：300ms 防抖搜尋並以請求序號丟棄較舊的回應，防止快速輸入時過時回應覆蓋最新結果。
+- **資料庫複合索引優化**：針對 `check_ins` (`member_id, check_in_time`) 與 `payments` (`branch_id, payment_date`、`payment_date, type`) 建立專屬複合索引。
 
 ---
 
@@ -145,9 +145,12 @@ gym/
 │
 ├── hr-service/                 # 人資 API 服務 (Express, bun)
 ├── .github/workflows/          # CI 與 CodeQL
+├── docker-compose.yml          # 資料庫 + API 容器（建置路徑 ./backend）
+├── docker-compose.prod.yml     # 正式環境覆寫設定（cloudflared 等）
 ├── docs/                       # 系統技術文件、設計系統與 design-preview 對照稿
 ├── scripts/                    # check.sh（Claude Code 編輯後自動檢查）與舊版工具腳本
 ├── CLAUDE.md                   # AI 助理開發指南與指令總覽
+├── PRD.md                      # 產品需求文件
 └── README.md                   # 本文件
 ```
 
@@ -286,7 +289,7 @@ bun run lint           # ESLint 程式碼品質檢查
 ### 端到端自動化測試 (Playwright E2E)
 ```bash
 cd frontend
-# 執行所有 E2E 測試 (涵蓋登入、合約、付款、人資、跨店作業等流程)
+# 執行所有 E2E 測試 (admin：登入、會員、頁面冒煙、戰情室、BI 報表、櫃檯簽到；另含 member-app 與 coach-app 流程)
 bun run test:e2e
 
 # 啟動 Playwright UI 互動介面
@@ -310,6 +313,7 @@ bun run lighthouse:member
 |-----|------|
 | `backend` | PostGIS 17 測試資料庫、`bun install --frozen-lockfile`、Lint、`tsc`、Schema 推播、全套測試 |
 | `frontend` | Lint、三端 App 型別檢查、全套測試、正式建置 |
+| `e2e` | 僅 Pull Request 執行：依 admin-web / coach-app / member-app 分別啟動後端與 Seed 資料並跑 Playwright |
 | `hr-service` | `hr-business-logic` 建置與測試、hr-service 型別檢查與測試 |
 | `docker` | 建置兩個正式映像並啟動，確認健康檢查端點回應 |
 
