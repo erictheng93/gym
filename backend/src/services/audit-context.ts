@@ -20,7 +20,7 @@ export interface AuditContext {
   userAgent?: string;
   method?: string;
   path?: string;
-  metadata?: { source: string };
+  metadata?: { source?: string; reason?: string };
   revertsOperationId?: string;
 }
 
@@ -67,6 +67,13 @@ export const auditMiddleware: MiddlewareHandler = (request, next) => {
     userAgent: request.req.header('user-agent')?.slice(0, 512), method: request.req.method, path: request.req.path,
   } }, process.env.NODE_ENV === 'test' ? () => checkForUnscopedWrites(request, next) : next);
 };
+
+export function withRevertContext<T>(id: string, reason: string, fn: (operationId: string) => Promise<T>) {
+  const parent = auditContext();
+  if (!parent) throw new Error('Missing audit context');
+  return storage.run({ context: { ...parent, revertsOperationId: id, metadata: { ...parent.metadata, reason } } },
+    () => fn(parent.operationId));
+}
 
 export function runAsSystem<T>(source: string, fn: () => Promise<T>, extra?: { revertsOperationId?: string }): Promise<T> {
   const parent = storage.getStore()?.context;
@@ -128,12 +135,16 @@ export function auditLoginFailure(resourceType: LoginResource): MiddlewareHandle
     const target = c.get('auditLoginTarget');
     const body = await c.req.json<Record<string, unknown>>().catch(() => null);
     const identifier = body?.email ?? body?.account ?? body?.identifier;
-    const emailHash = typeof identifier === 'string' && identifier.includes('@')
-      ? createHash('sha256').update(identifier.trim().toLowerCase()).digest('hex').slice(0, 8) : undefined;
-    await writeAuthenticationEvent({ action: 'login_failed', resourceType, resourceId: target?.id,
-      tenantId: target?.tenantId ?? null, branchId: target?.branchId, actor: { actorType: 'anonymous' },
-      severity: 'warning', metadata: { emailHash } });
+    await recordLoginFailure(resourceType,identifier,target);
   };
+}
+
+export async function recordLoginFailure(resourceType: LoginResource, identifier: unknown, target?: LoginTarget) {
+  const emailHash = typeof identifier === 'string' && identifier.includes('@')
+    ? createHash('sha256').update(identifier.trim().toLowerCase()).digest('hex').slice(0, 8) : undefined;
+  await writeAuthenticationEvent({ action: 'login_failed', resourceType, resourceId: target?.id,
+    tenantId: target?.tenantId ?? null, branchId: target?.branchId, actor: { actorType: 'anonymous' },
+    severity: 'warning', metadata: { emailHash } });
 }
 
 export function recordAuthentication(action: 'login' | 'logout', resourceType: LoginResource, target: LoginTarget) {

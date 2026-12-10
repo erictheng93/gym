@@ -22,6 +22,9 @@ async function operation(rows: Partial<Row>[]) {
 }
 const page = (token: string, query = '') => authRequest(base + '?userId=' + marker + query, { token });
 const detail = (token: string, id: string) => authRequest(base + '/operations/' + id, { token });
+const revert = (token: string, id: string) => authRequest(base + '/operations/' + id + '/revert', {
+  token, method: 'POST', body: JSON.stringify({ reason: '訂正' })
+});
 beforeAll(async () => {
   await createTestFixtures();
   admin = await getAuthToken();
@@ -46,6 +49,9 @@ it('scopes summaries, filters and detail to visible rows and denies a partial re
   expect((await page(staff)).status).toBe(403);
   expect((await detail(admin, foreign)).status).toBe(404);
   expect((await detail(manager, unowned)).status).toBe(404);
+  expect((await revert(manager, mixed)).status).toBe(400);
+  expect((await revert(staff, mixed)).status).toBe(403);
+  expect((await revert(admin, foreign)).status).toBe(404);
   const list = await (await page(manager)).json();
   expect(list.data.map((o: { operationId: string }) => o.operationId).sort()).toEqual([mixed, shared].sort());
   expect((await (await page(manager, '&resourceType=salary_records')).json()).data).toEqual([]);
@@ -90,7 +96,7 @@ it('classifies generic, dedicated, redacted, reverted and legacy operations', as
   const redacted = await operation([{ metadata: { redacted: ['id_number'] } }]);
   const legacy = randomUUID();
   await operation([{ operationId: null, id: legacy }]);
-  for (const [id, mode] of [[generic, 'generic'], [payment, 'void_payment'], [pause, 'resume_contract'], [redacted, null], [legacy, null]] as const) {
+  for (const [id, mode] of [[generic, 'generic'], [payment, 'void_payment'], [pause, null], [redacted, null], [legacy, null]] as const) {
     const body = await (await detail(admin, id)).json();
     expect(body.operation.legacy).toBe(id === legacy);
     expect(body.revert).toMatchObject({ revertible: Boolean(mode), mode });
@@ -119,6 +125,7 @@ it('redacts historical snapshots and rejects mixed-tenant or gateway operations'
     resourceType: 'payments', action: 'create', requestMethod: 'POST', requestPath: '/api/payments',
     newValues: { type: 'INCOME', receipt_no: 'gateway-receipt' }
   }]);
+  expect((await revert(admin, gateway)).status).toBe(400);
   expect((await (await detail(admin, gateway)).json()).revert.revertible).toBe(false);
 });
 
@@ -128,6 +135,7 @@ it('requires manual handling when the contract already has a completed refund', 
   const [refund] = await db.insert(payments).values({ tenantId, branchId, contractId: TEST_CONTRACT_ID,
     memberId: TEST_MEMBER_ID, type: 'REFUND', paymentMethod: 'CASH', amount: '-1' }).returning({ id: payments.id });
   try {
+    expect((await revert(admin, id)).status).toBe(400);
     expect((await (await detail(admin, id)).json()).revert).toEqual({ revertible: false, mode: null, reason: '已有退款紀錄' });
   } finally {
     await db.delete(payments).where(eq(payments.id, refund.id));

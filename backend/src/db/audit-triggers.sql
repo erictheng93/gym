@@ -48,11 +48,11 @@ BEGIN
     WHERE coalesce(after_row, before_row) ? k
       AND (TG_OP <> 'INSERT' OR nullif(after_row->>k, '') IS NOT NULL);
   INSERT INTO public.audit_logs (
-    action, resource_type, resource_id, old_values, new_values,
+    created_at, action, resource_type, resource_id, old_values, new_values,
     operation_id, reverts_operation_id, actor_type, severity, tenant_id, branch_id,
     user_id, employee_id, ip_address, user_agent, request_method, request_path, metadata
   ) VALUES (
-    CASE TG_OP WHEN 'INSERT' THEN 'create' WHEN 'UPDATE' THEN 'update' ELSE 'delete' END,
+    clock_timestamp(), CASE TG_OP WHEN 'INSERT' THEN 'create' WHEN 'UPDATE' THEN 'update' ELSE 'delete' END,
     TG_TABLE_NAME, (identity_row->>'id')::uuid, before_row - redact, after_row - redact,
     coalesce(public.audit_context_uuid(ctx->>'operationId'), md5(txid_current()::text)::uuid),
     public.audit_context_uuid(ctx->>'revertsOperationId'), actor,

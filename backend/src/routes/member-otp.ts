@@ -1,4 +1,4 @@
-import { auditLoginFailure, recordAuthentication } from '../services/audit-context.js';
+import { auditLoginFailure, recordAuthentication, recordLoginFailure } from '../services/audit-context.js';
 import { mobilePhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
 import { normalizedPhoneSql } from '../utils/phone.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
@@ -370,6 +370,10 @@ app.post(
     ));
 
     if (!result.ok) {
+      if (result.failure.code === 'WRONG_CODE' || result.failure.code === 'MAX_ATTEMPTS') {
+        const matches = await findLoginMembers(type, identifier, tenantSlug).catch(() => []);
+        await recordLoginFailure('members', identifier, matches.length === 1 ? matches[0] : undefined);
+      }
       return c.json({ success: false, ...result.failure }, 400);
     }
 

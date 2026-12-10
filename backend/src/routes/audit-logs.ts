@@ -1,7 +1,9 @@
+import { applyRevert, currentRevertState, revertMode, RevertError } from '../services/audit-revert.js';
+import { withRevertContext } from '../services/audit-context.js';
 import { Hono, type Context } from 'hono';
 import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { auditLogs, db, payments } from '../db/index.js';
+import { auditLogs, db } from '../db/index.js';
 import { AUDITED_TABLES } from '../db/audit-tables.js';
 import { requireRole, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
@@ -133,8 +135,6 @@ app.get('/', async c => {
   });
 });
 
-const GENERIC_REVERT_TABLES = new Set(['members', 'leads', 'membership_plans', 'classes', 'class_schedules', 'class_sessions',
-  'coupons', 'campaigns', 'branches', 'shift_schedules', 'employee_shifts', 'revenue_targets', 'kpi_templates', 'branch_notification_config']);
 type Change = typeof auditLogs.$inferSelect;
 // Older immutable snapshots can predate a table's current redaction policy.
 function redactSnapshot(change: Change): Change {
@@ -156,25 +156,18 @@ function redactSnapshot(change: Change): Change {
   return { ...change, oldValues, newValues, metadata: { ...metadata, redacted: [...redacted] } };
 }
 
-export function revertMode(changes: Change[], operation: { legacy: boolean; reverted: boolean; partial: boolean; refunded: boolean }) {
-  const deny = (reason: string) => ({ revertible: false, mode: null, reason });
-  const allow = (mode: 'generic' | 'void_payment' | 'resume_contract') => ({ revertible: true, mode, reason: null });
-  if (operation.partial) return deny('含有其他分店或受限資料的變更');
-  if (operation.legacy) return deny('舊格式紀錄無法還原');
-  if (operation.reverted) return deny('這次操作已被還原');
-  if (changes.some(r => r.revertsOperationId)) return deny('還原操作無法再次還原');
-  if (changes.some(r => !r.resourceId || (r.metadata as { redacted?: string[] } | null)?.redacted?.length)) return deny('缺少還原所需的原始值');
-  if (changes.length && changes.every(r => GENERIC_REVERT_TABLES.has(r.resourceType) && ['update', 'delete'].includes(r.action))) return allow('generic');
-  if (changes.every(r => r.actorType === 'staff' && r.requestMethod === 'POST')) {
-    const income = changes.find(r => r.resourceType === 'payments' && r.action === 'create');
-    const values = income?.newValues as { type?: string; receipt_no?: string } | null;
-    if (changes.every(r => r.requestPath === '/api/payments') && values?.type === 'INCOME' && !values.receipt_no) {
-      return operation.refunded ? deny('已有退款紀錄') : allow('void_payment');
-    }
-    const paused = changes.find(r => r.resourceType === 'contracts' && r.action === 'update' && (r.newValues as { status?: string })?.status === 'PAUSED');
-    if (paused && changes.every(r => r.requestPath === '/api/contracts/' + paused.resourceId + '/pause')) return allow('resume_contract');
-  }
-  return deny('此操作無法自動還原');
+async function readOperation(tx: DbTransaction, id: string, tenant: string, scope: SQL, lock: boolean) {
+  const sameOperation = or(eq(auditLogs.operationId, id), and(isNull(auditLogs.operationId), eq(auditLogs.id, id)))!;
+  const visible = and(scope, sameOperation)!;
+  const [operation] = await summaries(tx, visible, tenant, undefined, sql`true`, 1);
+  if (!operation) throw new RevertError(404, '找不到操作紀錄');
+  const records = await tx.select().from(auditLogs).where(visible).orderBy(auditLogs.createdAt, sql`ctid`);
+  const changes = records.map(redactSnapshot);
+  const [hidden] = await tx.select({ id: auditLogs.id }).from(auditLogs)
+    .where(and(sameOperation, sql`(${scope}) is not true`)).limit(1);
+  const state = await currentRevertState(tx, changes, tenant, lock);
+  const revert = revertMode(changes, { ...operation, partial: !!hidden, ...state });
+  return { operation, changes, revert };
 }
 
 app.get('/operations/:operationId', async c => {
@@ -183,19 +176,7 @@ app.get('/operations/:operationId', async c => {
   const tenant = c.get('tenantId')!;
   const scope = await visibleScope(c);
   return db.transaction(async tx => {
-    const sameOperation = or(eq(auditLogs.operationId, id), and(isNull(auditLogs.operationId), eq(auditLogs.id, id)))!;
-    const visible = and(scope, sameOperation)!;
-    const [operation] = await summaries(tx, visible, tenant, undefined, sql`true`, 1);
-    if (!operation) return c.json({ error: '找不到操作紀錄' }, 404);
-    const records = await tx.select().from(auditLogs).where(visible).orderBy(auditLogs.createdAt, auditLogs.id);
-    const changes = records.map(redactSnapshot);
-    const [hidden] = await tx.select({ id: auditLogs.id }).from(auditLogs)
-      .where(and(sameOperation, sql`(${scope}) is not true`)).limit(1);
-    const income = changes.find(r => r.resourceType === 'payments' && r.action === 'create');
-    const contractId = (income?.newValues as { contract_id?: string } | null)?.contract_id;
-    const refunds = contractId && uuid.safeParse(contractId).success ? await tx.select({ id: payments.id }).from(payments)
-      .where(and(eq(payments.tenantId, tenant), eq(payments.contractId, contractId), eq(payments.type, 'REFUND'), eq(payments.status, 'COMPLETED'))).limit(1) : [];
-    const revert = revertMode(changes, { ...operation, partial: !!hidden, refunded: !!refunds.length });
+    const { operation, changes, revert } = await readOperation(tx, id, tenant, scope, false);
     return c.json({
       operation, changes: changes.map(r => ({
         id: r.id, action: r.action, resourceType: r.resourceType,
@@ -204,5 +185,33 @@ app.get('/operations/:operationId', async c => {
       })), revert
     });
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+});
+app.post('/operations/:operationId/revert', async c => {
+  const id = c.req.param('operationId');
+  const body = z.object({ reason: z.string().trim().min(1) }).safeParse(await c.req.json().catch(() => null));
+  if (!uuid.safeParse(id).success || !body.success) return c.json({ error: '操作編號無效或未填寫還原原因' }, 400);
+  const scope = await visibleScope(c);
+  const tenant = c.get('tenantId')!;
+  const branches = await getStaffBranchIds(c);
+  return withRevertContext(id, body.data.reason, operationId => db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id.toLowerCase()}, 0))`);
+    const { operation, changes, revert } = await readOperation(tx, id, tenant, scope, true);
+    if (operation.reverted) throw new RevertError(409, '這次操作已被還原');
+    if (!revert.mode) throw new RevertError(400, revert.reason!);
+    await applyRevert(tx, changes.reverse(), revert.mode, tenant, branches, c.get('user')!.employeeId);
+    // Restoring historical ownership or a cascade must not write outside today's scope.
+    const produced = await tx.select({
+      visible: sql<boolean>`(${scope}) is true and
+      (branch_id is null or exists (select 1 from branches b where b.id=audit_logs.branch_id and b.tenant_id=${tenant}))`
+    }).from(auditLogs)
+      .where(eq(auditLogs.operationId, operationId));
+    if (!produced.length || produced.some(row => !row.visible)) throw new RevertError(409, '還原後的資料不在可操作範圍');
+    return c.json({ operationId });
+  }));
+});
+
+app.onError((error, c) => {
+  if (error instanceof RevertError) return c.json({ error: error.message, ...(error.status === 409 && { conflicts: error.conflicts }) }, error.status);
+  throw error;
 });
 export default app;

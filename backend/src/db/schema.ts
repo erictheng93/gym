@@ -38,7 +38,7 @@ export const PAYMENT_TYPE = ['INCOME', 'REFUND'] as const;
 // payments.status: gateway checkout rows start PENDING and become COMPLETED when the
 // gateway confirms (webhook) or FAILED when the checkout expires / cannot be created.
 // Staff-entered payments and refunds are COMPLETED. Only COMPLETED rows count as paid.
-export const PAYMENT_RECORD_STATUS = ['PENDING', 'COMPLETED', 'FAILED'] as const;
+export const PAYMENT_RECORD_STATUS = ['PENDING', 'COMPLETED', 'FAILED', 'VOIDED'] as const;
 export const LEAVE_TYPE = ['ANNUAL', 'SICK', 'PERSONAL', 'MATERNITY', 'BEREAVEMENT', 'OTHER'] as const;
 export const LEAVE_STATUS = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
 export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'CLASS_REFUND', 'EXPIRE', 'RENEWAL'] as const;

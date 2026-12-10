@@ -4,7 +4,7 @@ import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { createPaymentSchema } from '../api-contracts/admin-writes.js';
-import { db, payments, contracts, members, contractLogs } from '../db/index.js';
+import { db, payments, contracts, members, contractLogs, PAYMENT_RECORD_STATUS } from '../db/index.js';
 import { eq, and, or, ilike, sql, desc, inArray } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
@@ -100,7 +100,6 @@ const PAYMENT_DETAIL_SELECT = {
 };
 
 const PAYMENT_TYPES = ['INCOME', 'REFUND'] as const;
-const PAYMENT_RECORD_STATUSES = ['PENDING', 'COMPLETED', 'FAILED'] as const;
 
 /**
  * paymentDate filter for YYYY-MM-DD bounds. Both ends are inclusive calendar days:
@@ -188,8 +187,8 @@ app.get('/', async (c) => {
     conditions.push(eq(payments.type, type as typeof PAYMENT_TYPES[number]));
   }
 
-  if (status && (PAYMENT_RECORD_STATUSES as readonly string[]).includes(status)) {
-    conditions.push(eq(payments.status, status as typeof PAYMENT_RECORD_STATUSES[number]));
+  if (status && (PAYMENT_RECORD_STATUS as readonly string[]).includes(status)) {
+    conditions.push(eq(payments.status, status as typeof PAYMENT_RECORD_STATUS[number]));
   }
 
   conditions.push(...dateRange);
