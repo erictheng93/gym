@@ -53,8 +53,15 @@ it('uses plan coverage, earliest available package, and the explicitly chosen co
   });
   const covered = await book(0);
   expect(covered).toMatchObject({ ok: true, booking: { contractId: period!.id } });
+  if (!covered.ok) throw new Error(covered.error);
   await db.update(membershipPlans).set({ includesGroupClasses: false }).where(eq(membershipPlans.id, TEST_PLAN_ID));
   try {
+    const attended = await db.transaction(tx => markBookingAttendance(tx, covered.booking.id, {
+      attended: true, now: new Date(tomorrow + 'T08:07:00+08:00'), branchIds: [branchId],
+    }));
+    expect(attended).toMatchObject({ ok: true, status: 'ATTENDED' });
+    const [row] = await db.select().from(bookings).where(eq(bookings.id, covered.booking.id));
+    expect(row).toMatchObject({ bookingStatus: 'ATTENDED', countDeducted: false, deductedCounts: 0 });
     expect(await book(1, period!.id)).toMatchObject({ ok: false, code: 'NO_VALID_CONTRACT' });
     expect(await book(1)).toMatchObject({ ok: true, booking: { contractId: first!.id } });
     expect(await book(2)).toMatchObject({ ok: true, booking: { contractId: last!.id } });
