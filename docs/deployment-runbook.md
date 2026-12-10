@@ -71,13 +71,13 @@ COACH_JWT_SECRET=<64-char-random-string>
 CHECKIN_QR_SECRET=<64-char-random-string>
 
 # CORS (Required - your production domains)
-CORS_ORIGIN=https://admin.gym-nexus.com,https://member.gym-nexus.com,https://coach.gym-nexus.com
+CORS_ORIGIN=https://admin.example.com,https://member.example.com,https://coach.example.com
 
 # Reverse proxies that append to X-Forwarded-For (Required behind Cloudflare Tunnel: 1)
 TRUST_PROXY=1
 
 # Email (Amazon SES recommended)
-SMTP_FROM=Gym Nexus <noreply@gym-nexus.com>
+SMTP_FROM=Gym Nexus <noreply@example.com>
 SMTP_HOST=email-smtp.ap-northeast-1.amazonaws.com
 SMTP_PORT=587
 SMTP_USER=<ses-smtp-username>
@@ -86,7 +86,7 @@ SMTP_PASSWORD=<ses-smtp-password>
 # Push Notifications
 VAPID_PUBLIC_KEY=<generated-vapid-public-key>
 VAPID_PRIVATE_KEY=<generated-vapid-private-key>
-VAPID_SUBJECT=mailto:admin@gym-nexus.com
+VAPID_SUBJECT=mailto:admin@example.com
 
 # SMS (Mitake) - Required for member phone OTP (login, phone change, complete-profile)
 MITAKE_USERNAME=<username>
@@ -231,7 +231,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 ```bash
 # Health check
-curl https://api.gym-nexus.com/health
+curl https://api.example.com/health
 
 # Expected response:
 # {"status":"healthy","services":{"api":"up","database":"up"},"version":"2.0.0"}
@@ -279,7 +279,7 @@ Build output directory: frontend/apps/coach-app/.output/public
 
 3. Set environment variables:
 ```
-API_BASE_URL=https://api.gym-nexus.com
+API_BASE_URL=https://api.example.com
 ```
 
 ### Manual Build
@@ -535,32 +535,32 @@ docker compose exec database pg_dump \
 
 ```bash
 # Backend API
-curl -f https://api.gym-nexus.com/health
+curl -f https://api.example.com/health
 
 # Admin Web
-curl -f https://admin.gym-nexus.com
+curl -f https://admin.example.com
 
 # Member App
-curl -f https://member.gym-nexus.com
+curl -f https://member.example.com
 
 # Coach App
-curl -f https://coach.gym-nexus.com
+curl -f https://coach.example.com
 ```
 
 ### Functional Tests
 
 1. **Admin Login**
-   - Navigate to admin.gym-nexus.com
+   - Navigate to admin.example.com
    - Login with admin credentials
    - Verify dashboard loads
 
 2. **Member Login**
-   - Navigate to member.gym-nexus.com
+   - Navigate to member.example.com
    - Request OTP
    - Verify OTP received and login works
 
 3. **Coach Login**
-   - Navigate to coach.gym-nexus.com
+   - Navigate to coach.example.com
    - Login with coach credentials
    - Verify schedule loads
 

@@ -81,7 +81,7 @@ openssl rand -hex 32
 | `SMTP_USER` | If using SMTP | - | SMTP username |
 | `SMTP_PASSWORD` | If using SMTP | - | SMTP password |
 | `SMTP_SECURE` | No | `false` | Use TLS |
-| `SMTP_FROM` | No | `noreply@gym-nexus.com` | From address (e.g., `Gym Nexus <noreply@example.com>`) |
+| `SMTP_FROM` | No | `noreply@example.com` | From address (e.g., `Gym Nexus <noreply@example.com>`) |
 
 > The Docker Compose files still accept the legacy `EMAIL_SMTP_*` / `EMAIL_FROM` names as a fallback; rename them when convenient.
 
@@ -188,7 +188,7 @@ Object storage downloads use short-lived signed URLs after the API checks access
 
 **Example:**
 ```
-CORS_ORIGIN=https://admin.gym-nexus.com,https://member.gym-nexus.com,https://coach.gym-nexus.com
+CORS_ORIGIN=https://admin.example.com,https://member.example.com,https://coach.example.com
 ```
 
 ### Frontend URLs

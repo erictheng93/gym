@@ -48,7 +48,7 @@ This document describes how to set up and configure monitoring for the Gym Nexus
 The API exposes a health endpoint at `/health`:
 
 ```bash
-curl https://api.gym-nexus.com/health
+curl https://api.example.com/health
 ```
 
 **Response:**
@@ -68,7 +68,7 @@ curl https://api.gym-nexus.com/health
 
 ```bash
 # Simple check (for uptime monitors)
-curl -f https://api.gym-nexus.com/health
+curl -f https://api.example.com/health
 
 # Docker health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
@@ -81,13 +81,13 @@ Check if frontend apps are accessible:
 
 ```bash
 # Admin Web
-curl -f https://admin.gym-nexus.com -o /dev/null -w "%{http_code}"
+curl -f https://admin.example.com -o /dev/null -w "%{http_code}"
 
 # Member App
-curl -f https://member.gym-nexus.com -o /dev/null -w "%{http_code}"
+curl -f https://member.example.com -o /dev/null -w "%{http_code}"
 
 # Coach App
-curl -f https://coach.gym-nexus.com -o /dev/null -w "%{http_code}"
+curl -f https://coach.example.com -o /dev/null -w "%{http_code}"
 ```
 
 ---
@@ -260,10 +260,10 @@ docker stats gym-nexus-api
 
 | Service | URL | Check Interval |
 |---------|-----|----------------|
-| API Health | `https://api.gym-nexus.com/health` | 1 min |
-| Admin Web | `https://admin.gym-nexus.com` | 5 min |
-| Member App | `https://member.gym-nexus.com` | 5 min |
-| Coach App | `https://coach.gym-nexus.com` | 5 min |
+| API Health | `https://api.example.com/health` | 1 min |
+| Admin Web | `https://admin.example.com` | 5 min |
+| Member App | `https://member.example.com` | 5 min |
+| Coach App | `https://coach.example.com` | 5 min |
 
 ### Cloudflare Health Checks
 
@@ -278,7 +278,7 @@ If using Cloudflare:
 ```bash
 # Simple bash script for alerting
 #!/bin/bash
-HEALTH_URL="https://api.gym-nexus.com/health"
+HEALTH_URL="https://api.example.com/health"
 SLACK_WEBHOOK="https://hooks.slack.com/services/xxx"
 
 if ! curl -sf "$HEALTH_URL" > /dev/null; then

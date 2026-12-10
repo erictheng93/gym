@@ -136,7 +136,7 @@ docker compose exec database pg_dumpall -U gym_nexus > /dev/null
 echo $?  # Non-zero indicates corruption
 
 # Check database health
-curl https://api.gym-nexus.com/health | jq '.services.database'
+curl https://api.example.com/health | jq '.services.database'
 ```
 
 ### Scenario 2: Complete Server Failure
@@ -160,7 +160,7 @@ curl https://api.gym-nexus.com/health | jq '.services.database'
 **Detection:**
 ```bash
 # Check health endpoint
-curl -f https://api.gym-nexus.com/health
+curl -f https://api.example.com/health
 
 # Check container status
 docker ps | grep gym-nexus-api
@@ -221,7 +221,7 @@ docker compose exec database psql -U gym_nexus -d gym_nexus \
 docker start gym-nexus-api
 
 # 7. Verify health
-curl https://api.gym-nexus.com/health
+curl https://api.example.com/health
 ```
 
 #### Point-in-Time Recovery
@@ -288,10 +288,10 @@ gunzip -c latest.dump.gz | docker compose exec -T database \
 rclone sync r2:gym-nexus-uploads ./uploads
 
 # 10. Update DNS
-# Point api.gym-nexus.com to new server IP
+# Point api.example.com to new server IP
 
 # 11. Verify all services
-curl https://api.gym-nexus.com/health
+curl https://api.example.com/health
 ```
 
 ### Procedure 3: API Service Recovery
@@ -343,7 +343,7 @@ chown -R 1000:1000 ./uploads
 docker start gym-nexus-api
 
 # 6. Verify files accessible
-curl https://api.gym-nexus.com/health
+curl https://api.example.com/health
 ```
 
 ### Procedure 5: Security Breach Response
@@ -488,10 +488,10 @@ echo "=== Verification Complete ==="
 
 | Role | Name | Phone | Email |
 |------|------|-------|-------|
-| Incident Commander | TBD | TBD | incident@gym-nexus.com |
-| DevOps On-Call | TBD | TBD | devops@gym-nexus.com |
-| Database Admin | TBD | TBD | dba@gym-nexus.com |
-| Security Lead | TBD | TBD | security@gym-nexus.com |
+| Incident Commander | TBD | TBD | incident@example.com |
+| DevOps On-Call | TBD | TBD | devops@example.com |
+| Database Admin | TBD | TBD | dba@example.com |
+| Security Lead | TBD | TBD | security@example.com |
 
 ### External Contacts
 
