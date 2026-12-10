@@ -63,10 +63,10 @@ export interface DbLeaveBalance {
   employee_id: string
   leave_type: string
   year: number
-  total_days: number
-  used_days: number
-  pending_days: number
-  carry_over_days: number
+  total_days: string
+  used_days: string
+  pending_days: string
+  carry_over_days: string
   expiry_date: string | null
   created_at: Date
   updated_at: Date
