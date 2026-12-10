@@ -398,7 +398,7 @@ SQL
 #   VALUES (lower(:'operator_email'), :'operator_hash', 'super_admin', true);
 
 # Install the nullable audit columns and remove foreign keys before schema push.
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0027_audit_log.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0028_audit_log.sql
 
 # 3. Apply the schema. One db:push covers every schema change since the old version:
 #    - members/contracts/payments.tenant_id NOT NULL      (#116)
