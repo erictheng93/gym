@@ -20,7 +20,7 @@
       </button>
     </div>
 
-    <section v-if="schedule && !loading" class="card sum rise" style="--i: 2" aria-label="本週統計">
+    <section v-if="(schedule || ptSessions.length) && !loading && !ptLoading && !ptError" class="card sum rise" style="--i: 2" aria-label="本週統計">
       <div class="stat">
         <span class="stat__label">本週課程</span>
         <span class="metric">{{ weekStats.total }}</span>
@@ -45,6 +45,8 @@
     </div>
 
     <template v-else>
+      <p v-if="ptError" role="alert">{{ ptError }} <button class="btn btn-secondary" @click="loadSchedule">重試</button></p>
+      <p v-else-if="ptLoading" role="status">載入教練課中…</p>
       <div
         v-for="day in weekDays"
         :key="day.date"
@@ -81,7 +83,21 @@
           </a>
         </template>
 
-        <div v-else class="none">沒有排課</div>
+        <details v-for="session in ptSessions.filter(s => s.sessionDate === day.date)" :key="session.id" class="card pt-detail">
+          <summary class="blk" :class="getTone(session.status)">
+            <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
+            <span class="blk__m"><b>教練課</b><span>{{ session.memberName }}</span></span>
+            <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
+          </summary>
+          <div v-if="session.status !== 'CANCELLED'" class="pt-actions">
+            <template v-if="!session.attendanceCorrectedAt">
+              <button v-if="session.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, true)">{{ session.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
+              <button v-if="session.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, false)">{{ session.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
+            </template>
+            <button v-if="session.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="updatePt(session.id, 'cancel')">取消預約</button>
+          </div>
+        </details>
+        <div v-if="!getClassCount(day.date) && !ptLoading && !ptError" class="none">沒有排課</div>
       </div>
     </template>
   </main>
@@ -106,6 +122,7 @@ function getMonday(date: Date): Date {
 }
 
 const STATUS_TONES: Record<string, string> = {
+  BOOKED: 'tone-sky',
   SCHEDULED: 'tone-sky',
   COMPLETED: 'tone-mint',
   CANCELLED: 'tone-gray',
@@ -114,6 +131,7 @@ const STATUS_TONES: Record<string, string> = {
 }
 
 const STATUS_TEXTS: Record<string, string> = {
+  BOOKED: '待上課',
   SCHEDULED: '待上課',
   COMPLETED: '已完成',
   CANCELLED: '已取消',
@@ -123,7 +141,8 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { useCoachPt, type CoachPtSession } from '~/composables/useCoachPt'
+import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
 import type { CoachSession } from '~/types/coach'
 
 definePageMeta({
@@ -133,7 +152,15 @@ definePageMeta({
 const router = useRouter()
 const { schedule, loading, getSchedule } = useCoachClasses()
 
-const currentWeekStart = ref(getMonday(new Date()))
+const pt = useCoachPt()
+const toast = useToast()
+const ptSessions = ref<CoachPtSession[]>([])
+const ptError = ref('')
+const ptLoading = ref(false)
+const ptBusy = ref(false)
+let latestWeek = 0
+const taipeiToday = () => new Date(taipeiDate.format(new Date()) + 'T12:00:00')
+const currentWeekStart = ref(getMonday(taipeiToday()))
 
 const weekDays = computed(() => {
   const days = []
@@ -150,15 +177,14 @@ const weekDays = computed(() => {
 })
 
 const weekStats = computed(() => {
-  if (!schedule.value?.classes) return { total: 0, completed: 0, upcoming: 0, other: 0 }
 
   let completed = 0
   let upcoming = 0
-  const classes = schedule.value.classes
+  const classes = [...(schedule.value?.classes ?? []), ...ptSessions.value]
   for (let i = 0; i < classes.length; i++) {
     const status = classes[i]!.status
     if (status === 'COMPLETED') completed++
-    else if (status === 'SCHEDULED') upcoming++
+    else if (status === 'SCHEDULED' || status === 'BOOKED') upcoming++
   }
 
   return {
@@ -199,7 +225,7 @@ function nextWeek() {
 }
 
 function goToToday() {
-  currentWeekStart.value = getMonday(new Date())
+  currentWeekStart.value = getMonday(taipeiToday())
   loadSchedule()
 }
 
@@ -223,7 +249,7 @@ function formatWeekLabel(start: Date) {
 }
 
 function isToday(dateStr: string) {
-  return dateStr === toLocalDateString()
+  return dateStr === taipeiDate.format(new Date())
 }
 
 function getClassesForDay(dateStr: string): CoachSession[] {
@@ -231,7 +257,7 @@ function getClassesForDay(dateStr: string): CoachSession[] {
 }
 
 function getClassCount(dateStr: string) {
-  return classesByDay.value.get(dateStr)?.length || 0
+  return getClassesForDay(dateStr).length + ptSessions.value.filter(s => s.sessionDate === dateStr).length
 }
 
 function formatTime(dateStr: string) {
@@ -265,10 +291,31 @@ async function loadSchedule() {
   const endDate = new Date(currentWeekStart.value)
   endDate.setDate(endDate.getDate() + 6)
 
-  await getSchedule({
-    start_date: toLocalDateString(currentWeekStart.value),
-    end_date: toLocalDateString(endDate),
-  })
+  const from = toLocalDateString(currentWeekStart.value)
+  const to = toLocalDateString(endDate)
+  const revision = ++latestWeek
+  ptLoading.value = true
+  ptError.value = ''
+  ptSessions.value = []
+  await Promise.all([getSchedule({ start_date: from, end_date: to }),
+    pt.sessions(from, to).then(rows => { if (revision === latestWeek) ptSessions.value = rows })
+      .catch(() => { if (revision === latestWeek) ptError.value = '教練課載入失敗。' })
+      .finally(() => { if (revision === latestWeek) ptLoading.value = false }),
+  ])
+}
+
+async function updatePt(id: string, action: boolean | 'cancel') {
+  if (ptBusy.value) return
+  const reason = action === 'cancel' ? window.prompt('確定取消這堂教練課？可填寫取消原因。', '') : ''
+  if (reason === null) return
+  ptBusy.value = true
+  try {
+    if (action === 'cancel') await pt.cancel(id, reason)
+    else await pt.attendance(id, action)
+    toast.success(action === 'cancel' ? '已取消教練課' : '已儲存點名')
+    await loadSchedule()
+  } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error || '更新教練課失敗') }
+  finally { ptBusy.value = false }
 }
 
 onMounted(() => {
@@ -277,6 +324,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.pt-detail { margin-bottom: 8px; }
+.pt-detail summary { margin-bottom: 0; }
+.pt-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
 .lt { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 0 18px; }
 .lt h1 { font-size: var(--fs-large-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
 .lt p { margin-top: 4px; font-size: 15px; color: var(--color-text-secondary); }
