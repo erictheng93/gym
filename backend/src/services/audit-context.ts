@@ -1,9 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
-import { sql } from 'drizzle-orm';
-import { db } from '../db/index.js';
-import type { Context, MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler, Next } from 'hono';
 import { getClientIp } from '../middleware/client-ip.js';
 import type { User } from '../auth/staff-session.js';
 import type { MemberInfo } from './member-jwt.js';
@@ -44,24 +42,28 @@ export function auditContext(): AuditContext | undefined {
   return context;
 }
 
-export const auditMiddleware: MiddlewareHandler = async (request, next) => {
-  // Use the database clock at full precision so a just-committed fixture stays outside the window.
-  const started = process.env.NODE_ENV === 'test'
-    ? (await db.execute<{ at: string }>(sql`select clock_timestamp()::text as at`))[0].at
-    : undefined;
+async function checkForUnscopedWrites(request: Context, next: Next) {
+  const { db } = await import('../db/index.js');
+  // PostgreSQL timestamps retain microseconds, keeping earlier fixtures outside the window.
+  const [start] = await db.$client<{ at: string }[]>`select clock_timestamp()::text as at`;
+  await next();
+  const rows = await db.$client<{ resource_type: string }[]>`
+    select distinct resource_type from audit_logs
+    where created_at >= ${start.at}::timestamptz and actor_type = 'direct_db'
+    order by resource_type
+  `;
+  if (rows.length) {
+    const tables = rows.map(row => row.resource_type).join(', ');
+    request.res = request.json({ error: `寫入缺少稽核情境：${tables}` }, 500);
+  }
+}
+
+export const auditMiddleware: MiddlewareHandler = (request, next) => {
   const ip = getClientIp(request);
-  await storage.run({ request, context: {
+  return storage.run({ request, context: {
     operationId: randomUUID(), actorType: 'anonymous', ip: isIP(ip) ? ip : undefined,
     userAgent: request.req.header('user-agent'), method: request.req.method, path: request.req.path,
-  } }, next);
-  if (started) {
-    const leaks = await db.execute<{ resource_type: string }>(sql`
-      select distinct resource_type from audit_logs
-      where created_at >= ${started}::timestamptz and actor_type = 'direct_db'
-    `);
-    if (leaks.length) request.res = request.json({ error: `寫入缺少稽核情境：${leaks.map(row => row.resource_type).join(', ')}` }, 500);
-  }
-  return;
+  } }, process.env.NODE_ENV === 'test' ? () => checkForUnscopedWrites(request, next) : next);
 };
 
 export function runAsSystem<T>(source: string, fn: () => Promise<T>, extra?: { revertsOperationId?: string }): Promise<T> {
