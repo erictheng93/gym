@@ -1,6 +1,7 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gt, sql, type SQL } from 'drizzle-orm';
-import { db, otpTokens } from '../db/index.js';
+import type { DbTransaction } from './contract-payment.js';
+import { otpTokens } from '../db/index.js';
 import { smsService } from './sms.js';
 import { escapeHtml } from '../utils/html.js';
 
@@ -66,8 +67,6 @@ export type OtpFailure =
   | { code: 'MAX_ATTEMPTS'; error: string }
   | { code: 'WRONG_CODE'; error: string; attemptsRemaining: number };
 
-type Executor = Pick<typeof db, 'select' | 'update'>;
-
 /**
  * Check `code` against the newest unexpired, unused token matching `tokenWhere`
  * and consume it on success. Counts the attempt before comparing, so the
@@ -76,7 +75,7 @@ type Executor = Pick<typeof db, 'select' | 'update'>;
 export async function consumeOtp(
   tokenWhere: SQL | undefined,
   code: string,
-  executor: Executor = db,
+  executor: DbTransaction,
 ): Promise<{ ok: true } | { ok: false; failure: OtpFailure }> {
   const [otp] = await executor
     .select({

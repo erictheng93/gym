@@ -106,7 +106,7 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema),
 
   const [session, , employee] = await Promise.all([
     createStaffSession(user),
-    db.update(users).set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 }).where(eq(users.id, user.id)),
+    db.transaction(async tx => tx.update(users).set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 }).where(eq(users.id, user.id))),
     user.employeeId ? getEmployeeWithRelations(user.employeeId) : Promise.resolve(null),
   ]);
 
@@ -219,11 +219,11 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
     parallelism: 1,
   });
 
-  await db.update(users).set({
+  await db.transaction(async tx => tx.update(users).set({
     tokenVersion: sql`${users.tokenVersion} + 1`,
     passwordHash: newPasswordHash,
     updatedAt: new Date(),
-  }).where(eq(users.id, user.id));
+  }).where(eq(users.id, user.id)));
 
   await invalidateAuthChecks();
   await invalidateUserSessions(user.id);
