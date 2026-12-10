@@ -12,7 +12,7 @@ import { createCoachTestFixtures, cleanupCoachTestFixtures, getAuthToken, TEST_B
   TEST_COACH_EMAIL, TEST_COACH_PASSWORD, TEST_STAFF_USER_ID } from './helpers.js';
 
 const agent = randomUUID();
-const memberPassword = 'MemberPassword123!';
+const memberPassword = randomUUID();
 beforeAll(async () => {
   await createCoachTestFixtures();
   await db.insert(users).values({ id: TEST_STAFF_USER_ID, email: 'audit-reset@example.test', tenantId: TEST_TENANT_ID, role: 'staff' });
@@ -74,7 +74,7 @@ it.each(['members', 'contracts', 'payments', 'leads'])('records the actual %s ex
 
 it('records an administrator resetting another account in the same operation', async () => {
   const path = '/api/users/' + TEST_STAFF_USER_ID + '/reset-password';
-  const res = await post(path, { newPassword: 'NewStaffPass123!' }, { Authorization: 'Bearer ' + await getAuthToken() });
+  const res = await post(path, { newPassword: 'Aa1!' + randomUUID() }, { Authorization: 'Bearer ' + await getAuthToken() });
   expect(res.status).toBe(200);
   const rows = await events(path);
   const update = rows.find(r => r.action === 'update' && r.resourceType === 'users');
