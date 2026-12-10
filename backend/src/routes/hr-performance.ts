@@ -393,9 +393,10 @@ app.patch('/reviews/:id', zValidator('json', z.object({
     return c.json({ success: false, error: '無效的考核人' }, 400);
   }
 
+  const scope = await editScope(c);
   const [updated] = await db.transaction(async tx => tx.update(performanceReviews)
     .set(updateData)
-    .where(and(eq(performanceReviews.id, id), eq(performanceReviews.status, 'DRAFT'), body.reviewer_id ? ne(performanceReviews.employeeId, body.reviewer_id) : undefined, await editScope(c)))
+    .where(and(eq(performanceReviews.id, id), eq(performanceReviews.status, 'DRAFT'), body.reviewer_id ? ne(performanceReviews.employeeId, body.reviewer_id) : undefined, scope))
     .returning(REVIEW_RETURNING));
 
   if (!updated) {

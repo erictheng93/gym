@@ -259,10 +259,11 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCamp
     updateData.discountValue = data.discountValue ? String(data.discountValue) : null;
   }
 
+  const scope = await managerBranchFilter(c, campaigns.branchId);
   const [updated] = await db.transaction(async tx => tx
     .update(campaigns)
     .set(updateData)
-    .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId), await managerBranchFilter(c, campaigns.branchId)))
+    .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId), scope))
     .returning(CAMPAIGN_RETURNING));
 
   if (!updated) {

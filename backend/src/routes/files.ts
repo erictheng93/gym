@@ -318,6 +318,7 @@ app.patch('/:id', async (c) => {
     folder?: string;
   }>();
 
+  const scope = await fileScope(c);
   const [updated] = await db.transaction(async tx => tx
     .update(files)
     .set({
@@ -329,7 +330,7 @@ app.patch('/:id', async (c) => {
     .where(
       and(
         eq(files.id, id),
-        await fileScope(c)
+        scope
       )
     )
     .returning(FILE_RETURNING));

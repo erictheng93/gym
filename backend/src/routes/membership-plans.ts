@@ -209,10 +209,11 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
     updateData.price = String(data.price);
   }
 
+  const scope = await managerBranchFilter(c, membershipPlans.branchId);
   const [updated] = await db.transaction(async tx => tx
     .update(membershipPlans)
     .set(updateData)
-    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), await managerBranchFilter(c, membershipPlans.branchId)))
+    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), scope))
     .returning(MEMBERSHIP_PLAN_RETURNING));
 
   if (!updated) {

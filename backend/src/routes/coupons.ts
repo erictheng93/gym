@@ -516,10 +516,11 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCoup
     updateData.maxDiscount = data.maxDiscount ? String(data.maxDiscount) : null;
   }
 
+  const scope = await managerBranchFilter(c, coupons.branchId);
   const [updated] = await db.transaction(async tx => tx
     .update(coupons)
     .set(updateData)
-    .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId), await managerBranchFilter(c, coupons.branchId)))
+    .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId), scope))
     .returning(COUPON_RETURNING));
 
   if (!updated) {
