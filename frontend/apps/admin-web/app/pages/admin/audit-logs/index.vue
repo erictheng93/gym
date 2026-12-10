@@ -116,14 +116,17 @@ onMounted(() => { void fetchBranches(true); void load() })
       <button class="btn btn-primary">查詢</button>
     </form>
     <div class="card records">
-      <table><thead><tr><th>時間</th><th>操作人</th><th>動作</th><th>狀態</th></tr></thead>
-        <tbody><tr v-for="r in rows" :key="r.operationId" @click="open(r.operationId)">
-          <td>{{ time.format(new Date(r.at)) }}</td><td>
-            <button v-if="r.actor.id" class="record-link" :aria-label="'篩選操作人 ' + actor(r)" @click.stop="filterActor(r)">{{ actor(r) }}</button>
-            <span v-else>{{ actor(r) }}</span>
-          </td>
-          <td><button class="record-link">{{ r.summary }}</button></td><td>{{ r.reverted ? '已還原' : '—' }}</td>
-        </tr></tbody>
+      <table>
+        <thead><tr><th>時間</th><th>操作人</th><th>動作</th><th>狀態</th></tr></thead>
+        <tbody>
+          <tr v-for="r in rows" :key="r.operationId" @click="open(r.operationId)">
+            <td>{{ time.format(new Date(r.at)) }}</td><td>
+              <button v-if="r.actor.id" class="record-link" :aria-label="'篩選操作人 ' + actor(r)" @click.stop="filterActor(r)">{{ actor(r) }}</button>
+              <span v-else>{{ actor(r) }}</span>
+            </td>
+            <td><button class="record-link">{{ r.summary }}</button></td><td>{{ r.reverted ? '已還原' : '—' }}</td>
+          </tr>
+        </tbody>
       </table>
       <p v-if="listError" role="alert">{{ listError }}</p>
       <p v-else-if="loading" role="status">載入中…</p>
@@ -138,9 +141,11 @@ onMounted(() => { void fetchBranches(true); void load() })
         <section v-for="c in detail.changes" :key="c.id">
           <h4>{{ actionLabels[c.action] ?? c.action }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4>
           <button v-if="c.resourceId" class="record-link" @click="filterResource(c)">篩選此筆資料 · {{ c.resourceId }}</button>
-          <table v-if="keys(c).length"><thead><tr><th>欄位</th><th>原本</th><th>改為</th></tr></thead><tbody>
-            <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td>{{ value(c.oldValues?.[k]) }}</td><td>{{ value(c.newValues?.[k]) }}</td></tr>
-          </tbody></table>
+          <table v-if="keys(c).length">
+            <thead><tr><th>欄位</th><th>原本</th><th>改為</th></tr></thead><tbody>
+              <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td>{{ value(c.oldValues?.[k]) }}</td><td>{{ value(c.newValues?.[k]) }}</td></tr>
+            </tbody>
+          </table>
           <p v-if="c.redacted.length">已遮蔽：{{ c.redacted.map(k => fieldLabels[k] ?? k).join('、') }}</p>
         </section>
         <button v-if="detail.revert.revertible" class="btn btn-primary" @click="preview">還原此操作</button>
@@ -151,10 +156,13 @@ onMounted(() => { void fetchBranches(true); void load() })
     <AppModal :model-value="confirming" title="確認還原" @update:model-value="v => { if (!saving) confirming = v }">
       <template v-if="detail?.revert.mode === 'generic'">
         <p>還原會直接寫回原本的值，不會重新檢查業務規則。</p>
-        <section v-for="c in inverseChanges" :key="c.id"><h4>{{ c.action === 'delete' ? '重新建立' : '修改' }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4><small>{{ c.resourceId }}</small>
-          <table><thead><tr><th>欄位</th><th v-if="c.action !== 'delete'">目前的值</th><th>還原後的值</th></tr></thead><tbody>
-            <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td v-if="c.action !== 'delete'">{{ value(c.newValues?.[k]) }} →</td><td>{{ value(c.oldValues?.[k]) }}</td></tr>
-          </tbody></table>
+        <section v-for="c in inverseChanges" :key="c.id">
+          <h4>{{ c.action === 'delete' ? '重新建立' : '修改' }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4><small>{{ c.resourceId }}</small>
+          <table>
+            <thead><tr><th>欄位</th><th v-if="c.action !== 'delete'">目前的值</th><th>還原後的值</th></tr></thead><tbody>
+              <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td v-if="c.action !== 'delete'">{{ value(c.newValues?.[k]) }} →</td><td>{{ value(c.oldValues?.[k]) }}</td></tr>
+            </tbody>
+          </table>
         </section>
       </template>
       <p v-else-if="detail?.revert.mode === 'void_payment'">作廢收款 NT$ {{ value(payment?.amount) }}（付款日期 {{ value(payment?.payment_date) }}）。合約將回到未付／部分付款。</p>

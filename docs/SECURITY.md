@@ -114,9 +114,9 @@ Staff 的工作階段使用 `SameSite=Lax` cookie，正式環境也設定 `Secur
 
 PostgreSQL 觸發器將受稽核資料表的變更寫入 `audit_logs`，以操作編號串起同一次請求，並遮蔽各表設定的敏感欄位。登入、密碼變更與匯出由應用程式記錄。資料庫觸發器會拒絕修改、刪除或清空紀錄。
 
-管理員與店長可在 `/admin/audit-logs` 查詢。清單 API 為 `GET /api/audit-logs`，明細為 `GET /api/audit-logs/operations/:operationId`。管理員限本租戶；店長限管轄分店及指定租戶共用資料，薪資、考核與升遷紀錄另有限制。
+管理員與店長可在 `/admin/audit-logs` 查詢。清單 API 為 `GET /api/audit-logs`，明細為 `GET /api/audit-logs/operations/:operationId`。管理員限本租戶。店長限管轄分店及指定租戶共用資料，薪資、考核與升遷紀錄僅管理員可見。
 
-可還原的操作須先預覽並填寫原因，再送至 `POST /api/audit-logs/operations/:operationId/revert`。還原會新增一筆相連的操作紀錄；資料衝突時整筆交易回滾。權限與還原規則見[設計規格](superpowers/specs/2026-12-10-audit-log-design.md)。
+支援的還原包括 13 張白名單資料表的修改與刪除、作廢誤登的手動收款，以及恢復仍在暫停中的合約。課堂時間、名額與教練須由課堂編輯畫面修改。可還原的操作須先預覽並填寫原因，再送至 `POST /api/audit-logs/operations/:operationId/revert`。還原會新增一筆相連的操作紀錄；資料衝突時整筆交易回滾。權限與還原規則見[設計規格](superpowers/specs/2026-12-10-audit-log-design.md)。
 
 ### 13. 合約與收據 PDF
 

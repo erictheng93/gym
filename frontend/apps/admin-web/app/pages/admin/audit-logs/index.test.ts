@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.stubGlobal('$fetch', fetcher)
   vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
 })
-const modal = defineComponent({props:['modelValue','title'],template:'<section v-if="modelValue" role="dialog"><slot/><slot name="footer"/></section>'})
+const modal = defineComponent({props:{modelValue:Boolean,title:String},template:'<section v-if="modelValue" role="dialog"><slot/><slot name="footer"/></section>'})
 async function page() {
   const w = mount(Page, {global:{stubs:{AppModal: modal, PageContainer:{template:'<main><slot/></main>'}, PageHeader:true}}})
   await flushPromises()
