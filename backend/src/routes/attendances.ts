@@ -291,7 +291,7 @@ app.post('/', zValidator('json', createSchema), async (c) => {
   const checkInTime = new Date();
   const ip = getClientIp(c);
 
-  const [created] = await db
+  const [created] = await db.transaction(async tx => tx
     .insert(attendances)
     .values({
       employeeId: employee.id,
@@ -300,7 +300,7 @@ app.post('/', zValidator('json', createSchema), async (c) => {
       locationIp: isIP(ip) ? ip : null,
       locationGps: data.gps ? `${data.gps.latitude},${data.gps.longitude}` : null,
     })
-    .returning(ATTENDANCE_ID_SELECT);
+    .returning(ATTENDANCE_ID_SELECT));
 
   const record = await findTenantAttendance(created!.id, branchIds);
   return c.json({ success: true, data: formatAttendance(record!) }, 201);
@@ -336,17 +336,18 @@ app.patch('/:id', zValidator('json', updateSchema), async (c) => {
     if (!isManager || existing.employeeId === c.get('user')!.employeeId) {
       return c.json({ success: false, error: '只能由主管更正其他員工的考勤' }, 403);
     }
-    if (!existing.checkIn || !existing.checkOut || data.check_out !== undefined ||
+    const { checkIn, checkOut } = existing;
+    if (!checkIn || !checkOut || data.check_out !== undefined ||
         (data.corrected_check_out !== undefined && data.work_hours !== undefined)) {
       return c.json({ success: false, error: '請為已完成的打卡提供單一更正時間或工時' }, 400);
     }
     const end = data.corrected_check_out ? new Date(data.corrected_check_out)
-      : new Date(existing.checkIn.getTime() + data.work_hours! * 3_600_000);
-    const duration = (end.getTime() - existing.checkIn.getTime()) / 3_600_000;
+      : new Date(checkIn.getTime() + data.work_hours! * 3_600_000);
+    const duration = (end.getTime() - checkIn.getTime()) / 3_600_000;
     if (duration < 0 || duration > 24) return c.json({ success: false, error: '工時必須介於 0 至 24 小時' }, 400);
-    const [changed] = await db.update(attendances).set({ checkOut: end, workHours: duration.toFixed(2) })
-      .where(and(eq(attendances.id, id), sql`date_trunc('milliseconds', ${attendances.checkIn}) = ${existing.checkIn.toISOString()}::timestamptz`,
-        sql`date_trunc('milliseconds', ${attendances.checkOut}) = ${existing.checkOut.toISOString()}::timestamptz`)).returning(ATTENDANCE_ID_SELECT);
+    const [changed] = await db.transaction(async tx => tx.update(attendances).set({ checkOut: end, workHours: duration.toFixed(2) })
+      .where(and(eq(attendances.id, id), sql`date_trunc('milliseconds', ${attendances.checkIn}) = ${checkIn.toISOString()}::timestamptz`,
+        sql`date_trunc('milliseconds', ${attendances.checkOut}) = ${checkOut.toISOString()}::timestamptz`)).returning(ATTENDANCE_ID_SELECT));
     if (!changed) return c.json({ success: false, error: '考勤記錄已變更' }, 409);
     return c.json({ success: true, data: formatAttendance((await findTenantAttendance(id, branchIds))!) });
   }
@@ -389,11 +390,11 @@ app.patch('/:id', zValidator('json', updateSchema), async (c) => {
   }
 
   if (Object.keys(updates).length > 0) {
-    const [updated] = await db
+    const [updated] = await db.transaction(async tx => tx
       .update(attendances)
       .set(updates)
       .where(and(eq(attendances.id, id), data.check_out ? isNull(attendances.checkOut) : undefined))
-      .returning(ATTENDANCE_ID_SELECT);
+      .returning(ATTENDANCE_ID_SELECT));
     if (!updated) return c.json({ success: false, error: '考勤記錄已變更' }, 409);
   }
 
@@ -417,7 +418,7 @@ app.delete('/:id', requireRole(...MANAGER_ROLES), async (c) => {
   if (existing.employeeId === c.get('user')!.employeeId) {
     return c.json({ success: false, error: '不可刪除自己的考勤記錄' }, 403);
   }
-  await db.delete(attendances).where(eq(attendances.id, id));
+  await db.transaction(async tx => tx.delete(attendances).where(eq(attendances.id, id)));
 
   return c.json({ success: true, message: '考勤記錄已刪除' });
 });
