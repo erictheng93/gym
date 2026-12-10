@@ -381,7 +381,8 @@ SQL
 # Adds the personal training tables: coach weekly hours, days off and sessions. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0027_personal_training.sql
 # Decision 22: teaching materials become public or coach-private. Every existing material
-# becomes private to the coach who created it; tell the gyms before release. Re-run safe.
+# becomes public, so all coaches still see it, but only a manager or admin can edit or delete
+# it from then on; tell the coaches before release. New coach materials are private. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0029_teaching_material_visibility.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
