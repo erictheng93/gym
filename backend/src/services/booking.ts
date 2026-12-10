@@ -1,7 +1,10 @@
+import { lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { cancelPtSession } from './personal-training.js';
+export { reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
 import { readSystemSettings } from './system-settings.js';
 import type { DbTransaction } from './contract-payment.js';
 import { addDays, localToday } from '../utils/report-dates.js';
-import { db, bookings, classSessions, branches, tenants, members, membershipPlans, contracts, contractLogs, notifications } from '../db/index.js';
+import { db, bookings, classSessions, branches, tenants, members, membershipPlans, contracts, contractLogs, notifications, ptSessions } from '../db/index.js';
 import { eq, and, lte, gte, desc, inArray, max, or, sql } from 'drizzle-orm';
 
 // =============================================================================
@@ -49,21 +52,6 @@ const BOOKING_RETURNING = {
   waitlistPosition: bookings.waitlistPosition,
   createdAt: bookings.createdAt,
 };
-
-export function reservedClassCountsQuery(tx: Pick<DbTransaction, 'select'>, contractId: string | typeof contracts.id, excludingBookingId?: string) {
-  return tx.select({
-    total: sql<number>`count(*)`.mapWith(Number),
-  }).from(bookings)
-    .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
-    .where(and(eq(bookings.contractId, contractId),
-      eq(classSessions.sessionStatus, 'SCHEDULED'), eq(bookings.bookingStatus, 'CONFIRMED'),
-      excludingBookingId ? sql`${bookings.id} <> ${excludingBookingId}` : undefined));
-}
-
-export async function reservedClassCounts(tx: DbTransaction, contractId: string, excludingBookingId?: string) {
-  const [row] = await reservedClassCountsQuery(tx, contractId, excludingBookingId);
-  return row!.total;
-}
 
 async function hasBookingCredit(tx: DbTransaction, contract: {
   id: string; planType: string; includesGroupClasses: boolean; remainingCounts: number | null;
@@ -141,10 +129,6 @@ async function promoteWaitlist(tx: DbTransaction, session: {
   return { promoted, cancelled };
 }
 
-function lockMemberBookings(tx: DbTransaction, memberId: string) {
-  return tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'member-bookings:' + memberId.toLowerCase()}, 0))`);
-}
-
 function futureMemberBookings(tx: DbTransaction, tenantId: string, memberId: string) {
   return tx.select({ id: bookings.id, status: bookings.bookingStatus, contractId: bookings.contractId, sessionId: classSessions.id,
     branchId: classSessions.branchId, sessionDate: classSessions.sessionDate, startTime: classSessions.startTime })
@@ -157,10 +141,20 @@ function futureMemberBookings(tx: DbTransaction, tenantId: string, memberId: str
     .orderBy(classSessions.id);
 }
 
+function futureRefundPt(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
+  return tx.select({ id: ptSessions.id }).from(ptSessions).where(and(
+    eq(ptSessions.tenantId, input.tenantId), eq(ptSessions.memberId, input.memberId),
+    eq(ptSessions.contractId, input.contractId), eq(ptSessions.status, 'BOOKED'),
+    sql`(${ptSessions.sessionDate} + ${ptSessions.startTime}) > (now() at time zone 'Asia/Taipei')`,
+  )).orderBy(ptSessions.id);
+}
+
 // Reserve the member's booking set before the refund locks its contract. Cancellations
 // promote waitlists, which take session, contract and member locks in that order.
 export async function prepareRefundBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
   await lockMemberBookings(tx, input.memberId);
+  // Attendance locks the PT session before its contract.
+  await futureRefundPt(tx, input).for('no key update');
   const open = await futureMemberBookings(tx, input.tenantId, input.memberId).for('no key update', { of: classSessions });
   if (!open.length) return;
   const waiting = tx.select({ id: bookings.contractId }).from(bookings)
@@ -171,6 +165,10 @@ export async function prepareRefundBookings(tx: DbTransaction, input: { tenantId
 }
 
 export async function cancelRefundBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
+  for (const session of await futureRefundPt(tx, input)) {
+    const result = await cancelPtSession(tx, session.id, { by: 'SYSTEM', reason: '合約已全額退款', enforceDeadline: false });
+    if (!result.ok) throw new Error(result.error);
+  }
   // Decision 44: only bookings made under the refunded contract are cancelled.
   const open = (await futureMemberBookings(tx, input.tenantId, input.memberId)).filter(b => b.contractId === input.contractId);
   for (const booking of open) {

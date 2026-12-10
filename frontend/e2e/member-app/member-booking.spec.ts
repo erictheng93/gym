@@ -14,11 +14,13 @@ test.describe('Member Booking', () => {
 
   test('should display bookings page with both tabs', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: '課程預約' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '預約教練課' })).toBeVisible()
     await expect(page.getByRole('tab', { name: '課程時間表' })).toBeVisible()
     await expect(page.getByRole('tab', { name: /我的預約/ })).toBeVisible()
   })
 
   test('can browse a later week and include other branches', async ({ page }) => {
+    await page.getByRole('tab', { name: '課程時間表' }).click()
     const start = page.getByLabel('課表起日')
     const day = new Date((await start.inputValue()) + 'T12:00:00Z')
     day.setUTCDate(day.getUTCDate() + 10)
@@ -34,6 +36,7 @@ test.describe('Member Booking', () => {
   })
 
   test('should show empty state in my bookings tab and link back to schedule', async ({ page }) => {
+    await page.route('**/api/member/pt/sessions', route => route.fulfill({ json: { success: true, data: [] } }))
     await page.route(/\/api\/member\/bookings(\?|$)/, route => route.fulfill({ json: { success: true, data: { bookings: [] } } }))
     await goto(page, '/bookings')
     await page.getByRole('tab', { name: /我的預約/ }).click()

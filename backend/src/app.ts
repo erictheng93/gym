@@ -22,6 +22,7 @@ import employeesRoutes from './routes/employees.js';
 import jobTitlesRoutes from './routes/job-titles.js';
 import membershipPlansRoutes from './routes/membership-plans.js';
 import classesRoutes from './routes/classes.js';
+import ptSessionsRoutes from './routes/pt-sessions.js';
 import bookingsRoutes from './routes/bookings.js';
 import checkInsRoutes from './routes/check-ins.js';
 import paymentsRoutes from './routes/payments.js';
@@ -60,6 +61,7 @@ import memberIssuesRoutes from './routes/member-issues.js';
 import memberPaymentsRoutes from './routes/member-payments.js';
 import memberContractsRoutes from './routes/member-contracts.js';
 import memberClassesRoutes from './routes/member-classes.js';
+import memberPtRoutes from './routes/member-pt.js';
 import memberBookingsRoutes from './routes/member-bookings.js';
 
 // Coach-App routes
@@ -67,6 +69,7 @@ import coachAuthRoutes from './routes/coach-auth.js';
 import coachNotificationsRoutes from './routes/coach-notifications.js';
 import coachProfileRoutes, { coachProfileAlias } from './routes/coach-profile.js';
 import coachClassesRoutes from './routes/coach-classes.js';
+import coachPtRoutes from './routes/coach-pt.js';
 import coachScheduleRoutes from './routes/coach-schedule.js';
 import coachStudentsRoutes from './routes/coach-students.js';
 import coachLessonPlansRoutes from './routes/coach-lesson-plans.js';
@@ -208,6 +211,7 @@ app.route('/api/membership-plans', membershipPlansRoutes);
 
 // Class & booking routes
 app.route('/api/classes', classesRoutes);
+app.route('/api/pt-sessions', ptSessionsRoutes);
 app.route('/api/bookings', bookingsRoutes);
 app.route('/api/check-ins', checkInsRoutes);
 
@@ -268,6 +272,7 @@ app.route('/api/member/issues', memberIssuesRoutes);
 app.route('/api/member/payments', memberPaymentsRoutes);
 app.route('/api/member/contracts', memberContractsRoutes);
 app.route('/api/member/classes', memberClassesRoutes);
+app.route('/api/member/pt', memberPtRoutes);
 app.route('/api/member/bookings', memberBookingsRoutes);
 app.route('/api/member', memberProfileRoutes);
 
@@ -277,6 +282,7 @@ app.route('/api/coach/profile', coachProfileAlias);
 app.route('/api/coach/me', coachProfileRoutes);
 app.route('/api/coach/notifications', coachNotificationsRoutes);
 app.route('/api/coach/classes', coachClassesRoutes);
+app.route('/api/coach/pt', coachPtRoutes);
 app.route('/api/coach/schedule', coachScheduleRoutes);
 app.route('/api/coach/students', coachStudentsRoutes);
 app.route('/api/coach/lesson-plans', coachLessonPlansRoutes);

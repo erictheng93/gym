@@ -16,6 +16,7 @@ const pages: Array<[path: string, title: string]> = [
   ['/plans/new', '新增方案'],
   ['/branches', '分店管理'],
   ['/checkin', '會員入場'],
+  ['/pt', '教練課'],
   ['/classes', '課程管理'],
   ['/classes/new', '新增課程'],
   ['/classes/bookings', '預約管理'],

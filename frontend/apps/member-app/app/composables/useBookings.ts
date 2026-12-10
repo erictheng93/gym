@@ -33,6 +33,7 @@ const BOOKING_STATUS_COLORS: Record<string, string> = {
 }
 
 export interface Booking {
+  kind?: 'pt'
   cancel_before_hours?: number
   id: string
   session_id: string
@@ -370,13 +371,13 @@ export const useBookings = () => {
     return BOOKING_STATUS_COLORS[status] || 'muted'
   }
 
-  const canCancel = (booking: Booking): boolean => {
+  const canCancel = (booking: Booking, now = Date.now()): boolean => {
     if (!ACTIVE_BOOKING_STATUSES.has(booking.booking_status)) return false
     const hours = booking.cancel_before_hours ?? 0
-    if (booking.booking_status === 'WAITLISTED' || hours === 0) return true
+    if (booking.booking_status === 'WAITLISTED' || (hours === 0 && booking.kind !== 'pt')) return true
     const date = booking.session_date || booking.session?.session_date
     const start = booking.start_time || booking.session?.start_time || booking.session?.schedule?.start_time
-    return !!date && !!start && Date.now() + hours * 3600_000 <= Date.parse(`${date.slice(0, 10)}T${start}+08:00`)
+    return !!date && !!start && now + hours * 3600_000 <= Date.parse(`${date.slice(0, 10)}T${start}+08:00`)
   }
 
   const formatBookingDate = formatDateWithDay

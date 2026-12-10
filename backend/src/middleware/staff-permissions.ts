@@ -9,13 +9,13 @@ const moduleKeys: Record<string, string> = {
   'job-titles': 'employees', performance: 'hr', payroll: 'hr', 'contract-logs': 'contracts',
 };
 const personal = ['attendances', 'employee_shifts', 'shift_schedules', 'leave_requests', 'makeup_requests', 'leave_approval_logs', 'makeup_approval_logs', 'leave_balances', 'notifications'];
-const frontDesk = ['tenant', 'members', 'contracts', 'contract-logs', 'payments', 'employees', 'job-titles', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'leads', 'issue-reports', 'coupons', 'pdf'];
+const frontDesk = ['pt-sessions', 'tenant', 'members', 'contracts', 'contract-logs', 'payments', 'employees', 'job-titles', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'leads', 'issue-reports', 'coupons', 'pdf'];
 const scopedModules: Record<string, string[]> = {
   coach: [...personal, 'employees', 'job-titles', 'branches'],
   staff: [...personal, ...frontDesk],
   hr: [...personal, 'employees', 'job-titles', 'branches', 'payroll', 'performance', 'hr'],
   marketing: [...personal, 'members', 'leads', 'campaigns', 'coupons', 'branches'],
-  vice_manager: [...personal, 'members', 'contracts', 'contract-logs', 'payments', 'employees', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'performance', 'leads', 'reports'],
+  vice_manager: [...personal, 'pt-sessions', 'members', 'contracts', 'contract-logs', 'payments', 'employees', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'performance', 'leads', 'reports'],
 };
 
 export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> = async (c, next) => {
@@ -36,7 +36,7 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
   if (user.role === 'marketing' && ((resource === 'members' && (!read || id)) || (resource === 'branches' && !read))) return deny();
   if (user.role === 'vice_manager' && (c.req.method === 'DELETE' || (operation === 'cancel' && resource !== 'bookings'))) return deny();
 
-  const module = user.role === 'staff' && resource === 'tenant' ? 'members' : resource === 'pdf' ? (id === 'contracts' ? 'contracts' : 'payments') : moduleKeys[resource] ?? resource;
+  const module = resource === 'pt-sessions' && read ? 'branches' : user.role === 'staff' && resource === 'tenant' ? 'members' : resource === 'pdf' ? (id === 'contracts' ? 'contracts' : 'payments') : moduleKeys[resource] ?? resource;
   const action = read ? 'read' : c.req.method === 'DELETE' ? 'delete' : c.req.method === 'POST' && !id ? 'create' : 'update';
 
   const [employee] = user.employeeId && user.tenantId ? await db

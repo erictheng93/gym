@@ -1,0 +1,191 @@
+import { and, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or } from 'drizzle-orm';
+import { auditLogs, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
+  jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
+import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
+import { lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { isCoachJobTitle } from './coach-jwt.js';
+import type { DbTransaction } from './contract-payment.js';
+import { readSystemSettings } from './system-settings.js';
+
+type Session = typeof ptSessions.$inferSelect;
+type Coach = { tenantId: string; coachId: string };
+type Reader = Pick<DbTransaction, 'select'>;
+type SlotRange = Coach & { from: string; to: string; now?: Date };
+const failure = (status: 400 | 404 | 409, code: string, error: string) => ({ ok: false as const, status, code, error });
+const missingSession = () => failure(404, 'NOT_FOUND', '教練課預約不存在');
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+const localTime = (day: string, time: string) => Date.parse(`${day}T${time}+08:00`);
+
+async function availableStarts(tx: Reader, { coachId, tenantId, from, to, now = new Date() }: SlotRange, omitBookings: boolean) {
+  if (!isIsoDate(from) || !isIsoDate(to)) return [];
+  const [tenant] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId));
+  const { advanceBookingDays } = readSystemSettings(tenant?.settings).bookingSettings;
+  const today = localToday(now);
+  const horizon = addDays(today, advanceBookingDays);
+  from = from < today ? today : from;
+  to = to > horizon ? horizon : to;
+  if (from > to) return [];
+
+  const weekly = await tx.select().from(coachAvailability).where(and(eq(coachAvailability.coachId, coachId),
+    eq(coachAvailability.tenantId, tenantId))).orderBy(coachAvailability.startTime);
+  const daysOff = await tx.select({ date: coachTimeOff.offDate }).from(coachTimeOff).where(and(
+    eq(coachTimeOff.coachId, coachId), eq(coachTimeOff.tenantId, tenantId), gte(coachTimeOff.offDate, from), lte(coachTimeOff.offDate, to)));
+  const busy = omitBookings ? [] : await tx.select({ date: ptSessions.sessionDate, start: ptSessions.startTime, end: ptSessions.endTime })
+    .from(ptSessions).where(and(eq(ptSessions.coachId, coachId), eq(ptSessions.tenantId, tenantId), ne(ptSessions.status, 'CANCELLED'),
+      gte(ptSessions.sessionDate, from), lte(ptSessions.sessionDate, to)));
+  const slots: { date: string; startTime: string }[] = [];
+  for (const date of eachDay(from, to)) {
+    if (daysOff.some(off => off.date === date)) continue;
+    const dayOfWeek = new Date(date).getUTCDay();
+    const occupied = busy.filter(b => b.date === date);
+    for (const period of weekly.filter(p => p.dayOfWeek === dayOfWeek)) {
+      for (let start = minutes(period.startTime); start + 60 <= minutes(period.endTime); start += 30) {
+        const startTime = clock(start);
+        const until = localTime(date, startTime) - now.getTime();
+        if (until <= 0 || until > advanceBookingDays * 86_400_000) continue;
+        if (occupied.some(b => start < minutes(b.end) && minutes(b.start) < start + 60)) continue;
+        slots.push({ date, startTime });
+      }
+    }
+  }
+  return slots;
+}
+
+export function openSlots(tx: Reader, input: SlotRange) {
+  return availableStarts(tx, input, false);
+}
+
+async function notify(tx: DbTransaction, session: Session, type: 'pt_booked' | 'pt_cancelled', title: string,
+  message: string, member: boolean, coach: boolean) {
+  const common = { tenantId: session.tenantId, branchId: session.branchId, notificationType: type,
+    referenceType: 'pt_session', referenceId: session.id, title, message };
+  await tx.insert(notifications).values([
+    ...(member ? [{ ...common, targetMemberId: session.memberId }] : []),
+    ...(coach ? [{ ...common, targetEmployeeId: session.coachId }] : []),
+  ]);
+}
+
+export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId: string; sessionDate: string; startTime: string;
+  contractId?: string; bookedBy: 'MEMBER' | 'COACH'; now?: Date }) {
+  const { tenantId, coachId, memberId, sessionDate, startTime, bookedBy } = input;
+  await lockMemberBookings(tx, memberId);
+  // Availability edits take the same employee lock; adjacent half-hour starts can overlap.
+  const [coach] = await tx.select({ branchId: employees.branchId, title: jobTitles.code }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId)).where(and(eq(employees.id, coachId),
+      eq(employees.tenantId, tenantId), eq(employees.status, 'ACTIVE'))).for('no key update', { of: employees });
+  if (!coach || !isCoachJobTitle(coach.title)) return failure(400, 'INVALID_COACH', '教練不存在或未在職');
+  if (bookedBy === 'COACH') {
+    const [assignment] = await tx.select({ id: coachMemberAssignments.id }).from(coachMemberAssignments).where(and(
+      eq(coachMemberAssignments.tenantId, tenantId), eq(coachMemberAssignments.memberId, memberId),
+      eq(coachMemberAssignments.coachId, coachId), isNull(coachMemberAssignments.unassignedAt))).for('share');
+    if (!assignment) return failure(404, 'NOT_FOUND', '找不到指派的學員');
+  }
+  const [member] = await tx.select({ branchId: members.branchId }).from(members)
+    .where(and(eq(members.id, memberId), eq(members.tenantId, tenantId), eq(members.status, 'ACTIVE')));
+  if (!member) return failure(400, 'MEMBER_INACTIVE', '會員不存在或狀態無效');
+  if (bookedBy === 'MEMBER' && member.branchId !== coach.branchId) return failure(400, 'INVALID_COACH', '只能預約所屬分店的教練');
+  const starts = await availableStarts(tx, { tenantId, coachId, from: sessionDate, to: sessionDate, now: input.now }, true);
+  if (!starts.some(slot => slot.startTime === startTime)) return failure(400, 'SLOT_UNAVAILABLE', '該時段無法預約');
+  const endTime = clock(minutes(startTime) + 60);
+  const occupied = await tx.select({ coachId: ptSessions.coachId, memberId: ptSessions.memberId }).from(ptSessions)
+    .where(and(ne(ptSessions.status, 'CANCELLED'), eq(ptSessions.sessionDate, sessionDate), lt(ptSessions.startTime, endTime),
+      gt(ptSessions.endTime, startTime), or(eq(ptSessions.coachId, coachId), eq(ptSessions.memberId, memberId))));
+  if (occupied.some(row => row.coachId === coachId)) return failure(409, 'SLOT_TAKEN', '該時段已被預約');
+  if (occupied.length) return failure(409, 'MEMBER_OVERLAP', '學員在此時段已有教練課');
+
+  // Match the lock order used by waitlist promotion and refunds, then spend the earliest available expiry.
+  const candidates = await tx.select({ id: contracts.id, remaining: contracts.remainingCounts }).from(contracts)
+    .innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId)).where(and(eq(contracts.tenantId, tenantId),
+      eq(contracts.memberId, memberId), eq(contracts.status, 'ACTIVE'), eq(membershipPlans.planType, 'COUNT_BASED'),
+      lte(contracts.startDate, sessionDate), gte(contracts.endDate, sessionDate), input.contractId ? eq(contracts.id, input.contractId) : undefined))
+    .orderBy(desc(contracts.endDate), contracts.id).for('no key update', { of: contracts });
+  if (!candidates.length) return failure(400, 'NO_VALID_CONTRACT', '沒有適用於該日的有效計次合約');
+  for (const candidate of candidates.reverse()) {
+    if ((candidate.remaining ?? 0) <= await reservedClassCounts(tx, candidate.id)) continue;
+    const [session] = await tx.insert(ptSessions).values({ tenantId, coachId, memberId, sessionDate, startTime, endTime,
+      contractId: candidate.id, branchId: coach.branchId, bookedBy }).returning();
+    const message = bookedBy === 'COACH' ? '教練已為您安排' : '已預約';
+    await notify(tx, session!, 'pt_booked', '教練課預約成立', `${message} ${sessionDate} ${startTime} 的教練課。`, true, bookedBy === 'MEMBER');
+    return { ok: true as const, session: session! };
+  }
+  return failure(400, 'NO_CREDITS', '剩餘堂數不足');
+}
+
+async function lockedSession(tx: DbTransaction, id: string) {
+  const [row] = await tx.select({ session: getTableColumns(ptSessions), settings: tenants.settings }).from(ptSessions)
+    .innerJoin(tenants, eq(tenants.id, ptSessions.tenantId)).where(eq(ptSessions.id, id)).for('no key update', { of: ptSessions });
+  return row;
+}
+
+export async function cancelPtSession(tx: DbTransaction, sessionId: string, input: {
+  by: 'MEMBER' | 'COACH' | 'STAFF' | 'SYSTEM'; actorId?: string; reason?: string; enforceDeadline: boolean; now?: Date }) {
+  const row = await lockedSession(tx, sessionId);
+  if (!row || (input.by === 'MEMBER' && row.session.memberId !== input.actorId)
+      || (input.by === 'COACH' && row.session.coachId !== input.actorId)) return missingSession();
+  const { session } = row;
+  if (session.status !== 'BOOKED') return failure(400, 'INVALID_STATUS', '只有已預約的教練課可以取消');
+  const now = input.now ?? new Date();
+  const { cancelBeforeHours } = readSystemSettings(row.settings).bookingSettings;
+  if (input.enforceDeadline && localTime(session.sessionDate, session.startTime) - now.getTime() < cancelBeforeHours * 3600_000)
+    return failure(400, 'CANCEL_DEADLINE', '已超過可取消的時間');
+  const [cancelled] = await tx.update(ptSessions).set({ status: 'CANCELLED', cancelledAt: now, cancelledByType: input.by,
+    cancelReason: input.reason, updatedAt: now }).where(eq(ptSessions.id, sessionId)).returning();
+  await notify(tx, session, 'pt_cancelled', '教練課已取消',
+    `${session.sessionDate} ${session.startTime.slice(0, 5)} 的教練課已取消。${input.reason ?? ''}`, input.by !== 'MEMBER', input.by !== 'COACH');
+  return { ok: true as const, session: cancelled! };
+}
+
+async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date, coachId?: string) {
+  const status = attended ? 'COMPLETED' : 'NO_SHOW';
+  if (session.status === status) return { ok: true as const, session };
+  if (session.status === 'CANCELLED' || session.attendanceCorrectedAt) return failure(400, 'INVALID_STATUS', '此預約無法再更改點名');
+  const charge = attended || deductNoShow;
+  if (session.countDeducted !== charge) {
+    const owner = and(eq(contracts.id, session.contractId), eq(contracts.memberId, session.memberId), eq(contracts.tenantId, session.tenantId));
+    const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status, type: membershipPlans.planType,
+      start: contracts.startDate, end: contracts.endDate }).from(contracts).innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId))
+      .where(owner).for('no key update', { of: contracts });
+    if (!contract || contract.remaining === null || contract.status === 'TRANSFERRED' || (charge && (contract.status !== 'ACTIVE'
+      || contract.type !== 'COUNT_BASED' || contract.start > session.sessionDate || contract.end < session.sessionDate
+      || contract.remaining <= await reservedClassCounts(tx, session.contractId, undefined, session.id)))) {
+      return failure(400, 'CHARGE_UNAVAILABLE', charge ? '合約已失效或剩餘堂數不足' : '原合約無法退堂');
+    }
+    await tx.update(contracts).set({ remainingCounts: contract.remaining + (charge ? -1 : 1), updatedAt: now }).where(owner);
+    const reason = charge ? (attended ? '教練課點名' : '教練課未到扣堂') : '教練課點名更正';
+    await tx.insert(contractLogs).values({ contractId: session.contractId, tenantId: session.tenantId, branchId: session.branchId,
+      startDate: session.sessionDate, endDate: session.sessionDate, daysAffected: 1, logType: charge ? 'CLASS_USED' : 'CLASS_REFUND',
+      reason: `${reason} - ${session.id}`, createdByEmployee: coachId });
+  }
+  const [updated] = await tx.update(ptSessions).set({ status, countDeducted: charge, attendedAt: attended ? now : null,
+    attendanceCorrectedAt: session.status === 'BOOKED' ? null : now, updatedAt: now }).where(eq(ptSessions.id, session.id)).returning();
+  return { ok: true as const, session: updated! };
+}
+
+export async function markPtAttendance(tx: DbTransaction, sessionId: string, input: { attended: boolean; coachId: string; now?: Date }) {
+  const row = await lockedSession(tx, sessionId);
+  if (!row || row.session.coachId !== input.coachId) return missingSession();
+  const { session } = row;
+  const now = input.now ?? new Date();
+  const { attendanceOpenMinutes, attendanceCloseHours, deductNoShow } = readSystemSettings(row.settings).bookingSettings;
+  if (now.getTime() < localTime(session.sessionDate, session.startTime) - attendanceOpenMinutes * 60_000 ||
+      now.getTime() >= localTime(session.sessionDate, session.endTime) + attendanceCloseHours * 3600_000) {
+    return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
+  }
+  return recordAttendance(tx, session, input.attended, deductNoShow, now, input.coachId);
+}
+
+export async function closeOverduePtSession(tx: DbTransaction, id: string, now: Date) {
+  const row = await lockedSession(tx, id);
+  if (!row || row.session.status !== 'BOOKED') return;
+  const { session } = row;
+  const { attendanceCloseHours, deductNoShow } = readSystemSettings(row.settings).bookingSettings;
+  if (now.getTime() < localTime(session.sessionDate, session.endTime) + attendanceCloseHours * 3600_000) return;
+  const result = await recordAttendance(tx, session, false, deductNoShow, now);
+  if (result.ok) return;
+  if (result.code !== 'CHARGE_UNAVAILABLE') throw new Error(result.error);
+  await tx.update(ptSessions).set({ status: 'NO_SHOW', updatedAt: now }).where(eq(ptSessions.id, id));
+  await tx.insert(auditLogs).values({ tenantId: session.tenantId, branchId: session.branchId, action: 'update', resourceType: 'pt_session',
+    resourceId: id, category: 'attendance', severity: 'warning', description: `自動標記未到，堂數需人工核對：${result.error}`,
+    metadata: { contractId: session.contractId } });
+}

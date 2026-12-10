@@ -122,8 +122,10 @@ function verifyJwt<T extends Record<string, unknown>>(token: string): T | null {
 // PUBLIC API
 // =============================================================================
 
+export const COACH_JOB_TITLES = ['COACH', 'SRCOACH'];
+
 export function isCoachJobTitle(code: string): boolean {
-  return code === 'COACH' || code === 'SRCOACH';
+  return COACH_JOB_TITLES.includes(code);
 }
 
 export interface CoachInfo {
