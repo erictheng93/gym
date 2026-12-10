@@ -1,0 +1,135 @@
+import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { beforeAll, afterAll, expect, it } from 'vitest';
+import { auditLogs, db, users, payments } from '../src/db/index.js';
+import { createStaffSession } from '../src/auth/staff-session.js';
+import {
+  authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken, TEST_TENANT_ID as tenantId,
+  TEST_CONTRACT_ID, TEST_MEMBER_ID, TEST_EMPLOYEE_ID, TEST_BRANCH_ID as branchId, TEST_TENANT_B_ID
+} from './helpers.js';
+
+const base = '/api/audit-logs';
+const marker = randomUUID();
+let admin: string, manager: string, staff: string;
+type Row = typeof auditLogs.$inferInsert;
+async function operation(rows: Partial<Row>[]) {
+  const id = randomUUID();
+  await db.insert(auditLogs).values(rows.map(row => ({
+    operationId: id, tenantId, branchId, userId: marker,
+    actorType: 'staff', action: 'update' as const, resourceType: 'members', resourceId: randomUUID(), ...row
+  })));
+  return id;
+}
+const page = (token: string, query = '') => authRequest(base + '?userId=' + marker + query, { token });
+const detail = (token: string, id: string) => authRequest(base + '/operations/' + id, { token });
+beforeAll(async () => {
+  await createTestFixtures();
+  admin = await getAuthToken();
+  for (const role of ['manager', 'staff'] as const) {
+    const [u] = await db.insert(users).values({
+      email: randomUUID() + '@test.test', role, tenantId,
+      employeeId: role === 'manager' ? TEST_EMPLOYEE_ID : null
+    }).returning();
+    const session = await createStaffSession(u);
+    if (role === 'manager') manager = session.token;
+    else staff = session.token;
+  }
+});
+afterAll(cleanupTestFixtures);
+
+it('scopes summaries, filters and detail to visible rows and denies a partial revert', async () => {
+  const mixed = await operation([{}, { branchId: randomUUID() }, { resourceType: 'salary_records' },
+  { resourceType: 'promotion_records' }, { resourceType: 'performance_reviews' }]);
+  const shared = await operation([{ resourceType: 'job_titles', branchId: null }]);
+  const unowned = await operation([{ branchId: null }]);
+  const foreign = await operation([{ tenantId: TEST_TENANT_B_ID }]);
+  expect((await page(staff)).status).toBe(403);
+  expect((await detail(admin, foreign)).status).toBe(404);
+  expect((await detail(manager, unowned)).status).toBe(404);
+  const list = await (await page(manager)).json();
+  expect(list.data.map((o: { operationId: string }) => o.operationId).sort()).toEqual([mixed, shared].sort());
+  expect((await (await page(manager, '&resourceType=salary_records')).json()).data).toEqual([]);
+  const body = await (await detail(manager, mixed)).json();
+  expect(body.changes).toHaveLength(1);
+  expect(body.operation.resources).toEqual([{ type: 'members', count: 1 }]);
+  expect(body.revert).toEqual({ revertible: false, mode: null, reason: '含有其他分店或受限資料的變更' });
+  expect((await (await detail(admin, mixed)).json()).changes).toHaveLength(5);
+});
+
+it('paginates tied operation times without splitting operations or losing rows', async () => {
+  const ids = [];
+  for (let i = 0; i < 5; i++) ids.push(await operation([{ resourceType: 'leads', createdAt: new Date('2020-01-01') },
+  { createdAt: new Date('2020-01-02') }]));
+  const seen = [];
+  let cursor = '';
+  do {
+    const res = await page(admin, '&resourceType=leads&limit=3' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    for (const op of body.data) {
+      seen.push(op.operationId);
+      expect(op.resources).toHaveLength(2);
+    }
+    cursor = body.nextCursor;
+  } while (cursor && seen.length <= 5);
+  expect(seen).toEqual(ids.sort().reverse());
+  expect((await page(admin, '&cursor=broken')).status).toBe(400);
+});
+
+it('classifies generic, dedicated, redacted, reverted and legacy operations', async () => {
+  const generic = await operation([{}]);
+  const payment = await operation([{
+    action: 'create', resourceType: 'payments', requestMethod: 'POST',
+    requestPath: '/api/payments', newValues: { type: 'INCOME', receipt_no: null }
+  }]);
+  const contract = randomUUID();
+  const pause = await operation([{
+    resourceType: 'contracts', resourceId: contract, requestMethod: 'POST',
+    requestPath: '/api/contracts/' + contract + '/pause', newValues: { status: 'PAUSED' }
+  }]);
+  const redacted = await operation([{ metadata: { redacted: ['id_number'] } }]);
+  const legacy = randomUUID();
+  await operation([{ operationId: null, id: legacy }]);
+  for (const [id, mode] of [[generic, 'generic'], [payment, 'void_payment'], [pause, 'resume_contract'], [redacted, null], [legacy, null]] as const) {
+    const body = await (await detail(admin, id)).json();
+    expect(body.operation.legacy).toBe(id === legacy);
+    expect(body.revert).toMatchObject({ revertible: Boolean(mode), mode });
+  }
+  const reversal = await operation([{ revertsOperationId: generic }]);
+  expect((await (await detail(admin, generic)).json()).operation.reverted).toBe(true);
+  expect((await (await detail(admin, reversal)).json()).revert.revertible).toBe(false);
+});
+
+it('applies all filters to visible changes, using Taipei calendar days', async () => {
+  const resourceId = randomUUID();
+  const id = await operation([{ resourceId, action: 'delete', createdAt: new Date('2026-12-09T16:00:00Z') }]);
+  const filters = '&from=2026-12-10&to=2026-12-10&actorType=staff&action=delete&branchId=' + branchId + '&resourceId=' + resourceId;
+  expect((await (await page(admin, filters)).json()).data).toMatchObject([{ operationId: id }]);
+  expect((await (await page(admin, filters.replace('to=2026-12-10', 'to=2026-12-09'))).json()).data).toEqual([]);
+});
+
+it('redacts historical snapshots and rejects mixed-tenant or gateway operations', async () => {
+  const id = await operation([{ newValues: { id_number: 'private', full_name: 'Test' }, oldValues: { id_number: 'former' } }]);
+  const body = await (await detail(admin, id)).json();
+  expect(body.changes).toMatchObject([{ newValues: { full_name: 'Test' }, oldValues: {}, redacted: ['id_number'] }]);
+  expect(body.revert.revertible).toBe(false);
+  const mixed = await operation([{}, { tenantId: TEST_TENANT_B_ID }]);
+  expect((await (await detail(admin, mixed)).json()).revert.revertible).toBe(false);
+  const gateway = await operation([{
+    resourceType: 'payments', action: 'create', requestMethod: 'POST', requestPath: '/api/payments',
+    newValues: { type: 'INCOME', receipt_no: 'gateway-receipt' }
+  }]);
+  expect((await (await detail(admin, gateway)).json()).revert.revertible).toBe(false);
+});
+
+it('requires manual handling when the contract already has a completed refund', async () => {
+  const id = await operation([{ resourceType: 'payments', action: 'create', requestMethod: 'POST', requestPath: '/api/payments',
+    newValues: { type: 'INCOME', contract_id: TEST_CONTRACT_ID, receipt_no: null } }]);
+  const [refund] = await db.insert(payments).values({ tenantId, branchId, contractId: TEST_CONTRACT_ID,
+    memberId: TEST_MEMBER_ID, type: 'REFUND', paymentMethod: 'CASH', amount: '-1' }).returning({ id: payments.id });
+  try {
+    expect((await (await detail(admin, id)).json()).revert).toEqual({ revertible: false, mode: null, reason: '已有退款紀錄' });
+  } finally {
+    await db.delete(payments).where(eq(payments.id, refund.id));
+  }
+});
