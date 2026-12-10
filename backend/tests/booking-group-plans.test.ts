@@ -115,7 +115,7 @@ it('reserves the credit of a booked class, rechecks it at promotion and spends i
   const today = localToday();
   const tomorrow = addDays(today, 1);
   const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId));
-  await db.update(tenants).set({ settings: { system: { bookingSettings: { deductNoShow: true } } } }).where(eq(tenants.id, tenantId));
+  await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true, deductNoShow: true } } } }).where(eq(tenants.id, tenantId));
   try {
     const [member] = await db.insert(members).values({
       memberCode: 'GROUP-PENALTY', fullName: 'No show policy', phone: '', tenantId, branchId, joinDate: today,

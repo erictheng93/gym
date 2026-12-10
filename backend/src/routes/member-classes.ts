@@ -1,3 +1,4 @@
+import { getSystemSettings } from '../services/system-settings.js';
 import { addDays, localToday, REPORT_TIME_ZONE } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -88,6 +89,9 @@ function formatSession(row: SessionRow) {
 
 app.get('/sessions', zValidator('query', listQuerySchema), async (c) => {
   const memberInfo = c.get('member')!;
+  if (!(await getSystemSettings(memberInfo.tenantId)).bookingSettings.groupClassesEnabled) {
+    return c.json({ success: true, data: { sessions: [] } });
+  }
   const { branchId, limit } = c.req.valid('query');
   const now = new Date();
   const today = localToday(now);

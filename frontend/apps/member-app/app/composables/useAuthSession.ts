@@ -14,6 +14,7 @@ export interface MemberMeResponse {
   success: boolean
   data: {
     member: {
+      group_classes_enabled?: boolean
       id: string
       memberCode: string
       fullName: string
@@ -63,6 +64,7 @@ export function toCurrentMember(data: MemberMeResponse['data'], today = toLocalD
 
   return {
     id: data.member.id,
+    group_classes_enabled: data.member.group_classes_enabled,
     member_code: data.member.memberCode,
     full_name: data.member.fullName,
     phone: data.member.phone,

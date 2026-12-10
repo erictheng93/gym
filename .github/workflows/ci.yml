@@ -168,6 +168,8 @@ jobs:
           bun install --frozen-lockfile
           bun run db:push --force < /dev/null
           bun run db:seed
+          # The existing group-class browser scenarios run against an explicitly enabled test tenant.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE tenants SET settings = settings || '{\"system\":{\"bookingSettings\":{\"groupClassesEnabled\":true}}}'::jsonb WHERE slug = 'gym-nexus'"
       - name: Start S3-compatible storage for contract signatures
         if: matrix.app == 'admin-web'
         run: |

@@ -199,8 +199,12 @@ export async function createBooking(input: {
   return db.transaction(async (tx) => {
     await lockMemberBookings(tx, memberId);
     const [member] = await tx.select({ status: members.status, branchId: members.branchId, settings: tenants.settings })
-      .from(members).innerJoin(tenants, eq(tenants.id, members.tenantId))
-      .where(and(eq(members.id, memberId), eq(members.tenantId, input.tenantId))).limit(1);
+      .from(tenants).leftJoin(members, and(eq(members.id, memberId), eq(members.tenantId, tenants.id)))
+      .where(eq(tenants.id, input.tenantId)).limit(1);
+    const { bookingSettings, businessSettings } = readSystemSettings(member?.settings);
+    if (!bookingSettings.groupClassesEnabled) {
+      return { ok: false, status: 400, code: 'GROUP_CLASSES_DISABLED', error: '團課目前未開放' } as const;
+    }
     if (!member || member.status !== 'ACTIVE') {
       return { ok: false, status: 400, error: '會員不存在或狀態無效' } as const;
     }
@@ -230,7 +234,6 @@ export async function createBooking(input: {
       return { ok: false, status: 400, error: '此課程已取消或已結束' } as const;
     }
 
-    const { bookingSettings, businessSettings } = readSystemSettings(member.settings);
     if (!businessSettings.allowCrossBranchEntry && member.branchId !== session.branchId) {
       return { ok: false, status: 400, error: '此場館未開放跨分店預約，請選擇所屬分店的課程' } as const;
     }
@@ -407,7 +410,7 @@ export async function cancelBooking(tx: DbTransaction, input: {
   }
 
   const sessionStart = new Date(`${session.sessionDate}T${session.startTime}+08:00`);
-  const { bookingSettings: { cancelBeforeHours, deductNoShow }, businessSettings: { allowCrossBranchEntry } } = readSystemSettings(session.settings);
+  const { bookingSettings: { cancelBeforeHours, deductNoShow, groupClassesEnabled }, businessSettings: { allowCrossBranchEntry } } = readSystemSettings(session.settings);
   if (!input.waiveCancellationDeadline && found.bookingStatus === 'CONFIRMED' && cancelBeforeHours > 0 &&
       sessionStart.getTime() < Date.now() + cancelBeforeHours * 3600_000) {
     return { ok: false, status: 400, error: `本館須於課前 ${cancelBeforeHours} 小時取消正式預約` } as const;
@@ -422,7 +425,7 @@ export async function cancelBooking(tx: DbTransaction, input: {
     .where(eq(bookings.id, bookingId));
 
   const removedSeat = found.bookingStatus === 'CONFIRMED' ? 1 : 0;
-  const { promoted, cancelled } = session.status === 'SCHEDULED' && sessionStart > now && waitlistCount > 0
+  const { promoted, cancelled } = groupClassesEnabled && session.status === 'SCHEDULED' && sessionStart > now && waitlistCount > 0
     ? await promoteWaitlist(tx, { ...session, deductNoShow, allowCrossBranchEntry }, session.maxCapacity - currentCount + removedSeat, now) : { promoted: [], cancelled: [] };
   await tx.update(classSessions).set({
     currentCount: Math.max(0, currentCount - removedSeat + promoted.length),

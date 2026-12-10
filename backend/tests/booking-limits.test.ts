@@ -49,7 +49,7 @@ describe('staff and member booking limits', () => {
     expect(waiting.status).toBe(201);
     const { data } = await waiting.json();
     expect(data.booking.bookingStatus).toBe('WAITLIST');
-    await db.update(tenants).set({ settings: { system: { businessSettings: { allowCrossBranchEntry: false } } } })
+    await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true }, businessSettings: { allowCrossBranchEntry: false } } } })
       .where(eq(tenants.id, TEST_TENANT_ID));
     try {
       const cancelled = await authRequest(`/api/bookings/${seat.id}/cancel`, { method: 'POST', token, body: '{}' });
@@ -57,7 +57,7 @@ describe('staff and member booking limits', () => {
       const [saved] = await db.select().from(bookings).where(eq(bookings.id, data.booking.id));
       expect(saved.bookingStatus).toBe('WAITLIST');
     } finally {
-      await db.update(tenants).set({ settings: {} }).where(eq(tenants.id, TEST_TENANT_ID));
+      await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true } } } }).where(eq(tenants.id, TEST_TENANT_ID));
     }
   });
 
@@ -70,7 +70,7 @@ describe('staff and member booking limits', () => {
       expect((await res.json()).error).toContain('14 天');
     }
     await db.update(tenants).set({ settings: { system: {
-      businessSettings: { allowCrossBranchEntry: false }, bookingSettings: { advanceBookingDays: 21 },
+      businessSettings: { allowCrossBranchEntry: false }, bookingSettings: { groupClassesEnabled: true, advanceBookingDays: 21 },
     } } }).where(eq(tenants.id, TEST_TENANT_ID));
     for (const book of [staffBook, memberBook]) {
       const res = await book(away);
@@ -78,7 +78,7 @@ describe('staff and member booking limits', () => {
       expect((await res.json()).error).toContain('跨分店');
     }
     expect((await memberBook(far)).status).toBe(201);
-    await db.update(tenants).set({ settings: {} }).where(eq(tenants.id, TEST_TENANT_ID));
+    await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true } } } }).where(eq(tenants.id, TEST_TENANT_ID));
     expect((await staffBook(away)).status).toBe(201);
   });
 });

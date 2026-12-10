@@ -43,7 +43,7 @@ import { initCronJobs } from './cron/index.js';
 // Member-App routes (Phase 8a)
 import memberOtpRoutes from './routes/member-otp.js';
 import memberAuthRoutes from './routes/member-auth.js';
-import memberProfileRoutes from './routes/member-profile.js';
+import memberProfileRoutes, { memberProfileAlias } from './routes/member-profile.js';
 import memberOAuthRoutes from './routes/member-oauth.js';
 
 // Member-App routes (Phase 8b)
@@ -65,7 +65,7 @@ import memberBookingsRoutes from './routes/member-bookings.js';
 // Coach-App routes
 import coachAuthRoutes from './routes/coach-auth.js';
 import coachNotificationsRoutes from './routes/coach-notifications.js';
-import coachProfileRoutes from './routes/coach-profile.js';
+import coachProfileRoutes, { coachProfileAlias } from './routes/coach-profile.js';
 import coachClassesRoutes from './routes/coach-classes.js';
 import coachScheduleRoutes from './routes/coach-schedule.js';
 import coachStudentsRoutes from './routes/coach-students.js';
@@ -253,6 +253,7 @@ app.route('/api/tenant', tenantRoutes);
 // Member-App routes (authenticated via X-Member-Token)
 app.route('/api/member/otp', memberOtpRoutes);
 app.route('/api/member/auth', memberAuthRoutes);
+app.route('/api/member/profile', memberProfileAlias);
 app.route('/api/member/me', memberProfileRoutes);
 app.route('/api/member/fitness', memberFitnessRoutes);
 app.route('/api/member/oauth', memberOAuthRoutes);
@@ -272,6 +273,7 @@ app.route('/api/member', memberProfileRoutes);
 
 // Coach-App routes (authenticated via X-Coach-Token)
 app.route('/api/coach/auth', coachAuthRoutes);
+app.route('/api/coach/profile', coachProfileAlias);
 app.route('/api/coach/me', coachProfileRoutes);
 app.route('/api/coach/notifications', coachNotificationsRoutes);
 app.route('/api/coach/classes', coachClassesRoutes);

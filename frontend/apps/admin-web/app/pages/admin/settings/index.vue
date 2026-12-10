@@ -14,12 +14,13 @@ definePageMeta({
 const toast = useToast()
 const isSaving = ref(false)
 const { apiFetch } = useFetch()
+const { fetchTenantInfo } = useTenant()
 const { user } = useAuthV2()
 const canSave = computed(() => ['admin', 'super_admin', 'manager'].includes(user.value?.role ?? ''))
 const settingsLoaded = ref(false)
 
 const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sessionTimeout: 480, passwordMinLength: 8 })
-const bookingSettings = reactive({ advanceBookingDays: 14, deductNoShow: false, cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
+const bookingSettings = reactive({ groupClassesEnabled: false, advanceBookingDays: 14, deductNoShow: false, cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
 const businessSettings = reactive({ allowCrossBranchEntry: true, requireContractSignature: true })
 const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, smsEnabled: false, contractExpiryDays: [30,14,7], classReminderHours: [24,2] })
 const system = { securitySettings, bookingSettings, businessSettings, notificationSettings }
@@ -52,6 +53,7 @@ const handleSave = async () => {
         classReminderHours: parseOffsets(reminders.classReminderHours)
       } } }
     })
+    await fetchTenantInfo(true)
     toast.success('設定已儲存')
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '儲存失敗，請檢查輸入值')
@@ -84,6 +86,7 @@ const groups = [
     n('密碼最小長度', securitySettings, 'passwordMinLength', 8, 32, '字元')
   ] },
   { id: 'general', tile: 'sky', title: '預約與點名', desc: '預約期限、點名時段與未到場扣堂', rows: [
+    sw('開放團課', bookingSettings, 'groupClassesEnabled'),
     n('最早可預約時間', bookingSettings, 'advanceBookingDays', 1, 90, '天前'),
     sw('未到場扣堂', bookingSettings, 'deductNoShow'),
     n('取消期限（0 不限制）', bookingSettings, 'cancelBeforeHours', 0, 72, '小時前'),

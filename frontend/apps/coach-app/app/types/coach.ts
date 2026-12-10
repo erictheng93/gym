@@ -6,6 +6,7 @@ export interface Coach {
   id: string
   employee_code: string
   full_name: string
+  group_classes_enabled?: boolean
   password_min_length?: number
   phone?: string
   email?: string

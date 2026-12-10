@@ -116,8 +116,10 @@ describe('member-app endpoints', () => {
       expect(row!.address).not.toBe('forged');
     });
 
-    it('/api/member/profile is not a route (member-app uses /me)', async () => {
-      expect((await memberAuthRequest('/api/member/profile')).status).toBe(404);
+    it('serves the same profile at /profile and /me', async () => {
+      const profile = await memberAuthRequest('/api/member/profile');
+      expect(profile.status).toBe(200);
+      expect(await profile.json()).toEqual(await (await memberAuthRequest('/api/member/me')).json());
     });
   });
 

@@ -20,7 +20,8 @@ export interface TenantInfo {
   trialEndsAt: string | null
   billingCycle: 'monthly' | 'yearly'
   nextBillingDate: string | null
-  settings: Record<string, any>
+  groupClassesEnabled?: boolean
+  settings?: Record<string, any>
 }
 
 export interface QuotaItem {
@@ -201,6 +202,7 @@ export const useTenant = () => {
     // State
     tenantInfo,
     tenantQuota,
+    groupClassesEnabled: computed(() => (tenantInfo.value?.settings?.system?.bookingSettings?.groupClassesEnabled ?? tenantInfo.value?.groupClassesEnabled) === true),
     isLoading,
     error,
     // Actions
