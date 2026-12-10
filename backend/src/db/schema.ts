@@ -1331,6 +1331,59 @@ export const COACH_ROLE = ['PRIMARY', 'SECONDARY'] as const;
 export const NOTE_TYPE = ['PROGRESS', 'INJURY', 'PREFERENCE', 'GOAL', 'OTHER'] as const;
 export const MATERIAL_TYPE = ['EXERCISE', 'VIDEO', 'DOCUMENT', 'TEMPLATE'] as const;
 
+export const PT_STATUS = ['BOOKED', 'COMPLETED', 'NO_SHOW', 'CANCELLED'] as const;
+
+export const coachAvailability = pgTable('coach_availability', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  coachId: uuid('coach_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+  dayOfWeek: integer('day_of_week').notNull(),
+  startTime: time('start_time').notNull(),
+  endTime: time('end_time').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('uq_coach_availability_start').on(table.coachId, table.dayOfWeek, table.startTime),
+]);
+
+export const coachTimeOff = pgTable('coach_time_off', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  coachId: uuid('coach_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+  offDate: date('off_date').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('uq_coach_time_off_date').on(table.coachId, table.offDate),
+]);
+
+export const ptSessions = pgTable('pt_sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  coachId: uuid('coach_id').notNull().references(() => employees.id),
+  memberId: uuid('member_id').notNull().references(() => members.id, { onDelete: 'cascade' }),
+  contractId: uuid('contract_id').notNull().references(() => contracts.id),
+  sessionDate: date('session_date').notNull(),
+  startTime: time('start_time').notNull(),
+  endTime: time('end_time').notNull(),
+  status: varchar('status', { length: 20 }).notNull().default('BOOKED').$type<typeof PT_STATUS[number]>(),
+  bookedBy: varchar('booked_by', { length: 10 }).notNull().$type<'MEMBER' | 'COACH'>(),
+  countDeducted: boolean('count_deducted').notNull().default(false),
+  attendedAt: timestamp('attended_at', { withTimezone: true }),
+  attendanceCorrectedAt: timestamp('attendance_corrected_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelReason: text('cancel_reason'),
+  cancelledByType: varchar('cancelled_by_type', { length: 10 }).$type<'MEMBER' | 'COACH' | 'STAFF' | 'SYSTEM'>(),
+  notes: text('notes'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_pt_sessions_coach_date').on(table.coachId, table.sessionDate),
+  index('idx_pt_sessions_member_date').on(table.memberId, table.sessionDate),
+  index('idx_pt_sessions_contract').on(table.contractId),
+  uniqueIndex('uq_pt_sessions_booked_start').on(table.coachId, table.sessionDate, table.startTime)
+    .where(sql`${table.status} = 'BOOKED'`),
+]);
+
 // Coach-Member Assignments (which members are assigned to which coach)
 export const coachMemberAssignments = pgTable('coach_member_assignments', {
   id: uuid('id').primaryKey().defaultRandom(),

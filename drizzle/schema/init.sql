@@ -253,6 +253,16 @@ CREATE TABLE "classes" (
 	"count_deduction" integer DEFAULT 1
 );
 
+CREATE TABLE "coach_availability" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"coach_id" uuid NOT NULL,
+	"day_of_week" integer NOT NULL,
+	"start_time" time NOT NULL,
+	"end_time" time NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "coach_member_assignments" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"coach_id" uuid NOT NULL,
@@ -274,6 +284,14 @@ CREATE TABLE "coach_notes" (
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid
+);
+
+CREATE TABLE "coach_time_off" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"coach_id" uuid NOT NULL,
+	"off_date" date NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "contract_logs" (
@@ -869,6 +887,29 @@ CREATE TABLE "promotion_records" (
 	"tenant_id" uuid
 );
 
+CREATE TABLE "pt_sessions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"coach_id" uuid NOT NULL,
+	"member_id" uuid NOT NULL,
+	"contract_id" uuid NOT NULL,
+	"session_date" date NOT NULL,
+	"start_time" time NOT NULL,
+	"end_time" time NOT NULL,
+	"status" varchar(20) DEFAULT 'BOOKED' NOT NULL,
+	"booked_by" varchar(10) NOT NULL,
+	"count_deducted" boolean DEFAULT false NOT NULL,
+	"attended_at" timestamp with time zone,
+	"attendance_corrected_at" timestamp with time zone,
+	"cancelled_at" timestamp with time zone,
+	"cancel_reason" text,
+	"cancelled_by_type" varchar(10),
+	"notes" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "push_subscriptions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now(),
@@ -1125,12 +1166,16 @@ ALTER TABLE "class_sessions" ADD CONSTRAINT "class_sessions_branch_id_branches_i
 ALTER TABLE "class_sessions" ADD CONSTRAINT "class_sessions_instructor_id_employees_id_fk" FOREIGN KEY ("instructor_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "classes" ADD CONSTRAINT "classes_instructor_id_employees_id_fk" FOREIGN KEY ("instructor_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "classes" ADD CONSTRAINT "classes_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "coach_availability" ADD CONSTRAINT "coach_availability_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "coach_availability" ADD CONSTRAINT "coach_availability_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "coach_member_assignments" ADD CONSTRAINT "coach_member_assignments_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "coach_member_assignments" ADD CONSTRAINT "coach_member_assignments_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "coach_member_assignments" ADD CONSTRAINT "coach_member_assignments_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "coach_notes" ADD CONSTRAINT "coach_notes_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "coach_notes" ADD CONSTRAINT "coach_notes_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "coach_notes" ADD CONSTRAINT "coach_notes_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "coach_time_off" ADD CONSTRAINT "coach_time_off_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "coach_time_off" ADD CONSTRAINT "coach_time_off_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_contract_id_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."contracts"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_created_by_employee_employees_id_fk" FOREIGN KEY ("created_by_employee") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
@@ -1220,6 +1265,11 @@ ALTER TABLE "promotion_records" ADD CONSTRAINT "promotion_records_from_branch_id
 ALTER TABLE "promotion_records" ADD CONSTRAINT "promotion_records_to_branch_id_branches_id_fk" FOREIGN KEY ("to_branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "promotion_records" ADD CONSTRAINT "promotion_records_created_by_employees_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "promotion_records" ADD CONSTRAINT "promotion_records_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "pt_sessions" ADD CONSTRAINT "pt_sessions_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "pt_sessions" ADD CONSTRAINT "pt_sessions_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "pt_sessions" ADD CONSTRAINT "pt_sessions_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "pt_sessions" ADD CONSTRAINT "pt_sessions_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pt_sessions" ADD CONSTRAINT "pt_sessions_contract_id_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."contracts"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "push_subscriptions" ADD CONSTRAINT "push_subscriptions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "push_subscriptions" ADD CONSTRAINT "push_subscriptions_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "push_subscriptions" ADD CONSTRAINT "push_subscriptions_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
@@ -1281,12 +1331,14 @@ CREATE INDEX "idx_sessions_date" ON "class_sessions" USING btree ("branch_id","s
 CREATE UNIQUE INDEX "uq_session" ON "class_sessions" USING btree ("class_id","branch_id","session_date","start_time");
 CREATE INDEX "idx_classes_branch" ON "classes" USING btree ("branch_id");
 CREATE INDEX "idx_classes_category" ON "classes" USING btree ("category","is_active");
+CREATE UNIQUE INDEX "uq_coach_availability_start" ON "coach_availability" USING btree ("coach_id","day_of_week","start_time");
 CREATE INDEX "idx_coach_member_assignments_coach" ON "coach_member_assignments" USING btree ("coach_id");
 CREATE INDEX "idx_coach_member_assignments_member" ON "coach_member_assignments" USING btree ("member_id");
 CREATE UNIQUE INDEX "uq_coach_member_assignment" ON "coach_member_assignments" USING btree ("coach_id","member_id");
 CREATE INDEX "idx_coach_notes_coach" ON "coach_notes" USING btree ("coach_id");
 CREATE INDEX "idx_coach_notes_member" ON "coach_notes" USING btree ("member_id");
 CREATE INDEX "idx_coach_notes_type" ON "coach_notes" USING btree ("note_type");
+CREATE UNIQUE INDEX "uq_coach_time_off_date" ON "coach_time_off" USING btree ("coach_id","off_date");
 CREATE INDEX "idx_contract_logs_contract" ON "contract_logs" USING btree ("contract_id");
 CREATE INDEX "idx_contracts_contractno_trgm" ON "contracts" USING gin ("contract_no" gin_trgm_ops);
 CREATE INDEX "idx_contracts_status_end" ON "contracts" USING btree ("status","end_date");
@@ -1369,6 +1421,10 @@ CREATE INDEX "idx_performance_reviews_type" ON "performance_reviews" USING btree
 CREATE INDEX "idx_promotion_records_employee" ON "promotion_records" USING btree ("employee_id");
 CREATE INDEX "idx_promotion_records_type" ON "promotion_records" USING btree ("type");
 CREATE INDEX "idx_promotion_records_effective_date" ON "promotion_records" USING btree ("effective_date");
+CREATE INDEX "idx_pt_sessions_coach_date" ON "pt_sessions" USING btree ("coach_id","session_date");
+CREATE INDEX "idx_pt_sessions_member_date" ON "pt_sessions" USING btree ("member_id","session_date");
+CREATE INDEX "idx_pt_sessions_contract" ON "pt_sessions" USING btree ("contract_id");
+CREATE UNIQUE INDEX "uq_pt_sessions_booked_start" ON "pt_sessions" USING btree ("coach_id","session_date","start_time") WHERE "pt_sessions"."status" = 'BOOKED';
 CREATE INDEX "idx_push_subscriptions_member" ON "push_subscriptions" USING btree ("member_id");
 CREATE INDEX "idx_push_subscriptions_user" ON "push_subscriptions" USING btree ("user_id");
 CREATE UNIQUE INDEX "uq_revenue_targets_tenant_branch_month" ON "revenue_targets" USING btree ("tenant_id","branch_id","month");
