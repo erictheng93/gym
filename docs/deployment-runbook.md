@@ -377,6 +377,9 @@ SQL
 #   INSERT INTO users (email, password_hash, role, email_verified)
 #   VALUES (lower(:'operator_email'), :'operator_hash', 'super_admin', true);
 
+# Install the nullable audit columns and remove foreign keys before schema push.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0027_audit_log.sql
+
 # 3. Apply the schema. One db:push covers every schema change since the old version:
 #    - members/contracts/payments.tenant_id NOT NULL      (#116)
 #    - payments.receipt_no widened varchar(30) -> (100)   (#112)
@@ -412,6 +415,15 @@ The first query must list `status` (varchar 20), `receipt_no` (varchar 100) and
 The supported Hono upgrade procedure uses the explicit SQL files above and `bun run db:push`. The historical journal lists only 0000. Files 0000 and 0003 describe an earlier schema and have already been superseded on installations running the current Hono schema.
 
 Booking idempotency responses are retained for seven days. The hourly cleanup removes expired records.
+
+Every successful `bun run db:push` also installs the audit triggers. For a fresh volume initialized with `drizzle/schema/init.sql`, run `bun run postdb:push` from `backend/` with the same `DATABASE_URL` before starting the API or seeding data. Inspect writes without application context using the following query.
+
+```sql
+SELECT resource_type, count(*)
+FROM audit_logs
+WHERE actor_type = 'direct_db' AND created_at >= now() - interval '1 day'
+GROUP BY resource_type ORDER BY count(*) DESC;
+```
 
 On an empty database, `bun run db:push` creates the complete schema. Compose initializes a fresh volume with the equivalent generated SQL. After changing `backend/src/db/schema.ts`, regenerate it from `backend/` with `bun run --silent db:bootstrap-sql > ../drizzle/schema/init.sql`. CI compares that snapshot with the schema on every build.
 

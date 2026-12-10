@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { eq, like } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, tenants, branches, auditLogs, users } from '../src/db/index.js';
 import {
@@ -100,7 +100,7 @@ describe('Admin Tenants Routes', () => {
     expect((await call(`/${id}/status`, 'PATCH', superToken, { status: 'suspended' })).status).toBe(200);
     const [row] = await db.select().from(tenants).where(eq(tenants.id, id));
     expect(row!.tenantStatus).toBe('suspended');
-    const logs = await db.select().from(auditLogs).where(eq(auditLogs.tenantId, id));
+    const logs = await db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, id), eq(auditLogs.category, 'tenant_status')));
     expect(logs).toHaveLength(1);
     expect(logs[0]!.newValues).toEqual({ tenantStatus: 'suspended' });
     expect((await call(`/${id}/status`, 'PATCH', superToken, { status: 'bogus' })).status).toBe(400);
