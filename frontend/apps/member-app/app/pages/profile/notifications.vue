@@ -53,7 +53,7 @@ const notificationTypes: Array<{
   {
     key: 'notify_booking_reminder',
     label: '課程提醒',
-    description: '課程開始前 24 小時和 2 小時提醒',
+    description: '課程開始前提醒（提醒時間依場館設定）',
     icon: 'clock',
   },
   {
@@ -65,7 +65,7 @@ const notificationTypes: Array<{
   {
     key: 'notify_contract_expiry',
     label: '會籍到期提醒',
-    description: '會籍到期前 7 天、3 天、1 天提醒',
+    description: '會籍即將到期時提醒（提醒時間依場館設定）',
     icon: 'alert-circle',
   },
   {
