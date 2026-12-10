@@ -1,3 +1,4 @@
+import { recordAuditEvent } from '../services/audit-context.js';
 import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
 import { emailService } from '../services/email.js';
 import { newPasswordSchema, passwordLengthError } from '../services/login-policy.js';
@@ -445,6 +446,7 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
       passwordHash,
       updatedAt: new Date(),
     }).where(target).returning({ id: users.id, email: users.email });
+    if (row) await recordAuditEvent(tx, { action: 'password_reset', resourceType: 'users', resourceId: id, tenantId });
     return row ?? c.json({ success: false, error: '使用者不存在' }, 404);
   });
   if (updated instanceof Response) return updated;

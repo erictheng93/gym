@@ -178,12 +178,12 @@ async function applyTagUpdates(updates: Array<{ id: string; tags: string[] }>) {
       sql`, `
     );
     try {
-      await db.execute(sql`
+      await db.transaction(async tx => tx.execute(sql`
         UPDATE members AS m
         SET tags = v.tags, updated_at = now()
         FROM (VALUES ${rows}) AS v(id, tags)
         WHERE m.id = v.id
-      `);
+      `));
     } catch (error) {
       console.error(`[RFM] Failed to update tags for batch starting at ${i}:`, error);
     }

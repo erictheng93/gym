@@ -1,0 +1,141 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { beforeAll, afterAll, expect, it } from 'vitest';
+import { db, auditLogs, contracts, contractLogs, classSessions, members, leads, payments, bookings } from '../src/db/index.js';
+import {
+  authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken,
+  TEST_SESSION_ID, TEST_CONTRACT_ID as contractId, TEST_MEMBER_ID as memberId, TEST_BRANCH_ID as branchId, TEST_TENANT_ID, TEST_USER_ID
+} from './helpers.js';
+
+let token: string;
+beforeAll(async () => { await createTestFixtures(); token = await getAuthToken(); });
+afterAll(async () => {
+  await db.delete(bookings).where(eq(bookings.sessionId, TEST_SESSION_ID));
+  await db.delete(payments).where(eq(payments.contractId, contractId));
+  await db.delete(contractLogs).where(eq(contractLogs.contractId, contractId));
+  await db.delete(leads).where(eq(leads.branchId, branchId));
+  await cleanupTestFixtures();
+});
+const base = '/api/audit-logs/operations/';
+const post = (path: string, body: object, marker = randomUUID()) => authRequest(path, {
+  token, method: 'POST', headers: { 'User-Agent': marker }, body: JSON.stringify(body),
+});
+const revert = (id: string, reason = '登錄錯誤') => post(base + id + '/revert', { reason });
+async function lastOperation(id: string, action: 'update' | 'delete') {
+  const rows = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, action)));
+  return rows.at(-1)!.operationId!;
+}
+async function markedOperation(marker: string) {
+  const [record] = await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker));
+  return record.operationId!;
+}
+
+it('allows one concurrent revert and records its actor, operation and reason', async () => {
+  const [lead] = await db.insert(leads).values({ branchId, fullName: '舊名' }).returning();
+  await db.update(leads).set({ fullName: '新名' }).where(eq(leads.id, lead.id));
+  const id = await lastOperation(lead.id, 'update');
+  expect((await revert(id, '  ')).status).toBe(400);
+  expect((await revert(id, '字'.repeat(501))).status).toBe(400);
+  const outcomes = await Promise.all([revert(id), revert(id)]);
+  expect(outcomes.map(r => r.status).sort()).toEqual([200, 409]);
+  const body = await outcomes.find(r => r.ok)!.json();
+  expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, id))).toMatchObject([
+    { operationId: body.operationId, actorType: 'staff', userId: TEST_USER_ID, metadata: { reason: '登錄錯誤' } }]);
+  expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].fullName).toBe('舊名');
+  expect((await (await authRequest(base + id, { token })).json()).operation.reverted).toBe(true);
+  expect((await revert(body.operationId)).status).toBe(400);
+});
+
+it('rolls back all inverse writes and reports only conflicting fields', async () => {
+  const [a, b] = await db.insert(leads).values([{ branchId, fullName: 'A' }, { branchId, fullName: 'B' }]).returning();
+  await db.transaction(async tx => {
+    await tx.update(leads).set({ phone: '123', notes: 'one' }).where(eq(leads.id, a.id));
+    await tx.update(leads).set({ fullName: 'Changed' }).where(eq(leads.id, b.id));
+  });
+  const op = await lastOperation(a.id, 'update');
+  await db.update(leads).set({ notes: 'two' }).where(eq(leads.id, a.id));
+  const res = await revert(op);
+  expect(res.status).toBe(409);
+  expect((await res.json()).conflicts).toContainEqual({ resourceType: 'leads', resourceId: a.id, fields: ['notes'] });
+  expect((await db.select().from(leads).where(eq(leads.id, b.id)))[0].fullName).toBe('Changed');
+  expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, op))).toHaveLength(0);
+});
+
+it('reinserts a deleted row through the trigger', async () => {
+  const [lead] = await db.insert(leads).values({ branchId, fullName: '刪除前' }).returning();
+  await db.delete(leads).where(eq(leads.id, lead.id));
+  expect((await revert(await lastOperation(lead.id, 'delete'))).status).toBe(200);
+  expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0]).toEqual(lead);
+});
+
+it('voids a manual income without refunding, cancelling the contract or changing bookings', async () => {
+  await db.update(contracts).set({ status: 'ACTIVE', paidAmount: '0', paymentStatus: 'UNPAID' }).where(eq(contracts.id, contractId));
+  await db.insert(bookings).values({ sessionId: TEST_SESSION_ID, memberId, contractId });
+  const before = await db.select().from(bookings).where(eq(bookings.contractId, contractId));
+  const marker = randomUUID();
+  expect((await post('/api/payments', { contractId, memberId, branchId, amount: 125, paymentType: 'INCOME', paymentMethod: 'CASH' }, marker)).status).toBe(201);
+  expect((await revert(await markedOperation(marker))).status).toBe(200);
+  expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toMatchObject([{ type: 'INCOME', status: 'VOIDED' }]);
+  expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0]).toMatchObject({ status: 'ACTIVE', paidAmount: '0.00', paymentStatus: 'UNPAID' });
+  expect(await db.select().from(bookings).where(eq(bookings.contractId, contractId))).toEqual(before);
+  const summary = await authRequest('/api/payments/summary?branchId=' + branchId, { token });
+  expect((await summary.json()).data).toMatchObject({ totalIncome: 0, totalRefund: 0, paymentCount: 0 });
+  const csv = await authRequest('/api/payments/export?branchId=' + branchId, { token });
+  expect((await csv.text()).trim().split('\n')).toHaveLength(1);
+});
+
+it('resumes only the current pause and restores its end date with the normal flow', async () => {
+  const [original] = await db.select().from(contracts).where(eq(contracts.id, contractId));
+  const pause = async () => {
+    const marker = randomUUID();
+    expect((await post('/api/contracts/' + contractId + '/pause', { startDate: '2090-01-01', endDate: '2090-01-04' }, marker)).status).toBe(200);
+    return markedOperation(marker);
+  };
+  const first = await pause();
+  expect((await post('/api/contracts/' + contractId + '/resume', {})).status).toBe(200);
+  expect((await (await authRequest(base + first, { token })).json()).revert.revertible).toBe(false);
+  const second = await pause();
+  expect((await revert(first)).status).toBe(400);
+  expect((await revert(second)).status).toBe(200);
+  expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0]).toMatchObject({ status: 'ACTIVE', endDate: original.endDate });
+  expect((await db.select().from(members).where(eq(members.id, memberId)))[0].status).toBe('ACTIVE');
+});
+
+it('rejects role changes and operations that include another tenant', async () => {
+  for (const rows of [[{ resourceType: 'users', newValues: { role: 'admin' } }],
+  [{ resourceType: 'leads' }, { resourceType: 'leads', tenantId: randomUUID() }]]) {
+    const operationId = randomUUID();
+    await db.insert(auditLogs).values(rows.map(row => ({
+      operationId, tenantId: TEST_TENANT_ID, branchId,
+      resourceId: randomUUID(), action: 'update' as const, actorType: 'staff', ...row
+    })));
+    const response = await revert(operationId);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBeTruthy();
+  }
+});
+
+it('rejects reinstatement over an existing primary key with a conflict', async () => {
+  const [lead] = await db.insert(leads).values({ branchId, fullName: 'Original' }).returning();
+  await db.delete(leads).where(eq(leads.id, lead.id));
+  const id = await lastOperation(lead.id, 'delete');
+  await db.insert(leads).values({ id: lead.id, branchId, fullName: 'Reused' });
+  const response = await revert(id);
+  expect(response.status).toBe(409);
+  expect((await response.json()).conflicts[0].resourceId).toBe(lead.id);
+  expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].fullName).toBe('Reused');
+});
+
+it('keeps a capacity change visible and directs corrections to class editing', async () => {
+  const [session] = await db.select().from(classSessions).where(eq(classSessions.id, TEST_SESSION_ID));
+  const capacity = session.maxCapacity + 1;
+  await db.update(classSessions).set({ maxCapacity: capacity }).where(eq(classSessions.id, session.id));
+  const id = await lastOperation(session.id, 'update');
+  const reason = '課堂請從編輯畫面修改，以便檢查預約與名額';
+  const detail = await (await authRequest(base + id, { token })).json();
+  expect(detail.changes).toMatchObject([{ oldValues: { max_capacity: session.maxCapacity }, newValues: { max_capacity: capacity } }]);
+  expect(detail.revert).toEqual({ revertible: false, mode: null, reason });
+  const response = await revert(id);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ error: reason });
+});

@@ -1,4 +1,6 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { sql } from 'drizzle-orm';
+import { auditContext } from '../services/audit-context.js';
 import postgres from 'postgres';
 import * as schema from './schema.js';
 
@@ -13,6 +15,13 @@ const client = postgres(connectionString, {
 export const listenAuthChanges = (clear: () => void) => client.listen('gym_auth_changed', clear, clear);
 
 export const db = drizzle(client, { schema });
+
+const transaction = db.transaction.bind(db);
+db.transaction = (callback, config) => transaction(async tx => {
+  const context = auditContext();
+  if (context) await tx.execute(sql`select set_config('app.audit', ${JSON.stringify(context)}, true)`);
+  return callback(tx);
+}, config);
 
 export type Database = typeof db;
 

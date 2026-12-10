@@ -1,0 +1,133 @@
+import { Hono } from "hono";
+import { auditLoginFailure, auditMiddleware, recordAuthentication } from "../src/services/audit-context.js";
+import { rateLimiter } from "../src/middleware/rate-limiter.js";
+import { randomUUID, createHash } from 'node:crypto';
+import { hash } from '@node-rs/argon2';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import app from '../src/app.js';
+import { auditLogs, db, memberCredentials, users } from '../src/db/index.js';
+import { createCoachTestFixtures, cleanupCoachTestFixtures, getAuthToken, TEST_BRANCH_ID, TEST_TENANT_ID,
+  TEST_MEMBER_ID, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD, TEST_COACH_EMPLOYEE_ID,
+  TEST_COACH_EMAIL, TEST_COACH_PASSWORD, TEST_STAFF_USER_ID } from './helpers.js';
+
+const agent = randomUUID();
+const memberPassword = randomUUID();
+beforeAll(async () => {
+  await createCoachTestFixtures();
+  await db.insert(users).values({ id: TEST_STAFF_USER_ID, email: 'audit-reset@example.test', tenantId: TEST_TENANT_ID, role: 'staff' });
+  await db.insert(memberCredentials).values({ memberId: TEST_MEMBER_ID, passwordHash: await hash(memberPassword) });
+});
+afterAll(async () => {
+  await db.delete(users).where(eq(users.id, TEST_STAFF_USER_ID));
+  await db.delete(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+  await cleanupCoachTestFixtures();
+});
+
+function post(path: string, body: object, headers: Record<string, string> = {}) {
+  return app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': agent, ...headers }, body: JSON.stringify(body) });
+}
+function events(path: string) {
+  return db.select().from(auditLogs).where(and(eq(auditLogs.userAgent, agent), eq(auditLogs.requestPath, path)));
+}
+
+it.each([
+  ['staff', '/api/auth', TEST_USER_EMAIL, TEST_USER_PASSWORD, TEST_USER_ID],
+  ['member', '/api/member/auth', 'member@test.test', memberPassword, TEST_MEMBER_ID],
+  ['coach', '/api/coach/auth', TEST_COACH_EMAIL, TEST_COACH_PASSWORD, TEST_COACH_EMPLOYEE_ID],
+])('records %s authentication outcomes', async (role, base, email, password, userId) => {
+  const path = base + '/login';
+  const unknown = 'missing@example.test';
+  expect((await post(path, { email, password: 'IncorrectPassword123', tenantSlug: 'test-gym' })).status).toBe(401);
+  expect((await post(path, { email: unknown, password, tenantSlug: 'test-gym' })).status).toBe(401);
+  const success = await post(path, { email, password, tenantSlug: 'test-gym' });
+  expect(success.status).toBe(200);
+  const body = await success.json();
+  const headers: Record<string, string> = {};
+  if (role === 'staff') headers.Authorization = 'Bearer ' + body.data.token;
+  if (role === 'member') headers['X-Member-Token'] = body.data.accessToken;
+  if (role === 'coach') headers['X-Coach-Token'] = body.access_token;
+  expect((await post(base + '/logout', {}, headers)).status).toBe(200);
+  const records = await events(path);
+  expect(records).toHaveLength(3);
+  expect(records.find(r => r.action === 'login_failed' && r.resourceId === userId)).toMatchObject({ tenantId: TEST_TENANT_ID, actorType: 'anonymous', userId: null });
+  expect(records.find(r => r.action === 'login_failed' && !r.resourceId)).toMatchObject({ tenantId: null, actorType: 'anonymous',
+    metadata: { emailHash: createHash('sha256').update(unknown).digest('hex').slice(0, 8) } });
+  expect(JSON.stringify(records)).not.toContain(unknown);
+  expect(JSON.stringify(records)).not.toContain(password);
+  for (const r of [records.find(r => r.action === 'login'), ...(await events(base + '/logout'))]) {
+    expect(r).toMatchObject({ userId, actorType: role, tenantId: TEST_TENANT_ID, operationId: expect.any(String) });
+  }
+  expect((await events(base + '/logout')).map(r => r.action)).toEqual(['logout']);
+});
+
+it.each(['members', 'contracts', 'payments', 'leads'])('records the actual %s export count and filters', async resource => {
+  const path = '/api/' + resource + '/export';
+  const res = await app.request(path + '?branchId=' + TEST_BRANCH_ID, {
+    headers: { Authorization: 'Bearer ' + await getAuthToken(), 'User-Agent': agent },
+  });
+  expect(res.status).toBe(200);
+  const count = (await res.text()).trim().split(/\r?\n/).length - 1;
+  expect(await events(path)).toMatchObject([{ action: 'export', resourceType: resource, userId: TEST_USER_ID,
+    tenantId: TEST_TENANT_ID, metadata: { filters: { branchId: TEST_BRANCH_ID }, count } }]);
+});
+
+it('records an administrator resetting another account in the same operation', async () => {
+  const path = '/api/users/' + TEST_STAFF_USER_ID + '/reset-password';
+  const res = await post(path, { newPassword: 'Aa1!' + randomUUID() }, { Authorization: 'Bearer ' + await getAuthToken() });
+  expect(res.status).toBe(200);
+  const rows = await events(path);
+  const update = rows.find(r => r.action === 'update' && r.resourceType === 'users');
+  expect(update).toBeDefined();
+  expect(rows.find(r => r.action === 'password_reset')).toMatchObject({ userId: TEST_USER_ID, resourceId: TEST_STAFF_USER_ID, operationId: update!.operationId });
+});
+
+it.each(['/api/auth/login', '/api/coach/auth/login', '/api/member/auth/login', '/api/member/otp/verify', '/api/member/oauth/google/callback'])(
+  'skips invalid payloads at %s', async path => {
+    const marker = randomUUID();
+    expect((await post(path, {}, { 'User-Agent': marker })).status).toBe(400);
+    expect(await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker))).toHaveLength(0);
+  }
+);
+
+it('records the authentication rejection once and skips subsequent limited requests', async () => {
+  const app = new Hono();
+  app.use('*', auditMiddleware);
+  app.post('/login', auditLoginFailure('users'), rateLimiter({ max: 1 }), c => c.text('invalid credentials', 401));
+  const marker = randomUUID();
+  const send = () => app.request('/login', { method: 'POST', headers: { 'User-Agent': marker } });
+  expect((await send()).status).toBe(401);
+  expect((await send()).status).toBe(429);
+  expect((await send()).status).toBe(429);
+  expect(await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker))).toMatchObject([{ action: 'login_failed' }]);
+});
+
+it('preserves authentication results when the audit insert is unavailable', async () => {
+  const router = new Hono();
+  router.post('/rejected', auditLoginFailure('users'), c => c.text('invalid credentials', 401));
+  router.post('/accepted', async c => {
+    await recordAuthentication('login', 'users', { id: TEST_USER_ID, tenantId: TEST_TENANT_ID });
+    return c.text('ok');
+  });
+  const write = vi.spyOn(db, 'transaction').mockRejectedValue(new Error('sensitive SQL parameters'));
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect((await router.request('/accepted', { method: 'POST' })).status).toBe(200);
+    expect((await router.request('/rejected', { method: 'POST' })).status).toBe(401);
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(report.mock.calls)).not.toContain('sensitive SQL parameters');
+  } finally {
+    write.mockRestore();
+    report.mockRestore();
+  }
+});
+
+it('records payroll export filters and actual row count', async () => {
+  const path = '/api/payroll/export';
+  const res = await app.request(path + '?branch_id=' + TEST_BRANCH_ID + '&period=2026-12', {
+    headers: { Authorization: 'Bearer ' + await getAuthToken(), 'User-Agent': agent },
+  });
+  expect(res.status).toBe(200);
+  expect(await events(path)).toMatchObject([{ action: 'export', resourceType: 'salary_records', branchId: TEST_BRANCH_ID,
+    metadata: { count: 0, filters: { period: '2026-12', branchId: TEST_BRANCH_ID } } }]);
+});

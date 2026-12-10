@@ -1,3 +1,4 @@
+import { auditLoginFailure, recordAuthentication, recordLoginFailure } from '../services/audit-context.js';
 import { mobilePhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
 import { normalizedPhoneSql } from '../utils/phone.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
@@ -240,13 +241,13 @@ app.post(
     // No SMS account at all: refuse every phone request alike (before the
     // member lookup, so the answer does not reveal whether the number exists)
     if (type === 'phone' && !otpDevMode() && !(await smsService.isAnySmsConfigured())) {
-      await db.insert(otpSendLogs).values({
+      await db.transaction(async tx => tx.insert(otpSendLogs).values({
         identifier: type === 'phone' ? phoneLogIdentifier(identifier) : identifier,
         identifierType: type,
         ipAddress,
         success: false,
         errorMessage: 'SMS 未設定',
-      });
+      }));
       return c.json(SMS_UNAVAILABLE_RESPONSE, 503);
     }
 
@@ -255,13 +256,13 @@ app.post(
     // Always return success to prevent enumeration
     // But only send OTP if a usable member exists
     if (candidates.length === 0) {
-      await db.insert(otpSendLogs).values({
+      await db.transaction(async tx => tx.insert(otpSendLogs).values({
         identifier: type === 'phone' ? phoneLogIdentifier(identifier) : identifier,
         identifierType: type,
         ipAddress,
         success: false,
         errorMessage: '會員不存在或已停權',
-      });
+      }));
 
       return c.json(SEND_ACCEPTED_RESPONSE);
     }
@@ -274,22 +275,22 @@ app.post(
     const expiresAt = new Date(Date.now() + OTP_TTL_MS);
 
     // Delete any existing OTP for this identifier (both raw and normalized)
-    await db
+    await db.transaction(async tx => tx
       .delete(otpTokens)
       .where(and(
         tokenIdentifierMatches(type, identifier),
         eq(otpTokens.identifierType, type),
-      ));
+      )));
 
     // Create new OTP
-    await db.insert(otpTokens).values({
+    await db.transaction(async tx => tx.insert(otpTokens).values({
       identifier,
       identifierType: type,
       code,
       expiresAt,
       ipAddress,
       userAgent,
-    });
+    }));
 
     // Send OTP via appropriate channel
     let sendSuccess: boolean;
@@ -316,23 +317,23 @@ app.post(
     }
 
     // Log send attempt
-    await db.insert(otpSendLogs).values({
+    await db.transaction(async tx => tx.insert(otpSendLogs).values({
       identifier: type === 'phone' ? phoneLogIdentifier(identifier) : identifier,
       identifierType: type,
       ipAddress,
       success: sendSuccess,
       errorMessage: sendError,
-    });
+    }));
 
     if (smsUnavailable) {
       // The code never reached the phone: drop it. Answer exactly as for an
       // unknown number, so an outage at this member's branch does not reveal
       // that the number is registered (the failure is in otp_send_logs).
-      await db.delete(otpTokens).where(and(
+      await db.transaction(async tx => tx.delete(otpTokens).where(and(
         eq(otpTokens.identifier, identifier),
         eq(otpTokens.identifierType, type),
         eq(otpTokens.code, code),
-      ));
+      )));
       return c.json(SEND_ACCEPTED_RESPONSE);
     }
 
@@ -359,15 +360,20 @@ app.post(
   zValidator('json', verifyOtpSchema),
   setOtpRateKey,
   otpVerifyRateLimiter,
+  auditLoginFailure('members'),
   async (c) => {
     const { identifier, type, code, tenantSlug } = c.req.valid('json');
 
-    const result = await consumeOtp(
+    const result = await db.transaction(tx => consumeOtp(
       and(tokenIdentifierMatches(type, identifier), eq(otpTokens.identifierType, type)),
-      code,
-    );
+      code, tx,
+    ));
 
     if (!result.ok) {
+      if (result.failure.code === 'WRONG_CODE' || result.failure.code === 'MAX_ATTEMPTS') {
+        const matches = await findLoginMembers(type, identifier, tenantSlug).catch(() => []);
+        await recordLoginFailure('members', identifier, matches.length === 1 ? matches[0] : undefined);
+      }
       return c.json({ success: false, ...result.failure }, 400);
     }
 
@@ -408,6 +414,7 @@ app.post(
       tenantId: member.tenantId,
     });
 
+    await recordAuthentication('login', 'members', member);
     return c.json({
       success: true,
       data: {

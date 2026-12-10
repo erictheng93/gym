@@ -1,3 +1,4 @@
+import { recordExport } from '../services/audit-context.js';
 import { nextMemberCode } from '../services/member-code.js';
 import { getStaffBranchIds, invalidStaffBranch, managerBranchFilter } from '../middleware/staff-scope.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError } from '../services/member-phone.js';
@@ -203,6 +204,7 @@ async function listLeads(c: Context<{ Variables: AuthVariables & TenantVariables
     ], rows.map(row => ({ ...row, source: row.source ? sourceLabels[row.source] ?? row.source : '未填寫',
       status: stageLabels[row.status ?? ''] ?? row.status })));
     if (!result.buffer) return c.json({ success: false, error: '匯出失敗' }, 500);
+    await recordExport(c, 'leads', { branchId, status, assignedToId, search, ids: ids.data }, rows.length, branchIds);
     return new Response(result.buffer, { headers: {
       'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="leads.csv"',
     } });
@@ -324,10 +326,10 @@ app.post('/', zValidator('json', createLeadSchema), async (c) => {
   const linkError = await validateLeadLinks(c, data, branchIds);
   if (linkError) return linkError;
 
-  const [newLead] = await db.insert(leads).values({
+  const [newLead] = await db.transaction(async tx => tx.insert(leads).values({
     ...data,
     expectedBudget: data.expectedBudget ? String(data.expectedBudget) : null,
-  }).returning(LEAD_RETURNING);
+  }).returning(LEAD_RETURNING));
 
   return c.json({
     success: true,
@@ -395,9 +397,9 @@ app.post('/:id/activities', zValidator('json', createActivitySchema), async (c) 
   const [lead] = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.id, id), inArray(leads.branchId, branchIds))).limit(1);
   if (!lead) return c.json({ success: false, error: '潛在客戶不存在' }, 404);
 
-  const [created] = await db.insert(leadActivities)
+  const [created] = await db.transaction(async tx => tx.insert(leadActivities)
     .values(activityRows(id, tenantId, c.get('user')?.employeeId, [{ type, content }]))
-    .returning({ id: leadActivities.id });
+    .returning({ id: leadActivities.id }));
   const [row] = await db.select(ACTIVITY_SELECT).from(leadActivities)
     .leftJoin(employees, and(eq(leadActivities.createdBy, employees.id), inArray(employees.branchId, branchIds))).where(eq(leadActivities.id, created.id));
   return c.json({ success: true, data: toActivityItem(row) }, 201);
@@ -499,10 +501,10 @@ app.delete('/:id', requireRole('admin', 'manager'), async (c) => {
 
   const branchCondition = branchIds.length === 1 ? eq(leads.branchId, branchIds[0]) : inArray(leads.branchId, branchIds);
 
-  const [deleted] = await db
+  const [deleted] = await db.transaction(async tx => tx
     .delete(leads)
     .where(and(eq(leads.id, id), branchCondition))
-    .returning(LEAD_DELETE_RETURNING);
+    .returning(LEAD_DELETE_RETURNING));
 
   if (!deleted) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);

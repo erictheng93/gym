@@ -373,11 +373,11 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
   if (data.customPermissions !== undefined) updateData.customPermissions = data.customPermissions;
 
   const branchCondition = branchIds.length === 1 ? eq(employees.branchId, branchIds[0]) : inArray(employees.branchId, branchIds);
-  const [updatedEmployee] = await db
+  const [updatedEmployee] = await db.transaction(async tx => tx
     .update(employees)
     .set(updateData)
     .where(and(eq(employees.id, id), branchCondition))
-    .returning(EMPLOYEE_RETURNING);
+    .returning(EMPLOYEE_RETURNING));
 
   if (!updatedEmployee) {
     return c.json({ success: false, error: '員工不存在' }, 404);

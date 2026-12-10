@@ -1,3 +1,4 @@
+import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
 import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
 import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
@@ -150,6 +151,7 @@ app.post(
   zValidator('json', loginSchema),
   accountLoginLimiter(['email', 'employee_code'], 15),
   accountLoginLimiter(['email', 'employee_code'], 20, { perSource: false, windowMs: 15 * 60_000 }),
+  auditLoginFailure('employees'),
   async (c) => {
     const { email, employee_code, password, tenantSlug } = c.req.valid('json');
     const rows = await db.select({ employee: COACH_LOGIN_EMPLOYEE_SELECT, user: COACH_USER_AUTH_SELECT }).from(employees)
@@ -160,6 +162,7 @@ app.post(
       .limit(2);
     // Ambiguous email within one gym can still be resolved with its unique employee code.
     const match = rows.length === 1 ? rows[0] : undefined;
+    c.set('auditLoginTarget', match?.employee);
     const limited = match && resolvedLoginLimit(c, 'user', match.user.id);
     if (limited) return limited;
     const result = await verifyLoginPassword('user', match?.user ?? null, password, match?.employee.tenantId ?? null, getClientIp(c));
@@ -196,11 +199,12 @@ app.post(
     });
 
     // Update last login
-    await db
+    await db.transaction(async tx => tx
       .update(users)
       .set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 })
-      .where(eq(users.id, user.id));
+      .where(eq(users.id, user.id)));
 
+    await recordAuthentication('login', 'employees', employee);
     return c.json({
       success: true,
       message: '登入成功',
@@ -358,14 +362,17 @@ app.post(
     if (passwordError) return c.json({ success: false, message: passwordError }, 400);
     const newPasswordHash = await hash(new_password, ARGON2_OPTIONS);
 
-    const [updated] = await db
-      .update(users)
-      .set({
-        tokenVersion: sql`${users.tokenVersion} + 1`,
-        passwordHash: newPasswordHash,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, user.id)).returning({ tokenVersion: users.tokenVersion });
+    const [updated] = await db.transaction(async tx => {
+      await recordAuditEvent(tx, { action: 'password_change', resourceType: 'users', resourceId: user.id, branchId: coach.branchId });
+      return tx
+        .update(users)
+        .set({
+          tokenVersion: sql`${users.tokenVersion} + 1`,
+          passwordHash: newPasswordHash,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, user.id)).returning({ tokenVersion: users.tokenVersion });
+    });
     await invalidateAuthChecks();
     const pair = coachJwtService.generateTokens({ ...coach, sessionId: undefined, tokenVersion: updated.tokenVersion });
 
@@ -445,6 +452,9 @@ app.post('/logout', coachAuthMiddleware, async (c) => {
   const sid = coach?.sessionId ?? refresh?.sessionId;
   if (!sid) return c.json({ success: false, message: '請重新登入', code: 'UNAUTHORIZED' }, 401);
   await updateDeviceSession('coach', sid);
+  const target = coach ?? (await db.select({ id: employees.id, tenantId: employees.tenantId, branchId: employees.branchId })
+    .from(employees).where(eq(employees.id, refresh!.employeeId)).limit(1))[0];
+  await recordAuthentication('logout', 'employees', target ?? { id: refresh!.employeeId, tenantId: null });
   return c.json({ success: true });
 });
 

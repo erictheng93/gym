@@ -351,7 +351,7 @@ app.post('/reviews', zValidator('json', z.object({
     }
   }
 
-  const [created] = await db.insert(performanceReviews)
+  const [created] = await db.transaction(async tx => tx.insert(performanceReviews)
     .values({
       employeeId: employee_id,
       reviewerId,
@@ -363,7 +363,7 @@ app.post('/reviews', zValidator('json', z.object({
       status: 'DRAFT',
       tenantId,
     })
-    .returning(REVIEW_RETURNING);
+    .returning(REVIEW_RETURNING));
 
   return c.json({ success: true, data: created }, 201);
 });
@@ -393,10 +393,11 @@ app.patch('/reviews/:id', zValidator('json', z.object({
     return c.json({ success: false, error: '無效的考核人' }, 400);
   }
 
-  const [updated] = await db.update(performanceReviews)
+  const scope = await editScope(c);
+  const [updated] = await db.transaction(async tx => tx.update(performanceReviews)
     .set(updateData)
-    .where(and(eq(performanceReviews.id, id), eq(performanceReviews.status, 'DRAFT'), body.reviewer_id ? ne(performanceReviews.employeeId, body.reviewer_id) : undefined, await editScope(c)))
-    .returning(REVIEW_RETURNING);
+    .where(and(eq(performanceReviews.id, id), eq(performanceReviews.status, 'DRAFT'), body.reviewer_id ? ne(performanceReviews.employeeId, body.reviewer_id) : undefined, scope))
+    .returning(REVIEW_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '找不到績效考核記錄' }, 404);
@@ -414,7 +415,7 @@ app.post('/reviews/:id/submit', async (c) => {
   const scope = await editScope(c);
 
   // Fast-path atomic update if in DRAFT status
-  const [updated] = await db.update(performanceReviews)
+  const [updated] = await db.transaction(async tx => tx.update(performanceReviews)
     .set({
       status: 'SUBMITTED',
       submittedAt: new Date(),
@@ -425,7 +426,7 @@ app.post('/reviews/:id/submit', async (c) => {
       eq(performanceReviews.status, 'DRAFT'),
       scope
     ))
-    .returning(REVIEW_RETURNING);
+    .returning(REVIEW_RETURNING));
 
   if (updated) {
     return c.json({ success: true, data: updated });
@@ -468,7 +469,7 @@ app.post('/reviews/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c) => {
     return c.json({ success: false, error: '只有已提交狀態才能核准' }, 400);
   }
 
-  const [updated] = await db.update(performanceReviews)
+  const [updated] = await db.transaction(async tx => tx.update(performanceReviews)
     .set({
       status: 'APPROVED',
       approvedBy: user?.employeeId ?? null,
@@ -477,7 +478,7 @@ app.post('/reviews/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c) => {
       updatedAt: new Date(),
     })
     .where(and(eq(performanceReviews.id, id), eq(performanceReviews.status, 'SUBMITTED'), scope))
-    .returning(REVIEW_RETURNING);
+    .returning(REVIEW_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '只有已提交狀態才能核准' }, 400);
@@ -511,14 +512,14 @@ app.post('/reviews/:id/reject', requireRole(...HR_ADMIN_ROLES), zValidator('json
     return c.json({ success: false, error: '只有已提交狀態才能退回' }, 400);
   }
 
-  const [updated] = await db.update(performanceReviews)
+  const [updated] = await db.transaction(async tx => tx.update(performanceReviews)
     .set({
       status: 'DRAFT',
       reviewerComments: reason ? `退回原因: ${reason}` : existing[0].reviewerComments,
       updatedAt: new Date(),
     })
     .where(and(eq(performanceReviews.id, id), eq(performanceReviews.status, 'SUBMITTED'), scope))
-    .returning(REVIEW_RETURNING);
+    .returning(REVIEW_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '只有已提交狀態才能退回' }, 400);
@@ -580,7 +581,7 @@ app.post('/kpi-templates', zValidator('json', z.object({
     }
   }
 
-  const [created] = await db.insert(kpiTemplates)
+  const [created] = await db.transaction(async tx => tx.insert(kpiTemplates)
     .values({
       name,
       description,
@@ -591,7 +592,7 @@ app.post('/kpi-templates', zValidator('json', z.object({
       createdBy,
       tenantId,
     })
-    .returning(KPI_TEMPLATE_RETURNING);
+    .returning(KPI_TEMPLATE_RETURNING));
 
   return c.json({ success: true, data: created }, 201);
 });
@@ -603,14 +604,14 @@ app.post('/kpi-templates', zValidator('json', z.object({
 app.delete('/kpi-templates/:id', requireRole(...HR_ADMIN_ROLES), async (c) => {
   const id = c.req.param('id');
 
-  const [updated] = await db.update(kpiTemplates)
+  const [updated] = await db.transaction(async tx => tx.update(kpiTemplates)
     .set({
       isActive: false,
       updatedAt: new Date(),
     })
     // Only the tenant's own templates; shared (NULL tenant) ones are read-only
     .where(and(eq(kpiTemplates.id, id), eq(kpiTemplates.tenantId, c.get('tenantId')!)))
-    .returning(KPI_TEMPLATE_ID_RETURNING);
+    .returning(KPI_TEMPLATE_ID_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '找不到 KPI 範本' }, 404);

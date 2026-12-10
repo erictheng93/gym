@@ -1,3 +1,4 @@
+import { runAsSystem } from '../src/services/audit-context.js';
 import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { eq, inArray, sql } from 'drizzle-orm';
@@ -348,12 +349,13 @@ describe('Contract lifecycle (real DB)', () => {
      */
     async function whileLocked(id: string, request: () => Promise<Response>, change: Partial<typeof contracts.$inferInsert>) {
       let res!: Promise<Response>;
-      await db.transaction(async (tx) => {
+      // The competing writer runs during the request and has its own audit identity.
+      await runAsSystem('test:competing-contract-writer', () => db.transaction(async (tx) => {
         await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.id, id)).for('update');
         res = request();
         await new Promise((r) => setTimeout(r, 300)); // let it read the old row and reach its UPDATE
         await tx.update(contracts).set(change).where(eq(contracts.id, id));
-      });
+      }));
       return res;
     }
 

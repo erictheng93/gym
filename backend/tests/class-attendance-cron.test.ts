@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { auditLogs, bookings, classSessions, contractLogs, contracts, db, members, membershipPlans, notifications, tenants } from '../src/db/index.js';
 import { closeOverdueClasses } from '../src/cron/class-attendance.js';
 import { markBookingAttendance } from '../src/services/booking.js';
@@ -125,7 +125,7 @@ describe('automatic class completion', () => {
     expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]).toMatchObject({ bookingStatus: 'NO_SHOW', countDeducted: false });
     expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(0);
     expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id))).toHaveLength(0);
-    const [audit] = await db.select().from(auditLogs).where(eq(auditLogs.resourceId, booking.id));
+    const [audit] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, booking.id), eq(auditLogs.category, 'attendance')));
     expect(audit.description).toContain('剩餘次數不足');
   });
 });

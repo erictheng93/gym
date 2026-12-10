@@ -102,17 +102,17 @@ app.delete('/unsubscribe', async (c) => {
 
   if (endpoint) {
     // Unsubscribe specific endpoint
-    await db
+    await db.transaction(async tx => tx
       .delete(pushSubscriptions)
       .where(and(
         eq(pushSubscriptions.memberId, memberInfo.id),
         eq(pushSubscriptions.endpoint, endpoint),
-      ));
+      )));
   } else {
     // Unsubscribe all endpoints for this member
-    await db
+    await db.transaction(async tx => tx
       .delete(pushSubscriptions)
-      .where(eq(pushSubscriptions.memberId, memberInfo.id));
+      .where(eq(pushSubscriptions.memberId, memberInfo.id)));
   }
 
   return c.json({
@@ -164,7 +164,7 @@ app.patch(
     const preferences = c.req.valid('json');
 
     // Update all subscriptions for this member
-    await db
+    await db.transaction(async tx => tx
       .update(pushSubscriptions)
       .set({
         notifyBookingReminder: preferences.notifyBookingReminder,
@@ -172,7 +172,7 @@ app.patch(
         notifyContractExpiry: preferences.notifyContractExpiry,
         updatedAt: new Date(),
       })
-      .where(eq(pushSubscriptions.memberId, memberInfo.id));
+      .where(eq(pushSubscriptions.memberId, memberInfo.id)));
 
     return c.json({
       success: true,

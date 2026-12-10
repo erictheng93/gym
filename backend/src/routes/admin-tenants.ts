@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, tenants, members, employees, branches, contracts, auditLogs } from '../db/index.js';
+import { db, tenants, members, employees, branches, contracts } from '../db/index.js';
 import { eq, and, count, asc, desc, sql } from 'drizzle-orm';
 import { requireAuth, requireRole } from '../middleware/index.js';
 import { TENANT_STATUS, TENANT_PLAN, BILLING_CYCLE } from '../db/schema.js';
@@ -177,7 +177,7 @@ app.patch('/:id', zValidator('json', updateTenantSchema), async (c) => {
     updatedAt: new Date(),
   };
   try {
-    const [row] = await db.update(tenants).set(values).where(eq(tenants.id, id)).returning();
+    const [row] = await db.transaction(async tx => tx.update(tenants).set(values).where(eq(tenants.id, id)).returning());
     if (!row) return c.json({ success: false, error: '找不到租戶', message: '找不到租戶' }, 404);
     return c.json({ success: true, tenant: toListShape(row), data: row });
   } catch (error) {
@@ -191,23 +191,8 @@ app.patch('/:id/status', zValidator('json', statusSchema), async (c) => {
   const id = c.req.param('id');
   const { status } = c.req.valid('json');
   try {
-    const result = await db.transaction(async (tx) => {
-      const [old] = await tx.select({ s: tenants.tenantStatus }).from(tenants).where(eq(tenants.id, id)).limit(1);
-      if (!old) return null;
-      const [row] = await tx.update(tenants).set({ tenantStatus: status, updatedAt: new Date() }).where(eq(tenants.id, id)).returning();
-      await tx.insert(auditLogs).values({
-        tenantId: id,
-        userId: c.get('user')?.id,
-        action: 'config_change',
-        resourceType: 'tenant',
-        resourceId: id,
-        description: `租戶狀態變更：${old.s} → ${status}`,
-        oldValues: { tenantStatus: old.s },
-        newValues: { tenantStatus: status },
-        category: 'tenant_status',
-      });
-      return row!;
-    });
+    const [result] = await db.transaction(tx => tx.update(tenants).set({ tenantStatus: status, updatedAt: new Date() })
+      .where(eq(tenants.id, id)).returning());
     if (!result) return c.json({ success: false, error: '找不到租戶', message: '找不到租戶' }, 404);
     await invalidateAuthChecks(); // suspension takes effect now, not after the read cache expires
     return c.json({ success: true, tenant: toListShape(result), data: result });

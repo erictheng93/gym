@@ -23,6 +23,9 @@ CREATE TABLE "audit_logs" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"tenant_id" uuid,
+	"actor_type" varchar(20),
+	"operation_id" uuid,
+	"reverts_operation_id" uuid,
 	"user_id" uuid,
 	"employee_id" uuid,
 	"branch_id" uuid,
@@ -1131,9 +1134,6 @@ CREATE TABLE "workout_logs" (
 
 ALTER TABLE "attendances" ADD CONSTRAINT "attendances_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "attendances" ADD CONSTRAINT "attendances_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
-ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE cascade ON UPDATE no action;
-ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE set null ON UPDATE no action;
-ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "body_measurements" ADD CONSTRAINT "body_measurements_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "bookings" ADD CONSTRAINT "bookings_session_id_class_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."class_sessions"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "bookings" ADD CONSTRAINT "bookings_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
@@ -1300,6 +1300,10 @@ ALTER TABLE "workout_logs" ADD CONSTRAINT "workout_logs_member_id_members_id_fk"
 CREATE INDEX "idx_app_spent_refresh_tokens_expiry" ON "app_spent_refresh_tokens" USING btree ("expires_at");
 CREATE INDEX "idx_attendances_employee" ON "attendances" USING btree ("employee_id");
 CREATE INDEX "idx_audit_logs_tenant" ON "audit_logs" USING btree ("tenant_id");
+CREATE INDEX "idx_audit_logs_tenant_date" ON "audit_logs" USING btree ("tenant_id","created_at" DESC NULLS LAST);
+CREATE INDEX "idx_audit_logs_resource" ON "audit_logs" USING btree ("resource_type","resource_id");
+CREATE INDEX "idx_audit_logs_operation" ON "audit_logs" USING btree ("operation_id");
+CREATE INDEX "idx_audit_logs_reverts_operation" ON "audit_logs" USING btree ("reverts_operation_id");
 CREATE INDEX "idx_audit_logs_user" ON "audit_logs" USING btree ("user_id");
 CREATE INDEX "idx_audit_logs_action" ON "audit_logs" USING btree ("action");
 CREATE INDEX "idx_audit_logs_date" ON "audit_logs" USING btree ("created_at");

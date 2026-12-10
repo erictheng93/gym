@@ -71,7 +71,7 @@ class FileService {
         ContentType: file.type,
       }), { abortSignal: AbortSignal.timeout(30_000) });
 
-      const [newFile] = await db.insert(files).values({
+      const [newFile] = await db.transaction(async tx => tx.insert(files).values({
         filename: `${randomUUID()}.${ext}`,
         originalFilename: file.name,
         mimeType: file.type,
@@ -82,7 +82,7 @@ class FileService {
         tenantId: options.tenantId,
         branchId: options.branchId,
         uploadedBy: options.uploadedBy,
-      }).returning(FILE_ID_RETURNING);
+      }).returning(FILE_ID_RETURNING));
 
       return {
         id: newFile.id,
@@ -114,9 +114,9 @@ class FileService {
         }), { abortSignal: AbortSignal.timeout(30_000) });
       }
 
-      await db.delete(files).where(
+      await db.transaction(async tx => tx.delete(files).where(
         tenantId ? and(eq(files.id, fileId), eq(files.tenantId, tenantId)) : eq(files.id, fileId)
-      );
+      ));
 
       return true;
     } catch (error) {

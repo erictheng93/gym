@@ -142,9 +142,9 @@ export const coachProfileAlias = new Hono<{ Variables: CoachVariables }>()
 app.patch('/', zValidator('json', z.object({ phone: contactPhoneSchema.nullable() })), async (c) => {
   const coach = c.get('coach')!;
   const { phone } = c.req.valid('json');
-  const [updated] = await db.update(employees).set({ phone, updatedAt: new Date() })
+  const [updated] = await db.transaction(async tx => tx.update(employees).set({ phone, updatedAt: new Date() })
     .where(and(eq(employees.id, coach.id), eq(employees.tenantId, coach.tenantId)))
-    .returning({ phone: employees.phone });
+    .returning({ phone: employees.phone }));
   if (!updated) return c.json({ success: false, error: '找不到教練資料' }, 404);
   return c.json({ success: true, data: updated });
 });

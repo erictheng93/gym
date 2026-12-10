@@ -590,7 +590,7 @@ app.post(
     const data = c.req.valid('json');
 
     // Create material
-    const [material] = await db
+    const [material] = await db.transaction(async tx => tx
       .insert(teachingMaterials)
       .values({
         ...toInsertValues(data),
@@ -598,7 +598,7 @@ app.post(
         createdBy: coach.id,
         tenantId: coach.tenantId,
       })
-      .returning(TEACHING_MATERIAL_CREATE_RETURNING);
+      .returning(TEACHING_MATERIAL_CREATE_RETURNING));
 
     return c.json({
       success: true,
@@ -625,7 +625,7 @@ app.patch(
     const data = c.req.valid('json');
 
     // Atomic update with tenant check
-    const [updatedMaterial] = await db
+    const [updatedMaterial] = await db.transaction(async tx => tx
       .update(teachingMaterials)
       .set(toUpdateValues(data))
       .where(
@@ -636,7 +636,7 @@ app.patch(
           eq(teachingMaterials.isPublic, false)
         )
       )
-      .returning(TEACHING_MATERIAL_ID_RETURNING);
+      .returning(TEACHING_MATERIAL_ID_RETURNING));
 
     if (!updatedMaterial) {
       return c.json({
@@ -662,7 +662,7 @@ app.delete('/:id', async (c) => {
   const { id } = c.req.param();
 
   // Atomic soft delete with tenant check
-  const [deletedMaterial] = await db
+  const [deletedMaterial] = await db.transaction(async tx => tx
     .update(teachingMaterials)
     .set({
       isActive: false,
@@ -677,7 +677,7 @@ app.delete('/:id', async (c) => {
         eq(teachingMaterials.isActive, true)
       )
     )
-    .returning(TEACHING_MATERIAL_ID_RETURNING);
+    .returning(TEACHING_MATERIAL_ID_RETURNING));
 
   if (!deletedMaterial) {
     return c.json({

@@ -18,6 +18,7 @@
 import 'dotenv/config';
 import { pathToFileURL } from 'node:url';
 import { sql } from 'drizzle-orm';
+import { runAsSystem } from '../services/audit-context.js';
 import { db } from './index.js';
 import type { Database } from './index.js';
 
@@ -160,7 +161,7 @@ function printCounts(label: string, c: TableCounts) {
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
-  const kpiTemplates = await backfillKpiTemplateTenants(db, { dryRun });
+  const kpiTemplates = await db.transaction(tx => backfillKpiTemplateTenants(tx, { dryRun }));
   console.log(`${dryRun ? '[dry-run] would set' : 'Set'} tenant_id on ${kpiTemplates} legacy kpi_templates row(s).`);
   const result = await backfillTenants(db, { dryRun });
 
@@ -194,7 +195,7 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main()
+  runAsSystem('backfill:tenant', main)
     .then(async (code) => {
       await db.$client.end();
       process.exit(code);

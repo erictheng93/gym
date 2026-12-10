@@ -1,3 +1,5 @@
+import { CONTRACT_RETURNING, lockContract, resumeContract } from '../services/contract-resume.js';
+import { recordExport } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { generateContractPdf } from '../services/pdf.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
@@ -18,33 +20,6 @@ import { fileService } from '../services/files.js';
 import { cancelBooking, prepareRefundBookings, cancelRefundBookings } from '../services/booking.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
-
-const CONTRACT_RETURNING = {
-  id: contracts.id,
-  contractNo: contracts.contractNo,
-  memberId: contracts.memberId,
-  planId: contracts.planId,
-  branchId: contracts.branchId,
-  salesPersonId: contracts.salesPersonId,
-  status: contracts.status,
-  signDate: contracts.signDate,
-  startDate: contracts.startDate,
-  originalEndDate: contracts.originalEndDate,
-  endDate: contracts.endDate,
-  remainingCounts: contracts.remainingCounts,
-  totalAmount: contracts.totalAmount,
-  paidAmount: contracts.paidAmount,
-  paymentStatus: contracts.paymentStatus,
-  digitalSignature: contracts.digitalSignature,
-  transferredFromContractId: contracts.transferredFromContractId,
-  contractPdf: contracts.contractPdf,
-  termsAccepted: contracts.termsAccepted,
-  notes: contracts.notes,
-  createdBy: contracts.createdBy,
-  createdAt: contracts.createdAt,
-  updatedAt: contracts.updatedAt,
-  tenantId: contracts.tenantId,
-};
 
 const CONTRACT_SELECT = CONTRACT_RETURNING;
 
@@ -221,11 +196,6 @@ async function nextContractNo(tx: DbTransaction) {
   return prefix + row!.next.padStart(6, '0');
 }
 
-/** Whole days from a to b (end-exclusive), both YYYY-MM-DD, in UTC */
-function utcDaysBetween(a: string, b: string) {
-  return Math.round((Date.parse(b) - Date.parse(a)) / (1000 * 60 * 60 * 24));
-}
-
 function listConditions(branchIds: string[], branchId?: string, status?: string, search?: string) {
   const branchCondition = branchIds.length === 1
     ? eq(contracts.branchId, branchIds[0])
@@ -318,8 +288,11 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
 
   const branchIds = await getStaffBranchIds(c);
 
+  const auditExport = (count: number) => recordExport(c, 'contracts', { branchId, status, search, ids: ids.data }, count, branchIds);
+
   if (branchIds.length === 0) {
     const result = generateCsv(contractsColumns, []);
+    await auditExport(0);
     return new Response(result.buffer, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
@@ -363,6 +336,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     if (!exportResult.success || !exportResult.buffer) {
       return c.json({ success: false, error: exportResult.error || '匯出失敗' }, 500);
     }
+    await auditExport(exportData.length);
     return new Response(exportResult.buffer, {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -375,6 +349,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
   if (!csvResult.success || !csvResult.buffer) {
     return c.json({ success: false, error: csvResult.error || '匯出失敗' }, 500);
   }
+  await auditExport(exportData.length);
   return new Response(csvResult.buffer, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
@@ -513,14 +488,14 @@ app.patch('/:id', zValidator('json', updateContractSchema), async (c) => {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
-  const [updatedContract] = await db
+  const [updatedContract] = await db.transaction(async tx => tx
     .update(contracts)
     .set({
       ...data,
       updatedAt: new Date(),
     })
     .where(eq(contracts.id, id))
-    .returning(CONTRACT_RETURNING);
+    .returning(CONTRACT_RETURNING));
 
   return c.json({ success: true, data: updatedContract });
 });
@@ -644,21 +619,6 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
   return c.json({ success: true, data: updatedContract });
 });
 
-// Product decision 4 (early resume): pausing extends endDate by the PLANNED pause
-// length; resuming trims that back to the days actually paused, so
-//   endDate = endDate before the pause + actual paused days.
-// Derived from the latest PAUSE log (its startDate and planned daysAffected), so
-// any EXTEND made during the pause is kept and repeated pauses accumulate:
-//   newEnd = currentEnd - planned + actual,  actual = clamp(today - pauseStart, 0, planned)
-// Days are end-exclusive UTC days, as in POST /:id/pause. Resuming on/after the
-// planned end gives the full planned extension. Pause logs without dates (legacy)
-// leave endDate as it is.
-const PAUSE_LOG_SELECT = {
-  startDate: contractLogs.startDate,
-  endDate: contractLogs.endDate,
-  daysAffected: contractLogs.daysAffected,
-};
-
 app.post('/:id/resume', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
@@ -668,63 +628,7 @@ app.post('/:id/resume', async (c) => {
   }
 
   const branchIds = await getStaffBranchIds(c);
-  const today = localToday();
-
-  // One transaction behind the row lock: a concurrent second resume waits, then
-  // finds the contract ACTIVE and writes nothing.
-  const outcome = await db.transaction(async (tx) => {
-    const contract = await lockContract(tx, id, tenantId, branchIds);
-    if (!contract) {
-      return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
-    }
-    if (contract.status !== 'PAUSED') {
-      return { ok: false, status: 400, error: '只有暫停狀態的合約可以恢復' } satisfies TxFailure;
-    }
-
-    const [pauseLog] = await tx
-      .select(PAUSE_LOG_SELECT)
-      .from(contractLogs)
-      .where(and(eq(contractLogs.contractId, id), eq(contractLogs.logType, 'PAUSE')))
-      .orderBy(desc(contractLogs.dateCreated))
-      .limit(1);
-
-    let newEndDate = contract.endDate;
-    let actualDays = 0;
-    let reason = '恢復合約';
-    if (pauseLog?.startDate && pauseLog.endDate) {
-      const plannedDays = pauseLog.daysAffected ?? utcDaysBetween(pauseLog.startDate, pauseLog.endDate);
-      actualDays = Math.min(Math.max(utcDaysBetween(pauseLog.startDate, today), 0), plannedDays);
-      newEndDate = addDays(contract.endDate, actualDays - plannedDays);
-      reason = actualDays < plannedDays
-        ? `提前恢復：實際暫停 ${actualDays} 天（原預計 ${plannedDays} 天），到期日 ${contract.endDate} → ${newEndDate}`
-        : `恢復合約：暫停 ${actualDays} 天`;
-    }
-
-    const [updated] = await tx
-      .update(contracts)
-      .set({ status: 'ACTIVE', endDate: newEndDate, updatedAt: new Date() })
-      .where(eq(contracts.id, id))
-      .returning(CONTRACT_RETURNING);
-
-    await tx.insert(contractLogs).values({
-      contractId: id,
-      logType: 'RESUME',
-      startDate: today,
-      endDate: today,
-      daysAffected: actualDays,
-      reason,
-      createdByEmployee: c.get('user')?.employeeId ?? null,
-      branchId: contract.branchId,
-      tenantId,
-    });
-
-    await tx
-      .update(members)
-      .set({ status: 'ACTIVE', updatedAt: new Date() })
-      .where(eq(members.id, contract.memberId));
-
-    return { ok: true as const, contract: updated! };
-  });
+  const outcome = await db.transaction(tx => resumeContract(tx, id, tenantId, branchIds, c.get('user')?.employeeId ?? null));
 
   if (!outcome.ok) {
     return c.json({ success: false, error: outcome.error }, outcome.status);
@@ -762,20 +666,6 @@ const cancelContractSchema = z.object({
   }).optional().nullable(),
 });
 
-const CONTRACT_LOCK_SELECT = {
-  id: contracts.id,
-  contractNo: contracts.contractNo,
-  branchId: contracts.branchId,
-  memberId: contracts.memberId,
-  planId: contracts.planId,
-  salesPersonId: contracts.salesPersonId,
-  status: contracts.status,
-  endDate: contracts.endDate,
-  remainingCounts: contracts.remainingCounts,
-  digitalSignature: contracts.digitalSignature,
-  contractPdf: contracts.contractPdf,
-};
-
 const REFUND_PAYMENT_RETURNING = {
   id: payments.id,
   contractId: payments.contractId,
@@ -791,17 +681,6 @@ const REFUND_PAYMENT_RETURNING = {
 };
 
 type TxFailure = { ok: false; status: 400 | 404 | 409; error: string };
-
-/** Locks a tenant's contract row FOR UPDATE; null when it is not this tenant's */
-async function lockContract(tx: DbTransaction, id: string, tenantId: string, branchIds: string[]) {
-  const [contract] = await tx
-    .select(CONTRACT_LOCK_SELECT)
-    .from(contracts)
-    .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId)))
-    .limit(1)
-    .for('update');
-  return contract && branchIds.includes(contract.branchId) ? contract : null;
-}
 
 app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
   const id = c.req.param('id');
@@ -1374,9 +1253,9 @@ app.post('/:id/signature', zValidator('json', signatureSchema), async (c) => {
     staged.push(savedPdf.id);
 
     // Publish both files together only if the contract still has the terms and state that were signed.
-    const [updated] = await db.update(contracts).set({ digitalSignature: memberFile, contractPdf: savedPdf.id,
+    const [updated] = await db.transaction(async tx => tx.update(contracts).set({ digitalSignature: memberFile, contractPdf: savedPdf.id,
       termsAccepted: true, updatedAt: new Date() }).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId),
-      sql`xmin::text = ${existing.version}`)).returning(CONTRACT_RETURNING);
+      sql`xmin::text = ${existing.version}`)).returning(CONTRACT_RETURNING));
     if (!updated) return c.json({ success: false, error: '合約已變更，請重新載入並確認內容後簽署' }, 409);
     staged.length = 0;
     if (existing.status === 'DRAFT') {
