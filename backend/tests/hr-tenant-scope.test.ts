@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import {
   db, users, employees, shiftSchedules, attendances, leaveRequests, salaryRecords, promotionRecords, performanceReviews, kpiTemplates,
 } from '../src/db/index.js';
@@ -102,14 +102,14 @@ describe('HR routes are scoped to the caller tenant', () => {
     it('rejects a branch_id of another tenant and creates nothing', async () => {
       const res = await send('/api/payroll/generate', 'POST', { period: PERIOD, branch_id: TEST_BRANCH_B_ID });
       expect(res.status).toBe(400);
-      const rows = await db.select().from(salaryRecords).where(eq(salaryRecords.period, PERIOD));
+      const rows = await db.select().from(salaryRecords).where(and(eq(salaryRecords.period, PERIOD), inArray(salaryRecords.tenantId, [TEST_TENANT_ID, TEST_TENANT_B_ID])));
       expect(rows).toHaveLength(0);
     });
 
     it('rejects employee_ids of another tenant and creates nothing', async () => {
       const res = await send('/api/payroll/generate', 'POST', { period: PERIOD, employee_ids: [TEST_EMPLOYEE_ID, TEST_EMPLOYEE_B_ID] });
       expect(res.status).toBe(400);
-      const rows = await db.select().from(salaryRecords).where(eq(salaryRecords.period, PERIOD));
+      const rows = await db.select().from(salaryRecords).where(and(eq(salaryRecords.period, PERIOD), inArray(salaryRecords.tenantId, [TEST_TENANT_ID, TEST_TENANT_B_ID])));
       expect(rows).toHaveLength(0);
     });
 
@@ -121,7 +121,7 @@ describe('HR routes are scoped to the caller tenant', () => {
       const res = await send('/api/payroll/generate', 'POST', { period: PERIOD });
       expect(res.status).toBe(200);
 
-      const rows = await db.select().from(salaryRecords).where(eq(salaryRecords.period, PERIOD));
+      const rows = await db.select().from(salaryRecords).where(and(eq(salaryRecords.period, PERIOD), inArray(salaryRecords.tenantId, [TEST_TENANT_ID, TEST_TENANT_B_ID])));
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.every(r => r.branchId === TEST_BRANCH_ID && r.tenantId === TEST_TENANT_ID)).toBe(true);
       expect(rows.some(r => r.employeeId === TEST_EMPLOYEE_B_ID)).toBe(false);
