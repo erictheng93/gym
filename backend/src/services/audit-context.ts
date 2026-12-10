@@ -59,7 +59,7 @@ export const auditMiddleware: MiddlewareHandler = async (request, next) => {
       select distinct resource_type from audit_logs
       where created_at >= ${started}::timestamptz and actor_type = 'direct_db'
     `);
-    if (leaks.length) return request.json({ error: `寫入缺少稽核情境：${leaks.map(row => row.resource_type).join(', ')}` }, 500);
+    if (leaks.length) request.res = request.json({ error: `寫入缺少稽核情境：${leaks.map(row => row.resource_type).join(', ')}` }, 500);
   }
   return;
 };
