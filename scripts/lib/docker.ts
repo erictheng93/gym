@@ -4,6 +4,7 @@
 
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
+import { pipeline } from 'node:stream/promises'
 import * as fs from 'node:fs'
 
 const execFileAsync = promisify(execFile)
@@ -96,11 +97,11 @@ export async function execSqlFile(
     user = 'directus',
   } = options
 
-  return new Promise((resolve, reject) => {
-    assertContainer(container)
-    const args = ['exec', '-i', container, 'psql', '-U', user, '-d', database]
-    const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'] })
+  assertContainer(container)
+  const args = ['exec', '-i', container, 'psql', '-U', user, '-d', database]
+  const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'] })
 
+  const completion = new Promise<string>((resolve, reject) => {
     let stdout = ''
     let stderr = ''
 
@@ -122,14 +123,14 @@ export async function execSqlFile(
         resolve(stdout)
       }
     })
-
-    const readStream = fs.createReadStream(filePath)
-    readStream.on('error', (err) => {
-      child.kill()
-      reject(new Error(`Failed to read SQL file ${filePath}: ${err.message}`))
-    })
-    readStream.pipe(child.stdin)
   })
+  try {
+    const [output] = await Promise.all([completion, pipeline(fs.createReadStream(filePath), child.stdin)])
+    return output
+  } catch (error) {
+    child.kill()
+    throw error
+  }
 }
 
 /**

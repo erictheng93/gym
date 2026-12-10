@@ -43,10 +43,10 @@ function mapBalanceToEntity(db: DbLeaveBalance): ILeaveBalance {
     employeeId: db.employee_id,
     leaveType: db.leave_type as LeaveType,
     year: db.year,
-    totalDays: db.total_days,
-    usedDays: db.used_days,
-    pendingDays: db.pending_days,
-    carryOverDays: db.carry_over_days,
+    totalDays: Number(db.total_days),
+    usedDays: Number(db.used_days),
+    pendingDays: Number(db.pending_days),
+    carryOverDays: Number(db.carry_over_days),
     expiryDate: db.expiry_date
   }
 }
@@ -174,7 +174,7 @@ export class LeaveBalanceRepository implements ILeaveBalanceRepository {
   ): Promise<ILeaveBalance | null> {
     const result = await this.db.query<DbLeaveBalance>(
       `SELECT id, employee_id, leave_type, year, expiry_date,
-              total_days::float8, used_days::float8, pending_days::float8, carry_over_days::float8
+              total_days, used_days, pending_days, carry_over_days
        FROM leave_balances
        WHERE employee_id = $1 AND leave_type = $2 AND year = $3
        ${this.db === pool ? '' : 'FOR NO KEY UPDATE'}`,

@@ -663,6 +663,26 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(mockFetch.mock.calls[2]![0]).toBe(`${base}/workouts/server-1`)
     })
 
+    it('rewrites edits and deletes queued while the workout create is in flight', async () => {
+      const { queueCreateWorkout, queueUpdateWorkout, queueDeleteWorkout, syncPendingRequests, getPendingRequests } = useOfflineSync()
+      const optimisticId = 'pending-' + await queueCreateWorkout({ notes: 'a' })
+      mockFetch.mockImplementationOnce(async () => {
+        await queueUpdateWorkout(optimisticId, { notes: 'b' })
+        await queueDeleteWorkout(optimisticId)
+        return { data: { id: 'server-1' } }
+      }).mockResolvedValue({ success: true })
+
+      expect(await syncPendingRequests()).toMatchObject({ synced: 1, failed: 0 })
+      const url = base + '/workouts/server-1'
+      expect(await getPendingRequests()).toMatchObject([
+        { method: 'PUT', url, body: { notes: 'b' } },
+        { method: 'DELETE', url },
+      ])
+      expect(await syncPendingRequests()).toMatchObject({ synced: 2, failed: 0 })
+      expect(mockFetch.mock.calls.slice(1).map(call => call[0])).toEqual([url, url])
+      expect(await getPendingRequests()).toHaveLength(0)
+    })
+
     it('persists the server id into queued follow-ups so a later sync still resolves it', async () => {
       const { queueCreateWorkout, queueUpdateWorkout, syncPendingRequests, getPendingRequests, isOnline } = useOfflineSync()
       isOnline.value = true
