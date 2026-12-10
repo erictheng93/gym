@@ -603,27 +603,6 @@ CREATE TABLE "lesson_plans" (
 	"tenant_id" uuid
 );
 
-CREATE TABLE "line_message_logs" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"member_id" uuid,
-	"branch_id" uuid,
-	"line_user_id" varchar(255) NOT NULL,
-	"message_type" varchar(50) NOT NULL,
-	"notification_type" varchar(50) NOT NULL,
-	"message_payload" jsonb,
-	"alt_text" varchar(400),
-	"request_id" varchar(255),
-	"delivery_status" varchar(20) DEFAULT 'pending',
-	"sent_at" timestamp with time zone,
-	"delivered_at" timestamp with time zone,
-	"failed_at" timestamp with time zone,
-	"error_message" text,
-	"reference_type" varchar(50),
-	"reference_id" uuid,
-	"created_at" timestamp with time zone DEFAULT now(),
-	"tenant_id" uuid
-);
-
 CREATE TABLE "login_failures" (
 	"source_key" text PRIMARY KEY NOT NULL,
 	"user_id" uuid,
@@ -1206,9 +1185,6 @@ ALTER TABLE "leave_requests" ADD CONSTRAINT "leave_requests_approver_id_employee
 ALTER TABLE "lesson_plans" ADD CONSTRAINT "lesson_plans_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "lesson_plans" ADD CONSTRAINT "lesson_plans_session_id_class_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."class_sessions"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "lesson_plans" ADD CONSTRAINT "lesson_plans_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
-ALTER TABLE "line_message_logs" ADD CONSTRAINT "line_message_logs_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE set null ON UPDATE no action;
-ALTER TABLE "line_message_logs" ADD CONSTRAINT "line_message_logs_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE set null ON UPDATE no action;
-ALTER TABLE "line_message_logs" ADD CONSTRAINT "line_message_logs_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "login_failures" ADD CONSTRAINT "login_failures_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "login_failures" ADD CONSTRAINT "login_failures_member_credential_id_member_credentials_id_fk" FOREIGN KEY ("member_credential_id") REFERENCES "public"."member_credentials"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "makeup_approval_logs" ADD CONSTRAINT "makeup_approval_logs_action_by_employees_id_fk" FOREIGN KEY ("action_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
@@ -1357,12 +1333,6 @@ CREATE INDEX "idx_leave_requests_employee" ON "leave_requests" USING btree ("emp
 CREATE INDEX "idx_lesson_plans_coach" ON "lesson_plans" USING btree ("coach_id");
 CREATE INDEX "idx_lesson_plans_session" ON "lesson_plans" USING btree ("session_id");
 CREATE INDEX "idx_lesson_plans_template" ON "lesson_plans" USING btree ("is_template","template_category");
-CREATE INDEX "idx_line_message_logs_member" ON "line_message_logs" USING btree ("member_id");
-CREATE INDEX "idx_line_message_logs_branch" ON "line_message_logs" USING btree ("branch_id");
-CREATE INDEX "idx_line_message_logs_line_user" ON "line_message_logs" USING btree ("line_user_id");
-CREATE INDEX "idx_line_message_logs_notification_type" ON "line_message_logs" USING btree ("notification_type");
-CREATE INDEX "idx_line_message_logs_sent_at" ON "line_message_logs" USING btree ("sent_at");
-CREATE INDEX "idx_line_message_logs_reference" ON "line_message_logs" USING btree ("reference_type","reference_id");
 CREATE INDEX "login_failures_expiry" ON "login_failures" USING btree ("expires_at");
 CREATE INDEX "idx_member_credentials_member" ON "member_credentials" USING btree ("member_id");
 CREATE INDEX "idx_member_goals_member" ON "member_goals" USING btree ("member_id");
