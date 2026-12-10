@@ -134,7 +134,7 @@ describe('Staff session contract', () => {
     try {
       const res = await app.request('/api/auth/change-password', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${a.token}` },
-        body: JSON.stringify({ currentPassword: TEST_USER_PASSWORD, newPassword: 'BrandNew123!' }),
+        body: JSON.stringify({ currentPassword: TEST_USER_PASSWORD, newPassword: TEST_USER_PASSWORD + '2' }),
       });
       expect(res.status).toBe(200);
       const next = res.headers.get('Set-Cookie')!.match(/^gym_session=([^;]+);/)![1]!;
