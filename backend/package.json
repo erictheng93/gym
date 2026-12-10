@@ -48,7 +48,7 @@
     "@typescript-eslint/parser": "^8.75.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^5.1.2",
-    "drizzle-kit": "^0.30.4",
+    "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "globals": "^17.15.0",
     "supertest": "^7.2.2",
