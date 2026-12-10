@@ -96,6 +96,22 @@ describe('payments/new.vue', () => {
       .toEqual([contract.id, 'paid'])
   })
 
+  it('restores the preset fully paid contract only in refund mode', async () => {
+    mockRoute.query = { member: 'member-1', contract: 'paid-2' }
+    mockFetchMemberContracts.mockResolvedValue(['paid-1', 'paid-2'].map(id => ({
+      ...contract, id, paymentStatus: 'PAID', paidAmount: contract.totalAmount
+    })))
+    const wrapper = await mountPage()
+    const select = selects(wrapper).contract.element as HTMLSelectElement
+    const [income, refund] = wrapper.findAll('.seg-type button')
+
+    expect(select.value).toBe('')
+    await refund!.trigger('click')
+    expect(select.value).toBe('paid-2')
+    await income!.trigger('click')
+    expect(select.value).toBe('')
+  })
+
   it('loads the member contracts and pre-fills the unpaid balance and contract branch', async () => {
     const wrapper = await mountPage()
     await selects(wrapper).member.setValue('member-1')

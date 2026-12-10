@@ -634,6 +634,17 @@ describe('Member Auth Routes', () => {
       expect((await refreshDevice(winner.refreshToken)).status).toBe(401);
     });
 
+    it('rejects an unchanged member password and keeps the original login', async () => {
+      const res = await app.request('/api/member/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', [MEMBER_TOKEN_HEADER]: getMemberAccessToken() },
+        body: JSON.stringify({ currentPassword: TEST_MEMBER_PASSWORD, newPassword: TEST_MEMBER_PASSWORD, confirmPassword: TEST_MEMBER_PASSWORD }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('新密碼不可與目前密碼相同');
+      expect((await login({ email: 'member@test.test', password: TEST_MEMBER_PASSWORD })).status).toBe(200);
+    });
+
     it('POST /change-password changes the password: new one works, old one does not', async () => {
       const peer = await device();
       const token = getMemberAccessToken();

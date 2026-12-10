@@ -17,6 +17,13 @@ describe('staff navigation', () => {
     expect(canOpenStaffPage({ role, permissions }, path)).toBe(allowed)
   })
 
+  it('opens title management for managers without employee grants', () => {
+    for (const path of ['/hr/job-titles', '/hr/job-titles/new', '/hr/job-titles/title-id/edit']) {
+      expect(canOpenStaffPage({ role: 'manager', permissions: {} }, path)).toBe(true)
+      expect(canOpenStaffPage({ role: 'hr', permissions: {} }, path)).toBe(false)
+    }
+  })
+
   it('uses the grants of this job title to choose a usable landing page', () => {
     const user = { role: 'vice_manager', permissions: {} }
     expect(canOpenStaffPage(user, '/members')).toBe(false)

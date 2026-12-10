@@ -369,6 +369,15 @@ describe('Coach Auth API', () => {
   });
 
   describe('POST /api/coach/auth/change-password', () => {
+    it('rejects an unchanged coach password and keeps the original login', async () => {
+      const res = await postJson('/api/coach/auth/change-password',
+        { current_password: TEST_COACH_PASSWORD, new_password: TEST_COACH_PASSWORD },
+        { [COACH_TOKEN_HEADER]: await getCoachToken() });
+      expect(res.status).toBe(400);
+      expect((await res.json()).message).toBe('新密碼不可與目前密碼相同');
+      expect((await login({ email: TEST_COACH_EMAIL, password: TEST_COACH_PASSWORD })).status).toBe(200);
+    });
+
     it('changes the password: new one works, old one stops working', async () => {
       const token = await getCoachToken();
       const newPassword = 'NewCoachPass456!';

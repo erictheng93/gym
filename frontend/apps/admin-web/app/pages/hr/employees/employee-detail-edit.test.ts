@@ -140,6 +140,14 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     expect(body).not.toHaveProperty('jobTitleId')
   })
 
+  it('lets managers edit the salary of another employee', async () => {
+    mockUser.value = { role: 'manager', employeeId: 'other-employee' }
+    const wrapper = await mountPage(EmployeeEdit)
+    await wrapper.get('#emp-salary').setValue('42,000')
+    await submit(wrapper)
+    expect(mockUpdateEmployee.mock.calls[0]![1].basicSalary).toBe(42000)
+  })
+
   it('a manager can edit contact details: permission controls are disabled and not sent', async () => {
     mockUser.value = { role: 'manager', employeeId: 'other-employee' }
     const wrapper = await mountPage(EmployeeEdit)
@@ -155,8 +163,8 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     expect(body).not.toHaveProperty('jobTitleId')
   })
 
-  it('editing yourself locks salary, job title and permissions', async () => {
-    mockUser.value = { role: 'admin', employeeId: EMPLOYEE_ID }
+  it.each(['admin', 'manager'])('editing yourself as %s locks salary, job title and permissions', async (role) => {
+    mockUser.value = { role, employeeId: EMPLOYEE_ID }
     const wrapper = await mountPage(EmployeeEdit)
     expect(wrapper.find('#emp-salary').attributes('disabled')).toBeDefined()
     expect(wrapper.find('#emp-job').attributes('disabled')).toBeDefined()

@@ -1,8 +1,9 @@
 import { invalidateAuthChecks } from '../services/auth-cache.js';
+import { outranksActor } from '../services/account-protection.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, jobTitles } from '../db/index.js';
+import { db, employees, jobTitles } from '../db/index.js';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -37,9 +38,7 @@ const JOB_TITLE_SELECT = {
 
 const JOB_TITLE_RETURNING = JOB_TITLE_SELECT;
 
-const JOB_TITLE_ID_RETURNING = {
-  id: jobTitles.id,
-};
+const higherTitleError = { success: false, error: '不可管理權限高於自己的職稱' };
 
 // List job titles
 app.get('/', async (c) => {
@@ -79,9 +78,11 @@ app.get('/:id', async (c) => {
 });
 
 // Create job title
-app.post('/', requireRole('admin'), zValidator('json', createJobTitleSchema), async (c) => {
+app.post('/', requireRole('admin', 'manager'), zValidator('json', createJobTitleSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
+
+  if (await outranksActor(db, c.get('user')!, tenantId, { title: data })) return c.json(higherTitleError, 403);
 
   const [newJobTitle] = await db.insert(jobTitles).values({
     ...data,
@@ -95,44 +96,44 @@ app.post('/', requireRole('admin'), zValidator('json', createJobTitleSchema), as
 });
 
 // Update job title
-app.patch('/:id', requireRole('admin'), zValidator('json', updateJobTitleSchema), async (c) => {
+app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateJobTitleSchema), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
 
-  const [updated] = await db
-    .update(jobTitles)
-    .set(data)
-    .where(and(eq(jobTitles.id, id), eq(jobTitles.tenantId, tenantId)))
-    .returning(JOB_TITLE_RETURNING);
-
-  if (!updated) {
-    return c.json({ success: false, error: '職稱不存在' }, 404);
-  }
-
-  if (data.code !== undefined) await invalidateAuthChecks();
-  return c.json({
-    success: true,
-    data: updated,
+  const actor = c.get('user')!;
+  const where = and(eq(jobTitles.id, id), eq(jobTitles.tenantId, tenantId));
+  const result = await db.transaction(async tx => {
+    const [existing] = await tx.select(JOB_TITLE_SELECT).from(jobTitles).where(where).for('update');
+    if (!existing) return c.json({ success: false, error: '職稱不存在' }, 404);
+    if (await outranksActor(tx, actor, tenantId, { title: existing }) ||
+        await outranksActor(tx, actor, tenantId, { title: { ...existing, ...data } })) {
+      return c.json(higherTitleError, 403);
+    }
+    const [updated] = await tx.update(jobTitles).set(data).where(where).returning(JOB_TITLE_RETURNING);
+    return c.json({ success: true, data: updated });
   });
+  if (result.ok && data.code !== undefined) await invalidateAuthChecks();
+  return result;
 });
 
 // Delete job title
-app.delete('/:id', requireRole('admin'), async (c) => {
+app.delete('/:id', requireRole('admin', 'manager'), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  const [deleted] = await db
-    .delete(jobTitles)
-    .where(and(eq(jobTitles.id, id), eq(jobTitles.tenantId, tenantId)))
-    .returning(JOB_TITLE_ID_RETURNING);
-
-  if (!deleted) {
-    return c.json({ success: false, error: '職稱不存在' }, 404);
-  }
-
-  await invalidateAuthChecks();
-  return c.json({ success: true, message: '職稱已刪除' });
+  const where = and(eq(jobTitles.id, id), eq(jobTitles.tenantId, tenantId));
+  const result = await db.transaction(async tx => {
+    const [existing] = await tx.select(JOB_TITLE_SELECT).from(jobTitles).where(where).for('update');
+    if (!existing) return c.json({ success: false, error: '職稱不存在' }, 404);
+    if (await outranksActor(tx, c.get('user')!, tenantId, { title: existing })) return c.json(higherTitleError, 403);
+    const [employee] = await tx.select({ id: employees.id }).from(employees).where(eq(employees.jobTitleId, id)).limit(1);
+    if (employee) return c.json({ success: false, error: '仍有員工使用此職稱，無法刪除' }, 400);
+    await tx.delete(jobTitles).where(where);
+    return c.json({ success: true, message: '職稱已刪除' });
+  });
+  if (result.ok) await invalidateAuthChecks();
+  return result;
 });
 
 export default app;

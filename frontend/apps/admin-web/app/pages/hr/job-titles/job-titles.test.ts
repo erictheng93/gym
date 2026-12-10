@@ -93,8 +93,8 @@ describe('hr/job-titles/new.vue', () => {
     expect(mockPush).toHaveBeenCalledWith('/hr/job-titles')
   })
 
-  it('hides the create form from managers', async () => {
-    mockUser.value = { role: 'manager' }
+  it('hides the create form from deputy managers', async () => {
+    mockUser.value = { role: 'vice_manager' }
     const wrapper = await mountForm(JobTitleNew)
     expect(wrapper.find('form').exists()).toBe(false)
   })
@@ -155,8 +155,8 @@ describe('hr/job-titles/[id]/edit.vue', () => {
     expect(mockPush).toHaveBeenCalledWith('/hr/job-titles')
   })
 
-  it('hides the edit form from managers', async () => {
-    mockUser.value = { role: 'manager' }
+  it('hides the edit form from deputy managers', async () => {
+    mockUser.value = { role: 'vice_manager' }
     const wrapper = await mountForm(JobTitleEdit)
     expect(wrapper.find('form').exists()).toBe(false)
   })
@@ -182,12 +182,18 @@ describe('hr/job-titles/index.vue', () => {
   const mountIndex = async () => {
     const wrapper = mount(JobTitleIndex, {
       global: {
-        stubs: { PageContainer: { template: '<div><slot /></div>' }, PageHeader: true, NuxtLink: true, Teleport: true, Transition: false }
+        stubs: { PageContainer: { template: '<div><slot /></div>' }, PageHeader: { template: '<header><slot name="actions" /></header>' }, NuxtLink: true, Teleport: true, Transition: false }
       }
     })
     await flushPromises()
     return wrapper
   }
+
+  it.each([['manager', true], ['vice_manager', false]] as const)('shows the create link for %s: %s', async (role, visible) => {
+    mockUser.value = { role }
+    const wrapper = await mountIndex()
+    expect(wrapper.find('[to="/hr/job-titles/new"]').exists()).toBe(visible)
+  })
 
   it('counts permissions from permissionsConfig', async () => {
     const wrapper = await mountIndex()

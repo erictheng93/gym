@@ -50,14 +50,18 @@ const BOOKING_RETURNING = {
   createdAt: bookings.createdAt,
 };
 
-export async function reservedClassCounts(tx: DbTransaction, contractId: string, excludingBookingId?: string) {
-  const [row] = await tx.select({
+export function reservedClassCountsQuery(tx: Pick<DbTransaction, 'select'>, contractId: string | typeof contracts.id, excludingBookingId?: string) {
+  return tx.select({
     total: sql<number>`count(*)`.mapWith(Number),
   }).from(bookings)
     .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
     .where(and(eq(bookings.contractId, contractId),
       eq(classSessions.sessionStatus, 'SCHEDULED'), eq(bookings.bookingStatus, 'CONFIRMED'),
       excludingBookingId ? sql`${bookings.id} <> ${excludingBookingId}` : undefined));
+}
+
+export async function reservedClassCounts(tx: DbTransaction, contractId: string, excludingBookingId?: string) {
+  const [row] = await reservedClassCountsQuery(tx, contractId, excludingBookingId);
   return row!.total;
 }
 
@@ -487,13 +491,12 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
   const [contract] = booking.contractId && evaluateCharge ? await tx.select({
     remainingCounts: contracts.remainingCounts, tenantId: contracts.tenantId, status: contracts.status,
     startDate: contracts.startDate, endDate: contracts.endDate, planType: membershipPlans.planType,
-    includesGroupClasses: membershipPlans.includesGroupClasses,
   }).from(contracts).innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
     .where(and(eq(contracts.id, booking.contractId), owner)).for('no key update', { of: contracts }) : [];
   if (evaluateCharge && booking.contractId && !contract) {
     return { ok: false, status: 400, code: 'CHARGE_UNAVAILABLE', error: '原合約不存在或不屬於此會員' } as const;
   }
-  const charge = !!contract && (contract.planType === 'COUNT_BASED' || (input.attended && !contract.includesGroupClasses));
+  const charge = contract?.planType === 'COUNT_BASED';
   if (contract && !booking.deducted && (input.attended || charge)) {
     const coveredDate = contract.startDate <= session.sessionDate && session.sessionDate <= contract.endDate;
     const expiredAfterClass = (booking.status === 'CONFIRMED' || (correction && !input.coachId))
@@ -541,7 +544,6 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
     }
   }
   if (charge && !alreadyCharged && contract && booking.contractId) {
-    if (contract.planType !== 'COUNT_BASED') return { ok: false, status: 400, code: 'CHARGE_UNAVAILABLE', error: '此合約未包含團課，請選擇計次合約' } as const;
     const reserved = await reservedClassCounts(tx, booking.contractId, bookingId);
     if (contract.remainingCounts === null || contract.remainingCounts - reserved < 1) return { ok: false, status: 400, code: 'CHARGE_UNAVAILABLE', error: '剩餘次數不足' } as const;
     deductedCounts = 1;
