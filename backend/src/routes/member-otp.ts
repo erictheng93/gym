@@ -1,3 +1,4 @@
+import { auditLoginFailure, recordAuthentication } from '../services/audit-context.js';
 import { mobilePhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
 import { normalizedPhoneSql } from '../utils/phone.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
@@ -356,6 +357,7 @@ app.post(
 
 app.post(
   '/verify',
+  auditLoginFailure('members'),
   zValidator('json', verifyOtpSchema),
   setOtpRateKey,
   otpVerifyRateLimiter,
@@ -368,6 +370,8 @@ app.post(
     ));
 
     if (!result.ok) {
+      const matches = await findLoginMembers(type, identifier, tenantSlug);
+      c.set('auditLoginTarget', matches.length === 1 ? matches[0] : undefined);
       return c.json({ success: false, ...result.failure }, 400);
     }
 
@@ -408,6 +412,7 @@ app.post(
       tenantId: member.tenantId,
     });
 
+    await recordAuthentication('login', 'members', member);
     return c.json({
       success: true,
       data: {

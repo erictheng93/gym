@@ -1,3 +1,4 @@
+import { recordExport } from '../services/audit-context.js';
 import { nextMemberCode } from '../services/member-code.js';
 import { getStaffBranchIds, invalidStaffBranch, managerBranchFilter } from '../middleware/staff-scope.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError } from '../services/member-phone.js';
@@ -203,6 +204,7 @@ async function listLeads(c: Context<{ Variables: AuthVariables & TenantVariables
     ], rows.map(row => ({ ...row, source: row.source ? sourceLabels[row.source] ?? row.source : '未填寫',
       status: stageLabels[row.status ?? ''] ?? row.status })));
     if (!result.buffer) return c.json({ success: false, error: '匯出失敗' }, 500);
+    await recordExport(c, 'leads', { branchId, status, assignedToId, search, ids: ids.data }, rows.length, branchIds);
     return new Response(result.buffer, { headers: {
       'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="leads.csv"',
     } });

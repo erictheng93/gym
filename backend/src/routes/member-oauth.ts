@@ -1,3 +1,4 @@
+import { auditLoginFailure, recordAuthentication } from '../services/audit-context.js';
 import { createHash } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { Hono } from 'hono';
@@ -375,6 +376,7 @@ app.get(
 
 app.post(
   '/:provider/callback',
+  auditLoginFailure('members'),
   rateLimiter({
     windowMs: 60 * 1000,
     max: limitMax(10),
@@ -458,6 +460,7 @@ app.post(
         }, 404);
       }
 
+      c.set('auditLoginTarget', member);
       if (loginState.tenantId && loginState.tenantId !== member.tenantId) {
         return c.json({ success: false, error: '此社群帳號未連結這間健身房的會員', code: 'WRONG_TENANT' }, 403);
       }
@@ -485,6 +488,7 @@ app.post(
         tenantId: member.tenantId || branch?.tenantId || '',
       });
 
+      await recordAuthentication('login', 'members', { ...member, tenantId: member.tenantId || branch?.tenantId || null });
       return c.json({
         success: true,
         data: {

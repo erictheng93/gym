@@ -1,3 +1,4 @@
+import { recordExport } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { generateContractPdf } from '../services/pdf.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
@@ -318,8 +319,11 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
 
   const branchIds = await getStaffBranchIds(c);
 
+  const auditExport = (count: number) => recordExport(c, 'contracts', { branchId, status, search, ids: ids.data }, count, branchIds);
+
   if (branchIds.length === 0) {
     const result = generateCsv(contractsColumns, []);
+    await auditExport(0);
     return new Response(result.buffer, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
@@ -363,6 +367,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     if (!exportResult.success || !exportResult.buffer) {
       return c.json({ success: false, error: exportResult.error || '匯出失敗' }, 500);
     }
+    await auditExport(exportData.length);
     return new Response(exportResult.buffer, {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -375,6 +380,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
   if (!csvResult.success || !csvResult.buffer) {
     return c.json({ success: false, error: csvResult.error || '匯出失敗' }, 500);
   }
+  await auditExport(exportData.length);
   return new Response(csvResult.buffer, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',

@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, tenants, branches, members, memberSocialAccounts, otpTokens, otpSendLogs } from '../src/db/index.js';
+import { auditLogs, db, tenants, branches, members, memberSocialAccounts, otpTokens, otpSendLogs } from '../src/db/index.js';
 
 // Emails are stored lowercased; OTP login and OAuth email matching must accept
 // any casing the client sends (consistent with password login, #140) without
@@ -66,6 +66,8 @@ describe('OTP login with a mixed-case email', () => {
     const body = await verify.json();
     expect(body.success).toBe(true);
     expect(body.data.member.id).toBe(M);
+    const history = await db.select().from(auditLogs).where(eq(auditLogs.userId, M));
+    expect(history).toContainEqual(expect.objectContaining({ action: 'login', requestPath: '/api/member/otp/verify', tenantId: T }));
   });
 
   it('logs in with a long (~200-char) address', async () => {
@@ -122,6 +124,11 @@ describe('OAuth email matching', () => {
       const res = await post('/api/member/oauth/google/callback', { code: 'abc', ...await initState(`case2-${suffix}`) });
       expect(res.status).toBe(403);
       expect((await res.json()).code).toBe('WRONG_TENANT');
+      const path = '/api/member/oauth/google/callback';
+      expect((await post(path, { code: 'abc', ...await initState() })).status).toBe(200);
+      const history = await db.select().from(auditLogs).where(eq(auditLogs.resourceId, M));
+      expect(history).toContainEqual(expect.objectContaining({ action: 'login_failed', requestPath: path, tenantId: T, userId: null }));
+      expect(history).toContainEqual(expect.objectContaining({ action: 'login', requestPath: path, tenantId: T, userId: M }));
     } finally {
       spy.mockRestore();
     }

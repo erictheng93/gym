@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import { db, auditLogs } from '../db/index.js';
+import type { DbTransaction } from './contract-payment.js';
 import { isIP } from 'node:net';
 import type { Context, MiddlewareHandler, Next } from 'hono';
 import { getClientIp } from '../middleware/client-ip.js';
@@ -29,12 +32,12 @@ export function auditContext(): AuditContext | undefined {
   const { context, request } = state;
   if (!request) return context;
 
-  if (request.req.path.startsWith('/api/member/')) {
+  if (/^\/api\/member(?:\/|$)/.test(request.req.path)) {
     const member: MemberInfo | null = request.get('member');
     if (member) return { ...context, actorType: 'member', userId: member.id, tenantId: member.tenantId };
-  } else if (request.req.path.startsWith('/api/coach/')) {
+  } else if (/^\/api\/coach(?:\/|$)/.test(request.req.path)) {
     const coach: CoachInfo | null = request.get('coach');
-    if (coach) return { ...context, actorType: 'coach', userId: coach.id, tenantId: coach.tenantId };
+    if (coach) return { ...context, actorType: 'coach', userId: coach.id, employeeId: coach.id, tenantId: coach.tenantId };
   } else {
     const user: User | null = request.get('user');
     if (user) return { ...context, actorType: 'staff', userId: user.id, employeeId: user.employeeId, tenantId: user.tenantId };
@@ -43,7 +46,6 @@ export function auditContext(): AuditContext | undefined {
 }
 
 async function checkForUnscopedWrites(request: Context, next: Next) {
-  const { db } = await import('../db/index.js');
   // PostgreSQL timestamps retain microseconds, keeping earlier fixtures outside the window.
   const [start] = await db.$client<{ at: string }[]>`select clock_timestamp()::text as at`;
   await next();
@@ -62,7 +64,7 @@ export const auditMiddleware: MiddlewareHandler = (request, next) => {
   const ip = getClientIp(request);
   return storage.run({ request, context: {
     operationId: randomUUID(), actorType: 'anonymous', ip: isIP(ip) ? ip : undefined,
-    userAgent: request.req.header('user-agent'), method: request.req.method, path: request.req.path,
+    userAgent: request.req.header('user-agent')?.slice(0, 512), method: request.req.method, path: request.req.path,
   } }, process.env.NODE_ENV === 'test' ? () => checkForUnscopedWrites(request, next) : next);
 };
 
@@ -73,4 +75,69 @@ export function runAsSystem<T>(source: string, fn: () => Promise<T>, extra?: { r
     actorType: 'system', metadata: { source }, ...extra,
     ip: parent?.ip, userAgent: parent?.userAgent, method: parent?.method, path: parent?.path,
   } }, fn);
+}
+
+type AuditEvent = {
+  action: 'login' | 'logout' | 'login_failed' | 'password_change' | 'password_reset' | 'export' | 'attendance_review';
+  resourceType: string;
+  resourceId?: string;
+  tenantId?: string | null;
+  branchId?: string | null;
+  actor?: Pick<AuditContext, 'actorType' | 'userId' | 'employeeId'>;
+  category?: string;
+  severity?: 'info' | 'warning';
+  description?: string;
+  metadata?: Record<string, unknown>;
+};
+
+export function recordAuditEvent(tx: DbTransaction, { actor, metadata, ...event }: AuditEvent) {
+  const context = auditContext();
+  const identity = actor ?? context;
+  return tx.insert(auditLogs).values({
+    ...event, tenantId: event.tenantId === undefined ? context?.tenantId || null : event.tenantId,
+    actorType: identity?.actorType ?? 'direct_db', userId: identity?.userId, employeeId: identity?.employeeId,
+    operationId: context?.operationId ?? sql`md5(txid_current()::text)::uuid`, revertsOperationId: context?.revertsOperationId,
+    ipAddress: context?.ip, userAgent: context?.userAgent, requestMethod: context?.method, requestPath: context?.path,
+    severity: event.severity ?? (context ? 'info' : 'warning'),
+    metadata: context ? { ...context.metadata, ...metadata }
+      : sql`${JSON.stringify(metadata ?? {})}::jsonb || jsonb_build_object('db_user', session_user)`,
+  });
+}
+
+type LoginTarget = { id: string; tenantId: string | null; branchId?: string | null; employeeId?: string | null };
+type LoginResource = 'users' | 'members' | 'employees';
+declare module 'hono' {
+  interface ContextVariableMap {
+    auditLoginTarget?: LoginTarget;
+  }
+}
+
+export function auditLoginFailure(resourceType: LoginResource): MiddlewareHandler {
+  return async (c, next) => {
+    await next();
+    if (c.res.status < 400 || c.res.status >= 500) return;
+    const target = c.get('auditLoginTarget');
+    const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+    const identifier = body?.email ?? body?.account ?? body?.identifier;
+    const emailHash = typeof identifier === 'string' && identifier.includes('@')
+      ? createHash('sha256').update(identifier.trim().toLowerCase()).digest('hex').slice(0, 8) : undefined;
+    await db.transaction(tx => recordAuditEvent(tx, { action: 'login_failed', resourceType, resourceId: target?.id,
+      tenantId: target?.tenantId ?? null, branchId: target?.branchId, actor: { actorType: 'anonymous' },
+      severity: 'warning', metadata: { emailHash } }));
+  };
+}
+
+export function recordAuthentication(action: 'login' | 'logout', resourceType: LoginResource, target: LoginTarget) {
+  const actorType = resourceType === 'users' ? 'staff' : resourceType === 'employees' ? 'coach' : 'member';
+  return db.transaction(tx => recordAuditEvent(tx, { action, resourceType, resourceId: target.id,
+    tenantId: target.tenantId || null, branchId: target.branchId,
+    actor: { actorType, userId: target.id, employeeId: actorType === 'coach' ? target.id : target.employeeId } }));
+}
+
+export function recordExport(c: Context, resourceType: string, filters: Record<string, unknown> & { branchId?: string },
+  count: number, allowedBranches: string[]) {
+  const requested = filters.branchId?.toLowerCase();
+  const scope = requested ? allowedBranches.filter(id => id === requested) : allowedBranches;
+  return db.transaction(tx => recordAuditEvent(tx, { action: 'export', resourceType, tenantId: c.get('tenantId'),
+    branchId: scope.length === 1 ? scope[0] : null, metadata: { filters, count } }));
 }

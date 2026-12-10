@@ -1,3 +1,4 @@
+import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
 import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword, securitySettings } from '../services/login-policy.js';
 import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
 import { contactPhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
@@ -181,6 +182,7 @@ const resetPasswordSchema = z.object({
 
 app.post(
   '/login',
+  auditLoginFailure('members'),
   loginRateLimiter,
   zValidator('json', loginSchema),
   accountLoginLimiter(['account', 'phone', 'email'], 15),
@@ -212,6 +214,7 @@ app.post(
       .orderBy(asc(members.createdAt), asc(members.id))
       .limit(LOGIN_LOOKUP_LIMIT);
 
+    c.set('auditLoginTarget', rows.length === 1 ? rows[0].member : undefined);
     const invalidCredentials = () => c.json({
       success: false,
       error: loginFailureMessage,
@@ -262,6 +265,7 @@ app.post(
       tenantId: member.tenantId || branch?.tenantId || '',
     });
 
+    await recordAuthentication('login', 'members', { ...member, tenantId: member.tenantId || branch?.tenantId || null });
     return c.json({
       success: true,
       data: {
@@ -358,6 +362,7 @@ app.post(
     const passwordHash = await hash(password, ARGON2_OPTIONS);
 
     await db.transaction(async (tx) => {
+      await recordAuditEvent(tx, { action: 'password_change', resourceType: 'members', resourceId: member.id, branchId: member.branchId });
       await tx.insert(memberCredentials).values({
         memberId: member.id,
         passwordHash,
@@ -431,6 +436,7 @@ app.post(
           updatedAt: new Date(),
         })
         .where(eq(memberCredentials.id, credentials.id));
+      await recordAuditEvent(tx, { action: 'password_change', resourceType: 'members', resourceId: member.id, branchId: member.branchId });
       return tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, member.id)).returning({ tokenVersion: members.tokenVersion });
     });
 
@@ -554,7 +560,7 @@ app.post(
 
     // Get member credentials
     const [credentials] = await db
-      .select({ ...CREDENTIALS_RESET_SELECT, tenantId: members.tenantId })
+      .select({ ...CREDENTIALS_RESET_SELECT, tenantId: members.tenantId, branchId: members.branchId })
       .from(memberCredentials)
       .innerJoin(members, eq(memberCredentials.memberId, members.id))
       .where(and(
@@ -602,6 +608,8 @@ app.post(
           updatedAt: new Date(),
         })
         .where(eq(memberCredentials.id, credentials.id));
+      await recordAuditEvent(tx, { action: 'password_reset', resourceType: 'members', resourceId: tokenData.memberId,
+        tenantId: credentials.tenantId, branchId: credentials.branchId, actor: { actorType: 'member', userId: tokenData.memberId } });
       await tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, tokenData.memberId));
     });
 
@@ -621,6 +629,9 @@ app.post('/logout', memberAuthMiddleware, async (c) => {
   const id = member?.sessionId || refresh?.sessionId;
   if (!id) return c.json({ success: false, error: '請重新登入', code: 'UNAUTHORIZED' }, 401);
   await updateDeviceSession('member', id);
+  const target = member ?? (await db.select({ id: members.id, tenantId: members.tenantId, branchId: members.branchId })
+    .from(members).where(eq(members.id, refresh!.memberId)).limit(1))[0];
+  await recordAuthentication('logout', 'members', target ?? { id: refresh!.memberId, tenantId: null });
   return c.json({ success: true });
 });
 
