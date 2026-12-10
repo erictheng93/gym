@@ -17,6 +17,7 @@ import type {
 import type { IAttendanceRepository, IShiftRepository } from '../interfaces/index.js'
 import {
   calculateWorkHoursWithShift,
+  calculateEarlyLeaveMinutes,
   checkLateWithShift
 } from '../calculations/index.js'
 import { validateCheckIn, validateCheckOut } from '../validators/index.js'
@@ -124,7 +125,7 @@ export class AttendanceService {
     // 取得班表
     const shift = attendance.branchId
       ? await this.shiftRepo.findDefaultByBranchId(attendance.branchId)
-      : null
+      : await this.shiftRepo.findCurrentByEmployeeId(attendance.employeeId)
 
     // 計算工時
     const checkOut = checkOutTime || new Date()
@@ -134,12 +135,22 @@ export class AttendanceService {
       shift,
       attendance.lateMinutes
     )
+    let earlyLeaveMinutes = 0
+    if (shift) {
+      const day = attendanceDay(new Date(attendance.checkIn!))
+      const start = new Date(`${day}T${shift.startTime}+08:00`)
+      const end = new Date(`${day}T${shift.endTime}+08:00`)
+      if (end <= start) end.setUTCDate(end.getUTCDate() + 1)
+      earlyLeaveMinutes = calculateEarlyLeaveMinutes(checkOut, end, shift.earlyLeaveMinutes)
+    }
+    workResult.attendanceStatus = this.determineAttendanceStatus(attendance.lateMinutes, earlyLeaveMinutes, true)
 
     // 更新考勤記錄
     const updatedAttendance = await this.attendanceRepo.update(attendanceId, {
       checkOut: checkOut.toISOString(),
       workHours: workResult.workHours,
       overtimeHours: workResult.overtimeHours,
+      earlyLeaveMinutes,
       attendanceStatus: workResult.attendanceStatus,
       notes: notes ? `${attendance.notes || ''} ${notes}`.trim() : attendance.notes
     })
