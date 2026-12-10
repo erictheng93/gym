@@ -4,7 +4,7 @@ import { pushService } from '../src/services/push.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { db, pushSubscriptions } from '../src/db/index.js';
 import { eq } from 'drizzle-orm';
-import webPush from 'web-push';
+import * as webPush from 'web-push';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -19,7 +19,7 @@ vi.hoisted(() => {
 });
 
 vi.mock('web-push', () => ({
-  default: { setVapidDetails: vi.fn(), sendNotification: vi.fn() },
+  setVapidDetails: vi.fn(), sendNotification: vi.fn(),
 }));
 
 // =============================================================================

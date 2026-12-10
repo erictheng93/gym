@@ -36,7 +36,7 @@ export interface ContractData {
   branchName: string;
   branchAddress?: string;
   createdAt: string;
-  /** The member's signature PNG as a data: URI (the renderer only loads data:/about: URLs) */
+  /** The member's signature PNG as a data: URI */
   signatureDataUri?: string;
   representativeDataUri?: string;
   signedAt?: string;
@@ -74,7 +74,7 @@ async function getBrowser(): Promise<Browser> {
       channel: 'chrome',
       executablePath: process.env.PUPPETEER_EXECUTABLE_PATH,
       headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      args: process.env.PDF_DISABLE_SANDBOX === 'true' ? ['--no-sandbox'] : [],
     });
   }
   return browser;
@@ -685,7 +685,7 @@ function generateInvoiceHtml(data: InvoiceData): string {
 // -----------------------------------------------------------------------------
 
 export function isAllowedPdfRequest(url: string): boolean {
-  return url.startsWith('data:') || url.startsWith('about:');
+  return url === 'about:blank' || url.startsWith('data:image/png;base64,');
 }
 
 // ponytail: in-process limit on concurrent Chromium pages (~150MB each), so a burst
@@ -721,7 +721,7 @@ async function renderPdf(html: string): Promise<Buffer> {
   const page = await browser.newPage();
 
   try {
-    // Templates are self-contained: no JS, and no network access beyond data:/about:
+    // Templates are self-contained: no JS, and only inline PNG images and about:blank
     await page.setJavaScriptEnabled(false);
     await page.setRequestInterception(true);
     page.on('request', (request) => {

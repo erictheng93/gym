@@ -12,11 +12,7 @@ import { runRFMSegmentation } from './rfm.js';
 // Leader connections stay independent of the pool used for the job itself.
 const leaders = postgres(connectionString, { max: 5, idle_timeout: 30 });
 
-export async function runAsLeader(name: string, run: () => Promise<unknown>, tick: Date) {
-  // node-cron v3 gives us the scheduled Taipei wall clock in the Date's local fields.
-  // Normalize those fields so replicas in different host time zones share one minute key.
-  const slot = new Date(Date.UTC(tick.getFullYear(), tick.getMonth(), tick.getDate(), tick.getHours(), tick.getMinutes()))
-    .toISOString().slice(0, 16);
+export async function runAsLeader(name: string, run: () => Promise<unknown>, slot: string) {
   await leaders.begin(async tx => {
     const [lock] = await tx.unsafe('select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as acquired', ['gym.cron.' + name]);
     if (!lock.acquired) {
@@ -39,8 +35,7 @@ export async function runAsLeader(name: string, run: () => Promise<unknown>, tic
 
 export function initCronJobs() {
   const schedule = (name: string, expression: string, run: () => Promise<unknown>) =>
-    cron.schedule(expression, tick => runAsLeader(name, run, tick instanceof Date ? tick
-      : new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' }))).catch(error => {
+    cron.schedule(expression, ({ dateLocalIso }) => runAsLeader(name, run, dateLocalIso.slice(0, 16)).catch(error => {
       console.error(`[Cron] ${name} failed`, error);
     }), { timezone: 'Asia/Taipei' });
 

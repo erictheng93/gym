@@ -108,7 +108,7 @@ export async function createTestFixtures() {
   await db.delete(classSessions).where(eq(classSessions.instructorId, TEST_EMPLOYEE_ID));
   await db.delete(classes).where(eq(classes.instructorId, TEST_EMPLOYEE_ID));
   await db.delete(employees).where(eq(employees.id, TEST_EMPLOYEE_ID));
-  await db.delete(employees).where(eq(employees.employeeCode, 'EMP001'));
+  await db.delete(employees).where(and(eq(employees.tenantId, TEST_TENANT_ID), eq(employees.employeeCode, 'EMP001')));
 
   await db.insert(employees).values({
     id: TEST_EMPLOYEE_ID,

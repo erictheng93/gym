@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { hash } from '@node-rs/argon2';
-import { lucia } from '../src/auth/lucia.js';
+import { createStaffSession } from '../src/auth/staff-session.js';
 import app from '../src/app.js';
 import { db, tenants, branches, employees, jobTitles, users, sessions, members, membershipPlans, contracts, contractLogs, files, payments, checkIns, leads, campaigns, coupons, couponUsages, salaryRecords, performanceReviews } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
@@ -156,7 +156,7 @@ beforeAll(async () => {
   ]);
 
   adminToken = await login(`wr-admin-${suffix}@test.test`);
-  coachToken = (await lucia.createSession(COACH, {})).id;
+  coachToken = (await createStaffSession({ id: COACH, tenantId: null })).token;
   staffToken = await login(`wr-staff-${suffix}@test.test`);
   managerToken = await login(`wr-manager-${suffix}@test.test`);
 });

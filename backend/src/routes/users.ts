@@ -10,7 +10,7 @@ import { eq, and, desc, sql, like, count, inArray, ne, notExists } from 'drizzle
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
-import { lucia } from '../auth/lucia.js';
+import { invalidateUserSessions } from '../auth/staff-session.js';
 
 type UserEnv = { Variables: AuthVariables & TenantVariables & { managedBranchId?: string } };
 const app = new Hono<UserEnv>();
@@ -383,7 +383,7 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
   if (data.isActive !== undefined || data.employeeId !== undefined || data.role !== undefined) await invalidateAuthChecks();
   // Invalidate sessions if user is deactivated
   if (data.isActive === false) {
-    await lucia.invalidateUserSessions(id);
+    await invalidateUserSessions(id);
   }
 
   return result;
@@ -413,7 +413,7 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
   }).where(and(eq(users.id, id), tenantStaff(c))).returning(USER_ID_SELECT);
   if (!updated) return c.json({ success: false, error: '使用者不存在' }, 404);
   await invalidateAuthChecks();
-  await lucia.invalidateUserSessions(id);
+  await invalidateUserSessions(id);
 
   return c.json({ success: true, message: '密碼已重設' });
 });

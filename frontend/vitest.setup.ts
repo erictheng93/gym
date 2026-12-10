@@ -56,7 +56,9 @@ import {
 } from './packages/ui/composables/useFormValidation'
 
 // Make Vue composition API globally available (for Nuxt auto-imports)
-Object.assign(globalThis, Vue)
+for (const [name, value] of Object.entries(Vue)) {
+  if (!(name in globalThis)) Reflect.set(globalThis, name, value)
+}
 
 // Make form validation composables globally available
 Object.assign(globalThis, {

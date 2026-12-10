@@ -429,7 +429,7 @@ app.get(
 
 app.post('/logout', coachAuthMiddleware, async (c) => {
   const coach = c.get('coach');
-  const body = await c.req.json().catch(() => ({}));
+  const body = await c.req.json<{ refresh_token?: unknown }>().catch(() => null);
   const refresh = typeof body?.refresh_token === 'string' ? coachJwtService.verifyRefreshToken(body.refresh_token) : null;
   if (coach && refresh && (coach.id !== refresh.employeeId || coach.sessionId !== refresh.sessionId)) {
     return c.json({ success: false, message: '登入資訊不符' }, 401);

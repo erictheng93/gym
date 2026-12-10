@@ -1,10 +1,11 @@
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
+import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { eq, ne, and, or, sql, desc, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { performanceReviews, kpiTemplates, employees, jobTitles, branches } from '../db/schema.js';
+import { REVIEW_TYPE, performanceReviews, kpiTemplates, employees, jobTitles, branches } from '../db/schema.js';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -311,8 +312,11 @@ app.get('/reviews/:id', async (c) => {
 // POST /reviews - Create performance review
 // -----------------------------------------------------------------------------
 
-app.post('/reviews', async (c) => {
-  const body = await c.req.json();
+app.post('/reviews', zValidator('json', z.object({
+  employee_id: z.string(), review_period: z.string(), review_type: z.string(),
+  template_id: z.string().nullish(), score: scoreSchema.nullish(), comments: z.string().nullish(),
+})), async (c) => {
+  const body = c.req.valid('json');
   const { employee_id, review_period, review_type, template_id, score, comments } = body;
   const tenantId = c.get('tenantId')!;
   const user = c.get('user');
@@ -322,13 +326,6 @@ app.post('/reviews', async (c) => {
       success: false,
       error: '缺少必要欄位: employee_id, review_period, review_type'
     }, 400);
-  }
-
-  if (score !== undefined && score !== null) {
-    const parsed = scoreSchema.safeParse(score);
-    if (!parsed.success) {
-      return c.json({ success: false, error: parsed.error.issues[0].message }, 400);
-    }
   }
 
   if (!(await isTenantEmployee(employee_id, c))) {
@@ -375,16 +372,12 @@ app.post('/reviews', async (c) => {
 // PATCH /reviews/:id - Update performance review
 // -----------------------------------------------------------------------------
 
-app.patch('/reviews/:id', async (c) => {
+app.patch('/reviews/:id', zValidator('json', z.object({
+  score: scoreSchema.nullish(), kpi_data: z.unknown().optional(), comments: z.string().nullish(),
+  improvement_plan: z.string().nullish(), reviewer_id: z.string().nullish(),
+})), async (c) => {
   const id = c.req.param('id');
-  const body = await c.req.json();
-
-  if (body.score !== undefined && body.score !== null) {
-    const parsed = scoreSchema.safeParse(body.score);
-    if (!parsed.success) {
-      return c.json({ success: false, error: parsed.error.issues[0].message }, 400);
-    }
-  }
+  const body = c.req.valid('json');
 
   const updateData: Record<string, unknown> = {
     updatedAt: new Date(),
@@ -497,9 +490,11 @@ app.post('/reviews/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c) => {
 // POST /reviews/:id/reject - Reject performance review
 // -----------------------------------------------------------------------------
 
-app.post('/reviews/:id/reject', requireRole(...HR_ADMIN_ROLES), async (c) => {
+app.post('/reviews/:id/reject', requireRole(...HR_ADMIN_ROLES), zValidator('json', z.object({
+  reason: z.string().nullish(),
+})), async (c) => {
   const id = c.req.param('id');
-  const body = await c.req.json();
+  const body = c.req.valid('json');
   const { reason } = body;
   const scope = await editScope(c);
 
@@ -549,8 +544,11 @@ app.get('/kpi-templates', async (c) => {
 // POST /kpi-templates - Create KPI template
 // -----------------------------------------------------------------------------
 
-app.post('/kpi-templates', async (c) => {
-  const body = await c.req.json();
+app.post('/kpi-templates', zValidator('json', z.object({
+  name: z.string(), description: z.string().nullish(), job_title_id: z.string().nullish(),
+  review_type: z.enum(REVIEW_TYPE).nullish(), kpis: z.array(z.unknown()), is_default: z.boolean().nullish(),
+})), async (c) => {
+  const body = c.req.valid('json');
   const { name, description, job_title_id, review_type, kpis, is_default } = body;
   const user = c.get('user');
   const tenantId = c.get('tenantId')!;

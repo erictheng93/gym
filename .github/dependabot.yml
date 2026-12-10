@@ -1,0 +1,10 @@
+version: 2
+updates:
+  - package-ecosystem: bun
+    directories:
+      - /backend
+      - /backend/packages/hr-business-logic
+      - /frontend
+      - /hr-service
+    schedule:
+      interval: weekly

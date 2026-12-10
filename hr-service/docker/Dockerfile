@@ -49,7 +49,7 @@ RUN bun install --frozen-lockfile --production \
 # ============================================
 # Stage 4: Runtime
 # ============================================
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 # Add non-root user for security
 RUN addgroup --system --gid 1001 nodejs

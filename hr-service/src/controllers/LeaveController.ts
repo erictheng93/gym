@@ -80,7 +80,7 @@ export class LeaveController {
   /**
    * POST /leave/:id/review
    */
-  static async reviewLeave(req: Request, res: Response, next: NextFunction) {
+  static async reviewLeave(req: Request<{ id: string }>, res: Response, next: NextFunction) {
     try {
       const { id } = req.params
       const data = reviewLeaveSchema.parse(req.body)
@@ -110,7 +110,7 @@ export class LeaveController {
   /**
    * POST /leave/:id/cancel
    */
-  static async cancelLeave(req: Request, res: Response, next: NextFunction) {
+  static async cancelLeave(req: Request<{ id: string }>, res: Response, next: NextFunction) {
     try {
       const { id } = req.params
 
@@ -162,7 +162,7 @@ export class LeaveController {
   /**
    * GET /leave/requests/:id
    */
-  static async getLeaveRequest(req: Request, res: Response, next: NextFunction) {
+  static async getLeaveRequest(req: Request<{ id: string }>, res: Response, next: NextFunction) {
     try {
       const { id } = req.params
 
@@ -181,7 +181,7 @@ export class LeaveController {
   /**
    * GET /leave/requests/:id/history
    */
-  static async getApprovalHistory(req: Request, res: Response, next: NextFunction) {
+  static async getApprovalHistory(req: Request<{ id: string }>, res: Response, next: NextFunction) {
     try {
       const { id } = req.params
 
@@ -225,7 +225,7 @@ export class LeaveController {
   /**
    * GET /leave/balance/:employeeId
    */
-  static async getLeaveBalance(req: Request, res: Response, next: NextFunction) {
+  static async getLeaveBalance(req: Request<{ id?: string; employeeId?: string }>, res: Response, next: NextFunction) {
     try {
       const targetId = (req.params.id || req.params.employeeId || req.user?.employeeId) as string
 

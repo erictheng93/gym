@@ -292,7 +292,7 @@ app.post(
     });
 
     // Send OTP via appropriate channel
-    let sendSuccess = false;
+    let sendSuccess: boolean;
     let sendError: string | null = '發送失敗';
     let smsUnavailable = false;
 

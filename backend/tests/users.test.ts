@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { hash, verify } from '@node-rs/argon2';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, users, employees, sessions, branches } from '../src/db/index.js';
 import {
@@ -33,7 +33,7 @@ async function createStaffUser() {
   await db.delete(sessions).where(eq(sessions.userId, TEST_STAFF_USER_ID));
   await db.delete(users).where(eq(users.id, TEST_STAFF_USER_ID));
   await db.delete(employees).where(eq(employees.id, TEST_STAFF_EMPLOYEE_ID));
-  await db.delete(employees).where(eq(employees.employeeCode, 'EMP002'));
+  await db.delete(employees).where(and(eq(employees.tenantId, TEST_TENANT_ID), eq(employees.employeeCode, 'EMP002')));
 
   // Create staff employee first (without userId link initially)
   await db.insert(employees).values({
@@ -71,7 +71,7 @@ async function createStaffUser() {
 async function createUnlinkedEmployee() {
   // First delete any existing employee with this id or employeeCode to ensure clean state
   await db.delete(employees).where(eq(employees.id, TEST_UNLINKED_EMPLOYEE_ID));
-  await db.delete(employees).where(eq(employees.employeeCode, 'EMP003'));
+  await db.delete(employees).where(and(eq(employees.tenantId, TEST_TENANT_ID), eq(employees.employeeCode, 'EMP003')));
 
   await db.insert(employees).values({
     id: TEST_UNLINKED_EMPLOYEE_ID,

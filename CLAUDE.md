@@ -37,7 +37,7 @@ frontend/tests/  → integration/    frontend/e2e/  → Playwright
 ```
 
 ### Authentication (3 types)
-- **Staff:** Lucia Auth sessions → `backend/src/auth/`, `middleware/auth.ts`
+- **Staff:** DB-backed sessions (opaque token, only its SHA-256 stored) → `backend/src/auth/staff-session.ts`, `middleware/auth.ts`
 - **Member:** JWT via `X-Member-Token` → `middleware/member-auth.ts`
 - **Coach:** JWT via `X-Coach-Token` → `middleware/coach-auth.ts`
 

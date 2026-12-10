@@ -245,7 +245,7 @@ export default defineNuxtConfig({
         }
       ]
     },
-    workbox: {
+    generateSW: {
       // 預快取靜態資源
       globIgnores: ['**/sentry-vendor.*.js'],
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
