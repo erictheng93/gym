@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, users, sessions, employees, jobTitles } from '../src/db/index.js';
+import { outranksActor } from '../src/services/account-protection.js';
+import { db, users, employees, jobTitles } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -10,6 +11,7 @@ import {
   getAuthToken,
   TEST_TENANT_ID,
   TEST_BRANCH_ID,
+  TEST_BRANCH_B_ID,
   TEST_JOB_TITLE_ID,
   TEST_EMPLOYEE_ID,
   TEST_USER_ID,
@@ -64,12 +66,7 @@ describe('Permission self-escalation', () => {
     managerToken = (await res.json()).data.token;
   });
 
-  afterAll(async () => {
-    await db.delete(sessions).where(eq(sessions.userId, MANAGER_USER_ID));
-    await db.delete(users).where(eq(users.id, MANAGER_USER_ID));
-    await db.delete(employees).where(inArray(employees.id, [MANAGER_EMPLOYEE_ID]));
-    await cleanupTestFixtures();
-  });
+  afterAll(cleanupTestFixtures);
 
   const patch = (path: string, token: string, body: object) =>
     authRequest(path, { method: 'PATCH', token, body: JSON.stringify(body) });
@@ -191,5 +188,74 @@ describe('Permission self-escalation', () => {
     expect(assignment.status).toBe(403);
     const [row] = await db.select().from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
     expect(row.permissionsConfig).not.toEqual(GRANT_ALL);
+  });
+  it('accepts job-title levels on the 0–100 scale only', async () => {
+    const create = (level: number) => authRequest('/api/job-titles', {
+      method: 'POST', token: adminToken, body: JSON.stringify({ name: `Scale ${level}`, code: `S${level}`, level }),
+    });
+    expect((await create(100)).status).toBe(201);
+    expect((await create(101)).status).toBe(400);
+    expect((await create(-1)).status).toBe(400);
+  });
+
+  it('derives legacy employee authority only from a branch belonging to the tenant', async () => {
+    const actor = { role: 'manager', employeeId: MANAGER_EMPLOYEE_ID };
+    const target = { jobTitleId: subordinateTitleId };
+    const employee = eq(employees.id, MANAGER_EMPLOYEE_ID);
+    try {
+      await db.update(employees).set({ tenantId: null }).where(employee);
+      expect(await outranksActor(db, actor, TEST_TENANT_ID, target)).toBe(false);
+      await db.update(employees).set({ branchId: TEST_BRANCH_B_ID }).where(employee);
+      expect(await outranksActor(db, actor, TEST_TENANT_ID, target)).toBe(true);
+    } finally {
+      await db.update(employees).set({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID }).where(employee);
+    }
+  });
+
+  it('rejects a lower title granting a permission the manager lacks', async () => {
+    const [wide] = await db.insert(jobTitles).values({
+      code: 'WIDE', name: 'Wide', level: 0, tenantId: TEST_TENANT_ID, permissionsConfig: { settings: { update: true } },
+    }).returning();
+    const res = await authRequest('/api/employees', { method: 'POST', token: managerToken, body: JSON.stringify({
+      fullName: 'Wide Title', branchId: TEST_BRANCH_ID, jobTitleId: wide.id, employmentType: 'FULL_TIME',
+    }) });
+    expect(res.status).toBe(403);
+  });
+
+  async function newEmployee(code: string, jobTitleId: string) {
+    const [employee] = await db.insert(employees).values({
+      fullName: code, employeeCode: code, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+      jobTitleId, employmentType: 'FULL_TIME', hireDate: '2026-01-01',
+    }).returning({ id: employees.id });
+    return employee.id;
+  }
+
+  it('checks the employee title on account creation, relinking and role changes', async () => {
+    const [senior] = await db.insert(jobTitles).values({
+      code: 'SENIOR', name: 'Senior', level: 9, tenantId: TEST_TENANT_ID,
+    }).returning();
+    const seniorId = await newEmployee('ESC002', senior.id);
+    const juniorId = await newEmployee('ESC003', subordinateTitleId);
+    const create = (employeeId: string, email: string) => authRequest('/api/users', {
+      method: 'POST', token: managerToken, body: JSON.stringify({ employeeId, email, password: PASSWORD, role: 'manager' }),
+    });
+    expect((await create(seniorId, 'senior@gym-nexus.test')).status).toBe(403);
+    const created = await create(juniorId, 'junior@gym-nexus.test');
+    expect(created.status).toBe(201);
+    const { data } = await created.json();
+    const path = `/api/users/${data.id}`;
+    expect((await patch(path, managerToken, { employeeId: seniorId })).status).toBe(403);
+    await db.update(users).set({ role: 'staff', employeeId: seniorId }).where(eq(users.id, data.id));
+    await db.update(employees).set({ userId: null }).where(eq(employees.id, juniorId));
+    await db.update(employees).set({ userId: data.id }).where(eq(employees.id, seniorId));
+    expect((await patch(path, managerToken, { role: 'manager' })).status).toBe(403);
+    await db.update(employees).set({ jobTitleId: subordinateTitleId, customPermissions: GRANT_ALL }).where(eq(employees.id, seniorId));
+    expect((await patch(path, managerToken, { role: 'manager' })).status).toBe(403);
+  });
+
+  it('protects a manager’s own employee link even when the new title is lower', async () => {
+    const employeeId = await newEmployee('ESC004', subordinateTitleId);
+    const res = await patch(`/api/users/${MANAGER_USER_ID}`, managerToken, { employeeId });
+    expect(res.status).toBe(403);
   });
 });

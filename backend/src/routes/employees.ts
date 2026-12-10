@@ -1,4 +1,4 @@
-import { lastManagerError, lockTenantAccounts } from '../services/account-protection.js';
+import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { localToday } from '../utils/report-dates.js';
@@ -271,6 +271,9 @@ app.post('/', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_manager
     const actorLevel = await getEmployeeLevel(actor.employeeId, tenantId);
     if (title.level == null || actorLevel == null || actorLevel <= title.level) {
       return c.json({ success: false, error: '只能建立較低職級的員工' }, 403);
+    }
+    if (await outranksActor(db, actor, tenantId, { jobTitleId: data.jobTitleId })) {
+      return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
     }
   }
 

@@ -1,4 +1,4 @@
-import { lastManagerError, lockTenantAccounts } from '../services/account-protection.js';
+import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
 import { newPasswordSchema, passwordLengthError } from '../services/login-policy.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono, type Context } from 'hono';
@@ -273,6 +273,9 @@ app.post('/', zValidator('json', createUserSchema), async (c) => {
       const [employee] = await tx.select(EMPLOYEE_USER_SELECT).from(employees)
         .where(and(eq(employees.id, data.employeeId), employeeScope(c))).for('update');
       if (!employee) return c.json({ success: false, error: '員工不存在' }, 400);
+      if (await outranksActor(tx, c.get('user')!, tenantId, { employeeId: data.employeeId })) {
+        return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+      }
       const [linked] = await tx.select(USER_ID_SELECT).from(users).where(eq(users.employeeId, data.employeeId)).limit(1);
       if (employee.userId || linked) return c.json({ success: false, error: '此員工已有帳號' }, 400);
     }
@@ -327,28 +330,37 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     const error = await lastManagerError(tx, tenantId, existingUser, data);
     if (error) return c.json({ success: false, error }, 400);
 
-    // Handle employee linking/unlinking
-    if (data.employeeId !== undefined) {
-      // Validate the new link before changing the previous one.
-      if (data.employeeId) {
-        const [employee] = await tx
-          .select(EMPLOYEE_USER_SELECT)
-          .from(employees)
-          .where(and(eq(employees.id, data.employeeId), employeeScope(c)))
-          .limit(1).for('update');
+    if (c.get('managedBranchId') && existingUser.id === currentUser.id &&
+        data.employeeId !== undefined && data.employeeId !== existingUser.employeeId) {
+      return c.json({ success: false, error: '不可變更自己帳號連結的員工' }, 403);
+    }
 
-        if (!employee) {
-          return c.json({ success: false, error: '員工不存在' }, 400);
-        }
+    // Validate and lock a new link before checking its authority.
+    if (data.employeeId) {
+      const [employee] = await tx
+        .select(EMPLOYEE_USER_SELECT)
+        .from(employees)
+        .where(and(eq(employees.id, data.employeeId), employeeScope(c)))
+        .limit(1).for('update');
 
-        // Check if employee already has another user
-        const [linked] = await tx.select(USER_ID_SELECT).from(users)
-          .where(and(eq(users.employeeId, employee.id), ne(users.id, existingUser.id))).limit(1);
-        if ((employee.userId && employee.userId !== existingUser.id) || linked) {
-          return c.json({ success: false, error: '此員工已有其他帳號' }, 400);
-        }
+      if (!employee) {
+        return c.json({ success: false, error: '員工不存在' }, 400);
       }
 
+      // Check if employee already has another user
+      const [linked] = await tx.select(USER_ID_SELECT).from(users)
+        .where(and(eq(users.employeeId, employee.id), ne(users.id, existingUser.id))).limit(1);
+      if ((employee.userId && employee.userId !== existingUser.id) || linked) {
+        return c.json({ success: false, error: '此員工已有其他帳號' }, 400);
+      }
+    }
+    const resultingEmployeeId = data.employeeId ?? existingUser.employeeId;
+    if ((data.role !== undefined || data.employeeId) && resultingEmployeeId &&
+        await outranksActor(tx, currentUser, tenantId, { employeeId: resultingEmployeeId })) {
+      return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+    }
+
+    if (data.employeeId !== undefined) {
       // Unlink old employee if any
       if (existingUser.employeeId && existingUser.employeeId !== data.employeeId) {
         await tx.update(employees).set({

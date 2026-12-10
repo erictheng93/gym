@@ -16,7 +16,7 @@ const createJobTitleSchema = z.object({
   name: z.string().min(1, '職稱名稱必填'),
   code: z.string().min(1, '職稱代碼必填').max(20),
   description: z.string().optional(),
-  level: z.number().int().min(0).max(10).optional(),
+  level: z.number().int().min(0).max(100).optional(),
   sort: z.number().int().optional(),
   permissionsConfig: z.record(z.string(), z.unknown()).optional(),
 });
