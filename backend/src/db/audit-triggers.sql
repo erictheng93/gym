@@ -14,6 +14,10 @@ DECLARE
   redact text[] := string_to_array(TG_ARGV[0], ',');
   ignored text[] := string_to_array(TG_ARGV[1], ',');
   hidden text[];
+  scope_row jsonb := identity_row;
+  hop text;
+  owner_tenant uuid := (identity_row->>'tenant_id')::uuid;
+  owner_branch uuid := (identity_row->>'branch_id')::uuid;
   actor text := CASE WHEN ctx->>'actorType' IN ('staff', 'member', 'coach', 'system', 'anonymous')
                      THEN ctx->>'actorType' ELSE 'direct_db' END;
 BEGIN
@@ -25,23 +29,39 @@ BEGIN
     IF after_row IS NULL THEN RETURN NULL; END IF;
   END IF;
 
+  IF TG_TABLE_NAME = 'tenants' THEN owner_tenant := (identity_row->>'id')::uuid; END IF;
+  IF TG_TABLE_NAME = 'branches' THEN owner_branch := (identity_row->>'id')::uuid; END IF;
+  IF TG_ARGV[2] <> '' THEN
+    FOREACH hop IN ARRAY string_to_array(TG_ARGV[2], '>') LOOP
+      EXIT WHEN scope_row IS NULL OR (owner_tenant IS NOT NULL AND owner_branch IS NOT NULL);
+      EXECUTE format('SELECT to_jsonb(p) FROM public.%I p WHERE p.id = $1', split_part(hop, ':', 2))
+        INTO scope_row USING (scope_row->>split_part(hop, ':', 1))::uuid;
+      owner_tenant := coalesce(owner_tenant, (scope_row->>'tenant_id')::uuid);
+      owner_branch := coalesce(owner_branch, (scope_row->>'branch_id')::uuid);
+    END LOOP;
+  END IF;
+  IF owner_tenant IS NULL AND owner_branch IS NOT NULL AND TG_TABLE_NAME <> 'branches' THEN
+    SELECT tenant_id INTO owner_tenant FROM public.branches WHERE id = owner_branch;
+  END IF;
+
   SELECT array_agg(k) INTO hidden FROM unnest(redact) k
-    WHERE coalesce(after_row, before_row) ? k;
+    WHERE coalesce(after_row, before_row) ? k
+      AND (TG_OP <> 'INSERT' OR nullif(after_row->>k, '') IS NOT NULL);
   INSERT INTO public.audit_logs (
     action, resource_type, resource_id, old_values, new_values,
     operation_id, reverts_operation_id, actor_type, severity, tenant_id, branch_id,
     user_id, employee_id, ip_address, user_agent, request_method, request_path, metadata
   ) VALUES (
-    CASE TG_OP WHEN 'INSERT' THEN 'create' WHEN 'DELETE' THEN 'delete' ELSE 'update' END,
+    CASE TG_OP WHEN 'INSERT' THEN 'create' WHEN 'UPDATE' THEN 'update' ELSE 'delete' END,
     TG_TABLE_NAME, (identity_row->>'id')::uuid, before_row - redact, after_row - redact,
     coalesce(public.audit_context_uuid(ctx->>'operationId'), md5(txid_current()::text)::uuid),
-    public.audit_context_uuid(ctx->>'revertsOperationId'), actor, CASE WHEN actor='direct_db' THEN 'warning' ELSE 'info' END,
-    CASE WHEN TG_TABLE_NAME='tenants' THEN (identity_row->>'id')::uuid
-         ELSE coalesce((identity_row->>'tenant_id')::uuid, public.audit_context_uuid(ctx->>'tenantId')) END,
-    (identity_row->>'branch_id')::uuid, public.audit_context_uuid(ctx->>'userId'), public.audit_context_uuid(ctx->>'employeeId'),
+    public.audit_context_uuid(ctx->>'revertsOperationId'), actor,
+    CASE WHEN TG_OP='TRUNCATE' THEN 'critical' WHEN actor='direct_db' THEN 'warning' ELSE 'info' END,
+    coalesce(owner_tenant, public.audit_context_uuid(ctx->>'tenantId')), owner_branch, public.audit_context_uuid(ctx->>'userId'), public.audit_context_uuid(ctx->>'employeeId'),
     CASE WHEN pg_input_is_valid(ctx->>'ip', 'inet') THEN (ctx->>'ip')::inet END,
     ctx->>'userAgent', left(ctx->>'method',10), ctx->>'path',
     (CASE WHEN jsonb_typeof(ctx->'metadata') = 'object' THEN ctx->'metadata' ELSE '{}'::jsonb END) || jsonb_strip_nulls(jsonb_build_object('redacted', hidden))
+      || CASE WHEN TG_OP = 'TRUNCATE' THEN '{"truncate":true}'::jsonb ELSE '{}'::jsonb END
   );
   RETURN NULL;
 END;

@@ -95,6 +95,14 @@ it('preserves the original tenant, employee and branch identifiers after their d
     await tx`select set_config('app.audit',${JSON.stringify({ operationId: randomUUID(), employeeId: employee, actorType: 'staff' })},true)`;
     await tx`insert into employees(id,tenant_id,branch_id,job_title_id,employee_code,full_name,employment_type,hire_date)
       values (${employee},${tenant},${branch},${job},'audit','audit','FULL_TIME',current_date)`;
+    const [leave] = await tx`insert into leave_requests(employee_id,leave_type,start_date,end_date)
+      values (${employee},'annual',now(),now()) returning id`;
+    const [approval] = await tx`insert into leave_approval_logs(leave_request_id,action_by,action,new_status)
+      values (${leave!.id},${employee},'approve','approved') returning id`;
+    expect(await tx`select branch_id,tenant_id from audit_logs where resource_id=${approval!.id}`)
+      .toEqual([{ branch_id: branch, tenant_id: tenant }]);
+    await tx`delete from leave_approval_logs where id=${approval!.id}`;
+    await tx`delete from leave_requests where id=${leave!.id}`;
     await tx`delete from employees where id=${employee}`;
     await tx`delete from tenants where id=${tenant}`;
     await tx`delete from job_titles where id=${job}`;
@@ -111,8 +119,9 @@ it('redacts VAPID private keys on insert, rotation and delete', async () => {
       values (${id},${branch},'test-key-one')`;
     await tx`update branch_notification_config set vapid_private_key='test-key-two' where id=${id}`;
     await tx`delete from branches where id=${branch}`;
-    const rows = await tx`select old_values,new_values,metadata from audit_logs where resource_id=${id}`;
+    const rows = await tx`select action,old_values,new_values,metadata from audit_logs where resource_id=${id}`;
     expect(rows).toHaveLength(3);
+    expect(rows.find(r => r.action === 'create')?.metadata.redacted).toEqual(['vapid_private_key']);
     for (const row of rows) {
       expect(row.old_values ?? {}).not.toHaveProperty('vapid_private_key');
       expect(row.new_values ?? {}).not.toHaveProperty('vapid_private_key');
@@ -129,7 +138,8 @@ it('uses the row tenant first, then the context tenant for an unassigned row', a
     await tx`insert into branches(id,name,code) values (${branch},'Audit','audit')`;
     await tx`update branches set tenant_id=${tenant} where id=${branch}`;
     await tx`delete from tenants where id=${tenant}`;
-    const rows = await tx`select action,tenant_id from audit_logs where resource_id=${branch}`;
+    const rows = await tx`select action,tenant_id,branch_id from audit_logs where resource_id=${branch}`;
+    for (const row of rows) expect(row.branch_id).toBe(branch);
     expect(rows.find(r => r.action === 'create')?.tenant_id).toBe(contextTenant);
     expect(rows.find(r => r.action === 'update')?.tenant_id).toBe(tenant);
     expect(rows.find(r => r.action === 'delete')?.tenant_id).toBe(tenant);
@@ -153,4 +163,63 @@ it.each([
   for (const row of rows) expect(row).toMatchObject({ actor_type: actor, tenant_id: null,
     user_id: null, employee_id: null, reverts_operation_id: null, operation_id: expect.any(String) });
   expect(rows[0].operation_id).toBe(rows[1].operation_id);
+});
+
+it('attributes cross-branch bookings to the session and measurements to the member', async () => {
+  const tenant = randomUUID(), home = randomUUID(), venue = randomUUID(), member = randomUUID();
+  await expect(sql.begin(async tx => {
+    await tx`insert into tenants(id,name,slug,email) values (${tenant},'audit',${tenant},'audit@example.test')`;
+    await tx`insert into branches(id,name,code,tenant_id) values
+      (${home},'home','home',${tenant}), (${venue},'venue','venue',${tenant})`;
+    await tx`insert into members(id,member_code,full_name,phone,branch_id,tenant_id,join_date)
+      values (${member},${member.slice(0,18)},'audit','0912345678',${home},${tenant},current_date)`;
+    const [course] = await tx`insert into classes(name,branch_id) values ('audit',${venue}) returning id`;
+    const [session] = await tx`insert into class_sessions(class_id,branch_id,session_date,start_time,end_time,max_capacity)
+      values (${course!.id},${venue},current_date,'09:00','10:00',1) returning id`;
+    await tx`select set_config('app.audit',${JSON.stringify({ tenantId: randomUUID() })},true)`;
+    const [booking] = await tx`insert into bookings(session_id,member_id) values (${session!.id},${member}) returning id`;
+    const [measurement] = await tx`insert into body_measurements(member_id,date,source)
+      values (${member},current_date,'manual') returning id`;
+    expect(await tx`select tenant_id,branch_id from audit_logs where resource_id=${booking!.id}`)
+      .toEqual([{ tenant_id: tenant, branch_id: venue }]);
+    expect(await tx`select tenant_id,branch_id from audit_logs where resource_id=${measurement!.id}`)
+      .toEqual([{ tenant_id: tenant, branch_id: home }]);
+
+    await tx`delete from bookings where id=${booking!.id}`;
+    await tx`delete from members where id=${member}`;
+    expect(await tx`select branch_id from audit_logs where action='delete' and resource_id=${member}`)
+      .toEqual([{ branch_id: home }]);
+    expect(await tx`select branch_id from audit_logs where action='delete' and resource_id=${measurement!.id}`)
+      .toEqual([{ branch_id: null }]);
+    throw Error('roll back scope fixture');
+  })).rejects.toThrow('roll back scope fixture');
+});
+
+it('logs each truncate once at critical severity', async () => {
+  const operation = randomUUID();
+  await expect(sql.begin(async tx => {
+    await tx`select set_config('app.audit',${JSON.stringify({ operationId: operation })},true)`;
+    await tx`truncate body_measurements`;
+    expect(await tx`select action,resource_type,resource_id,severity,metadata from audit_logs where operation_id=${operation}`)
+      .toEqual([{ action: 'delete', resource_type: 'body_measurements', resource_id: null,
+        severity: 'critical', metadata: { truncate: true } }]);
+    throw Error('roll back truncate');
+  })).rejects.toThrow('roll back truncate');
+});
+
+it('configures valid scope paths and only the eight shared tables', async () => {
+  const columns = await sql`select table_name,column_name from information_schema.columns where table_schema='public'`;
+  const names = new Set(columns.map(c => c.table_name + '.' + c.column_name));
+  for (const [table, policy] of Object.entries(AUDITED_TABLES)) {
+    let source = table;
+    expect(policy.scope?.length ?? 0).toBeLessThanOrEqual(2);
+    for (const [fk, parent] of policy.scope ?? []) {
+      expect(names.has(source + '.' + fk)).toBe(true);
+      expect(names.has(parent + '.id')).toBe(true);
+      source = parent;
+    }
+  }
+  expect(Object.keys(AUDITED_TABLES).filter(t => AUDITED_TABLES[t]?.tenantLevel).sort()).toEqual([
+    'campaigns', 'coupons', 'job_titles', 'kpi_templates', 'membership_plans', 'shift_schedules', 'teaching_materials', 'users',
+  ]);
 });
