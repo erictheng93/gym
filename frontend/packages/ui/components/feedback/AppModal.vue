@@ -19,6 +19,7 @@
 
 interface Props {
   /** 控制顯示/隱藏 */
+  drawer?: boolean
   modelValue: boolean
   /** 標題 */
   title?: string
@@ -83,7 +84,7 @@ const maxWidthMap = {
 <template>
   <Teleport to="body">
     <Transition name="modal">
-      <div v-if="modelValue" class="modal-overlay" @click.self="close">
+      <div v-if="modelValue" class="modal-overlay" :class="{ drawer }" @click.self="close">
         <div
           ref="container"
           tabindex="-1"
@@ -134,6 +135,10 @@ const maxWidthMap = {
   justify-content: center;
   z-index: 1000;
 }
+
+.drawer { justify-content: flex-end; }
+.drawer .modal-container { width: 100%; height: 100%; max-height: 100dvh; border-radius: 0; }
+.modal-enter-from.drawer .modal-container, .modal-leave-to.drawer .modal-container { transform: translateX(100%); }
 
 .modal-container:focus { outline: none; }
 

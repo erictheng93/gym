@@ -3,7 +3,7 @@
  * Member payment history (GET /api/member/payments) with page-based "load more".
  */
 
-export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED'
+export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'VOIDED'
 export type PaymentType = 'INCOME' | 'REFUND'
 
 export interface MemberPayment {
@@ -41,7 +41,7 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   OTHER: '其他'
 }
 
-export type PaymentStatusTone = 'success' | 'warning' | 'error'
+export type PaymentStatusTone = 'success' | 'warning' | 'error' | 'default'
 
 /** Traditional Chinese label + design-system tone for a payment row. */
 export function getPaymentStatusDisplay(
@@ -52,6 +52,8 @@ export function getPaymentStatusDisplay(
   switch (status) {
     case 'COMPLETED':
       return { label: isRefund ? '已退款' : '已付款', tone: 'success' }
+    case 'VOIDED':
+      return { label: '已作廢', tone: 'default' }
     case 'PENDING':
       return { label: '處理中', tone: 'warning' }
     case 'FAILED':

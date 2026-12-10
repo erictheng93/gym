@@ -46,7 +46,7 @@ BEGIN
 
   SELECT array_agg(k) INTO hidden FROM unnest(redact) k
     WHERE coalesce(after_row, before_row) ? k
-      AND (TG_OP <> 'INSERT' OR nullif(after_row->>k, '') IS NOT NULL);
+      AND (TG_OP = 'UPDATE' OR nullif(coalesce(after_row, before_row)->>k, '') IS NOT NULL);
   INSERT INTO public.audit_logs (
     created_at, action, resource_type, resource_id, old_values, new_values,
     operation_id, reverts_operation_id, actor_type, severity, tenant_id, branch_id,

@@ -49,6 +49,7 @@ app.get('/invoices/:id/pdf', async (c) => {
   const tenantId = c.get('tenantId')!;
 
   const result = await generateInvoicePdf(paymentId, tenantId, await getStaffBranchIds(c));
+  if (result.conflict) return c.json({ success: false, error: result.error }, 409);
 
   if (!result.success && result.notFound) {
     return c.json({ success: false, error: result.error || 'Not found' }, 404);

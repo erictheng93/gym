@@ -164,6 +164,11 @@ describe('contracts/[contractId].vue', () => {
     })
   })
 
+  it('labels a voided payment in the contract detail', async () => {
+    paymentsState.value = [{ id: 'p1', type: 'INCOME', status: 'VOIDED', amount: '1000.00' }]
+    expect((await mountPage()).get('[data-testid="payment-record-status"]').text()).toBe('已作廢')
+  })
+
   it('renders the nested camelCase detail the backend returns', async () => {
     const wrapper = await mountPage()
     const text = wrapper.text()

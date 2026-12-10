@@ -3,13 +3,14 @@ import { auditLogs, payments, contracts, contractLogs } from '../db/index.js';
 import { recalculateContractPayment, type DbTransaction } from './contract-payment.js';
 import { resumeContract } from './contract-resume.js';
 
-const GENERIC_REVERT_TABLES = new Set(['members', 'leads', 'membership_plans', 'classes', 'class_schedules', 'class_sessions',
+const GENERIC_REVERT_TABLES = new Set(['members', 'leads', 'membership_plans', 'classes', 'class_schedules',
   'coupons', 'campaigns', 'branches', 'shift_schedules', 'employee_shifts', 'revenue_targets', 'kpi_templates', 'branch_notification_config']);
 type Change = typeof auditLogs.$inferSelect;
 export function revertMode(changes: Change[], operation: { legacy: boolean; reverted: boolean; partial: boolean; refunded: boolean; currentPause: boolean }) {
   const deny = (reason: string) => ({ revertible: false, mode: null, reason });
   const allow = (mode: 'generic' | 'void_payment' | 'resume_contract') => ({ revertible: true, mode, reason: null });
   if (operation.partial) return deny('含有其他分店或受限資料的變更');
+  if (changes.some(r => r.resourceType === 'class_sessions')) return deny('課堂請從編輯畫面修改，以便檢查預約與名額');
   if (operation.legacy) return deny('舊格式紀錄無法還原');
   if (operation.reverted) return deny('這次操作已被還原');
   if (changes.some(r => r.revertsOperationId)) return deny('還原操作無法再次還原');
