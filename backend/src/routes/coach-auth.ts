@@ -349,6 +349,10 @@ app.post(
       }, 401);
     }
 
+    if (new_password === current_password) {
+      return c.json({ success: false, message: '新密碼不可與目前密碼相同' }, 400);
+    }
+
     // Hash and update new password
     const passwordError = await passwordLengthError(new_password, coach.tenantId);
     if (passwordError) return c.json({ success: false, message: passwordError }, 400);

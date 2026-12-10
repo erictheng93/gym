@@ -413,6 +413,10 @@ app.post(
       }, 401);
     }
 
+    if (newPassword === currentPassword) {
+      return c.json({ success: false, error: '新密碼不可與目前密碼相同' }, 400);
+    }
+
     // Hash and update password
     const passwordError = await passwordLengthError(newPassword, member.tenantId);
     if (passwordError) return c.json({ success: false, error: passwordError }, 400);

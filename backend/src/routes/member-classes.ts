@@ -1,9 +1,9 @@
-import { addDays, localToday } from '../utils/report-dates.js';
+import { addDays, localToday, REPORT_TIME_ZONE } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, classes, classSessions, branches, employees } from '../db/index.js';
-import { eq, and, gte, lte, inArray, asc } from 'drizzle-orm';
+import { eq, and, gte, lte, inArray, asc, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
@@ -89,7 +89,8 @@ function formatSession(row: SessionRow) {
 app.get('/sessions', zValidator('query', listQuerySchema), async (c) => {
   const memberInfo = c.get('member')!;
   const { branchId, limit } = c.req.valid('query');
-  const today = localToday();
+  const now = new Date();
+  const today = localToday(now);
   const startDate = c.req.valid('query').startDate ?? today;
   const endDate = c.req.valid('query').endDate ?? addDays(startDate, 13);
 
@@ -106,6 +107,7 @@ app.get('/sessions', zValidator('query', listQuerySchema), async (c) => {
       eq(classSessions.sessionStatus, 'SCHEDULED'),
       gte(classSessions.sessionDate, startDate < today ? today : startDate),
       lte(classSessions.sessionDate, endDate),
+      sql`(${classSessions.sessionDate} + ${classSessions.startTime}) > (${now.toISOString()}::timestamptz at time zone ${REPORT_TIME_ZONE})`,
     ))
     .orderBy(asc(classSessions.sessionDate), asc(classSessions.startTime))
     .limit(limit);

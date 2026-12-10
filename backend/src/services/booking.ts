@@ -50,14 +50,18 @@ const BOOKING_RETURNING = {
   createdAt: bookings.createdAt,
 };
 
-export async function reservedClassCounts(tx: DbTransaction, contractId: string, excludingBookingId?: string) {
-  const [row] = await tx.select({
+export function reservedClassCountsQuery(tx: Pick<DbTransaction, 'select'>, contractId: string | typeof contracts.id, excludingBookingId?: string) {
+  return tx.select({
     total: sql<number>`count(*)`.mapWith(Number),
   }).from(bookings)
     .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
     .where(and(eq(bookings.contractId, contractId),
       eq(classSessions.sessionStatus, 'SCHEDULED'), eq(bookings.bookingStatus, 'CONFIRMED'),
       excludingBookingId ? sql`${bookings.id} <> ${excludingBookingId}` : undefined));
+}
+
+export async function reservedClassCounts(tx: DbTransaction, contractId: string, excludingBookingId?: string) {
+  const [row] = await reservedClassCountsQuery(tx, contractId, excludingBookingId);
   return row!.total;
 }
 

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { purgeExpiredIdempotencyRequests } from '../src/services/idempotency.js';
 import app from '../src/app.js';
@@ -261,6 +261,24 @@ describe('member-app endpoints', () => {
 
       const tenantB = await (await memberAuthRequest('/api/member/classes/sessions', { token: tenantBToken() })).json();
       expect(tenantB.data.sessions.map((s: { id: string }) => s.id)).toEqual([TENANT_B_SESSION_ID]);
+    });
+
+    it('lists later sessions today and excludes sessions that have started in Taipei', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-06-15T00:02:00+08:00'));
+      try {
+        const session = { classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: '2026-06-15', endTime: '02:00', maxCapacity: 10 };
+        const [started, later] = await db.insert(classSessions).values([
+          { ...session, startTime: '00:01' }, { ...session, startTime: '01:02' },
+        ]).returning({ id: classSessions.id });
+        const res = await memberAuthRequest('/api/member/classes/sessions');
+        expect(res.status).toBe(200);
+        const ids = (await res.json()).data.sessions.map((s: { id: string }) => s.id);
+        expect(ids).toContain(later.id);
+        expect(ids).not.toContain(started.id);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('returns member-facing fields with class and instructor', async () => {

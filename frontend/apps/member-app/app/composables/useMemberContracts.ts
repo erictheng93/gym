@@ -14,6 +14,7 @@ export interface MemberContract {
   startDate: string
   endDate: string
   remainingCounts: number | null
+  availableCounts: number | null
   /** plan.class_counts (COUNT_BASED); absent until backend ships §8 */
   totalCounts?: number | null
   usedCounts?: number | null
@@ -23,6 +24,11 @@ export interface MemberContract {
   includesGroupClasses: boolean | null
   planName: string | null
   planType: 'TIME_BASED' | 'COUNT_BASED' | null
+}
+
+export function isBookableContract(contract: MemberContract, today: string, sessionDate: string) {
+  return contract.status === 'ACTIVE' && contract.startDate <= today && contract.endDate >= sessionDate
+    && (contract.planType === 'COUNT_BASED' ? (contract.availableCounts ?? 0) > 0 : contract.includesGroupClasses === true)
 }
 
 export const CONTRACT_STATUS_LABELS: Record<string, string> = {

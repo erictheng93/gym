@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
-import { db, members, contracts, checkIns } from '../src/db/index.js';
+import { db, members, contracts, checkIns, bookings, membershipPlans } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -12,6 +12,7 @@ import {
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
   TEST_PLAN_ID,
+  TEST_SESSION_ID,
   TEST_CONTRACT_ID,
   TEST_MEMBER_B_ID,
   TEST_BRANCH_B_ID,
@@ -91,7 +92,7 @@ describe('member contracts + check-in history/detail', () => {
       const { data } = await res.json();
       expect(data.contracts).toHaveLength(1);
       const c = data.contracts[0];
-      expect(c).toMatchObject({ id: TEST_CONTRACT_ID, contractNo: 'C000001', status: 'ACTIVE', paymentStatus: 'PAID' });
+      expect(c).toMatchObject({ id: TEST_CONTRACT_ID, contractNo: 'C000001', availableCounts: null, status: 'ACTIVE', paymentStatus: 'PAID' });
       expect(typeof c.planName).toBe('string');
       expect(['TIME_BASED', 'COUNT_BASED']).toContain(c.planType);
       expect(typeof c.totalAmount).toBe('number');
@@ -117,6 +118,17 @@ describe('member contracts + check-in history/detail', () => {
         token: tokenFor(TEST_MEMBER_B_ID, TEST_BRANCH_B_ID, TEST_TENANT_B_ID, 'OM0001'),
       });
       expect((await tenantB.json()).data.contracts.map((c: { id: string }) => c.id)).toEqual([TEST_CONTRACT_B_ID]);
+    });
+
+    it('reports zero available counts when the last credit is reserved', async () => {
+      await db.update(membershipPlans).set({ planType: 'COUNT_BASED' }).where(eq(membershipPlans.id, TEST_PLAN_ID));
+      await db.update(contracts).set({ remainingCounts: 1 }).where(eq(contracts.id, TEST_CONTRACT_ID));
+      await db.insert(bookings).values({
+        sessionId: TEST_SESSION_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, bookingStatus: 'CONFIRMED',
+      });
+
+      const { data } = await (await memberAuthRequest('/api/member/contracts')).json();
+      expect(data.contracts).toMatchObject([{ id: TEST_CONTRACT_ID, remainingCounts: 1, availableCounts: 0 }]);
     });
 
     it('has no member self-service pause/resume routes', async () => {

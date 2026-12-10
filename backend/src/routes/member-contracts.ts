@@ -1,3 +1,4 @@
+import { reservedClassCountsQuery } from '../services/booking.js';
 import { fileService } from '../services/files.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -48,6 +49,8 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
         startDate: contracts.startDate,
         endDate: contracts.endDate,
         remainingCounts: contracts.remainingCounts,
+        availableCounts: sql<number | null>`case when ${membershipPlans.planType} = 'COUNT_BASED'
+          then greatest(0, coalesce(${contracts.remainingCounts}, 0) - (${reservedClassCountsQuery(db, contracts.id)}))::int end`,
         totalAmount: contracts.totalAmount,
         paidAmount: contracts.paidAmount,
         paymentStatus: contracts.paymentStatus,

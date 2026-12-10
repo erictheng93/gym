@@ -16,7 +16,7 @@ vi.stubGlobal('useMemberAuth', () => ({ member: mockMemberRef, getAuthHeader: mo
 const mockFetch = vi.fn()
 vi.stubGlobal('$fetch', mockFetch)
 
-import { useMemberContracts, CONTRACT_STATUS_LABELS } from './useMemberContracts'
+import { useMemberContracts, CONTRACT_STATUS_LABELS, isBookableContract } from './useMemberContracts'
 
 const contract = {
   id: 'c1',
@@ -54,6 +54,14 @@ describe('useMemberContracts', () => {
     expect(opts.headers).not.toHaveProperty('Authorization')
     expect(c.contracts.value).toHaveLength(1)
     expect(c.isLoading.value).toBe(false)
+  })
+
+  it('offers a class pack only while it has unreserved credits', () => {
+    const pack = {
+      ...contract, status: 'ACTIVE', planType: 'COUNT_BASED', includesGroupClasses: false, remainingCounts: 1,
+    } as const
+    const packs = [{ ...pack, availableCounts: 0 }, { ...pack, availableCounts: 1 }]
+    expect(packs.filter(c => isBookableContract(c, '2026-01-10', '2026-01-15'))).toEqual([packs[1]])
   })
 
   it('fetches every page, not just the first 50', async () => {
