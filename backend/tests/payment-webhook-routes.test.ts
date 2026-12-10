@@ -373,6 +373,20 @@ describe('Payment Webhook Routes', () => {
   // ---------------------------------------------------------------------------
 
   describe('POST /ecpay', () => {
+    it.each([['5000.40', '5000'], ['5000.50', '5001']])('activates a full %s TWD contract charged at %s', async (amount, charged) => {
+      mockVerifyECPay.mockReturnValue(true);
+      mockSelectLimit.mockResolvedValueOnce([{ ...PAYMENT_ROW, amount }]);
+      mockSelectLimit.mockResolvedValueOnce([{ totalAmount: amount }]);
+      mockSelectSum.mockReturnValue([{ total: amount }]);
+      const res = await app.request('/ecpay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ RtnCode: '1', TradeNo: 'trade-rounded', TradeAmt: charged, CustomField1: 'payment-1' }),
+      });
+      expect(await res.text()).toBe('1|OK');
+      expect(mockUpdateSet).toHaveBeenLastCalledWith({ status: 'ACTIVE' });
+    });
+
     it('CheckMacValue 驗證失敗應該返回錯誤', async () => {
       mockVerifyECPay.mockReturnValue(false);
 

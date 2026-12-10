@@ -370,7 +370,9 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
         }
 
         // Partial payments (deposits/instalments) never auto-activate; staff do that manually
-        if (summary && paidCents >= toCents(summary.totalAmount)) {
+        // A verified whole-TWD ECPay charge also settles its checkout's fractional face value.
+        const settledCents = details.gateway === 'ecpay' ? Math.max(paidCents, toCents(payment.amount)) : paidCents;
+        if (summary && settledCents >= toCents(summary.totalAmount)) {
           // Only DRAFT -> ACTIVE; never re-activate paused/expired/cancelled contracts
           await tx
             .update(contracts)
