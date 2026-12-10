@@ -42,6 +42,7 @@ export function canOpenStaffPage(user: Viewer, path: string): boolean {
   const section = '/' + parts.slice(0, ['admin', 'marketing', 'hr'].includes(parts[0] ?? '') ? 2 : 1).join('/')
   const rule = routes[section]
   if (!rule) return true
+  if (section === '/hr/job-titles' && user.role === 'manager') return true
   if (section === '/' && user.role === 'manager' && !user.permissions?.reports?.read) return false
   return rule.roles.includes(user.role) && (rule.reads ?? []).every(key => user.permissions?.[key]?.read === true)
 }

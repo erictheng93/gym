@@ -23,7 +23,7 @@ function permissions(value: unknown): Record<string, unknown> {
 }
 
 export async function outranksActor(tx: DbTransaction | Database, actor: { role: string; employeeId: string | null },
-  tenantId: string, target: { employeeId: string } | { jobTitleId: string }) {
+  tenantId: string, target: { employeeId: string } | { jobTitleId: string } | { title: { level?: number | null; permissionsConfig?: unknown } }) {
   if (actor.role === 'admin' || actor.role === 'super_admin') return false;
   if (!actor.employeeId) return true;
 
@@ -38,6 +38,7 @@ export async function outranksActor(tx: DbTransaction | Database, actor: { role:
   const own = await employeeAuthority(actor.employeeId);
   if (own?.level == null) return true;
   const assigned = 'employeeId' in target ? await employeeAuthority(target.employeeId)
+    : 'title' in target ? { level: target.title.level ?? 0, defaults: target.title.permissionsConfig }
     : (await tx.select(titleFields).from(jobTitles)
       .where(and(eq(jobTitles.id, target.jobTitleId), eq(jobTitles.tenantId, tenantId))))[0];
   if (assigned?.level == null || assigned.level > own.level) return true;

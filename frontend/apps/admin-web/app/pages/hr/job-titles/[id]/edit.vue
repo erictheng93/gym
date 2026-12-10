@@ -170,7 +170,7 @@ const selectedCount = computed(() =>
 </script>
 
 <template>
-  <div v-if="!canManageTitles" class="page"><p>僅總部管理員可管理職位</p></div>
+  <div v-if="!canManageTitles" class="page"><p>僅店長以上可管理職位</p></div>
   <div v-else class="page fp">
     <!-- Loading State -->
     <template v-if="isLoading">

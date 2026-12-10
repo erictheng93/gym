@@ -218,6 +218,38 @@ describe('Permission self-escalation', () => {
     const [row] = await db.select().from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
     expect(row.permissionsConfig).not.toEqual(GRANT_ALL);
   });
+  it('lets managers manage titles within their current authority', async () => {
+    const post = (body: object, token = managerToken) => authRequest('/api/job-titles', { method: 'POST', token, body: JSON.stringify(body) });
+    const path = (id: string) => `/api/job-titles/${id}`;
+    const del = (id: string) => authRequest(path(id), { method: 'DELETE', token: managerToken });
+    const allowed = { members: { read: true } };
+    const wide = { settings: { update: true } };
+    const employee = eq(employees.id, MANAGER_EMPLOYEE_ID);
+    await db.update(employees).set({ customPermissions: allowed }).where(employee);
+    try {
+      const ok = await post({ code: 'MGR-OK', name: 'Assistant', permissionsConfig: allowed });
+      expect(ok.status).toBe(201);
+      const { id } = (await ok.json()).data;
+      expect((await post({ code: 'MGR-HI', name: 'High', level: 100 })).status).toBe(403);
+      expect((await post({ code: 'MGR-WIDE', name: 'Wide', permissionsConfig: wide })).status).toBe(403);
+      expect((await patch(path(id), managerToken, { permissionsConfig: wide })).status).toBe(403);
+      expect((await patch(path(id), managerToken, { name: 'Assistant 2' })).status).toBe(200);
+      const [senior] = await db.insert(jobTitles).values({ code: 'MGR-SR', name: 'Senior', level: 100, tenantId: TEST_TENANT_ID }).returning();
+      expect((await patch(path(senior.id), managerToken, { level: 0 })).status).toBe(403);
+      expect((await del(senior.id)).status).toBe(403);
+      expect((await db.select().from(jobTitles).where(eq(jobTitles.id, senior.id)))[0].level).toBe(100);
+      await db.update(jobTitles).set({ level: null }).where(eq(jobTitles.id, id));
+      expect((await del(id)).status).toBe(200);
+      for (const role of ['vice_manager', 'staff'] as const) {
+        await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+        expect((await post({ code: 'DENIED', name: 'Denied' }, adminToken)).status).toBe(403);
+      }
+    } finally {
+      await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      await db.update(employees).set({ customPermissions: null }).where(employee);
+    }
+  });
+
   it('accepts job-title levels on the 0–100 scale only', async () => {
     const create = (level: number) => authRequest('/api/job-titles', {
       method: 'POST', token: adminToken, body: JSON.stringify({ name: `Scale ${level}`, code: `S${level}`, level }),
