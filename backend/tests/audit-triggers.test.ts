@@ -75,14 +75,14 @@ it.each(['update audit_logs set action=action where false', 'delete from audit_l
 
 it('covers every sensitive column in the installed policy and excludes it from stored snapshots', async () => {
   const columns = await sql`select table_name, column_name from information_schema.columns
-    where table_schema='public' and column_name ~ '(password|hash|token|secret)' and column_name <> 'token_version'`;
+    where table_schema='public' and column_name ~ '(password|hash|token|secret|private_key)' and column_name <> 'token_version'`;
   for (const { table_name, column_name } of columns) {
     const policy = AUDITED_TABLES[table_name];
     if (policy) expect(policy.redact).toContain(column_name);
   }
   const leaked = await sql`select distinct resource_type, key from audit_logs
     cross join lateral jsonb_object_keys(coalesce(old_values,'{}') || coalesce(new_values,'{}')) key
-    where operation_id is not null and key ~ '(password|hash|token|secret)' and key <> 'token_version'`;
+    where operation_id is not null and key ~ '(password|hash|token|secret|private_key)' and key <> 'token_version'`;
   expect(leaked).toEqual([]);
 });
 
@@ -101,4 +101,56 @@ it('preserves the original tenant, employee and branch identifiers after their d
   });
   expect(await sql`select tenant_id,employee_id,branch_id from audit_logs where resource_id=${employee} and action='create'`)
     .toEqual([{ tenant_id: tenant, employee_id: employee, branch_id: branch }]);
+});
+
+it('redacts VAPID private keys on insert, rotation and delete', async () => {
+  await sql.begin(async tx => {
+    const branch = randomUUID(), id = randomUUID();
+    await tx`insert into branches(id,name,code) values (${branch},'Audit','audit')`;
+    await tx`insert into branch_notification_config(id,branch_id,vapid_private_key)
+      values (${id},${branch},'test-key-one')`;
+    await tx`update branch_notification_config set vapid_private_key='test-key-two' where id=${id}`;
+    await tx`delete from branches where id=${branch}`;
+    const rows = await tx`select old_values,new_values,metadata from audit_logs where resource_id=${id}`;
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.old_values ?? {}).not.toHaveProperty('vapid_private_key');
+      expect(row.new_values ?? {}).not.toHaveProperty('vapid_private_key');
+      expect(row.metadata.redacted).toContain('vapid_private_key');
+    }
+  });
+});
+
+it('uses the row tenant first, then the context tenant for an unassigned row', async () => {
+  const tenant = randomUUID(), contextTenant = randomUUID(), branch = randomUUID();
+  await sql.begin(async tx => {
+    await tx`select set_config('app.audit',${JSON.stringify({ tenantId: contextTenant })},true)`;
+    await tx`insert into tenants(id,name,slug,email) values (${tenant},'audit',${tenant},'audit@example.test')`;
+    await tx`insert into branches(id,name,code) values (${branch},'Audit','audit')`;
+    await tx`update branches set tenant_id=${tenant} where id=${branch}`;
+    await tx`delete from tenants where id=${tenant}`;
+    const rows = await tx`select action,tenant_id from audit_logs where resource_id=${branch}`;
+    expect(rows.find(r => r.action === 'create')?.tenant_id).toBe(contextTenant);
+    expect(rows.find(r => r.action === 'update')?.tenant_id).toBe(tenant);
+    expect(rows.find(r => r.action === 'delete')?.tenant_id).toBe(tenant);
+  });
+});
+
+it.each([
+  ['malformed JSON', '{', 'direct_db'],
+  ['malformed UUIDs', JSON.stringify({ actorType: 'staff', operationId: 'x', employeeId: 'x',
+    userId: 'x', tenantId: 'x', revertsOperationId: 'x' }), 'staff'],
+  ['malformed actor', JSON.stringify({ actorType: 'x'.repeat(21) }), 'direct_db'],
+])('records the business write despite %s in app.audit', async (_, setting, actor) => {
+  const id = randomUUID();
+  await sql.begin(async tx => {
+    await tx`select set_config('app.audit',${setting},true)`;
+    await tx`insert into branches(id,name,code) values (${id},'Audit','audit')`;
+    await tx`delete from branches where id=${id}`;
+  });
+  const rows = await sql`select * from audit_logs where resource_id=${id}`;
+  expect(rows).toHaveLength(2);
+  for (const row of rows) expect(row).toMatchObject({ actor_type: actor, tenant_id: null,
+    user_id: null, employee_id: null, reverts_operation_id: null, operation_id: expect.any(String) });
+  expect(rows[0].operation_id).toBe(rows[1].operation_id);
 });

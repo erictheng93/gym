@@ -1,14 +1,21 @@
+CREATE OR REPLACE FUNCTION public.audit_context_uuid(value text) RETURNS uuid
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+  SELECT CASE WHEN pg_catalog.pg_input_is_valid(value, 'uuid') THEN value::uuid END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.audit_row_change() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE
-  ctx jsonb := nullif(current_setting('app.audit', true), '')::jsonb;
+  raw_context text := nullif(current_setting('app.audit', true), '');
+  ctx jsonb := CASE WHEN pg_input_is_valid(raw_context, 'jsonb') THEN raw_context::jsonb END;
   before_row jsonb := to_jsonb(OLD);
   after_row jsonb := to_jsonb(NEW);
   identity_row jsonb := coalesce(after_row, before_row);
   redact text[] := string_to_array(TG_ARGV[0], ',');
   ignored text[] := string_to_array(TG_ARGV[1], ',');
   hidden text[];
-  actor text := coalesce(ctx->>'actorType', 'direct_db');
+  actor text := CASE WHEN ctx->>'actorType' IN ('staff', 'member', 'coach', 'system', 'anonymous')
+                     THEN ctx->>'actorType' ELSE 'direct_db' END;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     SELECT jsonb_object_agg(key, before_row->key), jsonb_object_agg(key, value)
@@ -27,15 +34,14 @@ BEGIN
   ) VALUES (
     CASE TG_OP WHEN 'INSERT' THEN 'create' WHEN 'DELETE' THEN 'delete' ELSE 'update' END,
     TG_TABLE_NAME, (identity_row->>'id')::uuid, before_row - redact, after_row - redact,
-    coalesce((ctx->>'operationId')::uuid, md5(txid_current()::text)::uuid),
-    (ctx->>'revertsOperationId')::uuid, actor, CASE WHEN actor='direct_db' THEN 'warning' ELSE 'info' END,
-    (CASE WHEN TG_TABLE_NAME='tenants' THEN identity_row->>'id'
-          WHEN identity_row ? 'tenant_id' THEN identity_row->>'tenant_id'
-          ELSE ctx->>'tenantId' END)::uuid,
-    (identity_row->>'branch_id')::uuid, (ctx->>'userId')::uuid, (ctx->>'employeeId')::uuid,
+    coalesce(public.audit_context_uuid(ctx->>'operationId'), md5(txid_current()::text)::uuid),
+    public.audit_context_uuid(ctx->>'revertsOperationId'), actor, CASE WHEN actor='direct_db' THEN 'warning' ELSE 'info' END,
+    CASE WHEN TG_TABLE_NAME='tenants' THEN (identity_row->>'id')::uuid
+         ELSE coalesce((identity_row->>'tenant_id')::uuid, public.audit_context_uuid(ctx->>'tenantId')) END,
+    (identity_row->>'branch_id')::uuid, public.audit_context_uuid(ctx->>'userId'), public.audit_context_uuid(ctx->>'employeeId'),
     CASE WHEN pg_input_is_valid(ctx->>'ip', 'inet') THEN (ctx->>'ip')::inet END,
     ctx->>'userAgent', left(ctx->>'method',10), ctx->>'path',
-    coalesce(ctx->'metadata','{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('redacted', hidden))
+    (CASE WHEN jsonb_typeof(ctx->'metadata') = 'object' THEN ctx->'metadata' ELSE '{}'::jsonb END) || jsonb_strip_nulls(jsonb_build_object('redacted', hidden))
   );
   RETURN NULL;
 END;

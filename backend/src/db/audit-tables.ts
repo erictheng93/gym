@@ -45,7 +45,7 @@ export const AUDITED_TABLES: Record<string, TablePolicy> = {
   lesson_plans: standard,
   teaching_materials: standard,
   class_records: standard,
-  branch_notification_config: { redact: ['line_channel_access_token', 'line_channel_secret', 'mitake_password', 'smtp_password'], ignore: standard.ignore },
+  branch_notification_config: { redact: ['line_channel_access_token', 'line_channel_secret', 'mitake_password', 'smtp_password', 'vapid_private_key'], ignore: standard.ignore },
   salary_records: standard,
   promotion_records: standard,
   performance_reviews: standard,
