@@ -111,3 +111,62 @@ describe('JWT secrets in production (#9)', () => {
     await expect(import('../src/services/coach-jwt.js')).resolves.toBeDefined();
   });
 });
+
+describe('public error responses', () => {
+  it('returns only public errors when PDF and check-in queries fail', async () => {
+    const { createTestFixtures, cleanupTestFixtures, authRequest, getAuthToken, TEST_MEMBER_ID } = await import('./helpers.js');
+    const { db } = await import('../src/db/index.js');
+    await createTestFixtures();
+    try {
+      const token = await getAuthToken();
+      // Fail the report query while keeping authentication and tenant lookups real.
+      const select = db.select.bind(db);
+      const failure = vi.spyOn(db, 'select').mockImplementation(fields => {
+        if (fields && ('contractNo' in fields || 'receiptNo' in fields || 'checkIn' in fields)) {
+          throw new Error('synthetic internal query failure');
+        }
+        return select(fields);
+      });
+      try {
+        for (const [path, error] of [
+          [`/api/pdf/contracts/${TEST_MEMBER_ID}/pdf`, 'PDF 產生失敗'],
+          [`/api/pdf/invoices/${TEST_MEMBER_ID}/pdf`, 'PDF 產生失敗'],
+          [`/api/check-ins?memberId=${TEST_MEMBER_ID}`, '查詢入場紀錄失敗'],
+          ['/api/check-ins?startDate=2026-12-10', '查詢入場紀錄失敗'],
+        ]) {
+          const response = await authRequest(path, { token });
+          expect(response.status, path).toBe(500);
+          expect(await response.json(), path).toEqual({ success: false, error });
+        }
+      } finally {
+        failure.mockRestore();
+      }
+    } finally {
+      await cleanupTestFixtures();
+    }
+  });
+
+  it('keeps the database failure out of the health response', async () => {
+    const { default: app } = await import('../src/app.js');
+    const { db } = await import('../src/db/index.js');
+    const failure = vi.spyOn(db, 'execute').mockRejectedValueOnce(new Error('synthetic database connection failure'));
+    try {
+      const response = await app.request('/health');
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        status: 'unhealthy', timestamp: expect.any(String), services: { api: 'up', database: 'down' },
+      });
+    } finally {
+      failure.mockRestore();
+    }
+  });
+
+  it('returns a generic failure for both export formats', async () => {
+    const { generateExcel } = await import('../src/services/export.js');
+    const rows = [{ get value() { throw new Error('synthetic internal export failure'); } }];
+    const columns = [{ header: 'Value', key: 'value' }];
+    for (const generate of [generateCsv, generateExcel]) {
+      expect(await generate(columns, rows)).toEqual({ success: false, error: '匯出失敗' });
+    }
+  });
+});

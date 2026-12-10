@@ -220,7 +220,7 @@ app.get('/', async (c) => {
     });
   } catch (error) {
     console.error('[check-ins GET /] Error:', error);
-    return c.json({ success: false, error: '查詢入場紀錄失敗', details: String(error) }, 500);
+    return c.json({ success: false, error: '查詢入場紀錄失敗' }, 500);
   }
 });
 

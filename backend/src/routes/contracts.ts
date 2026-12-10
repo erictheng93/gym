@@ -311,7 +311,7 @@ app.get('/', async (c) => {
 // GET /api/contracts/export - Export Contracts List
 // -----------------------------------------------------------------------------
 
-app.get('/export', async (c) => {
+app.get('/export', requireRole('admin', 'manager'), async (c) => {
   const ids = exportIds.safeParse(c.req.query('ids'));
   if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
   const { status, branchId, search, format = 'csv' } = c.req.query();
@@ -808,6 +808,8 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const employeeId = c.get('user')?.employeeId ?? null;
   const data = c.req.valid('json');
+  if (data.refund && !['admin', 'manager'].includes(c.get('user')!.role)) return c.json({ success: false, error: '權限不足' }, 403);
+
 
   if (!UUID_SCHEMA.safeParse(id).success) {
     return c.json({ success: false, error: '合約不存在' }, 404);

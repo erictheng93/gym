@@ -14,11 +14,14 @@ const statusOptions = [
 </script>
 
 <script setup lang="ts">
+import { useStoreManager } from '~/composables/useStoreManager'
 import { validateUUIDParam } from '~/utils/validation'
 import { MESSAGES } from '~/constants'
 import { updateMemberSchema, memberFormToInput, memberToForm, type UpdateMemberInput } from '~/schemas/member.schema'
 import { useZodFormValidation } from '~/composables/core/useZodFormValidation'
 import { useFormSubmit } from '~/composables/useFormSubmit'
+
+const { isStoreManager } = useStoreManager()
 
 definePageMeta({
   middleware: 'auth',
@@ -68,6 +71,10 @@ const branchOptions = computed(() =>
     label: branch.name
   }))
 )
+
+const statusLocked = computed(() => !isStoreManager.value && ['SUSPENDED', 'BANNED'].includes(form.member_status ?? ''))
+const editableStatuses = computed(() => isStoreManager.value ? statusOptions : statusOptions.filter(option =>
+  option.value === form.member_status || !['SUSPENDED', 'BANNED'].includes(option.value)))
 
 const loadMember = async () => {
   isLoading.value = true
@@ -155,7 +162,8 @@ const handleSubmit = async () => {
             <FormSelect
               v-model="form.member_status"
               label="會員狀態"
-              :options="statusOptions"
+              :options="editableStatuses"
+              :disabled="statusLocked"
             />
 
             <FormRadioGroup

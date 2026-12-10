@@ -16,6 +16,7 @@ const mockRoute: { query: Record<string, string> } = { query: {} }
 vi.stubGlobal('useRoute', () => mockRoute)
 vi.stubGlobal('useRouter', () => ({ push: mockPush, back: vi.fn() }))
 vi.stubGlobal('definePageMeta', vi.fn())
+vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
 
 const mockCreatePayment = vi.fn()
 const mockFetchMemberContracts = vi.fn()
