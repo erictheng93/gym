@@ -36,9 +36,12 @@ const memberDateFormatter = new Intl.DateTimeFormat('zh-TW', {
 </script>
 
 <script setup lang="ts">
+import { useStoreManager } from '~/composables/useStoreManager'
 import { formatNumber } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
+
+const { isStoreManager } = useStoreManager()
 
 definePageMeta({
   middleware: 'auth',
@@ -166,7 +169,7 @@ const handleDelete = async () => {
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>
             編輯
           </NuxtLink>
-          <button type="button" class="btn btn-danger" @click="showDeleteModal = true">
+          <button v-if="isStoreManager" type="button" class="btn btn-danger" @click="showDeleteModal = true">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg>
             刪除
           </button>
@@ -265,7 +268,7 @@ const handleDelete = async () => {
 
     <!-- Delete Modal -->
     <Teleport to="body">
-      <div v-if="showDeleteModal" class="modal-overlay" @click.self="showDeleteModal = false">
+      <div v-if="isStoreManager && showDeleteModal" class="modal-overlay" @click.self="showDeleteModal = false">
         <div class="modal-content modal">
           <div class="modal-icon modal-icon-danger">
             <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

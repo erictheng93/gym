@@ -243,7 +243,7 @@ it('lets the manager read and adjust a local colleague’s pay and protects othe
   }
 });
 
-it('limits marketing leads, exports and campaign results to the employee branch', async () => {
+it('limits marketing leads and campaign results to the employee branch and denies exports', async () => {
   const [own, other] = await db.insert(campaigns).values([W1, W2].map(branchId =>
     ({ branchId, name: branchId, startDate: today, endDate: today, tenantId: W }))).returning({ id: campaigns.id });
   const [first, second] = await db.insert(leads).values([
@@ -260,13 +260,10 @@ it('limits marketing leads, exports and campaign results to the employee branch'
   try {
     const headers = { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json', 'X-Branch-Id': W2 };
     expect((await getJson(`/api/leads/${first!.id}`, managerToken)).data.assignedTo).toBeNull();
-    expect((await app.request(`/api/leads/${second!.id}`, { method: 'DELETE', headers })).status).toBe(404);
+    expect((await app.request(`/api/leads/${second!.id}`, { method: 'DELETE', headers })).status).toBe(403);
     expect((await app.request(`/api/leads/${first!.id}`, { method: 'PATCH', headers, body: JSON.stringify({ branchId: W2 }) })).status).toBe(403);
     const exportRes = await app.request('/api/leads/export', { headers });
-    expect(exportRes.status).toBe(200);
-    const csv = await exportRes.text();
-    expect(csv).toContain('Local lead');
-    expect(csv).not.toContain('Other branch lead');
+    expect(exportRes.status).toBe(403);
     expect((await get(`/api/campaigns/${other!.id}/results`, managerToken)).status).toBe(404);
     const result = await getJson(`/api/campaigns/${own!.id}/results`, managerToken);
     expect(result.data.leads).toBe(1);

@@ -6,7 +6,7 @@ import { createPaymentSchema } from '../api-contracts/admin-writes.js';
 import { db, payments, contracts, members, contractLogs } from '../db/index.js';
 import { eq, and, or, ilike, sql, desc, inArray } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { requireAuth, requireTenant } from '../middleware/index.js';
+import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
 import { prepareRefundBookings, cancelRefundBookings } from '../services/booking.js';
@@ -307,7 +307,7 @@ app.get('/summary', async (c) => {
 // GET /api/payments/export - Export Payments List
 // -----------------------------------------------------------------------------
 
-app.get('/export', async (c) => {
+app.get('/export', requireRole('admin', 'manager'), async (c) => {
   const { branchId, startDate, endDate, format = 'csv' } = c.req.query();
   const dateRange = paymentDateRange(startDate, endDate);
   if (!dateRange) {
@@ -424,6 +424,8 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const user = c.get('user')!;
   const data = c.req.valid('json');
+  if (data.paymentType === 'REFUND' && !['admin', 'manager'].includes(user.role)) return c.json({ success: false, error: '權限不足' }, 403);
+
 
   const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId.toLowerCase())) {

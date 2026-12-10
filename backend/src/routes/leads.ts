@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { db, leads, leadActivities, campaigns, branches, employees, members } from '../db/index.js';
 import { diffLeadChanges, type LeadActivityDraft } from '../services/lead-activity.js';
 import { eq, and, sql, desc, ilike, or, inArray, isNull } from 'drizzle-orm';
-import { requireAuth, requireTenant } from '../middleware/index.js';
+import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -249,7 +249,7 @@ async function listLeads(c: Context<{ Variables: AuthVariables & TenantVariables
 }
 
 app.get('/', c => listLeads(c));
-app.get('/export', c => listLeads(c, true));
+app.get('/export', requireRole('admin', 'manager'), c => listLeads(c, true));
 
 // Get single lead
 app.get('/:id', async (c) => {
@@ -489,7 +489,7 @@ app.post('/:id/convert', async (c) => {
 });
 
 // Delete lead
-app.delete('/:id', async (c) => {
+app.delete('/:id', requireRole('admin', 'manager'), async (c) => {
   const id = c.req.param('id');
 
   const branchIds = await getStaffBranchIds(c);

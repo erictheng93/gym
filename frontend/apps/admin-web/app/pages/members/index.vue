@@ -31,6 +31,7 @@ const statusOptions = [
 </script>
 
 <script setup lang="ts">
+import { useStoreManager } from '~/composables/useStoreManager'
 import { exportList } from '~/utils/export-list'
 /**
  * 會員管理頁面
@@ -40,6 +41,8 @@ import { exportList } from '~/utils/export-list'
  */
 import { PAGES, PAGINATION, TIMING } from '~/constants'
 import type { MemberStatus } from '~/composables/useMembers'
+
+const { isStoreManager } = useStoreManager()
 
 definePageMeta({
   middleware: 'auth'
@@ -60,6 +63,8 @@ const pageSize = PAGINATION.DEFAULT_PAGE_SIZE
 
 // Batch selection state
 const selectedIds = ref<string[]>([])
+const canActivateSelection = computed(() => isStoreManager.value || selectedIds.value.every(id =>
+  members.value.some(member => member.id === id && ['ACTIVE', 'EXPIRED'].includes(member.status))))
 
 // Modal state
 const showModal = ref(false)
@@ -237,7 +242,7 @@ const getBranchName = (branchId: string | null | undefined) => {
           </option>
         </select>
         <span class="grow" />
-        <button type="button" class="btn btn-small btn-tinted-gray" @click="handleExport()">匯出全部篩選結果</button>
+        <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleExport()">匯出全部篩選結果</button>
         <span class="count footnote">共 <b class="mono">{{ totalCount.toLocaleString() }}</b> 筆{{ MESSAGES.COMMON.MATCHES }}</span>
       </div>
       <div class="toolbar-sub">
@@ -261,11 +266,11 @@ const getBranchName = (branchId: string | null | undefined) => {
           <button type="button" class="btn btn-small btn-tinted-gray" @click="selectedIds = []">取消選擇</button>
         </span>
         <span class="grp">
-          <button type="button" class="btn btn-small btn-tinted-gray" @click="handleExport(true)">匯出</button>
-          <button type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
-          <button type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('SUSPENDED')">設為暫停</button>
-          <button type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('BANNED')">設為停權</button>
-          <button type="button" class="btn btn-small btn-danger" @click="handleBatchDelete">封存</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleExport(true)">匯出</button>
+          <button v-if="canActivateSelection" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('SUSPENDED')">設為暫停</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('BANNED')">設為停權</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-danger" @click="handleBatchDelete">封存</button>
         </span>
       </div>
 

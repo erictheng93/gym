@@ -32,7 +32,7 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
   if (allowed && !allowed.includes(resource)) return deny();
   if (user.role === 'staff' && resource === 'tenant' && (!read || (id && id !== 'quota') || operation)) return deny();
   if (user.role === 'staff' && resource === 'bookings' && !read && id && operation !== 'cancel') return deny();
-  if (user.role === 'marketing' && ((resource === 'members' && (!read || (id && id !== 'export'))) || (resource === 'branches' && !read))) return deny();
+  if (user.role === 'marketing' && ((resource === 'members' && (!read || id)) || (resource === 'branches' && !read))) return deny();
   if (user.role === 'vice_manager' && (c.req.method === 'DELETE' || (operation === 'cancel' && resource !== 'bookings'))) return deny();
 
   const module = user.role === 'staff' && resource === 'tenant' ? 'members' : resource === 'pdf' ? (id === 'contracts' ? 'contracts' : 'payments') : moduleKeys[resource] ?? resource;
