@@ -27,7 +27,7 @@ app.get('/', zValidator('query', filters), async c => {
   const [rows, totals] = await Promise.all([
     db.select({ id: ptSessions.id, sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime,
       endTime: ptSessions.endTime, status: ptSessions.status, coachName: employees.fullName,
-      memberName: members.fullName, branchName: branches.name, cancelReason: ptSessions.cancelReason })
+      memberName: members.fullName, branchName: branches.name, cancelReason: ptSessions.cancelReason, attendanceMethod: ptSessions.attendanceMethod })
       .from(ptSessions).innerJoin(employees, eq(employees.id, ptSessions.coachId))
       .innerJoin(members, eq(members.id, ptSessions.memberId)).innerJoin(branches, eq(branches.id, ptSessions.branchId))
       .where(scope).orderBy(desc(ptSessions.sessionDate), ptSessions.startTime, ptSessions.id)

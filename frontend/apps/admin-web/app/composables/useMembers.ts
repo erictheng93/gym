@@ -54,6 +54,17 @@ export interface MemberInput {
   notes?: string | null
 }
 
+export type CoachAssignmentRole = 'PRIMARY' | 'SECONDARY'
+
+/** An active row of GET /api/members/:id/coaches */
+export interface ApiCoachAssignment {
+  id: string
+  coachId: string
+  coachName: string
+  role: CoachAssignmentRole
+  assignedAt: string
+}
+
 export interface MemberListFilters {
   page?: number
   limit?: number
@@ -268,6 +279,37 @@ export const useMembers = () => {
     }
   }
 
+  const fetchMemberCoaches = async (memberId: string): Promise<ApiCoachAssignment[]> => {
+    try {
+      const { data } = await apiFetch<ApiCoachAssignment[]>(`/members/${memberId}/coaches`)
+      return data || []
+    } catch (error) {
+      handleError(error, { context: 'useMembers.fetchMemberCoaches', customMessage: errorMessage(error, '無法載入指派教練') })
+      return []
+    }
+  }
+
+  /** Returns false after showing the backend's reason (e.g. the member already has a primary coach) */
+  const assignCoach = async (memberId: string, input: { coachId: string; role: CoachAssignmentRole }): Promise<boolean> => {
+    try {
+      await apiFetch(`/members/${memberId}/coaches`, { method: 'POST', body: input })
+      return true
+    } catch (error) {
+      handleError(error, { context: 'useMembers.assignCoach', customMessage: errorMessage(error, '指派教練失敗') })
+      return false
+    }
+  }
+
+  const unassignCoach = async (memberId: string, assignmentId: string): Promise<boolean> => {
+    try {
+      await apiFetch(`/members/${memberId}/coaches/${assignmentId}`, { method: 'DELETE' })
+      return true
+    } catch (error) {
+      handleError(error, { context: 'useMembers.unassignCoach', customMessage: errorMessage(error, '解除指派失敗') })
+      return false
+    }
+  }
+
   return {
     members,
     isLoading,
@@ -280,6 +322,9 @@ export const useMembers = () => {
     createMember,
     updateMember,
     updateMembersStatus,
-    deleteMember
+    deleteMember,
+    fetchMemberCoaches,
+    assignCoach,
+    unassignCoach
   }
 }

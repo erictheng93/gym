@@ -1,4 +1,4 @@
-import { lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { hasGroupOverlap, hasPtOverlap, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { cancelPtSession } from './personal-training.js';
 export { reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
 import { readSystemSettings } from './system-settings.js';
@@ -256,17 +256,11 @@ export async function createBooking(input: {
     }
 
     const endDate = session.endTime < session.startTime ? addDays(session.sessionDate, 1) : session.sessionDate;
-    const [conflict] = await tx.select({ id: bookings.id }).from(bookings)
-      .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
-      .where(and(eq(bookings.memberId, memberId), inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST', 'ATTENDED']),
-        eq(classSessions.sessionStatus, 'SCHEDULED'),
-        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) < ${endDate + ' ' + session.endTime}::timestamp`,
-        sql`(${classSessions.sessionDate} + ${classSessions.endTime}
-          + CASE WHEN ${classSessions.endTime} < ${classSessions.startTime} THEN interval '1 day' ELSE interval '0' END)
-          > ${session.sessionDate + ' ' + session.startTime}::timestamp`)).limit(1);
-    if (conflict) {
+    const span = [memberId, session.sessionDate + ' ' + session.startTime, endDate + ' ' + session.endTime] as const;
+    if (await hasGroupOverlap(tx, ...span)) {
       return { ok: false, status: 400, error: '此課程與已預約或候補的課程時間重疊' } as const;
     }
+    if (await hasPtOverlap(tx, ...span)) return { ok: false, status: 400, error: '此課程與已預約的教練課時間重疊' } as const;
 
     const currentCount = session.currentCount ?? 0;
     const waitlistCount = session.waitlistCount ?? 0;

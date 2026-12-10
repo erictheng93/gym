@@ -1,0 +1,81 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { computed, watch, onMounted } from 'vue'
+import MemberDetailPage from './index.vue'
+import FormField from '../../../../../../packages/ui/components/form/FormField.vue'
+import FormSelect from '../../../../../../packages/ui/components/form/FormSelect.vue'
+
+// vitest.setup.ts replaces computed/watch/onMounted with inert fakes for composable tests;
+// a page test needs Vue's real reactivity.
+vi.stubGlobal('computed', computed)
+vi.stubGlobal('watch', watch)
+vi.stubGlobal('onMounted', onMounted)
+
+const MEMBER_ID = 'a1b2c3d4-0000-4000-8000-000000000001'
+const COACH_A = 'c0000000-0000-4000-8000-00000000000a'
+const COACH_B = 'c0000000-0000-4000-8000-00000000000b'
+
+vi.stubGlobal('useRoute', () => ({ params: { memberId: MEMBER_ID } }))
+vi.stubGlobal('useRouter', () => ({ push: vi.fn(), back: vi.fn() }))
+vi.stubGlobal('definePageMeta', vi.fn())
+vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'staff' }) }))
+
+const membersApi = {
+  getMember: vi.fn(),
+  deleteMember: vi.fn(),
+  fetchMemberCoaches: vi.fn(),
+  assignCoach: vi.fn(),
+  unassignCoach: vi.fn()
+}
+vi.stubGlobal('useMembers', () => membersApi)
+vi.stubGlobal('useContracts', () => ({ fetchContracts: vi.fn(), contracts: ref([]) }))
+vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
+const mockFetchAllEmployees = vi.fn()
+vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: mockFetchAllEmployees }))
+
+const assignment = { id: 'as-1', coachId: COACH_A, coachName: '林教練', role: 'PRIMARY', assignedAt: '2026-12-01T02:00:00Z' }
+
+async function mountPage() {
+  const wrapper = mount(MemberDetailPage, { global: { components: { FormField, FormSelect }, stubs: { NuxtLink: true, Teleport: true } } })
+  await flushPromises()
+  return wrapper
+}
+
+describe('members/[memberId]/index.vue coach card', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    membersApi.getMember.mockResolvedValue({ id: MEMBER_ID, fullName: '王小明', memberCode: 'M001', status: 'ACTIVE', branchId: null, tags: [] })
+    membersApi.fetchMemberCoaches.mockResolvedValue([assignment])
+    membersApi.assignCoach.mockResolvedValue(true)
+    membersApi.unassignCoach.mockResolvedValue(true)
+    mockFetchAllEmployees.mockResolvedValue([{ id: COACH_A, fullName: '林教練' }, { id: COACH_B, fullName: '陳教練' }])
+  })
+
+  it('lists the active coaches with their role', async () => {
+    const card = (await mountPage()).find('[data-test="member-coaches"]')
+    expect(membersApi.fetchMemberCoaches).toHaveBeenCalledWith(MEMBER_ID)
+    expect(card.text()).toContain('林教練')
+    expect(card.text()).toContain('主要教練')
+  })
+
+  it('assigns a coach who is not yet assigned, then reloads the list', async () => {
+    const wrapper = await mountPage()
+    const card = wrapper.find('[data-test="member-coaches"]')
+    const [coachSelect, roleSelect] = card.findAll('select')
+    expect(coachSelect!.findAll('option').map(o => o.text())).not.toContain('林教練')
+    await coachSelect!.setValue(COACH_B)
+    await roleSelect!.setValue('SECONDARY')
+    await card.find('form').trigger('submit')
+    await flushPromises()
+    expect(membersApi.assignCoach).toHaveBeenCalledWith(MEMBER_ID, { coachId: COACH_B, role: 'SECONDARY' })
+    expect(membersApi.fetchMemberCoaches).toHaveBeenCalledTimes(2)
+  })
+
+  it('unassigns a coach, then reloads the list', async () => {
+    const card = (await mountPage()).find('[data-test="member-coaches"]')
+    await card.find('button[aria-label="解除指派 林教練"]').trigger('click')
+    await flushPromises()
+    expect(membersApi.unassignCoach).toHaveBeenCalledWith(MEMBER_ID, 'as-1')
+    expect(membersApi.fetchMemberCoaches).toHaveBeenCalledTimes(2)
+  })
+})

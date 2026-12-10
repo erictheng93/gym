@@ -51,7 +51,9 @@ export type CheckInQrFailure = 'INVALID_QR' | 'QR_EXPIRED';
 
 const b64url = (data: string | Buffer) => Buffer.from(data).toString('base64url');
 
-const sign = (payloadEncoded: string) => createHmac('sha256', SECRET).update(payloadEncoded).digest();
+// PT tokens use a derived key so a check-in token never verifies as a PT token and vice versa
+const PT_SECRET = `${SECRET}:pt`;
+const sign = (payloadEncoded: string, secret = SECRET) => createHmac('sha256', secret).update(payloadEncoded).digest();
 
 export function signCheckInQrToken(
   member: { memberId: string; tenantId: string },
@@ -73,30 +75,24 @@ export function signCheckInQrToken(
   };
 }
 
-export function verifyCheckInQrToken(
-  token: string,
-  nowMs = Date.now(),
-): { ok: true; payload: CheckInQrPayload } | { ok: false; code: CheckInQrFailure } {
+function verifyToken<T extends { iat: number; exp: number }>(token: string, secret: string, nowMs: number,
+  valid: (payload: Record<string, unknown>) => boolean): { ok: true; payload: T } | { ok: false; code: CheckInQrFailure } {
   const invalid = { ok: false, code: 'INVALID_QR' } as const;
   const parts = token.split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return invalid;
   const [payloadEncoded, signatureEncoded] = parts;
 
-  const expected = sign(payloadEncoded);
+  const expected = sign(payloadEncoded, secret);
   const actual = Buffer.from(signatureEncoded, 'base64url');
   if (actual.length !== expected.length || !timingSafeEqual(expected, actual)) return invalid;
 
-  let payload: CheckInQrPayload;
+  let payload: T;
   try {
     payload = JSON.parse(Buffer.from(payloadEncoded, 'base64url').toString('utf8'));
   } catch {
     return invalid;
   }
-  if (
-    !payload || payload.v !== 1 ||
-    typeof payload.mid !== 'string' || typeof payload.tid !== 'string' ||
-    typeof payload.jti !== 'string' || typeof payload.exp !== 'number' || typeof payload.iat !== 'number'
-  ) {
+  if (!payload || typeof payload.exp !== 'number' || typeof payload.iat !== 'number' || !valid(payload as unknown as Record<string, unknown>)) {
     return invalid;
   }
 
@@ -105,6 +101,26 @@ export function verifyCheckInQrToken(
   // iat in the future (beyond a little clock skew) is never issued by us
   if (payload.iat > nowSec + 5) return invalid;
   return { ok: true, payload };
+}
+
+export function verifyCheckInQrToken(token: string, nowMs = Date.now()) {
+  return verifyToken<CheckInQrPayload>(token, SECRET, nowMs, p =>
+    p.v === 1 && typeof p.mid === 'string' && typeof p.tid === 'string' && typeof p.jti === 'string');
+}
+
+// Per-session PT attendance QR (decision 16): shown by the coach, scanned by the member; not single-use.
+export interface PtQrPayload { v: 1; t: 'pt'; sid: string; tid: string; iat: number; exp: number }
+
+export function signPtQrToken(session: { sessionId: string; tenantId: string }, nowMs = Date.now()): { token: string; expiresAt: Date } {
+  const iat = Math.floor(nowMs / 1000);
+  const payload: PtQrPayload = { v: 1, t: 'pt', sid: session.sessionId, tid: session.tenantId, iat, exp: iat + CHECKIN_QR_TTL_SECONDS };
+  const payloadEncoded = b64url(JSON.stringify(payload));
+  return { token: `${payloadEncoded}.${b64url(sign(payloadEncoded, PT_SECRET))}`, expiresAt: new Date(payload.exp * 1000) };
+}
+
+export function verifyPtQrToken(token: string, nowMs = Date.now()) {
+  return verifyToken<PtQrPayload>(token, PT_SECRET, nowMs, p =>
+    p.v === 1 && p.t === 'pt' && typeof p.sid === 'string' && typeof p.tid === 'string');
 }
 
 // -----------------------------------------------------------------------------

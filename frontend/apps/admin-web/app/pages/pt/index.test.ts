@@ -49,3 +49,19 @@ it('returns to the previous page after cancelling the last booking on a page', a
   expect(list.mock.lastCall?.[0].page).toBe(1)
   wrapper.unmount()
 })
+
+it('labels how attendance was recorded', async () => {
+  vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'staff' }) }))
+  vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
+  const row = { sessionDate: '2030-02-01', startTime: '12:00', endTime: '13:00', status: 'COMPLETED', memberName: '學員', coachName: '教練' }
+  vi.stubGlobal('usePtSessions', () => ({ list: vi.fn().mockResolvedValue({ data: [
+    { ...row, id: 'qr', attendanceMethod: 'QR' }, { ...row, id: 'manual', attendanceMethod: 'MANUAL' }, { ...row, id: 'cron', status: 'NO_SHOW', attendanceMethod: null },
+  ], pagination: { totalPages: 1 } }), cancel: vi.fn() }))
+  vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+  vi.stubGlobal('useConfirm', () => ({ confirm: vi.fn() }))
+  const page = mount(Page)
+  await flushPromises()
+  expect(page.findAll('.method').map(b => b.text())).toEqual(['QR', '手動'])
+  page.unmount()
+})

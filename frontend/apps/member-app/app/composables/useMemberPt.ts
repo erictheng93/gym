@@ -12,6 +12,12 @@ interface PtSession {
 }
 export interface PtCoach { id: string; name: string }
 export interface PtSlot { date: string; startTime: string }
+export interface PtAttendance {
+  status: 'COMPLETED'
+  alreadyAttended: boolean
+  session: { coachName: string; sessionDate: string; startTime: string }
+  remainingCounts: number | null
+}
 
 export function toPtBooking(s: PtSession, memberId: string): Booking {
   return {
@@ -37,5 +43,6 @@ export function useMemberPt() {
     book: (body: { coachId: string; sessionDate: string; startTime: string; contractId?: string }) =>
       request('/sessions', { method: 'POST', body }),
     cancel: (id: string) => request('/sessions/' + id + '/cancel', { method: 'POST' }),
+    attend: (token: string) => request<PtAttendance>('/attend', { method: 'POST', body: { token } }),
   }
 }

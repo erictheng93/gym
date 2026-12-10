@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { and, eq, gte, inArray } from 'drizzle-orm';
-import { db, coachAvailability, employees, jobTitles, members, ptSessions } from '../db/index.js';
+import { db, coachAvailability, contracts, employees, jobTitles, members, ptSessions } from '../db/index.js';
 import { memberAuthMiddleware, requireMember, rateLimiter, type MemberVariables } from '../middleware/index.js';
 import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
-import { bookPtSession, cancelPtSession, openSlots } from '../services/personal-training.js';
+import { bookPtSession, cancelPtSession, openSlots, scanPtAttendance } from '../services/personal-training.js';
+import { verifyPtQrToken } from '../services/checkin-qr.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import { zValidator } from '../utils/member-validator.js';
@@ -68,5 +69,21 @@ app.post('/sessions/:id/cancel', zValidator('param', z.object({ id: z.uuid() }))
   if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
   return c.json({ success: true, data: { id: result.session.id } });
 });
+
+app.post('/attend', rateLimiter({ windowMs: 60_000, max: 10, keyGenerator: c => `pt-attend:${c.get('member').id}` }),
+  zValidator('json', z.object({ token: z.string().min(1).max(1000) })), async c => {
+    const member = c.get('member')!;
+    const verified = verifyPtQrToken(c.req.valid('json').token);
+    if (!verified.ok) return c.json({ success: false, code: verified.code,
+      error: verified.code === 'QR_EXPIRED' ? 'QR 已過期，請重新掃描' : '無效的 QR' }, 400);
+    if (verified.payload.tid !== member.tenantId) return c.json({ success: false, code: 'QR_WRONG_TENANT', error: '此 QR 不屬於您的場館' }, 400);
+    const result = await db.transaction(tx => scanPtAttendance(tx, verified.payload.sid, { memberId: member.id }));
+    if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
+    const [info] = await db.select({ coachName: employees.fullName, remainingCounts: contracts.remainingCounts }).from(employees)
+      .innerJoin(contracts, eq(contracts.id, result.session.contractId)).where(eq(employees.id, result.session.coachId));
+    return c.json({ success: true, data: { status: 'COMPLETED', alreadyAttended: result.alreadyAttended,
+      session: { coachName: info?.coachName, sessionDate: result.session.sessionDate, startTime: result.session.startTime.slice(0, 5) },
+      remainingCounts: info?.remainingCounts ?? null } });
+  });
 
 export default app;

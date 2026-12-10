@@ -114,10 +114,25 @@ it('records attendance only in the window, charges once and allows one correctio
     .toEqual(['CLASS_REFUND', 'CLASS_USED']);
 });
 
-it('keeps attendance pending after an unavailable charge and records a warning on automatic close', async () => {
+it.each(['PAUSED', 'CANCELLED'] as const)('charges attendance on a contract %s after booking', async status => {
+  const id = await confirmed();
+  await db.update(contracts).set({ status }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  expect(await mark(id, true)).toMatchObject({ session: { status: 'COMPLETED', countDeducted: true, attendanceMethod: 'MANUAL' } });
+  expect(await remaining()).toBe(1);
+});
+
+it('does not charge a no-show against a contract paused after booking', async () => {
   await db.update(tenants).set({ settings: { system: { bookingSettings: { deductNoShow: true } } } }).where(eq(tenants.id, context.tenantId));
   const id = await confirmed();
   await db.update(contracts).set({ status: 'PAUSED' }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  expect(await mark(id, false)).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
+  expect(await remaining()).toBe(2);
+});
+
+it('keeps attendance pending after an unavailable charge and records a warning on automatic close', async () => {
+  await db.update(tenants).set({ settings: { system: { bookingSettings: { deductNoShow: true } } } }).where(eq(tenants.id, context.tenantId));
+  const id = await confirmed();
+  await db.update(contracts).set({ status: 'TRANSFERRED' }).where(eq(contracts.id, TEST_CONTRACT_ID));
   expect(await mark(id, true)).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
   expect((await db.select().from(ptSessions).where(eq(ptSessions.id, id)))[0]?.status).toBe('BOOKED');
   await db.transaction(tx => closeOverduePtSession(tx, id, new Date(`${day}T15:00+08:00`)));

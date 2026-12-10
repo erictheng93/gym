@@ -14,3 +14,13 @@ it('uses the signed-in coach to read slots and book the selected member', async 
   expect(fetch).toHaveBeenCalledWith('/api/coach/pt/sessions', expect.objectContaining({ method: 'POST', body: booking }))
   vi.unstubAllGlobals()
 })
+
+it('fetches the attendance QR token for one session', async () => {
+  const fetch = vi.fn().mockResolvedValue({ data: { token: 't', expiresAt: '2026-12-12T00:00:30Z', ttlSeconds: 30 } })
+  vi.stubGlobal('useSessionFetch', () => fetch)
+  vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: '' } }))
+  vi.stubGlobal('useCoachAuth', () => ({ getAuthHeader: () => ({ 'X-Coach-Token': 'coach' }) }))
+  expect(await useCoachPt().qrToken('session')).toMatchObject({ token: 't', ttlSeconds: 30 })
+  expect(fetch).toHaveBeenCalledWith('/api/coach/pt/sessions/session/qr-token', expect.objectContaining({ headers: { 'X-Coach-Token': 'coach' } }))
+  vi.unstubAllGlobals()
+})

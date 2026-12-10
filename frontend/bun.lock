@@ -65,11 +65,13 @@
         "@gym-nexus/shared": "workspace:*",
         "@sentry/vue": "^11.25.0",
         "nuxt": "^4.2.1",
+        "qrcode": "^1.5.4",
         "vue": "^3.5.25",
         "vue-router": "^5.6.1",
         "zod": "^4.3.5",
       },
       "devDependencies": {
+        "@types/qrcode": "^1.5.5",
         "@vite-pwa/nuxt": "^2.0.5",
       },
     },
@@ -78,6 +80,7 @@
       "dependencies": {
         "@gym-nexus/shared": "workspace:*",
         "@sentry/vue": "^11.25.0",
+        "jsqr": "^1.4.0",
         "nuxt": "^4.2.1",
         "qrcode": "^1.5.4",
         "vue": "^3.5.25",
@@ -99,6 +102,9 @@
     "packages/ui": {
       "name": "@gym-nexus/ui",
       "version": "0.0.1",
+      "dependencies": {
+        "jsqr": "^1.4.0",
+      },
       "peerDependencies": {
         "vue": "^3.5.0",
       },

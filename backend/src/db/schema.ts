@@ -1370,6 +1370,7 @@ export const ptSessions = pgTable('pt_sessions', {
   countDeducted: boolean('count_deducted').notNull().default(false),
   attendedAt: timestamp('attended_at', { withTimezone: true }),
   attendanceCorrectedAt: timestamp('attendance_corrected_at', { withTimezone: true }),
+  attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL'>(),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   cancelReason: text('cancel_reason'),
   cancelledByType: varchar('cancelled_by_type', { length: 10 }).$type<'MEMBER' | 'COACH' | 'STAFF' | 'SYSTEM'>(),

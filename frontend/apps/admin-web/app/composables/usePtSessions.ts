@@ -10,6 +10,7 @@ export interface StaffPtSession {
   coachName: string
   status: 'BOOKED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED'
   cancelReason: string | null
+  attendanceMethod: 'QR' | 'MANUAL' | null
 }
 
 export function usePtSessions() {
