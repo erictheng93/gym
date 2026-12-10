@@ -519,14 +519,14 @@ app.delete('/:id/coaches/:assignmentId', async (c) => {
   const id = c.req.param('id');
   if (!(await memberInScope(c, id))) return c.json({ success: false, error: '會員不存在' }, 404);
 
-  const [assignment] = await db.update(coachMemberAssignments)
+  const [assignment] = await db.transaction(tx => tx.update(coachMemberAssignments)
     .set({ unassignedAt: new Date() })
     .where(and(
       eq(coachMemberAssignments.id, c.req.param('assignmentId')),
       eq(coachMemberAssignments.memberId, id),
       isNull(coachMemberAssignments.unassignedAt),
     ))
-    .returning(COACH_ASSIGNMENT_SELECT);
+    .returning(COACH_ASSIGNMENT_SELECT));
   if (!assignment) return c.json({ success: false, error: '找不到此指派' }, 404);
   return c.json({ success: true, data: assignment });
 });
