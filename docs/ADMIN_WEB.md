@@ -19,7 +19,7 @@
 - **PWA:** @vite-pwa/nuxt
 
 ### 認證流程
-- **Staff 認證：** 後端 Lucia Auth session cookie，所有請求 `credentials: 'include'`，不使用 JWT / Directus token。
+- **Staff 認證：** 後端員工 session cookie（`gym_session`），所有請求 `credentials: 'include'`，不使用 JWT / Directus token。
 - `useAuth()` 即 `useAuthV2`：`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/refresh`（`/me` 失敗時嘗試刷新後重試）、`POST /api/auth/logout`、`POST /api/auth/change-password`。
 - `middleware/auth.ts`：僅在 client 執行；`/login` 直接放行，其餘路由先用 `utils/session-storage.ts`（localStorage 備份，24 小時 TTL）還原使用者，再背景呼叫 `checkAuth()`，未通過則導向 `/login`。SSR 階段不驗證。
 - `usePermissions()` 讀取 `/api/auth/me/permissions` 的有效權限；`useTenant()` 提供租戶資訊與配額。
@@ -159,7 +159,7 @@
 ### 核心 Composables
 | Composable | 說明 |
 |------------|------|
-| `useAuth()` | 認證與使用者資料（= `useAuthV2`，Lucia session） |
+| `useAuth()` | 認證與使用者資料（= `useAuthV2`，員工 session cookie） |
 | `usePermissions()` | 權限檢查 |
 | `useTenant()` | 租戶資訊與配額 |
 | `useToast()` / `useConfirm()` / `useTheme()` | Toast、確認對話框、主題 |

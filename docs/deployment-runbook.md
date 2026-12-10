@@ -344,6 +344,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0022_member_pho
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0023_salary_audit.sql
 # Existing plans initially include group classes. Managers can change this in plan management.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0024_plan_group_classes.sql
+# Staff sessions now store only a SHA-256 of the token; this drops the old plaintext-id rows. All staff must log in again after this release. Re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0025_hashed_staff_sessions.sql
 #    0009 also links users.employee_id to employees and converts flat job-title
 #    permissions ({"members": true}) to { module: { action: true } }. Re-run safe.
 #    A flat module `true` becomes create/read/update WITHOUT delete; only {"all": true}

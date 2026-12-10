@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { zValidator } from '../utils/member-validator.js';
 import { sql } from 'drizzle-orm';
-import type { User } from 'lucia';
+import type { User } from '../auth/staff-session.js';
 import { z } from 'zod';
 import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables, requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';

@@ -87,10 +87,10 @@
 
 | Layer | Technology | Version |
 |-------|------------|---------|
-| Backend | Hono.js + Drizzle ORM + Lucia Auth | 4.x / 0.45.x / 3.x |
+| Backend | Hono.js + Drizzle ORM | 4.x / 0.45.x |
 | Database | PostgreSQL + PostGIS | 17 / 3.4 |
 | Frontend | Nuxt + Vue + 原生 CSS 設計 Token | 4 / 3.5 / - |
-| Auth (Staff) | Lucia (Session-based) | 3.x |
+| Auth (Staff) | 自有 session 模組（資料庫只存 token 雜湊） | - |
 | Auth (Member/Coach) | JWT (X-Member-Token / X-Coach-Token) | - |
 | File Storage | Cloudflare R2 / S3 | - |
 | Deployment | VPS (Docker) + Cloudflare Pages + Tunnel | - |

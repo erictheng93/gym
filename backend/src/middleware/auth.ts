@@ -1,7 +1,6 @@
 import { MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { lucia, validateStaffSession } from '../auth/lucia.js';
-import type { User, Session } from 'lucia';
+import { SESSION_COOKIE, invalidateSession, sessionCookie, validateStaffSession, type User, type Session } from '../auth/staff-session.js';
 import { db, employees, jobTitles } from '../db/index.js';
 import { eq } from 'drizzle-orm';
 import { isCoachJobTitle } from '../services/coach-jwt.js';
@@ -22,8 +21,8 @@ export async function isCoachStaffAccount(user: Pick<User, 'role' | 'employeeId'
 }
 
 export const authMiddleware: MiddlewareHandler = async (c, next) => {
-  // Check for session ID in cookie first, then Authorization header
-  let sessionId = getCookie(c, lucia.sessionCookieName) ?? null;
+  // Check for the session token in cookie first, then Authorization header
+  let sessionId = getCookie(c, SESSION_COOKIE) ?? null;
 
   // Support Bearer token authentication
   if (!sessionId) {
@@ -43,21 +42,19 @@ export const authMiddleware: MiddlewareHandler = async (c, next) => {
 
   // Existing staff sessions also lose access when an employee becomes a coach.
   if (session && user && await isCoachStaffAccount(user)) {
-    await lucia.invalidateSession(session.id);
-    c.header('Set-Cookie', lucia.createBlankSessionCookie().serialize());
+    await invalidateSession(session.id);
+    c.header('Set-Cookie', sessionCookie(''));
     c.set('user', null);
     c.set('session', null);
     return next();
   }
 
   if (session && session.fresh) {
-    const sessionCookie = lucia.createSessionCookie(session.id);
-    c.header('Set-Cookie', sessionCookie.serialize());
+    c.header('Set-Cookie', sessionCookie(sessionId));
   }
 
   if (!session) {
-    const blankSessionCookie = lucia.createBlankSessionCookie();
-    c.header('Set-Cookie', blankSessionCookie.serialize());
+    c.header('Set-Cookie', sessionCookie(''));
   }
 
   c.set('user', user);

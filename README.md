@@ -49,7 +49,7 @@
 |------|------|------|
 | **Hono.js** | 輕量、超高速 Web 框架 | v4.x |
 | **Drizzle ORM** | Type-safe 資料庫 ORM | v0.45.x |
-| **Lucia Auth** | 員工 Session 狀態管理 | v3.x |
+| **員工 Session** | 自有模組（`node:crypto`，資料庫只存 token 雜湊） | - |
 | **PostgreSQL + PostGIS** | 核心資料庫與地理空間運算 | v17 + PostGIS 3.4 |
 | **Zod** | API 請求驗證 | v4.x |
 | **Bun** | 套件管理、開發與測試執行 | v1.4.x |
@@ -120,7 +120,7 @@ gym/
 │   │   ├── services/          # 核心業務邏輯 (預約、簽到 QR、合約付款、冪等、Email、Push、LINE、SMS、PDF...)
 │   │   ├── middleware/        # 認證、Rate Limiting、Tenant 隔離
 │   │   ├── db/                # Drizzle Schema (60+ 張表)、Seed 與 Migration
-│   │   ├── auth/              # Lucia 員工認證
+│   │   ├── auth/              # 員工 session（staff-session.ts）
 │   │   └── cron/              # 定時排程 (月結帳、日營收統計、RFM 分群、合約到期；多副本只執行一次)
 │   ├── tests/                 # Vitest 後端整合與單元測試套件
 │   ├── docker-compose.yml     # PostgreSQL + PostGIS 本地容器
@@ -230,7 +230,7 @@ API_BASE_URL=http://localhost:8056
 ### 認證方式
 | 應用 | 認證方式 | Header/Cookie |
 |------|---------|---------------|
-| Admin Web | Lucia Session | Cookie (自動) |
+| Admin Web | 員工 Session | Cookie (自動) |
 | Member App | JWT | `X-Member-Token` |
 | Coach App | JWT | `X-Coach-Token` |
 

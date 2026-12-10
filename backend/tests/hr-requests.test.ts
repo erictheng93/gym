@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
-import { lucia } from '../src/auth/lucia.js';
+import { createStaffSession } from '../src/auth/staff-session.js';
 import { db, branches, employees, users, sessions, leaveBalances, leaveApprovalLogs, leaveRequests, makeupRequests, makeupApprovalLogs, attendances, employeeShifts, shiftSchedules } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { authRequest, createTestFixtures, cleanupTestFixtures, TEST_TENANT_ID, TEST_JOB_TITLE_ID, TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_BRANCH_B_ID } from './helpers.js';
@@ -20,11 +20,11 @@ const send = (token: string, path: string, method = 'GET', body?: unknown) =>
 beforeAll(async () => {
   await createTestFixtures();
   await db.insert(users).values({ id: manager, email: 'hr-reviewer@example.test', passwordHash: 'unused', role: 'manager', tenantId: TEST_TENANT_ID, employeeId: TEST_EMPLOYEE_ID });
-  reviewer = (await lucia.createSession(manager, {})).id;
+  reviewer = (await createStaffSession({ id: manager, tenantId: null })).token;
   await db.insert(employees).values({ id: employee, fullName: 'HR Applicant', employeeCode: 'HR-REQ',
     branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: localToday() });
   await db.insert(users).values({ id: account, email: 'hr-request@example.test', passwordHash: 'unused', role: 'staff', tenantId: TEST_TENANT_ID, employeeId: employee });
-  applicant = (await lucia.createSession(account, {})).id;
+  applicant = (await createStaffSession({ id: account, tenantId: null })).token;
   await db.insert(leaveBalances).values({ employeeId: employee, year: Number(day.slice(0,4)), leaveType: 'ANNUAL', totalDays: '1' });
 });
 

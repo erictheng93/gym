@@ -7,7 +7,7 @@ import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
-import { lucia, createStaffSession } from '../auth/lucia.js';
+import { createStaffSession, invalidateSession, invalidateUserSessions, sessionCookie } from '../auth/staff-session.js';
 import { db, users, tenants, employees, branches, jobTitles } from '../db/index.js';
 import { eq, and, sql } from 'drizzle-orm';
 import { requireAuth, authRateLimiter, getClientIp } from '../middleware/index.js';
@@ -106,13 +106,12 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema), accountLogi
     user.employeeId ? getEmployeeWithRelations(user.employeeId) : Promise.resolve(null),
   ]);
 
-  const sessionCookie = lucia.createSessionCookie(session.id);
-  c.header('Set-Cookie', sessionCookie.serialize());
+  c.header('Set-Cookie', sessionCookie(session.token));
 
   return c.json({
     success: true,
     data: {
-      token: session.id,
+      token: session.token,
       expiresAt: session.expiresAt,
       user: {
         id: user.id,
@@ -139,11 +138,10 @@ app.post('/logout', async (c) => {
   const session = c.get('session');
 
   if (session) {
-    await lucia.invalidateSession(session.id);
+    await invalidateSession(session.id);
   }
 
-  const blankSessionCookie = lucia.createBlankSessionCookie();
-  c.header('Set-Cookie', blankSessionCookie.serialize());
+  c.header('Set-Cookie', sessionCookie(''));
 
   return c.json({ success: true, message: '已登出' });
 });
@@ -224,11 +222,10 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
   }).where(eq(users.id, user.id));
 
   await invalidateAuthChecks();
-  await lucia.invalidateUserSessions(user.id);
+  await invalidateUserSessions(user.id);
 
   const session = await createStaffSession(user);
-  const sessionCookie = lucia.createSessionCookie(session.id);
-  c.header('Set-Cookie', sessionCookie.serialize());
+  c.header('Set-Cookie', sessionCookie(session.token));
 
   return c.json({ success: true, message: '密碼已變更' });
 });
@@ -242,15 +239,14 @@ app.post('/refresh', async (c) => {
   }
 
   const newSession = await createStaffSession(user);
-  const sessionCookie = lucia.createSessionCookie(newSession.id);
-  c.header('Set-Cookie', sessionCookie.serialize());
+  c.header('Set-Cookie', sessionCookie(newSession.token));
 
-  await lucia.invalidateSession(session.id);
+  await invalidateSession(session.id);
 
   return c.json({
     success: true,
     data: {
-      token: newSession.id,
+      token: newSession.token,
       expiresAt: newSession.expiresAt,
     },
   });

@@ -9,7 +9,7 @@ Contract and invoice PDFs use Chrome. Contract signatures and signed PDFs use th
 - **Runtime:** Node.js 22 (production image); [bun](https://bun.sh/) for package management and scripts
 - **Framework:** [Hono.js](https://hono.dev/) v4.x - Fast, lightweight web framework
 - **ORM:** [Drizzle](https://orm.drizzle.team/) ^0.45 - Type-safe PostgreSQL access
-- **Auth:** [Lucia](https://lucia-auth.com/) v3.x (staff) + JWT (member/coach)
+- **Auth:** own DB-backed sessions (staff, `node:crypto`, only token hash stored) + JWT (member/coach)
 - **Database:** PostgreSQL 17 + PostGIS 3.4
 
 ## Quick Start
@@ -60,7 +60,7 @@ bun run typecheck:tests   # Type check tests
 src/
 ├── app.ts              # Main application entry
 ├── auth/
-│   └── lucia.ts        # Lucia auth configuration
+│   └── staff-session.ts # Staff session tokens, cookie, renewal
 ├── db/
 │   ├── index.ts        # Database connection
 │   ├── schema.ts       # Drizzle schema (65 tables)
@@ -95,7 +95,7 @@ src/
 │   ├── member-jwt.ts   # Member JWT tokens
 │   └── coach-jwt.ts    # Coach JWT tokens
 ├── middleware/         # Middleware (8 middleware)
-│   ├── auth.ts         # Staff auth (Lucia sessions)
+│   ├── auth.ts         # Staff auth (sessions)
 │   ├── member-auth.ts  # Member JWT validation
 │   ├── coach-auth.ts   # Coach JWT validation
 │   ├── tenant-context.ts # Multi-tenant context
@@ -123,7 +123,7 @@ src/
 ### Authentication
 | Route | Auth | Description |
 |-------|------|-------------|
-| `/api/auth` | - | Staff login (Lucia sessions) |
+| `/api/auth` | - | Staff login (sessions) |
 | `/api/member/auth` | - | Member JWT auth |
 | `/api/member/otp` | - | Member OTP login |
 | `/api/member/oauth` | - | Member OAuth (Google, LINE, Apple) |
@@ -239,7 +239,7 @@ The database contains 65 tables (`src/db/schema.ts`) organized by domain:
 
 | Feature | Implementation |
 |---------|----------------|
-| Auth | Lucia (staff sessions) + JWT (member/coach) |
+| Auth | Own staff sessions + JWT (member/coach) |
 | ORM | Drizzle with type-safe queries |
 | Business logic | Route handlers + `services/` modules |
 | File storage | S3/R2 compatible |

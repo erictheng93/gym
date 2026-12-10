@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { getCookie } from 'hono/cookie';
-import { lucia } from './auth/lucia.js';
+import { SESSION_COOKIE } from './auth/staff-session.js';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { compress } from 'hono/compress';
@@ -176,7 +176,7 @@ app.use('*', cors({
 }));
 
 app.use('*', async (c, next) => {
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && getCookie(c, lucia.sessionCookieName)) {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && getCookie(c, SESSION_COOKIE)) {
     const origin = c.req.header('Origin');
     if (!origin || origin === 'null' || !configuredCorsOrigins.includes(origin)) {
       return c.json({ success: false, error: '不允許的請求來源' }, 403);
