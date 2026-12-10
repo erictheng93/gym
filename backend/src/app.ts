@@ -63,6 +63,7 @@ import memberContractsRoutes from './routes/member-contracts.js';
 import memberClassesRoutes from './routes/member-classes.js';
 import memberPtRoutes from './routes/member-pt.js';
 import memberBookingsRoutes from './routes/member-bookings.js';
+import memberPlansRoutes from './routes/member-plans.js';
 
 // Coach-App routes
 import coachAuthRoutes from './routes/coach-auth.js';
@@ -74,6 +75,8 @@ import coachScheduleRoutes from './routes/coach-schedule.js';
 import coachStudentsRoutes from './routes/coach-students.js';
 import coachLessonPlansRoutes from './routes/coach-lesson-plans.js';
 import coachTeachingMaterialsRoutes from './routes/coach-teaching-materials.js';
+import teachingMaterialsRoutes from './routes/teaching-materials.js';
+import coachAttendanceRoutes from './routes/coach-attendance.js';
 
 // Payment webhooks
 import paymentWebhooksRoutes from './routes/payment-webhooks.js';
@@ -211,6 +214,7 @@ app.route('/api/membership-plans', membershipPlansRoutes);
 
 // Class & booking routes
 app.route('/api/classes', classesRoutes);
+app.route('/api/teaching-materials', teachingMaterialsRoutes);
 app.route('/api/pt-sessions', ptSessionsRoutes);
 app.route('/api/bookings', bookingsRoutes);
 app.route('/api/check-ins', checkInsRoutes);
@@ -274,6 +278,7 @@ app.route('/api/member/contracts', memberContractsRoutes);
 app.route('/api/member/classes', memberClassesRoutes);
 app.route('/api/member/pt', memberPtRoutes);
 app.route('/api/member/bookings', memberBookingsRoutes);
+app.route('/api/member/plans', memberPlansRoutes);
 app.route('/api/member', memberProfileRoutes);
 
 // Coach-App routes (authenticated via X-Coach-Token)
@@ -287,6 +292,7 @@ app.route('/api/coach/schedule', coachScheduleRoutes);
 app.route('/api/coach/students', coachStudentsRoutes);
 app.route('/api/coach/lesson-plans', coachLessonPlansRoutes);
 app.route('/api/coach/teaching-materials', coachTeachingMaterialsRoutes);
+app.route('/api/coach/attendance', coachAttendanceRoutes);
 
 app.get('/', (c) => {
   return c.json({

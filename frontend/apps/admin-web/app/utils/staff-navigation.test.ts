@@ -13,6 +13,9 @@ describe('staff navigation', () => {
     ['staff', '/hr/attendance', true],
     ['marketing', '/pt', false],
     ['staff', '/pt', true],
+    ['manager', '/issues', true],
+    ['staff', '/issues', false],
+    ['vice_manager', '/issues', false],
     ['admin', '/admin/tenants', false],
     ['super_admin', '/admin/tenants', true],
   ] as const)('%s access to %s is %s', (role, path, allowed) => {
@@ -49,5 +52,16 @@ it('opens the classes section for an administrator only when group classes are e
   for (const path of ['/classes', '/classes/bookings']) {
     expect(canOpenStaffPage({ role: 'admin' }, path, false)).toBe(false)
     expect(canOpenStaffPage({ role: 'admin' }, path, true)).toBe(true)
+  }
+})
+
+it('opens public teaching materials to managers only, whether or not group classes are open', () => {
+  for (const path of ['/classes/materials', '/classes/materials/new']) {
+    for (const groups of [false, true]) {
+      expect(canOpenStaffPage({ role: 'admin' }, path, groups)).toBe(true)
+      expect(canOpenStaffPage({ role: 'manager' }, path, groups)).toBe(true)
+      expect(canOpenStaffPage({ role: 'vice_manager', permissions: { classes: { read: true }, branches: { read: true } } }, path, groups)).toBe(false)
+      expect(canOpenStaffPage({ role: 'staff', permissions: { classes: { read: true }, branches: { read: true } } }, path, groups)).toBe(false)
+    }
   }
 })

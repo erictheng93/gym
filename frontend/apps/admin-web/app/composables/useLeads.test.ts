@@ -327,6 +327,7 @@ describe('useLeads', () => {
       const { getSourceLabel } = useLeads()
       expect(getSourceLabel('WALK_IN')).toBe('現場來訪')
       expect(getSourceLabel('SOCIAL_MEDIA')).toBe('社群媒體')
+      expect(getSourceLabel('MEMBER_APP')).toBe('會員 App')
       expect(getSourceLabel(null)).toBe('未填寫')
     })
   })

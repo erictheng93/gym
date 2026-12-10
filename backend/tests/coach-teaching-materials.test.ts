@@ -2,11 +2,15 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
-import { db, teachingMaterials } from '../src/db/index.js';
+import { db, teachingMaterials, users } from '../src/db/index.js';
 import {
   createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
   getCoachToken,
+  authRequest,
+  getAuthToken,
+  TEST_USER_ID,
+  TEST_BRANCH_ID,
   TEST_MATERIAL_ID,
   TEST_TENANT_ID,
   TEST_TENANT_B_ID,
@@ -50,6 +54,25 @@ function otherTenantRequest(path: string, options: RequestInit = {}) {
   }
   return app.request(path, { ...options, headers });
 }
+
+/** Request as a second coach of the same tenant (TEST_EMPLOYEE_ID has a COACH title in the isolation fixtures). */
+function secondCoachRequest(path: string, options: RequestInit = {}) {
+  const { accessToken } = generateCoachTokens({
+    id: TEST_EMPLOYEE_ID,
+    employeeCode: 'EMP001',
+    branchId: TEST_BRANCH_ID,
+    tenantId: TEST_TENANT_ID,
+    jobTitle: 'COACH',
+  });
+  const headers = new Headers(options.headers);
+  headers.set('X-Coach-Token', accessToken);
+  if (!headers.has('Content-Type') && options.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return app.request(path, { ...options, headers });
+}
+
+const ids = (json: { data: Array<{ id: string }> }) => json.data.map(m => m.id);
 
 // =============================================================================
 // COACH TEACHING MATERIALS API TESTS
@@ -330,6 +353,7 @@ describe('Coach Teaching Materials API', () => {
           instructions: ['站姿開始', '蹲下雙手撐地', '跳回棒式', '做一下伏地挺身', '跳回蹲姿', '跳起'],
           tips: ['保持核心穩定'],
           common_mistakes: ['腰部下塌'],
+          is_public: true,
         }),
       });
 
@@ -345,6 +369,7 @@ describe('Coach Teaching Materials API', () => {
       expect(row.tenantId).toBe(TEST_TENANT_ID);
       expect(row.createdBy).toBe(TEST_COACH_EMPLOYEE_ID);
       expect(row.isActive).toBe(true);
+      expect(row.isPublic).toBe(false);
 
       const detail = await (await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`)).json();
       expect(detail.data).toMatchObject({
@@ -355,6 +380,7 @@ describe('Coach Teaching Materials API', () => {
         difficulty: 'ADVANCED',
         tips: ['保持核心穩定'],
         common_mistakes: ['腰部下塌'],
+        is_public: false,
       });
       expect(detail.data.instructions).toHaveLength(6);
       // Shares the "shoulders" muscle group with the seeded material
@@ -424,20 +450,57 @@ describe('Coach Teaching Materials API', () => {
       });
     });
 
-    it('can read shared materials but cannot modify those owned by another employee', async () => {
+    it("hides another coach's private material from every read and write", async () => {
       const [material] = await db.insert(teachingMaterials).values({
-        type: 'EXERCISE', category: '測試', name: '同店他人教材',
+        type: 'EXERCISE', category: '測試', name: '他人私人教材',
         tenantId: TEST_TENANT_ID, createdBy: TEST_EMPLOYEE_ID,
       }).returning({ id: teachingMaterials.id });
       try {
         const path = `/api/coach/teaching-materials/${material.id}`;
-        expect((await makeCoachRequest(path)).status).toBe(200);
+        expect((await secondCoachRequest(path)).status).toBe(200);
+        expect((await makeCoachRequest(path)).status).toBe(404);
         expect((await makeCoachRequest(path, {
           method: 'PATCH', body: JSON.stringify({ name: '不應儲存' }),
         })).status).toBe(404);
         expect((await makeCoachRequest(path, { method: 'DELETE' })).status).toBe(404);
+        expect(ids(await (await makeCoachRequest('/api/coach/teaching-materials')).json())).not.toContain(material.id);
+        expect(ids(await (await makeCoachRequest(
+          `/api/coach/teaching-materials/search?q=${encodeURIComponent('他人私人')}`
+        )).json())).toEqual([]);
+        const [row] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, material.id));
+        expect(row).toMatchObject({ name: '他人私人教材', isActive: true });
       } finally {
         await db.delete(teachingMaterials).where(eq(teachingMaterials.id, material.id));
+      }
+    });
+
+    it('shows a manager-published public material to every coach, read-only', async () => {
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+      let materialId = '';
+      try {
+        const created = await authRequest('/api/teaching-materials', {
+          method: 'POST',
+          token: await getAuthToken(),
+          body: JSON.stringify({ type: 'EXERCISE', category: '公用分類', name: '公用深蹲' }),
+        });
+        expect(created.status).toBe(201);
+        materialId = (await created.json()).data.id;
+
+        for (const request of [makeCoachRequest, secondCoachRequest]) {
+          const list = await (await request('/api/coach/teaching-materials')).json();
+          expect(list.data.find((m: { id: string }) => m.id === materialId)).toMatchObject({ is_public: true });
+        }
+        const path = `/api/coach/teaching-materials/${materialId}`;
+        expect((await (await makeCoachRequest(path)).json()).data.is_public).toBe(true);
+        expect((await makeCoachRequest(path, {
+          method: 'PATCH', body: JSON.stringify({ name: '不應儲存' }),
+        })).status).toBe(404);
+        expect((await makeCoachRequest(path, { method: 'DELETE' })).status).toBe(404);
+        const [row] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, materialId));
+        expect(row).toMatchObject({ name: '公用深蹲', isActive: true, isPublic: true });
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+        if (materialId) await db.delete(teachingMaterials).where(eq(teachingMaterials.id, materialId));
       }
     });
 
@@ -529,6 +592,10 @@ describe('Coach Teaching Materials API', () => {
         `/api/coach/teaching-materials/search?q=${encodeURIComponent('波比跳')}`
       )).json();
       expect(search.data).toEqual([]);
+    });
+
+    it('returns 404 when reading a soft-deleted material', async () => {
+      expect((await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`)).status).toBe(404);
     });
 
     it('returns 404 when deleting an already soft-deleted material', async () => {

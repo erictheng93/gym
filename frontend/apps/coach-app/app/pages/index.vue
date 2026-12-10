@@ -8,6 +8,17 @@
       <span class="avatar avatar--lavender">{{ getInitials(displayName) }}</span>
     </header>
 
+    <section class="card punch rise" style="--i: 1">
+      <div class="punch__row">
+        <div>
+          <span class="stat__label">今日打卡</span>
+          <p class="punch__state">{{ punchState }}</p>
+        </div>
+        <button class="btn btn-primary" :disabled="punching || !isOnline" @click="punch">{{ isOpen ? '下班打卡' : '上班打卡' }}</button>
+      </div>
+      <p v-if="!isOnline" class="text-footnote text-secondary">目前離線，無法打卡，請改用<NuxtLink to="/account/makeup">補打卡申請</NuxtLink></p>
+    </section>
+
     <section v-if="nextClass" class="card--ink next rise" style="--i: 1">
       <div class="next__top">
         <span class="stat__label">下一堂</span>
@@ -138,6 +149,7 @@ const COACH_CLASS_STATUS_TEXTS: Record<string, string> = {
 
 <script setup lang="ts">
 import { useSessionFetch } from '../composables/useSessionFetch'
+import { useCoachAttendance } from '~/composables/useCoachAttendance'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
 import type { CoachSession } from '~/types/coach'
 
@@ -149,6 +161,28 @@ const sessionFetch = useSessionFetch()
 const router = useRouter()
 const config = useRuntimeConfig()
 const { displayName, branchName, studentCount, todayClassCount, getAuthHeader } = useCoachAuth()
+const toast = useToast()
+const { isOnline } = useOfflineSync()
+const attendance = useCoachAttendance()
+const punching = ref(false)
+const isOpen = computed(() => !!attendance.record.value && !attendance.record.value.checkOut)
+const punchState = computed(() => {
+  const record = attendance.record.value
+  if (!record) return '尚未上班'
+  if (!record.checkOut) return `${formatTime(record.checkIn ?? '')} 上班`
+  return `今日工時 ${Number(record.workHours ?? 0)} 小時`
+})
+const punch = async () => {
+  punching.value = true
+  try {
+    await (isOpen.value ? attendance.clockOut() : attendance.clockIn())
+    toast.success(isOpen.value ? '已打卡上班' : '已打卡下班')
+  } catch (error) {
+    toast.error((error as { data?: { error?: string } }).data?.error || '打卡失敗，請稍後再試')
+  } finally {
+    punching.value = false
+  }
+}
 
 const loading = ref(true)
 const todayClasses = ref<CoachSession[]>([])
@@ -239,6 +273,7 @@ const goToClass = (id: string) => {
 
 onMounted(() => {
   fetchTodayClasses()
+  attendance.load().catch(() => {})
 })
 </script>
 <style scoped>
@@ -256,6 +291,10 @@ onMounted(() => {
 .next__prog { flex: 1; }
 .next__prog .caption { display: flex; justify-content: space-between; margin-bottom: 8px; }
 .next__prog .progress { background: rgba(255, 255, 255, 0.16); }
+.punch { padding: 18px 20px; margin-bottom: 12px; }
+.punch__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.punch__state { margin-top: 4px; font-size: 20px; font-weight: 700; }
+.punch .text-footnote { margin-top: 10px; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 .tile { padding: 18px 20px; }
 .tile .stat__value { font-size: 40px; line-height: 1; }

@@ -575,7 +575,7 @@ export const checkIns = pgTable('check_ins', {
 // LEADS (潛在客戶)
 // =============================================================================
 
-export const LEAD_SOURCE = ['WALK_IN', 'REFERRAL', 'WEBSITE', 'SOCIAL_MEDIA', 'EVENT', 'AD', 'OTHER'] as const;
+export const LEAD_SOURCE = ['WALK_IN', 'REFERRAL', 'WEBSITE', 'SOCIAL_MEDIA', 'EVENT', 'AD', 'OTHER', 'MEMBER_APP'] as const;
 export const LEAD_STATUS = ['NEW', 'CONTACTED', 'QUALIFIED', 'TRIAL', 'NEGOTIATION', 'CONVERTED', 'LOST'] as const;
 
 export const leads = pgTable('leads', {
@@ -1459,6 +1459,7 @@ export const teachingMaterials = pgTable('teaching_materials', {
   tips: jsonb('tips').default([]),
   commonMistakes: jsonb('common_mistakes').default([]),
   isActive: boolean('is_active').default(true),
+  isPublic: boolean('is_public').notNull().default(false),
   createdBy: uuid('created_by').references(() => employees.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }),

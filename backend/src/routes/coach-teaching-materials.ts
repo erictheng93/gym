@@ -29,6 +29,7 @@ const TEACHING_MATERIAL_SELECT = {
   tips: teachingMaterials.tips,
   commonMistakes: teachingMaterials.commonMistakes,
   isActive: teachingMaterials.isActive,
+  isPublic: teachingMaterials.isPublic,
   createdBy: teachingMaterials.createdBy,
   createdAt: teachingMaterials.createdAt,
   updatedAt: teachingMaterials.updatedAt,
@@ -51,6 +52,7 @@ const TEACHING_MATERIAL_LIST_SELECT = {
   muscleGroups: teachingMaterials.muscleGroups,
   equipment: teachingMaterials.equipment,
   difficulty: teachingMaterials.difficulty,
+  isPublic: teachingMaterials.isPublic,
   createdAt: teachingMaterials.createdAt,
 };
 
@@ -78,6 +80,7 @@ const TEACHING_MATERIAL_SEARCH_SELECT = {
   muscleGroups: teachingMaterials.muscleGroups,
   equipment: teachingMaterials.equipment,
   difficulty: teachingMaterials.difficulty,
+  isPublic: teachingMaterials.isPublic,
 };
 
 const TEACHING_MATERIAL_RELATED_SELECT = {
@@ -87,6 +90,7 @@ const TEACHING_MATERIAL_RELATED_SELECT = {
   category: teachingMaterials.category,
   difficulty: teachingMaterials.difficulty,
   muscleGroups: teachingMaterials.muscleGroups,
+  isPublic: teachingMaterials.isPublic,
 };
 
 const TEACHING_MATERIAL_CREATE_RETURNING = {
@@ -99,13 +103,20 @@ const TEACHING_MATERIAL_ID_RETURNING = {
   id: teachingMaterials.id,
 };
 
-const TEACHING_MATERIAL_WITH_FILE_SELECT = {
+export const TEACHING_MATERIAL_WITH_FILE_SELECT = {
   material: TEACHING_MATERIAL_SELECT,
   fileId: files.id,
   filename: files.filename,
   mimeType: files.mimeType,
   size: files.size,
 };
+
+// Decision 22: a coach sees active public materials and their own private ones.
+const visibleTo = (coach: { id: string; tenantId: string }) => and(
+  eq(teachingMaterials.tenantId, coach.tenantId),
+  eq(teachingMaterials.isActive, true),
+  or(eq(teachingMaterials.isPublic, true), eq(teachingMaterials.createdBy, coach.id)),
+)!;
 
 // Apply auth middleware to all routes
 app.use('*', coachAuthMiddleware, requireCoach);
@@ -114,7 +125,7 @@ app.use('*', coachAuthMiddleware, requireCoach);
 // Validation Schemas
 // -----------------------------------------------------------------------------
 
-const createMaterialSchema = z.object({
+export const createMaterialSchema = z.object({
   type: z.enum(['EXERCISE', 'VIDEO', 'DOCUMENT', 'TEMPLATE']),
   category: z.string().min(1, '請選擇分類'),
   name: z.string().min(1, '請輸入名稱'),
@@ -130,7 +141,7 @@ const createMaterialSchema = z.object({
   common_mistakes: z.array(z.string()).optional().default([]),
 });
 
-const updateMaterialSchema = z.object({
+export const updateMaterialSchema = z.object({
   category: z.string().optional(),
   name: z.string().optional(),
   description: z.string().optional(),
@@ -145,6 +156,76 @@ const updateMaterialSchema = z.object({
   common_mistakes: z.array(z.string()).optional(),
   is_active: z.boolean().optional(),
 });
+
+/** Insert values from a validated create body; visibility and ownership are set by the caller. */
+export const toInsertValues = (data: z.infer<typeof createMaterialSchema>) => ({
+  type: data.type,
+  category: data.category,
+  name: data.name,
+  description: data.description,
+  fileId: data.file_id,
+  videoUrl: data.video_url,
+  thumbnailUrl: data.thumbnail_url,
+  muscleGroups: data.muscle_groups,
+  equipment: data.equipment,
+  difficulty: data.difficulty,
+  instructions: data.instructions,
+  tips: data.tips,
+  commonMistakes: data.common_mistakes,
+});
+
+/** Update values from a validated PATCH body: only the fields that were sent. */
+export function toUpdateValues(data: z.infer<typeof updateMaterialSchema>) {
+  const updateData: Partial<typeof teachingMaterials.$inferInsert> = { updatedAt: new Date() };
+  if (data.category !== undefined) updateData.category = data.category;
+  if (data.name !== undefined) updateData.name = data.name;
+  if (data.description !== undefined) updateData.description = data.description;
+  if (data.file_id !== undefined) updateData.fileId = data.file_id;
+  if (data.video_url !== undefined) updateData.videoUrl = data.video_url;
+  if (data.thumbnail_url !== undefined) updateData.thumbnailUrl = data.thumbnail_url;
+  if (data.muscle_groups !== undefined) updateData.muscleGroups = data.muscle_groups;
+  if (data.equipment !== undefined) updateData.equipment = data.equipment;
+  if (data.difficulty !== undefined) updateData.difficulty = data.difficulty;
+  if (data.instructions !== undefined) updateData.instructions = data.instructions;
+  if (data.tips !== undefined) updateData.tips = data.tips;
+  if (data.common_mistakes !== undefined) updateData.commonMistakes = data.common_mistakes;
+  if (data.is_active !== undefined) updateData.isActive = data.is_active;
+  return updateData;
+}
+
+/** Detail response of one material joined with its file. */
+export function toDetailResponse(result: {
+  material: typeof teachingMaterials.$inferSelect;
+  fileId: string | null; filename: string | null; mimeType: string | null; size: number | null;
+}) {
+  const { material } = result;
+  return {
+    id: material.id,
+    type: material.type,
+    category: material.category,
+    name: material.name,
+    description: material.description,
+    file_id: material.fileId,
+    file: result.fileId ? {
+      id: result.fileId,
+      filename: result.filename,
+      mime_type: result.mimeType,
+      size: result.size,
+    } : null,
+    video_url: material.videoUrl,
+    thumbnail_url: material.thumbnailUrl,
+    muscle_groups: material.muscleGroups,
+    equipment: material.equipment,
+    difficulty: material.difficulty,
+    instructions: material.instructions,
+    tips: material.tips,
+    common_mistakes: material.commonMistakes,
+    is_active: material.isActive,
+    is_public: material.isPublic,
+    created_at: material.createdAt,
+    updated_at: material.updatedAt,
+  };
+}
 
 // -----------------------------------------------------------------------------
 // GET /api/coach/teaching-materials - List Teaching Materials
@@ -166,11 +247,7 @@ app.get('/', async (c) => {
   const limitNum = Math.min(parseInt(limit), 100);
   const offsetNum = parseInt(offset);
 
-  // Build conditions - materials from same tenant
-  const conditions = [
-    eq(teachingMaterials.tenantId, coach.tenantId),
-    eq(teachingMaterials.isActive, true),
-  ];
+  const conditions = [visibleTo(coach)];
 
   if (type) {
     conditions.push(eq(teachingMaterials.type, type as 'EXERCISE' | 'VIDEO' | 'DOCUMENT' | 'TEMPLATE'));
@@ -245,6 +322,7 @@ app.get('/', async (c) => {
       muscle_groups: m.muscleGroups,
       equipment: m.equipment,
       difficulty: m.difficulty,
+      is_public: m.isPublic,
       created_at: m.createdAt,
     })),
     meta: {
@@ -266,12 +344,7 @@ app.get('/categories', async (c) => {
   const categoriesData = await db
     .select(TEACHING_MATERIAL_CATEGORY_SELECT)
     .from(teachingMaterials)
-    .where(
-      and(
-        eq(teachingMaterials.tenantId, coach.tenantId),
-        eq(teachingMaterials.isActive, true)
-      )
-    )
+    .where(visibleTo(coach))
     .groupBy(teachingMaterials.type, teachingMaterials.category)
     .orderBy(teachingMaterials.type, teachingMaterials.category);
 
@@ -305,12 +378,7 @@ app.get('/muscle-groups', async (c) => {
   const materialsData = await db
     .select(TEACHING_MATERIAL_MUSCLE_GROUPS_SELECT)
     .from(teachingMaterials)
-    .where(
-      and(
-        eq(teachingMaterials.tenantId, coach.tenantId),
-        eq(teachingMaterials.isActive, true)
-      )
-    );
+    .where(visibleTo(coach));
 
   // Extract unique muscle groups
   const muscleGroupsSet = new Set<string>();
@@ -340,12 +408,7 @@ app.get('/equipment', async (c) => {
   const materialsData = await db
     .select(TEACHING_MATERIAL_EQUIPMENT_SELECT)
     .from(teachingMaterials)
-    .where(
-      and(
-        eq(teachingMaterials.tenantId, coach.tenantId),
-        eq(teachingMaterials.isActive, true)
-      )
-    );
+    .where(visibleTo(coach));
 
   // Extract unique equipment
   const equipmentSet = new Set<string>();
@@ -381,11 +444,7 @@ app.get('/search', async (c) => {
 
   const limitNum = Math.min(parseInt(limit), 50);
 
-  // Build conditions
-  const conditions = [
-    eq(teachingMaterials.tenantId, coach.tenantId),
-    eq(teachingMaterials.isActive, true),
-  ];
+  const conditions = [visibleTo(coach)];
 
   if (q) {
     conditions.push(
@@ -444,6 +503,7 @@ app.get('/search', async (c) => {
       muscle_groups: m.muscleGroups,
       equipment: m.equipment,
       difficulty: m.difficulty,
+      is_public: m.isPublic,
     })),
   });
 });
@@ -460,12 +520,7 @@ app.get('/:id', async (c) => {
     .select(TEACHING_MATERIAL_WITH_FILE_SELECT)
     .from(teachingMaterials)
     .leftJoin(files, eq(teachingMaterials.fileId, files.id))
-    .where(
-      and(
-        eq(teachingMaterials.id, id),
-        eq(teachingMaterials.tenantId, coach.tenantId)
-      )
-    )
+    .where(and(eq(teachingMaterials.id, id), visibleTo(coach)))
     .limit(1);
 
   if (!result) {
@@ -477,12 +532,6 @@ app.get('/:id', async (c) => {
   }
 
   const { material } = result;
-  const fileInfo = result.fileId ? {
-    id: result.fileId,
-    filename: result.filename,
-    mime_type: result.mimeType,
-    size: result.size,
-  } : null;
 
   // Get related materials (same muscle groups or category)
   const muscleGroups = material.muscleGroups as string[] || [];
@@ -493,19 +542,14 @@ app.get('/:id', async (c) => {
     category: string;
     difficulty: string | null;
     muscleGroups: unknown;
+    isPublic: boolean;
   }> = [];
 
   if (muscleGroups.length > 0) {
     const allMaterials = await db
       .select(TEACHING_MATERIAL_RELATED_SELECT)
       .from(teachingMaterials)
-      .where(
-        and(
-          eq(teachingMaterials.tenantId, coach.tenantId),
-          eq(teachingMaterials.isActive, true),
-          sql`${teachingMaterials.id} != ${id}`
-        )
-      )
+      .where(and(visibleTo(coach), sql`${teachingMaterials.id} != ${id}`))
       .limit(50);
 
     // Filter by shared muscle groups
@@ -520,24 +564,7 @@ app.get('/:id', async (c) => {
   return c.json({
     success: true,
     data: {
-      id: material.id,
-      type: material.type,
-      category: material.category,
-      name: material.name,
-      description: material.description,
-      file_id: material.fileId,
-      file: fileInfo,
-      video_url: material.videoUrl,
-      thumbnail_url: material.thumbnailUrl,
-      muscle_groups: material.muscleGroups,
-      equipment: material.equipment,
-      difficulty: material.difficulty,
-      instructions: material.instructions,
-      tips: material.tips,
-      common_mistakes: material.commonMistakes,
-      is_active: material.isActive,
-      created_at: material.createdAt,
-      updated_at: material.updatedAt,
+      ...toDetailResponse(result),
       related: related.map(r => ({
         id: r.id,
         type: r.type,
@@ -545,6 +572,7 @@ app.get('/:id', async (c) => {
         category: r.category,
         difficulty: r.difficulty,
         muscle_groups: r.muscleGroups,
+        is_public: r.isPublic,
       })),
     },
   });
@@ -565,19 +593,8 @@ app.post(
     const [material] = await db
       .insert(teachingMaterials)
       .values({
-        type: data.type,
-        category: data.category,
-        name: data.name,
-        description: data.description,
-        fileId: data.file_id,
-        videoUrl: data.video_url,
-        thumbnailUrl: data.thumbnail_url,
-        muscleGroups: data.muscle_groups,
-        equipment: data.equipment,
-        difficulty: data.difficulty,
-        instructions: data.instructions,
-        tips: data.tips,
-        commonMistakes: data.common_mistakes,
+        ...toInsertValues(data),
+        isPublic: false,
         createdBy: coach.id,
         tenantId: coach.tenantId,
       })
@@ -607,34 +624,16 @@ app.patch(
     const { id } = c.req.param();
     const data = c.req.valid('json');
 
-    // Build update object
-    const updateData: Record<string, unknown> = {
-      updatedAt: new Date(),
-    };
-
-    if (data.category !== undefined) updateData.category = data.category;
-    if (data.name !== undefined) updateData.name = data.name;
-    if (data.description !== undefined) updateData.description = data.description;
-    if (data.file_id !== undefined) updateData.fileId = data.file_id;
-    if (data.video_url !== undefined) updateData.videoUrl = data.video_url;
-    if (data.thumbnail_url !== undefined) updateData.thumbnailUrl = data.thumbnail_url;
-    if (data.muscle_groups !== undefined) updateData.muscleGroups = data.muscle_groups;
-    if (data.equipment !== undefined) updateData.equipment = data.equipment;
-    if (data.difficulty !== undefined) updateData.difficulty = data.difficulty;
-    if (data.instructions !== undefined) updateData.instructions = data.instructions;
-    if (data.tips !== undefined) updateData.tips = data.tips;
-    if (data.common_mistakes !== undefined) updateData.commonMistakes = data.common_mistakes;
-    if (data.is_active !== undefined) updateData.isActive = data.is_active;
-
     // Atomic update with tenant check
     const [updatedMaterial] = await db
       .update(teachingMaterials)
-      .set(updateData)
+      .set(toUpdateValues(data))
       .where(
         and(
           eq(teachingMaterials.id, id),
           eq(teachingMaterials.tenantId, coach.tenantId),
-          eq(teachingMaterials.createdBy, coach.id)
+          eq(teachingMaterials.createdBy, coach.id),
+          eq(teachingMaterials.isPublic, false)
         )
       )
       .returning(TEACHING_MATERIAL_ID_RETURNING);
@@ -674,6 +673,7 @@ app.delete('/:id', async (c) => {
         eq(teachingMaterials.id, id),
         eq(teachingMaterials.tenantId, coach.tenantId),
         eq(teachingMaterials.createdBy, coach.id),
+        eq(teachingMaterials.isPublic, false),
         eq(teachingMaterials.isActive, true)
       )
     )

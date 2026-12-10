@@ -12,13 +12,13 @@ import { useApi, CACHE_KEYS } from '~/composables/core/useApi'
 import { apiErrorMessage } from '~/utils/api-error'
 
 export type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'TRIAL' | 'NEGOTIATION' | 'CONVERTED' | 'LOST'
-export type LeadSource = 'WALK_IN' | 'REFERRAL' | 'WEBSITE' | 'SOCIAL_MEDIA' | 'EVENT' | 'AD' | 'OTHER'
+export type LeadSource = 'WALK_IN' | 'REFERRAL' | 'WEBSITE' | 'SOCIAL_MEDIA' | 'EVENT' | 'AD' | 'OTHER' | 'MEMBER_APP'
 
 export const LEAD_STATUSES: readonly LeadStatus[] = [
   'NEW', 'CONTACTED', 'QUALIFIED', 'TRIAL', 'NEGOTIATION', 'CONVERTED', 'LOST'
 ]
 export const LEAD_SOURCES: readonly LeadSource[] = [
-  'WALK_IN', 'REFERRAL', 'WEBSITE', 'SOCIAL_MEDIA', 'EVENT', 'AD', 'OTHER'
+  'WALK_IN', 'REFERRAL', 'WEBSITE', 'SOCIAL_MEDIA', 'EVENT', 'AD', 'OTHER', 'MEMBER_APP'
 ]
 
 export type LeadActivityType =
@@ -358,7 +358,8 @@ export const useLeads = () => {
       SOCIAL_MEDIA: '社群媒體',
       EVENT: '活動',
       AD: '廣告',
-      OTHER: '其他'
+      OTHER: '其他',
+      MEMBER_APP: '會員 App'
     }
     return labels[source] || source
   }

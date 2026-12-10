@@ -39,13 +39,14 @@ const errors = ref<Record<string, string>>({})
 
 const employeeId = computed(() => route.params.employeeId as string)
 
-// Backend: only super_admin / admin may send customPermissions; nobody may change
-// their own salary, job title or permissions.
+// Backend: only super_admin / admin may send customPermissions, managers may also change
+// job titles (decision 43); nobody may change their own salary, job title or permissions.
 const { user } = useAuth()
 const canEditPermissions = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
 const canEditSalary = computed(() => PAYROLL_READ_ROLES.includes(user.value?.role ?? ''))
 const isSelf = computed(() => !!user.value?.employeeId && user.value.employeeId === employeeId.value)
 const permissionsLocked = computed(() => isSelf.value || !canEditPermissions.value)
+const jobTitleLocked = computed(() => isSelf.value || ![...HR_ADMIN_ROLES, 'manager'].includes(user.value?.role ?? ''))
 const permissionsLockHint = computed(() =>
   isSelf.value ? '不可修改自己的薪資、職稱或權限' : '僅管理員可調整權限'
 )
@@ -251,7 +252,7 @@ const handleSubmit = async () => {
     }
     const salary = form.basic_salary ? Number(form.basic_salary) : null
     if (canEditSalary.value && !isSelf.value && salary !== initial.value.basicSalary) employeeData.basicSalary = salary
-    if (!permissionsLocked.value && form.job_title_id && form.job_title_id !== initial.value.jobTitleId) employeeData.jobTitleId = form.job_title_id
+    if (!jobTitleLocked.value && form.job_title_id && form.job_title_id !== initial.value.jobTitleId) employeeData.jobTitleId = form.job_title_id
 
     if (form.branch_id) employeeData.branchId = form.branch_id
     if (form.hire_date) employeeData.hireDate = form.hire_date
@@ -333,7 +334,7 @@ const handleSubmit = async () => {
             </div>
             <div class="field">
               <label class="field__label" for="emp-job">職位</label>
-              <select id="emp-job" v-model="form.job_title_id" class="select" :disabled="permissionsLocked">
+              <select id="emp-job" v-model="form.job_title_id" class="select" :disabled="jobTitleLocked">
                 <option value="">請選擇職位</option>
                 <option v-for="jobTitle in jobTitleOptions" :key="jobTitle.value" :value="jobTitle.value">{{ jobTitle.label }}</option>
               </select>
