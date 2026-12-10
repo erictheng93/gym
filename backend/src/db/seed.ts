@@ -1,3 +1,4 @@
+import { runAsSystem } from '../services/audit-context.js';
 import { normalizeMemberPhone } from '../utils/phone.js';
 import { localToday } from '../utils/report-dates.js';
 import { db } from './index.js';
@@ -5,7 +6,7 @@ import { tenants, branches, jobTitles, users, employees, members, memberCredenti
 import { hash } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import { seedDemo } from './seed-demo.js';
-import { recalculateContractPayment } from '../services/contract-payment.js';
+import { recalculateContractPayment, type DbTransaction } from '../services/contract-payment.js';
 
 const ARGON2_OPTIONS = {
   memoryCost: 19456,
@@ -21,7 +22,7 @@ function perms(spec: Record<string, string>) {
     [mod, Object.fromEntries([...letters].map((l) => [ACTIONS[l as keyof typeof ACTIONS], true]))]));
 }
 
-async function seed() {
+async function seed(tx: DbTransaction) {
   // Demo data with well-known passwords (admin/admin, platform/platform123): never on a live database
   if (process.env.NODE_ENV === 'production') {
     throw new Error('拒絕在 production 執行種子資料：它會建立密碼公開的示範帳號');
@@ -30,7 +31,7 @@ async function seed() {
 
   // 1. 建立租戶
   console.log('📦 建立租戶...');
-  const [tenant] = await db.insert(tenants).values({
+  const [tenant] = await tx.insert(tenants).values({
     name: 'Gym Nexus 健身中心',
     slug: 'gym-nexus',
     email: 'contact@gymnexus.tw',
@@ -59,7 +60,7 @@ async function seed() {
     { name: 'Gym Nexus 屏東店', code: 'PIF-01', type: 'BRANCH' as const, address: '屏東縣屏東市自由路527號', phone: '08-765-4321' },
   ];
 
-  const createdBranches = await db.insert(branches).values(
+  const createdBranches = await tx.insert(branches).values(
     branchData.map(b => ({
       ...b,
       tenantId: tenant.id,
@@ -93,7 +94,7 @@ async function seed() {
     { name: '清潔人員', code: 'CLEAN', level: 10, permissions: perms({ checkin: 'r' }) },
   ];
 
-  const createdJobTitles = await db.insert(jobTitles).values(
+  const createdJobTitles = await tx.insert(jobTitles).values(
     jobTitleData.map(j => ({
       name: j.name,
       code: j.code,
@@ -117,7 +118,7 @@ async function seed() {
   console.log('👤 建立管理員帳號...');
   const adminPasswordHash = await hash('admin', ARGON2_OPTIONS);
 
-  const [adminUser] = await db.insert(users).values({
+  const [adminUser] = await tx.insert(users).values({
     email: 'admin@gym.com',
     passwordHash: adminPasswordHash,
     role: 'admin',
@@ -128,7 +129,7 @@ async function seed() {
   console.log(`  ✅ 管理員帳號: admin@gym.com / admin`);
 
   // Platform operator: only super_admin may manage tenants (/api/admin/tenants)
-  await db.insert(users).values({
+  await tx.insert(users).values({
     email: 'platform@gym.com',
     passwordHash: await hash('platform123', ARGON2_OPTIONS),
     role: 'super_admin',
@@ -165,7 +166,7 @@ async function seed() {
       if (jobLevel >= 80) passwordHash = managerPasswordHash;
       else if (jobLevel >= 40) passwordHash = coachPasswordHash;
 
-      const [newUser] = await db.insert(users).values({
+      const [newUser] = await tx.insert(users).values({
         email: emp.email,
         passwordHash,
         role: jobLevel >= 80 ? 'manager' : 'staff',
@@ -176,7 +177,7 @@ async function seed() {
       userId = newUser.id;
     }
 
-    const [newEmployee] = await db.insert(employees).values({
+    const [newEmployee] = await tx.insert(employees).values({
       employeeCode: emp.code,
       fullName: emp.fullName,
       email: emp.email,
@@ -192,7 +193,7 @@ async function seed() {
 
     // Link both ways: approvals, attendance and "my" HR data read users.employee_id
     if (userId) {
-      await db.update(users).set({ employeeId: newEmployee.id }).where(eq(users.id, userId));
+      await tx.update(users).set({ employeeId: newEmployee.id }).where(eq(users.id, userId));
     }
 
     console.log(`  ✅ ${emp.fullName} - ${emp.jobTitle.name} @ ${emp.branch.name}`);
@@ -213,7 +214,7 @@ async function seed() {
   ];
 
   for (const mem of memberData) {
-    const [member] = await db.insert(members).values({
+    const [member] = await tx.insert(members).values({
       memberCode: mem.code,
       fullName: mem.fullName,
       email: mem.email,
@@ -226,7 +227,7 @@ async function seed() {
     }).returning();
 
     // 建立會員登入憑證
-    await db.insert(memberCredentials).values({
+    await tx.insert(memberCredentials).values({
       memberId: member.id,
       passwordHash: memberPasswordHash,
     });
@@ -245,7 +246,7 @@ async function seed() {
     { name: '20堂課程包', code: 'CLASS20', planType: 'COUNT_BASED' as const, classCounts: 20, price: '8800', description: '20堂教練課程，優惠價' },
   ];
 
-  const createdPlans = await db.insert(membershipPlans).values(
+  const createdPlans = await tx.insert(membershipPlans).values(
     planData.map(p => ({
       name: p.name,
       code: p.code,
@@ -272,7 +273,7 @@ async function seed() {
   console.log('📝 建立合約...');
 
   // 取得已建立的會員
-  const existingMembers = await db.select().from(members);
+  const existingMembers = await tx.select().from(members);
 
   const today = new Date();
   const oneMonthAgo = new Date(today);
@@ -298,7 +299,7 @@ async function seed() {
     const c = contractData[i];
     const contractNo = `CON${String(i + 1).padStart(6, '0')}`;
     const endDateStr = localToday(c.endDate);
-    const [contract] = await db.insert(contracts).values({
+    const [contract] = await tx.insert(contracts).values({
       contractNo,
       memberId: c.member.id,
       planId: c.plan.id,
@@ -331,7 +332,7 @@ async function seed() {
 
   for (let i = 0; i < paymentData.length; i++) {
     const p = paymentData[i];
-    await db.insert(payments).values({
+    await tx.insert(payments).values({
       memberId: p.contract.memberId,
       contractId: p.contract.id,
       branchId: p.contract.branchId,
@@ -345,13 +346,11 @@ async function seed() {
   }
   console.log();
 
-  await seedDemo(tenant.id);
+  await seedDemo(tx, tenant.id);
 
   // Seed inserts payments directly; derive each contract's paid amount and status the way the app does
-  const allContracts = await db.select({ id: contracts.id }).from(contracts).where(eq(contracts.tenantId, tenant.id));
-  await db.transaction(async (tx) => {
-    for (const c of allContracts) await recalculateContractPayment(tx, c.id, tenant.id);
-  });
+  const allContracts = await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.tenantId, tenant.id));
+  for (const c of allContracts) await recalculateContractPayment(tx, c.id, tenant.id);
 
   // 總結
   console.log('═'.repeat(50));
@@ -382,7 +381,7 @@ async function seed() {
   console.log('═'.repeat(50));
 }
 
-seed()
+runAsSystem('seed', () => db.transaction(seed))
   .then(() => {
     console.log('\n✅ Seed 完成');
     process.exit(0);

@@ -1,3 +1,4 @@
+import { auditMiddleware } from './services/audit-context.js';
 import { staffPermissions } from './middleware/staff-permissions.js';
 import 'dotenv/config';
 import { serve } from '@hono/node-server';
@@ -122,6 +123,7 @@ const rawCorsOrigins = process.env.CORS_ORIGIN
 
 const configuredCorsOrigins = rawCorsOrigins.map(o => o.trim().replace(/\/$/, '')).filter(Boolean);
 
+app.use('*', auditMiddleware);
 app.use('*', cors({
   origin: (origin) => {
     if (!origin) return '*';

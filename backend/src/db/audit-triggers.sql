@@ -61,6 +61,7 @@ BEGIN
     CASE WHEN pg_input_is_valid(ctx->>'ip', 'inet') THEN (ctx->>'ip')::inet END,
     ctx->>'userAgent', left(ctx->>'method',10), ctx->>'path',
     (CASE WHEN jsonb_typeof(ctx->'metadata') = 'object' THEN ctx->'metadata' ELSE '{}'::jsonb END) || jsonb_strip_nulls(jsonb_build_object('redacted', hidden))
+      || CASE WHEN actor = 'direct_db' THEN jsonb_build_object('db_user', session_user) ELSE '{}'::jsonb END
       || CASE WHEN TG_OP = 'TRUNCATE' THEN '{"truncate":true}'::jsonb ELSE '{}'::jsonb END
   );
   RETURN NULL;

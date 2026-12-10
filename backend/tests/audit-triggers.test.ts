@@ -29,6 +29,8 @@ it('records direct changes, skips noise and preserves history after branch delet
     await tx`delete from branches where id=${branch}`;
   });
   const rows = await sql`select * from audit_logs where resource_id=${id}`;
+  const [connection] = await sql`select session_user as db_user`;
+  for (const row of rows) expect(row.metadata.db_user).toBe(connection!.db_user);
   expect(rows).toHaveLength(3);
   expect(new Set(rows.map(r => r.operation_id)).size).toBe(1);
   for (const r of rows) expect(r).toMatchObject({ actor_type: 'direct_db', severity: 'warning', branch_id: branch, tenant_id: tenant, operation_id: expect.any(String) });
@@ -202,7 +204,7 @@ it('logs each truncate once at critical severity', async () => {
     await tx`truncate body_measurements`;
     expect(await tx`select action,resource_type,resource_id,severity,metadata from audit_logs where operation_id=${operation}`)
       .toEqual([{ action: 'delete', resource_type: 'body_measurements', resource_id: null,
-        severity: 'critical', metadata: { truncate: true } }]);
+        severity: 'critical', metadata: { truncate: true, db_user: expect.any(String) } }]);
     throw Error('roll back truncate');
   })).rejects.toThrow('roll back truncate');
 });

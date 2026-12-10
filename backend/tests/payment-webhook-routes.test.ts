@@ -252,10 +252,6 @@ describe('Payment Webhook Routes', () => {
 
     it('checkout.session.expired 應該只把仍為 PENDING 的付款標記為 FAILED', async () => {
       mockVerifyStripe.mockReturnValue(true);
-      const mockExpiredWhere = vi.fn().mockResolvedValue(undefined);
-      const mockExpiredSet = vi.fn(() => ({ where: mockExpiredWhere }));
-      mockDbUpdate.mockReturnValueOnce({ set: mockExpiredSet });
-
       const event = {
         type: 'checkout.session.expired',
         data: {
@@ -270,13 +266,13 @@ describe('Payment Webhook Routes', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(mockExpiredSet).toHaveBeenCalledWith({ status: 'FAILED' });
+      expect(mockUpdateSet).toHaveBeenCalledWith({ status: 'FAILED' });
       // only an open checkout changes: a completed payment is never failed by a late expiry
-      expect(mockExpiredWhere).toHaveBeenCalledWith({
+      expect(mockUpdateWhere).toHaveBeenCalledWith({
         _op: 'and',
         args: [{ _op: 'eq', a: 'id', b: 'payment-1' }, { _op: 'eq', a: 'status', b: 'PENDING' }],
       });
-      expect(mockUpdate).not.toHaveBeenCalled();
+      expect(mockDbUpdate).not.toHaveBeenCalled();
     });
 
     it('payment_intent.succeeded 應該返回 200', async () => {

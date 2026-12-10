@@ -1,3 +1,4 @@
+import { runAsSystem } from '../services/audit-context.js';
 import postgres from 'postgres';
 import { connectionString } from '../db/index.js';
 import { purgeExpiredIdempotencyRequests } from '../services/idempotency.js';
@@ -30,7 +31,7 @@ export async function runAsLeader(name: string, run: () => Promise<unknown>, slo
       console.info(`[Cron] ${name} skipped at ${slot}: slot already processed`);
       return;
     }
-    await run();
+    await runAsSystem(`cron:${name}`, run);
   });
 }
 
