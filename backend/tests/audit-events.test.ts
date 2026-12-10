@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import { auditLoginFailure, auditMiddleware } from "../src/services/audit-context.js";
+import { auditLoginFailure, auditMiddleware, recordAuthentication } from "../src/services/audit-context.js";
 import { rateLimiter } from "../src/middleware/rate-limiter.js";
 import { randomUUID, createHash } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import app from '../src/app.js';
 import { auditLogs, db, memberCredentials, users } from '../src/db/index.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, getAuthToken, TEST_BRANCH_ID, TEST_TENANT_ID,
@@ -100,4 +100,34 @@ it('records the authentication rejection once and skips subsequent limited reque
   expect((await send()).status).toBe(429);
   expect((await send()).status).toBe(429);
   expect(await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker))).toMatchObject([{ action: 'login_failed' }]);
+});
+
+it('preserves authentication results when the audit insert is unavailable', async () => {
+  const router = new Hono();
+  router.post('/rejected', auditLoginFailure('users'), c => c.text('invalid credentials', 401));
+  router.post('/accepted', async c => {
+    await recordAuthentication('login', 'users', { id: TEST_USER_ID, tenantId: TEST_TENANT_ID });
+    return c.text('ok');
+  });
+  const write = vi.spyOn(db, 'transaction').mockRejectedValue(new Error('sensitive SQL parameters'));
+  const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect((await router.request('/accepted', { method: 'POST' })).status).toBe(200);
+    expect((await router.request('/rejected', { method: 'POST' })).status).toBe(401);
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(report.mock.calls)).not.toContain('sensitive SQL parameters');
+  } finally {
+    write.mockRestore();
+    report.mockRestore();
+  }
+});
+
+it('records payroll export filters and actual row count', async () => {
+  const path = '/api/payroll/export';
+  const res = await app.request(path + '?branch_id=' + TEST_BRANCH_ID + '&period=2026-12', {
+    headers: { Authorization: 'Bearer ' + await getAuthToken(), 'User-Agent': agent },
+  });
+  expect(res.status).toBe(200);
+  expect(await events(path)).toMatchObject([{ action: 'export', resourceType: 'salary_records', branchId: TEST_BRANCH_ID,
+    metadata: { count: 0, filters: { period: '2026-12', branchId: TEST_BRANCH_ID } } }]);
 });

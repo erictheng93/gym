@@ -112,6 +112,15 @@ declare module 'hono' {
   }
 }
 
+async function writeAuthenticationEvent(event: AuditEvent) {
+  try {
+    await db.transaction(tx => recordAuditEvent(tx, event));
+  } catch {
+    // Database errors can contain SQL parameters. Log only safe correlation fields.
+    console.error('Authentication audit write failed', { action: event.action, operationId: auditContext()?.operationId });
+  }
+}
+
 export function auditLoginFailure(resourceType: LoginResource): MiddlewareHandler {
   return async (c, next) => {
     await next();
@@ -121,17 +130,17 @@ export function auditLoginFailure(resourceType: LoginResource): MiddlewareHandle
     const identifier = body?.email ?? body?.account ?? body?.identifier;
     const emailHash = typeof identifier === 'string' && identifier.includes('@')
       ? createHash('sha256').update(identifier.trim().toLowerCase()).digest('hex').slice(0, 8) : undefined;
-    await db.transaction(tx => recordAuditEvent(tx, { action: 'login_failed', resourceType, resourceId: target?.id,
+    await writeAuthenticationEvent({ action: 'login_failed', resourceType, resourceId: target?.id,
       tenantId: target?.tenantId ?? null, branchId: target?.branchId, actor: { actorType: 'anonymous' },
-      severity: 'warning', metadata: { emailHash } }));
+      severity: 'warning', metadata: { emailHash } });
   };
 }
 
 export function recordAuthentication(action: 'login' | 'logout', resourceType: LoginResource, target: LoginTarget) {
   const actorType = resourceType === 'users' ? 'staff' : resourceType === 'employees' ? 'coach' : 'member';
-  return db.transaction(tx => recordAuditEvent(tx, { action, resourceType, resourceId: target.id,
+  return writeAuthenticationEvent({ action, resourceType, resourceId: target.id,
     tenantId: target.tenantId || null, branchId: target.branchId,
-    actor: { actorType, userId: target.id, employeeId: actorType === 'coach' ? target.id : target.employeeId } }));
+    actor: { actorType, userId: target.id, employeeId: actorType === 'coach' ? target.id : target.employeeId } });
 }
 
 export function recordExport(c: Context, resourceType: string, filters: Record<string, unknown> & { branchId?: string },

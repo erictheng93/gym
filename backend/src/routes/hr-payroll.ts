@@ -1,3 +1,4 @@
+import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
@@ -636,6 +637,7 @@ app.get('/export', async (c) => {
     status: translateStatus(r.status),
   }));
 
+  const auditExport = () => recordExport(c, 'salary_records', { period, status, branchId: branch_id }, records.length, branchIds);
   const filename = `薪資記錄_${period || localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
@@ -643,6 +645,7 @@ app.get('/export', async (c) => {
     if (!result.success || !result.buffer) {
       return c.json({ success: false, error: result.error || '匯出失敗' }, 500);
     }
+    await auditExport();
     return new Response(result.buffer, {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -656,6 +659,7 @@ app.get('/export', async (c) => {
   if (!result.success || !result.buffer) {
     return c.json({ success: false, error: result.error || '匯出失敗' }, 500);
   }
+  await auditExport();
   return new Response(result.buffer, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
