@@ -22,6 +22,7 @@ import employeesRoutes from './routes/employees.js';
 import jobTitlesRoutes from './routes/job-titles.js';
 import membershipPlansRoutes from './routes/membership-plans.js';
 import classesRoutes from './routes/classes.js';
+import ptSessionsRoutes from './routes/pt-sessions.js';
 import bookingsRoutes from './routes/bookings.js';
 import checkInsRoutes from './routes/check-ins.js';
 import paymentsRoutes from './routes/payments.js';
@@ -210,6 +211,7 @@ app.route('/api/membership-plans', membershipPlansRoutes);
 
 // Class & booking routes
 app.route('/api/classes', classesRoutes);
+app.route('/api/pt-sessions', ptSessionsRoutes);
 app.route('/api/bookings', bookingsRoutes);
 app.route('/api/check-ins', checkInsRoutes);
 
