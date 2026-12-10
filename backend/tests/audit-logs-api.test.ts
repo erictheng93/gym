@@ -40,6 +40,21 @@ beforeAll(async () => {
 });
 afterAll(cleanupTestFixtures);
 
+it('lets a manager revert only what a manager may change directly', async () => {
+  const other = randomUUID(); // keeps these rows out of the listings the other tests assert on
+  const adminOnly = [{ resourceType: 'revenue_targets' }, { resourceType: 'kpi_templates', action: 'delete' as const },
+    { resourceType: 'coupons', action: 'delete' as const }, { resourceType: 'membership_plans', branchId: null }];
+  for (const row of adminOnly) {
+    const id = await operation([{ ...row, userId: other }]);
+    const response = await revert(manager, id);
+    expect([row.resourceType, response.status]).toEqual([row.resourceType, 403]);
+    expect((await (await detail(manager, id)).json()).revert.revertible).toBe(false);
+    // The admin gets past the permission check and stops at the missing snapshot of this synthetic row.
+    expect((await revert(admin, id)).status).toBe(409);
+  }
+  expect((await revert(manager, await operation([{ resourceType: 'leads', userId: other }]))).status).toBe(409);
+});
+
 it('scopes summaries, filters and detail to visible rows and denies a partial revert', async () => {
   const mixed = await operation([{}, { branchId: randomUUID() }, { resourceType: 'salary_records' },
   { resourceType: 'promotion_records' }, { resourceType: 'performance_reviews' }]);

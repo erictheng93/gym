@@ -5,8 +5,13 @@ import { resumeContract } from './contract-resume.js';
 
 const GENERIC_REVERT_TABLES = new Set(['members', 'leads', 'membership_plans', 'classes', 'class_schedules',
   'coupons', 'campaigns', 'branches', 'shift_schedules', 'employee_shifts', 'revenue_targets', 'kpi_templates', 'branch_notification_config']);
+// What a manager may change directly through the routes; a revert of anything else, or of a row shared by all branches, is admin-only.
+const MANAGER_REVERT = new Set(['members:update', 'leads:update', 'leads:delete', 'membership_plans:update', 'classes:update',
+  'coupons:update', 'campaigns:update', 'branches:update', 'shift_schedules:update', 'shift_schedules:delete',
+  'employee_shifts:update', 'employee_shifts:delete']);
+export const ADMIN_ONLY_REVERT = '此操作需由管理員還原';
 type Change = typeof auditLogs.$inferSelect;
-export function revertMode(changes: Change[], operation: { legacy: boolean; reverted: boolean; partial: boolean; refunded: boolean; currentPause: boolean }) {
+export function revertMode(changes: Change[], operation: { legacy: boolean; reverted: boolean; partial: boolean; refunded: boolean; currentPause: boolean; manager: boolean }) {
   const deny = (reason: string) => ({ revertible: false, mode: null, reason });
   const allow = (mode: 'generic' | 'void_payment' | 'resume_contract') => ({ revertible: true, mode, reason: null });
   if (operation.partial) return deny('含有其他分店或受限資料的變更');
@@ -15,7 +20,10 @@ export function revertMode(changes: Change[], operation: { legacy: boolean; reve
   if (operation.reverted) return deny('這次操作已被還原');
   if (changes.some(r => r.revertsOperationId)) return deny('還原操作無法再次還原');
   if (changes.some(r => !r.resourceId || (r.metadata as { redacted?: string[] } | null)?.redacted?.length)) return deny('缺少還原所需的原始值');
-  if (changes.length && changes.every(r => GENERIC_REVERT_TABLES.has(r.resourceType) && ['update', 'delete'].includes(r.action))) return allow('generic');
+  if (changes.length && changes.every(r => GENERIC_REVERT_TABLES.has(r.resourceType) && ['update', 'delete'].includes(r.action))) {
+    return operation.manager && changes.some(r => !r.branchId || !MANAGER_REVERT.has(r.resourceType + ':' + r.action))
+      ? deny(ADMIN_ONLY_REVERT) : allow('generic');
+  }
   if (changes.every(r => r.actorType === 'staff' && r.requestMethod === 'POST')) {
     const income = changes.find(r => r.resourceType === 'payments' && r.action === 'create');
     const values = income?.newValues as { type?: string; receipt_no?: string } | null;
@@ -30,7 +38,7 @@ export function revertMode(changes: Change[], operation: { legacy: boolean; reve
 
 type Conflict = { resourceType: string; resourceId: string | null; fields: string[] };
 export class RevertError extends Error {
-  constructor(readonly status: 400 | 404 | 409, message: string, readonly conflicts: Conflict[] = []) { super(message); }
+  constructor(readonly status: 400 | 403 | 404 | 409, message: string, readonly conflicts: Conflict[] = []) { super(message); }
 }
 function conflict(row: Change, fields: string[] = []): never {
   throw new RevertError(409, '資料已變更或違反資料表限制', [{ resourceType: row.resourceType, resourceId: row.resourceId, fields }]);
