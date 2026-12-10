@@ -347,7 +347,7 @@ app.post(
     }
 
     // Create plan
-    const [plan] = await db
+    const [plan] = await db.transaction(async tx => tx
       .insert(lessonPlans)
       .values({
         coachId: coach.id,
@@ -364,7 +364,7 @@ app.post(
         sessionId: data.session_id,
         tenantId: coach.tenantId || null,
       })
-      .returning(PLAN_RETURNING_SELECT);
+      .returning(PLAN_RETURNING_SELECT));
 
     return c.json({
       success: true,
@@ -424,7 +424,7 @@ app.patch(
     if (data.session_id !== undefined) updateData.sessionId = data.session_id;
 
     // Atomic update with coach ownership check
-    const [updatedPlan] = await db
+    const [updatedPlan] = await db.transaction(async tx => tx
       .update(lessonPlans)
       .set(updateData)
       .where(
@@ -433,7 +433,7 @@ app.patch(
           eq(lessonPlans.coachId, coach.id)
         )
       )
-      .returning(ID_RETURNING_SELECT);
+      .returning(ID_RETURNING_SELECT));
 
     if (!updatedPlan) {
       return c.json({
@@ -459,7 +459,7 @@ app.delete('/:id', async (c) => {
   const { id } = c.req.param();
 
   // Atomic delete with ownership check
-  const [deletedPlan] = await db
+  const [deletedPlan] = await db.transaction(async tx => tx
     .delete(lessonPlans)
     .where(
       and(
@@ -467,7 +467,7 @@ app.delete('/:id', async (c) => {
         eq(lessonPlans.coachId, coach.id)
       )
     )
-    .returning(ID_RETURNING_SELECT);
+    .returning(ID_RETURNING_SELECT));
 
   if (!deletedPlan) {
     return c.json({
@@ -539,7 +539,7 @@ app.post(
     }
 
     // Create copy
-    const [newPlan] = await db
+    const [newPlan] = await db.transaction(async tx => tx
       .insert(lessonPlans)
       .values({
         coachId: coach.id,
@@ -556,7 +556,7 @@ app.post(
         sessionId: session_id || null,
         tenantId: coach.tenantId || null,
       })
-      .returning(PLAN_RETURNING_SELECT);
+      .returning(PLAN_RETURNING_SELECT));
 
     return c.json({
       success: true,
