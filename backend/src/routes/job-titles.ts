@@ -3,7 +3,7 @@ import { outranksActor } from '../services/account-protection.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, jobTitles } from '../db/index.js';
+import { db, employees, jobTitles } from '../db/index.js';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -127,6 +127,8 @@ app.delete('/:id', requireRole('admin', 'manager'), async (c) => {
     const [existing] = await tx.select(JOB_TITLE_SELECT).from(jobTitles).where(where).for('update');
     if (!existing) return c.json({ success: false, error: '職稱不存在' }, 404);
     if (await outranksActor(tx, c.get('user')!, tenantId, { title: existing })) return c.json(higherTitleError, 403);
+    const [employee] = await tx.select({ id: employees.id }).from(employees).where(eq(employees.jobTitleId, id)).limit(1);
+    if (employee) return c.json({ success: false, error: '仍有員工使用此職稱，無法刪除' }, 400);
     await tx.delete(jobTitles).where(where);
     return c.json({ success: true, message: '職稱已刪除' });
   });

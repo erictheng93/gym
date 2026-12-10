@@ -218,6 +218,13 @@ describe('Permission self-escalation', () => {
     const [row] = await db.select().from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
     expect(row.permissionsConfig).not.toEqual(GRANT_ALL);
   });
+  it('refuses to delete a title assigned to an employee', async () => {
+    await newEmployee('INUSE001', subordinateTitleId);
+    const response = await authRequest(`/api/job-titles/${subordinateTitleId}`, { method: 'DELETE', token: managerToken });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ success: false, error: '仍有員工使用此職稱，無法刪除' });
+  });
+
   it('lets managers manage titles within their current authority', async () => {
     const post = (body: object, token = managerToken) => authRequest('/api/job-titles', { method: 'POST', token, body: JSON.stringify(body) });
     const path = (id: string) => `/api/job-titles/${id}`;
