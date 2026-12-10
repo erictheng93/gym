@@ -318,32 +318,32 @@ async function syncAllReportsToBigQuery() {
   try {
     console.log('開始同步報表資料到 BigQuery...');
 
-    // 從 Directus API 獲取報表資料
-    const baseURL = process.env.DIRECTUS_URL || 'http://localhost:8055';
+    // 從後端 API 獲取報表資料（需帶員工登入憑證）
+    const baseURL = process.env.API_URL || 'http://localhost:8056';
 
     // 營收報表
-    const revenueResponse = await fetch(`${baseURL}/gym/reports/revenue`);
+    const revenueResponse = await fetch(`${baseURL}/api/reports/revenue`);
     const revenueData = await revenueResponse.json();
     if (revenueData.success && revenueData.data.length > 0) {
       await uploadRevenueData(revenueData.data);
     }
 
     // 會員成長報表
-    const growthResponse = await fetch(`${baseURL}/gym/reports/member-growth`);
+    const growthResponse = await fetch(`${baseURL}/api/reports/member-growth`);
     const growthData = await growthResponse.json();
     if (growthData.success && growthData.data.length > 0) {
       await uploadMemberGrowthData(growthData.data);
     }
 
     // 合約到期提醒
-    const expiryResponse = await fetch(`${baseURL}/gym/reports/contract-expiry?days_ahead=90`);
+    const expiryResponse = await fetch(`${baseURL}/api/reports/contract-expiry?days_ahead=90`);
     const expiryData = await expiryResponse.json();
     if (expiryData.success && expiryData.data.length > 0) {
       await uploadContractExpiryData(expiryData.data);
     }
 
     // 會員活躍度報表
-    const activityResponse = await fetch(`${baseURL}/gym/reports/member-activity`);
+    const activityResponse = await fetch(`${baseURL}/api/reports/member-activity`);
     const activityData = await activityResponse.json();
     if (activityData.success && activityData.data.length > 0) {
       await uploadMemberActivityData(activityData.data);

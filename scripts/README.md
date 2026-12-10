@@ -20,17 +20,3 @@ Requires `bun` on PATH. Manual run:
 ```bash
 echo '{"tool_input":{"file_path":"/abs/path/to/backend/src/foo.ts"}}' | bash scripts/check.sh
 ```
-
-## Legacy Directus-era scripts (obsolete)
-
-> The backend is now Hono.js + Drizzle on port 8056. Directus and `backend/src/hooks` were removed, so the scripts
-> below no longer work against the current stack. They are kept for reference only; do not use them for testing.
-> Use `cd backend && bun run test` and `cd frontend && bun run test:e2e` instead.
-
-| Command (`cd scripts && bun install`) | File | Original purpose |
-|---------|------|-------------|
-| `bun run test:api` | `test-directus-api.ts` | Directus API connectivity (health, login, members) |
-| `bun run test:hooks` | `test-hooks-api.ts` | Directus business-logic hooks via API (pause extension, class deduction, resume, member status) |
-| `bun run test:hooks:db` | `test-hooks-functionality.ts` | Hooks verified by querying the DB through Docker, Directus extension loading |
-
-The `package.json` scripts still invoke them via `tsx`.
