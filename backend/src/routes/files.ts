@@ -286,14 +286,14 @@ app.post('/', async (c) => {
 
   // Update title and description if provided
   if (title || description) {
-    await db
+    await db.transaction(async tx => tx
       .update(files)
       .set({
         title,
         description,
         updatedAt: new Date(),
       })
-      .where(and(eq(files.id, result.id), eq(files.tenantId, tenantId)));
+      .where(and(eq(files.id, result.id), eq(files.tenantId, tenantId))));
   }
 
   return c.json({
@@ -318,7 +318,7 @@ app.patch('/:id', async (c) => {
     folder?: string;
   }>();
 
-  const [updated] = await db
+  const [updated] = await db.transaction(async tx => tx
     .update(files)
     .set({
       title: body.title,
@@ -332,7 +332,7 @@ app.patch('/:id', async (c) => {
         await fileScope(c)
       )
     )
-    .returning(FILE_RETURNING);
+    .returning(FILE_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '檔案不存在' }, 404);

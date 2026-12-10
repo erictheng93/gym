@@ -177,7 +177,7 @@ app.patch('/:id', zValidator('json', updateTenantSchema), async (c) => {
     updatedAt: new Date(),
   };
   try {
-    const [row] = await db.update(tenants).set(values).where(eq(tenants.id, id)).returning();
+    const [row] = await db.transaction(async tx => tx.update(tenants).set(values).where(eq(tenants.id, id)).returning());
     if (!row) return c.json({ success: false, error: '找不到租戶', message: '找不到租戶' }, 404);
     return c.json({ success: true, tenant: toListShape(row), data: row });
   } catch (error) {

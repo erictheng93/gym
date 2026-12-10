@@ -267,14 +267,14 @@ app.post('/:id/read', async (c) => {
   }
 
   const branchCondition = branchIds.length === 1 ? eq(notifications.branchId, branchIds[0]) : inArray(notifications.branchId, branchIds);
-  const [updated] = await db
+  const [updated] = await db.transaction(async tx => tx
     .update(notifications)
     .set({
       readAt: new Date(),
       updatedAt: new Date(),
     })
     .where(and(eq(notifications.id, id), branchCondition))
-    .returning(NOTIFICATION_ID_RETURNING);
+    .returning(NOTIFICATION_ID_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '通知不存在' }, 404);
@@ -320,14 +320,14 @@ app.post('/read-all', async (c) => {
   }
 
   // Direct atomic update
-  const updatedRows = await db
+  const updatedRows = await db.transaction(async tx => tx
     .update(notifications)
     .set({
       readAt: new Date(),
       updatedAt: new Date(),
     })
     .where(and(...conditions))
-    .returning(NOTIFICATION_ID_RETURNING);
+    .returning(NOTIFICATION_ID_RETURNING));
 
   return c.json({
     success: true,
@@ -345,10 +345,10 @@ app.delete('/:id', async (c) => {
   }
 
   const branchCondition = branchIds.length === 1 ? eq(notifications.branchId, branchIds[0]) : inArray(notifications.branchId, branchIds);
-  const [deleted] = await db
+  const [deleted] = await db.transaction(async tx => tx
     .delete(notifications)
     .where(and(eq(notifications.id, id), branchCondition))
-    .returning(NOTIFICATION_ID_RETURNING);
+    .returning(NOTIFICATION_ID_RETURNING));
 
   if (!deleted) {
     return c.json({ success: false, error: '通知不存在' }, 404);
