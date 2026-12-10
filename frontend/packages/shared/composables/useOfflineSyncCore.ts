@@ -365,16 +365,29 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
 
     // Remove a synced request and persist its dependents (temp id -> server id) in one
     // transaction, so a crash can neither re-send the create nor strand a temp id.
-    const commitSynced = async (id: string, dependents: QueuedRequest[]): Promise<void> => {
+    const commitSynced = async (id: string, serverId?: string): Promise<QueuedRequest[]> => {
       const db = await initDB(dbName)
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORES.queue, 'readwrite')
         const store = tx.objectStore(STORES.queue)
         store.delete(id)
-        for (const dependent of dependents) store.put(dependent)
+        const dependents: QueuedRequest[] = []
+        if (serverId) {
+          // Include mutations enqueued while the server was handling this request.
+          const read = store.getAll()
+          read.onsuccess = () => {
+            for (const queued of read.result as QueuedRequest[]) {
+              const rewritten = replaceTempId(queued, id, serverId)
+              if (rewritten) {
+                store.put(rewritten)
+                dependents.push(rewritten)
+              }
+            }
+          }
+        }
         tx.oncomplete = () => {
           pendingCount.value = Math.max(0, pendingCount.value - 1)
-          resolve()
+          resolve(dependents)
         }
         tx.onerror = () => reject(tx.error)
         tx.onabort = () => reject(tx.error)
@@ -414,7 +427,8 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
           }
 
           // The timestamp index already returns requests oldest first.
-          for (const [index, request] of pending.entries()) {
+          const batch = new Map(pending.map(request => [request.id, request] as const))
+          for (const request of batch.values()) {
             signal.throwIfAborted()
             if (terminalIds.has(request.id)) continue
             if (request.retryCount >= request.maxRetries) {
@@ -446,19 +460,10 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
               if (outcome.ok) {
                 // Later requests may reference this request's queue id as an offline temp id
                 const serverId = extractServerId(outcome.data)
-                const dependents: QueuedRequest[] = []
-                if (serverId) {
-                  for (let i = index + 1; i < pending.length; i++) {
-                    const later = pending[i]!
-                    if (later.retryCount >= later.maxRetries) continue
-                    const rewritten = replaceTempId(later, request.id, serverId)
-                    if (rewritten) {
-                      Object.assign(later, rewritten)
-                      dependents.push(later)
-                    }
-                  }
+                const dependents = await commitSynced(request.id, serverId)
+                for (const dependent of dependents) {
+                  if (batch.has(dependent.id)) batch.set(dependent.id, dependent)
                 }
-                await commitSynced(request.id, dependents)
                 result.synced++
               } else {
                 if (outcome.retryable) {
