@@ -338,6 +338,12 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
       return c.json({ success: false, error: '不可變更自己帳號連結的員工' }, 403);
     }
 
+    // Authorize the current owner even when the same edit also replaces the employee link.
+    if (data.email && existingUser.employeeId &&
+        await outranksActor(tx, currentUser, tenantId, { employeeId: existingUser.employeeId })) {
+      return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+    }
+
     // Validate and lock a new link before checking its authority.
     if (data.employeeId) {
       const [employee] = await tx
@@ -425,14 +431,23 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
     parallelism: 1,
   });
 
-  const [updated] = await db.update(users).set({
-    tokenVersion: sql`${users.tokenVersion} + 1`,
-    failedAttempts: 0,
-    lockedUntil: null,
-    passwordHash,
-    updatedAt: new Date(),
-  }).where(and(eq(users.id, id), tenantStaff(c))).returning({ id: users.id, email: users.email });
-  if (!updated) return c.json({ success: false, error: '使用者不存在' }, 404);
+  const updated = await db.transaction(async tx => {
+    const target = and(eq(users.id, id), tenantStaff(c));
+    const [account] = await tx.select({ employeeId: users.employeeId }).from(users).where(target).for('update');
+    if (!account) return c.json({ success: false, error: '使用者不存在' }, 404);
+    if (account.employeeId && await outranksActor(tx, c.get('user')!, tenantId, { employeeId: account.employeeId })) {
+      return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+    }
+    const [row] = await tx.update(users).set({
+      tokenVersion: sql`${users.tokenVersion} + 1`,
+      failedAttempts: 0,
+      lockedUntil: null,
+      passwordHash,
+      updatedAt: new Date(),
+    }).where(target).returning({ id: users.id, email: users.email });
+    return row ?? c.json({ success: false, error: '使用者不存在' }, 404);
+  });
+  if (updated instanceof Response) return updated;
   await invalidateAuthChecks();
   await invalidateUserSessions(id);
 

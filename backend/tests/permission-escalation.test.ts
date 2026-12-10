@@ -282,6 +282,34 @@ describe('Permission self-escalation', () => {
     expect((await patch(path, managerToken, { role: 'manager' })).status).toBe(403);
   });
 
+  it('allows credential changes for a peer manager and protects a higher-title account', async () => {
+    const [senior] = await db.insert(jobTitles).values({
+      code: 'CRED-SR', name: 'Senior', level: 9, tenantId: TEST_TENANT_ID,
+    }).returning();
+    const employeeId = await newEmployee('ESC005', senior.id);
+    const [target] = await db.insert(users).values({
+      tenantId: TEST_TENANT_ID, employeeId, role: 'manager', email: 'credential-owner@gym-nexus.test',
+    }).returning();
+    const path = `/api/users/${target.id}`;
+    const email = 'credential-update@gym-nexus.test';
+    const reset = () => authRequest(`${path}/reset-password`, {
+      method: 'POST', token: managerToken, body: JSON.stringify({ newPassword: PASSWORD }),
+    });
+
+    expect.soft((await reset()).status).toBe(403);
+    expect.soft((await patch(path, managerToken, { email })).status).toBe(403);
+    const juniorId = await newEmployee('ESC006', subordinateTitleId);
+    expect.soft((await patch(path, managerToken, { email, employeeId: juniorId })).status).toBe(403);
+    const [stored] = await db.select().from(users).where(eq(users.id, target.id));
+    expect(stored).toMatchObject({
+      employeeId, email: target.email, passwordHash: target.passwordHash, tokenVersion: target.tokenVersion,
+    });
+
+    await db.update(employees).set({ jobTitleId: TEST_JOB_TITLE_ID }).where(eq(employees.id, employeeId));
+    expect((await reset()).status).toBe(200);
+    expect((await patch(path, managerToken, { email })).status).toBe(200);
+  });
+
   it('protects a manager’s own employee link even when the new title is lower', async () => {
     const employeeId = await newEmployee('ESC004', subordinateTitleId);
     const res = await patch(`/api/users/${MANAGER_USER_ID}`, managerToken, { employeeId });
