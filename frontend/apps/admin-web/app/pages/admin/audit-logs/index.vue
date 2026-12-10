@@ -49,6 +49,19 @@ async function load(more = false) {
     if (request === listRequest) loading.value = false
   }
 }
+function filterActor(r: AuditOperation) {
+  if (!r.actor.id) return
+  filters.userId = r.actor.id
+  filters.actorType = r.actor.type ?? ''
+  void load()
+}
+function filterResource(c: AuditChange) {
+  if (!c.resourceId) return
+  filters.resourceId = c.resourceId
+  filters.resourceType = c.resourceType
+  drawer.value = false
+  void load()
+}
 async function open(id: string) {
   const request = ++detailRequest
   drawer.value = true
@@ -105,7 +118,10 @@ onMounted(() => { void fetchBranches(true); void load() })
     <div class="card records">
       <table><thead><tr><th>時間</th><th>操作人</th><th>動作</th><th>狀態</th></tr></thead>
         <tbody><tr v-for="r in rows" :key="r.operationId" @click="open(r.operationId)">
-          <td>{{ time.format(new Date(r.at)) }}</td><td>{{ actor(r) }}</td>
+          <td>{{ time.format(new Date(r.at)) }}</td><td>
+            <button v-if="r.actor.id" class="record-link" :aria-label="'篩選操作人 ' + actor(r)" @click.stop="filterActor(r)">{{ actor(r) }}</button>
+            <span v-else>{{ actor(r) }}</span>
+          </td>
           <td><button class="record-link">{{ r.summary }}</button></td><td>{{ r.reverted ? '已還原' : '—' }}</td>
         </tr></tbody>
       </table>
@@ -120,7 +136,8 @@ onMounted(() => { void fetchBranches(true); void load() })
         <h3>{{ detail.operation.summary }}</h3>
         <p>{{ actor(detail.operation) }} · {{ time.format(new Date(detail.operation.at)) }} <span v-if="detail.operation.ipAddress">· {{ detail.operation.ipAddress }}</span></p>
         <section v-for="c in detail.changes" :key="c.id">
-          <h4>{{ actionLabels[c.action] ?? c.action }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4><small>{{ c.resourceId }}</small>
+          <h4>{{ actionLabels[c.action] ?? c.action }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4>
+          <button v-if="c.resourceId" class="record-link" @click="filterResource(c)">篩選此筆資料 · {{ c.resourceId }}</button>
           <table v-if="keys(c).length"><thead><tr><th>欄位</th><th>原本</th><th>改為</th></tr></thead><tbody>
             <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td>{{ value(c.oldValues?.[k]) }}</td><td>{{ value(c.newValues?.[k]) }}</td></tr>
           </tbody></table>

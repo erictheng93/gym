@@ -122,6 +122,7 @@
 
 主要由 HQ 或系統管理員使用。
 
+- **操作紀錄** (`/admin/audit-logs`)：管理員與店長可查詢授權範圍內的操作。預設最近 30 天，最長 92 天。點操作人可篩選其紀錄；開啟明細後可依該筆資料篩選。可還原的操作會先顯示變更預覽，確認時須填寫原因。
 - **使用者管理** (`/admin/users`, `/admin/users/new`, `/admin/users/[userId]`)
 - **角色權限** (`/admin/roles`)
 - **品牌設定** (`/admin/branding`)
@@ -131,7 +132,7 @@
 - **租戶管理** (`/admin/tenants`, `/admin/tenants/new`, `/admin/tenants/[tenantId]`)：租戶列表與配額
 - **戰情室** (`/dashboard/war-room`)：即時營運總覽
 
-> 審計日誌、SaaS 訂閱與帳單目前沒有前端頁面（`/admin/audit-logs`、`/admin/subscriptions`、`/admin/invoices` 不存在）。
+> SaaS 訂閱與帳單目前沒有前端頁面（`/admin/subscriptions`、`/admin/invoices` 不存在）。
 
 ## 4. 共用元件 (Components)
 

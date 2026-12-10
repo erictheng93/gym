@@ -88,3 +88,24 @@ it('previews successive changes to the same field in undo order', async () => {
   await w.findAll('button').find(b=>b.text().includes('還原此操作'))!.trigger('click')
   expect(w.findAll('[role=dialog]').at(-1)!.text()).toMatch(/0933.*0922.*0922.*0911/s)
 })
+
+it('filters by the selected actor and resource without copying identifiers', async () => {
+  const selected = { ...row, actor: { ...row.actor, id: 'staff-id' } }
+  const result = { data: [selected], nextCursor: 'older' }
+  fetcher.mockReset().mockResolvedValueOnce(result)
+  const w = await page()
+  fetcher.mockResolvedValueOnce(result)
+  await w.get('button[aria-label^="篩選操作人"]').trigger('click')
+  await flushPromises()
+  expect(fetcher.mock.lastCall?.[1].query).toMatchObject({ userId: 'staff-id', actorType: 'staff' })
+  expect(w.find('[role=dialog]').exists()).toBe(false)
+  fetcher.mockResolvedValueOnce(structuredClone(detail))
+  await w.findAll('button').find(b => b.text() === row.summary)!.trigger('click')
+  await flushPromises()
+  fetcher.mockResolvedValueOnce({ data: [], nextCursor: null })
+  await w.findAll('button').find(b => b.text().includes('篩選此筆資料'))!.trigger('click')
+  await flushPromises()
+  expect(fetcher.mock.lastCall?.[1].query).toMatchObject({ resourceType: 'members', resourceId: 'm', userId: 'staff-id' })
+  expect(fetcher.mock.lastCall?.[1].query).not.toHaveProperty('cursor')
+  expect(w.find('[role=dialog]').exists()).toBe(false)
+})

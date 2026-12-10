@@ -15,5 +15,15 @@ export const resourceLabels: Record<string, string> = {
 export const fieldLabels: Record<string, string> = {
   id: '編號', full_name: '姓名', phone: '電話', birthday: '生日', birth_date: '生日', email: '電子郵件',
   status: '狀態', name: '名稱', amount: '金額', payment_date: '付款日期', end_date: '結束日',
-  branch_id: '分店編號', tenant_id: '租戶編號', max_capacity: '名額', notes: '備註'
+  branch_id: '分店編號', tenant_id: '租戶編號', max_capacity: '名額', notes: '備註',
+  created_at: '建立時間', updated_at: '更新時間', created_by: '建立人員編號',
+  token_version: '登入憑證版本', member_code: '會員代碼', normalized_phone: '標準化電話', gender: '性別', id_number: '身分證字號',
+  address: '地址', emergency_contact: '緊急聯絡人', emergency_phone: '緊急聯絡電話',
+  sales_person_id: '業務人員編號', join_date: '入會日期', tags: '標籤', avatar: '頭像', height: '身高',
+  contract_no: '合約號碼', member_id: '會員編號', plan_id: '方案編號', sign_date: '簽約日期',
+  start_date: '開始日期', original_end_date: '原訂結束日', remaining_counts: '剩餘堂數',
+  total_amount: '合約總額', paid_amount: '已付金額', payment_status: '付款狀態',
+  digital_signature: '電子簽名', contract_pdf: '合約 PDF', transferred_from_contract_id: '轉入來源合約編號',
+  terms_accepted: '已同意條款', contract_id: '合約編號', payment_method: '付款方式',
+  type: '類型', receipt_no: '收據號碼'
 }
