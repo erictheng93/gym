@@ -1,0 +1,72 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { and, eq, gte, inArray } from 'drizzle-orm';
+import { db, coachAvailability, employees, jobTitles, members, ptSessions } from '../db/index.js';
+import { memberAuthMiddleware, requireMember, rateLimiter, type MemberVariables } from '../middleware/index.js';
+import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
+import { bookPtSession, cancelPtSession, openSlots } from '../services/personal-training.js';
+import { getSystemSettings } from '../services/system-settings.js';
+import { addDays, localToday } from '../utils/report-dates.js';
+import { zValidator } from '../utils/member-validator.js';
+
+const app = new Hono<{ Variables: MemberVariables }>();
+app.use('*', memberAuthMiddleware, requireMember);
+
+function availableCoaches(member: { id: string; tenantId: string }, coachId?: string) {
+  return db.selectDistinct({ id: employees.id, name: employees.fullName }).from(employees)
+    .innerJoin(members, and(eq(members.id, member.id), eq(members.tenantId, employees.tenantId), eq(members.branchId, employees.branchId)))
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+    .innerJoin(coachAvailability, and(eq(coachAvailability.coachId, employees.id), eq(coachAvailability.tenantId, employees.tenantId)))
+    .where(and(eq(employees.status, 'ACTIVE'), eq(employees.tenantId, member.tenantId),
+      inArray(jobTitles.code, COACH_JOB_TITLES), coachId ? eq(employees.id, coachId) : undefined))
+    .orderBy(employees.fullName, employees.id);
+}
+
+app.get('/coaches', async c => c.json({ success: true, data: await availableCoaches(c.get('member')!) }));
+
+const slotRange = z.object({ from: z.iso.date(), to: z.iso.date() }).refine(
+  q => q.to >= q.from && Date.parse(q.to) - Date.parse(q.from) <= 13 * 86_400_000,
+  '一次最多查詢連續 14 天',
+);
+app.get('/coaches/:coachId/slots', zValidator('param', z.object({ coachId: z.uuid() })), zValidator('query', slotRange), async c => {
+  const member = c.get('member')!;
+  const { coachId } = c.req.valid('param');
+  if (!(await availableCoaches(member, coachId)).length) return c.json({ success: false, error: '找不到可預約的教練' }, 404);
+  const slots = await openSlots(db, { coachId, tenantId: member.tenantId, ...c.req.valid('query') });
+  return c.json({ success: true, data: slots });
+});
+
+app.get('/sessions', async c => {
+  const member = c.get('member')!;
+  const [{ bookingSettings }, sessions] = await Promise.all([
+    getSystemSettings(member.tenantId),
+    db.select({ id: ptSessions.id, coachName: employees.fullName, sessionDate: ptSessions.sessionDate,
+      startTime: ptSessions.startTime, endTime: ptSessions.endTime, status: ptSessions.status, createdAt: ptSessions.createdAt,
+    }).from(ptSessions).innerJoin(employees, eq(employees.id, ptSessions.coachId))
+      .where(and(eq(ptSessions.memberId, member.id), eq(ptSessions.tenantId, member.tenantId), gte(ptSessions.sessionDate, addDays(localToday(), -30))))
+      .orderBy(ptSessions.sessionDate, ptSessions.startTime),
+  ]);
+  return c.json({ success: true, data: sessions.map(s => ({ ...s, cancelBeforeHours: bookingSettings.cancelBeforeHours })) });
+});
+
+app.post('/sessions', rateLimiter({ windowMs: 60_000, max: 10, keyGenerator: c => c.get('member').id }),
+  zValidator('json', z.object({ coachId: z.uuid(), sessionDate: z.iso.date(), startTime: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/),
+    contractId: z.uuid().optional() })), async c => {
+    const member = c.get('member')!;
+    const result = await db.transaction(tx => bookPtSession(tx, {
+      ...c.req.valid('json'), tenantId: member.tenantId, memberId: member.id, bookedBy: 'MEMBER',
+    }));
+    if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
+    return c.json({ success: true, data: { id: result.session.id } }, 201);
+  });
+
+app.post('/sessions/:id/cancel', zValidator('param', z.object({ id: z.uuid() })), async c => {
+  const member = c.get('member')!;
+  const result = await db.transaction(tx => cancelPtSession(tx, c.req.valid('param').id, {
+    by: 'MEMBER', actorId: member.id, enforceDeadline: true,
+  }));
+  if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
+  return c.json({ success: true, data: { id: result.session.id } });
+});
+
+export default app;

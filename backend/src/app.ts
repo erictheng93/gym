@@ -60,6 +60,7 @@ import memberIssuesRoutes from './routes/member-issues.js';
 import memberPaymentsRoutes from './routes/member-payments.js';
 import memberContractsRoutes from './routes/member-contracts.js';
 import memberClassesRoutes from './routes/member-classes.js';
+import memberPtRoutes from './routes/member-pt.js';
 import memberBookingsRoutes from './routes/member-bookings.js';
 
 // Coach-App routes
@@ -269,6 +270,7 @@ app.route('/api/member/issues', memberIssuesRoutes);
 app.route('/api/member/payments', memberPaymentsRoutes);
 app.route('/api/member/contracts', memberContractsRoutes);
 app.route('/api/member/classes', memberClassesRoutes);
+app.route('/api/member/pt', memberPtRoutes);
 app.route('/api/member/bookings', memberBookingsRoutes);
 app.route('/api/member', memberProfileRoutes);
 

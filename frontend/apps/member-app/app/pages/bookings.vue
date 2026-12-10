@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { isBookableContract } from '../composables/useMemberContracts'
 import type { ClassSession } from '~/composables/useClasses'
+import { toPtBooking } from '../composables/useMemberPt'
+import { extractErrorMessage } from '../utils/apiHelpers'
 import { bookingEndTime, type Booking } from '../composables/useBookings'
 import type { ReviewEligibility } from '~/composables/useReviews'
 import { formatDateWithDay } from '@gym-nexus/shared'
@@ -14,8 +16,8 @@ const { member } = useMemberAuth()
 const groupClassesEnabled = computed(() => member.value?.group_classes_enabled === true)
 const { upcomingSessions, fetchUpcomingSessions, isLoading: classesLoading } = useClasses()
 const {
-  upcomingBookings,
-  pastBookings,
+  upcomingBookings: upcomingGroupBookings,
+  pastBookings: pastGroupBookings,
   fetchMyBookings,
   refreshBookingTimes,
   bookSession,
@@ -23,15 +25,39 @@ const {
   hasBookedSession,
   isLoading: bookingsLoading
 } = useBookings()
+const pt = useMemberPt()
+const ptAvailabilityRevision = ref(0)
+const ptBookings = ref<Booking[]>([])
+const ptListError = ref('')
+const now = ref(Date.now())
+const byStart = (a: Booking, b: Booking) => (a.session_date + ' ' + a.start_time).localeCompare(b.session_date + ' ' + b.start_time)
+const upcomingPt = (b: Booking) => b.booking_status === 'CONFIRMED' && bookingEndTime(b) > now.value
+const upcomingBookings = computed(() => [...upcomingGroupBookings.value, ...ptBookings.value.filter(upcomingPt)].sort(byStart))
+const pastBookings = computed(() => [...pastGroupBookings.value, ...ptBookings.value.filter(b => !upcomingPt(b))].sort((a, b) => byStart(b, a)))
+let latestList = 0
+async function loadPtBookings() {
+  const version = ++latestList
+  const owner = member.value?.id
+  if (!owner) return
+  try {
+    const rows = await pt.sessions()
+    if (version !== latestList || member.value?.id !== owner) return
+    ptBookings.value = rows.map(s => toPtBooking(s, owner))
+    ptListError.value = ''
+  } catch (cause) {
+    if (version === latestList && member.value?.id === owner) ptListError.value = extractErrorMessage(cause, '無法載入教練課預約')
+  }
+}
 const { contracts, fetchContracts } = useMemberContracts()
 const { checkEligibility } = useReviews()
 const { lastSyncAt } = useOfflineSync()
 watch(lastSyncAt, () => fetchMyBookings())
 
 // State
-const activeTab = ref<'schedule' | 'my-bookings'>(groupClassesEnabled.value ? 'schedule' : 'my-bookings')
+const activeTab = ref<'schedule' | 'my-bookings'>('my-bookings')
 const selectedSession = ref<ClassSession | null>(null)
 const selectedContract = ref('')
+const refreshCredits = () => fetchContracts().catch(() => { error.value = '無法更新可預約堂數，請重新整理。' })
 const contractsReady = ref(false)
 const eligibleContracts = computed(() => {
   if (!contractsReady.value) return []
@@ -46,11 +72,20 @@ const isProcessing = ref(false)
 const error = ref('')
 const successMessage = ref('')
 let endTimer: ReturnType<typeof setTimeout> | undefined
-watch(upcomingBookings, rows => {
+function refreshTimes() {
+  now.value = Date.now()
+  refreshBookingTimes()
+}
+watch([upcomingBookings, now], ([rows]) => {
   clearTimeout(endTimer)
   if (!import.meta.client || !rows.length) return
-  const next = Math.min(...rows.map(bookingEndTime))
-  if (Number.isFinite(next)) endTimer = setTimeout(refreshBookingTimes, Math.min(Math.max(0, next - Date.now()), 2_147_483_647))
+  const deadlines = rows.flatMap(row => {
+    const end = bookingEndTime(row)
+    const start = Date.parse(row.session_date + 'T' + row.start_time + '+08:00')
+    return [end, start - (row.cancel_before_hours ?? 0) * 3600_000 + 1]
+  })
+  const next = Math.min(...deadlines.filter(t => t > now.value))
+  if (Number.isFinite(next)) endTimer = setTimeout(refreshTimes, Math.min(Math.max(0, next - Date.now()), 2_147_483_647))
 })
 let successTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -67,7 +102,7 @@ const setSuccessMessage = (msg: string) => {
 
 onBeforeUnmount(() => {
   clearTimeout(endTimer)
-  document.removeEventListener('visibilitychange', refreshBookingTimes)
+  document.removeEventListener('visibilitychange', refreshTimes)
   if (successTimer) {
     clearTimeout(successTimer)
     successTimer = null
@@ -102,11 +137,12 @@ watch([scheduleStart, showAllBranches, groupClassesEnabled], loadGroupSchedule)
 
 // Fetch data on mount
 onMounted(async () => {
-  refreshBookingTimes()
-  document.addEventListener('visibilitychange', refreshBookingTimes)
+  refreshTimes()
+  document.addEventListener('visibilitychange', refreshTimes)
   await Promise.all([
     loadGroupSchedule(),
-    fetchMyBookings()
+    fetchMyBookings(),
+    loadPtBookings()
   ])
 })
 
@@ -142,7 +178,7 @@ const handleBook = async () => {
     )
 
     // Refresh sessions to update counts
-    await loadGroupSchedule()
+    await Promise.all([loadGroupSchedule(), refreshCredits()])
   } else {
     error.value = result.message
   }
@@ -164,6 +200,22 @@ const confirmCancel = async () => {
   isProcessing.value = true
   error.value = ''
 
+  if (bookingToCancel.value.kind === 'pt') {
+    try {
+      await pt.cancel(bookingToCancel.value.id)
+      showCancelConfirm.value = false
+      bookingToCancel.value = null
+      ptAvailabilityRevision.value++
+      setSuccessMessage('教練課預約已取消')
+      await Promise.all([loadPtBookings(), refreshCredits()])
+    } catch (cause) {
+      error.value = extractErrorMessage(cause, '取消失敗')
+    } finally {
+      isProcessing.value = false
+    }
+    return
+  }
+
   const result = await cancelBooking(bookingToCancel.value.id)
 
   if (result.success) {
@@ -174,7 +226,7 @@ const confirmCancel = async () => {
     // Refresh data
     await Promise.all([
       loadGroupSchedule(),
-      fetchMyBookings()
+      fetchMyBookings(), refreshCredits()
     ])
   } else {
     error.value = result.message
@@ -248,7 +300,11 @@ const capPercent = computed(() => capacity.value ? Math.round((1 - spotsLeft.val
 // 剩餘 <= 20% 轉橘色警示
 const capLow = computed(() => !capacity.value || spotsLeft.value / capacity.value <= 0.2)
 
-const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
+async function onPtBooked() {
+  activeTab.value = 'my-bookings'
+  setSuccessMessage('教練課預約成功')
+  await Promise.all([loadPtBookings(), refreshCredits()])
+}
 </script>
 
 <template>
@@ -261,6 +317,8 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
         {{ successMessage }}
       </div>
     </Transition>
+
+    <MemberPtBooking :availability-revision="ptAvailabilityRevision" @booked="onPtBooked" />
 
     <div class="segmented sb rise" style="--i:1" role="tablist">
       <button v-if="groupClassesEnabled" type="button" role="tab" :aria-selected="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
@@ -284,6 +342,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
     </div>
 
     <div v-else class="tab-content">
+      <p v-if="ptListError" class="alert alert--error" role="alert">{{ ptListError }}</p>
       <template v-if="upcomingBookings.length > 0">
         <div class="sec"><h2>即將到來</h2><span class="footnote">{{ upcomingBookings.length }} 筆</span></div>
         <div class="bks">
@@ -291,6 +350,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
             v-for="booking in upcomingBookings"
             :key="booking.id"
             :booking="booking"
+            :now="now"
             @cancel="startCancel(booking)"
           />
         </div>
@@ -305,9 +365,10 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
         <div class="sec"><h2>歷史紀錄</h2><span class="footnote">{{ pastBookings.length }} 筆</span></div>
         <div class="bks">
           <BookingCard
-            v-for="booking in displayedPastBookings"
+            v-for="booking in pastBookings"
             :key="booking.id"
             :booking="booking"
+            :now="now"
             @cancel="startCancel(booking)"
             @review="handleReview(booking)"
           />

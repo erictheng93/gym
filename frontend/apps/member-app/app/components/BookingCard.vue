@@ -3,6 +3,7 @@ import type { Booking } from '~/composables/useBookings'
 
 const props = defineProps<{
   booking: Booking
+  now?: number
 }>()
 
 const emit = defineEmits<{
@@ -52,14 +53,14 @@ const room = computed(() =>
 
 const formattedDate = computed(() => formatBookingDate(sessionDate.value))
 
-const showCancel = computed(() => canCancel(props.booking))
+const showCancel = computed(() => canCancel(props.booking, props.now))
 
 const isWaitlisted = computed(() => props.booking.booking_status === 'WAITLISTED')
 const waitlistPosition = computed(() => props.booking.waitlist_position || 0)
 
 // Check if review button should be shown (ATTENDED status, within 7 days)
 const canShowReview = computed(() => {
-  if (props.booking.booking_status !== 'ATTENDED') return false
+  if (props.booking.kind === 'pt' || props.booking.booking_status !== 'ATTENDED') return false
 
   const sessionDateValue = sessionDate.value
   if (!sessionDateValue) return false
@@ -80,8 +81,8 @@ const dateParts = computed(() => {
   const d = new Date(`${sessionDate.value.slice(0, 10)}T00:00:00+08:00`)
   if (Number.isNaN(d.getTime())) return null
   return {
-    month: `${d.getMonth() + 1}月`,
-    day: d.getDate(),
+    month: `${Number(sessionDate.value.slice(5, 7))}月`,
+    day: Number(sessionDate.value.slice(8, 10)),
     weekday: new Intl.DateTimeFormat('zh-TW', { weekday: 'short', timeZone: 'Asia/Taipei' }).format(d)
   }
 })
@@ -99,7 +100,7 @@ const badgeClass = computed(() => ({
 <template>
   <article
     class="card bk"
-    :class="{ past: !upcoming, cancelled: booking.booking_status === 'CANCELLED', nofoot: !showCancel && !canShowReview }"
+    :class="{ past: !upcoming, cancelled: booking.booking_status === 'CANCELLED', nofoot: !upcoming && !canShowReview }"
     role="button"
     tabindex="0"
     :aria-label="`${className}，${formattedDate} ${startTime} 至 ${endTime}，狀態：${getStatusLabel(booking.booking_status)}`"
@@ -116,7 +117,7 @@ const badgeClass = computed(() => ({
 
       <div class="bk__main">
         <div class="bk__top">
-          <h3 class="bk__name">{{ className }}</h3>
+          <h3 class="bk__name">{{ booking.kind === 'pt' ? className : '團課 · ' + className }}</h3>
           <span class="badge badge--dot" :class="badgeClass" role="status">
             {{ getStatusLabel(booking.booking_status) }}
             <template v-if="isWaitlisted && waitlistPosition"> #{{ waitlistPosition }}</template>
@@ -135,16 +136,17 @@ const badgeClass = computed(() => ({
           </span>
         </div>
 
-        <p v-if="upcoming && !showCancel" class="wl">本館須於課前 {{ booking.cancel_before_hours }} 小時取消正式預約。</p>
+        <p v-if="upcoming && !showCancel" class="wl">{{ booking.cancel_before_hours ? `本館須於課前 ${booking.cancel_before_hours} 小時取消正式預約。` : '已超過可取消的時間。' }}</p>
         <p v-if="isWaitlisted && waitlistPosition" class="wl" data-testid="waitlist-position">
           候補第 {{ waitlistPosition }} 位<template v-if="waitlistTotal >= waitlistPosition">，共 {{ waitlistTotal }} 人候補</template>
         </p>
       </div>
     </div>
 
-    <div v-if="showCancel || canShowReview" class="bk__foot">
+    <div v-if="upcoming || canShowReview" class="bk__foot">
       <button
-        v-if="showCancel"
+        v-if="upcoming"
+        :disabled="!showCancel"
         type="button"
         class="btn btn-tinted-gray"
         :aria-label="`取消 ${className} 預約`"
