@@ -1,0 +1,87 @@
+<script setup lang="ts">
+import { useCoachPt, type CoachWeeklyHours } from '~/composables/useCoachPt'
+
+definePageMeta({ middleware: 'auth' })
+const pt = useCoachPt()
+const toast = useToast()
+const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
+const times = Array.from({ length: 49 }, (_, i) => String(Math.floor(i / 2)).padStart(2, '0') + (i % 2 ? ':30' : ':00'))
+const weekly = ref<CoachWeeklyHours[]>([])
+const timeOff = ref<string[]>([])
+const offDate = ref('')
+const ready = ref(false)
+const busy = ref(false)
+const message = ref('')
+
+async function load() {
+  message.value = ''
+  try {
+    const data = await pt.availability()
+    weekly.value = data.weekly
+    timeOff.value = data.timeOff
+    ready.value = true
+  } catch { message.value = '無法載入教練時段，請重試。' }
+}
+async function save(action: () => Promise<unknown>, done: () => void) {
+  busy.value = true
+  message.value = ''
+  try {
+    await action()
+    done()
+  } catch (e) { message.value = (e as { data?: { error?: string } }).data?.error || '儲存失敗，請重試。' }
+  finally { busy.value = false }
+}
+function addOff() {
+  const date = offDate.value
+  return save(() => pt.addDayOff(date), () => {
+    timeOff.value = [...new Set([...timeOff.value, date])].sort()
+    offDate.value = ''
+  })
+}
+function removeOff(date: string) {
+  return save(() => pt.removeDayOff(date), () => { timeOff.value = timeOff.value.filter(d => d !== date) })
+}
+onMounted(load)
+</script>
+
+<template>
+  <main class="page--mobile pt-hours">
+    <h1>教練可預約時段</h1>
+    <p v-if="message" role="alert">{{ message }}</p>
+    <button v-if="!ready && message" class="btn btn-secondary" @click="load">重新載入</button>
+    <template v-if="ready">
+      <form class="card card-pad" @submit.prevent="save(() => pt.saveHours(weekly), () => toast.success('已儲存每週時段'))">
+        <h2>每週固定時段</h2>
+        <fieldset v-for="(day, dayOfWeek) in days" :key="day" :disabled="busy">
+          <legend>{{ day }}</legend>
+          <div v-for="(hour, i) in weekly.filter(h => h.dayOfWeek === dayOfWeek)" :key="i" class="hours-row">
+            <select v-model="hour.startTime" :aria-label="day + '開始時間'"><option v-for="t in times.slice(0, -1)" :key="t">{{ t }}</option></select>
+            至
+            <select v-model="hour.endTime" :aria-label="day + '結束時間'"><option v-for="t in times.slice(1)" :key="t">{{ t }}</option></select>
+            <button type="button" class="btn btn-secondary btn-small" @click="weekly.splice(weekly.indexOf(hour), 1)">移除</button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-small" @click="weekly.push({ dayOfWeek, startTime: '09:00', endTime: '10:00' })">新增時段</button>
+        </fieldset>
+        <button class="btn btn-primary" :disabled="busy">儲存每週時段</button>
+      </form>
+      <section class="card card-pad">
+        <h2>不開放日</h2>
+        <form class="hours-row" @submit.prevent="addOff">
+          <input v-model="offDate" type="date" aria-label="不開放日期" required>
+          <button class="btn btn-secondary" :disabled="busy || !offDate">新增</button>
+        </form>
+        <div v-for="date in timeOff" :key="date" class="hours-row">
+          <time>{{ date }}</time><button class="btn btn-secondary btn-small" :disabled="busy" @click="removeOff(date)">恢復開放</button>
+        </div>
+      </section>
+    </template>
+  </main>
+</template>
+
+<style scoped>
+.pt-hours { display: grid; gap: 16px; }
+fieldset { border: 0; margin: 16px 0; padding: 0; }
+legend { font-weight: 600; margin-bottom: 6px; }
+.hours-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+select, input { min-height: 44px; padding: 6px; color: inherit; background: var(--color-bg-secondary); border-radius: var(--radius-md); }
+</style>

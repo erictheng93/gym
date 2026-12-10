@@ -56,6 +56,26 @@
         <div><small>指派日期</small><b>{{ formatDate(student.assigned_at) }}</b></div>
       </section>
 
+      <details class="card card-pad pt-book">
+        <summary>安排教練課</summary>
+        <form @submit.prevent="bookPt">
+          <label>上課日期<input v-model="ptDate" class="input" type="date" :min="taipeiDate.format(new Date())" :disabled="ptSaving" required></label>
+          <p v-if="slotsBusy" role="status">載入時段中…</p>
+          <p v-else-if="slotsError" role="alert">時段載入失敗。 <button type="button" class="btn btn-secondary" @click="loadSlots">重試</button></p>
+          <p v-else-if="ptDate && !slots.length">當天沒有可預約時段。</p>
+          <template v-if="slots.length">
+            <label>開始時間<select v-model="ptStart" class="input" required :disabled="ptSaving">
+              <option value="">選擇時段</option><option v-for="slot in slots" :key="slot">{{ slot }}</option>
+            </select></label>
+            <label>扣堂合約<select v-model="ptContract" class="input" :disabled="ptSaving">
+              <option value="">自動選擇</option>
+              <option v-for="c in ptContracts" :key="c.id" :value="c.id">{{ c.plan_name }} · {{ c.contract_no }} · 剩 {{ c.remaining_counts }} 堂</option>
+            </select></label>
+            <button class="btn btn-primary" :disabled="!ptStart || ptSaving">確認代訂</button>
+          </template>
+        </form>
+      </details>
+
       <div class="segmented seg-lg rise" style="--i: 4">
         <button v-for="tab in tabs" :key="tab.key" :aria-pressed="activeTab === tab.key" @click="activeTab = tab.key">
           {{ tab.label }}
@@ -245,6 +265,8 @@ const STUDENT_TABS = [
 </script>
 
 <script setup lang="ts">
+import { useCoachPt } from '~/composables/useCoachPt'
+import { taipeiDate } from '@gym-nexus/shared/utils'
 import { STUDENT_NOTE_TYPES, type StudentNote } from '~/types/coach'
 definePageMeta({
   middleware: 'auth',
@@ -257,6 +279,43 @@ const { detailError, getStudent, createNote } = useStudents()
 
 const loading = ref(true)
 const student = ref<Awaited<ReturnType<typeof getStudent>>>(null)
+
+const training = useCoachPt()
+const ptDate = ref('')
+const ptStart = ref('')
+const ptContract = ref('')
+const ptSaving = ref(false)
+const slotsBusy = ref(false)
+const slotsError = ref(false)
+const slots = ref<string[]>([])
+const ptContracts = computed(() => student.value?.contracts.filter(c => c.status === 'ACTIVE' && c.plan_type === 'COUNT_BASED' &&
+  c.start_date <= ptDate.value && ptDate.value <= c.end_date && (c.remaining_counts ?? 0) > 0))
+let slotRequest = 0
+async function loadSlots() {
+  const revision = ++slotRequest
+  ptStart.value = ''
+  ptContract.value = ''
+  slots.value = []
+  slotsBusy.value = !!ptDate.value
+  slotsError.value = false
+  if (!ptDate.value) return
+  try {
+    const result = await training.slots(ptDate.value)
+    if (revision === slotRequest) slots.value = result.map(s => s.startTime)
+  } catch { if (revision === slotRequest) slotsError.value = true }
+  finally { if (revision === slotRequest) slotsBusy.value = false }
+}
+watch(ptDate, loadSlots)
+async function bookPt() {
+  if (!student.value || !ptStart.value || ptSaving.value) return
+  ptSaving.value = true
+  try {
+    await training.book({ memberId: student.value.id, sessionDate: ptDate.value, startTime: ptStart.value,
+      ...(ptContract.value && { contractId: ptContract.value }) })
+    success('已安排教練課並通知學員')
+  } catch (e) { showError((e as { data?: { error?: string } }).data?.error || '代訂失敗，請重試。') }
+  finally { await loadSlots(); ptSaving.value = false }
+}
 
 const tabs = STUDENT_TABS
 const activeTab = ref('contracts')
@@ -364,6 +423,9 @@ onMounted(loadDetails)
 </script>
 
 <style scoped>
+.pt-book { margin: 16px 0; }
+.pt-book summary { font-weight: 600; cursor: pointer; }
+.pt-book form, .pt-book label { display: grid; gap: 8px; margin-top: 12px; }
 .back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }
 .state-box { display: flex; justify-content: center; padding: 80px 20px; }
 .muted { padding: 24px 0; text-align: center; color: var(--color-text-secondary); }
