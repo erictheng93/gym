@@ -222,7 +222,7 @@ export async function generateContractPdf(contractId: string, tenantId: string, 
 
   } catch (error) {
     console.error('[PDFService] Contract PDF error:', error);
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    return { success: false, error: 'PDF 產生失敗' };
   }
 }
 
@@ -485,7 +485,7 @@ export async function generateInvoicePdf(paymentId: string, tenantId: string, br
 
   } catch (error) {
     console.error('[PDFService] Invoice PDF error:', error);
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    return { success: false, error: 'PDF 產生失敗' };
   }
 }
 

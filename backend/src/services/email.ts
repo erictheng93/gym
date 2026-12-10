@@ -51,6 +51,18 @@ class EmailService {
     }
   }
 
+  async sendAccountChanged(to: string, change: 'password_reset' | 'email_changed'): Promise<boolean> {
+    const time = new Date().toLocaleString('sv-SE', {
+      timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+    const reset = change === 'password_reset';
+    const text = `管理人員於 ${time}（台北時間）${reset ? '重設了您的密碼' : '變更了您的登入信箱'}。若這不是您預期的操作，請立即聯絡場館管理員。`;
+    return this.send({
+      to, subject: `您的 Gym Nexus 帳號${reset ? '密碼已被重設' : '登入信箱已被變更'}`,
+      text, html: `<p>${text}</p>`,
+    });
+  }
+
   async sendWelcome(email: string, memberName: string, branchName: string): Promise<boolean> {
     return this.send({
       to: email,

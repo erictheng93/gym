@@ -87,7 +87,7 @@ export async function generateExcel(
 
   } catch (error) {
     console.error('[ExportService] Excel generation error:', error);
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    return { success: false, error: '匯出失敗' };
   }
 }
 
@@ -136,7 +136,7 @@ export function generateCsv(
 
   } catch (error) {
     console.error('[ExportService] CSV generation error:', error);
-    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    return { success: false, error: '匯出失敗' };
   }
 }
 

@@ -59,6 +59,7 @@ const COLUMNS = [
 </script>
 
 <script setup lang="ts">
+import { useStoreManager } from '~/composables/useStoreManager'
 import { exportList } from '~/utils/export-list'
 /**
  * 潛在客戶管理頁面
@@ -66,6 +67,8 @@ import { exportList } from '~/utils/export-list'
  * 支援篩選、批次操作、狀態管理
  */
 import { MESSAGES, PAGINATION, TIMING } from '~/constants'
+
+const { isStoreManager } = useStoreManager()
 
 definePageMeta({
   middleware: 'auth'
@@ -254,7 +257,7 @@ const confirmAssign = async () => {
           </svg>
           數據分析
         </NuxtLink>
-        <button type="button" class="btn btn-tinted-gray" @click="handleExport()">
+        <button v-if="isStoreManager" type="button" class="btn btn-tinted-gray" @click="handleExport()">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="7 10 12 15 17 10" />
@@ -324,9 +327,9 @@ const confirmAssign = async () => {
         <div class="batch-toolbar" role="toolbar" aria-label="批次操作">
           <span>已選擇 <b>{{ count }}</b> 項</span>
           <button type="button" class="ghost" @click="selectedIds = []">清除選擇</button>
-          <button type="button" @click="handleExport(true)">匯出</button>
+          <button v-if="isStoreManager" type="button" @click="handleExport(true)">匯出</button>
           <button v-if="canSelectAssignee" type="button" @click="openAssignModal">指派</button>
-          <button type="button" class="danger" @click="handleBatchDelete">刪除</button>
+          <button v-if="isStoreManager" type="button" class="danger" @click="handleBatchDelete">刪除</button>
         </div>
       </template>
 
