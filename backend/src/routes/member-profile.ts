@@ -315,14 +315,14 @@ app.put(
     }
 
     // Update member
-    const [updatedMember] = await db
+    const [updatedMember] = await db.transaction(async tx => tx
       .update(members)
       .set({
         ...updates,
         updatedAt: new Date(),
       })
       .where(ownMember(memberInfo))
-      .returning(MEMBER_PROFILE_UPDATE_RETURNING);
+      .returning(MEMBER_PROFILE_UPDATE_RETURNING));
 
     if (!updatedMember) {
       return c.json({ success: false, error: '會員不存在', code: 'MEMBER_NOT_FOUND' }, 404);
@@ -417,35 +417,35 @@ app.post(
     const code = generateOtp();
 
     // One live code per member + phone: a resend replaces the previous code
-    await db.delete(otpTokens).where(and(
+    await db.transaction(async tx => tx.delete(otpTokens).where(and(
       eq(otpTokens.identifier, identifier),
       eq(otpTokens.identifierType, 'phone'),
-    ));
-    await db.insert(otpTokens).values({
+    )));
+    await db.transaction(async tx => tx.insert(otpTokens).values({
       identifier,
       identifierType: 'phone',
       code,
       expiresAt: new Date(Date.now() + OTP_TTL_MS),
       ipAddress,
       userAgent: c.req.header('user-agent') || '',
-    });
+    }));
 
     const delivery = await deliverPhoneOtp({ phone, code, memberId: member.id, branchId: member.branchId });
 
-    await db.insert(otpSendLogs).values({
+    await db.transaction(async tx => tx.insert(otpSendLogs).values({
       identifier: phoneLogIdentifier(phone),
       identifierType: 'phone',
       ipAddress,
       success: delivery.ok && delivery.delivered,
       errorMessage: phoneOtpLogError(delivery),
-    });
+    }));
 
     if (!delivery.ok) {
       // The code never reached the phone: drop it and say so
-      await db.delete(otpTokens).where(and(
+      await db.transaction(async tx => tx.delete(otpTokens).where(and(
         eq(otpTokens.identifier, identifier),
         eq(otpTokens.identifierType, 'phone'),
-      ));
+      )));
       return c.json(SMS_UNAVAILABLE_RESPONSE, 503);
     }
 
@@ -677,18 +677,18 @@ app.post(
     const code = generateOtp();
 
     // One live code per member + email: a resend replaces the previous code
-    await db.delete(otpTokens).where(and(
+    await db.transaction(async tx => tx.delete(otpTokens).where(and(
       eq(otpTokens.identifier, identifier),
       eq(otpTokens.identifierType, 'email'),
-    ));
-    await db.insert(otpTokens).values({
+    )));
+    await db.transaction(async tx => tx.insert(otpTokens).values({
       identifier,
       identifierType: 'email',
       code,
       expiresAt: new Date(Date.now() + OTP_TTL_MS),
       ipAddress,
       userAgent: c.req.header('user-agent') || '',
-    });
+    }));
 
     const sent = await emailService.send({
       to: email,
@@ -701,22 +701,22 @@ app.post(
       }),
     });
 
-    await db.insert(otpSendLogs).values({
+    await db.transaction(async tx => tx.insert(otpSendLogs).values({
       // Not the raw address: it can exceed otp_send_logs.identifier (varchar 100)
       identifier,
       identifierType: 'email',
       ipAddress,
       success: sent,
       errorMessage: sent ? null : 'SMTP 未設定或發送失敗',
-    });
+    }));
 
     // Without a mailbox delivery nothing proves the address, so outside
     // development/test the code is dropped and the caller told
     if (!sent && !otpDevMode()) {
-      await db.delete(otpTokens).where(and(
+      await db.transaction(async tx => tx.delete(otpTokens).where(and(
         eq(otpTokens.identifier, identifier),
         eq(otpTokens.identifierType, 'email'),
-      ));
+      )));
       return c.json(EMAIL_UNAVAILABLE_RESPONSE, 503);
     }
 

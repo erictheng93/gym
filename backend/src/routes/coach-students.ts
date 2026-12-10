@@ -588,7 +588,7 @@ app.post(
     }
 
     // Create note
-    const [note] = await db
+    const [note] = await db.transaction(async tx => tx
       .insert(coachNotes)
       .values({
         coachId: coach.id,
@@ -598,7 +598,7 @@ app.post(
         isPrivate: is_private,
         tenantId: coach.tenantId || null,
       })
-      .returning(COACH_NOTE_CREATE_RETURNING);
+      .returning(COACH_NOTE_CREATE_RETURNING));
 
     return c.json({
       success: true,
@@ -642,7 +642,7 @@ app.patch(
     }
 
     // Atomic update note scoped to coach and member
-    const [updatedNote] = await db
+    const [updatedNote] = await db.transaction(async tx => tx
       .update(coachNotes)
       .set(updateData)
       .where(
@@ -652,7 +652,7 @@ app.patch(
           eq(coachNotes.memberId, id)
         )
       )
-      .returning(COACH_NOTE_SELECT);
+      .returning(COACH_NOTE_SELECT));
 
     if (!updatedNote) {
       return c.json({
@@ -686,7 +686,7 @@ app.delete('/:id/notes/:noteId', async (c) => {
   const { id, noteId } = c.req.param();
 
   // Atomic delete note scoped to coach and member
-  const [deletedNote] = await db
+  const [deletedNote] = await db.transaction(async tx => tx
     .delete(coachNotes)
     .where(
       and(
@@ -695,7 +695,7 @@ app.delete('/:id/notes/:noteId', async (c) => {
         eq(coachNotes.memberId, id)
       )
     )
-    .returning(COACH_NOTE_ID_RETURNING);
+    .returning(COACH_NOTE_ID_RETURNING));
 
   if (!deletedNote) {
     return c.json({

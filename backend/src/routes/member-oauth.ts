@@ -1,3 +1,4 @@
+import { auditLoginFailure, recordAuthentication } from '../services/audit-context.js';
 import { createHash } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { Hono } from 'hono';
@@ -272,11 +273,11 @@ async function consumeState(
     if (!expected.browserVerifier || !/^[a-f0-9]{32}$/.test(expected.browserVerifier)) return null;
     key = loginStateKey(state, expected.browserVerifier);
   }
-  const [stored] = await db.delete(memberOauthStates).where(and(
+  const [stored] = await db.transaction(async tx => tx.delete(memberOauthStates).where(and(
     eq(memberOauthStates.state, key), eq(memberOauthStates.purpose, expected.purpose),
     eq(memberOauthStates.provider, expected.provider), gt(memberOauthStates.expiresAt, new Date(Date.now())),
     expected.memberId ? eq(memberOauthStates.memberId, expected.memberId) : isNull(memberOauthStates.memberId),
-  )).returning();
+  )).returning());
   return stored;
 }
 
@@ -308,10 +309,10 @@ async function buildInitResponse(c: Context, provider: OAuthProvider, purpose: '
     if (!tenant) return c.json({ success: false, error: '找不到此健身房', code: 'TENANT_NOT_FOUND' }, 404);
     tenantId = tenant.id;
   }
-  await db.delete(memberOauthStates).where(lte(memberOauthStates.expiresAt, new Date()));
-  await db.insert(memberOauthStates).values({
+  await db.transaction(async tx => tx.delete(memberOauthStates).where(lte(memberOauthStates.expiresAt, new Date())));
+  await db.transaction(async tx => tx.insert(memberOauthStates).values({
     state: browserVerifier ? loginStateKey(state, browserVerifier) : state, purpose, provider, memberId: member?.id, tenantId, expiresAt: new Date(Date.now() + STATE_TTL_MS),
-  });
+  }));
 
   // Build authorization URL
   const params = new URLSearchParams({
@@ -381,6 +382,7 @@ app.post(
   }),
   zValidator('param', providerParamSchema),
   zValidator('json', callbackSchema),
+  auditLoginFailure('members'),
   async (c) => {
     const { provider } = c.req.valid('param');
     const { code, state, browserVerifier, user: appleUser } = c.req.valid('json');
@@ -458,6 +460,7 @@ app.post(
         }, 404);
       }
 
+      c.set('auditLoginTarget', member);
       if (loginState.tenantId && loginState.tenantId !== member.tenantId) {
         return c.json({ success: false, error: '此社群帳號未連結這間健身房的會員', code: 'WRONG_TENANT' }, 403);
       }
@@ -485,6 +488,7 @@ app.post(
         tenantId: member.tenantId || branch?.tenantId || '',
       });
 
+      await recordAuthentication('login', 'members', { ...member, tenantId: member.tenantId || branch?.tenantId || null });
       return c.json({
         success: true,
         data: {
@@ -628,7 +632,7 @@ app.post(
     }
 
     // Link social account
-    const linked = await db.insert(memberSocialAccounts).values({
+    const linked = await db.transaction(async tx => tx.insert(memberSocialAccounts).values({
       memberId: memberInfo.id,
       provider,
       providerUserId: userInfo.id,
@@ -636,7 +640,7 @@ app.post(
       displayName: userInfo.name,
       avatarUrl: userInfo.picture,
       rawProfile: userInfo as unknown as Record<string, unknown>,
-    }).onConflictDoNothing().returning({ id: memberSocialAccounts.id });
+    }).onConflictDoNothing().returning({ id: memberSocialAccounts.id }));
     if (!linked.length) return c.json({ success: false, error: '社群帳號連結已變更，請重試', code: 'LINK_CONFLICT' }, 409);
 
     return c.json({
@@ -707,9 +711,9 @@ app.delete(
     }
 
     // Delete social account
-    await db
+    await db.transaction(async tx => tx
       .delete(memberSocialAccounts)
-      .where(eq(memberSocialAccounts.id, socialAccount.id));
+      .where(eq(memberSocialAccounts.id, socialAccount.id)));
 
     return c.json({
       success: true,

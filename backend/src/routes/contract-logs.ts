@@ -216,7 +216,7 @@ app.post('/', zValidator('json', createLogSchema), async (c) => {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
-  const [newLog] = await db.insert(contractLogs).values({
+  const [newLog] = await db.transaction(async tx => tx.insert(contractLogs).values({
     contractId: data.contractId,
     logType: data.logType,
     startDate: data.startDate,
@@ -227,7 +227,7 @@ app.post('/', zValidator('json', createLogSchema), async (c) => {
     targetMemberId: data.targetMemberId,
     createdByEmployee: user.employeeId,
     tenantId,
-  }).returning(CONTRACT_LOG_RETURNING);
+  }).returning(CONTRACT_LOG_RETURNING));
 
   return c.json({
     success: true,

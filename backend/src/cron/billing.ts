@@ -156,7 +156,7 @@ async function updateUsageRecords() {
         contractCount = Number(cc?.count || 0);
       }
 
-      await db.insert(usageRecords).values({
+      await db.transaction(async tx => tx.insert(usageRecords).values({
         tenantId: tenant.id,
         recordDate: today,
         branchesCount: Number(branchCount?.count || 0),
@@ -171,7 +171,7 @@ async function updateUsageRecords() {
           employeesCount: employeeCount,
           activeContractsCount: contractCount,
         },
-      });
+      }));
     } catch (error) {
       console.error(`[Billing] Failed to update usage for tenant ${tenant.id}:`, error);
     }

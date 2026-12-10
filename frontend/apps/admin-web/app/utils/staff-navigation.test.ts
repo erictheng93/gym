@@ -21,6 +21,7 @@ describe('staff navigation', () => {
 
   it.each([
     ['/dashboard/war-room', ['manager']],
+    ['/admin/audit-logs', ['manager']],
     ['/admin/member-analytics', ['manager']],
     ['/marketing/reports/roi', ['manager', 'marketing']],
     ['/settings/google-integration', ['manager']],

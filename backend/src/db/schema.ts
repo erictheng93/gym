@@ -38,7 +38,7 @@ export const PAYMENT_TYPE = ['INCOME', 'REFUND'] as const;
 // payments.status: gateway checkout rows start PENDING and become COMPLETED when the
 // gateway confirms (webhook) or FAILED when the checkout expires / cannot be created.
 // Staff-entered payments and refunds are COMPLETED. Only COMPLETED rows count as paid.
-export const PAYMENT_RECORD_STATUS = ['PENDING', 'COMPLETED', 'FAILED'] as const;
+export const PAYMENT_RECORD_STATUS = ['PENDING', 'COMPLETED', 'FAILED', 'VOIDED'] as const;
 export const LEAVE_TYPE = ['ANNUAL', 'SICK', 'PERSONAL', 'MATERNITY', 'BEREAVEMENT', 'OTHER'] as const;
 export const LEAVE_STATUS = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
 export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'CLASS_REFUND', 'EXPIRE', 'RENEWAL'] as const;
@@ -53,7 +53,7 @@ export const SESSION_STATUS = ['SCHEDULED', 'CANCELLED', 'COMPLETED'] as const;
 export const BOOKING_STATUS = ['CONFIRMED', 'WAITLIST', 'CANCELLED', 'ATTENDED', 'NO_SHOW'] as const;
 export const CHECKIN_METHOD = ['QR_CODE', 'MANUAL', 'CARD', 'BIOMETRIC'] as const;
 export const OTP_TYPE = ['phone', 'email'] as const;
-export const AUDIT_ACTION = ['create', 'read', 'update', 'delete', 'login', 'logout', 'login_failed', 'permission_denied', 'export', 'import', 'config_change', 'password_change', 'password_reset', 'quota_exceeded', 'payment', 'refund'] as const;
+export const AUDIT_ACTION = ['create', 'read', 'update', 'delete', 'login', 'logout', 'login_failed', 'permission_denied', 'export', 'import', 'config_change', 'password_change', 'password_reset', 'quota_exceeded', 'attendance_review', 'payment', 'refund'] as const;
 export const AUDIT_SEVERITY = ['debug', 'info', 'warning', 'error', 'critical'] as const;
 
 // =============================================================================
@@ -846,10 +846,13 @@ export const usageRecords = pgTable('usage_records', {
 export const auditLogs = pgTable('audit_logs', {
   id: uuid('id').primaryKey().defaultRandom(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
-  tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+  tenantId: uuid('tenant_id'),
+  actorType: varchar('actor_type', { length: 20 }),
+  operationId: uuid('operation_id'),
+  revertsOperationId: uuid('reverts_operation_id'),
   userId: uuid('user_id'),
-  employeeId: uuid('employee_id').references(() => employees.id, { onDelete: 'set null' }),
-  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+  employeeId: uuid('employee_id'),
+  branchId: uuid('branch_id'),
   action: varchar('action', { length: 50 }).notNull().$type<typeof AUDIT_ACTION[number]>(),
   resourceType: varchar('resource_type', { length: 100 }).notNull(),
   resourceId: uuid('resource_id'),
@@ -869,6 +872,10 @@ export const auditLogs = pgTable('audit_logs', {
   metadata: jsonb('metadata').default({}),
 }, (table) => [
   index('idx_audit_logs_tenant').on(table.tenantId),
+  index('idx_audit_logs_tenant_date').on(table.tenantId, table.createdAt.desc()),
+  index('idx_audit_logs_resource').on(table.resourceType, table.resourceId),
+  index('idx_audit_logs_operation').on(table.operationId),
+  index('idx_audit_logs_reverts_operation').on(table.revertsOperationId),
   index('idx_audit_logs_user').on(table.userId),
   index('idx_audit_logs_action').on(table.action),
   index('idx_audit_logs_date').on(table.createdAt),

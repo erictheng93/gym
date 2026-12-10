@@ -39,7 +39,7 @@ export async function createStaffSession(user: { id: string; tenantId: string | 
   const { sessionTimeout } = await securitySettings(user.tenantId);
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + sessionTimeout * 60_000);
-  await db.insert(sessions).values({ id: hashToken(token), userId: user.id, expiresAt });
+  await db.transaction(async tx => tx.insert(sessions).values({ id: hashToken(token), userId: user.id, expiresAt }));
   return { token, expiresAt };
 }
 
@@ -66,14 +66,14 @@ export async function validateStaffSession(token: string): Promise<{ user: User;
   const latest = new Date(now + lifetime);
   const fresh = row.expiresAt.getTime() - lifetime / 2 <= now;
   const expiresAt = fresh || row.expiresAt > latest ? latest : row.expiresAt;
-  if (expiresAt !== row.expiresAt) await db.update(sessions).set({ expiresAt }).where(eq(sessions.id, id));
+  if (expiresAt !== row.expiresAt) await db.transaction(async tx => tx.update(sessions).set({ expiresAt }).where(eq(sessions.id, id)));
   return { user: row.user, session: { id, userId: row.userId, expiresAt, fresh } };
 }
 
 export async function invalidateSession(id: string) {
-  await db.delete(sessions).where(eq(sessions.id, id));
+  await db.transaction(async tx => tx.delete(sessions).where(eq(sessions.id, id)));
 }
 
 export async function invalidateUserSessions(userId: string) {
-  await db.delete(sessions).where(eq(sessions.userId, userId));
+  await db.transaction(async tx => tx.delete(sessions).where(eq(sessions.userId, userId)));
 }

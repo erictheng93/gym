@@ -1,3 +1,4 @@
+import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
 import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
 import { isCoachStaffAccount } from '../middleware/auth.js';
 import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
@@ -75,12 +76,14 @@ const changePasswordSchema = z.object({
 
 app.post('/login', authRateLimiter, zValidator('json', loginSchema),
   accountLoginLimiter(['email'], 15),
-  accountLoginLimiter(['email'], 20, { perSource: false, windowMs: 15 * 60_000 }), async (c) => {
+  accountLoginLimiter(['email'], 20, { perSource: false, windowMs: 15 * 60_000 }),
+  auditLoginFailure('users'), async (c) => {
   const { email, password, tenantSlug } = c.req.valid('json');
   const candidates = await db.select(AUTH_USER_SELECT).from(users)
     .leftJoin(tenants, eq(tenants.id, users.tenantId))
     .where(and(eq(users.email, email.toLowerCase()), eq(users.isActive, true), tenantSlug ? eq(tenants.slug, tenantSlug) : undefined))
     .limit(11);
+  c.set('auditLoginTarget', candidates.length === 1 ? candidates[0] : undefined);
   const invalid = () => c.json({ success: false, error: loginFailureMessage }, 401);
   if (candidates.length > 10) return invalid();
   const source = getClientIp(c);
@@ -106,10 +109,11 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema),
 
   const [session, , employee] = await Promise.all([
     createStaffSession(user),
-    db.update(users).set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 }).where(eq(users.id, user.id)),
+    db.transaction(async tx => tx.update(users).set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 }).where(eq(users.id, user.id))),
     user.employeeId ? getEmployeeWithRelations(user.employeeId) : Promise.resolve(null),
   ]);
 
+  await recordAuthentication('login', 'users', user);
   c.header('Set-Cookie', sessionCookie(session.token));
 
   return c.json({
@@ -143,6 +147,8 @@ app.post('/logout', async (c) => {
 
   if (session) {
     await invalidateSession(session.id);
+    const user = c.get('user');
+    if (user) await recordAuthentication('logout', 'users', user);
   }
 
   c.header('Set-Cookie', sessionCookie(''));
@@ -219,11 +225,14 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
     parallelism: 1,
   });
 
-  await db.update(users).set({
-    tokenVersion: sql`${users.tokenVersion} + 1`,
-    passwordHash: newPasswordHash,
-    updatedAt: new Date(),
-  }).where(eq(users.id, user.id));
+  await db.transaction(async tx => {
+    await recordAuditEvent(tx, { action: 'password_change', resourceType: 'users', resourceId: user.id });
+    await tx.update(users).set({
+      tokenVersion: sql`${users.tokenVersion} + 1`,
+      passwordHash: newPasswordHash,
+      updatedAt: new Date(),
+    }).where(eq(users.id, user.id));
+  });
 
   await invalidateAuthChecks();
   await invalidateUserSessions(user.id);

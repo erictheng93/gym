@@ -582,7 +582,7 @@ async function logSmsMessage(options: {
   referenceId?: string;
 }): Promise<void> {
   try {
-    await db.insert(smsLogs).values({
+    await db.transaction(async tx => tx.insert(smsLogs).values({
       memberId: options.memberId || null,
       branchId: options.branchId || null,
       phoneNumber: '[redacted]',
@@ -597,7 +597,7 @@ async function logSmsMessage(options: {
       totalCost: options.totalCost?.toString() || '0',
       referenceType: options.referenceType || null,
       referenceId: options.referenceId || null,
-    });
+    }));
   } catch {
     console.error('[SMSService] Log error');
   }

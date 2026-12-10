@@ -102,6 +102,10 @@ describe('Tenant isolation: files, pdf, check-ins, member issues', () => {
         expect(res.headers.get('Content-Type')).toBe('application/pdf');
         expect(Buffer.from(await res.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
       }
+      await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, payment.id));
+      const voided = await authRequest(`/api/pdf/invoices/${payment.id}/pdf`, { token: authToken });
+      expect(voided.status).toBe(409);
+      expect(await voided.json()).toMatchObject({ error: '此筆付款已作廢' });
     } finally {
       await closeBrowser();
       await db.delete(payments).where(eq(payments.id, payment.id));

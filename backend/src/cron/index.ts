@@ -1,3 +1,4 @@
+import { runAsSystem } from '../services/audit-context.js';
 import postgres from 'postgres';
 import { connectionString } from '../db/index.js';
 import { purgeExpiredIdempotencyRequests } from '../services/idempotency.js';
@@ -30,7 +31,7 @@ export async function runAsLeader(name: string, run: () => Promise<unknown>, slo
       console.info(`[Cron] ${name} skipped at ${slot}: slot already processed`);
       return;
     }
-    await run();
+    await runAsSystem(`cron:${name}`, run);
   });
 }
 
@@ -72,11 +73,11 @@ async function runHourlyCleanup() {
     const now = new Date();
 
     // Delete expired sessions
-    await db.delete(sessions).where(lt(sessions.expiresAt, now));
+    await db.transaction(async tx => tx.delete(sessions).where(lt(sessions.expiresAt, now)));
 
     // Delete expired OTP tokens older than 24 hours
     const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    await db.delete(otpTokens).where(lt(otpTokens.expiresAt, oneDayAgo));
+    await db.transaction(async tx => tx.delete(otpTokens).where(lt(otpTokens.expiresAt, oneDayAgo)));
 
     await purgeExpiredIdempotencyRequests();
 

@@ -213,13 +213,13 @@ app.delete(`/${ID_PARAM}`, async (c) => {
   const measurementId = c.req.param('id');
 
   // Atomic delete with ownership check
-  const [deleted] = await db
+  const [deleted] = await db.transaction(async tx => tx
     .delete(bodyMeasurements)
     .where(and(
       eq(bodyMeasurements.id, measurementId),
       eq(bodyMeasurements.memberId, memberInfo.id),
     ))
-    .returning(MEASUREMENT_ID_RETURNING);
+    .returning(MEASUREMENT_ID_RETURNING));
 
   if (!deleted) {
     return c.json({

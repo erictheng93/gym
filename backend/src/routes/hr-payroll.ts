@@ -1,3 +1,4 @@
+import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
@@ -491,13 +492,13 @@ app.patch('/salary-records/:id', requireRole('admin', 'manager'), zValidator('js
 // -----------------------------------------------------------------------------
 
 function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>, branchIds: string[]) {
-  return db.update(salaryRecords).set({
+  return db.transaction(async tx => tx.update(salaryRecords).set({
     status: 'APPROVED', approvedBy: user.employeeId, approvedByUserId: user.id, approvedAt: new Date(), updatedAt: new Date(),
   }).where(and(
     inArray(salaryRecords.id, ids), eq(salaryRecords.status, 'PENDING'), validPayroll(),
     user.role !== 'manager' && user.employeeId ? ne(salaryRecords.employeeId, user.employeeId) : undefined,
     inArray(salaryRecords.branchId, branchIds),
-  )).returning(SALARY_RECORD_ID_SELECT);
+  )).returning(SALARY_RECORD_ID_SELECT));
 }
 
 app.post('/salary-records/:id/approve', async (c) => {
@@ -555,7 +556,7 @@ app.post('/salary-records/:id/pay', requireRole('super_admin', 'admin', 'manager
   const branchIds = await getStaffBranchIds(c);
 
   // Fast-path atomic update if in APPROVED status
-  const [paid] = await db
+  const [paid] = await db.transaction(async tx => tx
     .update(salaryRecords)
     .set({
       status: 'PAID',
@@ -572,7 +573,7 @@ app.post('/salary-records/:id/pay', requireRole('super_admin', 'admin', 'manager
         inArray(salaryRecords.branchId, branchIds)
       )
     )
-    .returning(SALARY_RECORD_ID_SELECT);
+    .returning(SALARY_RECORD_ID_SELECT));
 
   if (paid) {
     return c.json({ success: true, message: '已標記為已發放' });
@@ -636,6 +637,7 @@ app.get('/export', async (c) => {
     status: translateStatus(r.status),
   }));
 
+  const auditExport = () => recordExport(c, 'salary_records', { period, status, branchId: branch_id }, records.length, branchIds);
   const filename = `薪資記錄_${period || localToday()}`;
 
   if (format === 'xlsx' || format === 'excel') {
@@ -643,6 +645,7 @@ app.get('/export', async (c) => {
     if (!result.success || !result.buffer) {
       return c.json({ success: false, error: result.error || '匯出失敗' }, 500);
     }
+    await auditExport();
     return new Response(result.buffer, {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -656,6 +659,7 @@ app.get('/export', async (c) => {
   if (!result.success || !result.buffer) {
     return c.json({ success: false, error: result.error || '匯出失敗' }, 500);
   }
+  await auditExport();
   return new Response(result.buffer, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
@@ -766,7 +770,7 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
   }
 
   // Create promotion record
-  const [record] = await db
+  const [record] = await db.transaction(async tx => tx
     .insert(promotionRecords)
     .values({
       employeeId: data.employee_id,
@@ -781,7 +785,7 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
       createdBy: user?.employeeId,
       tenantId,
     })
-    .returning(PROMOTION_RECORD_RETURNING);
+    .returning(PROMOTION_RECORD_RETURNING));
 
   // Update employee if changes are effective today or earlier
   const today = localToday();
@@ -791,7 +795,7 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
     if (data.to_branch_id) updates.branchId = data.to_branch_id;
     if (data.new_base_salary != null) updates.basicSalary = data.new_base_salary.toString();
 
-    await db.update(employees).set(updates).where(eq(employees.id, data.employee_id));
+    await db.transaction(async tx => tx.update(employees).set(updates).where(eq(employees.id, data.employee_id)));
     if (data.to_job_title_id) await invalidateAuthChecks();
   }
 

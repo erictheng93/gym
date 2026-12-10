@@ -1,4 +1,4 @@
-import { db } from './index.js';
+import type { DbTransaction } from '../services/contract-payment.js';
 import {
   branches, employees, members, membershipPlans, contracts, payments, campaigns, coupons, couponUsages,
   leads, leadActivities, issueReports, issueStatusLogs, performanceReviews, salaryRecords, classes,
@@ -12,13 +12,13 @@ import { eq, sql } from 'drizzle-orm';
 // Deterministic demo data around December 2026 (no Math.random, no "now"). Taipei local times.
 const at = (s: string) => new Date(`${s.length === 10 ? `${s}T09:00` : s}:00+08:00`);
 
-export async function seedDemo(tenantId: string) {
+export async function seedDemo(tx: DbTransaction, tenantId: string) {
   console.log('🎨 建立介面展示用資料 (2026-12)...');
   const [branchRows, empRows, memRows, planRows] = await Promise.all([
-    db.select().from(branches).where(eq(branches.tenantId, tenantId)),
-    db.select().from(employees).where(eq(employees.tenantId, tenantId)),
-    db.select().from(members).where(eq(members.tenantId, tenantId)),
-    db.select().from(membershipPlans).where(eq(membershipPlans.tenantId, tenantId)),
+    tx.select().from(branches).where(eq(branches.tenantId, tenantId)),
+    tx.select().from(employees).where(eq(employees.tenantId, tenantId)),
+    tx.select().from(members).where(eq(members.tenantId, tenantId)),
+    tx.select().from(membershipPlans).where(eq(membershipPlans.tenantId, tenantId)),
   ]);
   const hq = branchRows.find((b) => b.code === 'TPE-HQ')!;
   const txg = branchRows.find((b) => b.code === 'TXG-01')!;
@@ -35,12 +35,12 @@ export async function seedDemo(tenantId: string) {
     ['MEM011', '洪承恩', '0911-011-011', 'MALE'], ['MEM012', '謝雅雯', '0911-012-012', 'FEMALE'],
     ['MEM013', '賴冠宇', '0911-013-013', 'MALE'],
   ] as const;
-  await db.insert(members).values(extra.map(([memberCode, fullName, phone, gender], i) => ({
+  await tx.insert(members).values(extra.map(([memberCode, fullName, phone, gender], i) => ({
     memberCode, fullName, phone, gender, branchId: hq.id, tenantId, status: 'ACTIVE' as const,
     email: `member${i + 7}@example.com`, joinDate: i < 2 ? '2026-12-01' : '2026-11-10',
   })));
   const m = (n: number) => mem(`MEM${String(n).padStart(3, '0')}`);
-  const refreshed = await db.select().from(members).where(eq(members.tenantId, tenantId));
+  const refreshed = await tx.select().from(members).where(eq(members.tenantId, tenantId));
   memRows.splice(0, memRows.length, ...refreshed);
 
   // ---- campaigns + coupons ----
@@ -53,18 +53,18 @@ export async function seedDemo(tenantId: string) {
   ] as const;
   const camp: Record<string, string> = {};
   for (const c of campaignSpecs) {
-    const [row] = await db.insert(campaigns).values({
+    const [row] = await tx.insert(campaigns).values({
       tenantId, name: c.name, campaignType: c.type, startDate: c.start, endDate: c.end, budget: c.budget,
       actualCost: c.actual, discountType: c.discount[0], discountValue: c.discount[1], isActive: c.key !== 'autumn',
       targetAudience: '台北市 25-45 歲上班族', createdById: mgrTpe.id, branchId: hq.id,
     }).returning({ id: campaigns.id });
     camp[c.key] = row.id;
   }
-  const [couponDouble12] = await db.insert(coupons).values({
+  const [couponDouble12] = await tx.insert(coupons).values({
     tenantId, campaignId: camp.double12, code: 'DOUBLE12', name: '雙12 九折券', discountType: 'PERCENTAGE', discountValue: '10',
     validFrom: '2026-11-20', validUntil: '2026-12-12', usageLimit: 200, usageLimitPerMember: 1,
   }).returning({ id: coupons.id });
-  const [couponFriend] = await db.insert(coupons).values({
+  const [couponFriend] = await tx.insert(coupons).values({
     tenantId, campaignId: camp.friend, code: 'FRIEND500', name: '好友推薦折 $500', discountType: 'FIXED', discountValue: '500',
     validFrom: '2026-10-01', validUntil: '2026-12-31', usageLimit: 100, usageLimitPerMember: 1,
   }).returning({ id: coupons.id });
@@ -77,12 +77,12 @@ export async function seedDemo(tenantId: string) {
     const d = new Date(`${signed}T00:00:00Z`);
     d.setUTCMonth(d.getUTCMonth() + (p.durationMonths ?? 0));
     const end = extraValues.endDate ?? (p.planType === 'COUNT_BASED' ? '2027-06-30' : d.toISOString().slice(0, 10));
-    const [c] = await db.insert(contracts).values({
+    const [c] = await tx.insert(contracts).values({
       contractNo: `CON${String(++contractSeq).padStart(6, '0')}`, memberId: member.id, planId: p.id, branchId: member.branchId!,
       status: 'ACTIVE', signDate: signed, startDate: signed, originalEndDate: end, endDate: end, totalAmount: total, paidAmount: total,
       paymentStatus: 'PAID', remainingCounts: extraValues.remainingCounts, tenantId, createdAt: at(`${signed}T15:00`), createdBy: front.id,
     }).returning();
-    await db.insert(payments).values({
+    await tx.insert(payments).values({
       contractId: c.id, memberId: member.id, branchId: member.branchId!, amount: total, paymentMethod: 'CREDIT_CARD',
       paymentDate: at(`${signed}T15:10`), type: 'INCOME', status: 'COMPLETED', tenantId, createdBy: front.id,
     });
@@ -97,7 +97,7 @@ export async function seedDemo(tenantId: string) {
   // coupon redemptions
   const cM9 = await newContract('MEM009', 'MONTHLY', '2026-11-28', '1200');
   const cM10 = await newContract('MEM010', 'YEARLY', '2026-11-15', '11500');
-  await db.insert(couponUsages).values([
+  await tx.insert(couponUsages).values([
     { couponId: couponDouble12.id, memberId: m(9).id, contractId: cM9.id, discountAmount: '300', usedAt: at('2026-11-28T15:05') },
     { couponId: couponFriend.id, memberId: m(10).id, contractId: cM10.id, discountAmount: '500', usedAt: at('2026-11-15T14:55') },
   ]);
@@ -114,7 +114,7 @@ export async function seedDemo(tenantId: string) {
     [10, null], [11, '1993-10-14'], [12, '1980-08-09'], [13, null],
   ];
   for (const [n, birthday, join] of baseProfiles) {
-    await db.update(members).set({ birthday, ...(join ? { joinDate: join, createdAt: at(join) } : {}) }).where(eq(members.id, m(n).id));
+    await tx.update(members).set({ birthday, ...(join ? { joinDate: join, createdAt: at(join) } : {}) }).where(eq(members.id, m(n).id));
   }
   const addMonths = (d: string, k: number) => {
     const t = new Date(`${d}T00:00:00Z`);
@@ -146,7 +146,7 @@ export async function seedDemo(tenantId: string) {
   const payMethods = ['CREDIT_CARD', 'CASH', 'LINE_PAY', 'BANK_TRANSFER', 'DEBIT_CARD'] as const;
   let receiptSeq = 0;
   for (const t of trend) {
-    const [member] = await db.insert(members).values({
+    const [member] = await tx.insert(members).values({
       memberCode: `MEM${t.n}`, fullName: t.name, phone: `0988-${String(t.n).padStart(3, '0')}-${String(t.n).padStart(3, '0')}`, email: `member${t.n}@example.com`,
       gender: t.g, birthday: t.birthday, branchId: t.branch.id, status: t.status, joinDate: t.join, createdAt: at(t.join), tenantId,
     }).returning();
@@ -156,20 +156,20 @@ export async function seedDemo(tenantId: string) {
     for (let k = 1; step && (t.payments ? k < t.payments : addMonths(t.sign, k * step) <= '2026-12-03'); k++) dates.push(addMonths(t.sign, k * step));
     const total = Number(p.price) * dates.length;
     const end = t.end ?? (p.planType === 'COUNT_BASED' ? addMonths(t.sign, 9) : addMonths(t.sign, (step || p.durationMonths!) * dates.length));
-    const [c] = await db.insert(contracts).values({
+    const [c] = await tx.insert(contracts).values({
       contractNo: `CON${String(++contractSeq).padStart(6, '0')}`, memberId: member.id, planId: p.id, branchId: t.branch.id, status: t.cstatus ?? 'ACTIVE',
       signDate: t.sign, startDate: t.sign, originalEndDate: end, endDate: end, totalAmount: String(total), paidAmount: String(total), paymentStatus: 'PAID',
       remainingCounts: p.planType === 'COUNT_BASED' ? Math.floor((p.classCounts ?? 10) * 0.6) : undefined, tenantId, createdAt: at(`${t.sign}T15:00`), createdBy: front.id,
     }).returning();
     const rows: { amount: string; type: 'INCOME' | 'REFUND'; date: string }[] = dates.map((d) => ({ amount: p.price!, type: 'INCOME', date: d }));
     if (t.refund) rows.push({ amount: t.refund[1], type: 'REFUND', date: t.refund[0] });
-    await db.insert(payments).values(rows.map((r, i) => ({
+    await tx.insert(payments).values(rows.map((r, i) => ({
       contractId: c.id, memberId: member.id, branchId: t.branch.id, amount: r.amount, type: r.type, status: 'COMPLETED' as const,
       paymentMethod: payMethods[(t.n + i) % payMethods.length], paymentDate: at(`${r.date}T${String(10 + ((t.n + i) % 8)).padStart(2, '0')}:20`),
       receiptNo: `RC${r.date.replaceAll('-', '')}-${String(++receiptSeq).padStart(3, '0')}`, notes: r.type === 'REFUND' ? '部分退費' : null, tenantId, createdBy: front.id,
     })));
   }
-  const refreshedAll = await db.select().from(members).where(eq(members.tenantId, tenantId));
+  const refreshedAll = await tx.select().from(members).where(eq(members.tenantId, tenantId));
   memRows.splice(0, memRows.length, ...refreshedAll);
 
   // ---- leads with timelines ----
@@ -191,13 +191,13 @@ export async function seedDemo(tenantId: string) {
   for (const spec of leadSpecs) {
     const last = spec.path[spec.path.length - 1];
     const memberId = spec.member ? m(spec.member).id : null;
-    const [lead] = await db.insert(leads).values({
+    const [lead] = await tx.insert(leads).values({
       fullName: spec.name, phone: spec.phone, source: spec.source as 'AD', branchId: hq.id, assignedToId: spec.owner.id,
       leadStatus: last[1] as 'NEW', campaignId: camp[spec.campaign], interests: ['重量訓練', '瑜珈'],
       expectedBudget: '12000', createdAt: at(spec.path[0][0]), updatedAt: at(last[0]), convertedMemberId: memberId,
       convertedAt: memberId ? at(last[0]) : null,
     }).returning({ id: leads.id });
-    await db.update(leads).set({ status: last[1] }).where(eq(leads.id, lead.id));
+    await tx.update(leads).set({ status: last[1] }).where(eq(leads.id, lead.id));
     const rows: (typeof leadActivities.$inferInsert)[] = [
       { leadId: lead.id, tenantId, activityType: 'ASSIGNMENT', oldValue: null, newValue: spec.owner.fullName, createdBy: mgrTpe.id, createdAt: at(spec.path[0][0]) },
     ];
@@ -207,12 +207,12 @@ export async function seedDemo(tenantId: string) {
     for (const [ts, type, content] of spec.notes ?? []) {
       rows.push({ leadId: lead.id, tenantId, activityType: type as 'NOTE', content, createdBy: spec.owner.id, createdAt: at(ts) });
     }
-    await db.insert(leadActivities).values(rows);
+    await tx.insert(leadActivities).values(rows);
   }
   // one reassignment on the 3rd lead to show assignment history
-  const [reassigned] = await db.select({ id: leads.id }).from(leads).where(eq(leads.phone, '0922-100-001'));
-  await db.update(leads).set({ assignedToId: mgrTpe.id }).where(eq(leads.id, reassigned.id));
-  await db.insert(leadActivities).values({ leadId: reassigned.id, tenantId, activityType: 'ASSIGNMENT', oldValue: front.fullName, newValue: mgrTpe.fullName, createdBy: boss.id, createdAt: at('2026-12-02T18:45') });
+  const [reassigned] = await tx.select({ id: leads.id }).from(leads).where(eq(leads.phone, '0922-100-001'));
+  await tx.update(leads).set({ assignedToId: mgrTpe.id }).where(eq(leads.id, reassigned.id));
+  await tx.insert(leadActivities).values({ leadId: reassigned.id, tenantId, activityType: 'ASSIGNMENT', oldValue: front.fullName, newValue: mgrTpe.fullName, createdBy: boss.id, createdAt: at('2026-12-02T18:45') });
 
   // ---- classes, sessions, bookings ----
   const classSpecs = [
@@ -223,19 +223,19 @@ export async function seedDemo(tenantId: string) {
   ] as const;
   const sessionByKey = new Map<string, typeof classSessions.$inferSelect>();
   for (const cs of classSpecs) {
-    const [cls] = await db.insert(classes).values({
+    const [cls] = await tx.insert(classes).values({
       name: cs.name, category: cs.category, instructorId: cs.coach.id, branchId: cs.branch.id, maxCapacity: cs.cap,
       description: `${cs.name}：由${cs.coach.fullName}教練帶領，適合各程度學員。`, durationMinutes: 60,
     }).returning();
     for (const [dow, start, end] of cs.slots) {
-      const [sch] = await db.insert(classSchedules).values({
+      const [sch] = await tx.insert(classSchedules).values({
         classId: cls.id, branchId: cs.branch.id, instructorId: cs.coach.id, dayOfWeek: dow, startTime: start, endTime: end, room: cs.room, maxCapacity: cs.cap,
       }).returning({ id: classSchedules.id });
       for (let d = 0; d < 33; d++) {
         const date = new Date(Date.UTC(2026, 10, 9 + d)); // 2026-11-09 .. 2026-12-11
         if (date.getUTCDay() !== dow) continue;
         const day = date.toISOString().slice(0, 10);
-        const [s] = await db.insert(classSessions).values({
+        const [s] = await tx.insert(classSessions).values({
           scheduleId: sch.id, classId: cls.id, branchId: cs.branch.id, instructorId: cs.coach.id, sessionDate: day, startTime: start, endTime: end,
           room: cs.room, maxCapacity: cs.cap, sessionStatus: day < '2026-12-03' ? 'COMPLETED' : 'SCHEDULED',
         }).returning();
@@ -245,7 +245,7 @@ export async function seedDemo(tenantId: string) {
   }
   const sess = (name: string, day: string) => sessionByKey.get(`${name}|${day}`)!;
   const book = async (memberNo: number, s: typeof classSessions.$inferSelect, status: 'CONFIRMED' | 'WAITLIST' | 'ATTENDED', opts: { pos?: number; contractId?: string; at?: string } = {}) =>
-    db.insert(bookings).values({
+    tx.insert(bookings).values({
       sessionId: s.id, memberId: m(memberNo).id, bookingStatus: status, waitlistPosition: opts.pos ?? null, contractId: opts.contractId ?? null,
       bookedAt: at(opts.at ?? '2026-11-30T12:00'), attendedAt: status === 'ATTENDED' ? at(`${s.sessionDate}T${s.startTime.slice(0, 5)}`) : null,
     }).returning();
@@ -268,11 +268,11 @@ export async function seedDemo(tenantId: string) {
   await book(4, full, 'CONFIRMED', { at: '2026-11-29T12:00' });
   await book(6, full, 'WAITLIST', { pos: 1, at: '2026-12-01T09:00' });
   await book(1, full, 'WAITLIST', { pos: 2, at: '2026-12-02T20:00', contractId: cM1.id });
-  await db.update(classSessions).set({ currentCount: 3, waitlistCount: 2 }).where(eq(classSessions.id, full.id));
+  await tx.update(classSessions).set({ currentCount: 3, waitlistCount: 2 }).where(eq(classSessions.id, full.id));
   for (const [name, day, n] of [['動感單車', '2026-12-04', 2], ['流動瑜珈', '2026-12-07', 1], ['流動瑜珈', '2026-12-09', 1], ['動感單車', '2026-12-08', 1]] as const) {
-    await db.update(classSessions).set({ currentCount: n }).where(eq(classSessions.id, sess(name, day).id));
+    await tx.update(classSessions).set({ currentCount: n }).where(eq(classSessions.id, sess(name, day).id));
   }
-  await db.update(classSessions).set({ currentCount: 2 }).where(eq(classSessions.id, sess('動感單車', '2026-12-04').id));
+  await tx.update(classSessions).set({ currentCount: 2 }).where(eq(classSessions.id, sess('動感單車', '2026-12-04').id));
 
   // ---- member issues with status history ----
   const issueSpecs = [
@@ -283,13 +283,13 @@ export async function seedDemo(tenantId: string) {
   ] as const;
   for (const spec of issueSpecs) {
     const last = spec.steps[spec.steps.length - 1];
-    const [issue] = await db.insert(issueReports).values({
+    const [issue] = await tx.insert(issueReports).values({
       memberId: m(1).id, branchId: hq.id, type: spec.type, title: spec.title, content: spec.content, status: last[2],
       assignedTo: spec.steps.length > 1 ? mgrTpe.id : null, createdAt: at(spec.steps[0][0]), updatedAt: at(last[0]),
       resolution: last[2] === 'RESOLVED' || last[2] === 'CLOSED' ? spec.steps[spec.steps.length - 2][3] ?? last[3] : null,
       resolvedAt: last[2] === 'RESOLVED' || last[2] === 'CLOSED' ? at(spec.steps.find((s) => s[2] === 'RESOLVED')![0]) : null,
     }).returning({ id: issueReports.id });
-    await db.insert(issueStatusLogs).values(spec.steps.map(([ts, from, to, note, who]) => ({
+    await tx.insert(issueStatusLogs).values(spec.steps.map(([ts, from, to, note, who]) => ({
       issueId: issue.id, fromStatus: from, toStatus: to, note: note ?? (to === 'SUBMITTED' ? '問題已提交' : null), changedBy: who ? who.id : null, createdAt: at(ts),
     })));
   }
@@ -301,7 +301,7 @@ export async function seedDemo(tenantId: string) {
     { id: 'satisfaction', name: '學員滿意度', weight: 20, unit: '分' },
     { id: 'pt_sessions', name: '私教堂數', weight: 20, unit: '堂' },
   ];
-  await db.insert(kpiTemplates).values({
+  await tx.insert(kpiTemplates).values({
     name: '教練季度 KPI', jobTitleId: coachChen.jobTitleId, reviewType: 'QUARTERLY', isDefault: true, isActive: true, createdBy: boss.id, tenantId,
     kpis: [{ ...kpiDef[0], target: 85 }, { ...kpiDef[1], target: 60 }, { ...kpiDef[2], target: 4.5 }, { ...kpiDef[3], target: 80 }],
   });
@@ -320,7 +320,7 @@ export async function seedDemo(tenantId: string) {
   for (const r of reviewSpecs) {
     const kpiData = kpiDef.map((k, i) => ({ ...k, target: targets[i], actual: r.actual[i], achievement: Math.round((r.actual[i] / targets[i]) * 1000) / 10 }));
     const overall = Math.min(100, kpiData.reduce((s, k) => s + Math.min(k.achievement, 120) * k.weight, 0) / 100);
-    await db.insert(performanceReviews).values({
+    await tx.insert(performanceReviews).values({
       employeeId: r.who.id, reviewerId: r.reviewer.id, reviewPeriod: r.period, reviewType: r.type, kpiData, overallScore: overall.toFixed(2),
       reviewerComments: r.comments, strengths: '教學專業、與學員互動良好', improvements: '加強續約追蹤', status: r.status,
       submittedAt: r.status === 'DRAFT' ? null : at(r.period === '2026-12' ? '2026-12-02' : '2026-10-08'), reviewedAt: r.status === 'APPROVED' || r.status === 'REVIEWED' ? at(r.period === '2026-12' ? '2026-12-03' : '2026-10-12') : null,
@@ -333,13 +333,13 @@ export async function seedDemo(tenantId: string) {
     [mgrTpe, 62000, 0, 5000, 0], [mgrTxg, 58000, 0, 3000, 0], [coachChen, 45000, 6, 12600, 2000],
     [coachLin, 42000, 4, 9800, 0], [coachHuang, 40000, 0, 6400, 0], [front, 30000, 8, 0, 1000],
   ] as const;
-  await db.update(employees).set({ basicSalary: '90000' }).where(eq(employees.id, boss.id));
-  for (const [e, base] of pay) await db.update(employees).set({ basicSalary: String(base) }).where(eq(employees.id, e.id));
+  await tx.update(employees).set({ basicSalary: '90000' }).where(eq(employees.id, boss.id));
+  for (const [e, base] of pay) await tx.update(employees).set({ basicSalary: String(base) }).where(eq(employees.id, e.id));
   // current period: pending, not yet approved
   for (const [e, base, otHours, commission] of pay) {
     const overtimePay = Math.round(otHours * (base / 240) * 1.34);
     const deductions = Math.round(base * 0.062);
-    await db.insert(salaryRecords).values({
+    await tx.insert(salaryRecords).values({
       employeeId: e.id, branchId: e.branchId!, period: '2026-12', baseSalary: String(base), overtimeHours: String(otHours), overtimePay: String(overtimePay),
       commission: String(commission), bonus: '0', deductions: String(deductions), netSalary: String(base + overtimePay + commission - deductions),
       workDays: 2, leaveDays: {}, status: 'PENDING', tenantId,
@@ -352,7 +352,7 @@ export async function seedDemo(tenantId: string) {
       const comm = nov && commission ? Math.round(commission * 1.15) : commission;
       const deductions = Math.round(base * 0.062);
       const net = base + overtimePay + comm + (nov ? bonus : 0) - deductions;
-      await db.insert(salaryRecords).values({
+      await tx.insert(salaryRecords).values({
         employeeId: e.id, branchId: e.branchId!, period, baseSalary: String(base), overtimeHours: String(nov ? otHours * 1.2 : otHours),
         overtimePay: String(overtimePay), commission: String(comm), bonus: String(nov ? bonus : 0), deductions: String(deductions), netSalary: String(net),
         workDays: nov ? 21 : 22, leaveDays: { annual: nov ? 1 : 0 }, status: nov ? 'APPROVED' : 'PAID', approvedBy: boss.id,
@@ -362,12 +362,12 @@ export async function seedDemo(tenantId: string) {
   }
 
   // ---- member app: social bindings, weekly targets, workouts ----
-  await db.insert(memberSocialAccounts).values([
+  await tx.insert(memberSocialAccounts).values([
     { memberId: m(1).id, provider: 'line', providerUserId: 'U8f3a1c9e2b7d40f5a6c', displayName: '小明', email: 'member1@example.com' },
     { memberId: m(1).id, provider: 'google', providerUserId: '108234571920384756123', displayName: 'Xiao Ming Chao', email: 'member1@example.com' },
     { memberId: m(2).id, provider: 'google', providerUserId: '109876543210987654321', displayName: 'Mei Chien', email: 'member2@example.com' },
   ]);
-  await db.insert(memberWeeklyTargets).values([
+  await tx.insert(memberWeeklyTargets).values([
     { memberId: m(1).id, targetDays: 4, targetMinutes: 180 }, { memberId: m(3).id, targetDays: 5, targetMinutes: 300 },
   ]);
   const workouts: [number, string, number, number][] = [
@@ -375,7 +375,7 @@ export async function seedDemo(tenantId: string) {
     [1, '2026-11-30', 60, 410], [1, '2026-12-02', 45, 330], [1, '2026-12-03', 50, 380], // this week (Mon 11-30): 3 days / 155 min
     [2, '2026-12-01', 40, 280], [3, '2026-11-30', 75, 520], [3, '2026-12-01', 60, 430], [3, '2026-12-02', 55, 390],
   ];
-  await db.insert(workoutLogs).values(workouts.map(([n, date, duration, calories]) => ({
+  await tx.insert(workoutLogs).values(workouts.map(([n, date, duration, calories]) => ({
     memberId: m(n).id, date, duration, calories, exercises: [{ name: '深蹲', sets: 4, reps: 10, weight: 60 }, { name: '划船機', duration: 15 }],
   })));
 
@@ -388,7 +388,7 @@ export async function seedDemo(tenantId: string) {
   ] as const;
   const shiftId: Record<string, string> = {};
   for (const sp of shiftSpecs) {
-    const [row] = await db.insert(shiftSchedules).values({
+    const [row] = await tx.insert(shiftSchedules).values({
       branchId: sp.branch.id, name: sp.name, startTime: sp.s, endTime: sp.e, breakStart: sp.bs, breakEnd: sp.be,
       isDefault: sp.def, applicableDays: [...sp.days], status: 'published', tenantId,
     }).returning({ id: shiftSchedules.id });
@@ -398,7 +398,7 @@ export async function seedDemo(tenantId: string) {
     [mgrTpe, 'hq-am'], [front, 'hq-am'], [coachChen, 'hq-pm'], [coachLin, 'hq-pm'], [coachChen, 'hq-we'], [front, 'hq-we'],
     [mgrTxg, 'txg-am'], [coachHuang, 'txg-am'],
   ];
-  await db.insert(employeeShifts).values(assignments.map(([e, key]) => ({
+  await tx.insert(employeeShifts).values(assignments.map(([e, key]) => ({
     employeeId: e.id, shiftScheduleId: shiftId[key], effectiveDate: key === 'hq-we' ? '2026-11-01' : '2026-01-01', tenantId,
   })));
 
@@ -433,7 +433,7 @@ export async function seedDemo(tenantId: string) {
   for (const n of [2, 3, 7, 9]) await book(n, sess('動感單車', '2026-12-03'), 'CONFIRMED', { at: '2026-12-01T10:00' });
   await book(7, sess('動感單車', '2026-12-04'), 'CONFIRMED', { at: '2026-12-02T10:00' });
   await book(1, sess('動感單車', '2026-12-03'), 'CONFIRMED', { at: '2026-12-02T09:00', contractId: cM1.id });
-  await db.update(classSessions).set({
+  await tx.update(classSessions).set({
     currentCount: sql`(select count(*) from bookings b where b.session_id = ${classSessions.id} and b.booking_status in ('CONFIRMED','ATTENDED'))`,
   });
 
@@ -449,7 +449,7 @@ export async function seedDemo(tenantId: string) {
     const s = sess(name, day);
     if (s.instructorId !== coachChen.id) continue;
     const i = ri++;
-    await db.insert(classRecords).values({
+    await tx.insert(classRecords).values({
       bookingId: b.id, coachId: coachChen.id, classDate: day,
       warmupContent: '動態伸展 5 分鐘、關節活動',
       mainContent: exerciseSets[i % exerciseSets.length],
@@ -478,7 +478,7 @@ export async function seedDemo(tenantId: string) {
     const [n, name, day] = key.split('|');
     const s = sess(name, day);
     const reviewedAt = at(`${addDays(day, 0)}T${String(Number(s.endTime.slice(0, 2)) + 1).padStart(2, '0')}:00`);
-    await db.insert(classReviews).values({
+    await tx.insert(classReviews).values({
       memberId: m(Number(n)).id, classId: s.classId, sessionId: s.id, bookingId: bk.get(key)!.id, coachId: s.instructorId,
       rating, comment, isAnonymous: n === '10', isPublic: true, status: 'published', createdAt: reviewedAt, updatedAt: reviewedAt,
       staffResponse: reply ?? null, staffResponseAt: reply ? new Date(reviewedAt.getTime() + 20 * 3600000) : null,
@@ -488,7 +488,7 @@ export async function seedDemo(tenantId: string) {
 
   const chenStudents = [1, 2, 3, 7, 9, 13];
   const linStudents = [6, 8, 10, 11, 12, 4];
-  await db.insert(coachMemberAssignments).values([
+  await tx.insert(coachMemberAssignments).values([
     ...chenStudents.map((n, i) => ({ coachId: coachChen.id, memberId: m(n).id, role: (i === 5 ? 'SECONDARY' : 'PRIMARY') as 'PRIMARY', assignedAt: at(`2026-${i < 3 ? '10-05' : '11-20'}`), notes: i < 3 ? '長期學員' : '新學員', tenantId })),
     ...linStudents.map((n, i) => ({ coachId: coachLin.id, memberId: m(n).id, role: (i === 5 ? 'SECONDARY' : 'PRIMARY') as 'PRIMARY', assignedAt: at(`2026-${i < 3 ? '09-15' : '11-12'}`), notes: null, tenantId })),
   ]);
@@ -505,7 +505,7 @@ export async function seedDemo(tenantId: string) {
     [coachLin, 10, 'PREFERENCE', '2026-11-30T20:15', '偏好安靜、慢節奏的流動練習，對音量敏感。', false],
     [coachLin, 12, 'OTHER', '2026-11-28T11:15', '瑜珈初學者，需示範替代動作與使用瑜珈磚。', false],
   ];
-  await db.insert(coachNotes).values(noteSpecs.map(([coach, n, noteType, ts, content, isPrivate]) => ({
+  await tx.insert(coachNotes).values(noteSpecs.map(([coach, n, noteType, ts, content, isPrivate]) => ({
     coachId: coach.id, memberId: m(n).id, noteType, content, isPrivate, createdAt: at(ts), updatedAt: at(ts), tenantId,
   })));
 
@@ -528,7 +528,7 @@ export async function seedDemo(tenantId: string) {
     { name: '啞鈴肩上推舉', category: '上肢推', difficulty: 'INTERMEDIATE', muscle: ['三角肌', '三頭肌', '上斜方肌'], equipment: ['啞鈴', '椅子'], desc: '建立肩部力量與穩定的基礎推舉動作。',
       steps: ['坐姿背靠椅背，雙手持啞鈴置於肩側', '呼氣向上推至手臂接近伸直', '啞鈴略向內靠攏但不碰撞', '吸氣緩慢回到肩側'], tips: ['核心收緊避免腰椎過度反弓', '肩部不適時降低重量'], mistakes: ['聳肩', '腰部後仰借力'] },
   ] as const;
-  const materialRows = await db.insert(teachingMaterials).values(materialSpecs.map((x, i) => ({
+  const materialRows = await tx.insert(teachingMaterials).values(materialSpecs.map((x, i) => ({
     type: 'EXERCISE' as const, category: x.category, name: x.name, description: x.desc, muscleGroups: [...x.muscle], equipment: [...x.equipment],
     difficulty: x.difficulty, instructions: [...x.steps], tips: [...x.tips], commonMistakes: [...x.mistakes], isActive: true,
     createdBy: coachChen.id, tenantId, createdAt: at(`2026-1${i < 4 ? 0 : 1}-${String(5 + i).padStart(2, '0')}`),
@@ -539,7 +539,7 @@ export async function seedDemo(tenantId: string) {
     return { id: `ex-${name}`, name, ...rest, ...(lib ? { material_id: mat(lib) } : {}) };
   };
   const todayCycling = sess('動感單車', '2026-12-03');
-  await db.insert(lessonPlans).values([
+  await tx.insert(lessonPlans).values([
     { coachId: coachChen.id, title: '週四晚間動感單車：間歇衝刺', objectives: ['提升最大攝氧量', '建立間歇節奏感'], difficulty: 'INTERMEDIATE', durationMinutes: 60, sessionId: todayCycling.id, isTemplate: false,
       warmupExercises: [ex('輕鬆騎乘', { duration: '5分鐘', notes: '阻力 3，轉速 80-90' }), ex('動態伸展', { duration: '3分鐘' })],
       mainExercises: [ex('間歇衝刺', { sets: 8, reps: '30秒衝刺', rest: '30秒', notes: '阻力 8，轉速 100+' }), ex('爬坡騎乘', { sets: 3, duration: '3分鐘', rest: '1分鐘', notes: '阻力 7' })],
@@ -560,7 +560,7 @@ export async function seedDemo(tenantId: string) {
   ].map((p) => ({ ...p, tenantId, createdAt: at('2026-11-20T10:00'), updatedAt: at('2026-11-28T10:00') })));
 
   // ---- check-ins: ~64 over the last 30 days (member1 has 14, several today) ----
-  const contractRows = await db.select({ id: contracts.id, memberId: contracts.memberId, no: contracts.contractNo }).from(contracts).where(eq(contracts.tenantId, tenantId));
+  const contractRows = await tx.select({ id: contracts.id, memberId: contracts.memberId, no: contracts.contractNo }).from(contracts).where(eq(contracts.tenantId, tenantId));
   const contractOf = (n: number) => contractRows.filter((c) => c.memberId === m(n).id).sort((a, b) => a.no.localeCompare(b.no)).pop()?.id ?? null;
   const ciSpecs: [number, string, string][] = [];
   for (const [d, t] of [['2026-12-03', '18:05'], ['2026-12-02', '19:10'], ['2026-11-30', '18:40'], ['2026-11-29', '10:20'], ['2026-11-27', '19:00'], ['2026-11-25', '07:15'], ['2026-11-23', '18:50'],
@@ -577,7 +577,7 @@ export async function seedDemo(tenantId: string) {
     ciSpecs.push([n, day, hours[rnd(hours.length)]]);
   }
   const methods = ['QR_CODE', 'QR_CODE', 'CARD', 'MANUAL'] as const;
-  await db.insert(checkIns).values(ciSpecs.map(([n, day, time], i) => {
+  await tx.insert(checkIns).values(ciSpecs.map(([n, day, time], i) => {
     const member = m(n);
     const manual = methods[i % 4] === 'MANUAL';
     return {
@@ -602,7 +602,7 @@ export async function seedDemo(tenantId: string) {
   const baseUsed: Record<string, [number, number, number]> = { EMP002: [3, 0, 1], EMP003: [5, 1, 0], EMP004: [2, 0, 0], EMP005: [4, 1, 1], EMP006: [1, 0, 2], EMP007: [6, 2, 0] }; // [annual, sick, personal] used before this demo
   const totals = { ANNUAL: 14, SICK: 30, PERSONAL: 14 } as const;
   const types = ['ANNUAL', 'SICK', 'PERSONAL'] as const;
-  await db.insert(leaveBalances).values(hrStaff.flatMap((e) => types.map((t, ti) => {
+  await tx.insert(leaveBalances).values(hrStaff.flatMap((e) => types.map((t, ti) => {
     const mine = leaveSpecs.filter((l) => l.who.id === e.id && l.type === t);
     const used = baseUsed[e.employeeCode][ti] + mine.filter((l) => l.status === 'APPROVED').reduce((a, l) => a + l.days, 0);
     const pending = mine.filter((l) => l.status === 'PENDING').reduce((a, l) => a + l.days, 0);
@@ -615,13 +615,13 @@ export async function seedDemo(tenantId: string) {
     const approver = l.who.branchId === hq.id && l.who.id !== mgrTpe.id ? mgrTpe : l.who.branchId === txg.id && l.who.id !== mgrTxg.id ? mgrTxg : boss;
     const decidedAt = at(`${addDays(l.submitted.slice(0, 10), 1)}T10:00`);
     const done = l.status !== 'PENDING';
-    const [row] = await db.insert(leaveRequests).values({
+    const [row] = await tx.insert(leaveRequests).values({
       employeeId: l.who.id, leaveType: l.type, startDate: at(`${l.start}T00:00`), endDate: at(`${l.end}T00:00`), leaveStatus: l.status,
       approverId: done ? approver.id : null, balanceAllocations: [{ year: 2026, days: l.days }], daysRequested: String(l.days),
       isHalfDay: !!l.half, halfDayType: l.half ?? null, submittedAt: at(l.submitted), createdAt: at(l.submitted), updatedAt: done ? decidedAt : at(l.submitted),
       approvedAt: done ? decidedAt : null, approvalNotes: done ? l.note : null, reason: l.reason,
     }).returning({ id: leaveRequests.id });
-    await db.insert(leaveApprovalLogs).values([
+    await tx.insert(leaveApprovalLogs).values([
       { requestId: row.id, actionBy: l.who.id, action: 'SUBMIT', previousStatus: null, newStatus: 'PENDING', createdAt: at(l.submitted) },
       ...(done ? [{ requestId: row.id, actionBy: approver.id, action: l.status === 'APPROVED' ? 'APPROVE' : 'REJECT', previousStatus: 'PENDING', newStatus: l.status, notes: l.note, createdAt: decidedAt }] : []),
     ]);
@@ -640,12 +640,12 @@ export async function seedDemo(tenantId: string) {
     const submitted = at(`${addDays(k.day, 1)}T09:30`);
     const done = k.status !== 'PENDING';
     const decidedAt = at(`${addDays(k.day, 2)}T11:00`);
-    const [row] = await db.insert(makeupRequests).values({
+    const [row] = await tx.insert(makeupRequests).values({
       employeeId: k.who.id, branchId: k.who.branchId!, targetDate: k.day, makeupType: k.type, requestedCheckIn: k.inT ?? null, requestedCheckOut: k.outT ?? null,
       reason: k.reason, requestStatus: k.status, approverId: done ? approver.id : null, approvalNotes: done ? k.note : null, approvedAt: done ? decidedAt : null,
       submittedAt: submitted, createdAt: submitted, updatedAt: done ? decidedAt : submitted, status: 'ACTIVE',
     }).returning({ id: makeupRequests.id });
-    await db.insert(makeupApprovalLogs).values([
+    await tx.insert(makeupApprovalLogs).values([
       { requestId: row.id, actionBy: k.who.id, action: 'SUBMIT', previousStatus: null, newStatus: 'PENDING', createdAt: submitted },
       ...(done ? [{ requestId: row.id, actionBy: approver.id, action: k.status === 'APPROVED' ? 'APPROVE' : 'REJECT', previousStatus: 'PENDING', newStatus: k.status, notes: k.note, createdAt: decidedAt }] : []),
     ]);
@@ -685,12 +685,12 @@ export async function seedDemo(tenantId: string) {
       });
     }
   });
-  await db.insert(attendances).values(attRows);
+  await tx.insert(attendances).values(attRows);
 
   // ---- HR: promotion records ----
-  const title = async (code: string) => (await db.select().from(jobTitles).where(eq(jobTitles.code, code)))[0]!;
+  const title = async (code: string) => (await tx.select().from(jobTitles).where(eq(jobTitles.code, code)))[0]!;
   const [tCoach, tSenior, tAmgr, tFront] = [await title('COACH'), await title('SRCOACH'), await title('AMGR'), await title('FRONT')];
-  await db.insert(promotionRecords).values([
+  await tx.insert(promotionRecords).values([
     { employeeId: coachChen.id, type: 'PROMOTION', fromJobTitleId: tCoach.id, toJobTitleId: tSenior.id, effectiveDate: '2026-07-01', newBaseSalary: '50000', reason: '連續兩季 KPI 達標，晉升資深教練。', createdBy: boss.id, createdAt: at('2026-06-20T10:00'), tenantId },
     { employeeId: coachLin.id, type: 'PROMOTION', fromJobTitleId: tCoach.id, toJobTitleId: tSenior.id, effectiveDate: '2026-10-01', newBaseSalary: '50000', reason: '學員續約率與滿意度表現優異。', createdBy: boss.id, createdAt: at('2026-09-18T10:00'), tenantId },
     { employeeId: coachHuang.id, type: 'TRANSFER', fromBranchId: hq.id, toBranchId: txg.id, fromJobTitleId: tCoach.id, toJobTitleId: tCoach.id, effectiveDate: '2026-09-01', newBaseSalary: '45000', reason: '台中店新增課程，調派支援開課。', createdBy: boss.id, createdAt: at('2026-08-15T10:00'), tenantId },
@@ -699,17 +699,17 @@ export async function seedDemo(tenantId: string) {
 
   // ---- revenue targets: previous + current month per branch ----
   const targetAmounts: Record<string, [number, number]> = { 'TPE-HQ': [420000, 450000], 'TXG-01': [200000, 220000], 'TNN-01': [140000, 150000], 'KHH-01': [170000, 180000], 'PIF-01': [95000, 100000] };
-  await db.insert(revenueTargets).values(branchRows.flatMap((b) => (['2026-11-01', '2026-12-01'] as const).map((month, i) => ({
+  await tx.insert(revenueTargets).values(branchRows.flatMap((b) => (['2026-11-01', '2026-12-01'] as const).map((month, i) => ({
     tenantId, branchId: b.id, month, targetAmount: String(targetAmounts[b.code ?? ''][i]), createdBy: boss.userId,
   }))));
 
   // ---- contract lifecycle logs ----
-  const byNo = async (no: string) => (await db.select().from(contracts).where(eq(contracts.contractNo, no)))[0]!;
+  const byNo = async (no: string) => (await tx.select().from(contracts).where(eq(contracts.contractNo, no)))[0]!;
   const [k1, k107, k108, k105] = [await byNo('CON000001'), await byNo('CON000107'), await byNo('CON000108'), await byNo('CON000105')];
-  await db.update(contracts).set({ endDate: addDays(k107.endDate, 7) }).where(eq(contracts.id, k107.id)); // paused 7 days -> end date extended
+  await tx.update(contracts).set({ endDate: addDays(k107.endDate, 7) }).where(eq(contracts.id, k107.id)); // paused 7 days -> end date extended
   const log = (c: typeof k1, logType: typeof contractLogs.$inferInsert['logType'], start: string, end: string, days: number, reason: string, by: typeof front, ts: string, extra: Partial<typeof contractLogs.$inferInsert> = {}) =>
     ({ contractId: c.id, logType, startDate: start, endDate: end, daysAffected: days, reason, createdByEmployee: by.id, branchId: c.branchId, tenantId, dateCreated: at(ts), ...extra });
-  await db.insert(contractLogs).values([
+  await tx.insert(contractLogs).values([
     log(k107, 'PAUSE', '2026-11-25', '2026-12-02', 7, '出差一週，申請暫停合約', front, '2026-11-24T16:20'),
     log(k107, 'RESUME', '2026-12-02', '2026-12-02', 7, '恢復合約', front, '2026-12-02T09:10'),
     log(k1, 'EXTEND', '2026-11-10', '2026-11-24', 14, '場館設備整修，補償延長 14 天', mgrTpe, '2026-11-10T11:00'),
@@ -725,10 +725,10 @@ export async function seedDemo(tenantId: string) {
     ['2026-10-20', 79.6, 22.6, 34.7, 'INBODY'], ['2026-11-05', 78.8, 22.0, 34.9, 'MANUAL'], ['2026-11-15', 78.1, 21.5, 35.0, 'INBODY'],
     ['2026-11-25', 77.4, 21.0, 35.2, 'MANUAL'], ['2026-12-02', 76.8, 20.6, 35.4, 'INBODY'],
   ];
-  await db.insert(bodyMeasurements).values(body.map(([date, weight, bodyFat, muscleMass, source]) => ({
+  await tx.insert(bodyMeasurements).values(body.map(([date, weight, bodyFat, muscleMass, source]) => ({
     memberId: m(1).id, date, weight, bodyFat, muscleMass, bmi: Math.round((weight / (1.75 * 1.75)) * 10) / 10, source, createdAt: at(`${date}T20:00`),
   })));
-  await db.insert(memberGoals).values([
+  await tx.insert(memberGoals).values([
     { memberId: m(1).id, goalType: 'WEIGHT_LOSS', targetValue: { value: 72, unit: 'kg', initial: 82.5 }, currentValue: { value: 76.8, unit: 'kg' }, startDate: '2026-08-20', targetDate: '2027-02-10', status: 'IN_PROGRESS', notes: '春節前減重至 72kg', createdAt: at('2026-08-20T20:00'), updatedAt: at('2026-12-02T20:00') },
     { memberId: m(1).id, goalType: 'MUSCLE_GAIN', targetValue: { value: 37, unit: 'kg' }, currentValue: { value: 35.4, unit: 'kg' }, startDate: '2026-09-01', targetDate: '2027-03-31', status: 'IN_PROGRESS', notes: '骨骼肌量提升至 37kg', createdAt: at('2026-09-01T20:00'), updatedAt: at('2026-12-02T20:00') },
     { memberId: m(1).id, goalType: 'HEALTH', targetValue: { value: 12, unit: '次/月' }, currentValue: { value: 12, unit: '次/月' }, startDate: '2026-10-01', targetDate: '2026-10-31', status: 'ACHIEVED', notes: '十月每週至少運動 3 次', createdAt: at('2026-10-01T20:00'), updatedAt: at('2026-10-31T21:00') },
@@ -743,7 +743,7 @@ export async function seedDemo(tenantId: string) {
     ['2026-11-20T09:00', 'contract_expiry', '合約提醒', '您的課程包剩餘 14 堂，請於 2027/06/30 前使用完畢。', 'NORMAL', true, '2026-11-20T12:00'],
     ['2026-11-10T10:00', 'system', '歡迎使用 Gym Nexus', '完成個人目標設定，讓教練更了解您的需求。', 'LOW', true, '2026-11-10T10:30'],
   ];
-  await db.insert(notifications).values(notifSpecs.map(([ts, type, title, message, priority, read, readTs]) => ({
+  await tx.insert(notifications).values(notifSpecs.map(([ts, type, title, message, priority, read, readTs]) => ({
     notificationType: type, type, title, message, priority, isRead: read, readStatus: read, readAt: readTs ? at(readTs) : null,
     targetMemberId: m(1).id, recipientType: 'MEMBER', recipientId: m(1).id, branchId: hq.id, tenantId, createdAt: at(ts), status: 'active',
   })));

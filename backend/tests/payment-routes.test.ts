@@ -67,6 +67,7 @@ vi.mock('../src/services/booking.js', () => ({
 const mockTransaction = vi.fn();
 
 vi.mock('../src/db/index.js', () => ({
+  PAYMENT_RECORD_STATUS: ['PENDING', 'COMPLETED', 'FAILED', 'VOIDED'],
   db: {
     select: (...args: any[]) => { chainFns.select(...args); return chain; },
     insert: (...args: any[]) => { chainFns.insert(...args); return chain; },

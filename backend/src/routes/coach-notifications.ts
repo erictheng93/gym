@@ -32,7 +32,7 @@ app.delete('/push/unsubscribe', async c => {
   const userId = await coachUser(c.get('coach')!.id);
   const endpoint = c.req.query('endpoint');
   if (!endpoint) return c.json({ success: false, error: '請指定推播裝置' }, 400);
-  if (userId) await db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
+  if (userId) await db.transaction(async tx => tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint))));
   return c.json({ success: true });
 });
 
@@ -61,9 +61,9 @@ app.get('/', async (c) => {
 
 app.post('/:id/read', async (c) => {
   const now = new Date();
-  const [updated] = await db.update(notifications).set({ readAt: now, isRead: true, readStatus: true, updatedAt: now })
+  const [updated] = await db.transaction(async tx => tx.update(notifications).set({ readAt: now, isRead: true, readStatus: true, updatedAt: now })
     .where(and(inbox(c.get('coach')!), eq(notifications.id, c.req.param('id'))))
-    .returning({ id: notifications.id, readAt: notifications.readAt });
+    .returning({ id: notifications.id, readAt: notifications.readAt }));
   if (!updated) return c.json({ success: false, error: '通知不存在' }, 404);
   return c.json({ success: true, data: updated });
 });

@@ -20,6 +20,7 @@ export interface PdfGenerationResult {
   buffer?: Buffer;
   error?: string;
   notFound?: boolean;
+  conflict?: boolean;
 }
 
 export interface ContractData {
@@ -121,6 +122,7 @@ const PDF_CONTRACT_BRANCH_SELECT = {
 };
 
 const PDF_PAYMENT_SELECT = {
+  status: payments.status,
   id: payments.id,
   amount: payments.amount,
   paymentMethod: payments.paymentMethod,
@@ -446,6 +448,7 @@ export async function generateInvoicePdf(paymentId: string, tenantId: string, br
     if (!payment) {
       return { success: false, error: 'Payment not found', notFound: true };
     }
+    if (payment.status === 'VOIDED') return { success: false, conflict: true, error: '此筆付款已作廢' };
 
     // Fetch related data in parallel
     const [[member], [branch]] = await Promise.all([

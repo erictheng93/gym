@@ -247,7 +247,7 @@ app.post('/', zValidator('json', createClassSchema), async (c) => {
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
-  const [newClass] = await db.insert(classes).values(data).returning(CLASS_RETURNING);
+  const [newClass] = await db.transaction(async tx => tx.insert(classes).values(data).returning(CLASS_RETURNING));
 
   return c.json({ success: true, data: newClass }, 201);
 });
@@ -266,14 +266,14 @@ app.patch('/:id', zValidator('json', updateClassSchema), async (c) => {
   }
 
   const branchCondition = branchIds.length === 1 ? eq(classes.branchId, branchIds[0]) : inArray(classes.branchId, branchIds);
-  const [updatedClass] = await db
+  const [updatedClass] = await db.transaction(async tx => tx
     .update(classes)
     .set({
       ...data,
       updatedAt: new Date(),
     })
     .where(and(eq(classes.id, id), branchCondition))
-    .returning(CLASS_RETURNING);
+    .returning(CLASS_RETURNING));
 
   if (!updatedClass) {
     return c.json({ success: false, error: '課程不存在' }, 404);
@@ -348,7 +348,7 @@ app.post('/schedules', zValidator('json', createScheduleSchema), async (c) => {
     return c.json({ success: false, error: '無效的課程' }, 400);
   }
 
-  const [newSchedule] = await db.insert(classSchedules).values(data).returning(CLASS_SCHEDULE_RETURNING);
+  const [newSchedule] = await db.transaction(async tx => tx.insert(classSchedules).values(data).returning(CLASS_SCHEDULE_RETURNING));
 
   return c.json({ success: true, data: newSchedule }, 201);
 });

@@ -1,3 +1,4 @@
+import { recordExport } from '../services/audit-context.js';
 import { nextMemberCode } from '../services/member-code.js';
 import { invalidStaffBranch, getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
@@ -213,8 +214,11 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
   const branchIds = tenantBranches.map(b => b.id);
   const branchMap = new Map(tenantBranches.map(b => [b.id, b.name]));
 
+  const auditExport = (count: number) => recordExport(c, 'members', { branchId, status, search, ids: ids.data }, count, branchIds);
+
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId.toLowerCase()))) {
     const result = generateCsv(membersColumns, []);
+    await auditExport(0);
     return new Response(result.buffer, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
@@ -254,6 +258,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     if (!exportResult.success || !exportResult.buffer) {
       return c.json({ success: false, error: exportResult.error || '匯出失敗' }, 500);
     }
+    await auditExport(exportData.length);
     return new Response(exportResult.buffer, {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -266,6 +271,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
   if (!csvResult.success || !csvResult.buffer) {
     return c.json({ success: false, error: csvResult.error || '匯出失敗' }, 500);
   }
+  await auditExport(exportData.length);
   return new Response(csvResult.buffer, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
@@ -383,11 +389,11 @@ app.delete('/:id', requireRole('super_admin', 'admin', 'manager'), async (c) => 
   }
 
   const branchCondition = branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds);
-  const [updatedMember] = await db
+  const [updatedMember] = await db.transaction(async tx => tx
     .update(members)
     .set({ status: 'SUSPENDED', updatedAt: new Date() })
     .where(and(eq(members.id, id), branchCondition))
-    .returning(MEMBER_ID_SELECT);
+    .returning(MEMBER_ID_SELECT));
 
   if (!updatedMember) {
     return c.json({ success: false, error: '會員不存在' }, 404);

@@ -381,14 +381,14 @@ app.put(
     }
 
     // Update review
-    const [updatedReview] = await db
+    const [updatedReview] = await db.transaction(async tx => tx
       .update(classReviews)
       .set({
         ...updates,
         updatedAt: new Date(),
       })
       .where(eq(classReviews.id, reviewId))
-      .returning(CLASS_REVIEW_UPDATE_RETURNING);
+      .returning(CLASS_REVIEW_UPDATE_RETURNING));
 
     return c.json({
       success: true,
@@ -415,13 +415,13 @@ app.delete('/:id', async (c) => {
   const reviewId = c.req.param('id');
 
   // Fast-path: atomic delete with ownership check
-  const [deletedReview] = await db
+  const [deletedReview] = await db.transaction(async tx => tx
     .delete(classReviews)
     .where(and(
       eq(classReviews.id, reviewId),
       eq(classReviews.memberId, memberInfo.id),
     ))
-    .returning(CLASS_REVIEW_ID_SELECT);
+    .returning(CLASS_REVIEW_ID_SELECT));
 
   if (!deletedReview) {
     // Check if review exists to distinguish 403 vs 404

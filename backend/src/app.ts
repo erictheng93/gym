@@ -1,3 +1,4 @@
+import { auditMiddleware } from './services/audit-context.js';
 import { staffPermissions } from './middleware/staff-permissions.js';
 import 'dotenv/config';
 import { serve } from '@hono/node-server';
@@ -38,6 +39,7 @@ import reportsRoutes from './routes/reports.js';
 import { adminDashboardRoutes, adminAnalyticsRoutes, adminReportsRoutes } from './routes/war-room.js';
 import healthRoutes from './routes/health.js';
 import filesRoutes from './routes/files.js';
+import auditLogsRoutes from './routes/audit-logs.js';
 import usersRoutes from './routes/users.js';
 import { initCronJobs } from './cron/index.js';
 
@@ -122,6 +124,7 @@ const rawCorsOrigins = process.env.CORS_ORIGIN
 
 const configuredCorsOrigins = rawCorsOrigins.map(o => o.trim().replace(/\/$/, '')).filter(Boolean);
 
+app.use('*', auditMiddleware);
 app.use('*', cors({
   origin: (origin) => {
     if (!origin) return '*';
@@ -240,6 +243,7 @@ app.route('/api/pdf', pdfRoutes);
 app.route('/health', healthRoutes);
 
 // Admin routes
+app.route('/api/audit-logs', auditLogsRoutes);
 app.route('/api/users', usersRoutes);
 app.route('/api/admin/tenants', adminTenantsRoutes);
 
