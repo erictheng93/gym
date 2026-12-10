@@ -2,7 +2,7 @@
 
 ## ⚠️ 注意 (Notice)
 
-> 本專案已從 Directus 遷移至 Hono.js + Drizzle ORM。下方標為「歷史參考」的文件可能仍描述舊架構，請以「最新技術文件」為準。
+> 後端為 Hono.js + Drizzle ORM。下方標為「歷史參考」的文件可能已過時，請以「最新技術文件」為準。
 
 ### 最新技術文件 (Up-to-date Documentation)
 
@@ -20,7 +20,6 @@
 
 #### 部署與運維 (Deployment & Operations)
 - **[DEPLOYMENT.md](./DEPLOYMENT.md)** - 完整部署指南 (Cloudflare Pages + Tunnel)
-- **[deployment/setup-cloudflare-tunnel.md](./deployment/setup-cloudflare-tunnel.md)** - Cloudflare Tunnel 設定
 - **[deployment-runbook.md](./deployment-runbook.md)** - 部署操作手冊
 - **[disaster-recovery.md](./disaster-recovery.md)** - 災難復原
 - `monitoring-setup.md` - 監控設定
@@ -49,9 +48,6 @@
 
 #### 歷史參考 (Historical Reference，可能過時)
 - `健身房系統架構設計.md`、`ARCHITECTURE_IMPROVEMENTS.md` - 早期架構設計
-- `GEMINI.md` / `GEMINI_TW.md` - 舊版 AI 助理指引（已由 `/CLAUDE.md` 取代）
-- `api/PHASE_4_API_GUIDE.md`、`testing/TENANT_MANAGEMENT_TEST_REPORT.md` - 階段性紀錄
-- `archive/` - 已歸檔的舊版實作紀錄
 
 ---
 

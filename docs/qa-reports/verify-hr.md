@@ -113,7 +113,7 @@ Columns: A=admin(HQ_ADMIN), M-own=manager acting on own branch/self row, M-other
 
 ## 5. Which backend serves HR pages
 - All 17 HR pages (and /checkin) for admin, both managers and coach loaded without any failed `/api` call; every request went to `localhost:8056` (Hono) plus Google Fonts. admin-web has zero references to `hr-service`; nothing proxies to it.
-- `hr-service/` (Express, own DB, port default 3001 which collides with admin-web) is a stand-alone leave/attendance microservice built on `backend/packages/hr-business-logic`. Only hr-service imports that package; the Hono routes re-implement the same rules in SQL (`attendance-timing.ts`, `hr-requests.ts`). Its docs still describe a Directus backend. It is built/tested in CI and mentioned in the runbook; nothing at runtime uses it. No page fails because it is down.
+- `hr-service/` (Express, own DB, port default 3001 which collides with admin-web) is a stand-alone leave/attendance microservice built on `backend/packages/hr-business-logic`. Only hr-service imports that package; the Hono routes re-implement the same rules in SQL (`attendance-timing.ts`, `hr-requests.ts`). It is built/tested in CI and mentioned in the runbook; nothing at runtime uses it. No page fails because it is down.
 - `hr-core` / `hr-composables`: package files are deleted (only empty `src` dirs remain), no import anywhere, all HR pages above rendered: nothing broke. HR composables now live in `admin-web/app/composables/hr/`.
 
 ## 6. Spec silent / needs product decision
