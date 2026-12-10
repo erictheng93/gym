@@ -44,34 +44,35 @@ app.get('/:id', async (c) => {
 });
 
 app.post('/', zValidator('json', createMaterialSchema), async (c) => {
-  const [material] = await db
-    .insert(teachingMaterials)
-    .values({
-      ...toInsertValues(c.req.valid('json')),
-      isPublic: true,
-      createdBy: c.get('user')!.employeeId,
-      tenantId: c.get('tenantId')!,
-    })
-    .returning({ id: teachingMaterials.id });
+  // In a transaction so the audit log records who made the change.
+  const [material] = await db.transaction(tx => tx
+      .insert(teachingMaterials)
+      .values({
+        ...toInsertValues(c.req.valid('json')),
+        isPublic: true,
+        createdBy: c.get('user')!.employeeId,
+        tenantId: c.get('tenantId')!,
+      })
+      .returning({ id: teachingMaterials.id }));
   return c.json({ success: true, message: '教學資源已建立', data: material }, 201);
 });
 
 app.patch('/:id', zValidator('json', updateMaterialSchema), async (c) => {
-  const [material] = await db
-    .update(teachingMaterials)
-    .set(toUpdateValues(c.req.valid('json')))
-    .where(and(eq(teachingMaterials.id, c.req.param('id')), publicIn(c.get('tenantId')!)))
-    .returning({ id: teachingMaterials.id });
+  const [material] = await db.transaction(tx => tx
+      .update(teachingMaterials)
+      .set(toUpdateValues(c.req.valid('json')))
+      .where(and(eq(teachingMaterials.id, c.req.param('id')), publicIn(c.get('tenantId')!)))
+      .returning({ id: teachingMaterials.id }));
   if (!material) return c.json(notFound, 404);
   return c.json({ success: true, message: '教學資源已更新' });
 });
 
 app.delete('/:id', async (c) => {
-  const [material] = await db
-    .update(teachingMaterials)
-    .set({ isActive: false, updatedAt: new Date() })
-    .where(and(eq(teachingMaterials.id, c.req.param('id')), publicIn(c.get('tenantId')!)))
-    .returning({ id: teachingMaterials.id });
+  const [material] = await db.transaction(tx => tx
+      .update(teachingMaterials)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(and(eq(teachingMaterials.id, c.req.param('id')), publicIn(c.get('tenantId')!)))
+      .returning({ id: teachingMaterials.id }));
   if (!material) return c.json(notFound, 404);
   return c.json({ success: true, message: '教學資源已刪除' });
 });
