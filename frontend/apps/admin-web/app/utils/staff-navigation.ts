@@ -6,6 +6,7 @@ const operational = ['manager', 'vice_manager', 'staff']
 const personal = [...operational, 'hr', 'marketing']
 const routes: Record<string, { roles: string[]; reads?: string[] }> = {
   '/': { roles: ['manager', 'staff'], reads: ['members', 'contracts'] },
+  '/dashboard': { roles: ['manager'] },
   '/members': { roles: [...operational, 'marketing'], reads: ['members', 'branches'] },
   '/contracts': { roles: operational, reads: ['contracts', 'branches'] },
   '/payments': { roles: operational, reads: ['payments', 'branches'] },
@@ -24,13 +25,16 @@ const routes: Record<string, { roles: string[]; reads?: string[] }> = {
   '/hr/performance': { roles: ['manager', 'vice_manager', 'hr'], reads: ['hr'] },
   '/hr/promotions': { roles: ['manager', 'hr'], reads: ['hr', 'branches', 'employees'] },
   '/leads': { roles: [...operational, 'marketing'], reads: ['branches'] },
+  '/marketing/reports': { roles: ['manager', 'marketing'] },
   '/marketing/campaigns': { roles: ['manager', 'marketing'] },
   '/marketing/coupons': { roles: ['manager', 'staff', 'marketing'] },
   '/reports': { roles: ['manager', 'vice_manager'], reads: ['reports', 'branches'] },
+  '/settings': { roles: ['manager'] },
   '/admin/users': { roles: ['manager'] },
   '/admin/roles': { roles: ['manager'] },
   '/admin/branding': { roles: ['manager'] },
   '/admin/settings': { roles: ['manager'] },
+  '/admin/member-analytics': { roles: ['manager'] },
   '/admin/analytics': { roles: ['manager'] },
 }
 
