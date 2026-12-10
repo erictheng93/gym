@@ -1,6 +1,6 @@
 import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
 import { isCoachStaffAccount } from '../middleware/auth.js';
-import { accountLoginLimiter } from '../middleware/rate-limiter.js';
+import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
@@ -73,7 +73,9 @@ const changePasswordSchema = z.object({
   newPassword: newPasswordSchema,
 });
 
-app.post('/login', authRateLimiter, zValidator('json', loginSchema), accountLoginLimiter(['email'], 15), async (c) => {
+app.post('/login', authRateLimiter, zValidator('json', loginSchema),
+  accountLoginLimiter(['email'], 15),
+  accountLoginLimiter(['email'], 20, { perSource: false, windowMs: 15 * 60_000 }), async (c) => {
   const { email, password, tenantSlug } = c.req.valid('json');
   const candidates = await db.select(AUTH_USER_SELECT).from(users)
     .leftJoin(tenants, eq(tenants.id, users.tenantId))
@@ -85,6 +87,8 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema), accountLogi
   if (!candidates.length) await verifyLoginPassword('user', null, password, null, source);
   const verified = [];
   for (const candidate of candidates) {
+    const limited = resolvedLoginLimit(c, 'user', candidate.id);
+    if (limited) return limited;
     const result = await verifyLoginPassword('user', candidate, password, candidate.tenantId, source);
     if (result) verified.push(candidate);
   }
