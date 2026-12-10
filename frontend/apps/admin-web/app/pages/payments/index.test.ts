@@ -35,6 +35,7 @@ const base: ApiPayment = {
 const apiRows: ApiPayment[] = [
   base,
   { ...base, id: 'p-pending', status: 'PENDING', amount: '3000.00', paymentMethod: 'CREDIT_CARD' },
+  { ...base, id: 'p-void', status: 'VOIDED' },
   { ...base, id: 'p-failed', status: 'FAILED', amount: '800.00', paymentMethod: 'LINE_PAY' }
 ]
 const rows: Payment[] = apiRows.map(normalizePayment)
@@ -125,6 +126,8 @@ describe('payments/index.vue', () => {
     expect(badge('p-completed').classes()).toContain('badge-success')
     expect(badge('p-pending').text()).toBe(STATUS.PAYMENT_RECORD.PENDING)
     expect(badge('p-pending').classes()).toContain('badge-warning')
+    expect(badge('p-void').text()).toBe('已作廢')
+    expect(wrapper.get('[data-testid="filter-status"]').text()).toContain('已作廢')
     expect(badge('p-failed').text()).toBe(STATUS.PAYMENT_RECORD.FAILED)
     expect(badge('p-failed').classes()).toContain('badge-error')
   })

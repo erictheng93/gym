@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import webhookRoutes from '../src/routes/payment-webhooks.js';
-import { db, payments, contracts, contractLogs } from '../src/db/index.js';
+import { db, auditLogs, payments, contracts, contractLogs } from '../src/db/index.js';
 import { recalculateContractPayment } from '../src/services/contract-payment.js';
 import { initPaymentService } from '../src/services/payment.js';
 import {
@@ -459,6 +459,10 @@ describe('Payments (real DB)', () => {
     const lateExpiry = await stripeEvent('checkout.session.expired', paidId);
 
     expect([res.status, lateExpiry.status]).toEqual([200, 200]);
+    const expiredAudit = await db.select().from(auditLogs).where(eq(auditLogs.resourceId, expiredId));
+    expect(expiredAudit.find(row => row.action === 'update')).toMatchObject({
+      actorType: 'system', metadata: { source: 'webhook:stripe' },
+    });
     expect((await getPayment(expiredId)).status).toBe('FAILED');
     expect((await getPayment(paidId)).status).toBe('COMPLETED');
     expect(await getContract(contractId)).toMatchObject({ paidAmount: '1000.00', paymentStatus: 'PARTIAL' });

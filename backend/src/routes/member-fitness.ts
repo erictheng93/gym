@@ -44,8 +44,8 @@ app.get('/weekly-target', async (c) => {
 app.put('/weekly-target', zValidator('json', putSchema), async (c) => {
   const memberId = c.get('member')!.id;
   const { targetDays, targetMinutes } = c.req.valid('json');
-  await db.insert(memberWeeklyTargets).values({ memberId, targetDays, targetMinutes })
-    .onConflictDoUpdate({ target: memberWeeklyTargets.memberId, set: { targetDays, targetMinutes, updatedAt: new Date() } });
+  await db.transaction(async tx => tx.insert(memberWeeklyTargets).values({ memberId, targetDays, targetMinutes })
+    .onConflictDoUpdate({ target: memberWeeklyTargets.memberId, set: { targetDays, targetMinutes, updatedAt: new Date() } }));
   return c.json({ success: true, data: await payload(memberId) });
 });
 

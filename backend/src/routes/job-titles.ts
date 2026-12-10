@@ -84,10 +84,10 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createJobTitle
 
   if (await outranksActor(db, c.get('user')!, tenantId, { title: data })) return c.json(higherTitleError, 403);
 
-  const [newJobTitle] = await db.insert(jobTitles).values({
+  const [newJobTitle] = await db.transaction(async tx => tx.insert(jobTitles).values({
     ...data,
     tenantId,
-  }).returning(JOB_TITLE_RETURNING);
+  }).returning(JOB_TITLE_RETURNING));
 
   return c.json({
     success: true,

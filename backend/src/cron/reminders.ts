@@ -43,7 +43,7 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
   const hours = JSON.stringify(settings.classReminderHours);
   const expirySteps = sql`(SELECT value::int FROM jsonb_array_elements_text(${days}::jsonb))`;
   const classSteps = sql`(SELECT value::int AS hours FROM jsonb_array_elements_text(${hours}::jsonb))`;
-  await db.execute(sql`
+  await db.transaction(async tx => tx.execute(sql`
     WITH due AS (
       SELECT c.*, m.full_name, m.tags, coalesce(c.sales_person_id, m.sales_person_id) AS salesperson,
         (c.end_date - (now() AT TIME ZONE 'Asia/Taipei')::date) AS days
@@ -68,8 +68,8 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
       AND n.notification_type = 'expiring_' || t.days || 'd'
       AND n.target_member_id IS NOT DISTINCT FROM t.target_member AND n.target_employee_id IS NOT DISTINCT FROM t.target_employee
       AND n.expires_at = (t.end_date + 1)::timestamp AT TIME ZONE 'Asia/Taipei')
-  `);
-  await db.execute(sql`
+  `));
+  await db.transaction(async tx => tx.execute(sql`
     WITH due AS (
       SELECT b.id, b.member_id, b.booked_at, m.tenant_id, s.branch_id, c.name, s.session_date, s.start_time, h.hours,
         (s.session_date + s.start_time) AT TIME ZONE 'Asia/Taipei' AS starts
@@ -87,7 +87,7 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
       AND d.booked_at <= d.starts - make_interval(hours => d.hours)
       AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.reference_id = d.id AND n.expires_at = d.starts
         AND n.notification_type = 'booking_reminder_' || d.hours || 'h' AND n.target_member_id = d.member_id)
-  `);
+  `));
   const staffRows = await db.execute<{id: string; user_id: string | null; title: string; message: string; data: string | null; current: boolean}>(sql`
     SELECT n.id, e.user_id, n.title, n.message, n.data,
       c.status = 'ACTIVE' AND n.expires_at = (c.end_date + 1)::timestamp AT TIME ZONE 'Asia/Taipei'
@@ -110,11 +110,11 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
         if (sent.has(device.id)) continue;
         if (await pushService.sendStaffReminder(device.id, row.user_id, { title: row.title, body: row.message, data: { url: '/account/notifications' } })) {
           sent.add(device.id);
-          await db.update(notifications).set({ data: JSON.stringify([...sent]) }).where(where);
+          await db.transaction(async tx => tx.update(notifications).set({ data: JSON.stringify([...sent]) }).where(where));
         } else complete = false;
       }
     }
-    if (complete) await db.update(notifications).set({ status: row.current ? 'active' : 'suppressed' }).where(where);
+    if (complete) await db.transaction(async tx => tx.update(notifications).set({ status: row.current ? 'active' : 'suppressed' }).where(where));
   }
   const pending = await db.execute<Reminder>(sql`
     SELECT n.id, n.target_member_id AS member_id, m.email, m.full_name, m.phone, m.tags,
@@ -150,7 +150,7 @@ async function deliver(row: Reminder, settings: Settings) {
   const prefs = memberPreferences(row.tags);
   const where = and(eq(notifications.id, row.id), eq(notifications.status, 'pending'));
   if (!row.current || !prefs.types[row.kind]) {
-    await db.update(notifications).set({ status: 'suppressed' }).where(where);
+    await db.transaction(async tx => tx.update(notifications).set({ status: 'suppressed' }).where(where));
     return;
   }
   const time = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' });
@@ -162,7 +162,7 @@ async function deliver(row: Reminder, settings: Settings) {
     if (sent.has(name)) return;
     if (await send()) {
       sent.add(name);
-      await db.update(notifications).set({ data: JSON.stringify([...sent]) }).where(where);
+      await db.transaction(async tx => tx.update(notifications).set({ data: JSON.stringify([...sent]) }).where(where));
     } else failed = true;
   }
   if (settings.pushEnabled && prefs.channels.push) {
@@ -182,6 +182,6 @@ async function deliver(row: Reminder, settings: Settings) {
     })).success);
   }
   if (!failed || (prefs.smsFallback && sent.has('sms'))) {
-    await db.update(notifications).set({ status: 'active' }).where(where);
+    await db.transaction(async tx => tx.update(notifications).set({ status: 'active' }).where(where));
   }
 }

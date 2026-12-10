@@ -11,9 +11,10 @@ const paymentDateFormatter = new Intl.DateTimeFormat('zh-TW', {
 const PAYMENT_METHOD_LABEL_MAP: Record<string, string> = LABELS.PAYMENT_METHOD
 
 /** Record status → label + design-system status color (orange / green / red) */
-const PAYMENT_RECORD_STATUS_BADGE: Record<PaymentRecordStatus, { label: string; variant: 'warning' | 'success' | 'error' }> = {
+const PAYMENT_RECORD_STATUS_BADGE: Record<PaymentRecordStatus, { label: string; variant: 'default' | 'warning' | 'success' | 'error' }> = {
   PENDING: { label: STATUS.PAYMENT_RECORD.PENDING, variant: 'warning' },
   COMPLETED: { label: STATUS.PAYMENT_RECORD.COMPLETED, variant: 'success' },
+  VOIDED: { label: STATUS.PAYMENT_RECORD.VOIDED, variant: 'default' },
   FAILED: { label: STATUS.PAYMENT_RECORD.FAILED, variant: 'error' }
 }
 
@@ -27,6 +28,7 @@ const statusOptions = [
   { value: '', label: PAGES.PAYMENTS.ALL_STATUSES },
   { value: 'COMPLETED', label: STATUS.PAYMENT_RECORD.COMPLETED },
   { value: 'PENDING', label: STATUS.PAYMENT_RECORD.PENDING },
+  { value: 'VOIDED', label: STATUS.PAYMENT_RECORD.VOIDED },
   { value: 'FAILED', label: STATUS.PAYMENT_RECORD.FAILED }
 ]
 

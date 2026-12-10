@@ -271,7 +271,7 @@ shiftSchedulesRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json',
   }
 
   try {
-    const [record] = await db
+    const [record] = await db.transaction(async tx => tx
       .insert(shiftSchedules)
       .values({
         branchId: data.branch_id,
@@ -288,7 +288,7 @@ shiftSchedulesRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json',
         status: data.status ?? 'published',
         tenantId,
       })
-      .returning(SHIFT_SCHEDULE_SELECT);
+      .returning(SHIFT_SCHEDULE_SELECT));
 
     return c.json({ success: true, data: formatShiftSchedule(record!) }, 201);
   } catch (error) {
@@ -326,11 +326,11 @@ shiftSchedulesRoutes.patch('/:id', requireRole(...MANAGER_ROLES), zValidator('js
   if (data.applicable_days !== undefined) updates.applicableDays = data.applicable_days;
   if (data.status !== undefined) updates.status = data.status;
 
-  const [updated] = await db
+  const [updated] = await db.transaction(async tx => tx
     .update(shiftSchedules)
     .set(updates)
     .where(and(eq(shiftSchedules.id, id), inArray(shiftSchedules.branchId, branchIds)))
-    .returning(SHIFT_SCHEDULE_SELECT);
+    .returning(SHIFT_SCHEDULE_SELECT));
 
   if (!updated) {
     return c.json({ success: false, error: SCHEDULE_NOT_FOUND }, 404);
@@ -345,11 +345,11 @@ shiftSchedulesRoutes.delete('/:id', requireRole(...MANAGER_ROLES), async (c) => 
   const branchIds = await getStaffBranchIds(c);
 
   // Atomic soft delete by setting status to archived
-  const [updated] = await db
+  const [updated] = await db.transaction(async tx => tx
     .update(shiftSchedules)
     .set({ status: 'archived', updatedAt: new Date() })
     .where(and(eq(shiftSchedules.id, id), inArray(shiftSchedules.branchId, branchIds)))
-    .returning(ID_SELECT);
+    .returning(ID_SELECT));
 
   if (!updated) {
     return c.json({ success: false, error: SCHEDULE_NOT_FOUND }, 404);
@@ -491,7 +491,7 @@ employeeShiftsRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json',
   }
 
   try {
-    const [record] = await db
+    const [record] = await db.transaction(async tx => tx
       .insert(employeeShifts)
       .values({
         employeeId: data.employee_id,
@@ -500,7 +500,7 @@ employeeShiftsRoutes.post('/', requireRole(...MANAGER_ROLES), zValidator('json',
         endDate: data.end_date || null,
         tenantId,
       })
-      .returning(EMPLOYEE_SHIFT_RETURNING);
+      .returning(EMPLOYEE_SHIFT_RETURNING));
 
     return c.json({ success: true, data: formatEmployeeShift(record!) }, 201);
   } catch (error) {
@@ -531,11 +531,11 @@ employeeShiftsRoutes.patch('/:id', requireRole(...MANAGER_ROLES), zValidator('js
   if (data.effective_date !== undefined) updates.effectiveDate = data.effective_date;
   if (data.end_date !== undefined) updates.endDate = data.end_date;
 
-  const [updated] = await db
+  const [updated] = await db.transaction(async tx => tx
     .update(employeeShifts)
     .set(updates)
     .where(eq(employeeShifts.id, id))
-    .returning(EMPLOYEE_SHIFT_RETURNING);
+    .returning(EMPLOYEE_SHIFT_RETURNING));
 
   return c.json({ success: true, data: formatEmployeeShift(updated!) });
 });
@@ -549,7 +549,7 @@ employeeShiftsRoutes.delete('/:id', requireRole(...MANAGER_ROLES), async (c) => 
     return c.json({ success: false, error: ASSIGNMENT_NOT_FOUND }, 404);
   }
 
-  await db.delete(employeeShifts).where(eq(employeeShifts.id, id));
+  await db.transaction(async tx => tx.delete(employeeShifts).where(eq(employeeShifts.id, id)));
 
   return c.json({ success: true, message: '班表指派已刪除' });
 });

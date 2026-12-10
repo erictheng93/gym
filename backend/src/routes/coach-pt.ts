@@ -72,8 +72,8 @@ app.post('/time-off', zValidator('json', dateBody), async c => {
 });
 app.delete('/time-off/:date', zValidator('param', dateBody), async c => {
   const coach = c.get('coach')!;
-  await db.delete(coachTimeOff).where(and(eq(coachTimeOff.tenantId, coach.tenantId), eq(coachTimeOff.coachId, coach.id),
-    eq(coachTimeOff.offDate, c.req.valid('param').date)));
+  await db.transaction(async tx => tx.delete(coachTimeOff).where(and(eq(coachTimeOff.tenantId, coach.tenantId), eq(coachTimeOff.coachId, coach.id),
+    eq(coachTimeOff.offDate, c.req.valid('param').date))));
   return c.json({ success: true });
 });
 

@@ -212,7 +212,7 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCampaign
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
-  const [newCampaign] = await db.insert(campaigns).values({
+  const [newCampaign] = await db.transaction(async tx => tx.insert(campaigns).values({
     ...data,
     branchId,
     budget: data.budget != null && data.budget !== '' ? String(data.budget) : null,
@@ -220,7 +220,7 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCampaign
     discountValue: data.discountValue ? String(data.discountValue) : null,
     tenantId,
     createdById: user.employeeId,
-  }).returning(CAMPAIGN_RETURNING);
+  }).returning(CAMPAIGN_RETURNING));
 
   return c.json({
     success: true,
@@ -259,11 +259,12 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCamp
     updateData.discountValue = data.discountValue ? String(data.discountValue) : null;
   }
 
-  const [updated] = await db
+  const scope = await managerBranchFilter(c, campaigns.branchId);
+  const [updated] = await db.transaction(async tx => tx
     .update(campaigns)
     .set(updateData)
-    .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId), await managerBranchFilter(c, campaigns.branchId)))
-    .returning(CAMPAIGN_RETURNING);
+    .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId), scope))
+    .returning(CAMPAIGN_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '活動不存在' }, 404);
@@ -280,10 +281,10 @@ app.delete('/:id', requireRole('admin'), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  const [deleted] = await db
+  const [deleted] = await db.transaction(async tx => tx
     .delete(campaigns)
     .where(and(eq(campaigns.id, id), eq(campaigns.tenantId, tenantId)))
-    .returning(CAMPAIGN_DELETE_RETURNING);
+    .returning(CAMPAIGN_DELETE_RETURNING));
 
   if (!deleted) {
     return c.json({ success: false, error: '活動不存在' }, 404);

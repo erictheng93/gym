@@ -99,7 +99,7 @@ async function generateDailySnapshot() {
     const activeContractsCount = contractCountMap.get(tenant.id) || 0;
 
     try {
-      await db.insert(usageRecords).values({
+      await db.transaction(async tx => tx.insert(usageRecords).values({
         tenantId: tenant.id,
         recordDate: yesterdayStr,
         branchesCount,
@@ -114,7 +114,7 @@ async function generateDailySnapshot() {
           activeContractsCount,
           dailyRevenue: String(dailyRevenue),
         },
-      });
+      }));
 
       console.log(`[Analytics] Snapshot generated for tenant ${tenant.name}: ${dailyRevenue} TWD`);
     } catch (error) {

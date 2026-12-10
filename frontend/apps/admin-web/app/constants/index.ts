@@ -80,6 +80,7 @@ export const STATUS = {
   },
   // Payment record status (a single payment row; only COMPLETED is money received)
   PAYMENT_RECORD: {
+    VOIDED: '已作廢',
     PENDING: '待付款',
     COMPLETED: '已完成',
     FAILED: '失敗',

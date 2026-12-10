@@ -1,3 +1,4 @@
+import { runAsSystem } from '../services/audit-context.js';
 import { Hono } from 'hono';
 import { db, payments, contracts } from '../db/index.js';
 import { eq, and, sum } from 'drizzle-orm';
@@ -29,7 +30,7 @@ const app = new Hono();
 // POST /api/payments/webhook/stripe - Stripe Webhook
 // -----------------------------------------------------------------------------
 
-app.post('/stripe', async (c) => {
+app.post('/stripe', (_, next) => runAsSystem('webhook:stripe', next), async (c) => {
   const signature = c.req.header('stripe-signature');
   if (!signature) {
     return c.json({ error: 'Missing signature' }, 400);
@@ -82,10 +83,10 @@ app.post('/stripe', async (c) => {
         if (paymentId) {
           // The checkout can no longer be paid: close the open row. Only a PENDING
           // row changes, so a completed payment is never touched by this event.
-          await db
+          await db.transaction(tx => tx
             .update(payments)
             .set({ status: 'FAILED' })
-            .where(and(eq(payments.id, paymentId), eq(payments.status, 'PENDING')));
+            .where(and(eq(payments.id, paymentId), eq(payments.status, 'PENDING'))));
           console.log(`[Stripe Webhook] Session expired for payment ${paymentId}`);
         }
         break;
@@ -119,7 +120,7 @@ app.post('/stripe', async (c) => {
 // POST /api/payments/webhook/ecpay - ECPay Webhook
 // -----------------------------------------------------------------------------
 
-app.post('/ecpay', async (c) => {
+app.post('/ecpay', (_, next) => runAsSystem('webhook:ecpay', next), async (c) => {
   const contentType = c.req.header('content-type');
   let params: Record<string, string>;
 
@@ -189,7 +190,7 @@ class CaptureRejected extends Error {}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-app.on(['GET', 'POST'], '/linepay/confirm', async (c) => {
+app.on(['GET', 'POST'], '/linepay/confirm', (_, next) => runAsSystem('webhook:linepay', next), async (c) => {
   const frontendUrl = process.env.FRONTEND_URL;
   const transactionId = c.req.query('transactionId');
   const orderId = c.req.query('orderId');
@@ -214,7 +215,7 @@ app.on(['GET', 'POST'], '/linepay/confirm', async (c) => {
 // POST /api/payments/webhook/linepay - LINE Pay Webhook (for async notifications)
 // -----------------------------------------------------------------------------
 
-app.post('/linepay', async (c) => {
+app.post('/linepay', (_, next) => runAsSystem('webhook:linepay', next), async (c) => {
   const signature = c.req.header('X-Line-Signature');
   const rawBody = await c.req.text();
 

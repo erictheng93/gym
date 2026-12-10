@@ -32,7 +32,6 @@ beforeEach(async () => {
   await db.insert(coachAvailability).values({ ...context, dayOfWeek: new Date(day).getUTCDay(), startTime: '09:00', endTime: '12:00' });
 });
 afterEach(async () => {
-  await db.delete(auditLogs).where(eq(auditLogs.tenantId, TEST_TENANT_ID));
   await db.delete(notifications).where(eq(notifications.tenantId, TEST_TENANT_ID));
   await db.delete(contractLogs).where(eq(contractLogs.tenantId, TEST_TENANT_ID));
   await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
@@ -137,7 +136,7 @@ it('keeps attendance pending after an unavailable charge and records a warning o
   expect((await db.select().from(ptSessions).where(eq(ptSessions.id, id)))[0]?.status).toBe('BOOKED');
   await db.transaction(tx => closeOverduePtSession(tx, id, new Date(`${day}T15:00+08:00`)));
   expect((await db.select().from(ptSessions).where(eq(ptSessions.id, id)))[0]).toMatchObject({ status: 'NO_SHOW', countDeducted: false });
-  expect((await db.select().from(auditLogs).where(eq(auditLogs.resourceId, id)))[0]?.severity).toBe('warning');
+  expect((await db.select().from(auditLogs).where(eq(auditLogs.resourceId, id))).find(row => row.category === 'attendance')?.severity).toBe('warning');
 });
 
 it('picks the earliest available expiration and respects an explicit contract choice', async () => {
