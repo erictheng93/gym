@@ -1,3 +1,6 @@
+import { Hono } from "hono";
+import { auditLoginFailure, auditMiddleware } from "../src/services/audit-context.js";
+import { rateLimiter } from "../src/middleware/rate-limiter.js";
 import { randomUUID, createHash } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
 import { and, eq } from 'drizzle-orm';
@@ -77,4 +80,24 @@ it('records an administrator resetting another account in the same operation', a
   const update = rows.find(r => r.action === 'update' && r.resourceType === 'users');
   expect(update).toBeDefined();
   expect(rows.find(r => r.action === 'password_reset')).toMatchObject({ userId: TEST_USER_ID, resourceId: TEST_STAFF_USER_ID, operationId: update!.operationId });
+});
+
+it.each(['/api/auth/login', '/api/coach/auth/login', '/api/member/auth/login', '/api/member/otp/verify', '/api/member/oauth/google/callback'])(
+  'skips invalid payloads at %s', async path => {
+    const marker = randomUUID();
+    expect((await post(path, {}, { 'User-Agent': marker })).status).toBe(400);
+    expect(await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker))).toHaveLength(0);
+  }
+);
+
+it('records the authentication rejection once and skips subsequent limited requests', async () => {
+  const app = new Hono();
+  app.use('*', auditMiddleware);
+  app.post('/login', auditLoginFailure('users'), rateLimiter({ max: 1 }), c => c.text('invalid credentials', 401));
+  const marker = randomUUID();
+  const send = () => app.request('/login', { method: 'POST', headers: { 'User-Agent': marker } });
+  expect((await send()).status).toBe(401);
+  expect((await send()).status).toBe(429);
+  expect((await send()).status).toBe(429);
+  expect(await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker))).toMatchObject([{ action: 'login_failed' }]);
 });

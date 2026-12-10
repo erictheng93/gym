@@ -74,9 +74,10 @@ const changePasswordSchema = z.object({
   newPassword: newPasswordSchema,
 });
 
-app.post('/login', auditLoginFailure('users'), authRateLimiter, zValidator('json', loginSchema),
+app.post('/login', authRateLimiter, zValidator('json', loginSchema),
   accountLoginLimiter(['email'], 15),
-  accountLoginLimiter(['email'], 20, { perSource: false, windowMs: 15 * 60_000 }), async (c) => {
+  accountLoginLimiter(['email'], 20, { perSource: false, windowMs: 15 * 60_000 }),
+  auditLoginFailure('users'), async (c) => {
   const { email, password, tenantSlug } = c.req.valid('json');
   const candidates = await db.select(AUTH_USER_SELECT).from(users)
     .leftJoin(tenants, eq(tenants.id, users.tenantId))

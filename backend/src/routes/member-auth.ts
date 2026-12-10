@@ -182,11 +182,11 @@ const resetPasswordSchema = z.object({
 
 app.post(
   '/login',
-  auditLoginFailure('members'),
   loginRateLimiter,
   zValidator('json', loginSchema),
   accountLoginLimiter(['account', 'phone', 'email'], 15),
   accountLoginLimiter(['account', 'phone', 'email'], 20, { perSource: false, windowMs: 15 * 60_000 }),
+  auditLoginFailure('members'),
   async (c) => {
     const { email, account, phone, password, tenantSlug } = c.req.valid('json');
     const identifier = (account || phone || email || '').trim();

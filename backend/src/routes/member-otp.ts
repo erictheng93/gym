@@ -357,10 +357,10 @@ app.post(
 
 app.post(
   '/verify',
-  auditLoginFailure('members'),
   zValidator('json', verifyOtpSchema),
   setOtpRateKey,
   otpVerifyRateLimiter,
+  auditLoginFailure('members'),
   async (c) => {
     const { identifier, type, code, tenantSlug } = c.req.valid('json');
 
@@ -370,8 +370,6 @@ app.post(
     ));
 
     if (!result.ok) {
-      const matches = await findLoginMembers(type, identifier, tenantSlug);
-      c.set('auditLoginTarget', matches.length === 1 ? matches[0] : undefined);
       return c.json({ success: false, ...result.failure }, 400);
     }
 

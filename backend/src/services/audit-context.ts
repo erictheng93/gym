@@ -115,7 +115,7 @@ declare module 'hono' {
 export function auditLoginFailure(resourceType: LoginResource): MiddlewareHandler {
   return async (c, next) => {
     await next();
-    if (c.res.status < 400 || c.res.status >= 500) return;
+    if (![401, 403, 423].includes(c.res.status)) return;
     const target = c.get('auditLoginTarget');
     const body = await c.req.json<Record<string, unknown>>().catch(() => null);
     const identifier = body?.email ?? body?.account ?? body?.identifier;

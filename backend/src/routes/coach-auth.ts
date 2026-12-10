@@ -147,11 +147,11 @@ const COACH_ME_BRANCH_SELECT = {
 
 app.post(
   '/login',
-  auditLoginFailure('employees'),
   loginRateLimiter,
   zValidator('json', loginSchema),
   accountLoginLimiter(['email', 'employee_code'], 15),
   accountLoginLimiter(['email', 'employee_code'], 20, { perSource: false, windowMs: 15 * 60_000 }),
+  auditLoginFailure('employees'),
   async (c) => {
     const { email, employee_code, password, tenantSlug } = c.req.valid('json');
     const rows = await db.select({ employee: COACH_LOGIN_EMPLOYEE_SELECT, user: COACH_USER_AUTH_SELECT }).from(employees)

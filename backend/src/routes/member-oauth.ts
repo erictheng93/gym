@@ -376,13 +376,13 @@ app.get(
 
 app.post(
   '/:provider/callback',
-  auditLoginFailure('members'),
   rateLimiter({
     windowMs: 60 * 1000,
     max: limitMax(10),
   }),
   zValidator('param', providerParamSchema),
   zValidator('json', callbackSchema),
+  auditLoginFailure('members'),
   async (c) => {
     const { provider } = c.req.valid('param');
     const { code, state, browserVerifier, user: appleUser } = c.req.valid('json');
