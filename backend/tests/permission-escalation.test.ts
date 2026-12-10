@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import app from '../src/app.js';
 import { outranksActor } from '../src/services/account-protection.js';
-import { db, users, employees, jobTitles } from '../src/db/index.js';
+import { db, branches, users, employees, jobTitles } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -290,6 +290,38 @@ describe('Permission self-escalation', () => {
     }).returning({ id: employees.id });
     return employee.id;
   }
+
+  it('lets a manager set base salary only for subordinate staff at their branch', async () => {
+    const employeeId = await newEmployee('SAL001', subordinateTitleId);
+    const salary = { basicSalary: 42000 };
+    const path = `/api/employees/${employeeId}`;
+    expect((await patch(path, managerToken, salary)).status).toBe(200);
+    const [row] = await db.select().from(employees).where(eq(employees.id, employeeId));
+    expect(row.basicSalary).toBe('42000.00');
+    expect((await patch(`/api/employees/${MANAGER_EMPLOYEE_ID}`, managerToken, salary)).status).toBe(403);
+
+    const created = await authRequest('/api/employees', { method: 'POST', token: managerToken, body: JSON.stringify({
+      fullName: 'New employee', branchId: TEST_BRANCH_ID, jobTitleId: subordinateTitleId,
+      employmentType: 'FULL_TIME', ...salary,
+    }) });
+    expect(created.status).toBe(201);
+    expect((await created.json()).data.basicSalary).toBe('42000.00');
+
+    const [other] = await db.insert(branches).values({
+      name: 'Other branch', code: 'SAL002', type: 'BRANCH', tenantId: TEST_TENANT_ID,
+    }).returning();
+    try {
+      await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, MANAGER_USER_ID));
+      expect((await patch(path, managerToken, salary)).status).toBe(403);
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER_USER_ID));
+      await db.update(employees).set({ branchId: other.id }).where(eq(employees.id, employeeId));
+      expect((await patch(path, managerToken, { basicSalary: 45000 })).status).toBe(404);
+    } finally {
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER_USER_ID));
+      await db.delete(employees).where(eq(employees.id, employeeId));
+      await db.delete(branches).where(eq(branches.id, other.id));
+    }
+  });
 
   it('checks the employee title on account creation, relinking and role changes', async () => {
     const [senior] = await db.insert(jobTitles).values({

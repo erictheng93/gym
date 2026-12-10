@@ -259,7 +259,7 @@ app.post('/', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_manager
 
   const branchIds = await getStaffBranchIds(c);
 
-  if (data.basicSalary != null && !['super_admin', 'admin', 'hr'].includes(c.get('user')!.role)) return c.json({ success: false, error: '權限不足' }, 403);
+  if (data.basicSalary != null && !['super_admin', 'admin', 'hr', 'manager'].includes(c.get('user')!.role)) return c.json({ success: false, error: '權限不足' }, 403);
   if (!branchIds.includes(data.branchId)) {
     return invalidStaffBranch(c);
   }
@@ -308,7 +308,7 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
   if ((data.customPermissions !== undefined || data.jobTitleId !== undefined) && !PERMISSION_ADMIN_ROLES.includes(user.role)) {
     return c.json({ success: false, error: '權限不足' }, 403);
   }
-  if (data.basicSalary !== undefined && !['super_admin', 'admin', 'hr'].includes(user.role)) return c.json({ success: false, error: '權限不足' }, 403);
+  if (data.basicSalary !== undefined && !['super_admin', 'admin', 'hr', 'manager'].includes(user.role)) return c.json({ success: false, error: '權限不足' }, 403);
   // Nobody raises their own salary, job title or permissions.
   if (id === user.employeeId && data.status !== undefined && data.status !== 'ACTIVE') {
     return c.json({ success: false, error: '不可變更自己的在職狀態' }, 403);

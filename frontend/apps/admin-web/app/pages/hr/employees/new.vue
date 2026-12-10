@@ -13,7 +13,7 @@ const employmentTypeOptions = [
 </script>
 
 <script setup lang="ts">
-import { PAYROLL_ROLES } from '~/composables/hr/useHrAccess'
+import { PAYROLL_READ_ROLES } from '~/composables/hr/useHrAccess'
 /**
  * 新增員工頁面
  *
@@ -26,7 +26,7 @@ definePageMeta({
 })
 
 const { user } = useAuth()
-const canEditSalary = computed(() => PAYROLL_ROLES.includes(user.value?.role ?? ''))
+const canEditSalary = computed(() => PAYROLL_READ_ROLES.includes(user.value?.role ?? ''))
 const router = useRouter()
 const { createEmployee } = useEmployees()
 const { branches, fetchBranches } = useBranches()

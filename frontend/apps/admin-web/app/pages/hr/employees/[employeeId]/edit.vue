@@ -13,7 +13,7 @@ const employmentTypeOptions = [
 </script>
 
 <script setup lang="ts">
-import { PAYROLL_ROLES } from '~/composables/hr/useHrAccess'
+import { PAYROLL_READ_ROLES } from '~/composables/hr/useHrAccess'
 import { validateUUIDParam } from '~/utils/validation'
 import { PERMISSION_MODULES, createEmptyPermissions, editablePermissions } from '~/constants/permissions'
 import { MESSAGES } from '~/constants'
@@ -43,7 +43,7 @@ const employeeId = computed(() => route.params.employeeId as string)
 // their own salary, job title or permissions.
 const { user } = useAuth()
 const canEditPermissions = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
-const canEditSalary = computed(() => PAYROLL_ROLES.includes(user.value?.role ?? ''))
+const canEditSalary = computed(() => PAYROLL_READ_ROLES.includes(user.value?.role ?? ''))
 const isSelf = computed(() => !!user.value?.employeeId && user.value.employeeId === employeeId.value)
 const permissionsLocked = computed(() => isSelf.value || !canEditPermissions.value)
 const permissionsLockHint = computed(() =>
