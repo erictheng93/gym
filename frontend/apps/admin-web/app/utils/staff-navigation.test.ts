@@ -17,6 +17,18 @@ describe('staff navigation', () => {
     expect(canOpenStaffPage({ role, permissions }, path)).toBe(allowed)
   })
 
+  it.each([
+    ['/dashboard/war-room', ['manager']],
+    ['/admin/member-analytics', ['manager']],
+    ['/marketing/reports/roi', ['manager', 'marketing']],
+    ['/settings/google-integration', ['manager']],
+  ] satisfies [string, string[]][])('%s is limited to admin and %j', (path, allowed) => {
+    for (const role of ['manager', 'vice_manager', 'staff', 'hr', 'marketing']) {
+      expect(canOpenStaffPage({ role, permissions: {} }, path)).toBe(allowed.includes(role))
+    }
+    expect(canOpenStaffPage({ role: 'admin', permissions: {} }, path)).toBe(true)
+  })
+
   it('opens title management for managers without employee grants', () => {
     for (const path of ['/hr/job-titles', '/hr/job-titles/new', '/hr/job-titles/title-id/edit']) {
       expect(canOpenStaffPage({ role: 'manager', permissions: {} }, path)).toBe(true)

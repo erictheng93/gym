@@ -233,7 +233,7 @@ The database contains 65 tables (`src/db/schema.ts`) organized by domain:
 - **Coach App:** coachMemberAssignments, coachNotes, lessonPlans, teachingMaterials, classRecords
 - **HR:** attendances, leaveRequests, leaveBalances, makeupRequests, leaveApprovalLogs, makeupApprovalLogs, shiftSchedules, employeeShifts, salaryRecords, performanceReviews, promotionRecords, kpiTemplates
 - **Marketing:** leads, leadActivities, campaigns, coupons, couponUsages
-- **Notifications:** notifications, branchNotificationConfig, lineMessageLogs, smsLogs
+- **Notifications:** notifications, branchNotificationConfig, smsLogs
 
 ## Architecture
 

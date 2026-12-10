@@ -32,8 +32,9 @@ export const planBaseSchema = z.object({
 
   price: z
     .number({ error: VALIDATION.REQUIRED })
-    .positive(VALIDATION.AMOUNT_POSITIVE)
-    .max(10000000, VALIDATION.AMOUNT_RANGE),
+    .min(0, '價格不可為負數')
+    .max(99_999_999.99, '價格不可超過 99,999,999.99')
+    .multipleOf(0.01, '價格最多兩位小數'),
 
   duration_months: z
     .number()
@@ -141,6 +142,7 @@ export const planFilterSchema = z.object({
 
 // 導出類型
 export type PlanBase = z.infer<typeof planBaseSchema>
+export type PlanFormValues = Omit<PlanBase, 'price'> & { price: number | '' }
 export type CreatePlanInput = z.infer<typeof createPlanSchema>
 export type UpdatePlanInput = z.infer<typeof updatePlanSchema>
 export type PlanFilter = z.infer<typeof planFilterSchema>

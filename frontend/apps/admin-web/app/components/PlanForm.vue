@@ -4,7 +4,7 @@ import { formatCurrency } from '@gym-nexus/shared/utils'
  * PlanForm - shared create/edit plan form with live preview card (plans/new, plans/[planId]/edit)
  */
 import { LABELS, MESSAGES, PAGES, STATUS } from '~/constants'
-import type { PlanBase } from '~/schemas/plan.schema'
+import type { PlanFormValues } from '~/schemas/plan.schema'
 
 defineProps<{
   errors: Record<string, string | undefined>
@@ -14,7 +14,7 @@ defineProps<{
 
 defineEmits<{ submit: [], cancel: [] }>()
 
-const form = defineModel<PlanBase>('form', { required: true })
+const form = defineModel<PlanFormValues>('form', { required: true })
 
 </script>
 
@@ -60,7 +60,7 @@ const form = defineModel<PlanBase>('form', { required: true })
             <label class="field__label req" for="plan-price">{{ PAGES.PLANS.PRICE }}</label>
             <div class="affix">
               <span class="pre">NT$</span>
-              <input id="plan-price" v-model.number="form.price" type="number" class="input" :class="{ 'input--invalid': errors.price }" :placeholder="PAGES.PLANS.PRICE_PLACEHOLDER" min="0">
+              <input id="plan-price" v-model.number="form.price" type="number" class="input" :class="{ 'input--invalid': errors.price }" :placeholder="PAGES.PLANS.PRICE_PLACEHOLDER" min="0" step="0.01" max="99999999.99">
             </div>
             <span v-if="errors.price" class="field__error">{{ errors.price }}</span>
           </div>

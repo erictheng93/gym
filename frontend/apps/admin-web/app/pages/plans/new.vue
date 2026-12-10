@@ -6,8 +6,8 @@
  */
 import { MESSAGES, PAGES } from '~/constants'
 import PlanForm from '~/components/PlanForm.vue'
-import { createPlanSchema, planFormToInput, type CreatePlanInput } from '~/schemas/plan.schema'
-import { useZodFormValidation } from '~/composables/core/useZodFormValidation'
+import { createPlanSchema, planFormToInput, type PlanFormValues } from '~/schemas/plan.schema'
+import { formatZodErrors } from '~/schemas/common.schema'
 import { useFormSubmit } from '~/composables/useFormSubmit'
 
 definePageMeta({
@@ -18,11 +18,11 @@ const router = useRouter()
 const { createPlan } = usePlans()
 
 // Form state with Zod validation
-const initialData: CreatePlanInput = {
+const form = reactive<PlanFormValues>({
   name: '',
   code: '',
   plan_type: 'TIME_BASED',
-  price: 0,
+  price: '',
   duration_months: 1,
   class_counts: 10,
   allow_transfer: false,
@@ -30,39 +30,34 @@ const initialData: CreatePlanInput = {
   allow_pause: true,
   description: '',
   status: 'active'
-}
-
-const {
-  formData: form,
-  errors,
-  validate,
-  setError,
-  clearErrors
-} = useZodFormValidation(createPlanSchema, initialData)
+})
+const errors = ref<Record<string, string>>({})
 
 // Form submission helper
 const { isSubmitting, submit } = useFormSubmit()
 
 const handleSubmit = async () => {
-  clearErrors()
-
-  // 使用 Zod schema 驗證
-  if (!validate()) return
+  const result = createPlanSchema.safeParse(form)
+  if (!result.success) {
+    errors.value = formatZodErrors(result.error)
+    return
+  }
+  errors.value = {}
 
   await submit(
     async () => {
-      const result = await createPlan(planFormToInput(form))
+      const created = await createPlan(planFormToInput(result.data))
       // createPlan already showed the backend's reason
-      if (!result) {
+      if (!created) {
         throw new Error(MESSAGES.ERRORS.PLAN_CREATE_FAILED)
       }
-      return result
+      return created
     },
     {
       successMessage: MESSAGES.SUCCESS.PLAN_CREATED,
       showErrorToast: false,
       onSuccess: async () => { await router.push('/plans') },
-      onError: () => setError('submit', PAGES.PLANS.ERROR_CREATE_FAILED)
+      onError: () => { errors.value.submit = PAGES.PLANS.ERROR_CREATE_FAILED }
     }
   )
 }

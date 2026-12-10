@@ -792,7 +792,6 @@ export const PAGES = {
     ERROR_NAME_REQUIRED: '請輸入方案名稱',
     ERROR_TYPE_REQUIRED: '請選擇方案類型',
     ERROR_PRICE_REQUIRED: '請輸入售價',
-    ERROR_PRICE_POSITIVE: '售價必須大於 0',
     ERROR_DURATION_REQUIRED: '請輸入期限',
     ERROR_DURATION_POSITIVE: '期限必須大於 0',
     ERROR_CLASS_COUNTS_REQUIRED: '請輸入堂數',

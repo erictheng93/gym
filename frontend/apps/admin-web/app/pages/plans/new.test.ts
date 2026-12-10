@@ -21,7 +21,7 @@ vi.stubGlobal('usePlans', () => ({ createPlan: mockCreatePlan }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.stubGlobal('useToast', () => toast)
 
-// Real Zod validation (useZodFormValidation + createPlanSchema), the real form -> API mapping
+// Real Zod validation (createPlanSchema), the real form -> API mapping
 // (planFormToInput) and real useFormSubmit are used.
 
 const nameInput = (w: VueWrapper) => w.find(`input[placeholder="${PAGES.PLANS.PLAN_NAME_PLACEHOLDER}"]`)
@@ -101,6 +101,19 @@ describe('plans/new.vue', () => {
     expect(mockCreatePlan).toHaveBeenCalledWith(expect.objectContaining({ isActive: false }))
   })
 
+  it('requires an explicit price and accepts a free plan', async () => {
+    const wrapper = mount(PlansNew)
+    await nameInput(wrapper).setValue('免費體驗')
+    await codeInput(wrapper).setValue('FREE')
+    await submit(wrapper)
+    expect(mockCreatePlan).not.toHaveBeenCalled()
+    expect(errorTexts(wrapper)).toContain(VALIDATION.REQUIRED)
+
+    await numberInputs(wrapper)[0]!.setValue(0)
+    await submit(wrapper)
+    expect(mockCreatePlan).toHaveBeenCalledWith(expect.objectContaining({ price: 0 }))
+  })
+
   it('requires a plan code (the backend rejects a plan without one)', async () => {
     const wrapper = mount(PlansNew)
     await nameInput(wrapper).setValue('月卡')
@@ -114,12 +127,13 @@ describe('plans/new.vue', () => {
   it('shows Zod validation errors and does not submit an invalid form', async () => {
     const wrapper = mount(PlansNew)
     await nameInput(wrapper).setValue('A')
+    await numberInputs(wrapper)[0]!.setValue(-1)
     await submit(wrapper)
 
     expect(mockCreatePlan).not.toHaveBeenCalled()
     expect(errorTexts(wrapper)).toEqual(expect.arrayContaining([
       VALIDATION.NAME_MIN,
-      VALIDATION.AMOUNT_POSITIVE
+      '價格不可為負數'
     ]))
   })
 

@@ -18,7 +18,9 @@ const planFieldsSchema = z.object({
   planType: z.enum(['TIME_BASED', 'COUNT_BASED']),
   durationMonths: z.number().int().min(1).optional(),
   classCounts: z.number().int().min(1).optional(),
-  price: z.string().or(z.number()),
+  price: z.union([z.string().trim().min(1), z.number()]).transform(Number).pipe(
+    z.number().min(0, '價格不可為負數').max(99_999_999.99).multipleOf(0.01),
+  ),
   description: z.string().optional(),
   includesGroupClasses: z.boolean(),
   allowTransfer: z.boolean(),

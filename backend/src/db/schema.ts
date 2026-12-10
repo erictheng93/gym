@@ -1539,48 +1539,6 @@ export const branchNotificationConfigRelations = relations(branchNotificationCon
   }),
 }));
 
-// LINE Message Logs
-export const LINE_DELIVERY_STATUS = ['pending', 'sent', 'delivered', 'failed'] as const;
-
-export const lineMessageLogs = pgTable('line_message_logs', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  memberId: uuid('member_id').references(() => members.id, { onDelete: 'set null' }),
-  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'set null' }),
-  lineUserId: varchar('line_user_id', { length: 255 }).notNull(),
-  messageType: varchar('message_type', { length: 50 }).notNull(), // text, flex, etc.
-  notificationType: varchar('notification_type', { length: 50 }).notNull(), // booking_confirmation, etc.
-  messagePayload: jsonb('message_payload'),
-  altText: varchar('alt_text', { length: 400 }),
-  requestId: varchar('request_id', { length: 255 }),
-  deliveryStatus: varchar('delivery_status', { length: 20 }).default('pending').$type<typeof LINE_DELIVERY_STATUS[number]>(),
-  sentAt: timestamp('sent_at', { withTimezone: true }),
-  deliveredAt: timestamp('delivered_at', { withTimezone: true }),
-  failedAt: timestamp('failed_at', { withTimezone: true }),
-  errorMessage: text('error_message'),
-  referenceType: varchar('reference_type', { length: 50 }), // booking, contract, payment
-  referenceId: uuid('reference_id'),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
-  tenantId: uuid('tenant_id').references(() => tenants.id),
-}, (table) => [
-  index('idx_line_message_logs_member').on(table.memberId),
-  index('idx_line_message_logs_branch').on(table.branchId),
-  index('idx_line_message_logs_line_user').on(table.lineUserId),
-  index('idx_line_message_logs_notification_type').on(table.notificationType),
-  index('idx_line_message_logs_sent_at').on(table.sentAt),
-  index('idx_line_message_logs_reference').on(table.referenceType, table.referenceId),
-]);
-
-export const lineMessageLogsRelations = relations(lineMessageLogs, ({ one }) => ({
-  member: one(members, {
-    fields: [lineMessageLogs.memberId],
-    references: [members.id],
-  }),
-  branch: one(branches, {
-    fields: [lineMessageLogs.branchId],
-    references: [branches.id],
-  }),
-}));
-
 // SMS Message Logs
 export const SMS_DELIVERY_STATUS = ['pending', 'submitted', 'delivered', 'failed'] as const;
 

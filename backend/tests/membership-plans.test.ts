@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+import { db, membershipPlans } from '../src/db/index.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   createTestFixtures,
@@ -111,6 +113,25 @@ describe('Membership Plans API', () => {
   });
 
   describe('POST /api/membership-plans', () => {
+    it.each([-1, '-0.01', 'abc', '', '   ', 1.234, 100_000_000])('rejects invalid price %j before insertion', async (price) => {
+      const code = 'INVALID_PRICE';
+      const response = await authRequest('/api/membership-plans', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ name: 'Invalid price', code, planType: 'COUNT_BASED', classCounts: 1, price }),
+      });
+      expect(response.status).toBe(400);
+      expect(await db.select({ id: membershipPlans.id }).from(membershipPlans).where(eq(membershipPlans.code, code))).toHaveLength(0);
+    });
+
+    it.each([0, '1999.50', '1e2', 99_999_999.99])('stores valid price %j', async (price) => {
+      const response = await authRequest('/api/membership-plans', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ name: 'Valid price', code: 'PRICE_' + price, planType: 'COUNT_BASED', classCounts: 1, price }),
+      });
+      expect(response.status).toBe(201);
+      expect(Number((await response.json()).data.price)).toBe(Number(price));
+    });
+
     it('should create a TIME_BASED plan', async () => {
       const response = await authRequest('/api/membership-plans', {
         method: 'POST',
@@ -227,6 +248,16 @@ describe('Membership Plans API', () => {
   });
 
   describe('PATCH /api/membership-plans/:id', () => {
+    it('rejects a negative price and preserves the price when omitted', async () => {
+      const patch = (body: object) => authRequest('/api/membership-plans/' + createdPlanId, {
+        method: 'PATCH', token: authToken, body: JSON.stringify(body),
+      });
+      expect((await patch({ price: -5 })).status).toBe(400);
+      const renamed = await patch({ name: 'x' });
+      expect(renamed.status).toBe(200);
+      expect(Number((await renamed.json()).data.price)).toBe(2500);
+    });
+
     it('should update a plan', async () => {
       const response = await authRequest(`/api/membership-plans/${createdPlanId}`, {
         method: 'PATCH',

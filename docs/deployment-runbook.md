@@ -309,6 +309,7 @@ Run these steps on an existing database. Take the backup (see "Backup Before Mig
 run from `backend/` against the target `DATABASE_URL`.
 
 ```bash
+set -e
 cd backend
 
 # 1. Backfill tenant_id on legacy rows (#109/#116). Must run BEFORE db:push,
@@ -366,6 +367,17 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0023_salary_aud
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0024_plan_group_classes.sql
 # Staff sessions now store only a SHA-256 of the token; this drops the old plaintext-id rows. All staff must log in again after this release. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0025_hashed_staff_sessions.sql
+# Stop and report the row count if the retired table contains any production data.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f - <<'SQL'
+DO $$ DECLARE rows_found bigint; BEGIN
+  IF to_regclass('public.line_message_logs') IS NOT NULL THEN
+    LOCK TABLE public.line_message_logs IN ACCESS EXCLUSIVE MODE;
+    SELECT count(*) INTO rows_found FROM public.line_message_logs;
+    IF rows_found <> 0 THEN RAISE EXCEPTION 'line_message_logs contains % rows; stop deployment', rows_found; END IF;
+  END IF;
+END $$;
+\i ../drizzle/migrations/0026_drop_line_message_logs.sql
+SQL
 #    0009 also links users.employee_id to employees and converts flat job-title
 #    permissions ({"members": true}) to { module: { action: true } }. Re-run safe.
 #    A flat module `true` becomes create/read/update WITHOUT delete; only {"all": true}

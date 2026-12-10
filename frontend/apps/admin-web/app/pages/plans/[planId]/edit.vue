@@ -6,7 +6,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 import { MESSAGES, PAGES } from '~/constants'
 import PlanForm from '~/components/PlanForm.vue'
 import type { Plan } from '~/composables/usePlans'
-import { planFormToInput, planToForm, type PlanBase } from '~/schemas/plan.schema'
+import { planBaseSchema, planFormToInput, planToForm, type PlanBase } from '~/schemas/plan.schema'
 
 definePageMeta({
   middleware: 'auth',
@@ -73,8 +73,9 @@ const validate = () => {
     errors.value.plan_type = PAGES.PLANS.ERROR_TYPE_REQUIRED
   }
 
-  if (!form.price || form.price <= 0) {
-    errors.value.price = PAGES.PLANS.ERROR_PRICE_POSITIVE
+  const price = planBaseSchema.shape.price.safeParse(form.price)
+  if (!price.success) {
+    errors.value.price = price.error.issues[0]!.message
   }
 
   if (form.plan_type === 'TIME_BASED') {
