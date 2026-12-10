@@ -130,6 +130,7 @@ export default tseslint.config(
         useDashboard: 'readonly',
         useFocusTrap: 'readonly',
         useGoals: 'readonly',
+        useMemberPt: 'readonly',
         useMemberContracts: 'readonly',
         useMemberProfile: 'readonly',
         useCheckIns: 'readonly',
