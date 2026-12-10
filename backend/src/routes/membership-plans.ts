@@ -160,12 +160,12 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createPlanSche
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
-  const [newPlan] = await db.insert(membershipPlans).values({
+  const [newPlan] = await db.transaction(async tx => tx.insert(membershipPlans).values({
     ...data,
     branchId,
     price: String(data.price),
     tenantId,
-  }).returning(MEMBERSHIP_PLAN_RETURNING);
+  }).returning(MEMBERSHIP_PLAN_RETURNING));
 
   return c.json({
     success: true,
@@ -209,11 +209,11 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
     updateData.price = String(data.price);
   }
 
-  const [updated] = await db
+  const [updated] = await db.transaction(async tx => tx
     .update(membershipPlans)
     .set(updateData)
     .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), await managerBranchFilter(c, membershipPlans.branchId)))
-    .returning(MEMBERSHIP_PLAN_RETURNING);
+    .returning(MEMBERSHIP_PLAN_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '方案不存在' }, 404);
@@ -231,14 +231,14 @@ app.delete('/:id', requireRole('admin'), async (c) => {
   const tenantId = c.get('tenantId')!;
 
   // Soft delete atomically
-  const [deleted] = await db
+  const [deleted] = await db.transaction(async tx => tx
     .update(membershipPlans)
     .set({
       isActive: false,
       updatedAt: new Date(),
     })
     .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId)))
-    .returning(MEMBERSHIP_PLAN_ID_RETURNING);
+    .returning(MEMBERSHIP_PLAN_ID_RETURNING));
 
   if (!deleted) {
     return c.json({ success: false, error: '方案不存在' }, 404);

@@ -331,7 +331,7 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCouponSc
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
-  const [newCoupon] = await db.insert(coupons).values({
+  const [newCoupon] = await db.transaction(async tx => tx.insert(coupons).values({
     ...data,
     branchId,
     code: data.code.toUpperCase(),
@@ -339,7 +339,7 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCouponSc
     minPurchase: data.minPurchase ? String(data.minPurchase) : null,
     maxDiscount: data.maxDiscount ? String(data.maxDiscount) : null,
     tenantId,
-  }).returning(COUPON_RETURNING);
+  }).returning(COUPON_RETURNING));
 
   return c.json({
     success: true,
@@ -516,11 +516,11 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updateCoup
     updateData.maxDiscount = data.maxDiscount ? String(data.maxDiscount) : null;
   }
 
-  const [updated] = await db
+  const [updated] = await db.transaction(async tx => tx
     .update(coupons)
     .set(updateData)
     .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId), await managerBranchFilter(c, coupons.branchId)))
-    .returning(COUPON_RETURNING);
+    .returning(COUPON_RETURNING));
 
   if (!updated) {
     return c.json({ success: false, error: '優惠碼不存在' }, 404);
@@ -556,10 +556,10 @@ app.delete('/:id', requireRole('admin'), async (c) => {
     return c.json({ success: false, error: '已使用的優惠券無法刪除，請改為停用' }, 409);
   }
 
-  const [deleted] = await db
+  const [deleted] = await db.transaction(async tx => tx
     .delete(coupons)
     .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId)))
-    .returning(COUPON_DELETE_RETURNING);
+    .returning(COUPON_DELETE_RETURNING));
 
   if (!deleted) {
     return c.json({ success: false, error: '優惠碼不存在' }, 404);

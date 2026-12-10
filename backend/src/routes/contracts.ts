@@ -513,14 +513,14 @@ app.patch('/:id', zValidator('json', updateContractSchema), async (c) => {
     return c.json({ success: false, error: '合約不存在' }, 404);
   }
 
-  const [updatedContract] = await db
+  const [updatedContract] = await db.transaction(async tx => tx
     .update(contracts)
     .set({
       ...data,
       updatedAt: new Date(),
     })
     .where(eq(contracts.id, id))
-    .returning(CONTRACT_RETURNING);
+    .returning(CONTRACT_RETURNING));
 
   return c.json({ success: true, data: updatedContract });
 });
@@ -1374,9 +1374,9 @@ app.post('/:id/signature', zValidator('json', signatureSchema), async (c) => {
     staged.push(savedPdf.id);
 
     // Publish both files together only if the contract still has the terms and state that were signed.
-    const [updated] = await db.update(contracts).set({ digitalSignature: memberFile, contractPdf: savedPdf.id,
+    const [updated] = await db.transaction(async tx => tx.update(contracts).set({ digitalSignature: memberFile, contractPdf: savedPdf.id,
       termsAccepted: true, updatedAt: new Date() }).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId),
-      sql`xmin::text = ${existing.version}`)).returning(CONTRACT_RETURNING);
+      sql`xmin::text = ${existing.version}`)).returning(CONTRACT_RETURNING));
     if (!updated) return c.json({ success: false, error: '合約已變更，請重新載入並確認內容後簽署' }, 409);
     staged.length = 0;
     if (existing.status === 'DRAFT') {
