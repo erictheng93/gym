@@ -178,7 +178,7 @@ app.get('/operations/:operationId', async c => {
   return db.transaction(async tx => {
     const { operation, changes, revert } = await readOperation(tx, id, tenant, scope, false);
     return c.json({
-      operation, changes: changes.map(r => ({
+      operation: { ...operation, ipAddress: changes[0]?.ipAddress }, changes: changes.map(r => ({
         id: r.id, action: r.action, resourceType: r.resourceType,
         resourceId: r.resourceId, oldValues: r.oldValues, newValues: r.newValues,
         redacted: (r.metadata as { redacted?: string[] } | null)?.redacted ?? []
@@ -188,8 +188,8 @@ app.get('/operations/:operationId', async c => {
 });
 app.post('/operations/:operationId/revert', async c => {
   const id = c.req.param('operationId');
-  const body = z.object({ reason: z.string().trim().min(1) }).safeParse(await c.req.json().catch(() => null));
-  if (!uuid.safeParse(id).success || !body.success) return c.json({ error: '操作編號無效或未填寫還原原因' }, 400);
+  const body = z.object({ reason: z.string().trim().min(1).max(500) }).safeParse(await c.req.json().catch(() => null));
+  if (!uuid.safeParse(id).success || !body.success) return c.json({ error: '操作編號無效或還原原因未介於 1 至 500 字' }, 400);
   const scope = await visibleScope(c);
   const tenant = c.get('tenantId')!;
   const branches = await getStaffBranchIds(c);

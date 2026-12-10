@@ -230,3 +230,16 @@ it('configures valid scope paths and only the eight shared tables', async () => 
     'campaigns', 'coupons', 'job_titles', 'kpi_templates', 'membership_plans', 'shift_schedules', 'teaching_materials', 'users',
   ]);
 });
+
+it('keeps deleted members restorable when their sensitive field was empty', async () => {
+  const branch = randomUUID(), id = randomUUID();
+  await sql.begin(async tx => {
+    await tx`insert into branches(id,name,code) values (${branch},'audit','audit')`;
+    await tx`insert into members(id,member_code,full_name,phone,branch_id,tenant_id,join_date) values (${id},${id.slice(0,18)},'A','0912345678',${branch},${randomUUID()},current_date)`;
+    await tx`delete from members where id=${id}`;
+    await tx`delete from branches where id=${branch}`;
+  });
+  const [row] = await sql`select metadata, old_values from audit_logs where resource_id=${id} and action='delete'`;
+  expect(row!.metadata.redacted ?? []).toEqual([]);
+  expect(row!.old_values).not.toHaveProperty('id_number');
+});

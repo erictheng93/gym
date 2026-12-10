@@ -517,7 +517,7 @@ export interface Booking {
 export type PaymentMethod = 'CASH' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'BANK_TRANSFER' | 'LINE_PAY' | 'OTHER'
 export type PaymentType = 'INCOME' | 'REFUND'
 /** Only COMPLETED payments are money actually received (PENDING/FAILED are gateway checkouts) */
-export type PaymentRecordStatus = 'PENDING' | 'COMPLETED' | 'FAILED'
+export type PaymentRecordStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'VOIDED'
 
 export interface Payment {
   id: string

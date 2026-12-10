@@ -28,6 +28,7 @@ const PAYMENT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }>
 const PAYMENT_RECORD_BADGE_MAP: Record<string, { label: string; class: string }> = {
   PENDING: { label: STATUS.PAYMENT_RECORD.PENDING, class: 'badge-warning' },
   COMPLETED: { label: STATUS.PAYMENT_RECORD.COMPLETED, class: 'badge-success' },
+  VOIDED: { label: STATUS.PAYMENT_RECORD.VOIDED, class: '' },
   FAILED: { label: STATUS.PAYMENT_RECORD.FAILED, class: 'badge-error' }
 }
 

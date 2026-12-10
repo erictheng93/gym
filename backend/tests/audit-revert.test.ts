@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { db, auditLogs, contracts, contractLogs, members, leads, payments, bookings } from '../src/db/index.js';
+import { db, auditLogs, contracts, contractLogs, classSessions, members, leads, payments, bookings } from '../src/db/index.js';
 import {
   authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken,
   TEST_SESSION_ID, TEST_CONTRACT_ID as contractId, TEST_MEMBER_ID as memberId, TEST_BRANCH_ID as branchId, TEST_TENANT_ID, TEST_USER_ID
@@ -35,6 +35,7 @@ it('allows one concurrent revert and records its actor, operation and reason', a
   await db.update(leads).set({ fullName: '新名' }).where(eq(leads.id, lead.id));
   const id = await lastOperation(lead.id, 'update');
   expect((await revert(id, '  ')).status).toBe(400);
+  expect((await revert(id, '字'.repeat(501))).status).toBe(400);
   const outcomes = await Promise.all([revert(id), revert(id)]);
   expect(outcomes.map(r => r.status).sort()).toEqual([200, 409]);
   const body = await outcomes.find(r => r.ok)!.json();
@@ -123,4 +124,18 @@ it('rejects reinstatement over an existing primary key with a conflict', async (
   expect(response.status).toBe(409);
   expect((await response.json()).conflicts[0].resourceId).toBe(lead.id);
   expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].fullName).toBe('Reused');
+});
+
+it('keeps a capacity change visible and directs corrections to class editing', async () => {
+  const [session] = await db.select().from(classSessions).where(eq(classSessions.id, TEST_SESSION_ID));
+  const capacity = session.maxCapacity + 1;
+  await db.update(classSessions).set({ maxCapacity: capacity }).where(eq(classSessions.id, session.id));
+  const id = await lastOperation(session.id, 'update');
+  const reason = '課堂請從編輯畫面修改，以便檢查預約與名額';
+  const detail = await (await authRequest(base + id, { token })).json();
+  expect(detail.changes).toMatchObject([{ oldValues: { max_capacity: session.maxCapacity }, newValues: { max_capacity: capacity } }]);
+  expect(detail.revert).toEqual({ revertible: false, mode: null, reason });
+  const response = await revert(id);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ error: reason });
 });

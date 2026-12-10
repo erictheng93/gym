@@ -117,6 +117,7 @@ describe('usePayments', () => {
 describe('getPaymentStatusDisplay', () => {
   it('labels statuses in Traditional Chinese with design-system tones', () => {
     expect(getPaymentStatusDisplay('COMPLETED')).toEqual({ label: '已付款', tone: 'success' })
+    expect(getPaymentStatusDisplay('VOIDED').label).toBe('已作廢')
     expect(getPaymentStatusDisplay('PENDING')).toEqual({ label: '處理中', tone: 'warning' })
     expect(getPaymentStatusDisplay('FAILED')).toEqual({ label: '付款失敗', tone: 'error' })
     expect(getPaymentStatusDisplay('COMPLETED', 'REFUND').label).toBe('已退款')
