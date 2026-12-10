@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { db, bookings, checkIns, classSessions, members, notifications, payments } from '../src/db/index.js';
+import { db, bookings, checkIns, classSessions, members, notifications, payments, ptSessions } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { createTestFixtures, cleanupTestFixtures, createAuthClient, getAuthToken, memberAuthRequest, TEST_TENANT_ID, TEST_BRANCH_ID,
   TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_CLASS_ID, TEST_SESSION_ID, TEST_EMPLOYEE_ID } from './helpers.js';
@@ -11,6 +11,7 @@ beforeAll(async () => {
   api = createAuthClient(await getAuthToken());
 });
 afterAll(async () => {
+  await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
   await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
   await cleanupTestFixtures();
 });
@@ -21,6 +22,10 @@ it('full refund cancels only reservations made under that contract, promotes the
   const refund = (amount: number) => api.post('/api/payments', { memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID,
     contractId: TEST_CONTRACT_ID, amount, paymentMethod: 'CASH', paymentType: 'REFUND' });
   const today = localToday();
+  const [futurePt, pastPt] = await db.insert(ptSessions).values([
+    { ...identity, coachId: TEST_EMPLOYEE_ID, bookedBy: 'MEMBER', sessionDate: addDays(today, 1), startTime: '09:00', endTime: '10:00' },
+    { ...identity, coachId: TEST_EMPLOYEE_ID, bookedBy: 'MEMBER', sessionDate: addDays(today, -1), startTime: '09:00', endTime: '10:00', status: 'COMPLETED' },
+  ]).returning();
   const [other] = await db.insert(members).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
     memberCode: 'M-REFUND-QUEUE', fullName: 'Waitlisted Member', phone: '0911123456', joinDate: today, status: 'ACTIVE' }).returning();
   const [queued, past, racing] = await db.insert(classSessions).values([1, -1, 2].map(days => ({
@@ -47,6 +52,7 @@ it('full refund cancels only reservations made under that contract, promotes the
     contractId: TEST_CONTRACT_ID, bookingStatus: 'CONFIRMED' }).returning();
 
   expect((await refund(100)).status).toBe(201);
+  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, futurePt!.id)))[0]?.status).toBe('BOOKED');
   const statusOf = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0]?.bookingStatus;
   expect(await statusOf(confirmed)).toBe('CONFIRMED');
   expect(await statusOf(waitlisted)).toBe('WAITLIST');
@@ -64,6 +70,11 @@ it('full refund cancels only reservations made under that contract, promotes the
     expect(row).toMatchObject({ currentCount: 1, waitlistCount: row.id === queued!.id ? 1 : 0 });
   }
 
+  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, futurePt!.id)))[0])
+    .toMatchObject({ status: 'CANCELLED', cancelledByType: 'SYSTEM' });
+  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, pastPt!.id)))[0]?.status).toBe('COMPLETED');
+  const ptNotices = await db.select().from(notifications).where(eq(notifications.referenceId, futurePt!.id));
+  expect(ptNotices.map(n => n.targetMemberId ?? n.targetEmployeeId).sort()).toEqual([TEST_MEMBER_ID, TEST_EMPLOYEE_ID].sort());
   const notices = await db.select().from(notifications).where(inArray(notifications.referenceId, [confirmed, waitlisted, promoted]));
   expect(notices).toHaveLength(2);
   for (const id of [confirmed]) expect(notices).toContainEqual(expect.objectContaining({
