@@ -902,6 +902,7 @@ CREATE TABLE "pt_sessions" (
 	"count_deducted" boolean DEFAULT false NOT NULL,
 	"attended_at" timestamp with time zone,
 	"attendance_corrected_at" timestamp with time zone,
+	"attendance_method" varchar(10),
 	"cancelled_at" timestamp with time zone,
 	"cancel_reason" text,
 	"cancelled_by_type" varchar(10),

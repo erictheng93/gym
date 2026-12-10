@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isBookableContract } from '../composables/useMemberContracts'
 import type { ClassSession } from '~/composables/useClasses'
-import { toPtBooking } from '../composables/useMemberPt'
+import { toPtBooking, type PtAttendance } from '../composables/useMemberPt'
 import { extractErrorMessage } from '../utils/apiHelpers'
 import { bookingEndTime, type Booking } from '../composables/useBookings'
 import type { ReviewEligibility } from '~/composables/useReviews'
@@ -305,6 +305,23 @@ async function onPtBooked() {
   setSuccessMessage('教練課預約成功')
   await Promise.all([loadPtBookings(), refreshCredits()])
 }
+
+const showPtScanner = ref(false)
+const ptAttendance = ref<PtAttendance | null>(null)
+const ptScanError = ref('')
+function openPtScanner() {
+  ptScanError.value = ''
+  showPtScanner.value = true
+}
+async function onPtScan(token: string) {
+  showPtScanner.value = false
+  try {
+    ptAttendance.value = await pt.attend(token)
+    await Promise.all([loadPtBookings(), refreshCredits()])
+  } catch (cause) {
+    ptScanError.value = extractErrorMessage(cause, '簽到失敗，請重新掃描')
+  }
+}
 </script>
 
 <template>
@@ -319,6 +336,11 @@ async function onPtBooked() {
     </Transition>
 
     <MemberPtBooking :availability-revision="ptAvailabilityRevision" @booked="onPtBooked" />
+    <button class="btn btn-secondary btn-large btn-block pt-scan" type="button" @click="openPtScanner">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" /></svg>
+      掃碼簽到
+    </button>
+    <p v-if="ptScanError" class="alert alert--error pt-scan-error" role="alert">{{ ptScanError }}</p>
 
     <div class="segmented sb rise" style="--i:1" role="tablist">
       <button v-if="groupClassesEnabled" type="button" role="tab" :aria-selected="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
@@ -472,6 +494,37 @@ async function onPtBooked() {
       </Transition>
     </Teleport>
 
+    <Teleport to="body">
+      <Transition name="modal">
+        <div v-if="showPtScanner" class="scrim scrim--center" @click.self="showPtScanner = false">
+          <div class="pt-scanner" role="dialog" aria-modal="true" aria-label="掃描教練課簽到 QR">
+            <LazyQrScanner auto-start @scan="onPtScan" @close="showPtScanner = false" />
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <Teleport to="body">
+      <Transition name="modal">
+        <div v-if="ptAttendance" class="scrim scrim--center" @click.self="ptAttendance = null">
+          <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-label="簽到完成">
+            <span class="state__art state__art--ok">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+            </span>
+            <h2>{{ ptAttendance.alreadyAttended ? '已完成簽到' : '簽到成功' }}</h2>
+            <div class="card--nested cancel-details">
+              <b>一對一教練課 · {{ ptAttendance.session.coachName }}</b>
+              <span>{{ formatDateLocal(ptAttendance.session.sessionDate) }} {{ ptAttendance.session.startTime }}</span>
+            </div>
+            <p v-if="ptAttendance.remainingCounts !== null">剩餘 <b class="num">{{ ptAttendance.remainingCounts }}</b> 堂</p>
+            <div class="acts2">
+              <button class="btn btn-primary btn-large" type="button" @click="ptAttendance = null">完成</button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
     <LazyReviewFormModal
       :show="showReviewModal"
       :booking-id="reviewBooking?.id || ''"
@@ -558,6 +611,10 @@ async function onPtBooked() {
 .cancel-details b { display: block; font-size: 16px; }
 .cancel-details span { font-size: 14px; color: var(--color-text-secondary); }
 .btn-solid-danger { background: #d70015; color: #fff; }
+.confirm-modal .state__art--ok { background: var(--color-success-light); color: var(--color-success-ink); }
+.pt-scan { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 16px; }
+.pt-scan-error { margin-bottom: 16px; }
+.pt-scanner { width: min(440px, 100%); }
 
 .modal-enter-active, .modal-leave-active { transition: opacity 0.25s ease-out; }
 .modal-enter-from, .modal-leave-to { opacity: 0; }

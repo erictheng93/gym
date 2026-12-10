@@ -26,8 +26,9 @@ async function save(action: () => Promise<unknown>, done: () => void) {
   busy.value = true
   message.value = ''
   try {
-    await action()
+    const affected = (await action() as { affectedSessions?: number } | undefined)?.affectedSessions
     done()
+    if (affected) toast.warning(`仍有 ${affected} 堂已成立的教練課，已通知學員；如不上課請到行事曆取消。`)
   } catch (e) { message.value = (e as { data?: { error?: string } }).data?.error || '儲存失敗，請重試。' }
   finally { busy.value = false }
 }

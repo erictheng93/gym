@@ -87,9 +87,11 @@
           <summary class="blk" :class="getTone(session.status)">
             <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
             <span class="blk__m"><b>教練課</b><span>{{ session.memberName }}</span></span>
+            <span v-if="session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
             <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
           </summary>
           <div v-if="session.status !== 'CANCELLED'" class="pt-actions">
+            <button v-if="session.status === 'BOOKED'" class="btn btn-primary" :disabled="!isOnline" @click="openQr(session)">顯示簽到 QR</button>
             <template v-if="!session.attendanceCorrectedAt">
               <button v-if="session.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, true)">{{ session.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
               <button v-if="session.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, false)">{{ session.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
@@ -100,6 +102,19 @@
         <div v-if="!getClassCount(day.date) && !ptLoading && !ptError" class="none">沒有排課</div>
       </div>
     </template>
+
+    <Teleport to="body">
+      <div v-if="qrSession" class="qr-overlay" role="dialog" aria-modal="true" aria-label="教練課簽到 QR" @keydown.esc="closeQr">
+        <div class="qr-card">
+          <h2>{{ qrSession.memberName }}</h2>
+          <p>{{ qrSession.sessionDate }} {{ qrSession.startTime.slice(0, 5) }} · 請學員用會員 App「掃碼簽到」掃描</p>
+          <img v-if="qrImage" :src="qrImage" alt="教練課簽到 QR" width="280" height="280">
+          <div v-else class="qr-wait"><div class="spin" aria-hidden="true"></div></div>
+          <p class="qr-count" aria-live="polite">{{ qrImage ? `QR 有效 ${qrSecondsLeft} 秒，會自動更新` : '產生 QR 中…' }}</p>
+          <button class="btn btn-secondary" @click="closeQr">關閉</button>
+        </div>
+      </div>
+    </Teleport>
   </main>
 </template>
 
@@ -141,6 +156,7 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import QRCode from 'qrcode'
 import { useCoachPt, type CoachPtSession } from '~/composables/useCoachPt'
 import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
 import type { CoachSession } from '~/types/coach'
@@ -150,7 +166,7 @@ definePageMeta({
 })
 
 const router = useRouter()
-const { schedule, loading, getSchedule } = useCoachClasses()
+const { schedule, loading, getSchedule, isOnline } = useCoachClasses()
 
 const pt = useCoachPt()
 const toast = useToast()
@@ -287,12 +303,14 @@ function goToClass(id: string) {
   router.push(`/classes/${id}`)
 }
 
-async function loadSchedule() {
+function weekRange() {
   const endDate = new Date(currentWeekStart.value)
   endDate.setDate(endDate.getDate() + 6)
+  return [toLocalDateString(currentWeekStart.value), toLocalDateString(endDate)] as const
+}
 
-  const from = toLocalDateString(currentWeekStart.value)
-  const to = toLocalDateString(endDate)
+async function loadSchedule() {
+  const [from, to] = weekRange()
   const revision = ++latestWeek
   ptLoading.value = true
   ptError.value = ''
@@ -318,15 +336,88 @@ async function updatePt(id: string, action: boolean | 'cancel') {
   finally { ptBusy.value = false }
 }
 
+const qrSession = ref<CoachPtSession | null>(null)
+const qrImage = ref('')
+const qrSecondsLeft = ref(0)
+let qrExpiresAt = 0
+let qrTimers: ReturnType<typeof setInterval>[] = []
+
+async function refreshQr() {
+  const id = qrSession.value?.id
+  if (!id) return
+  try {
+    const { token, expiresAt } = await pt.qrToken(id)
+    const image = await QRCode.toDataURL(token, { width: 280, margin: 2 })
+    if (qrSession.value?.id !== id) return
+    qrImage.value = image
+    qrExpiresAt = Date.parse(expiresAt)
+    tickQr()
+  } catch (e) {
+    if (qrSession.value?.id !== id) return
+    toast.error((e as { data?: { error?: string } }).data?.error || '無法產生簽到 QR')
+    closeQr()
+  }
+}
+
+function tickQr() {
+  qrSecondsLeft.value = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000))
+}
+
+// Polls the week so the session flips to 已完成 as soon as the member scans.
+async function pollQrSession() {
+  const id = qrSession.value?.id
+  const revision = latestWeek
+  const [from, to] = weekRange()
+  const rows = await pt.sessions(from, to).catch(() => null)
+  if (!rows || revision !== latestWeek || qrSession.value?.id !== id) return
+  ptSessions.value = rows
+  const current = rows.find(s => s.id === id)
+  if (current && current.status !== 'BOOKED') {
+    closeQr()
+    if (current.status === 'COMPLETED') toast.success(`${current.memberName} 已簽到`)
+  }
+}
+
+function openQr(session: CoachPtSession) {
+  closeQr()
+  qrSession.value = session
+  refreshQr()
+  qrTimers = [setInterval(refreshQr, 20_000), setInterval(pollQrSession, 5_000), setInterval(tickQr, 1_000)]
+}
+
+function closeQr() {
+  qrTimers.forEach(clearInterval)
+  qrTimers = []
+  qrSession.value = null
+  qrImage.value = ''
+}
+
 onMounted(() => {
   loadSchedule()
 })
+onBeforeUnmount(closeQr)
 </script>
 
 <style scoped>
 .pt-detail { margin-bottom: 8px; }
 .pt-detail summary { margin-bottom: 0; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
+.qr-overlay {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px;
+  background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  animation: qr-in 250ms ease-out;
+}
+.qr-card {
+  width: min(360px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 20px;
+  border-radius: var(--radius-2xl); background: var(--color-bg-primary); box-shadow: var(--shadow-lg); text-align: center;
+}
+.qr-card h2 { font-size: 22px; font-weight: 700; }
+.qr-card p { font-size: 14px; color: var(--color-text-secondary); }
+.qr-card img, .qr-wait { width: 280px; height: 280px; max-width: 100%; border-radius: var(--radius-lg); background: #fff; }
+.qr-wait { display: grid; place-items: center; }
+.qr-card .qr-count { font-variant-numeric: tabular-nums; }
+.qr-card .btn { min-height: 44px; width: 100%; }
+@keyframes qr-in { from { opacity: 0; } }
 .lt { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 0 18px; }
 .lt h1 { font-size: var(--fs-large-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
 .lt p { margin-top: 4px; font-size: 15px; color: var(--color-text-secondary); }

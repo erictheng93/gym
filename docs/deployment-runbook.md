@@ -378,6 +378,16 @@ DO $$ DECLARE rows_found bigint; BEGIN
 END $$;
 \i ../drizzle/migrations/0026_drop_line_message_logs.sql
 SQL
+# Adds the personal training tables: coach weekly hours, days off and sessions. Re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0027_personal_training.sql
+# Decision 53: from this release group classes are CLOSED for every gym unless switched on.
+# Members can no longer book group classes or see the timetable; existing bookings still
+# work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.
+# To keep them open for a gym with no gap, run this before starting the new version:
+#   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE tenants SET settings = coalesce(settings, '{}'::jsonb)
+#     || jsonb_build_object('system', coalesce(settings->'system', '{}'::jsonb)
+#     || jsonb_build_object('bookingSettings', coalesce(settings#>'{system,bookingSettings}', '{}'::jsonb)
+#     || '{\"groupClassesEnabled\": true}'::jsonb)) WHERE slug = '<gym-slug>';"
 #    0009 also links users.employee_id to employees and converts flat job-title
 #    permissions ({"members": true}) to { module: { action: true } }. Re-run safe.
 #    A flat module `true` becomes create/read/update WITHOUT delete; only {"all": true}

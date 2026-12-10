@@ -2,7 +2,7 @@ import { and, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or } from
 import { auditLogs, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
   jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
-import { lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { hasGroupOverlap, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { isCoachJobTitle } from './coach-jwt.js';
 import type { DbTransaction } from './contract-payment.js';
 import { readSystemSettings } from './system-settings.js';
@@ -56,7 +56,7 @@ export function openSlots(tx: Reader, input: SlotRange) {
   return availableStarts(tx, input, false);
 }
 
-async function notify(tx: DbTransaction, session: Session, type: 'pt_booked' | 'pt_cancelled', title: string,
+async function notify(tx: DbTransaction, session: Session, type: 'pt_booked' | 'pt_cancelled' | 'pt_schedule_changed', title: string,
   message: string, member: boolean, coach: boolean) {
   const common = { tenantId: session.tenantId, branchId: session.branchId, notificationType: type,
     referenceType: 'pt_session', referenceId: session.id, title, message };
@@ -64,6 +64,17 @@ async function notify(tx: DbTransaction, session: Session, type: 'pt_booked' | '
     ...(member ? [{ ...common, targetMemberId: session.memberId }] : []),
     ...(coach ? [{ ...common, targetEmployeeId: session.coachId }] : []),
   ]);
+}
+
+// Bookings outside changed hours are kept; both sides are told so the coach can cancel deliberately.
+export async function notifyPtScheduleChanged(tx: DbTransaction, sessions: Session[]) {
+  for (const s of sessions) {
+    const at = s.startTime.slice(0, 5);
+    await notify(tx, s, 'pt_schedule_changed', '教練課時段異動',
+      `教練已調整 ${s.sessionDate} 的可約時間，您 ${at} 的教練課仍保留；如需更改請聯絡教練或取消預約。`, true, false);
+    await notify(tx, s, 'pt_schedule_changed', '教練課時段異動', `${s.sessionDate} ${at} 的教練課仍保留，如不上課請取消預約。`, false, true);
+  }
+  return sessions.length;
 }
 
 export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId: string; sessionDate: string; startTime: string;
@@ -93,6 +104,8 @@ export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId
       gt(ptSessions.endTime, startTime), or(eq(ptSessions.coachId, coachId), eq(ptSessions.memberId, memberId))));
   if (occupied.some(row => row.coachId === coachId)) return failure(409, 'SLOT_TAKEN', '該時段已被預約');
   if (occupied.length) return failure(409, 'MEMBER_OVERLAP', '學員在此時段已有教練課');
+  if (await hasGroupOverlap(tx, memberId, `${sessionDate} ${startTime}`, `${sessionDate} ${endTime}`))
+    return failure(409, 'MEMBER_OVERLAP', '學員在此時段已有團課');
 
   // Match the lock order used by waitlist promotion and refunds, then spend the earliest available expiry.
   const candidates = await tx.select({ id: contracts.id, remaining: contracts.remainingCounts }).from(contracts)
@@ -136,18 +149,19 @@ export async function cancelPtSession(tx: DbTransaction, sessionId: string, inpu
   return { ok: true as const, session: cancelled! };
 }
 
-async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date, coachId?: string) {
+async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date,
+  coachId?: string, method?: 'QR' | 'MANUAL') {
   const status = attended ? 'COMPLETED' : 'NO_SHOW';
   if (session.status === status) return { ok: true as const, session };
   if (session.status === 'CANCELLED' || session.attendanceCorrectedAt) return failure(400, 'INVALID_STATUS', '此預約無法再更改點名');
   const charge = attended || deductNoShow;
   if (session.countDeducted !== charge) {
     const owner = and(eq(contracts.id, session.contractId), eq(contracts.memberId, session.memberId), eq(contracts.tenantId, session.tenantId));
-    const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status, type: membershipPlans.planType,
-      start: contracts.startDate, end: contracts.endDate }).from(contracts).innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId))
-      .where(owner).for('no key update', { of: contracts });
-    if (!contract || contract.remaining === null || contract.status === 'TRANSFERRED' || (charge && (contract.status !== 'ACTIVE'
-      || contract.type !== 'COUNT_BASED' || contract.start > session.sessionDate || contract.end < session.sessionDate
+    // A lesson actually taken is charged even if the contract was paused or ended after booking; a no-show charge still needs a valid contract.
+    const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status,
+      start: contracts.startDate, end: contracts.endDate }).from(contracts).where(owner).for('no key update', { of: contracts });
+    if (!contract || contract.remaining === null || contract.status === 'TRANSFERRED' || (charge && ((!attended
+      && (contract.status !== 'ACTIVE' || contract.start > session.sessionDate || contract.end < session.sessionDate))
       || contract.remaining <= await reservedClassCounts(tx, session.contractId, undefined, session.id)))) {
       return failure(400, 'CHARGE_UNAVAILABLE', charge ? '合約已失效或剩餘堂數不足' : '原合約無法退堂');
     }
@@ -158,21 +172,35 @@ async function recordAttendance(tx: DbTransaction, session: Session, attended: b
       reason: `${reason} - ${session.id}`, createdByEmployee: coachId });
   }
   const [updated] = await tx.update(ptSessions).set({ status, countDeducted: charge, attendedAt: attended ? now : null,
-    attendanceCorrectedAt: session.status === 'BOOKED' ? null : now, updatedAt: now }).where(eq(ptSessions.id, session.id)).returning();
+    attendanceCorrectedAt: session.status === 'BOOKED' ? null : now, attendanceMethod: method ?? null, updatedAt: now })
+    .where(eq(ptSessions.id, session.id)).returning();
   return { ok: true as const, session: updated! };
+}
+
+function attendanceClosed({ session, settings }: { session: Session; settings: unknown }, now: Date) {
+  const { attendanceOpenMinutes, attendanceCloseHours } = readSystemSettings(settings).bookingSettings;
+  return now.getTime() < localTime(session.sessionDate, session.startTime) - attendanceOpenMinutes * 60_000 ||
+    now.getTime() >= localTime(session.sessionDate, session.endTime) + attendanceCloseHours * 3600_000;
 }
 
 export async function markPtAttendance(tx: DbTransaction, sessionId: string, input: { attended: boolean; coachId: string; now?: Date }) {
   const row = await lockedSession(tx, sessionId);
   if (!row || row.session.coachId !== input.coachId) return missingSession();
-  const { session } = row;
   const now = input.now ?? new Date();
-  const { attendanceOpenMinutes, attendanceCloseHours, deductNoShow } = readSystemSettings(row.settings).bookingSettings;
-  if (now.getTime() < localTime(session.sessionDate, session.startTime) - attendanceOpenMinutes * 60_000 ||
-      now.getTime() >= localTime(session.sessionDate, session.endTime) + attendanceCloseHours * 3600_000) {
-    return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
-  }
-  return recordAttendance(tx, session, input.attended, deductNoShow, now, input.coachId);
+  if (attendanceClosed(row, now)) return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
+  return recordAttendance(tx, row.session, input.attended, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, input.coachId, 'MANUAL');
+}
+
+export async function scanPtAttendance(tx: DbTransaction, sessionId: string, input: { memberId: string; now?: Date }) {
+  const row = await lockedSession(tx, sessionId);
+  if (!row || row.session.memberId !== input.memberId) return failure(404, 'NOT_FOUND', '您沒有預約這堂教練課');
+  const { session } = row;
+  if (session.status === 'CANCELLED') return failure(400, 'INVALID_STATUS', '此教練課已取消');
+  if (session.status === 'COMPLETED') return { ok: true as const, session, alreadyAttended: true };
+  const now = input.now ?? new Date();
+  if (attendanceClosed(row, now)) return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
+  const result = await recordAttendance(tx, session, true, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, session.coachId, 'QR');
+  return result.ok ? { ...result, alreadyAttended: false } : result;
 }
 
 export async function closeOverduePtSession(tx: DbTransaction, id: string, now: Date) {

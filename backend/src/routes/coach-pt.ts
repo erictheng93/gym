@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { and, eq, gte, lte } from 'drizzle-orm';
 import { db, coachAvailability, coachTimeOff, employees, members, ptSessions } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables } from '../middleware/index.js';
-import { bookPtSession, cancelPtSession, markPtAttendance, openSlots } from '../services/personal-training.js';
+import { bookPtSession, cancelPtSession, markPtAttendance, notifyPtScheduleChanged, openSlots } from '../services/personal-training.js';
 import type { DbTransaction } from '../services/contract-payment.js';
+import { CHECKIN_QR_TTL_SECONDS, signPtQrToken } from '../services/checkin-qr.js';
 import { zValidator } from '../utils/member-validator.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 
@@ -42,21 +43,32 @@ app.get('/availability', async c => {
 app.put('/availability', zValidator('json', z.object({ weekly })), async c => {
   const coach = c.get('coach')!;
   const rows = c.req.valid('json').weekly;
-  await db.transaction(async tx => {
+  const affectedSessions = await db.transaction(async tx => {
     await lockCoach(tx, coach.id);
-    await tx.delete(coachAvailability).where(and(eq(coachAvailability.coachId, coach.id), eq(coachAvailability.tenantId, coach.tenantId)));
+    const old = await tx.delete(coachAvailability).where(and(eq(coachAvailability.coachId, coach.id), eq(coachAvailability.tenantId, coach.tenantId)))
+      .returning();
     if (rows.length) await tx.insert(coachAvailability).values(rows.map(r => ({ ...r, coachId: coach.id, tenantId: coach.tenantId })));
+    // Only sessions the change pushed out: ones already outside the old hours were notified before or booked deliberately.
+    const fits = (periods: typeof rows, s: typeof ptSessions.$inferSelect) => periods.some(p =>
+      p.dayOfWeek === new Date(s.sessionDate).getUTCDay() && p.startTime.slice(0, 5) <= s.startTime.slice(0, 5) && s.endTime.slice(0, 5) <= p.endTime.slice(0, 5));
+    const booked = await tx.select().from(ptSessions).where(and(eq(ptSessions.tenantId, coach.tenantId), eq(ptSessions.coachId, coach.id),
+      eq(ptSessions.status, 'BOOKED'), gte(ptSessions.sessionDate, localToday())));
+    return notifyPtScheduleChanged(tx, booked.filter(s => fits(old, s) && !fits(rows, s)));
   });
-  return c.json({ success: true });
+  return c.json({ success: true, data: { affectedSessions } });
 });
 
 app.post('/time-off', zValidator('json', dateBody), async c => {
   const coach = c.get('coach')!;
-  await db.transaction(async tx => {
+  const { date } = c.req.valid('json');
+  const affectedSessions = await db.transaction(async tx => {
     await lockCoach(tx, coach.id);
-    await tx.insert(coachTimeOff).values({ coachId: coach.id, tenantId: coach.tenantId, offDate: c.req.valid('json').date }).onConflictDoNothing();
+    const inserted = await tx.insert(coachTimeOff).values({ coachId: coach.id, tenantId: coach.tenantId, offDate: date }).onConflictDoNothing().returning();
+    if (!inserted.length) return 0;
+    return notifyPtScheduleChanged(tx, await tx.select().from(ptSessions).where(and(eq(ptSessions.tenantId, coach.tenantId),
+      eq(ptSessions.coachId, coach.id), eq(ptSessions.status, 'BOOKED'), eq(ptSessions.sessionDate, date))));
   });
-  return c.json({ success: true });
+  return c.json({ success: true, data: { affectedSessions } });
 });
 app.delete('/time-off/:date', zValidator('param', dateBody), async c => {
   const coach = c.get('coach')!;
@@ -77,7 +89,7 @@ app.get('/sessions', zValidator('query', z.object({ from: z.iso.date().optional(
   if (to < from) return c.json({ success: false, error: '結束日期不可早於開始日期' }, 400);
   const data = await db.select({ id: ptSessions.id, memberId: members.id, memberName: members.fullName,
     sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime, endTime: ptSessions.endTime,
-    status: ptSessions.status, attendanceCorrectedAt: ptSessions.attendanceCorrectedAt }).from(ptSessions)
+    status: ptSessions.status, attendanceCorrectedAt: ptSessions.attendanceCorrectedAt, attendanceMethod: ptSessions.attendanceMethod }).from(ptSessions)
     .innerJoin(members, eq(members.id, ptSessions.memberId)).where(and(eq(ptSessions.tenantId, coach.tenantId),
       eq(ptSessions.coachId, coach.id), gte(ptSessions.sessionDate, from), lte(ptSessions.sessionDate, to)))
     .orderBy(ptSessions.sessionDate, ptSessions.startTime);
@@ -106,6 +118,17 @@ app.post('/sessions/:id/cancel', zValidator('param', idParam), zValidator('json'
   }));
   if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
   return c.json({ success: true, data: result.session });
+});
+
+app.get('/sessions/:id/qr-token', zValidator('param', idParam), async c => {
+  const coach = c.get('coach')!;
+  const { id } = c.req.valid('param');
+  const [session] = await db.select({ status: ptSessions.status }).from(ptSessions)
+    .where(and(eq(ptSessions.id, id), eq(ptSessions.tenantId, coach.tenantId), eq(ptSessions.coachId, coach.id)));
+  if (!session) return c.json({ success: false, code: 'NOT_FOUND', error: '教練課預約不存在' }, 404);
+  if (session.status !== 'BOOKED') return c.json({ success: false, code: 'INVALID_STATUS', error: '只有已預約的教練課可以顯示簽到 QR' }, 400);
+  const { token, expiresAt } = signPtQrToken({ sessionId: id, tenantId: coach.tenantId });
+  return c.json({ success: true, data: { token, expiresAt, ttlSeconds: CHECKIN_QR_TTL_SECONDS } });
 });
 
 export default app;

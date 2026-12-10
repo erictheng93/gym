@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS pt_sessions (
   count_deducted boolean NOT NULL DEFAULT false,
   attended_at timestamptz,
   attendance_corrected_at timestamptz,
+  attendance_method varchar(10),
   cancelled_at timestamptz,
   cancel_reason text,
   cancelled_by_type varchar(10),
@@ -42,6 +43,8 @@ CREATE TABLE IF NOT EXISTS pt_sessions (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Databases that ran this file before the column existed get it here.
+ALTER TABLE pt_sessions ADD COLUMN IF NOT EXISTS attendance_method varchar(10);
 CREATE INDEX IF NOT EXISTS idx_pt_sessions_coach_date ON pt_sessions (coach_id, session_date);
 CREATE INDEX IF NOT EXISTS idx_pt_sessions_member_date ON pt_sessions (member_id, session_date);
 CREATE INDEX IF NOT EXISTS idx_pt_sessions_contract ON pt_sessions (contract_id);

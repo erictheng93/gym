@@ -6,8 +6,9 @@ import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, members, contracts, membershipPlans, MEMBER_STATUS } from '../db/index.js';
-import { eq, and, or, ilike, sql, desc, asc, inArray } from 'drizzle-orm';
+import { db, members, contracts, membershipPlans, employees, jobTitles, coachMemberAssignments, MEMBER_STATUS } from '../db/index.js';
+import { eq, and, or, ilike, sql, desc, asc, inArray, isNull } from 'drizzle-orm';
+import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
@@ -426,6 +427,102 @@ app.get('/:id/contracts', async (c) => {
       plan: r.plan,
     })),
   });
+});
+
+// -----------------------------------------------------------------------------
+// Coach assignments: /api/members/:id/coaches
+// -----------------------------------------------------------------------------
+
+const coachAssignmentSchema = z.object({
+  coachId: z.string().uuid(),
+  role: z.enum(['PRIMARY', 'SECONDARY']),
+});
+
+const COACH_ASSIGNMENT_SELECT = {
+  id: coachMemberAssignments.id,
+  coachId: coachMemberAssignments.coachId,
+  role: coachMemberAssignments.role,
+  assignedAt: coachMemberAssignments.assignedAt,
+};
+
+/** Condition for the member `id` inside the caller's tenant and branch scope; null when the caller has no branch */
+async function scopedMemberCondition(c: Parameters<typeof getStaffBranchIds>[0], id: string) {
+  const branchIds = await getStaffBranchIds(c);
+  if (branchIds.length === 0) return null;
+  return and(eq(members.id, id), eq(members.tenantId, c.get('tenantId')!), inArray(members.branchId, branchIds));
+}
+
+async function memberInScope(c: Parameters<typeof getStaffBranchIds>[0], id: string) {
+  const condition = await scopedMemberCondition(c, id);
+  if (!condition) return false;
+  const [member] = await db.select(MEMBER_ID_SELECT).from(members).where(condition).limit(1);
+  return Boolean(member);
+}
+
+app.get('/:id/coaches', async (c) => {
+  const id = c.req.param('id');
+  if (!(await memberInScope(c, id))) return c.json({ success: false, error: '會員不存在' }, 404);
+
+  const data = await db.select({ ...COACH_ASSIGNMENT_SELECT, coachName: employees.fullName })
+    .from(coachMemberAssignments)
+    .innerJoin(employees, eq(employees.id, coachMemberAssignments.coachId))
+    .where(and(eq(coachMemberAssignments.memberId, id), isNull(coachMemberAssignments.unassignedAt)))
+    .orderBy(asc(coachMemberAssignments.assignedAt));
+  return c.json({ success: true, data });
+});
+
+app.post('/:id/coaches', zValidator('json', coachAssignmentSchema), async (c) => {
+  const id = c.req.param('id');
+  const tenantId = c.get('tenantId')!;
+  const { coachId, role } = c.req.valid('json');
+  const condition = await scopedMemberCondition(c, id);
+  if (!condition) return c.json({ success: false, error: '會員不存在' }, 404);
+
+  const result = await db.transaction(async tx => {
+    // Locking the member serialises concurrent assignments, so two primaries cannot slip in together.
+    const [member] = await tx.select(MEMBER_ID_SELECT).from(members).where(condition).limit(1).for('update');
+    if (!member) return { status: 404, error: '會員不存在' } as const;
+
+    const [coach] = await tx.select({ title: jobTitles.code }).from(employees)
+      .innerJoin(jobTitles, and(eq(jobTitles.id, employees.jobTitleId), eq(jobTitles.tenantId, tenantId)))
+      .where(and(eq(employees.id, coachId), eq(employees.tenantId, tenantId), eq(employees.status, 'ACTIVE'))).limit(1);
+    if (!coach || !isCoachJobTitle(coach.title)) return { status: 400, error: '無效的教練' } as const;
+
+    const active = await tx.select({ coachId: coachMemberAssignments.coachId, role: coachMemberAssignments.role })
+      .from(coachMemberAssignments)
+      .where(and(eq(coachMemberAssignments.memberId, id), isNull(coachMemberAssignments.unassignedAt)));
+    if (active.some(a => a.coachId === coachId)) return { status: 409, error: '此教練已指派給這位會員' } as const;
+    if (role === 'PRIMARY' && active.some(a => a.role === 'PRIMARY')) return { status: 409, error: '此會員已有主要教練' } as const;
+
+    // (coachId, memberId) is unique whatever unassignedAt is: reassigning reuses the old row.
+    const [assignment] = await tx.insert(coachMemberAssignments)
+      .values({ coachId, memberId: id, role, tenantId })
+      .onConflictDoUpdate({
+        target: [coachMemberAssignments.coachId, coachMemberAssignments.memberId],
+        set: { role, tenantId, assignedAt: new Date(), unassignedAt: null },
+      })
+      .returning(COACH_ASSIGNMENT_SELECT);
+    return { status: 201, assignment } as const;
+  });
+
+  if (result.status !== 201) return c.json({ success: false, error: result.error }, result.status);
+  return c.json({ success: true, data: result.assignment }, 201);
+});
+
+app.delete('/:id/coaches/:assignmentId', async (c) => {
+  const id = c.req.param('id');
+  if (!(await memberInScope(c, id))) return c.json({ success: false, error: '會員不存在' }, 404);
+
+  const [assignment] = await db.update(coachMemberAssignments)
+    .set({ unassignedAt: new Date() })
+    .where(and(
+      eq(coachMemberAssignments.id, c.req.param('assignmentId')),
+      eq(coachMemberAssignments.memberId, id),
+      isNull(coachMemberAssignments.unassignedAt),
+    ))
+    .returning(COACH_ASSIGNMENT_SELECT);
+  if (!assignment) return c.json({ success: false, error: '找不到此指派' }, 404);
+  return c.json({ success: true, data: assignment });
 });
 
 export default app;

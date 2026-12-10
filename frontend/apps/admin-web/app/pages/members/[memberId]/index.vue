@@ -27,6 +27,11 @@ const GENDER_LABEL_MAP: Record<string, string> = {
   OTHER: LABELS.GENDER.OTHER
 }
 
+const COACH_ROLE_LABEL: Record<string, string> = {
+  PRIMARY: '主要教練',
+  SECONDARY: '協同教練'
+}
+
 const memberDateFormatter = new Intl.DateTimeFormat('zh-TW', {
   year: 'numeric',
   month: 'long',
@@ -50,9 +55,10 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { getMember, deleteMember } = useMembers()
+const { getMember, deleteMember, fetchMemberCoaches, assignCoach, unassignCoach } = useMembers()
 const { fetchContracts, contracts: memberContracts } = useContracts()
 const { branches, fetchBranches } = useBranches()
+const { fetchAllEmployees } = useEmployees()
 
 const member = ref<Awaited<ReturnType<typeof getMember>> | null>(null)
 const isLoading = ref(true)
@@ -61,6 +67,46 @@ const showDeleteModal = ref(false)
 const loadError = ref(false)
 
 const memberId = computed(() => route.params.memberId as string)
+
+const coachAssignments = ref<Awaited<ReturnType<typeof fetchMemberCoaches>>>([])
+const coaches = ref<Array<{ id: string; fullName: string }>>([])
+const coachForm = ref<{ coachId: string; role: 'PRIMARY' | 'SECONDARY' }>({ coachId: '', role: 'PRIMARY' })
+const coachBusy = ref(false)
+const coachOptions = computed(() => coaches.value
+  .filter(coach => !coachAssignments.value.some(a => a.coachId === coach.id))
+  .map(coach => ({ value: coach.id, label: coach.fullName })))
+const coachRoleOptions = Object.entries(COACH_ROLE_LABEL).map(([value, label]) => ({ value, label }))
+
+const loadCoaches = async () => {
+  coachAssignments.value = await fetchMemberCoaches(memberId.value)
+}
+
+// The backend refuses employees who are not active coaches, so the list is the same one ClassForm offers.
+const loadCoachOptions = async () => {
+  coaches.value = (await fetchAllEmployees()) as unknown as Array<{ id: string; fullName: string }>
+}
+
+const handleAssignCoach = async () => {
+  if (!coachForm.value.coachId) return
+  coachBusy.value = true
+  try {
+    if (await assignCoach(memberId.value, { ...coachForm.value })) {
+      coachForm.value.coachId = ''
+      await loadCoaches()
+    }
+  } finally {
+    coachBusy.value = false
+  }
+}
+
+const handleUnassignCoach = async (assignmentId: string) => {
+  coachBusy.value = true
+  try {
+    if (await unassignCoach(memberId.value, assignmentId)) await loadCoaches()
+  } finally {
+    coachBusy.value = false
+  }
+}
 
 const loadMember = async () => {
   isLoading.value = true
@@ -72,7 +118,7 @@ const loadMember = async () => {
       loadError.value = true
       return
     }
-    await Promise.all([fetchContracts({ memberId: memberId.value }, true), fetchBranches()])
+    await Promise.all([fetchContracts({ memberId: memberId.value }, true), fetchBranches(), loadCoaches(), loadCoachOptions()])
   } finally {
     isLoading.value = false
   }
@@ -230,9 +276,41 @@ const handleDelete = async () => {
             </div>
           </div>
         </section>
+
+        <section class="card card-pad span-12 rise" style="--i: 4" data-test="member-coaches">
+          <div class="card-title-row">
+            <span class="ic-tile ic-tile--mint"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg></span>
+            <h2>教練</h2>
+          </div>
+          <p v-if="coachAssignments.length === 0" class="coach-empty">尚未指派教練</p>
+          <ul v-else class="coach-list">
+            <li v-for="assignment in coachAssignments" :key="assignment.id" class="list-row">
+              <span class="avatar avatar--mint">{{ assignment.coachName?.[0] || '?' }}</span>
+              <div class="coach-list__main">
+                <span class="coach-list__name">{{ assignment.coachName }}</span>
+                <span class="coach-list__meta mono">{{ formatDate(assignment.assignedAt) }} 指派</span>
+              </div>
+              <span :class="['badge', { 'badge-accent': assignment.role === 'PRIMARY' }]">{{ COACH_ROLE_LABEL[assignment.role] }}</span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-small"
+                :disabled="coachBusy"
+                :aria-label="`解除指派 ${assignment.coachName}`"
+                @click="handleUnassignCoach(assignment.id)"
+              >
+                解除
+              </button>
+            </li>
+          </ul>
+          <form class="coach-add" @submit.prevent="handleAssignCoach">
+            <FormSelect v-model="coachForm.coachId" label="指派教練" placeholder="選擇教練" :options="coachOptions" />
+            <FormSelect v-model="coachForm.role" label="角色" :options="coachRoleOptions" />
+            <button type="submit" class="btn btn-primary" :disabled="!coachForm.coachId || coachBusy">指派</button>
+          </form>
+        </section>
       </div>
 
-      <div class="sec-head rise" style="--i: 4">
+      <div class="sec-head rise" style="--i: 5">
         <h2>{{ PAGES.MEMBERS.CONTRACT_HISTORY }}</h2>
         <NuxtLink :to="`/contracts/new?member=${member.id}`" class="btn btn-primary btn-small">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
@@ -240,11 +318,11 @@ const handleDelete = async () => {
         </NuxtLink>
       </div>
 
-      <div v-if="memberContracts.length === 0" class="empty-state card rise" style="--i: 5">
+      <div v-if="memberContracts.length === 0" class="empty-state card rise" style="--i: 6">
         <p class="empty-state__desc">{{ PAGES.MEMBERS.NO_CONTRACTS }}</p>
       </div>
 
-      <div v-else class="cgrid rise" style="--i: 5">
+      <div v-else class="cgrid rise" style="--i: 6">
         <NuxtLink
           v-for="contract in memberContracts"
           :key="contract.id"
@@ -759,6 +837,14 @@ const handleDelete = async () => {
 .ic-tile { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; }
 .ic-tile--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 .ic-tile--lavender { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
+.ic-tile--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+.coach-empty { margin: 0 0 16px; font-size: 15px; color: var(--color-text-secondary); }
+.coach-list { list-style: none; margin: 0 -16px 16px; padding: 0; }
+.coach-list__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.coach-list__name { font-size: 15px; font-weight: 600; }
+.coach-list__meta { font-size: 13px; color: var(--color-text-secondary); }
+.coach-add { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; padding-top: 16px; border-top: 1px solid var(--color-divider); }
+.coach-add .btn { min-height: 44px; }
 .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; margin: 0; }
 .kv dt { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 3px; }
 .kv dd { margin: 0; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
@@ -846,5 +932,6 @@ const handleDelete = async () => {
   .hero-m { grid-template-columns: auto 1fr; }
   .hero-m__nums { grid-column: 1 / -1; padding: 16px 0 0; border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.12); }
   .cgrid { grid-template-columns: 1fr; }
+  .coach-add { grid-template-columns: 1fr; }
 }
 </style>

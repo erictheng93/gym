@@ -18,6 +18,15 @@ it('loads one coach and day, books with an optional contract, and cancels throug
   expect(api.mock.calls[2]?.[1]).toMatchObject({ method: 'POST', headers: { 'X-Member-Token': 'token' } })
 })
 
+it('posts a scanned coach QR token to the attend endpoint', async () => {
+  const api = vi.fn().mockResolvedValue({ success: true, data: { status: 'COMPLETED', alreadyAttended: false } })
+  vi.stubGlobal('useSessionFetch', () => api)
+  vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: '' } }))
+  vi.stubGlobal('useMemberAuth', () => ({ getAuthHeader: () => ({ 'X-Member-Token': 'token' }) }))
+  expect(await useMemberPt().attend('qr')).toMatchObject({ status: 'COMPLETED' })
+  expect(api).toHaveBeenCalledWith('/api/member/pt/attend', expect.objectContaining({ method: 'POST', body: { token: 'qr' } }))
+})
+
 it('keeps coach sessions identifiable when mixed with existing booking cards', () => {
   expect(toPtBooking({ id: 'test', coachName: 'Jess', status: 'BOOKED', sessionDate: '2027-01-05',
     startTime: '10:30:00', endTime: '11:30:00', createdAt: '2026-12-01', cancelBeforeHours: 6 }, 'member'))
