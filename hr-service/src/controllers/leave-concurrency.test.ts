@@ -24,6 +24,10 @@ it.skipIf(!process.env.HR_TEST_DATABASE_URL)('concurrent leave submissions and r
        VALUES ($1, 'ANNUAL', $2, 1)`, [employeeId, year]
     )
 
+    const { LeaveBalanceRepository } = await import('../repositories/LeaveRepository.js')
+    expect(await new LeaveBalanceRepository().findAllByEmployeeAndYear(employeeId, year)).toMatchObject([
+      { totalDays: 1, usedDays: 0, pendingDays: 0, carryOverDays: 0 },
+    ])
     await expect(pool.query('UPDATE leave_balances SET pending_days=2 WHERE employee_id=$1', [employeeId]))
       .rejects.toMatchObject({ code: '23514' })
     const submit = () => LeaveController.applyLeave({
