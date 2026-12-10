@@ -436,6 +436,8 @@ The supported Hono upgrade procedure uses the explicit SQL files above and `bun 
 
 Booking idempotency responses are retained for seven days. The hourly cleanup removes expired records.
 
+- [ ] During the first production peak after enabling audit logging, record database connections and lock waits from `pg_stat_activity`. For the same interval, use the API logs from both replicas to record request rate, p95 latency, and timeout counts for `POST /api/check-ins` and `POST /api/member/bookings`.
+
 Every successful `bun run db:push` also installs the audit triggers. For a fresh volume initialized with `drizzle/schema/init.sql`, run `bun run postdb:push` from `backend/` with the same `DATABASE_URL` before starting the API or seeding data. Inspect writes without application context using the following query.
 
 ```sql

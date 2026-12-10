@@ -21,14 +21,19 @@ it('records direct changes, skips noise and preserves history after branch delet
   const id = randomUUID(), tenant = randomUUID(), branch = randomUUID();
   await sql.begin(async tx => {
     await tx`insert into branches(id,name,code) values (${branch},'audit','audit')`;
-    await tx`insert into members(id,member_code,full_name,phone,branch_id,tenant_id,join_date)
-      values (${id},${id.slice(0,18)},'A','0912345678',${branch},${tenant},current_date)`;
+    await tx`insert into members(id,member_code,full_name,phone,branch_id,tenant_id,join_date,id_number)
+      values (${id},${id.slice(0,18)},'A','0912345678',${branch},${tenant},current_date,'A123456789')`;
     await tx`update members set updated_at=clock_timestamp() where id=${id}`;
-    await tx`update members set full_name='B' where id=${id}`;
+    await tx`update members set full_name='B', id_number='B123456789' where id=${id}`;
     await tx`delete from members where id=${id}`;
     await tx`delete from branches where id=${branch}`;
   });
   const rows = await sql`select * from audit_logs where resource_id=${id}`;
+  for (const row of rows) {
+    expect(row.old_values ?? {}).not.toHaveProperty('id_number');
+    expect(row.new_values ?? {}).not.toHaveProperty('id_number');
+    expect(row.metadata.redacted).toContain('id_number');
+  }
   const [connection] = await sql`select session_user as db_user`;
   for (const row of rows) expect(row.metadata.db_user).toBe(connection!.db_user);
   expect(rows).toHaveLength(3);

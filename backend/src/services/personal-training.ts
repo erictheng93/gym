@@ -1,5 +1,6 @@
+import { recordAuditEvent } from '../services/audit-context.js';
 import { and, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or } from 'drizzle-orm';
-import { auditLogs, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
+import { coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
   jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
 import { lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
@@ -185,7 +186,7 @@ export async function closeOverduePtSession(tx: DbTransaction, id: string, now: 
   if (result.ok) return;
   if (result.code !== 'CHARGE_UNAVAILABLE') throw new Error(result.error);
   await tx.update(ptSessions).set({ status: 'NO_SHOW', updatedAt: now }).where(eq(ptSessions.id, id));
-  await tx.insert(auditLogs).values({ tenantId: session.tenantId, branchId: session.branchId, action: 'update', resourceType: 'pt_session',
+  await recordAuditEvent(tx, { tenantId: session.tenantId, branchId: session.branchId, action: 'attendance_review', resourceType: 'pt_sessions',
     resourceId: id, category: 'attendance', severity: 'warning', description: `自動標記未到，堂數需人工核對：${result.error}`,
     metadata: { contractId: session.contractId } });
 }

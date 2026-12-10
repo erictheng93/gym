@@ -1,5 +1,6 @@
+import { recordAuditEvent } from '../services/audit-context.js';
 import { and, eq, lte, sql } from 'drizzle-orm';
-import { db, auditLogs, bookings, branches, classSessions, tenants } from '../db/index.js';
+import { db, bookings, branches, classSessions, tenants } from '../db/index.js';
 import { classEndTime, completeClassSession, markBookingAttendance } from '../services/booking.js';
 import { readSystemSettings } from '../services/system-settings.js';
 import { localToday } from '../utils/report-dates.js';
@@ -40,8 +41,8 @@ export async function closeOverdueClasses(now = new Date()) {
           // Legacy insufficient/invalid balances cannot be charged. Preserve the reason for staff reconciliation.
           await tx.update(bookings).set({ bookingStatus: 'NO_SHOW', attendedAt: null, updatedAt: now })
             .where(eq(bookings.id, booking.id));
-          await tx.insert(auditLogs).values({ tenantId: gym.id, branchId: session.branchId, action: 'update',
-            resourceType: 'booking', resourceId: booking.id, category: 'attendance', severity: 'warning',
+          await recordAuditEvent(tx, { tenantId: gym.id, branchId: session.branchId, action: 'attendance_review',
+            resourceType: 'bookings', resourceId: booking.id, category: 'attendance', severity: 'warning',
             description: `自動標記未到，堂數需人工核對：${result.error}`, metadata: { sessionId: id, contractId: booking.contractId } });
         }
         await completeClassSession(tx, session, gym.id, now);

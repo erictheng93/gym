@@ -28,6 +28,7 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
   if (user.role === 'admin') return next();
   const read = ['GET', 'HEAD'].includes(c.req.method);
   if (user.role !== 'manager' && !Object.hasOwn(scopedModules, user.role)) return deny();
+  if (resource === 'audit-logs' && user.role !== 'manager') return deny();
   const allowed = scopedModules[user.role];
   const tenantSummary = read && resource === 'tenant' && !id && ['vice_manager', 'staff'].includes(user.role);
   if (allowed && !allowed.includes(resource) && !tenantSummary) return deny();

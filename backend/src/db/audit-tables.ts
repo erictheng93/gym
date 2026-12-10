@@ -17,7 +17,7 @@ export const AUDITED_TABLES: Record<string, TablePolicy> = {
   job_titles: tenantLevel,
   employees: standard,
   membership_plans: tenantLevel,
-  members: standard,
+  members: { ...standard, redact: ['id_number'] },
   contracts: standard,
   contract_logs: { ...standard, scope: [['contract_id', 'contracts']] },
   payments: standard,

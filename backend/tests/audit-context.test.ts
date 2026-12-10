@@ -7,13 +7,26 @@ import { authRequest, coachRequest, memberAuthRequest, createCoachTestFixtures, 
   TEST_CLASS_ID, TEST_COACH_EMPLOYEE_ID, TEST_CONTRACT_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID } from './helpers.js';
 
 import { closeOverdueClasses } from '../src/cron/class-attendance.js';
-import { auditMiddleware, runAsSystem } from '../src/services/audit-context.js';
+import { auditContext, auditMiddleware, runAsSystem } from '../src/services/audit-context.js';
 
 beforeAll(createCoachTestFixtures);
 afterAll(async () => {
   await db.delete(issueReports).where(eq(issueReports.memberId, TEST_MEMBER_ID));
   await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
   await cleanupCoachTestFixtures();
+});
+
+it.each(['member', 'coach'] as const)('recognizes the exact %s API root and caps the user agent', async role => {
+  const app = new Hono<{ Variables: Record<'member' | 'coach', { id: string; tenantId: string }> }>();
+  app.use('*', auditMiddleware);
+  const id = randomUUID();
+  app.get('/api/' + role, c => {
+    c.set(role, { id, tenantId: TEST_TENANT_ID });
+    return c.json(auditContext());
+  });
+  const response = await app.request('/api/' + role, { headers: { 'User-Agent': 'a'.repeat(600) } });
+  expect(await response.json()).toMatchObject({ actorType: role, userId: id, tenantId: TEST_TENANT_ID,
+    userAgent: 'a'.repeat(512), ...(role === 'coach' && { employeeId: id }) });
 });
 
 it('attributes the pause log to the contract branch and resolves absent branch columns from parents', async () => {
