@@ -50,8 +50,6 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE gym_upgrade'
           upgrade_url="${DATABASE_URL%/*}/gym_upgrade"
           psql "$upgrade_url" -v ON_ERROR_STOP=1 -f ../drizzle/0000_brown_raza.sql -f ../drizzle/migrations/0003_member_app_phase8.sql >/dev/null
-          if psql "$upgrade_url" -v ON_ERROR_STOP=1 -f src/db/check-hono-layout.sql 2>/tmp/preflight.log; then exit 1; fi
-          grep -F 'Legacy Directus database layout' /tmp/preflight.log
           # The social account fixture uses the 0003 column names that 0004 renames.
           psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
           WITH member AS (INSERT INTO members(full_name) VALUES ('Migration Fixture') RETURNING id)

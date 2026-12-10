@@ -24,7 +24,7 @@ The assessment identified **10 significant security findings**, including **1 Cr
 
 | Issue | Title | Severity | GitHub Issue |
 | :--- | :--- | :--- | :--- |
-| **SEC-01** | Hardcoded Directus admin session token committed to repository (`cookies.txt`) | **Critical** | [#1](https://github.com/erictheng93/gym/issues/1) |
+| **SEC-01** | Hardcoded admin session token committed to repository (`cookies.txt`) | **Critical** | [#1](https://github.com/erictheng93/gym/issues/1) |
 | **SEC-02** | Missing authentication and tenant isolation on file upload/management endpoints (`/api/files`) | **High** | [#2](https://github.com/erictheng93/gym/issues/2) |
 | **SEC-03** | Server-Side HTML injection and SSRF/LFI in Puppeteer PDF generation | **High** | [#3](https://github.com/erictheng93/gym/issues/3) |
 | **SEC-04** | Webhook signature verification bypass in LINE Pay webhook handler | **High** | [#4](https://github.com/erictheng93/gym/issues/4) |
@@ -39,12 +39,12 @@ The assessment identified **10 significant security findings**, including **1 Cr
 
 ## Detailed Audit Findings
 
-### 1. Hardcoded Directus admin session token committed to repository (`cookies.txt`)
+### 1. Hardcoded admin session token committed to repository (`cookies.txt`)
 - **Severity:** Critical (CVSS: 9.8)
 - **Location:** `cookies.txt` (Line 5)
 - **GitHub Issue:** [#1](https://github.com/erictheng93/gym/issues/1)
-- **Impact:** Any entity reading the repository gains administrative credentials granting full access to the Directus admin interface and underlying databases.
-- **Remediation:** Revoke session in Directus, rotate secrets, remove file from git history, and add to `.gitignore`.
+- **Impact:** Any entity reading the repository gains administrative credentials granting full access to the admin interface and underlying databases.
+- **Remediation:** Revoke the session, rotate secrets, remove file from git history, and add to `.gitignore`.
 
 ### 2. Missing authentication and tenant isolation on file upload/management endpoints (`/api/files`)
 - **Severity:** High (CVSS: 8.6)

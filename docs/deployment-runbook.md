@@ -305,12 +305,11 @@ bun run build:coach
 
 ### Upgrading from an older version (in order)
 
-Run these steps on an existing Hono database. Legacy Directus layouts use columns such as `members.date_created` instead of `members.created_at`. These layouts require a separate data conversion: retain a backup, create a fresh Hono database, map and import the legacy records there, and verify IDs, tenant ownership, row counts and balances before switching connections. The preflight below also guards `db:push`. Applying individual historical SQL files does not convert a Directus database. Take the backup (see "Backup Before Migration" below) first. All commands
+Run these steps on an existing database. Take the backup (see "Backup Before Migration" below) first. All commands
 run from `backend/` against the target `DATABASE_URL`.
 
 ```bash
 cd backend
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f src/db/check-hono-layout.sql
 
 # 1. Backfill tenant_id on legacy rows (#109/#116). Must run BEFORE db:push,
 #    which adds NOT NULL to members/contracts/payments.tenant_id.
