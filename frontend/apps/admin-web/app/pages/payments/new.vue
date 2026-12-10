@@ -23,6 +23,7 @@ definePageMeta({
 })
 
 const route = useRoute()
+const presetContractId = typeof route.query.contract === 'string' ? route.query.contract : ''
 const router = useRouter()
 const { createPayment, fetchMemberContracts } = usePayments()
 const { branches, fetchBranches } = useBranches()
@@ -32,7 +33,7 @@ const isSubmitting = ref(false)
 
 const form = reactive({
   memberId: route.query.member as string || '',
-  contractId: route.query.contract as string || '',
+  contractId: presetContractId,
   amount: 0,
   paymentMethod: 'CASH' as PaymentMethod,
   paymentType: 'INCOME' as PaymentType,
@@ -70,18 +71,19 @@ const loadMemberContracts = async (memberId: string) => {
   const rows = memberId ? await fetchMemberContracts(memberId) : []
   if (form.memberId !== memberId) return
   memberContracts.value = rows
-  // keep a preset contract (?contract=) only when it belongs to this member
-  if (!availableContracts.value.some(c => c.id === form.contractId)) {
-    form.contractId = availableContracts.value.length === 1 ? availableContracts.value[0]!.id : ''
-  }
 }
+
+watch(availableContracts, (options) => {
+  if (options.some(c => c.id === form.contractId)) return
+  const preset = options.find(c => c.id === presetContractId)
+  form.contractId = preset?.id ?? (options.length === 1 ? options[0]!.id : '')
+})
 
 // 當選擇會員時，載入該會員的合約
 watch(() => form.memberId, (memberId) => loadMemberContracts(memberId))
 
 // 當選擇合約時：收款預設帶入尚未付清的金額，分店預設為合約分店
 watch([() => form.contractId, () => form.paymentType], () => {
-  if (!selectedContract.value) form.contractId = ''
   const contract = selectedContract.value
   if (!contract) return
   if (form.paymentType === 'INCOME') form.amount = remainingAmount(contract)
