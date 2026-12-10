@@ -322,7 +322,7 @@ app.put(
     const updates = c.req.valid('json');
 
     // Fast-path atomic update (ownership and status = SUBMITTED)
-    const [issue] = await db
+    const [issue] = await db.transaction(async tx => tx
       .update(issueReports)
       .set({
         ...updates,
@@ -333,7 +333,7 @@ app.put(
         eq(issueReports.memberId, memberInfo.id),
         eq(issueReports.status, 'SUBMITTED'),
       ))
-      .returning(ISSUE_UPDATE_RETURNING);
+      .returning(ISSUE_UPDATE_RETURNING));
 
     if (!issue) {
       // Discriminate between 404 (not found) and 400 (cannot edit)

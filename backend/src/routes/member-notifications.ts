@@ -154,19 +154,19 @@ app.put(
     };
 
     const updatePromises: Promise<unknown>[] = [
-      db
+      db.transaction(async tx => tx
         .update(members)
         .set({
           tags: newTags,
           updatedAt: new Date(),
         })
-        .where(and(eq(members.id, memberInfo.id), eq(members.tenantId, memberInfo.tenantId))),
+        .where(and(eq(members.id, memberInfo.id), eq(members.tenantId, memberInfo.tenantId)))),
     ];
 
     // Also update push subscription preferences if push settings changed
     if (updates.types) {
       updatePromises.push(
-        db
+        db.transaction(async tx => tx
           .update(pushSubscriptions)
           .set({
             notifyBookingReminder: newPreferences.types.booking_reminder,
@@ -174,7 +174,7 @@ app.put(
             notifyContractExpiry: newPreferences.types.contract_expiry,
             updatedAt: new Date(),
           })
-          .where(eq(pushSubscriptions.memberId, memberInfo.id))
+          .where(eq(pushSubscriptions.memberId, memberInfo.id)))
       );
     }
 
@@ -353,7 +353,7 @@ app.post('/:id/read', async (c) => {
   const notificationId = c.req.param('id');
 
   // Update notification
-  const [updated] = await db
+  const [updated] = await db.transaction(async tx => tx
     .update(notifications)
     .set({
       isRead: true,
@@ -365,7 +365,7 @@ app.post('/:id/read', async (c) => {
       eq(notifications.id, notificationId),
       memberInbox(memberInfo),
     ))
-    .returning(NOTIFICATION_ID_RETURNING);
+    .returning(NOTIFICATION_ID_RETURNING));
 
   if (!updated) {
     return c.json({
@@ -388,7 +388,7 @@ app.post('/:id/read', async (c) => {
 app.post('/read-all', async (c) => {
   const memberInfo = c.get('member')!;
 
-  await db
+  await db.transaction(async tx => tx
     .update(notifications)
     .set({
       isRead: true,
@@ -399,7 +399,7 @@ app.post('/read-all', async (c) => {
     .where(and(
       memberInbox(memberInfo),
       eq(notifications.isRead, false),
-    ));
+    )));
 
   return c.json({
     success: true,
