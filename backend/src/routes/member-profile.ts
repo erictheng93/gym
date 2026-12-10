@@ -1,9 +1,10 @@
+import { readSystemSettings } from '../services/system-settings.js';
 import { phoneLogIdentifier } from '../services/member-jwt.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, mobilePhoneSchema, phoneTakenByOther } from '../services/member-phone.js';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, members, branches, contracts, membershipPlans, memberCredentials, memberSocialAccounts, otpTokens, otpSendLogs } from '../db/index.js';
+import { db, members, branches, tenants, contracts, membershipPlans, memberCredentials, memberSocialAccounts, otpTokens, otpSendLogs } from '../db/index.js';
 import { eq, and, ne, desc, inArray, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax, getClientIp } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
@@ -92,6 +93,7 @@ const completeProfileSchema =z.object({
 });
 
 const MEMBER_PROFILE_FULL_SELECT = {
+  settings: tenants.settings,
   id: members.id,
   memberCode: members.memberCode,
   fullName: members.fullName,
@@ -177,7 +179,7 @@ export const MEMBER_PROFILE_UPDATE_RETURNING = {
 // GET /api/member/me - Get current member profile
 // -----------------------------------------------------------------------------
 
-app.get('/', async (c) => {
+async function getMemberProfile(c: Context<{ Variables: MemberVariables }>) {
   const memberInfo = c.get('member')!;
 
   // Concurrently fetch full member details with branch info, active contracts, credentials, and social accounts
@@ -185,6 +187,7 @@ app.get('/', async (c) => {
     db
       .select(MEMBER_PROFILE_FULL_SELECT)
       .from(members)
+      .innerJoin(tenants, eq(members.tenantId, tenants.id))
       .leftJoin(branches, eq(members.branchId, branches.id))
       .where(ownMember(memberInfo))
       .limit(1),
@@ -247,6 +250,7 @@ app.get('/', async (c) => {
     data: {
       member: {
         id: memberResult.id,
+        group_classes_enabled: readSystemSettings(memberResult.settings).bookingSettings.groupClassesEnabled,
         memberCode: memberResult.memberCode,
         fullName: memberResult.fullName,
         phone: memberResult.phone,
@@ -277,7 +281,11 @@ app.get('/', async (c) => {
       contracts: formattedContracts,
     },
   });
-});
+}
+
+app.get('/', getMemberProfile);
+export const memberProfileAlias = new Hono<{ Variables: MemberVariables }>()
+  .get('/', memberAuthMiddleware, requireMember, getMemberProfile);
 
 // -----------------------------------------------------------------------------
 // PUT /api/member/me - Update member profile

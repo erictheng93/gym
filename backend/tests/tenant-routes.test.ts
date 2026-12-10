@@ -1,11 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
+import { db, users } from '../src/db/index.js';
 import { getSystemSettings, readSystemSettings } from '../src/services/system-settings.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
   TEST_TENANT_ID,
+  TEST_USER_ID,
 } from './helpers.js';
 
 // =============================================================================
@@ -95,6 +98,25 @@ describe('Tenant Routes', () => {
         bookingSettings: { advanceBookingDays: 8, deductNoShow: true },
         securitySettings: { passwordMinLength: 10 }, notificationSettings: { contractExpiryDays: [21, 7], classReminderHours: [24, 2] },
       });
+    });
+
+    it('lets a manager change only the system settings', async () => {
+      const patch = (body: unknown) => app.request('/api/tenant/settings', {
+        method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const system = { bookingSettings: { advanceBookingDays: 9 } };
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        expect((await patch({ branding: { primaryColor: '#000000' } })).status).toBe(403);
+        expect((await patch({ system, branding: { primaryColor: '#000000' } })).status).toBe(403);
+        expect((await patch({ system, custom: true })).status).toBe(403);
+        expect((await getSystemSettings(TEST_TENANT_ID)).bookingSettings.advanceBookingDays).toBe(8);
+        expect((await patch({ system })).status).toBe(200);
+        expect((await getSystemSettings(TEST_TENANT_ID)).bookingSettings.advanceBookingDays).toBe(9);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
     });
 
     describe('GET /api/tenant/quota', () => {

@@ -12,7 +12,7 @@ The HR Service is a standalone microservice that can be integrated with any main
 │                                                              │
 │  ┌───────────────┐    ┌───────────────┐    ┌─────────────┐  │
 │  │   Frontend    │    │   Backend     │    │   Database  │  │
-│  │  (Admin-web)  │    │  (Directus)   │    │ (PostgreSQL)│  │
+│  │  (Admin-web)  │    │  (Hono.js)    │    │ (PostgreSQL)│  │
 │  └───────┬───────┘    └───────┬───────┘    └─────────────┘  │
 │          │                    │                              │
 └──────────┼────────────────────┼──────────────────────────────┘

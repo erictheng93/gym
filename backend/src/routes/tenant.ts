@@ -77,9 +77,10 @@ app.get('/', async (c) => {
     return c.json({ success: false, error: '找不到租戶' }, 404);
   }
 
-  if (c.get('user')?.role === 'staff') {
+  if (['staff', 'vice_manager'].includes(c.get('user')?.role ?? '')) {
     const { id, name, slug, status, planType, trialEndsAt } = tenant;
-    return c.json({ success: true, data: { id, name, slug, status, planType, trialEndsAt } });
+    return c.json({ success: true, data: { id, name, slug, status, planType, trialEndsAt,
+      groupClassesEnabled: readSystemSettings(tenant.settings).bookingSettings.groupClassesEnabled } });
   }
   return c.json({
     success: true,

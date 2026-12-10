@@ -22,6 +22,7 @@ export interface ActiveContractSummary {
 }
 
 export interface CurrentMember {
+  group_classes_enabled?: boolean
   id: string
   member_code: string
   full_name: string

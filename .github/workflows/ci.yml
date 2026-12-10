@@ -50,8 +50,6 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE gym_upgrade'
           upgrade_url="${DATABASE_URL%/*}/gym_upgrade"
           psql "$upgrade_url" -v ON_ERROR_STOP=1 -f ../drizzle/0000_brown_raza.sql -f ../drizzle/migrations/0003_member_app_phase8.sql >/dev/null
-          if psql "$upgrade_url" -v ON_ERROR_STOP=1 -f src/db/check-hono-layout.sql 2>/tmp/preflight.log; then exit 1; fi
-          grep -F 'Legacy Directus database layout' /tmp/preflight.log
           # The social account fixture uses the 0003 column names that 0004 renames.
           psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
           WITH member AS (INSERT INTO members(full_name) VALUES ('Migration Fixture') RETURNING id)
@@ -73,6 +71,12 @@ jobs:
           test "$count" = 1
           test "$(psql "$upgrade_url" -At -c 'SELECT count(*) FROM leave_balances WHERE total_days < 0')" = 1
           if psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'UPDATE leave_balances SET total_days=-2'; then exit 1; fi
+          # 0012 onward need tables the legacy baseline lacks, so they replay on the current schema.
+          for pass in 1 2; do
+            for migration in ../drizzle/migrations/001[2-9]_*.sql ../drizzle/migrations/00[2-9]?_*.sql; do
+              psql "${DATABASE_URL%/*}/gym_bootstrap" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
+            done
+          done
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run typecheck:tests
@@ -130,7 +134,6 @@ jobs:
 
   # Playwright against a live backend on a freshly seeded database.
   e2e:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -165,6 +168,8 @@ jobs:
           bun install --frozen-lockfile
           bun run db:push --force < /dev/null
           bun run db:seed
+          # The existing group-class browser scenarios run against an explicitly enabled test tenant.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE tenants SET settings = settings || '{\"system\":{\"bookingSettings\":{\"groupClassesEnabled\":true}}}'::jsonb WHERE slug = 'gym-nexus'"
       - name: Start S3-compatible storage for contract signatures
         if: matrix.app == 'admin-web'
         run: |

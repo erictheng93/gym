@@ -12,6 +12,7 @@ const security = z.strictObject({
   sessionTimeout: integer(30, 1440, 480), passwordMinLength: integer(8, 32, 8),
 });
 const booking = z.strictObject({
+  groupClassesEnabled: z.boolean().default(false),
   advanceBookingDays: integer(1, 90, 14), deductNoShow: z.boolean().default(false),
   cancelBeforeHours: integer(0, 72, 0), attendanceOpenMinutes: integer(0, 120, 30), attendanceCloseHours: integer(0, 48, 2),
 });

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { contactPhoneSchema } from '../services/member-phone.js';
 import { zValidator } from '../utils/member-validator.js';
 import { localToday, addDays, periodWindow } from '../utils/report-dates.js';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   db,
   employees,
@@ -48,7 +48,7 @@ app.use('*', coachAuthMiddleware, requireCoach);
 // GET /api/coach/me - Get Current Coach Profile with Stats
 // -----------------------------------------------------------------------------
 
-app.get('/', async (c) => {
+async function getCoachProfile(c: Context<{ Variables: CoachVariables }>) {
   const coach = c.get('coach')!;
 
   // Date calculations for classes
@@ -110,6 +110,7 @@ app.get('/', async (c) => {
     }, 404);
   }
 
+  const settings = readSystemSettings(employee.settings);
   return c.json({
     success: true,
     data: {
@@ -123,7 +124,8 @@ app.get('/', async (c) => {
       job_title: employee.jobTitleName,
       job_title_code: employee.jobTitleCode,
       status: employee.status,
-      password_min_length: readSystemSettings(employee.settings).securitySettings.passwordMinLength,
+      group_classes_enabled: settings.bookingSettings.groupClassesEnabled,
+      password_min_length: settings.securitySettings.passwordMinLength,
       stats: {
         student_count: Number(studentCountResult?.count || 0),
         today_class_count: Number(todayClassCountResult?.count || 0),
@@ -131,7 +133,11 @@ app.get('/', async (c) => {
       },
     },
   });
-});
+}
+
+app.get('/', getCoachProfile);
+export const coachProfileAlias = new Hono<{ Variables: CoachVariables }>()
+  .get('/', coachAuthMiddleware, requireCoach, getCoachProfile);
 
 app.patch('/', zValidator('json', z.object({ phone: contactPhoneSchema.nullable() })), async (c) => {
   const coach = c.get('coach')!;

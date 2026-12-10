@@ -5,6 +5,7 @@ import { APP_NAME, MESSAGES } from '~/constants'
 const { user, logout } = useAuth()
 const { isDark, toggleTheme } = useTheme()
 const route = useRoute()
+const { tenantInfo, fetchTenantInfo, groupClassesEnabled } = useTenant()
 
 interface MenuItem {
   group?: string
@@ -214,12 +215,18 @@ const isSubmenuActive = (item: typeof menuItems[0]) => {
 // The session user only exists on the client, so role-gated items appear after mount (no hydration mismatch)
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
+watch(() => mounted.value && user.value, viewer => {
+  if (viewer && canOpenStaffPage(viewer, '/classes', true) && viewer.tenantId !== tenantInfo.value?.id) {
+    void fetchTenantInfo()
+  }
+}, { immediate: true })
 const visibleMenuItems = computed(() => {
   const viewer = mounted.value && user.value
   if (!viewer) return []
+  const groupsOpen = tenantInfo.value?.id === viewer.tenantId && groupClassesEnabled.value
   return menuItems.flatMap(item => {
-    if (!item.submenu) return canOpenStaffPage(viewer, item.to) ? [item] : []
-    const submenu = item.submenu.filter(sub => canOpenStaffPage(viewer, sub.to))
+    if (!item.submenu) return canOpenStaffPage(viewer, item.to, groupsOpen) ? [item] : []
+    const submenu = item.submenu.filter(sub => canOpenStaffPage(viewer, sub.to, groupsOpen))
     return submenu.length ? [{ ...item, submenu }] : []
   })
 })
