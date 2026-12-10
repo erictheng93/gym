@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
-import type { Context, MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler, Next } from 'hono';
 import { getClientIp } from '../middleware/client-ip.js';
 import type { User } from '../auth/staff-session.js';
 import type { MemberInfo } from './member-jwt.js';
@@ -42,12 +42,28 @@ export function auditContext(): AuditContext | undefined {
   return context;
 }
 
+async function checkForUnscopedWrites(request: Context, next: Next) {
+  const { db } = await import('../db/index.js');
+  // PostgreSQL timestamps retain microseconds, keeping earlier fixtures outside the window.
+  const [start] = await db.$client<{ at: string }[]>`select clock_timestamp()::text as at`;
+  await next();
+  const rows = await db.$client<{ resource_type: string }[]>`
+    select distinct resource_type from audit_logs
+    where created_at >= ${start.at}::timestamptz and actor_type = 'direct_db'
+    order by resource_type
+  `;
+  if (rows.length) {
+    const tables = rows.map(row => row.resource_type).join(', ');
+    request.res = request.json({ error: `寫入缺少稽核情境：${tables}` }, 500);
+  }
+}
+
 export const auditMiddleware: MiddlewareHandler = (request, next) => {
   const ip = getClientIp(request);
   return storage.run({ request, context: {
     operationId: randomUUID(), actorType: 'anonymous', ip: isIP(ip) ? ip : undefined,
     userAgent: request.req.header('user-agent'), method: request.req.method, path: request.req.path,
-  } }, next);
+  } }, process.env.NODE_ENV === 'test' ? () => checkForUnscopedWrites(request, next) : next);
 };
 
 export function runAsSystem<T>(source: string, fn: () => Promise<T>, extra?: { revertsOperationId?: string }): Promise<T> {

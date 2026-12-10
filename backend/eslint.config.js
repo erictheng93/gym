@@ -34,4 +34,14 @@ export default [
       'no-unused-vars': 'off',
     },
   },
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['src/db/seed*.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: 'CallExpression[callee.object.name="db"][callee.property.name=/^(insert|update|delete)$/]',
+        message: '在 db.transaction 內用 tx 寫入，稽核紀錄才有操作人',
+      }],
+    },
+  },
 ];

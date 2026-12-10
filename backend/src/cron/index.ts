@@ -73,11 +73,11 @@ async function runHourlyCleanup() {
     const now = new Date();
 
     // Delete expired sessions
-    await db.delete(sessions).where(lt(sessions.expiresAt, now));
+    await db.transaction(async tx => tx.delete(sessions).where(lt(sessions.expiresAt, now)));
 
     // Delete expired OTP tokens older than 24 hours
     const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    await db.delete(otpTokens).where(lt(otpTokens.expiresAt, oneDayAgo));
+    await db.transaction(async tx => tx.delete(otpTokens).where(lt(otpTokens.expiresAt, oneDayAgo)));
 
     await purgeExpiredIdempotencyRequests();
 

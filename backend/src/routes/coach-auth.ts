@@ -196,10 +196,10 @@ app.post(
     });
 
     // Update last login
-    await db
+    await db.transaction(async tx => tx
       .update(users)
       .set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 })
-      .where(eq(users.id, user.id));
+      .where(eq(users.id, user.id)));
 
     return c.json({
       success: true,
@@ -358,14 +358,14 @@ app.post(
     if (passwordError) return c.json({ success: false, message: passwordError }, 400);
     const newPasswordHash = await hash(new_password, ARGON2_OPTIONS);
 
-    const [updated] = await db
+    const [updated] = await db.transaction(async tx => tx
       .update(users)
       .set({
         tokenVersion: sql`${users.tokenVersion} + 1`,
         passwordHash: newPasswordHash,
         updatedAt: new Date(),
       })
-      .where(eq(users.id, user.id)).returning({ tokenVersion: users.tokenVersion });
+      .where(eq(users.id, user.id)).returning({ tokenVersion: users.tokenVersion }));
     await invalidateAuthChecks();
     const pair = coachJwtService.generateTokens({ ...coach, sessionId: undefined, tokenVersion: updated.tokenVersion });
 

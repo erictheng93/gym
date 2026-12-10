@@ -126,3 +126,18 @@ it('keeps the request operation when a webhook takes over attribution', async ()
   expect(rows.find(row => row.action === 'delete')).toMatchObject({ operationId: created!.operationId,
     requestPath: '/webhook', actorType: 'system', metadata: { source: 'webhook:stripe' } });
 });
+
+it('reports the audited table when a request writes through an unscoped database alias', async () => {
+  const app = new Hono();
+  app.use('*', auditMiddleware);
+  const id = randomUUID();
+  const write = (connection: typeof db) => connection.insert(branches).values({ id, name: 'audit', code: 'audit' });
+  app.post('/', async c => { await write(db); return c.json({ ok: true }); });
+  try {
+    const response = await app.request('/', { method: 'POST' });
+    expect(response.status).toBe(500);
+    expect(await response.text()).toContain('branches');
+  } finally {
+    await db.delete(branches).where(eq(branches.id, id));
+  }
+});

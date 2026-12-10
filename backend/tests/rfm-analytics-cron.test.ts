@@ -23,6 +23,7 @@ vi.mock('../src/db/index.js', async () => {
   return {
     ...schema,
     db: {
+      transaction<T>(run: (tx: typeof this) => T): T { return run(this); },
       select: () => makeChain(() => state.selectResults.shift()),
       execute: async (q: any) => { state.executed.push(q); return []; },
       insert: () => ({

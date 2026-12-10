@@ -140,7 +140,7 @@ app.post(
     const memberInfo = c.get('member')!;
     const data = c.req.valid('json');
 
-    const [goal] = await db.insert(memberGoals).values({
+    const [goal] = await db.transaction(async tx => tx.insert(memberGoals).values({
       memberId: memberInfo.id,
       goalType: data.goalType,
       targetValue: data.targetValue,
@@ -149,7 +149,7 @@ app.post(
       targetDate: data.targetDate,
       notes: data.notes,
       status: 'IN_PROGRESS',
-    }).returning(MEMBER_GOAL_INSERT_RETURNING);
+    }).returning(MEMBER_GOAL_INSERT_RETURNING));
 
     return c.json({
       success: true,
@@ -228,7 +228,7 @@ app.put(
     const updates = c.req.valid('json');
 
     // Atomic update with ownership check
-    const [goal] = await db
+    const [goal] = await db.transaction(async tx => tx
       .update(memberGoals)
       .set({
         ...updates,
@@ -238,7 +238,7 @@ app.put(
         eq(memberGoals.id, goalId),
         eq(memberGoals.memberId, memberInfo.id),
       ))
-      .returning(MEMBER_GOAL_UPDATE_RETURNING);
+      .returning(MEMBER_GOAL_UPDATE_RETURNING));
 
     if (!goal) {
       return c.json({
@@ -277,13 +277,13 @@ app.delete('/:id', async (c) => {
   const goalId = c.req.param('id');
 
   // Atomic delete with ownership check
-  const [deleted] = await db
+  const [deleted] = await db.transaction(async tx => tx
     .delete(memberGoals)
     .where(and(
       eq(memberGoals.id, goalId),
       eq(memberGoals.memberId, memberInfo.id),
     ))
-    .returning(GOAL_DELETE_RETURNING);
+    .returning(GOAL_DELETE_RETURNING));
 
   if (!deleted) {
     return c.json({

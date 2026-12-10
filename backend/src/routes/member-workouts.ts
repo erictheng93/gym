@@ -190,7 +190,7 @@ app.post(
       digest[8] = (digest[8] & 0x3f) | 0x80;
       id = digest.toString('hex');
     }
-    const [created] = await db.insert(workoutLogs).values({
+    const [created] = await db.transaction(async tx => tx.insert(workoutLogs).values({
       id,
       memberId: memberInfo.id,
       date: data.date,
@@ -198,7 +198,7 @@ app.post(
       calories: data.calories,
       exercises: data.exercises,
       notes: data.notes,
-    }).onConflictDoNothing({ target: workoutLogs.id }).returning(WORKOUT_LOG_SELECT);
+    }).onConflictDoNothing({ target: workoutLogs.id }).returning(WORKOUT_LOG_SELECT));
 
     const workout = created ?? (id && (await db.select(WORKOUT_LOG_SELECT).from(workoutLogs)
       .where(and(eq(workoutLogs.id, id), eq(workoutLogs.memberId, memberInfo.id))).limit(1))[0]);
@@ -334,14 +334,14 @@ app.put(
     }
 
     // Atomic update with ownership check in a single round trip
-    const [workout] = await db
+    const [workout] = await db.transaction(async tx => tx
       .update(workoutLogs)
       .set(updates)
       .where(and(
         eq(workoutLogs.id, workoutId),
         eq(workoutLogs.memberId, memberInfo.id),
       ))
-      .returning(WORKOUT_LOG_UPDATE_RETURNING);
+      .returning(WORKOUT_LOG_UPDATE_RETURNING));
 
     if (!workout) {
       return c.json({
@@ -380,13 +380,13 @@ app.delete(`/${ID_PARAM}`, async (c) => {
   const workoutId = c.req.param('id');
 
   // Atomic delete with ownership check in a single round trip
-  const [deleted] = await db
+  const [deleted] = await db.transaction(async tx => tx
     .delete(workoutLogs)
     .where(and(
       eq(workoutLogs.id, workoutId),
       eq(workoutLogs.memberId, memberInfo.id),
     ))
-    .returning(WORKOUT_DELETE_RETURNING);
+    .returning(WORKOUT_DELETE_RETURNING));
 
   if (!deleted) {
     return c.json({

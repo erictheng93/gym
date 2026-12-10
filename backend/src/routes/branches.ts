@@ -187,11 +187,11 @@ app.post('/', requireRole('super_admin', 'admin'), zValidator('json', createBran
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 10) + '-' + Date.now().toString(36).slice(-4).toUpperCase();
 
-  const [newBranch] = await db.insert(branches).values({
+  const [newBranch] = await db.transaction(async tx => tx.insert(branches).values({
     ...data,
     code: branchCode,
     tenantId,
-  }).returning(BRANCH_RETURNING);
+  }).returning(BRANCH_RETURNING));
 
   invalidateTenantBranchesCache(tenantId);
 
@@ -205,14 +205,14 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
 
   if (!(await getStaffBranchIds(c)).includes(id)) return c.json({ success: false, error: '分店不存在' }, 404);
 
-  const [updatedBranch] = await db
+  const [updatedBranch] = await db.transaction(async tx => tx
     .update(branches)
     .set({
       ...data,
       updatedAt: new Date(),
     })
     .where(and(eq(branches.id, id), eq(branches.tenantId, tenantId)))
-    .returning(BRANCH_RETURNING);
+    .returning(BRANCH_RETURNING));
 
   if (!updatedBranch) {
     return c.json({ success: false, error: '分店不存在' }, 404);
@@ -251,10 +251,10 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
     return c.json({ success: false, error: '此分店仍有員工，請先轉移員工' }, 400);
   }
 
-  await db
+  await db.transaction(async tx => tx
     .update(branches)
     .set({ status: 'archived', updatedAt: new Date() })
-    .where(eq(branches.id, id));
+    .where(eq(branches.id, id)));
 
   invalidateTenantBranchesCache(tenantId);
 

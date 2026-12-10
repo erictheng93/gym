@@ -114,7 +114,7 @@ class PushService {
     );
 
     if (expiredIds.length > 0) {
-      await db.delete(pushSubscriptions).where(inArray(pushSubscriptions.id, expiredIds));
+      await db.transaction(async tx => tx.delete(pushSubscriptions).where(inArray(pushSubscriptions.id, expiredIds)));
     }
 
     return successCount;

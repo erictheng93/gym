@@ -244,14 +244,14 @@ app.post(
     }
 
     // Reset failed attempts on successful login
-    await db
+    await db.transaction(async tx => tx
       .update(memberCredentials)
       .set({
         failedAttempts: 0,
         lockedUntil: null,
         updatedAt: new Date(),
       })
-      .where(eq(memberCredentials.id, credentials.id));
+      .where(eq(memberCredentials.id, credentials.id)));
 
     // Generate tokens
     const tokens = memberJwtService.generateTokens({
@@ -483,22 +483,22 @@ app.post(
         .limit(1);
 
       if (credentials) {
-        await db
+        await db.transaction(async tx => tx
           .update(memberCredentials)
           .set({
             passwordResetTokenHash: tokenHash,
             passwordResetExpiresAt: expiresAt,
             updatedAt: new Date(),
           })
-          .where(eq(memberCredentials.id, credentials.id));
+          .where(eq(memberCredentials.id, credentials.id)));
       } else {
         // Create credentials entry for reset token
-        await db.insert(memberCredentials).values({
+        await db.transaction(async tx => tx.insert(memberCredentials).values({
           memberId: member.id,
           passwordHash: '', // No password yet
           passwordResetTokenHash: tokenHash,
           passwordResetExpiresAt: expiresAt,
-        });
+        }));
       }
 
       // Send reset email

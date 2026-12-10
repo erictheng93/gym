@@ -382,11 +382,11 @@ app.delete('/:id', requireRole('super_admin', 'admin', 'manager'), async (c) => 
   }
 
   const branchCondition = branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds);
-  const [updatedMember] = await db
+  const [updatedMember] = await db.transaction(async tx => tx
     .update(members)
     .set({ status: 'SUSPENDED', updatedAt: new Date() })
     .where(and(eq(members.id, id), branchCondition))
-    .returning(MEMBER_ID_SELECT);
+    .returning(MEMBER_ID_SELECT));
 
   if (!updatedMember) {
     return c.json({ success: false, error: '會員不存在' }, 404);

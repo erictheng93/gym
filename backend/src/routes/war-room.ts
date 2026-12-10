@@ -550,13 +550,13 @@ adminDashboardRoutes.put('/revenue-targets', requireRole('super_admin', 'admin')
   const branch = (await getStaffBranches(c)).find(b => b.id === branchId);
   if (!branch) return c.json({ success: false, error: '找不到分店' }, 404);
 
-  const [row] = await db.insert(revenueTargets)
+  const [row] = await db.transaction(async tx => tx.insert(revenueTargets)
     .values({ tenantId, branchId, month: `${monthKey}-01`, targetAmount: amount.toFixed(2), createdBy: c.get('user')?.id ?? null })
     .onConflictDoUpdate({
       target: [revenueTargets.tenantId, revenueTargets.branchId, revenueTargets.month],
       set: { targetAmount: amount.toFixed(2), updatedAt: new Date() },
     })
-    .returning();
+    .returning());
   return c.json({
     success: true,
     target: {

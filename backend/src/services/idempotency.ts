@@ -9,7 +9,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const replayCutoff = sql`now() - interval '7 days'`;
 
 export async function purgeExpiredIdempotencyRequests() {
-  await db.delete(idempotencyRequests).where(lt(idempotencyRequests.createdAt, replayCutoff));
+  await db.transaction(async tx => tx.delete(idempotencyRequests).where(lt(idempotencyRequests.createdAt, replayCutoff)));
 }
 
 /** Commit a successful mutation and its replay response in the same transaction. */
