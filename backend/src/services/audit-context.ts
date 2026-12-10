@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
+import { sql } from 'drizzle-orm';
+import { db } from '../db/index.js';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getClientIp } from '../middleware/client-ip.js';
 import type { User } from '../auth/staff-session.js';
@@ -42,12 +44,24 @@ export function auditContext(): AuditContext | undefined {
   return context;
 }
 
-export const auditMiddleware: MiddlewareHandler = (request, next) => {
+export const auditMiddleware: MiddlewareHandler = async (request, next) => {
+  // Use the database clock at full precision so a just-committed fixture stays outside the window.
+  const started = process.env.NODE_ENV === 'test'
+    ? (await db.execute<{ at: string }>(sql`select clock_timestamp()::text as at`))[0].at
+    : undefined;
   const ip = getClientIp(request);
-  return storage.run({ request, context: {
+  await storage.run({ request, context: {
     operationId: randomUUID(), actorType: 'anonymous', ip: isIP(ip) ? ip : undefined,
     userAgent: request.req.header('user-agent'), method: request.req.method, path: request.req.path,
   } }, next);
+  if (started) {
+    const leaks = await db.execute<{ resource_type: string }>(sql`
+      select distinct resource_type from audit_logs
+      where created_at >= ${started}::timestamptz and actor_type = 'direct_db'
+    `);
+    if (leaks.length) return request.json({ error: `寫入缺少稽核情境：${leaks.map(row => row.resource_type).join(', ')}` }, 500);
+  }
+  return;
 };
 
 export function runAsSystem<T>(source: string, fn: () => Promise<T>, extra?: { revertsOperationId?: string }): Promise<T> {
