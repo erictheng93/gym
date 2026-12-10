@@ -67,6 +67,7 @@ export async function createTestFixtures() {
   await db.insert(tenants).values({
     id: TEST_TENANT_ID,
     name: 'Test Gym',
+    settings: { system: { bookingSettings: { groupClassesEnabled: true } } },
     slug: 'test-gym',
     email: 'admin@test-gym.test',
     status: 'active',
@@ -201,6 +202,7 @@ export async function createTestFixtures() {
     id: TEST_TENANT_B_ID,
     name: 'Other Gym',
     slug: 'other-gym',
+    settings: { system: { bookingSettings: { groupClassesEnabled: true } } },
     email: 'admin@other-gym.test',
     status: 'active',
   }).onConflictDoNothing();

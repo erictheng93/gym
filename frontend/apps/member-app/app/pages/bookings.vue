@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { isBookableContract } from '~/composables/useMemberContracts'
+import { isBookableContract } from '../composables/useMemberContracts'
 import type { ClassSession } from '~/composables/useClasses'
-import { bookingEndTime, type Booking } from '~/composables/useBookings'
+import { bookingEndTime, type Booking } from '../composables/useBookings'
 import type { ReviewEligibility } from '~/composables/useReviews'
 import { formatDateWithDay } from '@gym-nexus/shared'
 import { taipeiDate, toLocalDateString } from '@gym-nexus/shared/utils'
@@ -11,6 +11,7 @@ definePageMeta({
 })
 
 const { member } = useMemberAuth()
+const groupClassesEnabled = computed(() => member.value?.group_classes_enabled === true)
 const { upcomingSessions, fetchUpcomingSessions, isLoading: classesLoading } = useClasses()
 const {
   upcomingBookings,
@@ -28,7 +29,7 @@ const { lastSyncAt } = useOfflineSync()
 watch(lastSyncAt, () => fetchMyBookings())
 
 // State
-const activeTab = ref<'schedule' | 'my-bookings'>('schedule')
+const activeTab = ref<'schedule' | 'my-bookings'>(groupClassesEnabled.value ? 'schedule' : 'my-bookings')
 const selectedSession = ref<ClassSession | null>(null)
 const selectedContract = ref('')
 const contractsReady = ref(false)
@@ -96,14 +97,15 @@ const changeScheduleStart = (event: Event) => {
   if (field.value && field.validity.valid) scheduleStart.value = field.value
   else field.value = scheduleStart.value
 }
-watch([scheduleStart, showAllBranches], () => fetchUpcomingSessions(weekQuery()))
+const loadGroupSchedule = () => groupClassesEnabled.value && fetchUpcomingSessions(weekQuery())
+watch([scheduleStart, showAllBranches, groupClassesEnabled], loadGroupSchedule)
 
 // Fetch data on mount
 onMounted(async () => {
   refreshBookingTimes()
   document.addEventListener('visibilitychange', refreshBookingTimes)
   await Promise.all([
-    fetchUpcomingSessions(weekQuery()),
+    loadGroupSchedule(),
     fetchMyBookings()
   ])
 })
@@ -140,7 +142,7 @@ const handleBook = async () => {
     )
 
     // Refresh sessions to update counts
-    await fetchUpcomingSessions(weekQuery())
+    await loadGroupSchedule()
   } else {
     error.value = result.message
   }
@@ -171,7 +173,7 @@ const confirmCancel = async () => {
 
     // Refresh data
     await Promise.all([
-      fetchUpcomingSessions(weekQuery()),
+      loadGroupSchedule(),
       fetchMyBookings()
     ])
   } else {
@@ -261,7 +263,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
     </Transition>
 
     <div class="segmented sb rise" style="--i:1" role="tablist">
-      <button type="button" role="tab" :aria-selected="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
+      <button v-if="groupClassesEnabled" type="button" role="tab" :aria-selected="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
       <button type="button" role="tab" :aria-selected="activeTab === 'my-bookings'" @click="activeTab = 'my-bookings'">
         我的預約
         <span v-if="upcomingBookings.length > 0" class="seg-count">{{ upcomingBookings.length }}</span>
@@ -273,7 +275,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
       <p>載入中...</p>
     </div>
 
-    <div v-else-if="activeTab === 'schedule'" class="tab-content">
+    <div v-else-if="groupClassesEnabled && activeTab === 'schedule'" class="tab-content">
       <div class="schedule-filter">
         <label>課表起日 <input type="date" class="input" :value="scheduleStart" :min="today" @change="changeScheduleStart"></label>
         <label><input v-model="showAllBranches" type="checkbox"> 顯示其他分店</label>
@@ -296,7 +298,7 @@ const displayedPastBookings = computed(() => pastBookings.value.slice(0, 10))
 
       <div v-else class="card state">
         <h2>目前沒有預約的課程</h2>
-        <button class="btn btn-primary btn-large" type="button" @click="activeTab = 'schedule'">瀏覽課程時間表</button>
+        <button v-if="groupClassesEnabled" class="btn btn-primary btn-large" type="button" @click="activeTab = 'schedule'">瀏覽課程時間表</button>
       </div>
 
       <template v-if="pastBookings.length > 0">

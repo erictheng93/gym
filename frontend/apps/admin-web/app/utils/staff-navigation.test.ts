@@ -42,3 +42,10 @@ describe('staff navigation', () => {
     expect(canOpenStaffPage(user, staffHome(user))).toBe(true)
   })
 })
+
+it('opens the classes section for an administrator only when group classes are enabled', () => {
+  for (const path of ['/classes', '/classes/bookings']) {
+    expect(canOpenStaffPage({ role: 'admin' }, path, false)).toBe(false)
+    expect(canOpenStaffPage({ role: 'admin' }, path, true)).toBe(true)
+  }
+})

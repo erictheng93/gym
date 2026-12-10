@@ -152,7 +152,8 @@ const handleLogout = async () => {
 }
 
 // Menu items
-const menuItems = [
+const showMenuItem = (item: { path: string }) => item.path !== '/classes' || coach.value?.group_classes_enabled === true
+const menuItems = computed(() => [
   {
     path: '/account',
     label: '我的帳號',
@@ -188,10 +189,10 @@ const menuItems = [
     label: '教學資源庫',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>',
   },
-]
+].filter(showMenuItem))
 
 // Tab bar items (bottom nav)
-const tabItems = [
+const tabItems = computed(() => [
   {
     path: '/',
     label: '首頁',
@@ -217,7 +218,7 @@ const tabItems = [
     label: '資源',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>',
   },
-]
+].filter(showMenuItem))
 </script>
 
 <style scoped>

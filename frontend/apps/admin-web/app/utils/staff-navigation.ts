@@ -38,7 +38,8 @@ const routes: Record<string, { roles: string[]; reads?: string[] }> = {
   '/admin/analytics': { roles: ['manager'] },
 }
 
-export function canOpenStaffPage(user: Viewer, path: string): boolean {
+export function canOpenStaffPage(user: Viewer, path: string, groupClassesEnabled = false): boolean {
+  if (!groupClassesEnabled && (path === '/classes' || path.startsWith('/classes/'))) return false
   if (path === '/admin/tenants' || path.startsWith('/admin/tenants/')) return user.role === 'super_admin'
   if (user.role === 'admin') return true
   if (user.role === 'super_admin' || !personal.includes(user.role)) return false

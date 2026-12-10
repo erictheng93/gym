@@ -29,7 +29,8 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
   const read = ['GET', 'HEAD'].includes(c.req.method);
   if (user.role !== 'manager' && !Object.hasOwn(scopedModules, user.role)) return deny();
   const allowed = scopedModules[user.role];
-  if (allowed && !allowed.includes(resource)) return deny();
+  const tenantSummary = read && resource === 'tenant' && !id && ['vice_manager', 'staff'].includes(user.role);
+  if (allowed && !allowed.includes(resource) && !tenantSummary) return deny();
   if (user.role === 'staff' && resource === 'tenant' && (!read || (id && id !== 'quota') || operation)) return deny();
   if (user.role === 'staff' && resource === 'bookings' && !read && id && operation !== 'cancel') return deny();
   if (user.role === 'marketing' && ((resource === 'members' && (!read || id)) || (resource === 'branches' && !read))) return deny();
@@ -48,7 +49,7 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
   const coach = user.role === 'coach' || (user.role === 'staff' && employee?.title && isCoachJobTitle(employee.title));
   if (coach && !scopedModules.coach!.includes(resource)) return deny();
   if ((coach || user.role === 'staff') && ['branches', 'employees', 'job-titles', 'coupons', 'membership-plans', 'classes'].includes(resource) && !read) return deny();
-  if (!['members', 'contracts', 'payments', 'plans', 'employees', 'branches', 'checkin', 'hr', 'reports', 'classes'].includes(module)) return next();
+  if (!tenantSummary && !['members', 'contracts', 'payments', 'plans', 'employees', 'branches', 'checkin', 'hr', 'reports', 'classes'].includes(module)) return next();
   // Decision 43: store managers administer plans, classes and job titles whatever their job title's policy says.
   if (user.role === 'manager' && ['membership-plans', 'classes', 'job-titles'].includes(resource)) return next();
 
@@ -57,6 +58,8 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
     ? config as Record<string, Record<string, boolean>> : undefined;
   // Existing custom policies use the classes module for both classes and bookings.
   const rules = resource === 'bookings' ? policy?.bookings ?? policy?.classes : policy?.[module];
+  if (tenantSummary && (policy?.classes?.read || (user.role === 'staff' && policy?.members?.read))) return next();
+  if (tenantSummary) return deny();
   const configured = rules?.[action];
   const issuingContract = c.req.method === 'POST' && resource === 'contracts'
     && (operation === 'signature' || operation === 'activate') && rules?.create === true;
