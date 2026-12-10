@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest';
 // =============================================================================
 
 const TEST_TENANT_ID = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
-const TEST_USER = { id: 'user-1', employeeId: 'emp-1', username: 'testuser' };
+const TEST_USER = { id: 'user-1', employeeId: 'emp-1', username: 'testuser', role: 'admin' };
 const BRANCH_ID = 'bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb';
 const MEMBER_ID = 'cccccccc-cccc-4ccc-accc-cccccccccccc';
 const CONTRACT_ID = 'dddddddd-dddd-4ddd-addd-dddddddddddd';
@@ -16,6 +16,7 @@ const PAYMENT_ID = 'eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee';
 // =============================================================================
 
 vi.mock('../src/middleware/index.js', () => ({
+  requireRole: () => async (_c: unknown, next: () => Promise<void>) => next(),
   requireAuth: vi.fn(async (c: any, next: any) => {
     c.set('user', TEST_USER);
     await next();

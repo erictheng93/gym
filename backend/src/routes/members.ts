@@ -120,6 +120,8 @@ const createMemberSchema = z.object({
   notes: z.string().optional().nullable(),
 });
 
+const restrictedStatus = (status: string | undefined) => status === 'BANNED' || status === 'SUSPENDED';
+
 const updateMemberSchema = createMemberSchema.partial();
 
 const querySchema = z.object({
@@ -201,7 +203,7 @@ app.get('/', zValidator('query', querySchema), async (c) => {
 // GET /api/members/export - Export Members List
 // -----------------------------------------------------------------------------
 
-app.get('/export', async (c) => {
+app.get('/export', requireRole('admin', 'manager'), async (c) => {
   const ids = exportIds.safeParse(c.req.query('ids'));
   if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
   const { branchId, status, search, format = 'csv' } = c.req.query();
@@ -234,9 +236,9 @@ app.get('/export', async (c) => {
     const m = result[i]!;
     exportData[i] = {
       memberCode: m.memberCode || '',
-      fullName: c.get('user')?.role === 'marketing' ? '' : m.fullName || '',
-      phone: c.get('user')?.role === 'marketing' ? '' : m.phone || '',
-      email: c.get('user')?.role === 'marketing' ? '' : m.email || '',
+      fullName: m.fullName || '',
+      phone: m.phone || '',
+      email: m.email || '',
       gender: translateGender(m.gender),
       status: translateStatus(m.status),
       joinDate: m.joinDate || '',
@@ -304,6 +306,9 @@ app.get('/:id', async (c) => {
 app.post('/', zValidator('json', createMemberSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
+  if (restrictedStatus(data.status) && !['admin', 'manager'].includes(c.get('user')!.role)) {
+    return c.json({ success: false, error: '權限不足' }, 403);
+  }
 
   const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId)) {
@@ -340,10 +345,12 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
 
   const branchCondition = branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds);
   const [updatedMember] = await db.transaction(async tx => {
-    if (data.phone !== undefined) {
-      const [own] = await tx.select(MEMBER_ID_SELECT).from(members)
-        .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition)).limit(1);
+    if (data.phone !== undefined || data.status !== undefined) {
+      const [own] = await tx.select({ status: members.status }).from(members)
+        .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition)).limit(1).for('update');
       if (!own) return [];
+      if (data.status !== undefined && data.status !== own.status && (restrictedStatus(data.status) || restrictedStatus(own.status))
+        && !['admin', 'manager'].includes(c.get('user')!.role)) return ['forbidden'] as const;
       if (data.phone) await claimMemberPhone(tx, tenantId, data.phone, id);
     }
     return tx.update(members).set({ ...data, phone: data.phone === null ? '' : data.phone, updatedAt: new Date() })
@@ -354,6 +361,7 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
     throw error;
   });
 
+  if (updatedMember === 'forbidden') return c.json({ success: false, error: '權限不足' }, 403);
   if (updatedMember === false) return c.json({ success: false, error: '此電話已由其他會員使用' }, 409);
 
   if (!updatedMember) {

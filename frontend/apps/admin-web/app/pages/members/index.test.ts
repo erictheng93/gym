@@ -10,6 +10,7 @@ vi.stubGlobal('watch', watch)
 vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('onBeforeUnmount', onBeforeUnmount)
 vi.stubGlobal('definePageMeta', vi.fn())
+vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
 
 // Two rows in the GET /api/members wire format
 const base: ApiMember = {

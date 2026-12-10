@@ -182,3 +182,48 @@ it('shares a source budget across equivalent phone identifiers and isolates othe
     vi.unstubAllEnvs();
   }
 });
+
+it.each([
+  [['account', 'phone', 'email'], '1-staff@example.test', '1staff@example.test'],
+  [['email', 'employee_code'], '12-345678', '12345678'],
+] as const)('enforces the account window without merging distinct %s identifiers', async (fields, account, other) => {
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.useFakeTimers({ now: 0 });
+  try {
+    const app = new Hono().post('/login',
+      accountLoginLimiter([...fields], 20, { perSource: false, windowMs: 15 * 60_000 }), c => c.text('ok'));
+    const hit = (email: string, source: string) => app.request('/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [fields[fields.length - 1]]: email }),
+    }, { incoming: { socket: { remoteAddress: source, remotePort: 40000, remoteFamily: 'IPv4' } } });
+    for (let i = 0; i < 20; i++) expect((await hit(account, '192.0.2.1')).status).toBe(200);
+    vi.setSystemTime(15 * 60_000 - 1);
+    expect((await hit(` ${account.toUpperCase()} `, '192.0.2.2')).status).toBe(429);
+    expect((await hit(other, '192.0.2.2')).status).toBe(200);
+    vi.setSystemTime(15 * 60_000);
+    expect((await hit(account, '192.0.2.2')).status).toBe(200);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  }
+});
+
+it('shares the resolved credential budget for different login identifiers', async () => {
+  const { resolvedLoginLimit } = await import('../src/middleware/rate-limiter.js');
+  vi.stubEnv('NODE_ENV', 'production');
+  try {
+    const aliases = new Map([['coach@example.test', 'one'], ['COACH001', 'one'], ['COACH002', 'two']]);
+    const app = new Hono().get('/:identifier', c => {
+      const id = aliases.get(c.req.param('identifier'))!;
+      return resolvedLoginLimit(c, 'user', id) ?? c.text('ok');
+    });
+    for (let i = 0; i < 20; i++) expect((await app.request('/coach@example.test')).status).toBe(200);
+    const limited = await app.request('/COACH001');
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('Retry-After')).toBeTruthy();
+    const other = await app.request('/COACH002');
+    expect(other.status).toBe(200);
+    expect(other.headers.has('X-RateLimit-Remaining')).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
