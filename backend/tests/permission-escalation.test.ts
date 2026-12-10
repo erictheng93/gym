@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
+import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import app from '../src/app.js';
 import { outranksActor } from '../src/services/account-protection.js';
 import { db, users, employees, jobTitles } from '../src/db/index.js';
@@ -70,6 +71,34 @@ describe('Permission self-escalation', () => {
 
   const patch = (path: string, token: string, body: object) =>
     authRequest(path, { method: 'PATCH', token, body: JSON.stringify(body) });
+
+  it('keeps own employee status active for managers and admins', async () => {
+    for (const [id, token] of [[MANAGER_EMPLOYEE_ID, managerToken], [TEST_EMPLOYEE_ID, adminToken]] as const) {
+      try {
+        for (const status of ['RESIGNED', 'LEAVE']) {
+          expect((await patch(`/api/employees/${id}`, token, { status })).status).toBe(403);
+        }
+        expect((await patch(`/api/employees/${id}`, token, { phone: '0912000111', status: 'ACTIVE' })).status).toBe(200);
+      } finally {
+        await db.update(employees).set({ status: 'ACTIVE' }).where(eq(employees.id, id));
+        await invalidateAuthChecks();
+      }
+    }
+  });
+
+  it('denies account administration to a resigned manager', async () => {
+    await db.update(employees).set({ status: 'RESIGNED' }).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
+    await invalidateAuthChecks();
+    try {
+      expect((await authRequest('/api/users', { token: managerToken })).status).toBe(403);
+      expect((await authRequest(`/api/users/${MANAGER_USER_ID}/reset-password`, {
+        method: 'POST', token: managerToken, body: JSON.stringify({ newPassword: 'Another123!' }),
+      })).status).toBe(403);
+    } finally {
+      await db.update(employees).set({ status: 'ACTIVE' }).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
+      await invalidateAuthChecks();
+    }
+  });
 
   it("masks a colleague's salary in the deputy manager's directory and detail view", async () => {
     await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, TEST_USER_ID));

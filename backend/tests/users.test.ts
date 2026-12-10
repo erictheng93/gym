@@ -223,6 +223,20 @@ describe('Users API', () => {
       }
     });
 
+    it('prevents self-archiving even if another administrator is active', async () => {
+      const [peer] = await db.insert(users).values({
+        email: 'peer-archive@test.test', role: 'admin', tenantId: TEST_TENANT_ID,
+      }).returning({ id: users.id });
+      try {
+        const response = await createAuthClient(adminToken).delete(`/api/employees/${TEST_EMPLOYEE_ID}`);
+        expect(response.status).toBe(403);
+      } finally {
+        await db.update(users).set({ isActive: true }).where(eq(users.id, TEST_USER_ID));
+        await db.update(employees).set({ status: 'ACTIVE' }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+        await db.delete(users).where(eq(users.id, peer!.id));
+      }
+    });
+
     it('keeps an active manager when the only two managers concurrently demote each other', async () => {
       const ids = [TEST_USER_ID, TEST_STAFF_USER_ID];
       try {
@@ -280,7 +294,7 @@ describe('Users API', () => {
 
       expect(response.status).toBe(403);
       const data = await response.json();
-      expect(data.error).toContain('管理員權限');
+      expect(data.error).toBe('權限不足');
     });
 
     it.each([

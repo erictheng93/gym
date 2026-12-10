@@ -310,6 +310,9 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
   }
   if (data.basicSalary !== undefined && !['super_admin', 'admin', 'hr'].includes(user.role)) return c.json({ success: false, error: '權限不足' }, 403);
   // Nobody raises their own salary, job title or permissions.
+  if (id === user.employeeId && data.status !== undefined && data.status !== 'ACTIVE') {
+    return c.json({ success: false, error: '不可變更自己的在職狀態' }, 403);
+  }
   if (id === user.employeeId && SELF_LOCKED_FIELDS.some((f) => data[f] !== undefined)) {
     return c.json({ success: false, error: '不可修改自己的薪資、職稱或權限' }, 403);
   }
@@ -387,15 +390,18 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
     const [employee] = await tx.select(EMPLOYEE_RESIGNED_RETURNING).from(employees).where(target).for('update');
     if (!employee) return c.json({ success: false, error: '員工不存在' }, 404);
 
-    if (employee.userId) {
-      const accountScope = and(eq(users.id, employee.userId), eq(users.tenantId, tenantId));
-      const [account] = await tx.select({ id: users.id, role: users.role, isActive: users.isActive })
-        .from(users).where(accountScope).for('update');
-      if (account && account.role !== 'super_admin') {
-        const error = await lastManagerError(tx, tenantId, account, { isActive: false });
-        if (error) return c.json({ success: false, error }, 400);
-        await tx.update(users).set({ isActive: false, updatedAt: new Date() }).where(accountScope);
-      }
+    const [account] = employee.userId ? await tx.select({ id: users.id, role: users.role, isActive: users.isActive })
+      .from(users).where(and(eq(users.id, employee.userId), eq(users.tenantId, tenantId))).for('update') : [];
+    if (account && account.role !== 'super_admin') {
+      const error = await lastManagerError(tx, tenantId, account, { isActive: false });
+      if (error) return c.json({ success: false, error }, 400);
+    }
+    const actor = c.get('user')!;
+    if (employee.id === actor.employeeId || account?.id === actor.id) {
+      return c.json({ success: false, error: '不可變更自己的在職狀態' }, 403);
+    }
+    if (account && account.role !== 'super_admin') {
+      await tx.update(users).set({ isActive: false, updatedAt: new Date() }).where(eq(users.id, account.id));
     }
 
     await tx.update(employees).set({ status: 'RESIGNED', updatedAt: new Date() }).where(target);
