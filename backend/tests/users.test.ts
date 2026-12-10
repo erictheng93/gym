@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { hash, verify } from '@node-rs/argon2';
 import { and, eq, inArray } from 'drizzle-orm';
+import { emailService } from '../src/services/email.js';
 import app from '../src/app.js';
 import { db, users, employees, sessions, branches } from '../src/db/index.js';
 import {
@@ -154,6 +155,41 @@ describe('Users API', () => {
   afterAll(async () => {
     await cleanupTestUsers();
     await cleanupTestFixtures();
+  });
+
+  describe('account change notifications', () => {
+    const patch = (id: string, body: object) => authRequest(`/api/users/${id}`, {
+      method: 'PATCH', token: adminToken, body: JSON.stringify(body),
+    });
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await db.update(users).set({ email: TEST_STAFF_EMAIL }).where(eq(users.id, TEST_STAFF_USER_ID));
+      await db.update(users).set({ email: TEST_USER_EMAIL }).where(eq(users.id, TEST_USER_ID));
+    });
+
+    it('sends password reset notices to the account address even when delivery is unavailable', async () => {
+      const sent = vi.spyOn(emailService, 'sendAccountChanged').mockResolvedValue(false);
+      const res = await authRequest(`/api/users/${TEST_STAFF_USER_ID}/reset-password`, {
+        method: 'POST', token: adminToken, body: JSON.stringify({ newPassword: TEST_STAFF_PASSWORD }),
+      });
+      expect(res.status).toBe(200);
+      expect(sent).toHaveBeenCalledExactlyOnceWith(TEST_STAFF_EMAIL, 'password_reset');
+    });
+
+    it('notifies the previous address and completes the change if delivery fails', async () => {
+      const sent = vi.spyOn(emailService, 'sendAccountChanged').mockRejectedValue(new Error('smtp down'));
+      expect((await patch(TEST_STAFF_USER_ID, { email: 'new.address@gym-nexus.test' })).status).toBe(200);
+      expect(sent).toHaveBeenCalledExactlyOnceWith(TEST_STAFF_EMAIL, 'email_changed');
+    });
+
+    it('skips notifications for unchanged addresses, unrelated changes and self-edits', async () => {
+      const sent = vi.spyOn(emailService, 'sendAccountChanged').mockResolvedValue(true);
+      expect((await patch(TEST_STAFF_USER_ID, { email: TEST_STAFF_EMAIL.toUpperCase() })).status).toBe(200);
+      expect((await patch(TEST_STAFF_USER_ID, { isActive: true })).status).toBe(200);
+      expect((await patch(TEST_USER_ID, { email: 'self-change@gym-nexus.test' })).status).toBe(200);
+      expect(sent).not.toHaveBeenCalled();
+    });
   });
 
   // ============================================

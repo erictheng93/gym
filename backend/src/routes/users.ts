@@ -1,4 +1,5 @@
 import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
+import { emailService } from '../services/email.js';
 import { newPasswordSchema, passwordLengthError } from '../services/login-policy.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono, type Context } from 'hono';
@@ -84,6 +85,7 @@ const EMPLOYEE_USER_SELECT = {
 };
 
 const USER_EXISTING_SELECT = {
+  email: users.email,
   role: users.role,
   isActive: users.isActive,
   id: users.id,
@@ -311,6 +313,7 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     return c.json({ success: false, error: '只能管理本店員工帳號' }, 403);
   }
   const tenantId = c.get('tenantId')!;
+  let previousEmail: string | undefined;
   const result = await db.transaction(async (tx) => {
     await lockTenantAccounts(tx, tenantId);
     const [existingUser] = await tx
@@ -388,6 +391,9 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
       })
       .where(and(eq(users.id, id), tenantStaff(c)))
       .returning(USER_RETURNING);
+    if (existingUser.id !== currentUser.id && data.email && data.email.toLowerCase() !== existingUser.email.toLowerCase()) {
+      previousEmail = existingUser.email;
+    }
     return c.json({ success: true, data: updatedUser });
   });
   if (result.status !== 200) return result;
@@ -398,6 +404,9 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     await invalidateUserSessions(id);
   }
 
+  if (previousEmail) {
+    void emailService.sendAccountChanged(previousEmail, 'email_changed').catch(e => console.error('[users] notify failed', e));
+  }
   return result;
 });
 
@@ -422,11 +431,14 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
     lockedUntil: null,
     passwordHash,
     updatedAt: new Date(),
-  }).where(and(eq(users.id, id), tenantStaff(c))).returning(USER_ID_SELECT);
+  }).where(and(eq(users.id, id), tenantStaff(c))).returning({ id: users.id, email: users.email });
   if (!updated) return c.json({ success: false, error: '使用者不存在' }, 404);
   await invalidateAuthChecks();
   await invalidateUserSessions(id);
 
+  if (updated.id !== c.get('user')!.id) {
+    void emailService.sendAccountChanged(updated.email, 'password_reset').catch(e => console.error('[users] notify failed', e));
+  }
   return c.json({ success: true, message: '密碼已重設' });
 });
 
