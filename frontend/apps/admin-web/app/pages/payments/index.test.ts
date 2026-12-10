@@ -11,6 +11,7 @@ vi.stubGlobal('watch', watch)
 vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('onBeforeUnmount', onBeforeUnmount)
 vi.stubGlobal('definePageMeta', vi.fn())
+vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
 
 // One row per record status, in the GET /api/payments wire format
 const base: ApiPayment = {

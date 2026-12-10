@@ -1,5 +1,5 @@
 import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
-import { accountLoginLimiter } from '../middleware/rate-limiter.js';
+import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
@@ -147,7 +147,9 @@ const COACH_ME_BRANCH_SELECT = {
 app.post(
   '/login',
   loginRateLimiter,
-  zValidator('json', loginSchema), accountLoginLimiter(['email', 'employee_code'], 15),
+  zValidator('json', loginSchema),
+  accountLoginLimiter(['email', 'employee_code'], 15),
+  accountLoginLimiter(['email', 'employee_code'], 20, { perSource: false, windowMs: 15 * 60_000 }),
   async (c) => {
     const { email, employee_code, password, tenantSlug } = c.req.valid('json');
     const rows = await db.select({ employee: COACH_LOGIN_EMPLOYEE_SELECT, user: COACH_USER_AUTH_SELECT }).from(employees)
@@ -158,6 +160,8 @@ app.post(
       .limit(2);
     // Ambiguous email within one gym can still be resolved with its unique employee code.
     const match = rows.length === 1 ? rows[0] : undefined;
+    const limited = match && resolvedLoginLimit(c, 'user', match.user.id);
+    if (limited) return limited;
     const result = await verifyLoginPassword('user', match?.user ?? null, password, match?.employee.tenantId ?? null, getClientIp(c));
     if (!result || !match) return c.json({ success: false, message: loginFailureMessage, code: 'INVALID_CREDENTIALS' }, 401);
     const { employee, user } = match;

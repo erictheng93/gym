@@ -44,6 +44,7 @@ const amountClass = (row: Payment) => {
 </script>
 
 <script setup lang="ts">
+import { useStoreManager } from '~/composables/useStoreManager'
 /**
  * 收款管理頁面
  *
@@ -53,6 +54,8 @@ const amountClass = (row: Payment) => {
 import type { PaymentType } from '~/types/schema'
 import { MESSAGES, PAGINATION, TIMING } from '~/constants'
 import { EMPTY_PAYMENT_SUMMARY, type PaymentSummary } from '~/composables/usePayments'
+
+const { isStoreManager } = useStoreManager()
 
 definePageMeta({
   middleware: 'auth'
@@ -272,6 +275,7 @@ const columns = [
         </select>
         <span class="spacer" />
         <button
+          v-if="isStoreManager"
           type="button"
           class="btn btn-tinted-gray"
           data-testid="export-payments"

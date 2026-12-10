@@ -1,4 +1,5 @@
-import { lastManagerError, lockTenantAccounts } from '../services/account-protection.js';
+import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
+import { emailService } from '../services/email.js';
 import { newPasswordSchema, passwordLengthError } from '../services/login-policy.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono, type Context } from 'hono';
@@ -84,6 +85,7 @@ const EMPLOYEE_USER_SELECT = {
 };
 
 const USER_EXISTING_SELECT = {
+  email: users.email,
   role: users.role,
   isActive: users.isActive,
   id: users.id,
@@ -273,6 +275,9 @@ app.post('/', zValidator('json', createUserSchema), async (c) => {
       const [employee] = await tx.select(EMPLOYEE_USER_SELECT).from(employees)
         .where(and(eq(employees.id, data.employeeId), employeeScope(c))).for('update');
       if (!employee) return c.json({ success: false, error: '員工不存在' }, 400);
+      if (await outranksActor(tx, c.get('user')!, tenantId, { employeeId: data.employeeId })) {
+        return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+      }
       const [linked] = await tx.select(USER_ID_SELECT).from(users).where(eq(users.employeeId, data.employeeId)).limit(1);
       if (employee.userId || linked) return c.json({ success: false, error: '此員工已有帳號' }, 400);
     }
@@ -308,6 +313,7 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     return c.json({ success: false, error: '只能管理本店員工帳號' }, 403);
   }
   const tenantId = c.get('tenantId')!;
+  let previousEmail: string | undefined;
   const result = await db.transaction(async (tx) => {
     await lockTenantAccounts(tx, tenantId);
     const [existingUser] = await tx
@@ -327,28 +333,43 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     const error = await lastManagerError(tx, tenantId, existingUser, data);
     if (error) return c.json({ success: false, error }, 400);
 
-    // Handle employee linking/unlinking
-    if (data.employeeId !== undefined) {
-      // Validate the new link before changing the previous one.
-      if (data.employeeId) {
-        const [employee] = await tx
-          .select(EMPLOYEE_USER_SELECT)
-          .from(employees)
-          .where(and(eq(employees.id, data.employeeId), employeeScope(c)))
-          .limit(1).for('update');
+    if (c.get('managedBranchId') && existingUser.id === currentUser.id &&
+        data.employeeId !== undefined && data.employeeId !== existingUser.employeeId) {
+      return c.json({ success: false, error: '不可變更自己帳號連結的員工' }, 403);
+    }
 
-        if (!employee) {
-          return c.json({ success: false, error: '員工不存在' }, 400);
-        }
+    // Authorize the current owner even when the same edit also replaces the employee link.
+    if (data.email && existingUser.employeeId &&
+        await outranksActor(tx, currentUser, tenantId, { employeeId: existingUser.employeeId })) {
+      return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+    }
 
-        // Check if employee already has another user
-        const [linked] = await tx.select(USER_ID_SELECT).from(users)
-          .where(and(eq(users.employeeId, employee.id), ne(users.id, existingUser.id))).limit(1);
-        if ((employee.userId && employee.userId !== existingUser.id) || linked) {
-          return c.json({ success: false, error: '此員工已有其他帳號' }, 400);
-        }
+    // Validate and lock a new link before checking its authority.
+    if (data.employeeId) {
+      const [employee] = await tx
+        .select(EMPLOYEE_USER_SELECT)
+        .from(employees)
+        .where(and(eq(employees.id, data.employeeId), employeeScope(c)))
+        .limit(1).for('update');
+
+      if (!employee) {
+        return c.json({ success: false, error: '員工不存在' }, 400);
       }
 
+      // Check if employee already has another user
+      const [linked] = await tx.select(USER_ID_SELECT).from(users)
+        .where(and(eq(users.employeeId, employee.id), ne(users.id, existingUser.id))).limit(1);
+      if ((employee.userId && employee.userId !== existingUser.id) || linked) {
+        return c.json({ success: false, error: '此員工已有其他帳號' }, 400);
+      }
+    }
+    const resultingEmployeeId = data.employeeId ?? existingUser.employeeId;
+    if ((data.role !== undefined || data.employeeId) && resultingEmployeeId &&
+        await outranksActor(tx, currentUser, tenantId, { employeeId: resultingEmployeeId })) {
+      return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+    }
+
+    if (data.employeeId !== undefined) {
       // Unlink old employee if any
       if (existingUser.employeeId && existingUser.employeeId !== data.employeeId) {
         await tx.update(employees).set({
@@ -376,6 +397,9 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
       })
       .where(and(eq(users.id, id), tenantStaff(c)))
       .returning(USER_RETURNING);
+    if (existingUser.id !== currentUser.id && data.email && data.email.toLowerCase() !== existingUser.email.toLowerCase()) {
+      previousEmail = existingUser.email;
+    }
     return c.json({ success: true, data: updatedUser });
   });
   if (result.status !== 200) return result;
@@ -386,6 +410,9 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     await invalidateUserSessions(id);
   }
 
+  if (previousEmail) {
+    void emailService.sendAccountChanged(previousEmail, 'email_changed').catch(e => console.error('[users] notify failed', e));
+  }
   return result;
 });
 
@@ -404,17 +431,29 @@ app.post('/:id/reset-password', zValidator('json', changePasswordSchema), async 
     parallelism: 1,
   });
 
-  const [updated] = await db.update(users).set({
-    tokenVersion: sql`${users.tokenVersion} + 1`,
-    failedAttempts: 0,
-    lockedUntil: null,
-    passwordHash,
-    updatedAt: new Date(),
-  }).where(and(eq(users.id, id), tenantStaff(c))).returning(USER_ID_SELECT);
-  if (!updated) return c.json({ success: false, error: '使用者不存在' }, 404);
+  const updated = await db.transaction(async tx => {
+    const target = and(eq(users.id, id), tenantStaff(c));
+    const [account] = await tx.select({ employeeId: users.employeeId }).from(users).where(target).for('update');
+    if (!account) return c.json({ success: false, error: '使用者不存在' }, 404);
+    if (account.employeeId && await outranksActor(tx, c.get('user')!, tenantId, { employeeId: account.employeeId })) {
+      return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+    }
+    const [row] = await tx.update(users).set({
+      tokenVersion: sql`${users.tokenVersion} + 1`,
+      failedAttempts: 0,
+      lockedUntil: null,
+      passwordHash,
+      updatedAt: new Date(),
+    }).where(target).returning({ id: users.id, email: users.email });
+    return row ?? c.json({ success: false, error: '使用者不存在' }, 404);
+  });
+  if (updated instanceof Response) return updated;
   await invalidateAuthChecks();
   await invalidateUserSessions(id);
 
+  if (updated.id !== c.get('user')!.id) {
+    void emailService.sendAccountChanged(updated.email, 'password_reset').catch(e => console.error('[users] notify failed', e));
+  }
   return c.json({ success: true, message: '密碼已重設' });
 });
 

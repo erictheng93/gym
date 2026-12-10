@@ -1,5 +1,5 @@
 import { MiddlewareHandler, Context } from 'hono';
-import { normalizeMemberPhone } from '../utils/phone.js';
+import { contactPhoneSchema } from '../services/member-phone.js';
 import { createHash } from 'node:crypto';
 import { getClientIp } from './client-ip.js';
 
@@ -89,35 +89,45 @@ export function rateLimiter(options: RateLimitOptions = {}): MiddlewareHandler {
 
   return async (c, next) => {
     const key = `${limiterId}:${await keyGenerator(c)}`;
-    const now = Date.now();
+    return checkLimit(c, key, windowMs, max, message) ?? next();
+  };
+}
 
-    let entry = rateLimitStore.get(key);
+function checkLimit(c: Context, key: string, windowMs: number, max: number, message: string, reportBudget = true) {
+  const now = Date.now();
 
-    if (!entry || entry.resetAt <= now) {
-      // ponytail: per-process memory store (fails closed when full); move to Redis if the API runs >1 instance
-      if (!entry && !hasRoomForNewKey(now)) {
-        c.header('Retry-After', String(Math.ceil(CLEANUP_INTERVAL / 1000)));
-        return c.json({ success: false, error: message }, 429);
-      }
-      entry = { count: 0, resetAt: now + windowMs };
-      rateLimitStore.set(key, entry);
-      if (entry.resetAt < earliestResetAt) earliestResetAt = entry.resetAt;
+  let entry = rateLimitStore.get(key);
+
+  if (!entry || entry.resetAt <= now) {
+    // ponytail: per-process memory store (fails closed when full); move to Redis if the API runs >1 instance
+    if (!entry && !hasRoomForNewKey(now)) {
+      c.header('Retry-After', String(Math.ceil(CLEANUP_INTERVAL / 1000)));
+      return c.json({ success: false, error: message }, 429);
     }
+    entry = { count: 0, resetAt: now + windowMs };
+    rateLimitStore.set(key, entry);
+    if (entry.resetAt < earliestResetAt) earliestResetAt = entry.resetAt;
+  }
 
-    entry.count++;
+  entry.count++;
 
+  if (reportBudget) {
     c.header('X-RateLimit-Limit', String(max));
     c.header('X-RateLimit-Remaining', String(Math.max(0, max - entry.count)));
     c.header('X-RateLimit-Reset', String(Math.ceil(entry.resetAt / 1000)));
+  }
 
-    if (entry.count > max) {
-      const retryAfter = Math.ceil((entry.resetAt - now) / 1000);
-      c.header('Retry-After', String(retryAfter));
-      return c.json({ success: false, error: message }, 429);
-    }
+  if (entry.count > max) {
+    const retryAfter = Math.ceil((entry.resetAt - now) / 1000);
+    c.header('Retry-After', String(retryAfter));
+    return c.json({ success: false, error: message }, 429);
+  }
+  return undefined;
+}
 
-    return next();
-  };
+export function resolvedLoginLimit(c: Context, kind: 'user' | 'member', credentialId: string) {
+  // Staff and coach aliases share this budget. Its remaining count would disclose activity on other aliases.
+  return checkLimit(c, `credential:${kind}:${credentialId}`, 15 * 60_000, limitMax(20), '登入嘗試過於頻繁，請稍後再試', false);
 }
 
 export const strictRateLimiter = rateLimiter({
@@ -133,15 +143,18 @@ export const authRateLimiter = rateLimiter({
 });
 
 // Runs after login validation. Keep the IP budget as well as this account budget.
-export function accountLoginLimiter(fields: string[], max: number) {
+export function accountLoginLimiter(
+  fields: string[], max: number, { perSource = true, windowMs = 60_000 }: { perSource?: boolean; windowMs?: number } = {},
+) {
   return rateLimiter({
-    windowMs: 60_000,
+    windowMs,
     max: limitMax(max),
     keyGenerator: async c => {
       const body = await c.req.json<Record<string, string>>();
       const identifier = fields.map(field => body[field]).find(Boolean)!.trim().toLowerCase();
-      const account = /^[+0-9() -]/.test(identifier) ? normalizeMemberPhone(identifier) : identifier;
-      return createHash('sha256').update(JSON.stringify([getClientIp(c), body.tenantSlug, account])).digest('hex');
+      const phone = fields.includes('phone') && contactPhoneSchema.safeParse(identifier);
+      const account = phone && phone.success ? phone.data : identifier;
+      return createHash('sha256').update(JSON.stringify([perSource ? getClientIp(c) : null, body.tenantSlug?.trim(), account])).digest('hex');
     },
   });
 }
