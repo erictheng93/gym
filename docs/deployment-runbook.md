@@ -39,6 +39,7 @@ This document provides step-by-step procedures for deploying Gym Nexus to produc
 - [ ] Docker images built and tested locally
 - [ ] Sufficient disk space on target servers
 - [ ] PostgreSQL services healthy
+- [ ] Chrome or Chromium available on every API host (see [Chrome for PDFs](#chrome-for-pdfs))
 
 ### Communication
 - [ ] Deployment window communicated to stakeholders
@@ -208,6 +209,15 @@ pm2 start dist/app.js --name gym-nexus-api
 NODE_ENV=production node dist/app.js
 ```
 
+### Chrome for PDFs
+
+Contract and invoice PDFs are rendered by Chrome inside the API process, so every host or replica that runs the API needs it. Without it the API still starts and passes the health check, and PDF requests fail.
+
+- **Docker image:** Chromium, CJK fonts, `PUPPETEER_EXECUTABLE_PATH` and `PDF_DISABLE_SANDBOX=true` are already set. Nothing to install.
+- **Direct Node.js:** install Google Chrome, or install Chromium and set `PUPPETEER_EXECUTABLE_PATH` to its executable. Install a Traditional Chinese font (for example Noto Sans CJK), otherwise Chinese text prints as empty boxes. Set `PDF_DISABLE_SANDBOX=true` only where Chrome's sandbox cannot start, such as inside a container.
+
+After deploying, download one contract PDF from each host to confirm.
+
 ### Docker Compose (with database)
 
 ```bash
@@ -330,7 +340,18 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0010_otp_identi
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0011_member_phone_uniqueness.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0012_redact_provider_secrets.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0013_attendance_checkout_location.sql
+#    0014 adds class and booking access to the built-in FRONT, MGR and AMGR job titles,
+#    and contract creation plus branch/plan/employee read access to FRONT. It only
+#    updates a title whose permissions still equal the original defaults, so a title the
+#    gym has edited is skipped without any message, and its staff get 403 on the class
+#    and booking screens. Check afterwards and grant the missing access in 職位管理:
+#      psql "$DATABASE_URL" -c "SELECT tenant_id, code, permissions_config FROM job_titles WHERE code IN ('FRONT','MGR','AMGR') AND NOT permissions_config ? 'bookings';"
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0014_front_desk_and_manager_permissions.sql
+#    0015 signs out every platform operator (super_admin) that was linked to a gym or an
+#    employee record and removes those links. It cannot be undone without the backup.
+#    Before running, list who is affected; after it, follow the platform operator notes
+#    below (rotate passwords, provision dedicated accounts):
+#      psql "$DATABASE_URL" -c "SELECT email, tenant_id, employee_id FROM users WHERE role = 'super_admin';"
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0015_detach_platform_admins.sql
 # Files linked to contracts inherit their contract branch. Unattributed historical files stay visible to HQ only.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0016_file_branches.sql
