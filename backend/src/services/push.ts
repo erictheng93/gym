@@ -49,7 +49,7 @@ class PushService {
   constructor() {
     if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
       webPush.setVapidDetails(
-        process.env.VAPID_SUBJECT || 'mailto:admin@gym-nexus.com',
+        process.env.VAPID_SUBJECT || 'mailto:admin@example.com',
         process.env.VAPID_PUBLIC_KEY,
         process.env.VAPID_PRIVATE_KEY
       );

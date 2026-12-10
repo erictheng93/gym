@@ -131,7 +131,7 @@ app.use('*', cors({
     const normalized = origin.replace(/\/$/, '');
     // Exact match
     if (configuredCorsOrigins.includes(normalized)) return origin;
-    // Wildcard pattern match (e.g., https://*.pages.dev or *.gym-nexus.com)
+    // Wildcard pattern match (e.g., https://*.pages.dev or *.example.com)
     for (const pattern of configuredCorsOrigins) {
       if (pattern.includes('*')) {
         const escaped = pattern.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));

@@ -108,12 +108,12 @@ services:
       SMTP_USER: "${SMTP_USER:-${EMAIL_SMTP_USER:-}}"
       SMTP_PASSWORD: "${SMTP_PASSWORD:-${EMAIL_SMTP_PASSWORD:-}}"
       SMTP_SECURE: "${SMTP_SECURE:-${EMAIL_SMTP_SECURE:-false}}"
-      SMTP_FROM: "${SMTP_FROM:-${EMAIL_FROM:-Gym Nexus <noreply@gym-nexus.com>}}"
+      SMTP_FROM: "${SMTP_FROM:-${EMAIL_FROM:-Gym Nexus <noreply@example.com>}}"
 
       # Push Notifications
       VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
       VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
-      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:admin@gym-nexus.com}"
+      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:admin@example.com}"
 
       # SMS (Mitake)
       MITAKE_USERNAME: "${MITAKE_USERNAME:-}"

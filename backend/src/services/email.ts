@@ -38,7 +38,7 @@ class EmailService {
 
     try {
       await this.transporter.sendMail({
-        from: process.env.SMTP_FROM || 'noreply@gym-nexus.com',
+        from: process.env.SMTP_FROM || 'noreply@example.com',
         to: Array.isArray(options.to) ? options.to.join(', ') : options.to,
         subject: options.subject,
         text: options.text,
