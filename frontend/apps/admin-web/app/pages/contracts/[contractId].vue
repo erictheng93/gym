@@ -48,6 +48,7 @@ const LOG_TYPE_LABEL_MAP: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import { useStoreManager } from '~/composables/useStoreManager'
 import { toLocalDateString, formatCurrency } from '@gym-nexus/shared/utils'
 import type { PaymentMethod } from '~/types/schema'
 import type { ContractDetail } from '~/composables/useContracts'
@@ -55,6 +56,8 @@ import type { ApiMember } from '~/composables/useMembers'
 import type { PaymentSummary } from '~/composables/usePayments'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
+
+const { isStoreManager } = useStoreManager()
 
 definePageMeta({
   middleware: 'auth',
@@ -313,7 +316,7 @@ const handleTerminate = async () => {
   await runAction(
     () => cancelContract(id, {
       reason: terminateForm.reason.trim() || undefined,
-      refund: terminateForm.refundAmount > 0
+      refund: isStoreManager.value && terminateForm.refundAmount > 0
         ? { amount: terminateForm.refundAmount, paymentMethod: terminateForm.refundMethod }
         : null
     }),
@@ -892,7 +895,7 @@ const openTerminateModal = () => {
                 :placeholder="PAGES.CONTRACTS.TERMINATE_REASON_PLACEHOLDER"
               ></textarea>
             </div>
-            <div class="input-group">
+            <div v-if="isStoreManager" class="input-group">
               <label class="input-label">{{ PAGES.CONTRACTS.REFUND_AMOUNT }}</label>
               <div class="amount-input">
                 <span class="currency">NT$</span>
@@ -911,7 +914,7 @@ const openTerminateModal = () => {
                 {{ PAGES.CONTRACTS.REFUND_EXCEEDS_PAID }} {{ formatCurrency(contract?.paidAmount ?? 0) }}
               </span>
             </div>
-            <div v-if="terminateForm.refundAmount > 0" class="input-group">
+            <div v-if="isStoreManager && terminateForm.refundAmount > 0" class="input-group">
               <label class="input-label">{{ PAGES.PAYMENTS.PAYMENT_METHOD }}</label>
               <select v-model="terminateForm.refundMethod" class="input">
                 <option value="CASH">{{ LABELS.PAYMENT_METHOD.CASH }}</option>

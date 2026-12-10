@@ -1,5 +1,5 @@
 import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword, securitySettings } from '../services/login-policy.js';
-import { accountLoginLimiter } from '../middleware/rate-limiter.js';
+import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
 import { contactPhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
@@ -182,7 +182,9 @@ const resetPasswordSchema = z.object({
 app.post(
   '/login',
   loginRateLimiter,
-  zValidator('json', loginSchema), accountLoginLimiter(['account', 'phone', 'email'], 15),
+  zValidator('json', loginSchema),
+  accountLoginLimiter(['account', 'phone', 'email'], 15),
+  accountLoginLimiter(['account', 'phone', 'email'], 20, { perSource: false, windowMs: 15 * 60_000 }),
   async (c) => {
     const { email, account, phone, password, tenantSlug } = c.req.valid('json');
     const identifier = (account || phone || email || '').trim();
@@ -220,6 +222,8 @@ app.post(
     if (!rows.length) await verifyLoginPassword('member', null, password, null, source);
     const verified = [];
     for (const row of rows) {
+      const limited = row.credentials && resolvedLoginLimit(c, 'member', row.credentials.id);
+      if (limited) return limited;
       const result = await verifyLoginPassword('member', row.credentials, password, row.member.tenantId, source);
       if (result && row.credentials) verified.push({ ...row, credentials: row.credentials });
     }

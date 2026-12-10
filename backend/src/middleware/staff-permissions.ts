@@ -25,14 +25,14 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
       || (resource === 'payments' && id === 'webhook')) return next();
   const deny = () => c.json({ success: false, error: '權限不足' }, 403);
   if (user.role === 'super_admin') return resource === 'admin' && id === 'tenants' ? next() : deny();
-  if (user.role === 'admin' || resource === 'users') return next();
+  if (user.role === 'admin') return next();
   const read = ['GET', 'HEAD'].includes(c.req.method);
   if (user.role !== 'manager' && !Object.hasOwn(scopedModules, user.role)) return deny();
   const allowed = scopedModules[user.role];
   if (allowed && !allowed.includes(resource)) return deny();
   if (user.role === 'staff' && resource === 'tenant' && (!read || (id && id !== 'quota') || operation)) return deny();
   if (user.role === 'staff' && resource === 'bookings' && !read && id && operation !== 'cancel') return deny();
-  if (user.role === 'marketing' && ((resource === 'members' && (!read || (id && id !== 'export'))) || (resource === 'branches' && !read))) return deny();
+  if (user.role === 'marketing' && ((resource === 'members' && (!read || id)) || (resource === 'branches' && !read))) return deny();
   if (user.role === 'vice_manager' && (c.req.method === 'DELETE' || (operation === 'cancel' && resource !== 'bookings'))) return deny();
 
   const module = user.role === 'staff' && resource === 'tenant' ? 'members' : resource === 'pdf' ? (id === 'contracts' ? 'contracts' : 'payments') : moduleKeys[resource] ?? resource;
@@ -44,6 +44,7 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
     .leftJoin(jobTitles, and(eq(jobTitles.id, employees.jobTitleId), eq(jobTitles.tenantId, user.tenantId)))
     .where(and(eq(employees.id, user.employeeId), or(eq(employees.tenantId, user.tenantId), isNull(employees.tenantId)))).limit(1) : [];
   if (user.employeeId && employee?.status !== 'ACTIVE') return deny();
+  if (resource === 'users') return next();
   const coach = user.role === 'coach' || (user.role === 'staff' && employee?.title && isCoachJobTitle(employee.title));
   if (coach && !scopedModules.coach!.includes(resource)) return deny();
   if ((coach || user.role === 'staff') && ['branches', 'employees', 'job-titles', 'coupons', 'membership-plans', 'classes'].includes(resource) && !read) return deny();

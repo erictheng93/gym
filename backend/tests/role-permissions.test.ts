@@ -2,13 +2,13 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
 import { inArray, eq, sql } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, users, sessions, employees, jobTitles } from '../src/db/index.js';
+import { db, users, sessions, employees, jobTitles, leads, contracts, payments } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   authRequest,
   TEST_TENANT_ID, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD, getAuthToken,
-  TEST_BRANCH_ID,
+  TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID,
   TEST_JOB_TITLE_ID,
   TEST_EMPLOYEE_ID,
 } from './helpers.js';
@@ -111,6 +111,55 @@ describe('Role permissions', () => {
       expect((await authRequest(denied, { token })).status).toBe(403);
     } finally {
       await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    }
+  });
+
+  it('reserves exports, lead deletion, refunds, suspension and unblocking for store managers', async () => {
+    const token = await getAuthToken();
+    const setRole = (role: 'admin' | 'manager' | 'staff' | 'vice_manager' | 'marketing') =>
+      db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+    const request = (path: string, method: string, body?: object) =>
+      authRequest(path, { token, method, body: JSON.stringify(body) });
+    const member = `/api/members/${TEST_MEMBER_ID}`;
+    const [lead] = await db.insert(leads).values({ fullName: 'Role test', branchId: TEST_BRANCH_ID }).returning();
+    const leadPath = `/api/leads/${lead!.id}`;
+    const payment = { branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, paymentMethod: 'CASH', amount: 10 };
+    const exports = ['members', 'leads', 'contracts', 'payments'].map(resource => `/api/${resource}/export`);
+    try {
+      for (const role of ['staff', 'vice_manager'] as const) {
+        await setRole(role);
+        for (const path of exports) expect((await request(path, 'GET')).status, path).toBe(403);
+        expect((await request(leadPath, 'DELETE')).status).toBe(403);
+        expect((await request('/api/payments', 'POST', { ...payment, paymentType: 'REFUND' })).status).toBe(403);
+        expect((await request(`/api/contracts/${TEST_CONTRACT_ID}/cancel`, 'POST', { refund: { amount: 10, paymentMethod: 'CASH' } })).status).toBe(403);
+        for (const status of ['SUSPENDED', 'BANNED']) {
+          expect((await request(member, 'PATCH', { status })).status).toBe(403);
+          expect((await request('/api/members', 'POST', { fullName: 'New member', branchId: TEST_BRANCH_ID, status })).status).toBe(403);
+        }
+      }
+      await setRole('marketing');
+      expect((await request(exports[0]!, 'GET')).status).toBe(403);
+      expect((await request(leadPath, 'DELETE')).status).toBe(403);
+
+      await setRole('staff');
+      await db.update(contracts).set({ paidAmount: '0', paymentStatus: 'UNPAID' }).where(eq(contracts.id, TEST_CONTRACT_ID));
+      expect((await request('/api/payments', 'POST', payment)).status).toBe(201);
+      expect((await request(member, 'PATCH', { fullName: 'Edited', status: 'ACTIVE' })).status).toBe(200);
+      expect((await request(leadPath, 'PATCH', { status: 'LOST' })).status).toBe(200);
+
+      await setRole('manager');
+      for (const path of exports) expect((await request(path, 'GET')).status, path).toBe(200);
+      expect((await request('/api/payments', 'POST', { ...payment, paymentType: 'REFUND' })).status).toBe(201);
+      expect((await request(leadPath, 'DELETE')).status).toBe(200);
+      expect((await request(member, 'PATCH', { status: 'BANNED' })).status).toBe(200);
+
+      await setRole('staff');
+      expect((await request(member, 'PATCH', { status: 'ACTIVE' })).status).toBe(403);
+      expect((await request(member, 'PATCH', { status: 'BANNED', fullName: 'Still editable' })).status).toBe(200);
+    } finally {
+      await setRole('admin');
+      await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+      await db.delete(leads).where(eq(leads.id, lead!.id));
     }
   });
 

@@ -22,6 +22,7 @@ app.get('/', async (c) => {
       version: '2.0.0',
     });
   } catch (error) {
+    console.error('[health]', error);
     return c.json({
       status: 'unhealthy',
       timestamp: new Date().toISOString(),
@@ -29,7 +30,6 @@ app.get('/', async (c) => {
         api: 'up',
         database: 'down',
       },
-      error: error instanceof Error ? error.message : 'Unknown error',
     }, 503);
   }
 });

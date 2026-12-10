@@ -8,12 +8,15 @@ const localIsoDate = (date: Date) => {
 </script>
 
 <script setup lang="ts">
+import { useStoreManager } from '~/composables/useStoreManager'
 import { formatCurrency } from '@gym-nexus/shared/utils'
 import { useMemberPicker } from '~/composables/useMemberPicker'
 import { MESSAGES, PAGES, LABELS } from '~/constants'
 import type { PaymentMethod, PaymentType } from '~/types/schema'
 import type { PayableContract } from '~/composables/usePayments'
 // Validation rules are auto-imported from @gym-nexus/ui/composables/useFormValidation
+
+const { isStoreManager } = useStoreManager()
 
 definePageMeta({
   middleware: 'auth'
@@ -188,7 +191,7 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
         <div class="page-header__actions">
           <div class="segmented seg-type" role="group" aria-label="收款類型">
             <button type="button" :aria-pressed="form.paymentType === 'INCOME'" @click="form.paymentType = 'INCOME'">{{ LABELS.PAYMENT_TYPE.INCOME }}</button>
-            <button type="button" :aria-pressed="form.paymentType === 'REFUND'" @click="form.paymentType = 'REFUND'">{{ LABELS.PAYMENT_TYPE.REFUND }}</button>
+            <button v-if="isStoreManager" type="button" :aria-pressed="form.paymentType === 'REFUND'" @click="form.paymentType = 'REFUND'">{{ LABELS.PAYMENT_TYPE.REFUND }}</button>
           </div>
         </div>
       </header>
