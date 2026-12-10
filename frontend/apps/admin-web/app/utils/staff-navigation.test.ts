@@ -11,6 +11,8 @@ describe('staff navigation', () => {
     ['hr', '/hr/payroll', true],
     ['hr', '/payments', false],
     ['staff', '/hr/attendance', true],
+    ['marketing', '/pt', false],
+    ['staff', '/pt', true],
     ['admin', '/admin/tenants', false],
     ['super_admin', '/admin/tenants', true],
   ] as const)('%s access to %s is %s', (role, path, allowed) => {

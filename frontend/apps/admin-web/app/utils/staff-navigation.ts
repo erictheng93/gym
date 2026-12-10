@@ -13,6 +13,7 @@ const routes: Record<string, { roles: string[]; reads?: string[] }> = {
   '/plans': { roles: operational, reads: ['plans'] },
   '/branches': { roles: personal, reads: ['branches'] },
   '/checkin': { roles: operational, reads: ['checkin', 'members'] },
+  '/pt': { roles: operational, reads: ['branches'] },
   '/classes': { roles: operational, reads: ['classes', 'branches'] },
   '/hr/attendance': { roles: personal, reads: ['branches'] },
   '/hr/leaves': { roles: personal },

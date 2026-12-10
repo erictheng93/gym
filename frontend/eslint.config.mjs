@@ -110,6 +110,7 @@ export default tseslint.config(
         useCheckin: 'readonly',
         useAttendance: 'readonly',
         useClassBookings: 'readonly',
+        usePtSessions: 'readonly',
         useClassCategories: 'readonly',
         useClassSchedule: 'readonly',
         useContracts: 'readonly',
