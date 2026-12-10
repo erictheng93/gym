@@ -54,19 +54,27 @@ type Summary = {
   actor: { type: string | null; id: string | null; name: string | null }; counts: Counts[]
 };
 
-async function summaries(reader: Pick<DbTransaction, 'execute'>, scope: SQL, tenant: string, match: SQL, page: SQL, limit: number) {
+async function summaries(reader: Pick<DbTransaction, 'execute'>, scope: SQL, tenant: string, match: SQL | undefined, page: SQL, limit: number) {
   const rows = await reader.execute<Summary>(sql`
     with visible as not materialized (
       select *, ${key} as op from audit_logs where ${scope}
     ), selected as (
-      select op, min(${stamp}) as at from visible group by op
-      having bool_or(${match}) and ${page}
-      order by at desc, op desc limit ${limit}
+      select v.op, v.created_at as at from visible v
+      where ${page} and not exists (
+        select 1 from visible earlier where earlier.operation_id=v.op
+        and (earlier.created_at,earlier.id) < (v.created_at,v.id)
+      ) ${match ? sql`and exists (select 1 from visible m where
+        (m.operation_id=v.op or (m.operation_id is null and m.id=v.op)) and ${match})` : sql``}
+      order by v.created_at desc, v.op desc limit ${limit}
+    ), page_rows as materialized (
+      select r.* from selected s cross join lateral (
+        select * from visible v where v.operation_id=s.op or (v.operation_id is null and v.id=s.op) offset 0
+      ) r
     ), counts as (
-      select v.op, resource_type as type, action, count(*)::int as count
-      from visible v join selected using (op) group by v.op, resource_type, action
+      select op, resource_type as type, action, count(*)::int as count
+      from page_rows group by op, resource_type, action
     ), first_record as (
-      select distinct on (v.op) v.* from visible v join selected using (op)
+      select distinct on (v.op) v.* from page_rows v
       order by v.op, ${stamp}, id
     )
     select s.op as "operationId", to_char(s.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,
@@ -105,14 +113,18 @@ app.get('/', async c => {
   if (q.resourceId) filters.push(sql`resource_id=${q.resourceId}`);
   if (q.action) filters.push(sql`action=${q.action}`);
   if (q.branchId) filters.push(sql`branch_id=${q.branchId}`);
-  if (q.from) filters.push(q.from.length === 10
-    ? sql`created_at >= ${q.from}::date::timestamp at time zone 'Asia/Taipei'`
-    : sql`created_at >= ${q.from}::timestamptz`);
-  if (q.to) filters.push(q.to.length === 10
-    ? sql`created_at < (${q.to}::date + 1)::timestamp at time zone 'Asia/Taipei'`
-    : sql`created_at <= ${q.to}::timestamptz`);
-  const position = cursor ? sql`(min(${stamp}),op) < (${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql`true`;
-  const rows = await summaries(db, await visibleScope(c), c.get('tenantId')!, and(...filters) ?? sql`true`, position, q.limit + 1);
+  // Date-only end bounds include the whole Taipei calendar day.
+  const instantFor = (value: string, end: boolean) => value.length === 10
+    ? new Date(Date.parse(value + 'T00:00:00+08:00') + (end ? 86400000 : 0)).toISOString() : value;
+  const end = q.to ? instantFor(q.to, true) : new Date().toISOString();
+  const start = q.from ? instantFor(q.from, false) : new Date(Date.parse(end) - 30 * 86400000).toISOString();
+  const span = Date.parse(end) - Date.parse(start);
+  if (span < 0 || span > 92 * 86400000) return c.json({ error: '日期區間須在 92 天內' }, 400);
+  const period = and(await visibleScope(c), sql`created_at >= ${start}::timestamptz`,
+    q.to?.length === 10 ? sql`created_at < ${end}::timestamptz` : sql`created_at <= ${end}::timestamptz`)!;
+  // Apply the cursor only to candidate rows. Later changes still count in an older operation.
+  const position = cursor ? sql`(v.created_at,v.op) < (${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql`true`;
+  const rows = await summaries(db, period, c.get('tenantId')!, and(...filters), position, q.limit + 1);
   const data = rows.slice(0, q.limit);
   const last = data.at(-1);
   return c.json({
@@ -173,7 +185,7 @@ app.get('/operations/:operationId', async c => {
   return db.transaction(async tx => {
     const sameOperation = or(eq(auditLogs.operationId, id), and(isNull(auditLogs.operationId), eq(auditLogs.id, id)))!;
     const visible = and(scope, sameOperation)!;
-    const [operation] = await summaries(tx, visible, tenant, sql`true`, sql`true`, 1);
+    const [operation] = await summaries(tx, visible, tenant, undefined, sql`true`, 1);
     if (!operation) return c.json({ error: '找不到操作紀錄' }, 404);
     const records = await tx.select().from(auditLogs).where(visible).orderBy(auditLogs.createdAt, auditLogs.id);
     const changes = records.map(redactSnapshot);

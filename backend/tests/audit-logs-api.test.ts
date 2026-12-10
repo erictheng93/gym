@@ -63,7 +63,7 @@ it('paginates tied operation times without splitting operations or losing rows',
   const seen = [];
   let cursor = '';
   do {
-    const res = await page(admin, '&resourceType=leads&limit=3' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    const res = await page(admin, '&from=2020-01-01&to=2020-01-03&resourceType=leads&limit=3' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
     expect(res.status).toBe(200);
     const body = await res.json();
     for (const op of body.data) {
@@ -132,4 +132,13 @@ it('requires manual handling when the contract already has a completed refund', 
   } finally {
     await db.delete(payments).where(eq(payments.id, refund.id));
   }
+});
+
+it('defaults to the last 30 days and caps the date range at 92 days', async () => {
+  const id = randomUUID();
+  const now = Date.now();
+  const recent = await operation([{ resourceId: id, createdAt: new Date(now - 29 * 86400000) }]);
+  await operation([{ resourceId: id, createdAt: new Date(now - 31 * 86400000) }]);
+  expect((await (await page(admin, '&resourceId=' + id)).json()).data).toMatchObject([{ operationId: recent }]);
+  expect((await page(admin, '&from=2026-01-01&to=2026-04-03')).status).toBe(400);
 });
