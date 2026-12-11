@@ -388,6 +388,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0029_teaching_m
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0033_drop_supervisor.sql
 # Adds the nullable leads.member_id (member who tapped 「我有興趣」) with its FK and index. Additive, re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0034_lead_member_link.sql
+# Link existing member-app leads by exact phone within their branch’s tenant before starting the API.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0035_backfill_lead_member.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

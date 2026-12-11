@@ -6,19 +6,20 @@ import { AUDITED_TABLES } from './audit-tables.js';
 
 /** Row access only: the API's login must not be able to disable audit triggers or rewrite audit_logs. */
 export async function createAppRole(client: postgres.Sql, user: string, password: string) {
-  const [row] = await client`select current_user = ${user} as owner, format($f$
-    DO $$ BEGIN
+  const [row] = await client`select current_user = ${user} as owner, format('DO %L;', format($f$
+    BEGIN
       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %1$L) THEN
         ALTER ROLE %1$I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %2$L;
       ELSE CREATE ROLE %1$I LOGIN PASSWORD %2$L; END IF;
-    END $$;
+    END
+  $f$, ${user}::text, ${password}::text)) || format($f$
     GRANT USAGE ON SCHEMA public TO %1$I;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %1$I;
     REVOKE UPDATE, DELETE ON public.audit_logs FROM %1$I;
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %1$I;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %1$I;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %1$I;
-  $f$, ${user}::text, ${password}::text) as statements`;
+  $f$, ${user}::text) as statements`;
   if (row!.owner) throw new Error('APP_DB_USER must differ from the role that owns the schema');
   await client.unsafe(row!.statements);
 }

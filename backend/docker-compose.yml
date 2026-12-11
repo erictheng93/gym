@@ -111,7 +111,8 @@ services:
       TRUST_PROXY: "${TRUST_PROXY:-}"
 
       # Database
-      DATABASE_URL: "postgresql://${DB_USER:-gym_nexus}:${DB_PASSWORD:-gym_nexus_dev}@database:5432/${DB_DATABASE:-gym_nexus}"
+      DATABASE_URL: "postgresql://${DB_USER:-gym_nexus}@database:5432/${DB_DATABASE:-gym_nexus}"
+      PGPASSWORD: "${DB_PASSWORD:-gym_nexus_dev}"
 
       # Auth
       JWT_SECRET: "${JWT_SECRET:-change-me-in-production}"
