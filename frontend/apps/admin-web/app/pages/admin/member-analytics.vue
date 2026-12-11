@@ -1,9 +1,10 @@
 <script lang="ts">
 const STATUS_LABELS: Record<string, string> = {
   ACTIVE: '活躍',
-  SUSPENDED: '暫停',
+  SUSPENDED: '停權',
   EXPIRED: '已過期',
-  BANNED: '停權',
+  BANNED: '封鎖',
+  INACTIVE: '未啟用',
 }
 
 const CONTRACT_TYPE_LABELS: Record<string, string> = {

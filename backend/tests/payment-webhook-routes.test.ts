@@ -10,6 +10,11 @@ const mockVerifyLinePay = vi.fn();
 const mockIsGatewayEnabled = vi.fn();
 const mockConfirmLinePay = vi.fn();
 
+const mockActivateMember = vi.fn();
+vi.mock('../src/services/member-status.js', () => ({
+  activateMemberForContract: (...args: unknown[]) => mockActivateMember(...args),
+}));
+
 vi.mock('../src/services/payment.js', () => ({
   isGatewayEnabled: (...args: unknown[]) => mockIsGatewayEnabled(...args),
   verifyStripeWebhook: (...args: unknown[]) => mockVerifyStripe(...args),
@@ -55,6 +60,11 @@ function limitBuilder(...args: unknown[]) {
   };
 }
 
+/** An update's .where() result: awaitable, and .returning() hands back the activated contract's member */
+function withReturning(done: Promise<void>) {
+  return Object.assign(done, { returning: () => done.then(() => [{ memberId: 'member-1' }]) });
+}
+
 function setupMockDefaults() {
   mockSelect.mockImplementation(() => ({ from: mockSelectFrom }));
   mockSelectFrom.mockImplementation(() => ({ where: mockSelectWhere }));
@@ -66,7 +76,8 @@ function setupMockDefaults() {
   mockSelectSum.mockReturnValue([{ total: '5000' }]);
   mockUpdate.mockImplementation(() => ({ set: mockUpdateSet }));
   mockUpdateSet.mockImplementation(() => ({ where: mockUpdateWhere }));
-  mockUpdateWhere.mockResolvedValue(undefined);
+  // Awaitable, and .returning() for the DRAFT -> ACTIVE contract update (it hands back the member)
+  mockUpdateWhere.mockImplementation(() => withReturning(Promise.resolve()));
   mockTransaction.mockImplementation((cb: (tx: typeof txClient) => unknown) => cb(txClient));
   mockIsGatewayEnabled.mockReturnValue(true);
 }
@@ -201,6 +212,8 @@ describe('Payment Webhook Routes', () => {
       expect(json.received).toBe(true);
       // 3 updates: payment record + contract paid total + contract activation
       expect(mockUpdate).toHaveBeenCalledTimes(3);
+      // ...and the member becomes ACTIVE with it (decision 65)
+      expect(mockActivateMember).toHaveBeenCalledWith(expect.anything(), 'member-1');
       expect(mockUpdateSet).toHaveBeenCalledWith(
         expect.objectContaining({ receiptNo: 'cs_123', status: 'COMPLETED' }),
       );
@@ -1087,7 +1100,7 @@ describe('Payment Webhook Routes', () => {
             }),
             update: (table: unknown) => ({
               set: (values: Row) => ({
-                where: async () => {
+                where: () => withReturning((async () => {
                   if (table === payments) {
                     paymentWrites.push(values);
                     const { status, ...rest } = values;
@@ -1098,7 +1111,7 @@ describe('Payment Webhook Routes', () => {
                     throw new Error('contract update failed');
                   }
                   Object.assign(working, values);
-                },
+                })()),
               }),
             }),
           };

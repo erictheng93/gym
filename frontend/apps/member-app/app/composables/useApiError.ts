@@ -28,6 +28,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   // Member errors
   'MEMBER_NOT_FOUND': '找不到會員資料',
   'MEMBER_INACTIVE': '您的會籍已停用',
+  'MEMBER_NOT_ACTIVATED': '會籍尚未啟用，請洽櫃檯',
   'MEMBER_SUSPENDED': '您的帳號已被暫停',
 
   // Contract errors

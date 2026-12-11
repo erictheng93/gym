@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
 import { eq, and, or, desc, asc, sql, inArray, ilike, gte, isNull } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
+import { activateMemberForContract } from '../services/member-status.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
@@ -535,10 +536,7 @@ app.post('/:id/activate', async (c) => {
       .where(and(eq(contracts.id, id), eq(contracts.status, 'DRAFT')))
       .returning(CONTRACT_RETURNING);
     if (!updated) return null;
-    await tx
-      .update(members)
-      .set({ status: 'ACTIVE', updatedAt: new Date() })
-      .where(eq(members.id, contract.memberId));
+    await activateMemberForContract(tx, contract.memberId);
     return updated;
   });
 
@@ -1048,10 +1046,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
 
     const summary = await recalculateContractPayment(tx, created!.id, tenantId);
 
-    await tx
-      .update(members)
-      .set({ status: 'ACTIVE', updatedAt: new Date() })
-      .where(eq(members.id, recipient.id));
+    await activateMemberForContract(tx, recipient.id);
 
     return {
       ok: true as const,

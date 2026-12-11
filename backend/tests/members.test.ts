@@ -134,6 +134,15 @@ describe('Members API', () => {
       expect(data.data.phone).toBe(newMember.phone);
       expect(data.data.emergencyPhone).toBe('0911234567');
       expect(data.data.memberCode).toBeTruthy(); // Auto-generated
+      expect(data.data.status).toBe('INACTIVE'); // decision 66: active only once a contract is activated
+    });
+
+    it('refuses to create a member as ACTIVE (decision 66)', async () => {
+      const response = await authRequest('/api/members', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ fullName: 'Born Active', branchId: TEST_BRANCH_ID, status: 'ACTIVE' }),
+      });
+      expect(response.status).toBe(400);
     });
 
     it.each(['+886', '886', '+8860', '00886'])('rejects another member claiming the same phone with %s', async prefix => {
@@ -228,6 +237,25 @@ describe('Members API', () => {
       expect(data.success).toBe(true);
       expect(data.data.fullName).toBe(updates.fullName);
       expect(data.data.phone).toBe(updates.phone);
+    });
+
+    it('accepts INACTIVE but never a manual INACTIVE/EXPIRED -> ACTIVE (decisions 65, 66)', async () => {
+      const patch = (status: string) => authRequest(`/api/members/${TEST_MEMBER_ID}`, {
+        method: 'PATCH', token: authToken, body: JSON.stringify({ status }),
+      });
+      try {
+        const set = await patch('INACTIVE');
+        expect(set.status).toBe(200);
+        expect((await set.json()).data.status).toBe('INACTIVE');
+        expect((await patch('ACTIVE')).status).toBe(400);
+        await db.update(members).set({ status: 'EXPIRED' }).where(eq(members.id, TEST_MEMBER_ID));
+        expect((await patch('ACTIVE')).status).toBe(400);
+        // Lifting a suspension stays a manual (manager+) move
+        await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, TEST_MEMBER_ID));
+        expect((await patch('ACTIVE')).status).toBe(200);
+      } finally {
+        await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+      }
     });
 
     it('stores and clears height', async () => {

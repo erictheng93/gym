@@ -3,12 +3,13 @@ import { MESSAGES } from '~/constants'
 
 const BATCH_STATUS_LABELS: Record<string, string> = {
   ACTIVE: '有效',
-  SUSPENDED: '暫停',
-  BANNED: '停權'
+  SUSPENDED: '停權',
+  BANNED: '封鎖'
 }
 
 const AVATAR_CLASSES: Record<string, string> = {
   ACTIVE: '',
+  INACTIVE: '',
   EXPIRED: 'avatar--mint',
   SUSPENDED: 'avatar--peach',
   BANNED: 'avatar--lavender'
@@ -17,6 +18,7 @@ const AVATAR_CLASSES: Record<string, string> = {
 const AVATAR_VARIANTS: Record<string, 'blue' | 'green' | 'orange' | 'red' | 'purple' | 'gray'> = {
   ACTIVE: 'blue',
   EXPIRED: 'gray',
+  INACTIVE: 'gray',
   SUSPENDED: 'orange',
   BANNED: 'red'
 }
@@ -24,9 +26,10 @@ const AVATAR_VARIANTS: Record<string, 'blue' | 'green' | 'orange' | 'red' | 'pur
 const statusOptions = [
   { value: '', label: MESSAGES.COMMON.ALL_STATUS },
   { value: 'ACTIVE', label: '有效' },
+  { value: 'INACTIVE', label: '未啟用' },
   { value: 'EXPIRED', label: '過期' },
-  { value: 'SUSPENDED', label: '暫停' },
-  { value: 'BANNED', label: '停權' }
+  { value: 'SUSPENDED', label: '停權' },
+  { value: 'BANNED', label: '封鎖' }
 ]
 </script>
 
@@ -63,8 +66,9 @@ const pageSize = PAGINATION.DEFAULT_PAGE_SIZE
 
 // Batch selection state
 const selectedIds = ref<string[]>([])
-const canActivateSelection = computed(() => isStoreManager.value || selectedIds.value.every(id =>
-  members.value.some(member => member.id === id && ['ACTIVE', 'EXPIRED'].includes(member.status))))
+// Decision 66: 設為有效 only lifts a suspension or ban (manager+); INACTIVE/EXPIRED wait for a contract
+const canActivateSelection = computed(() => isStoreManager.value && selectedIds.value.every(id =>
+  members.value.some(member => member.id === id && ['SUSPENDED', 'BANNED'].includes(member.status))))
 
 // Modal state
 const showModal = ref(false)
@@ -268,8 +272,8 @@ const getBranchName = (branchId: string | null | undefined) => {
         <span class="grp">
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleExport(true)">匯出</button>
           <button v-if="canActivateSelection" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
-          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('SUSPENDED')">設為暫停</button>
-          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('BANNED')">設為停權</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('SUSPENDED')">設為停權</button>
+          <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('BANNED')">設為封鎖</button>
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-danger" @click="handleBatchDelete">封存</button>
         </span>
       </div>

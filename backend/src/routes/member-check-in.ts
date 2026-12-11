@@ -3,7 +3,7 @@ import { localToday, timestampInDays } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, checkIns, branches, contracts, membershipPlans } from '../db/index.js';
+import { db, checkIns, branches, contracts, membershipPlans, members } from '../db/index.js';
 import { eq, and, gte, lte, desc, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
@@ -79,8 +79,14 @@ app.get(
     keyGenerator: (c) => `checkin:qr-token:${c.get('member')?.id || 'unknown'}`,
     message: '入場碼請求過於頻繁，請稍後再試',
   }),
-  (c) => {
+  async (c) => {
     const memberInfo = c.get('member')!;
+    // Decision 65: an INACTIVE member cannot enter, so no entry QR is issued.
+    const [row] = await db.select({ status: members.status }).from(members)
+      .where(and(eq(members.id, memberInfo.id), eq(members.tenantId, memberInfo.tenantId))).limit(1);
+    if (row?.status === 'INACTIVE') {
+      return c.json({ success: false, error: '會籍尚未啟用，請洽櫃檯', code: 'MEMBER_NOT_ACTIVATED' }, 403);
+    }
     const { token, expiresAt } = signCheckInQrToken({
       memberId: memberInfo.id,
       tenantId: memberInfo.tenantId,

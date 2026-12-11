@@ -189,6 +189,16 @@ const membership = computed(() => {
   return { planName, value: left, unit: '天剩餘', ratio: total ? Math.min(1, left / total) : null, endDate: c.end_date }
 })
 
+// 有效會員標籤需同時有進行中的合約；未啟用為中性灰
+const statusBadge = computed(() => {
+  const status = member.value?.member_status
+  if (status === 'INACTIVE') return { label: '未啟用', class: '' }
+  if (status !== 'ACTIVE') return { label: '已到期', class: 'badge-error' }
+  return member.value?.activeContract
+    ? { label: '有效會員', class: 'badge-success' }
+    : { label: '無有效合約', class: 'badge-warning' }
+})
+
 const ringOffset = computed(() => RING_LEN * (1 - (membership.value?.ratio ?? 0)))
 const endDateText = computed(() => membership.value?.endDate
   ? new Intl.DateTimeFormat('zh-TW').format(new Date(membership.value.endDate))
@@ -261,6 +271,7 @@ const endDateText = computed(() => membership.value?.endDate
           <div v-else class="qr-loading" role="status" aria-live="polite">
             <p v-if="qrStatus === 'offline'" class="qr-unavailable">請連線後顯示入場碼</p>
             <p v-else-if="qrStatus === 'expired'" class="qr-unavailable">入場碼已過期，請重新整理</p>
+            <p v-else-if="qrStatus === 'inactive'" class="qr-unavailable">會籍尚未啟用，請洽櫃檯</p>
             <p v-else-if="qrStatus === 'error'" class="qr-unavailable">暫時無法取得入場碼，請稍後重試</p>
             <div v-else class="qr-loading-spinner" />
           </div>
@@ -299,8 +310,8 @@ const endDateText = computed(() => membership.value?.endDate
         <span class="mem__status">
           <span
             class="badge badge--dot"
-            :class="member?.member_status === 'ACTIVE' ? 'badge-success' : 'badge-error'"
-          >{{ member?.member_status === 'ACTIVE' ? '有效會員' : '已到期' }}</span>
+            :class="statusBadge.class"
+          >{{ statusBadge.label }}</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
         </span>
       </div>

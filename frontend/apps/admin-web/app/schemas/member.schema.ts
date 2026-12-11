@@ -12,7 +12,7 @@ import { normalizeContactPhone, contactPhonePattern } from '@gym-nexus/shared/ut
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // 會員狀態枚舉（與後端 members.ts 相同）
-export const MemberStatusEnum = z.enum(['ACTIVE', 'EXPIRED', 'SUSPENDED', 'BANNED'])
+export const MemberStatusEnum = z.enum(['ACTIVE', 'EXPIRED', 'SUSPENDED', 'BANNED', 'INACTIVE'])
 
 // 性別枚舉
 export const GenderEnum = z.enum(['M', 'F', 'O'])

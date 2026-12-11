@@ -23,7 +23,8 @@ const MEMBER_STATUS_BADGE_MAP: Record<string, { label: string; class: string }> 
   ACTIVE: { label: STATUS.MEMBER.ACTIVE, class: 'badge-success' },
   EXPIRED: { label: STATUS.MEMBER.EXPIRED, class: 'badge-error' },
   SUSPENDED: { label: STATUS.MEMBER.SUSPENDED, class: 'badge-warning' },
-  BANNED: { label: '已停權', class: 'badge-error' },
+  BANNED: { label: STATUS.MEMBER.BANNED, class: 'badge-error' },
+  INACTIVE: { label: STATUS.MEMBER.INACTIVE, class: '' },
   PAUSED: { label: STATUS.MEMBER.PAUSED, class: 'badge-warning' },
 }
 </script>

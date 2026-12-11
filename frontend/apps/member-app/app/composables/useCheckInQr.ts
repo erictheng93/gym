@@ -8,7 +8,7 @@ import { ref, computed } from 'vue'
 
 export const QR_REFRESH_MS = 25_000
 
-export type CheckInQrStatus = 'idle' | 'loading' | 'ready' | 'expired' | 'offline' | 'error'
+export type CheckInQrStatus = 'idle' | 'loading' | 'ready' | 'expired' | 'offline' | 'error' | 'inactive'
 
 interface QrTokenResponse {
   success: boolean
@@ -67,7 +67,9 @@ export const useCheckInQr = () => {
         // No HTTP response at all means the network is down; a stale token must not stay on screen
         const hasResponse = Boolean((error as { response?: unknown; statusCode?: number })?.response
           || (error as { statusCode?: number })?.statusCode)
-        clear(hasResponse ? 'error' : 'offline')
+        // 403 MEMBER_NOT_ACTIVATED (decision 65): no entry code until the first contract is active
+        const code = (error as { data?: { code?: string } })?.data?.code
+        clear(code === 'MEMBER_NOT_ACTIVATED' ? 'inactive' : hasResponse ? 'error' : 'offline')
       } finally {
         if (request === generation) inFlight = null
       }

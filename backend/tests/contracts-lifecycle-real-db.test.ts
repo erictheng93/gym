@@ -369,6 +369,32 @@ describe('Contract lifecycle (real DB)', () => {
       expect((await getContract(id)).status).toBe('CANCELLED');
     });
 
+    it('activating the first contract turns an INACTIVE member ACTIVE (decision 65)', async () => {
+      const id = await createContract({ status: 'DRAFT' });
+      await db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
+      await db.update(members).set({ status: 'INACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+      try {
+        expect((await post(`/api/contracts/${id}/activate`)).status).toBe(200);
+        const [member] = await db.select({ status: members.status }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+        expect(member!.status).toBe('ACTIVE');
+      } finally {
+        await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+      }
+    });
+
+    it.each(['SUSPENDED', 'BANNED'] as const)('activating a contract leaves a %s member as is (decision 66)', async status => {
+      const id = await createContract({ status: 'DRAFT' });
+      await db.update(contracts).set({ digitalSignature: crypto.randomUUID(), contractPdf: crypto.randomUUID() }).where(eq(contracts.id, id));
+      await db.update(members).set({ status }).where(eq(members.id, TEST_MEMBER_ID));
+      try {
+        expect((await post(`/api/contracts/${id}/activate`)).status).toBe(200);
+        const [member] = await db.select({ status: members.status }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+        expect(member!.status).toBe(status);
+      } finally {
+        await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+      }
+    });
+
     it('pause adds its days on top of an extension committed after it was read', async () => {
       const id = await createContract({ endDate: '2026-12-31' });
 

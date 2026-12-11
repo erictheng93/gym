@@ -2,6 +2,7 @@ import { runAsSystem } from '../services/audit-context.js';
 import { Hono } from 'hono';
 import { db, payments, contracts } from '../db/index.js';
 import { eq, and, sum } from 'drizzle-orm';
+import { activateMemberForContract } from '../services/member-status.js';
 import {
   isGatewayEnabled,
   verifyStripeWebhook,
@@ -375,14 +376,16 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
         const settledCents = details.gateway === 'ecpay' ? Math.max(paidCents, toCents(payment.amount)) : paidCents;
         if (summary && settledCents >= toCents(summary.totalAmount)) {
           // Only DRAFT -> ACTIVE; never re-activate paused/expired/cancelled contracts
-          await tx
+          const [activated] = await tx
             .update(contracts)
             .set({ status: 'ACTIVE' })
             .where(and(
               eq(contracts.id, payment.contractId),
               eq(contracts.tenantId, payment.tenantId),
               eq(contracts.status, 'DRAFT'),
-            ));
+            ))
+            .returning({ memberId: contracts.memberId });
+          if (activated) await activateMemberForContract(tx, activated.memberId);
 
           console.log(`[Payment Success] Contract ${payment.contractId} activated`);
         } else {

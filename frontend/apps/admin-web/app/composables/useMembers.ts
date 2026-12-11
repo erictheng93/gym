@@ -7,7 +7,7 @@ import { useFetch } from '~/composables/core/useFetch'
 // Wire format of the staff members API (backend/src/routes/members.ts)
 // =============================================================================
 
-export type MemberStatus = 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | 'BANNED'
+export type MemberStatus = 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | 'BANNED' | 'INACTIVE'
 export type MemberGender = 'MALE' | 'FEMALE' | 'OTHER'
 
 /** A member row (MEMBER_RETURNING): camelCase */

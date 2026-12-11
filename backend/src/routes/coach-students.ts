@@ -193,7 +193,7 @@ app.get('/', async (c) => {
   }
 
   if (status) {
-    conditions.push(eq(members.status, status as 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | 'BANNED'));
+    conditions.push(eq(members.status, status as typeof members.status._.data));
   }
 
   // Get members with assignment details in a single query + count in parallel

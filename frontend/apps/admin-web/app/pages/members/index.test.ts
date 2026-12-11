@@ -112,11 +112,11 @@ describe('members/index.vue batch actions', () => {
     const wrapper = await mountPage()
     await selectBoth(wrapper)
 
-    await batchButton(wrapper, '設為暫停').trigger('click')
+    await batchButton(wrapper, '設為停權').trigger('click')
     await flushPromises()
 
     expect(mockUpdateMembersStatus).toHaveBeenCalledWith(['m-1', 'm-2'], 'SUSPENDED')
-    expect(toast.success).toHaveBeenCalledWith('已將 1 位會員設為「暫停」')
+    expect(toast.success).toHaveBeenCalledWith('已將 1 位會員設為「停權」')
     expect(toast.error).toHaveBeenCalledWith('1 位會員狀態更新失敗')
     // the list is reloaded so it shows what the server now has
     expect(mockFetchMembers).toHaveBeenCalledTimes(2)
@@ -127,11 +127,18 @@ describe('members/index.vue batch actions', () => {
     const wrapper = await mountPage()
     await selectBoth(wrapper)
 
-    await batchButton(wrapper, '設為有效').trigger('click')
+    await batchButton(wrapper, '設為封鎖').trigger('click')
     await flushPromises()
 
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith('2 位會員狀態更新失敗')
+  })
+
+  it('offers no manual 設為有效 for members that are not suspended or banned (decision 66)', async () => {
+    const wrapper = await mountPage()
+    await selectBoth(wrapper)
+
+    expect(batchButton(wrapper, '設為有效')).toBeUndefined()
   })
 
   it('does nothing when the confirmation is cancelled', async () => {
@@ -139,7 +146,7 @@ describe('members/index.vue batch actions', () => {
     const wrapper = await mountPage()
     await selectBoth(wrapper)
 
-    await batchButton(wrapper, '設為停權').trigger('click')
+    await batchButton(wrapper, '設為封鎖').trigger('click')
     await flushPromises()
 
     expect(mockUpdateMembersStatus).not.toHaveBeenCalled()

@@ -1,4 +1,5 @@
 import { recordExport } from '../services/audit-context.js';
+import { NEW_MEMBER_STATUS, MANUAL_ACTIVATION_ERROR, isManualActivationBlocked } from '../services/member-status.js';
 import { nextMemberCode } from '../services/member-code.js';
 import { invalidStaffBranch, getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
@@ -109,7 +110,7 @@ const createMemberSchema = z.object({
   phone: contactPhoneSchema.or(z.literal('')).nullable().optional(),
   email: z.string().email().optional().nullable(),
   branchId: z.string().uuid(),
-  status: z.enum(['ACTIVE', 'EXPIRED', 'SUSPENDED', 'BANNED']).optional(),
+  status: z.enum(MEMBER_STATUS).optional(),
   joinDate: z.string().optional(),
   salesPersonId: z.string().uuid().optional().nullable(),
   gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional().nullable(),
@@ -131,7 +132,7 @@ const querySchema = z.object({
   limit: z.coerce.number().min(1).max(100).default(20),
   search: z.string().optional(),
   branchId: z.string().uuid().optional(),
-  status: z.enum(['ACTIVE', 'EXPIRED', 'SUSPENDED', 'BANNED']).optional(),
+  status: z.enum(MEMBER_STATUS).optional(),
   sortBy: z.enum(['fullName', 'memberCode', 'joinDate', 'dateCreated']).default('dateCreated'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
@@ -316,6 +317,7 @@ app.post('/', zValidator('json', createMemberSchema), async (c) => {
   if (restrictedStatus(data.status) && !['admin', 'manager'].includes(c.get('user')!.role)) {
     return c.json({ success: false, error: '權限不足' }, 403);
   }
+  if (data.status === 'ACTIVE') return c.json({ success: false, error: MANUAL_ACTIVATION_ERROR }, 400);
 
   const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId)) {
@@ -326,7 +328,7 @@ app.post('/', zValidator('json', createMemberSchema), async (c) => {
     const [newMember] = await db.transaction(async tx => {
       if (data.phone) await claimMemberPhone(tx, tenantId, data.phone);
       return tx.insert(members).values({
-        ...data, phone: data.phone ?? '', memberCode: await nextMemberCode(tx), joinDate: data.joinDate || localToday(), tenantId,
+        ...data, status: data.status ?? NEW_MEMBER_STATUS, phone: data.phone ?? '', memberCode: await nextMemberCode(tx), joinDate: data.joinDate || localToday(), tenantId,
       }).returning(MEMBER_RETURNING);
     });
     return c.json({ success: true, data: newMember }, 201);
@@ -358,6 +360,7 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
       if (!own) return [];
       if (data.status !== undefined && data.status !== own.status && (restrictedStatus(data.status) || restrictedStatus(own.status))
         && !['admin', 'manager'].includes(c.get('user')!.role)) return ['forbidden'] as const;
+      if (isManualActivationBlocked(own.status, data.status)) return ['activation'] as const;
       if (data.phone) await claimMemberPhone(tx, tenantId, data.phone, id);
     }
     return tx.update(members).set({ ...data, phone: data.phone === null ? '' : data.phone, updatedAt: new Date() })
@@ -369,6 +372,7 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
   });
 
   if (updatedMember === 'forbidden') return c.json({ success: false, error: '權限不足' }, 403);
+  if (updatedMember === 'activation') return c.json({ success: false, error: MANUAL_ACTIVATION_ERROR }, 400);
   if (updatedMember === false) return c.json({ success: false, error: '此電話已由其他會員使用' }, 409);
 
   if (!updatedMember) {

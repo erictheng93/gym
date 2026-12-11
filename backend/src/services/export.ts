@@ -327,6 +327,7 @@ const STATUS_MAP: Record<string, string> = {
   EXPIRED: '已過期',
   SUSPENDED: '已停權',
   BANNED: '已封鎖',
+  INACTIVE: '未啟用',
   DRAFT: '草稿',
   PAUSED: '暫停中',
   CANCELLED: '已取消',

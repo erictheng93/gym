@@ -121,6 +121,16 @@ describe('Signed check-in QR', () => {
       expect(response.status).toBe(401);
     });
 
+    it('refuses an INACTIVE member (decision 65)', async () => {
+      const { member } = await newMember();
+      await db.update(members).set({ status: 'INACTIVE' }).where(eq(members.id, member.id));
+      const { accessToken } = generateMemberTokens({ id: member.id, memberCode: member.memberCode,
+        branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID });
+      const response = await memberAuthRequest('/api/member/check-in/qr-token', { token: accessToken });
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe('MEMBER_NOT_ACTIVATED');
+    });
+
     it('issues a 30 second token', async () => {
       const { member } = await newMember();
       const data = await fetchToken(member);
