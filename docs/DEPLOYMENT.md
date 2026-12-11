@@ -14,9 +14,9 @@
 │      Cloudflare Pages        │       Cloudflare Tunnel          │
 │   (Frontend - 全球 CDN)       │      (API Only)                  │
 │                              │                                   │
-│  admin.imfinethankyouandyou.com   │                              │
-│  app.imfinethankyouandyou.com     │  api.imfinethankyouandyou.com│
-│  coach.imfinethankyouandyou.com   │         │                    │
+│  admin.example.com                │                              │
+│  app.example.com                  │  api.example.com             │
+│  coach.example.com                │         │                    │
 └──────────────────────────────┴─────────┼────────────────────────┘
                                          │
                                          ▼
@@ -37,10 +37,10 @@
 
 | 子網域 | 用途 | 部署方式 |
 |--------|------|----------|
-| `api.imfinethankyouandyou.com` | Backend API | Cloudflare Tunnel |
-| `admin.imfinethankyouandyou.com` | Admin Dashboard | Cloudflare Pages |
-| `app.imfinethankyouandyou.com` | Member PWA | Cloudflare Pages |
-| `coach.imfinethankyouandyou.com` | Coach App | Cloudflare Pages |
+| `api.example.com` | Backend API | Cloudflare Tunnel |
+| `admin.example.com` | Admin Dashboard | Cloudflare Pages |
+| `app.example.com` | Member PWA | Cloudflare Pages |
+| `coach.example.com` | Coach App | Cloudflare Pages |
 
 ---
 
@@ -72,7 +72,7 @@ sudo chmod +x /usr/local/bin/docker-compose
 
 | Public Hostname | Service | URL |
 |-----------------|---------|-----|
-| `api.imfinethankyouandyou.com` | HTTP | `http://api:8056` |
+| `api.example.com` | HTTP | `http://api:8056` |
 
 ### Step 4: 部署到 VPS
 
@@ -105,7 +105,7 @@ docker compose logs -f api
 curl http://localhost:8056/health
 
 # 透過 Tunnel 測試
-curl https://api.imfinethankyouandyou.com/health
+curl https://api.example.com/health
 ```
 
 ---
@@ -126,10 +126,10 @@ curl https://api.imfinethankyouandyou.com/health
    - **Build output directory:** `frontend/apps/admin-web/.output/public`
 5. **Environment variables:**
    ```
-   API_BASE_URL = https://api.imfinethankyouandyou.com
+   API_BASE_URL = https://api.example.com
    NODE_ENV = production
    ```
-6. **Custom domain:** `admin.imfinethankyouandyou.com`
+6. **Custom domain:** `admin.example.com`
 
 #### Member App
 
@@ -137,7 +137,7 @@ curl https://api.imfinethankyouandyou.com/health
 - **Project name:** `gym-member`
 - **Build command:** `cd frontend && bun install --frozen-lockfile && bun run build:member`
 - **Build output directory:** `frontend/apps/member-app/.output/public`
-- **Custom domain:** `app.imfinethankyouandyou.com`
+- **Custom domain:** `app.example.com`
 
 #### Coach App
 
@@ -145,7 +145,7 @@ curl https://api.imfinethankyouandyou.com/health
 - **Project name:** `gym-coach`
 - **Build command:** `cd frontend && bun install --frozen-lockfile && bun run build:coach`
 - **Build output directory:** `frontend/apps/coach-app/.output/public`
-- **Custom domain:** `coach.imfinethankyouandyou.com`
+- **Custom domain:** `coach.example.com`
 
 ### 方法 B: 透過 CLI
 
@@ -206,7 +206,7 @@ DB_DATABASE=gym_nexus
 
 # API
 NODE_ENV=production
-CORS_ORIGIN=https://admin.imfinethankyouandyou.com,https://app.imfinethankyouandyou.com,https://coach.imfinethankyouandyou.com
+CORS_ORIGIN=https://admin.example.com,https://app.example.com,https://coach.example.com
 
 # Auth (generate with: openssl rand -base64 32)
 JWT_SECRET=<SECRET>
@@ -220,7 +220,7 @@ CHECKIN_QR_SECRET=<SECRET>
 
 | Variable | Value |
 |----------|-------|
-| `API_BASE_URL` | `https://api.imfinethankyouandyou.com` |
+| `API_BASE_URL` | `https://api.example.com` |
 | `NODE_ENV` | `production` |
 
 ---
