@@ -50,6 +50,7 @@ bunx playwright show-report                 # 開啟報告
 | 管理員 | admin@gym.com | admin |
 | 店長 | manager.taipei@gym.com | manager123 |
 | 教練 | coach.chen@gym.com | coach123 |
+| 櫃檯 | frontdesk@gym.com | staff123 |
 | 會員 | member1@example.com | member123 |
 
 ## 常見問題
