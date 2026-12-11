@@ -193,4 +193,6 @@ services:
 volumes:
   db_data:
     driver: local
-    name: gym_v2_db_data
+    # Fixed so a renamed project keeps its data. A second stack on the same host must set
+    # DB_VOLUME_NAME, or both databases would share one data directory.
+    name: ${DB_VOLUME_NAME:-gym_v2_db_data}
