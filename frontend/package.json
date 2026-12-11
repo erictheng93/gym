@@ -71,9 +71,6 @@
   "lint-staged": {
     "**/*.{ts,tsx,vue}": [
       "eslint --fix"
-    ],
-    "**/*.{json,md}": [
-      "prettier --write"
     ]
   },
   "dependencies": {
