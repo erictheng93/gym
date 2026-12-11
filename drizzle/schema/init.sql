@@ -1056,6 +1056,7 @@ CREATE TABLE "teaching_materials" (
 	"tips" jsonb DEFAULT '[]'::jsonb,
 	"common_mistakes" jsonb DEFAULT '[]'::jsonb,
 	"is_active" boolean DEFAULT true,
+	"is_public" boolean DEFAULT false NOT NULL,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,

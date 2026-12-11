@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import app from '../src/app.js';
 import { outranksActor } from '../src/services/account-protection.js';
@@ -213,8 +213,10 @@ describe('Permission self-escalation', () => {
     await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
     const res = await patch(`/api/job-titles/${TEST_JOB_TITLE_ID}`, managerToken, { permissionsConfig: GRANT_ALL });
     expect(res.status).toBe(403);
+    // TEST_JOB_TITLE_ID is the manager's own level (8), so assigning it is still refused.
     const assignment = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, managerToken, { jobTitleId: TEST_JOB_TITLE_ID });
     expect(assignment.status).toBe(403);
+    expect((await assignment.json()).error).toBe('只能建立較低職級的員工');
     const [row] = await db.select().from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
     expect(row.permissionsConfig).not.toEqual(GRANT_ALL);
   });
@@ -288,6 +290,38 @@ describe('Permission self-escalation', () => {
       fullName: 'Wide Title', branchId: TEST_BRANCH_ID, jobTitleId: wide.id, employmentType: 'FULL_TIME',
     }) });
     expect(res.status).toBe(403);
+  });
+
+  it('lets a manager reassign a subordinate only to a lower title within their own permissions', async () => {
+    const [lower, wide] = await db.insert(jobTitles).values([
+      { code: 'REASSIGN-LO', name: 'Lower', level: 2, tenantId: TEST_TENANT_ID, permissionsConfig: {} },
+      { code: 'REASSIGN-WIDE', name: 'Wide', level: 0, tenantId: TEST_TENANT_ID, permissionsConfig: { settings: { update: true } } },
+    ]).returning();
+    const employeeId = await newEmployee('REASSIGN1', subordinateTitleId);
+    const path = `/api/employees/${employeeId}`;
+    const titleOf = async () => (await db.select().from(employees).where(eq(employees.id, employeeId)))[0].jobTitleId;
+    try {
+      const peer = await patch(path, managerToken, { jobTitleId: TEST_JOB_TITLE_ID });
+      expect(peer.status).toBe(403);
+      expect((await peer.json()).error).toBe('只能建立較低職級的員工');
+      const broad = await patch(path, managerToken, { jobTitleId: wide.id });
+      expect(broad.status).toBe(403);
+      expect((await broad.json()).error).toBe('不可指派權限高於自己的職稱');
+      expect(await titleOf()).toBe(subordinateTitleId);
+
+      expect((await patch(path, managerToken, { customPermissions: GRANT_ALL })).status).toBe(403);
+      await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, MANAGER_USER_ID));
+      expect((await patch(path, managerToken, { jobTitleId: lower.id })).status).toBe(403);
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER_USER_ID));
+      expect(await titleOf()).toBe(subordinateTitleId);
+
+      expect((await patch(path, managerToken, { jobTitleId: lower.id })).status).toBe(200);
+      expect(await titleOf()).toBe(lower.id);
+    } finally {
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER_USER_ID));
+      await db.delete(employees).where(eq(employees.id, employeeId));
+      await db.delete(jobTitles).where(inArray(jobTitles.id, [lower.id, wide.id]));
+    }
   });
 
   async function newEmployee(code: string, jobTitleId: string) {

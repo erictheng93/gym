@@ -36,7 +36,8 @@ const SOURCE_BADGE: Record<string, string> = {
   WALK_IN: 'badge-success',
   EVENT: 'badge-warning',
   AD: 'src-ad',
-  OTHER: ''
+  OTHER: '',
+  MEMBER_APP: 'badge-accent'
 }
 
 // Single-path icons (lucide outline) for the timeline

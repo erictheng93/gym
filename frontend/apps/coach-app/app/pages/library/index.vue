@@ -64,6 +64,7 @@
         <div class="mc__b">
           <b>{{ material.name }}</b>
           <div class="mc__m">
+            <span v-if="material.is_public" class="badge badge-accent">公用</span>
             <span v-if="material.difficulty" class="badge badge--dot" :class="getDifficultyClass(material.difficulty)">{{ getDifficultyText(material.difficulty) }}</span>
             <span v-if="material.muscle_groups?.length">{{ material.muscle_groups[0] }}</span>
           </div>

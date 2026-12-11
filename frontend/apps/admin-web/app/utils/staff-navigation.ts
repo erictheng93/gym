@@ -14,6 +14,7 @@ const routes: Record<string, { roles: string[]; reads?: string[] }> = {
   '/branches': { roles: personal, reads: ['branches'] },
   '/checkin': { roles: operational, reads: ['checkin', 'members'] },
   '/pt': { roles: operational, reads: ['branches'] },
+  '/issues': { roles: ['manager'] },
   '/classes': { roles: operational, reads: ['classes', 'branches'] },
   '/hr/attendance': { roles: personal, reads: ['branches'] },
   '/hr/leaves': { roles: personal },
@@ -41,6 +42,8 @@ const routes: Record<string, { roles: string[]; reads?: string[] }> = {
 }
 
 export function canOpenStaffPage(user: Viewer, path: string, groupClassesEnabled = false): boolean {
+  // Decision 22: public teaching materials are managed by store managers whether or not group classes are open.
+  if (path === '/classes/materials' || path.startsWith('/classes/materials/')) return user.role === 'admin' || user.role === 'manager'
   if (!groupClassesEnabled && (path === '/classes' || path.startsWith('/classes/'))) return false
   if (path === '/admin/tenants' || path.startsWith('/admin/tenants/')) return user.role === 'super_admin'
   if (user.role === 'admin') return true

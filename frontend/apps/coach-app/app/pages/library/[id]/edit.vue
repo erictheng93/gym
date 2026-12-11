@@ -5,6 +5,7 @@
     </button>
     <header class="lt rise"><h1>編輯教學資源</h1></header>
     <div v-if="loading" class="state"><div class="spin" /></div>
+    <p v-else-if="material?.is_public" class="state state--text">公用教材由店長管理，無法在此編輯或刪除</p>
     <form v-else class="card card--flush fx rise" style="--i: 1" @submit.prevent="handleSubmit">
       <section class="form-section">
         <h2 class="form-section__title">基本資訊</h2>
@@ -215,6 +216,7 @@ onMounted(async () => {
 .lt h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
 .back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); }
 .state { display: flex; justify-content: center; padding: 48px 0; color: var(--color-accent); }
+.state--text { color: var(--color-text-secondary); text-align: center; }
 .fx .form-section { padding: 22px 20px; }
 .form-section__desc { margin-bottom: 16px; font-size: 13px; color: var(--color-text-secondary); }
 .fx .input, .fx .textarea { font-size: 16px; }

@@ -1,0 +1,64 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import app from '../src/app.js';
+import { db, attendances } from '../src/db/index.js';
+import { authRequest, cleanupCoachTestFixtures, coachAuthRequest, createCoachTestFixtures, getAuthToken, getCoachToken,
+  TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID } from './helpers.js';
+
+describe('coach clock-in and clock-out (decision 23)', () => {
+  let token: string;
+  const send = (path: string, method = 'GET', body?: unknown, headers?: Record<string, string>) =>
+    coachAuthRequest(`/api/coach/attendance${path}`, { method, token, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+
+  beforeAll(async () => {
+    await createCoachTestFixtures();
+    await db.delete(attendances).where(eq(attendances.employeeId, TEST_COACH_EMPLOYEE_ID));
+    token = await getCoachToken();
+  });
+  afterAll(async () => {
+    await db.delete(attendances).where(eq(attendances.employeeId, TEST_COACH_EMPLOYEE_ID));
+    await cleanupCoachTestFixtures();
+  });
+
+  it('clocks in with IP and GPS as the coach from the token', async () => {
+    expect((await (await send('/today')).json()).data).toBeNull();
+    vi.stubEnv('TRUST_PROXY', '1');
+    let res: Response;
+    try {
+      res = await send('/clock-in', 'POST', { gps: { latitude: 25, longitude: 121.5 } }, { 'X-Forwarded-For': '203.0.113.7' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(res.status).toBe(201);
+    const { data } = await res.json();
+    expect(data).toMatchObject({ employeeId: TEST_COACH_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, locationIp: '203.0.113.7', locationGps: '25,121.5', checkOut: null });
+    expect((await (await send('/today')).json()).data.id).toBe(data.id);
+    expect((await send('/clock-in', 'POST', {})).status).toBe(409);
+
+    const list = await (await authRequest(`/api/attendances?employee_id=${TEST_COACH_EMPLOYEE_ID}`)).json();
+    expect(list.data.map((r: { id: string }) => r.id)).toContain(data.id);
+  });
+
+  it('clocks out the open record with work hours and checkout GPS', async () => {
+    const res = await send('/clock-out', 'POST', { gps: { latitude: 24.9, longitude: 121.6 } });
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(data.checkoutGps).toBe('24.9,121.6');
+    expect(data.workHours).not.toBeNull();
+    expect((await (await send('/today')).json()).data).toMatchObject({ id: data.id, workHours: data.workHours });
+    expect((await send('/clock-out', 'POST', {})).status).toBe(404);
+  });
+
+  it('clocks in without GPS when location is denied', async () => {
+    const res = await send('/clock-in', 'POST', {});
+    expect(res.status).toBe(201);
+    expect((await res.json()).data.locationGps).toBeNull();
+  });
+
+  it('rejects staff sessions on coach routes and coach tokens on staff routes', async () => {
+    const staff = await app.request('/api/coach/attendance/today', { headers: { Authorization: `Bearer ${await getAuthToken()}` } });
+    expect(staff.status).toBe(401);
+    const coach = await coachAuthRequest('/api/attendances', { token, method: 'POST', body: JSON.stringify({ employee_id: TEST_COACH_EMPLOYEE_ID }) });
+    expect(coach.status).toBe(401);
+  });
+});

@@ -66,7 +66,10 @@ const paymentBadge = (c: MemberContract) =>
 
 <template>
   <div class="page--mobile">
-    <header class="hd rise"><h1 class="large-title">我的合約</h1></header>
+    <header class="hd rise">
+      <h1 class="large-title">我的合約</h1>
+      <NuxtLink to="/plans" class="btn btn-secondary btn-small">瀏覽方案</NuxtLink>
+    </header>
 
     <div v-if="isLoading" class="skeleton-stack" role="status" aria-label="載入中">
       <div class="skeleton" style="height: 220px; border-radius: 28px" />
@@ -134,7 +137,7 @@ const paymentBadge = (c: MemberContract) =>
 </template>
 
 <style scoped>
-.hd { padding: 18px 0 16px; }
+.hd { padding: 18px 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .skeleton-stack { display: flex; flex-direction: column; gap: 12px; }
 .empty-state { padding: 48px 24px; text-align: center; color: var(--color-text-secondary); }
 .empty-state p { margin: 0; font-size: 15px; }

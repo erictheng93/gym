@@ -304,8 +304,9 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
     return c.json({ success: false, error: '員工不存在' }, 404);
   }
 
-  // Permission overrides grant UI capabilities: admins only.
-  if ((data.customPermissions !== undefined || data.jobTitleId !== undefined) && !PERMISSION_ADMIN_ROLES.includes(user.role)) {
+  // Permission overrides grant UI capabilities: admins only. Managers may reassign titles (decision 43).
+  if ((data.customPermissions !== undefined && !PERMISSION_ADMIN_ROLES.includes(user.role))
+    || (data.jobTitleId !== undefined && ![...PERMISSION_ADMIN_ROLES, 'manager'].includes(user.role))) {
     return c.json({ success: false, error: '權限不足' }, 403);
   }
   if (data.basicSalary !== undefined && !['super_admin', 'admin', 'hr', 'manager'].includes(user.role)) return c.json({ success: false, error: '權限不足' }, 403);
@@ -326,8 +327,20 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
     return invalidStaffBranch(c);
   }
 
-  if (data.jobTitleId && !await getTenantTitle(data.jobTitleId, c.get('tenantId')!)) {
-    return c.json({ success: false, error: '無效的職稱' }, 400);
+  if (data.jobTitleId) {
+    const tenantId = c.get('tenantId')!;
+    const title = await getTenantTitle(data.jobTitleId, tenantId);
+    if (!title) return c.json({ success: false, error: '無效的職稱' }, 400);
+    // Same rule as creating an employee: only a lower title that grants nothing the actor lacks.
+    if (!PERMISSION_ADMIN_ROLES.includes(user.role)) {
+      const actorLevel = await getEmployeeLevel(user.employeeId, tenantId);
+      if (title.level == null || actorLevel == null || actorLevel <= title.level) {
+        return c.json({ success: false, error: '只能建立較低職級的員工' }, 403);
+      }
+      if (await outranksActor(db, user, tenantId, { jobTitleId: data.jobTitleId })) {
+        return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
+      }
+    }
   }
 
   if (!PERMISSION_ADMIN_ROLES.includes(user.role) && id !== user.employeeId) {

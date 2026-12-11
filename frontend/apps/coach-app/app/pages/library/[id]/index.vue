@@ -30,10 +30,11 @@
           <h1>{{ material.name }}</h1>
           <div class="bd">
             <span v-if="material.difficulty" class="badge badge--dot" :class="getDifficultyClass(material.difficulty)">{{ getDifficultyText(material.difficulty) }}</span>
+            <span v-if="material.is_public" class="badge badge-accent">公用</span>
             <span v-if="material.category" class="badge">{{ material.category }}</span>
           </div>
         </div>
-        <button type="button" class="edit" aria-label="編輯資源" @click="router.push(`/library/${material.id}/edit`)">
+        <button v-if="!material.is_public" type="button" class="edit" aria-label="編輯資源" @click="router.push(`/library/${material.id}/edit`)">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
         </button>
       </div>

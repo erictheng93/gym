@@ -124,6 +124,7 @@ export interface TeachingMaterial {
   instructions?: string[]
   tips?: string[]
   common_mistakes?: string[]
+  is_public?: boolean
   template_content?: Record<string, unknown>
   related_materials?: Array<{
     id: string

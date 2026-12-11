@@ -15,6 +15,7 @@ vi.stubGlobal('onMounted', onMounted)
 const EMPLOYEE_ID = 'e0000000-0000-4000-8000-000000000001'
 const JOB_TITLE_ID = 'a0000000-0000-4000-8000-000000000001'
 const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+const LOWER_TITLE_ID = 'a0000000-0000-4000-8000-000000000002'
 
 const mockPush = vi.fn()
 vi.stubGlobal('useRouter', () => ({ push: mockPush, back: vi.fn() }))
@@ -63,7 +64,7 @@ vi.stubGlobal('useBranches', () => ({
   fetchBranches: vi.fn().mockResolvedValue(undefined)
 }))
 vi.stubGlobal('useJobTitles', () => ({
-  jobTitles: ref([{ id: JOB_TITLE_ID, name: '教練' }]),
+  jobTitles: ref([{ id: JOB_TITLE_ID, name: '教練' }, { id: LOWER_TITLE_ID, name: '櫃檯' }]),
   fetchJobTitles: vi.fn().mockResolvedValue(undefined),
   getJobTitle: vi.fn().mockResolvedValue({
     id: JOB_TITLE_ID,
@@ -161,6 +162,23 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     expect(body).not.toHaveProperty('customPermissions')
     expect(body).not.toHaveProperty('basicSalary')
     expect(body).not.toHaveProperty('jobTitleId')
+  })
+
+  it('a manager can reassign another employee\'s job title (decision 43)', async () => {
+    mockUser.value = { role: 'manager', employeeId: 'other-employee' }
+    const wrapper = await mountPage(EmployeeEdit)
+    expect(wrapper.find('#emp-job').attributes('disabled')).toBeUndefined()
+    await wrapper.get('#emp-job').setValue(LOWER_TITLE_ID)
+    await submit(wrapper)
+    const body = mockUpdateEmployee.mock.calls[0]![1]
+    expect(body.jobTitleId).toBe(LOWER_TITLE_ID)
+    expect(body).not.toHaveProperty('customPermissions')
+  })
+
+  it('a deputy manager cannot reassign job titles', async () => {
+    mockUser.value = { role: 'vice_manager', employeeId: 'other-employee' }
+    const wrapper = await mountPage(EmployeeEdit)
+    expect(wrapper.find('#emp-job').attributes('disabled')).toBeDefined()
   })
 
   it.each(['admin', 'manager'])('editing yourself as %s locks salary, job title and permissions', async (role) => {
