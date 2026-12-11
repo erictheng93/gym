@@ -169,6 +169,8 @@ services:
 
       # Cron Jobs
       ENABLE_CRON: "${ENABLE_CRON:-true}"
+      # Connections per API process; empty keeps the built-in default of 20
+      DB_MAX_CONNECTIONS: "${DB_MAX_CONNECTIONS:-}"
 
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8056/health"]

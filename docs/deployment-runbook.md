@@ -175,7 +175,39 @@ npx web-push generate-vapid-keys
 
 Before starting this version against an existing Hono database, apply the [database migrations](#database-migrations), including `0011_member_phone_uniqueness.sql`. It normalizes member phone numbers and enforces uniqueness within each gym. If it reports conflicting member codes, verify those records and correct the phone numbers before rerunning. The migration rolls back on a conflict.
 
-### Option 1: Docker Deployment (Recommended)
+### First deployment with Docker Compose (recommended)
+
+This sequence was rehearsed end to end on 2026-12-11 with the production Compose files and an empty volume.
+
+1. In `backend/`, copy `.env.production.example` to `.env` and set at least `DB_PASSWORD`, `APP_DB_PASSWORD`, the five secrets, `MEMBER_APP_URL`, `CORS_ORIGIN` and `TUNNEL_TOKEN`. Compose stops if `APP_DB_PASSWORD` is missing; the API exits if `MEMBER_APP_URL` is missing.
+2. Start the stack. The order is automatic: the database builds its schema from `drizzle/schema/init.sql`, `db-setup` installs the audit triggers and the API's restricted login, then the API starts.
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+   ```
+3. Create the first accounts. Nothing else can create a login on an empty database. Two generated passwords are printed once; change both after signing in.
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps \
+     -e TENANT_NAME='<gym name>' -e TENANT_SLUG=<gym-slug> \
+     -e ADMIN_EMAIL=<gym admin email> -e PLATFORM_EMAIL=<platform operator email> \
+     api node dist/db/create-first-admin.js
+   ```
+4. Check `/health`, sign in as the gym admin, and add job titles in 職位管理 before creating staff.
+
+A first deployment applies no files from `drizzle/migrations/`.
+
+**Later releases.** If the release adds files under `drizzle/migrations/`, apply them as the schema owner before starting the new image; otherwise the API exits and names the missing columns. The production database port is closed, so pipe the file through the container:
+
+```bash
+docker compose exec -T database psql -U gym_nexus -d gym_nexus -v ON_ERROR_STOP=1 < ../drizzle/migrations/<file>.sql
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+`db-setup` runs again on every `up` and refreshes the triggers.
+
+### Option 1: Single container
+
+Without Compose nothing runs `db-setup` for you. Before the first start, and after every release, run `node dist/db/install-audit-triggers.js` from the image as the schema owner with `APP_DB_USER` and `APP_DB_PASSWORD` set, and give the API a `DATABASE_URL` for that restricted login.
+
 
 ```bash
 # Build production image
@@ -468,6 +500,7 @@ Booking idempotency responses are retained for seven days. The hourly cleanup re
   ```
   It creates the platform operator, the gym with its headquarter branch, and the gym's admin, and prints two generated passwords once. Change both after signing in. It refuses to run when any account already exists. The new gym has no job titles; add them in 職位管理 before creating staff.
 - [ ] Installing the triggers takes a brief lock on every audited table, so writes can stall for up to about 5 seconds. If a write transaction is still open, the install times out after 5 seconds and `db:push` fails; nothing is changed, and running it again is safe. Prefer a quiet period.
+- [ ] Capacity reference from the rehearsal (one API process, pool of 20, mixed reads, check-ins and audited writes, on a laptop VM): about 1,200 requests per second, no errors up to 600 concurrent requests, latency rising with queue length once the pool is full. A pool of 50 gave no more throughput, so leave `DB_MAX_CONNECTIONS` at its default unless measurements on the real host say otherwise. Audit rows cost about 0.55 KB each.
 - [ ] During the first production peak after enabling audit logging, record database connections and lock waits from `pg_stat_activity`. For the same interval, use the API logs from both replicas to record request rate, p95 latency, and timeout counts for `POST /api/check-ins` and `POST /api/member/bookings`.
 
 Every successful `bun run db:push` also installs the audit triggers. A fresh volume is initialized from `drizzle/schema/init.sql`, which has no triggers; `db-setup` adds them before the API starts.
