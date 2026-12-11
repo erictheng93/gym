@@ -55,6 +55,8 @@ WORKDIR /app
 
 # Copy built files and production dependencies
 COPY --from=builder --chown=nodejs:nodejs /app/dist ./dist
+# The db-setup service reads this next to its bundle
+COPY --from=builder --chown=nodejs:nodejs /app/src/db/audit-triggers.sql ./dist/db/audit-triggers.sql
 COPY --from=prod-deps --chown=nodejs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nodejs:nodejs /app/package.json ./
 

@@ -272,8 +272,15 @@ jobs:
       - name: Start images and check health
         run: |
           db=postgresql://gym_nexus@localhost:15432/gym_nexus
+          # The deploy path: schema from init.sql, then the image's own setup step.
+          # The API refuses to start in production without the audit triggers.
+          docker run --rm --network host -v "$PWD/drizzle/schema:/schema:ro" postgis/postgis:17-3.4 \
+            psql "$db" -v ON_ERROR_STOP=1 -q -f /schema/init.sql
+          app_password="$(openssl rand -hex 16)"
+          docker run --rm --network host -e DATABASE_URL=$db \
+            -e APP_DB_USER=gym_app -e APP_DB_PASSWORD="$app_password" gym-api:ci node dist/db/install-audit-triggers.js
           # Distinct random secrets: production refuses missing/short/shared JWT secrets (#9)
-          docker run -d --name api --network host -e DATABASE_URL=$db \
+          docker run -d --name api --network host -e DATABASE_URL="postgresql://gym_app:$app_password@localhost:15432/gym_nexus" \
             -e MEMBER_APP_URL=https://members.example.test \
             -e MEMBER_JWT_SECRET="$(openssl rand -hex 32)" \
             -e COACH_JWT_SECRET="$(openssl rand -hex 32)" \

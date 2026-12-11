@@ -42,6 +42,7 @@ import filesRoutes from './routes/files.js';
 import auditLogsRoutes from './routes/audit-logs.js';
 import usersRoutes from './routes/users.js';
 import { initCronJobs } from './cron/index.js';
+import { missingAuditTriggers } from './db/audit-setup.js';
 
 // Member-App routes (Phase 8a)
 import memberOtpRoutes from './routes/member-otp.js';
@@ -328,6 +329,11 @@ const port = Number(process.env.PORT) || 8056;
 
 // Only start server and cron jobs if not in test mode
 if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV === 'production') {
+    // A database built from init.sql has no triggers: without this, nothing is audited and nothing says so.
+    const missing = await missingAuditTriggers();
+    if (missing.length) throw new Error(`Audit triggers are missing on ${missing.length} tables (${missing.slice(0, 5).join(', ')}…). Run the db-setup service first.`);
+  }
   if (process.env.ENABLE_CRON !== 'false') {
     initCronJobs();
   }

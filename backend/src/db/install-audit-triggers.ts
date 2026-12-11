@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import postgres from 'postgres';
 import { connectionString } from './index.js';
 import { AUDITED_TABLES } from './audit-tables.js';
+import { createAppRole } from './audit-setup.js';
 
 const client = postgres(connectionString, { max: 1 });
 try {
@@ -22,6 +23,8 @@ try {
       await tx.unsafe(ddl!.statement);
     }
   });
+  const { APP_DB_USER, APP_DB_PASSWORD } = process.env;
+  if (APP_DB_USER && APP_DB_PASSWORD) await createAppRole(client, APP_DB_USER, APP_DB_PASSWORD);
 } finally {
   await client.end();
 }
