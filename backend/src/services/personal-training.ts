@@ -159,11 +159,13 @@ async function recordAttendance(tx: DbTransaction, session: Session, attended: b
   const charge = attended || deductNoShow;
   if (session.countDeducted !== charge) {
     const owner = and(eq(contracts.id, session.contractId), eq(contracts.memberId, session.memberId), eq(contracts.tenantId, session.tenantId));
-    // A lesson actually taken is charged even if the contract was paused or ended after booking; a no-show charge still needs a valid contract.
+    // A lesson actually taken is charged even if the contract was paused or ended after booking; a no-show charge needs a contract
+    // covering the lesson date that is still ACTIVE or expired after the lesson (decision 54, as group attendance).
     const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status,
       start: contracts.startDate, end: contracts.endDate }).from(contracts).where(owner).for('no key update', { of: contracts });
     if (!contract || contract.remaining === null || contract.status === 'TRANSFERRED' || (charge && ((!attended
-      && (contract.status !== 'ACTIVE' || contract.start > session.sessionDate || contract.end < session.sessionDate))
+      && ((contract.status !== 'ACTIVE' && !(contract.status === 'EXPIRED' && session.sessionDate < localToday(now)))
+        || contract.start > session.sessionDate || contract.end < session.sessionDate))
       || contract.remaining <= await reservedClassCounts(tx, session.contractId, undefined, session.id)))) {
       return failure(400, 'CHARGE_UNAVAILABLE', charge ? '合約已失效或剩餘堂數不足' : '原合約無法退堂');
     }

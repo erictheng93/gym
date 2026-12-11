@@ -176,3 +176,14 @@ it.each([true, false])('keeps a lesson occupied after recording attendance (%s) 
   expect(options.map(s => s.startTime)).not.toContain('09:30');
   expect(await book({ startTime: '09:30', now: atStart })).toMatchObject({ code: 'SLOT_TAKEN' });
 });
+
+it.each([['EXPIRED', true, 1], ['CANCELLED', false, 2]] as const)('closing a past no-show on a %s contract charges: %s', async (status, charged, left) => {
+  await db.update(tenants).set({ settings: { system: { bookingSettings: { deductNoShow: true } } } }).where(eq(tenants.id, context.tenantId));
+  const id = await confirmed();
+  const yesterday = addDays(today, -1);
+  await db.update(ptSessions).set({ sessionDate: yesterday }).where(eq(ptSessions.id, id));
+  await db.update(contracts).set({ status, startDate: addDays(today, -10), endDate: yesterday }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  await db.transaction(tx => closeOverduePtSession(tx, id, now));
+  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, id)))[0]).toMatchObject({ status: 'NO_SHOW', countDeducted: charged });
+  expect(await remaining()).toBe(left);
+});
