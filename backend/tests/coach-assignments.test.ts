@@ -90,6 +90,21 @@ it('rejects employees who are not active coaches of this gym', async () => {
   expect((await request(path(), 'POST', { coachId: SECOND_COACH_ID, role: 'HEAD' })).status).toBe(400);
 });
 
+it.each(['staff', 'vice_manager', 'manager'] as const)('lets a %s who may edit members unassign a coach but not delete the member', async role => {
+  await db.delete(coachMemberAssignments).where(eq(coachMemberAssignments.memberId, TEST_MEMBER_ID));
+  try {
+    await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+    await db.update(employees).set({ customPermissions: { members: { read: true, update: true } } }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+    const assigned = await assign(SECOND_COACH_ID, 'SECONDARY');
+    expect(assigned.status).toBe(201);
+    expect((await request(`${path()}/${(await assigned.json()).data.id}`, 'DELETE')).status).toBe(200);
+    expect((await request(`/api/members/${TEST_MEMBER_ID}`, 'DELETE')).status).toBe(403);
+  } finally {
+    await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+    await setRole('admin');
+  }
+});
+
 it('hides members outside the branch scope and refuses marketing', async () => {
   try {
     await setRole('manager');
