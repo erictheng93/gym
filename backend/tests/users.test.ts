@@ -3,6 +3,19 @@ import { hash, verify } from '@node-rs/argon2';
 import { and, eq, inArray } from 'drizzle-orm';
 import { emailService } from '../src/services/email.js';
 import app from '../src/app.js';
+
+// Lets a test mark one account's login budget as spent without 100 real logins
+const throttled = vi.hoisted(() => ({ userId: null as string | null }));
+vi.mock('../src/middleware/rate-limiter.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/middleware/rate-limiter.js')>();
+  return {
+    ...actual,
+    resolvedLoginLimit: (c: Parameters<typeof actual.resolvedLoginLimit>[0], kind: 'user' | 'member', id: string) =>
+      id === throttled.userId
+        ? c.json({ success: false, error: '登入嘗試過於頻繁，請稍後再試' }, 429)
+        : actual.resolvedLoginLimit(c, kind, id),
+  };
+});
 import { db, users, employees, sessions, branches } from '../src/db/index.js';
 import {
   createTestFixtures,
@@ -1234,6 +1247,31 @@ describe('Users API', () => {
         await db.delete(sessions).where(eq(sessions.userId, data.id));
         await db.delete(sessions).where(eq(sessions.userId, otherUserId));
         await db.delete(users).where(eq(users.id, data.id));
+      }
+    });
+
+    it('skips a throttled account: the other match signs in instead of 429', async () => {
+      const email = 'other-tenant-user@test.test';
+      const localId = '00000000-0000-4000-8000-0000000000d2';
+      await db.insert(users).values({
+        id: localId, email, passwordHash: await hash('LocalPass123!'), role: 'staff',
+        tenantId: TEST_TENANT_ID, isActive: true, emailVerified: true,
+      });
+      const login = (password: string, tenantSlug?: string) => app.request('/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, tenantSlug }),
+      });
+      throttled.userId = localId;
+      try {
+        const res = await login('OtherPass123!');
+        expect(res.status).toBe(200);
+        expect((await res.json()).data.user.id).toBe(otherUserId);
+        // Nothing else verifies: the throttled account's 429 is reported
+        expect((await login('NotThePassword1')).status).toBe(429);
+        expect((await login('OtherPass123!', 'other-gym')).status).toBe(200);
+      } finally {
+        throttled.userId = null;
+        await db.delete(sessions).where(inArray(sessions.userId, [localId, otherUserId]));
+        await db.delete(users).where(eq(users.id, localId));
       }
     });
 
