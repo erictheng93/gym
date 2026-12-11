@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { hash } from '@node-rs/argon2';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, contracts, contractLogs, payments, members, membershipPlans, files, users, sessions, bookings, classSessions, notifications } from '../src/db/index.js';
+import { db, contracts, contractLogs, payments, members, membershipPlans, files, users, sessions, bookings, classSessions, notifications, employees, ptSessions } from '../src/db/index.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { fileService } from '../src/services/files.js';
 import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
@@ -360,6 +360,46 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
         await db.delete(bookings).where(eq(bookings.sessionId, started!.id));
         await db.delete(classSessions).where(eq(classSessions.id, started!.id));
       }
+    });
+
+    describe('PT sessions booked against the contract', () => {
+      const addPt = async (contractId: string, sessionDate: string, startTime: string) => {
+        const [coach] = await db.select().from(employees).where(eq(employees.id, TEST_EMPLOYEE_ID));
+        const coachId = crypto.randomUUID();
+        await db.insert(employees).values({ ...coach!, id: coachId, employeeCode: `PC${coachId.slice(0, 6)}`, email: null, userId: null });
+        const [pt] = await db.insert(ptSessions).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId, memberId: TEST_MEMBER_ID,
+          contractId, sessionDate, startTime, endTime: '23:59', bookedBy: 'MEMBER' }).returning();
+        return pt!;
+      };
+      const cleanup = async (pt: { id: string; coachId: string }) => {
+        await db.delete(notifications).where(eq(notifications.referenceId, pt.id));
+        await db.delete(ptSessions).where(eq(ptSessions.id, pt.id));
+        await db.delete(employees).where(eq(employees.id, pt.coachId));
+      };
+
+      it('refuses while a started BOOKED PT session is not marked yet', async () => {
+        const id = await createContract({ status: 'ACTIVE' });
+        const pt = await addPt(id, today(), '00:00');
+        try {
+          const res = await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken);
+          expect(res.status).toBe(409);
+          expect((await res.json()).error).toBe('合約尚有已開課但未點名的預約，請先完成點名再轉讓');
+          expect((await getContract(id)).status).toBe('ACTIVE');
+        } finally { await cleanup(pt); }
+      });
+
+      it('cancels future BOOKED PT sessions and notifies the member and the coach', async () => {
+        const id = await createContract({ status: 'ACTIVE' });
+        const pt = await addPt(id, addDays(today(), 3), '10:00');
+        try {
+          expect((await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken)).status).toBe(201);
+          const [after] = await db.select().from(ptSessions).where(eq(ptSessions.id, pt.id));
+          expect(after).toMatchObject({ status: 'CANCELLED', cancelReason: '合約已轉讓', cancelledByType: 'STAFF' });
+          const notices = await db.select().from(notifications).where(eq(notifications.referenceId, pt.id));
+          expect(notices.map(n => n.notificationType)).toEqual(['pt_cancelled', 'pt_cancelled']);
+          expect(notices.map(n => n.targetMemberId ?? n.targetEmployeeId).sort()).toEqual([TEST_MEMBER_ID, pt.coachId].sort());
+        } finally { await cleanup(pt); }
+      });
     });
 
     it('records no payment without a fee, and the 0-amount contract reads PAID', async () => {
