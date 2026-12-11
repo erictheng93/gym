@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, expect, it } from 'vitest';
 import { connectionString } from '../src/db/index.js';
-import { createAppRole, missingAuditTriggers } from '../src/db/audit-setup.js';
+import { createAppRole, missingAuditTriggers, missingSchemaColumns } from '../src/db/audit-setup.js';
+import { createFirstAdmin } from '../src/db/first-admin.js';
+import { createTestFixtures } from './helpers.js';
 
 const owner = postgres(connectionString, { max: 1 });
 const role = 'app_' + randomUUID().replaceAll('-', '').slice(0, 12), password = randomUUID();
@@ -18,6 +20,18 @@ afterAll(async () => {
 
 it('reports no missing audit triggers on a prepared database', async () => {
   expect(await missingAuditTriggers()).toEqual([]);
+});
+
+it('finds no schema drift on a prepared database', async () => {
+  expect(await missingSchemaColumns()).toEqual([]);
+});
+
+it('refuses to bootstrap once any account exists', async () => {
+  await createTestFixtures();
+  await expect(createFirstAdmin({ tenantName: 'X', tenantSlug: 'x-gym', adminEmail: 'a@example.com', platformEmail: 'p@example.com' }))
+    .rejects.toThrow(/already exist/);
+  await expect(createFirstAdmin({ tenantName: 'X', tenantSlug: 'x-gym', adminEmail: 'a@example.com', platformEmail: 'a@example.com' }))
+    .rejects.toThrow();
 });
 
 it('gives the API role row access without control over auditing', async () => {
