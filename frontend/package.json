@@ -57,7 +57,7 @@
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
-    "lint-staged": "^16.2.7",
+    "lint-staged": "^17.7.0",
     "nuxt": "^4.7.1",
     "playwright": "^1.65.2",
     "sharp": "^0.35.6",
