@@ -15,6 +15,9 @@ it('classifies every schema table exactly once and installs all row triggers', a
   const installed = await sql`select tgrelid::regclass::text as name from pg_trigger
     where tgfoid = 'audit_row_change()'::regprocedure and tgenabled = 'O' and tgtype = 29`;
   expect(installed.map(t => t.name).sort()).toEqual(Object.keys(AUDITED_TABLES).sort());
+  const truncate = await sql`select tgrelid::regclass::text as name from pg_trigger
+    where tgname = 'audit_truncate' and tgfoid = 'audit_row_change()'::regprocedure and tgenabled = 'O' and tgtype = 32`;
+  expect(truncate.map(t => t.name).sort()).toEqual(Object.keys(AUDITED_TABLES).sort());
 });
 
 it('records direct changes, skips noise and preserves history after branch deletion', async () => {
@@ -24,6 +27,7 @@ it('records direct changes, skips noise and preserves history after branch delet
     await tx`insert into members(id,member_code,full_name,phone,branch_id,tenant_id,join_date,id_number)
       values (${id},${id.slice(0,18)},'A','0912345678',${branch},${tenant},current_date,'A123456789')`;
     await tx`update members set updated_at=clock_timestamp() where id=${id}`;
+    expect(await tx`select id from audit_logs where resource_id=${id} and action='update'`).toHaveLength(0);
     await tx`update members set full_name='B', id_number='B123456789' where id=${id}`;
     await tx`delete from members where id=${id}`;
     await tx`delete from branches where id=${branch}`;
@@ -50,6 +54,8 @@ it('keeps actor attribution and records a redacted password change', async () =>
   await sql.begin(async tx => {
     await tx`select set_config('app.audit',${JSON.stringify({ operationId, actorType: 'staff', userId: id })},true)`;
     await tx`insert into users(id,email,role,password_hash) values (${id},${id},'admin','old')`;
+    await tx`update users set last_login_at=now(), failed_attempts=3, locked_until=now(), updated_at=now() where id=${id}`;
+    expect(await tx`select id from audit_logs where resource_id=${id} and action='update'`).toHaveLength(0);
     await tx`update users set password_hash='new' where id=${id}`;
     await tx`delete from users where id=${id}`;
   });
@@ -250,7 +256,10 @@ it('keeps deleted members restorable when their sensitive field was empty', asyn
     await tx`delete from members where id=${id}`;
     await tx`delete from branches where id=${branch}`;
   });
-  const [row] = await sql`select metadata, old_values from audit_logs where resource_id=${id} and action='delete'`;
-  expect(row!.metadata.redacted ?? []).toEqual([]);
-  expect(row!.old_values).not.toHaveProperty('id_number');
+  const rows = await sql`select metadata, old_values, new_values from audit_logs where resource_id=${id}`;
+  expect(rows).toHaveLength(2);
+  for (const row of rows) {
+    expect(row.metadata.redacted ?? []).toEqual([]);
+    expect({ ...row.old_values, ...row.new_values }).not.toHaveProperty('id_number');
+  }
 });

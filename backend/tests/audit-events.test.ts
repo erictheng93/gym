@@ -9,7 +9,8 @@ import app from '../src/app.js';
 import { auditLogs, db, memberCredentials, users } from '../src/db/index.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, getAuthToken, TEST_BRANCH_ID, TEST_TENANT_ID,
   TEST_MEMBER_ID, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD, TEST_COACH_EMPLOYEE_ID,
-  TEST_COACH_EMAIL, TEST_COACH_PASSWORD, TEST_STAFF_USER_ID } from './helpers.js';
+  TEST_COACH_EMAIL, TEST_COACH_PASSWORD, TEST_STAFF_USER_ID, TEST_COACH_USER_ID } from './helpers.js';
+import { memberJwtService } from '../src/services/member-jwt.js';
 
 const agent = randomUUID();
 const memberPassword = randomUUID();
@@ -130,4 +131,41 @@ it('records payroll export filters and actual row count', async () => {
   expect(res.status).toBe(200);
   expect(await events(path)).toMatchObject([{ action: 'export', resourceType: 'salary_records', branchId: TEST_BRANCH_ID,
     metadata: { count: 0, filters: { period: '2026-12', branchId: TEST_BRANCH_ID } } }]);
+});
+
+it('records a staff password change and a member password reset without the passwords', async () => {
+  const current = 'Aa1!' + randomUUID(), next = 'Bb2!' + randomUUID(), reset = 'Cc3!' + randomUUID();
+  await db.update(users).set({ passwordHash: await hash(current) }).where(eq(users.id, TEST_STAFF_USER_ID));
+  const login = await post('/api/auth/login', { email: 'audit-reset@example.test', password: current });
+  expect(login.status).toBe(200);
+  const change = '/api/auth/change-password';
+  expect((await post(change, { currentPassword: current, newPassword: next },
+    { Authorization: 'Bearer ' + (await login.json()).data.token })).status).toBe(200);
+  const { token, hash: tokenHash } = memberJwtService.generateRecoveryToken(TEST_MEMBER_ID);
+  await db.update(memberCredentials).set({ passwordResetTokenHash: tokenHash, passwordResetExpiresAt: new Date(Date.now() + 60_000) })
+    .where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+  const resetPath = '/api/member/auth/reset-password';
+  expect((await post(resetPath, { token, password: reset, confirmPassword: reset })).status).toBe(200);
+  const rows = [...await events(change), ...await events(resetPath)];
+  expect(rows.find(r => r.action === 'password_change')).toMatchObject({ actorType: 'staff', userId: TEST_STAFF_USER_ID,
+    resourceType: 'users', resourceId: TEST_STAFF_USER_ID, tenantId: TEST_TENANT_ID });
+  expect(rows.find(r => r.action === 'password_reset')).toMatchObject({ actorType: 'member', userId: TEST_MEMBER_ID,
+    resourceType: 'members', resourceId: TEST_MEMBER_ID, tenantId: TEST_TENANT_ID });
+  for (const secret of [current, next, reset, '$argon2']) expect(JSON.stringify(rows)).not.toContain(secret);
+});
+
+it('records a staff sign-in refused with 403 as a failure', async () => {
+  const marker = randomUUID();
+  expect((await post('/api/auth/login', { email: TEST_COACH_EMAIL, password: TEST_COACH_PASSWORD, tenantSlug: 'test-gym' },
+    { 'User-Agent': marker })).status).toBe(403);
+  expect(await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker)))
+    .toMatchObject([{ action: 'login_failed', resourceId: TEST_COACH_USER_ID, tenantId: TEST_TENANT_ID }]);
+});
+
+it('records one failure for a wrong staff password and none for a following malformed request', async () => {
+  const marker = randomUUID(), send = (body: object) => post('/api/auth/login', body, { 'User-Agent': marker });
+  expect((await send({ email: TEST_USER_EMAIL, password: 'IncorrectPassword123' })).status).toBe(401);
+  expect((await send({ email: TEST_USER_EMAIL })).status).toBe(400);
+  expect(await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker)))
+    .toMatchObject([{ action: 'login_failed', resourceId: TEST_USER_ID }]);
 });

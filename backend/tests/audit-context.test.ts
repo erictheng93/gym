@@ -86,7 +86,7 @@ it('attributes a scheduled class closure to its system job', async () => {
     sessionDate: '2020-01-01', startTime: '10:00', endTime: '11:00', maxCapacity: 10 }).returning();
   await runAsSystem('cron:class-attendance', () => closeOverdueClasses(new Date('2020-01-02T00:00:00Z')));
   const [row] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, session!.id), eq(auditLogs.action, 'update')));
-  expect(row).toMatchObject({ actorType: 'system', metadata: { source: 'cron:class-attendance' } });
+  expect(row).toMatchObject({ actorType: 'system', ipAddress: null, requestPath: null, metadata: { source: 'cron:class-attendance' } });
 });
 
 it('groups a payment and its contract recalculation under the staff request', async () => {
