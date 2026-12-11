@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { db, auditLogs, contracts, contractLogs, classSessions, members, leads, payments, bookings } from '../src/db/index.js';
+import { db, auditLogs, branches, contracts, contractLogs, classSessions, members, leads, payments, bookings } from '../src/db/index.js';
 import {
   authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken,
   TEST_SESSION_ID, TEST_CONTRACT_ID as contractId, TEST_MEMBER_ID as memberId, TEST_BRANCH_ID as branchId, TEST_TENANT_ID, TEST_USER_ID
@@ -43,6 +43,9 @@ it('allows one concurrent revert and records its actor, operation and reason', a
     { operationId: body.operationId, actorType: 'staff', userId: TEST_USER_ID, metadata: { reason: '登錄錯誤' } }]);
   expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].fullName).toBe('舊名');
   expect((await (await authRequest(base + id, { token })).json()).operation.reverted).toBe(true);
+  const again = await revert(id);
+  expect(again.status).toBe(409);
+  expect(await again.json()).toMatchObject({ error: '這次操作已被還原' });
   expect((await revert(body.operationId)).status).toBe(400);
 });
 
@@ -72,9 +75,16 @@ it('voids a manual income without refunding, cancelling the contract or changing
   await db.update(contracts).set({ status: 'ACTIVE', paidAmount: '0', paymentStatus: 'UNPAID' }).where(eq(contracts.id, contractId));
   await db.insert(bookings).values({ sessionId: TEST_SESSION_ID, memberId, contractId });
   const before = await db.select().from(bookings).where(eq(bookings.contractId, contractId));
+  const revenue = async () => [
+    (await (await authRequest('/api/reports/revenue?branchId=' + branchId, { token })).json()).data.total,
+    (await (await authRequest('/api/dashboard/overview?branchId=' + branchId, { token })).json()).data.revenue.thisMonth,
+  ];
+  const initial = await revenue();
   const marker = randomUUID();
   expect((await post('/api/payments', { contractId, memberId, branchId, amount: 125, paymentType: 'INCOME', paymentMethod: 'CASH' }, marker)).status).toBe(201);
+  expect(await revenue()).toEqual(initial.map(total => total + 125));
   expect((await revert(await markedOperation(marker))).status).toBe(200);
+  expect(await revenue()).toEqual(initial);
   expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toMatchObject([{ type: 'INCOME', status: 'VOIDED' }]);
   expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0]).toMatchObject({ status: 'ACTIVE', paidAmount: '0.00', paymentStatus: 'UNPAID' });
   expect(await db.select().from(bookings).where(eq(bookings.contractId, contractId))).toEqual(before);
@@ -138,4 +148,26 @@ it('keeps a capacity change visible and directs corrections to class editing', a
   const response = await revert(id);
   expect(response.status).toBe(400);
   expect(await response.json()).toMatchObject({ error: reason });
+});
+
+it('restores nothing when a deleted row references a parent that no longer exists', async () => {
+  const [gone] = await db.insert(branches).values({ name: 'gone', code: 'gone', tenantId: TEST_TENANT_ID }).returning();
+  const ids = (await db.insert(leads).values([{ branchId, fullName: 'kept' }, { branchId: gone.id, fullName: 'orphan' }]).returning()).map(l => l.id);
+  await db.delete(leads).where(inArray(leads.id, ids));
+  const id = await lastOperation(ids[1], 'delete');
+  expect(await lastOperation(ids[0], 'delete')).toBe(id);
+  await db.delete(branches).where(eq(branches.id, gone.id));
+  expect((await revert(id)).status).toBe(409);
+  expect(await db.select().from(leads).where(inArray(leads.id, ids))).toEqual([]);
+  expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, id))).toHaveLength(0);
+});
+
+it('refuses to revert a contract cancellation and gives the reason', async () => {
+  const marker = randomUUID();
+  expect((await post('/api/contracts/' + contractId + '/cancel', { reason: '測試取消' }, marker)).status).toBe(200);
+  const id = await markedOperation(marker);
+  const response = await revert(id);
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toEqual(expect.stringMatching(/\S/));
+  expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0].status).toBe('CANCELLED');
 });
