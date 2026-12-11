@@ -161,7 +161,8 @@ async function seed(tx: DbTransaction) {
     const jobLevel = emp.jobTitle.level ?? 0;
 
     // 如果不是管理員，建立新的 user 帳號
-    if (!userId && jobLevel >= 40) {
+    // Front desk (level 30) gets its own staff123 login: front desk and managers are separate accounts (decision 62)
+    if (!userId && jobLevel >= 30) {
       let passwordHash = staffPasswordHash;
       if (jobLevel >= 80) passwordHash = managerPasswordHash;
       else if (jobLevel >= 40) passwordHash = coachPasswordHash;
@@ -370,6 +371,7 @@ async function seed(tx: DbTransaction) {
   console.log('  🏪 台北店長: manager.taipei@gym.com / manager123');
   console.log('  🏪 台中店長: manager.taichung@gym.com / manager123');
   console.log('  💪 教練: coach.chen@gym.com / coach123');
+  console.log('  🛎️ 櫃檯: frontdesk@gym.com / staff123');
   console.log();
   console.log('【Member App - 會員 App】');
   console.log('  🏋️ 會員: member1@example.com / member123');
