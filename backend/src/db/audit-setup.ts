@@ -1,6 +1,7 @@
-import { sql } from 'drizzle-orm';
+import { getTableColumns, getTableName, is, sql, Table } from 'drizzle-orm';
 import type postgres from 'postgres';
 import { db } from './index.js';
+import * as schema from './schema.js';
 import { AUDITED_TABLES } from './audit-tables.js';
 
 /** Row access only: the API's login must not be able to disable audit triggers or rewrite audit_logs. */
@@ -29,4 +30,13 @@ export async function missingAuditTriggers() {
       or (t.tgname = 'audit_immutable' and c.relname = 'audit_logs'))`);
   const installed = new Set(rows.map(r => r.name));
   return [...Object.keys(AUDITED_TABLES), 'audit_logs'].filter(table => !installed.has(table));
+}
+
+/** Columns the code expects that the database lacks: a schema change deployed without its migration. */
+export async function missingSchemaColumns() {
+  const rows = await db.execute<{ name: string }>(sql`select table_name || '.' || column_name as name
+    from information_schema.columns where table_schema = 'public'`);
+  const present = new Set(rows.map(r => r.name));
+  return Object.values(schema).filter(t => is(t, Table)).flatMap(table =>
+    Object.values(getTableColumns(table)).map(column => getTableName(table) + '.' + column.name)).filter(name => !present.has(name));
 }

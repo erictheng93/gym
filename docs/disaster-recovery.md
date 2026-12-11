@@ -281,6 +281,11 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 gunzip -c latest.dump.gz | docker compose exec -T database \
   pg_restore -U gym_nexus -d gym_nexus -c
 
+# The dump carries the audit triggers and the immutability trigger. pg_restore reports ignored
+# errors for objects that -c could not drop on a fresh schema, and for grants to the API's role
+# if that role does not exist yet; the db-setup service (run by `up -d`) recreates the role and grants.
+# Rehearsed 2026-12-11: row counts, 54 audit triggers and audit_logs immutability were intact after restore.
+
 # 8. Run migrations to ensure schema is current
 # Follow deployment-runbook.md#database-migrations against the restored database.
 

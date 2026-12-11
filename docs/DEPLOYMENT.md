@@ -95,6 +95,12 @@ nano .env
 # 啟動服務（db-setup 會先安裝稽核觸發器與受限帳號，完成後 API 才啟動）
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
+# 首次部署：建立第一組帳號（平臺管理員、場館、場館管理員）。密碼只顯示一次
+docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps \
+  -e TENANT_NAME='<場館名稱>' -e TENANT_SLUG=<gym-slug> \
+  -e ADMIN_EMAIL=<場館管理員信箱> -e PLATFORM_EMAIL=<平臺管理員信箱> \
+  api node dist/db/create-first-admin.js
+
 # 檢查狀態
 docker compose ps
 docker compose logs -f api

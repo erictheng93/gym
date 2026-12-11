@@ -42,7 +42,7 @@ import filesRoutes from './routes/files.js';
 import auditLogsRoutes from './routes/audit-logs.js';
 import usersRoutes from './routes/users.js';
 import { initCronJobs } from './cron/index.js';
-import { missingAuditTriggers } from './db/audit-setup.js';
+import { missingAuditTriggers, missingSchemaColumns } from './db/audit-setup.js';
 
 // Member-App routes (Phase 8a)
 import memberOtpRoutes from './routes/member-otp.js';
@@ -332,6 +332,8 @@ if (process.env.NODE_ENV !== 'test') {
   if (process.env.NODE_ENV === 'production') {
     // A database built from init.sql has no triggers: without this, nothing is audited and nothing says so.
     const missing = await missingAuditTriggers();
+    const columns = await missingSchemaColumns();
+    if (columns.length) throw new Error(`The database is behind the code: ${columns.length} columns are missing (${columns.slice(0, 5).join(', ')}…). Apply the pending files in drizzle/migrations first.`);
     if (missing.length) throw new Error(`Audit triggers are missing on ${missing.length} tables (${missing.slice(0, 5).join(', ')}…). Run the db-setup service first.`);
   }
   if (process.env.ENABLE_CRON !== 'false') {

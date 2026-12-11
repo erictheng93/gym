@@ -456,7 +456,15 @@ Booking idempotency responses are retained for seven days. The hourly cleanup re
 
 - [ ] The Compose `db-setup` service installs the audit triggers and the API's restricted database login on every `docker compose up`; it is safe to repeat. Outside Compose, run `bun run postdb:push` from `backend/` as the schema owner, with `APP_DB_USER` and `APP_DB_PASSWORD` set to create that login.
 - [ ] Set `APP_DB_PASSWORD` in the production `.env`; `docker-compose.prod.yml` refuses to start without it. In production the API connects as `APP_DB_USER` (default `gym_app`), which can read and write rows but cannot disable triggers or change `audit_logs`. `DB_USER` owns the schema and is used only by `db-setup` and manual migrations.
-- [ ] In production the API refuses to start while any audit trigger is missing, and names the tables.
+- [ ] In production the API refuses to start while any audit trigger is missing, or while the database lacks a column the code expects (a schema change deployed without its file from `drizzle/migrations/`). The error names what is missing.
+- [ ] First deployment only: create the first accounts. The seed script refuses to run in production, and no API can create the first login.
+  ```bash
+  docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps \
+    -e TENANT_NAME='<gym name>' -e TENANT_SLUG=<gym-slug> \
+    -e ADMIN_EMAIL=<gym admin email> -e PLATFORM_EMAIL=<platform operator email> \
+    api node dist/db/create-first-admin.js
+  ```
+  It creates the platform operator, the gym with its headquarter branch, and the gym's admin, and prints two generated passwords once. Change both after signing in. It refuses to run when any account already exists. The new gym has no job titles; add them in 職位管理 before creating staff.
 - [ ] Installing the triggers takes a brief lock on every audited table, so writes can stall for up to about 5 seconds. If a write transaction is still open, the install times out after 5 seconds and `db:push` fails; nothing is changed, and running it again is safe. Prefer a quiet period.
 - [ ] During the first production peak after enabling audit logging, record database connections and lock waits from `pg_stat_activity`. For the same interval, use the API logs from both replicas to record request rate, p95 latency, and timeout counts for `POST /api/check-ins` and `POST /api/member/bookings`.
 
