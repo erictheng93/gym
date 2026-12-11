@@ -7,10 +7,10 @@ import { createFirstAdmin } from '../src/db/first-admin.js';
 import { createTestFixtures } from './helpers.js';
 
 const owner = postgres(connectionString, { max: 1 });
-const role = 'app_' + randomUUID().replaceAll('-', '').slice(0, 12), password = randomUUID();
+const role = 'app_' + randomUUID().replaceAll('-', '').slice(0, 12), password = randomUUID() + "$$'#/?@%";
 const url = new URL(connectionString);
 url.username = role;
-url.password = password;
+url.password = encodeURIComponent(password);
 const app = postgres(url.href, { max: 1 });
 afterAll(async () => {
   await app.end();
