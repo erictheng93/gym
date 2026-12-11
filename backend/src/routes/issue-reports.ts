@@ -2,11 +2,12 @@ import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, issueReports, issueStatusLogs, employees, members, branches, notifications, ISSUE_STATUS } from '../db/index.js';
+import { db, issueReports, issueStatusLogs, employees, jobTitles, members, branches, notifications, ISSUE_STATUS } from '../db/index.js';
 import { eq, and, inArray, asc, desc, count } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { pushService } from '../services/push.js';
+import { isCoachJobTitle } from '../services/coach-jwt.js';
 
 // Staff side of member issue reports (decision 26): list, read, move through statuses, assign and reply.
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -15,7 +16,14 @@ app.use('*', requireAuth);
 app.use('*', requireTenant);
 app.use('*', requireRole('admin', 'manager'));
 
-const STATUS_LABELS: Record<typeof ISSUE_STATUS[number], string> = { SUBMITTED: '已提交', IN_PROGRESS: '處理中', RESOLVED: '已解決', CLOSED: '已關閉' };
+type IssueStatus = typeof ISSUE_STATUS[number];
+const STATUS_LABELS: Record<IssueStatus, string> = { SUBMITTED: '已提交', IN_PROGRESS: '處理中', RESOLVED: '已解決', CLOSED: '已關閉' };
+const NEXT_STATUSES: Record<IssueStatus, IssueStatus[]> = {
+  SUBMITTED: ['IN_PROGRESS', 'RESOLVED', 'CLOSED'],
+  IN_PROGRESS: ['RESOLVED', 'CLOSED'],
+  RESOLVED: ['IN_PROGRESS', 'CLOSED'],
+  CLOSED: [],
+};
 
 const listSchema = z.object({
   status: z.enum(ISSUE_STATUS).optional(),
@@ -92,9 +100,10 @@ app.patch('/:id', zValidator('json', updateSchema), async (c) => {
   if (!z.string().uuid().safeParse(id).success || branchIds.length === 0) return notFound();
 
   if (data.assignedTo) {
-    const [emp] = await db.select({ id: employees.id }).from(employees)
-      .where(and(eq(employees.id, data.assignedTo), inArray(employees.branchId, branchIds))).limit(1);
-    if (!emp) return c.json({ success: false, error: '無效的處理人員' }, 400);
+    const [emp] = await db.select({ title: jobTitles.code }).from(employees)
+      .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+      .where(and(eq(employees.id, data.assignedTo), inArray(employees.branchId, branchIds), eq(employees.status, 'ACTIVE'))).limit(1);
+    if (!emp || isCoachJobTitle(emp.title)) return c.json({ success: false, error: '無效的處理人員' }, 400);
   }
 
   const now = new Date();
@@ -103,11 +112,18 @@ app.patch('/:id', zValidator('json', updateSchema), async (c) => {
       .where(and(eq(issueReports.id, id), inArray(issueReports.branchId, branchIds))).for('update').limit(1);
     if (!before) return null;
     const statusChanged = data.status !== undefined && data.status !== before.status;
+    const current = before.status ?? 'SUBMITTED';
+    if (statusChanged && !NEXT_STATUSES[current].includes(data.status!)) {
+      return { error: current === 'CLOSED' ? '已關閉的問題回報無法變更狀態'
+        : `無法從${STATUS_LABELS[current]}改為${STATUS_LABELS[data.status!]}` } as const;
+    }
     const [row] = await tx.update(issueReports).set({
       ...(data.status !== undefined ? { status: data.status } : {}),
       ...(data.assignedTo !== undefined ? { assignedTo: data.assignedTo } : {}),
       ...(data.resolution !== undefined ? { resolution: data.resolution } : {}),
-      ...(statusChanged && (data.status === 'RESOLVED' || data.status === 'CLOSED') ? { resolvedAt: now } : {}),
+      // Closing a resolved report keeps when it was resolved; reopening clears it.
+      ...(statusChanged && (data.status === 'RESOLVED' || (data.status === 'CLOSED' && before.status !== 'RESOLVED')) ? { resolvedAt: now } : {}),
+      ...(statusChanged && data.status === 'IN_PROGRESS' ? { resolvedAt: null } : {}),
       updatedAt: now,
     }).where(eq(issueReports.id, id)).returning({ id: issueReports.id, status: issueReports.status, assignedTo: issueReports.assignedTo, resolution: issueReports.resolution });
     if (statusChanged || data.reply) {
@@ -133,6 +149,7 @@ app.patch('/:id', zValidator('json', updateSchema), async (c) => {
   });
 
   if (!result) return notFound();
+  if ('error' in result) return c.json({ success: false, error: result.error }, 400);
   if (result.notice) {
     try {
       await pushService.sendToMember(result.memberId, { title: result.notice.title, body: result.notice.message, data: { url: `/profile/issues/${id}` } });

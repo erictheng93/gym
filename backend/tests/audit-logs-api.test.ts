@@ -1,11 +1,12 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { auditLogs, db, users, payments } from '../src/db/index.js';
+import { auditLogs, branches, db, employees, users, payments } from '../src/db/index.js';
+import { recordAuthentication } from '../src/services/audit-context.js';
 import { createStaffSession } from '../src/auth/staff-session.js';
 import {
   authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken, TEST_TENANT_ID as tenantId,
-  TEST_CONTRACT_ID, TEST_MEMBER_ID, TEST_EMPLOYEE_ID, TEST_BRANCH_ID as branchId, TEST_TENANT_B_ID
+  TEST_CONTRACT_ID, TEST_MEMBER_ID, TEST_EMPLOYEE_ID, TEST_BRANCH_ID as branchId, TEST_TENANT_B_ID, TEST_JOB_TITLE_ID
 } from './helpers.js';
 
 const base = '/api/audit-logs';
@@ -164,4 +165,35 @@ it('defaults to the last 30 days and caps the date range at 92 days', async () =
   await operation([{ resourceId: id, createdAt: new Date(now - 31 * 86400000) }]);
   expect((await (await page(admin, '&resourceId=' + id)).json()).data).toMatchObject([{ operationId: recent }]);
   expect((await page(admin, '&from=2026-01-01&to=2026-04-03')).status).toBe(400);
+});
+
+it('limits a manager to account changes and sign-ins of their own branch staff', async () => {
+  const otherBranch = randomUUID(), otherEmployee = randomUUID();
+  await db.insert(branches).values({ id: otherBranch, name: 'Other', code: otherBranch.slice(0, 8), tenantId });
+  await db.insert(employees).values({ id: otherEmployee, fullName: 'Other', branchId: otherBranch, jobTitleId: TEST_JOB_TITLE_ID,
+    employeeCode: otherBranch.slice(0, 8), employmentType: 'FULL_TIME', hireDate: '2026-01-01', tenantId });
+  const accounts = [];
+  for (const employeeId of [TEST_EMPLOYEE_ID, otherEmployee, null]) accounts.push(...await db.insert(users)
+    .values({ email: randomUUID() + '@test.test', role: 'staff', tenantId, employeeId }).returning({ id: users.id }));
+  try {
+    const visible = async (token: string, id: string) => {
+      const ops = (await (await authRequest(base + '?resourceType=users&resourceId=' + id, { token })).json()).data;
+      const details = await Promise.all(ops.map(async (o: { operationId: string }) => (await detail(token, o.operationId)).status));
+      return details.length > 0 && details.every(status => status === 200);
+    };
+    for (const { id } of accounts) {
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, id));
+      await recordAuthentication('login', 'users', { id, tenantId });
+    }
+    const rows = await db.select().from(auditLogs).where(eq(auditLogs.resourceId, accounts[0].id));
+    expect(rows.map(r => [r.action, r.branchId]).sort()).toEqual([['create', branchId], ['login', branchId], ['update', branchId]]);
+    expect(await Promise.all(accounts.map(({ id }) => visible(manager, id)))).toEqual([true, false, false]);
+    expect(await Promise.all(accounts.map(({ id }) => visible(admin, id)))).toEqual([true, true, true]);
+    const [signIn] = (await db.select().from(auditLogs).where(eq(auditLogs.resourceId, accounts[1].id))).filter(r => r.action === 'login');
+    expect([signIn.branchId, (await detail(manager, signIn.operationId!)).status]).toEqual([otherBranch, 404]);
+  } finally {
+    await db.delete(users).where(inArray(users.id, accounts.map(a => a.id)));
+    await db.delete(employees).where(eq(employees.id, otherEmployee));
+    await db.delete(branches).where(eq(branches.id, otherBranch));
+  }
 });

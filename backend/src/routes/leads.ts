@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { db, leads, leadActivities, campaigns, branches, employees, members } from '../db/index.js';
 import { diffLeadChanges, type LeadActivityDraft } from '../services/lead-activity.js';
 import { eq, and, sql, desc, ilike, or, inArray, isNull } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -43,6 +44,8 @@ const updateLeadSchema = leadFieldsSchema.partial();
 
 class AlreadyConvertedError extends Error {}
 
+const existingMembers = alias(members, 'existing_members');
+
 const COUNT_SELECT = { count: sql<number>`count(*)` };
 
 const LEAD_SELECT = {
@@ -64,6 +67,7 @@ const LEAD_SELECT = {
   convertedMemberId: leads.convertedMemberId,
   convertedAt: leads.convertedAt,
   campaignId: leads.campaignId,
+  memberId: leads.memberId,
 };
 
 const LEAD_RETURNING = LEAD_SELECT;
@@ -94,6 +98,11 @@ const LEAD_BY_ID_SELECT = {
     id: members.id,
     fullName: members.fullName,
     memberCode: members.memberCode,
+  },
+  existingMember: {
+    id: existingMembers.id,
+    fullName: existingMembers.fullName,
+    memberCode: existingMembers.memberCode,
   },
 };
 
@@ -270,6 +279,7 @@ app.get('/:id', async (c) => {
     .leftJoin(branches, eq(leads.branchId, branches.id))
     .leftJoin(employees, and(eq(leads.assignedToId, employees.id), inArray(employees.branchId, branchIds)))
     .leftJoin(members, and(eq(leads.convertedMemberId, members.id), inArray(members.branchId, branchIds)))
+    .leftJoin(existingMembers, and(eq(leads.memberId, existingMembers.id), inArray(existingMembers.branchId, branchIds)))
     .where(and(eq(leads.id, id), branchCondition))
     .limit(1);
 
@@ -292,6 +302,7 @@ app.get('/:id', async (c) => {
       branch: result.branch,
       assignedTo: result.assignedTo,
       convertedMember: result.convertedMember,
+      existingMember: result.existingMember,
       activities: activities.map(toActivityItem),
     },
   });
@@ -428,6 +439,10 @@ app.post('/:id/convert', async (c) => {
   // read and write; the legacy `lead_status` column is only kept in sync below.
   if (lead.status === 'CONVERTED' || lead.convertedMemberId) {
     return c.json({ success: false, error: '此潛在客戶已轉換' }, 400);
+  }
+  if (lead.memberId) {
+    const [existing] = await db.select({ memberCode: members.memberCode }).from(members).where(eq(members.id, lead.memberId)).limit(1);
+    return c.json({ success: false, error: `此潛在客戶已是既有會員（${existing?.memberCode ?? ''}），無須轉換` }, 400);
   }
 
   const parsedPhone = z.literal('').or(contactPhoneSchema).safeParse(lead.phone ?? '');

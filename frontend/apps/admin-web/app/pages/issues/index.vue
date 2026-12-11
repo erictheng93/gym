@@ -6,10 +6,15 @@ definePageMeta({ middleware: 'auth' })
 const { list, get, update } = useIssueReports()
 const { branches, fetchBranches } = useBranches()
 const { fetchAllEmployees } = useEmployees()
+const { jobTitles, fetchJobTitles } = useJobTitles()
 const toast = useToast()
 const statusLabels: Record<IssueStatus, string> = { SUBMITTED: '已提交', IN_PROGRESS: '處理中', RESOLVED: '已解決', CLOSED: '已關閉' }
 // CLOSED stays in the data model but the back office does not offer it (decision 26).
 const statusOptions = ['SUBMITTED', 'IN_PROGRESS', 'RESOLVED'] as const
+// Mirrors the PATCH transition table in backend/src/routes/issue-reports.ts.
+const nextStatuses: Record<IssueStatus, IssueStatus[]> = { SUBMITTED: ['IN_PROGRESS', 'RESOLVED', 'CLOSED'], IN_PROGRESS: ['RESOLVED', 'CLOSED'], RESOLVED: ['IN_PROGRESS', 'CLOSED'], CLOSED: [] }
+// Same codes as COACH_JOB_TITLES in backend/src/services/coach-jwt.ts: coaches cannot handle issue reports.
+const coachTitleCodes = ['COACH', 'SRCOACH']
 const statusBadge: Record<IssueStatus, string> = { SUBMITTED: 'badge-warning', IN_PROGRESS: 'badge-accent', RESOLVED: 'badge-success', CLOSED: '' }
 const typeLabels = { EQUIPMENT: '器材問題', SERVICE: '服務問題', SUGGESTION: '建議', COMPLAINT: '投訴' }
 const filters = reactive({ status: '', branchId: '' })
@@ -18,7 +23,7 @@ const page = ref(1)
 const pages = ref(1)
 const loading = ref(true)
 const error = ref('')
-const employees = ref<{ id: string; fullName: string; branchId: string | null }[]>([])
+const employees = ref<{ id: string; fullName: string; branchId: string | null; jobTitleId: string | null }[]>([])
 let queryVersion = 0
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-TW', { dateStyle: 'short', timeStyle: 'short' })
 
@@ -39,13 +44,15 @@ async function load() {
 }
 watch(filters, () => { if (page.value === 1) load(); else page.value = 1 })
 watch(page, load)
-onMounted(async () => { fetchBranches(); load(); employees.value = await fetchAllEmployees() })
+onMounted(async () => { fetchBranches(); fetchJobTitles(); load(); employees.value = await fetchAllEmployees() })
 
 const selected = ref<IssueReportDetail | null>(null)
 const form = reactive({ status: '' as IssueStatus | '', assignedTo: '', reply: '' })
 const saving = ref(false)
 const panel = ref<HTMLElement | null>(null)
-const assignees = computed(() => employees.value.filter(e => e.branchId === selected.value?.branch.id))
+const coachTitleIds = computed(() => new Set(jobTitles.value.filter(t => coachTitleCodes.includes(t.code)).map(t => t.id)))
+const assignees = computed(() => employees.value.filter(e => e.branchId === selected.value?.branch.id && !coachTitleIds.value.has(e.jobTitleId ?? '')))
+const panelStatusOptions = computed(() => statusOptions.filter(s => s === selected.value?.status || nextStatuses[selected.value?.status ?? 'CLOSED'].includes(s)))
 
 async function open(id: string) {
   try {
@@ -141,7 +148,7 @@ async function submit() {
           <label class="field"><span class="field__label">狀態</span>
             <select v-model="form.status" class="select" aria-label="處理狀態">
               <option v-if="!statusOptions.includes(form.status as never)" :value="form.status" disabled>{{ statusLabels[form.status as IssueStatus] }}</option>
-              <option v-for="s in statusOptions" :key="s" :value="s">{{ statusLabels[s] }}</option>
+              <option v-for="s in panelStatusOptions" :key="s" :value="s">{{ statusLabels[s] }}</option>
             </select>
           </label>
           <label class="field"><span class="field__label">負責人</span>

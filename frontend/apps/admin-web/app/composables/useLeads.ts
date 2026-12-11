@@ -55,10 +55,14 @@ export interface Lead {
   expectedBudget: string | null
   convertedMemberId: string | null
   convertedAt: string | null
+  /** the existing member who raised this lead from the member app */
+  memberId?: string | null
   branch?: { id: string; name: string } | null
   assignedTo?: { id: string; fullName: string } | null
   /** only on GET /api/leads/:id */
   convertedMember?: { id: string; fullName: string; memberCode: string } | null
+  /** only on GET /api/leads/:id */
+  existingMember?: { id: string; fullName: string; memberCode: string } | null
   /** only on GET /api/leads/:id; may be absent on older backends */
   activities?: LeadActivityItem[]
 }

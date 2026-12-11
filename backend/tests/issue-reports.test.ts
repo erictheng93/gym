@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
-import { branches, db, issueReports, issueStatusLogs, notifications, users } from '../src/db/index.js';
+import { branches, db, employees, issueReports, issueStatusLogs, jobTitles, notifications, users } from '../src/db/index.js';
 import { pushService } from '../src/services/push.js';
 import { cleanupTestFixtures, createAuthClient, createTestFixtures, getAuthToken, memberAuthRequest,
-  TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID } from './helpers.js';
+  TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID } from './helpers.js';
 
 const OTHER_BRANCH_ID = '00000000-0000-4000-8000-0000000000c1';
+const COACH_TITLE_ID = '00000000-0000-4000-8000-0000000000c2';
+const STAFF_IDS = { other: '00000000-0000-4000-8000-0000000000c3', resigned: '00000000-0000-4000-8000-0000000000c4',
+  coach: '00000000-0000-4000-8000-0000000000c5', valid: '00000000-0000-4000-8000-0000000000c6' };
 const path = '/api/issue-reports';
 let api: ReturnType<typeof createAuthClient>;
 let ownId: string;
@@ -18,6 +21,15 @@ beforeAll(async () => {
   await createTestFixtures();
   await db.insert(branches).values({ id: OTHER_BRANCH_ID, name: '第二分店', code: 'TST002', type: 'BRANCH', tenantId: TEST_TENANT_ID, status: 'published' })
     .onConflictDoNothing();
+  await db.insert(jobTitles).values({ id: COACH_TITLE_ID, name: '教練', code: 'COACH', tenantId: TEST_TENANT_ID }).onConflictDoNothing();
+  const staff = { jobTitleId: TEST_JOB_TITLE_ID, branchId: TEST_BRANCH_ID, status: 'ACTIVE' as const, employmentType: 'FULL_TIME' as const,
+    hireDate: '2030-01-01', tenantId: TEST_TENANT_ID };
+  await db.insert(employees).values([
+    { ...staff, id: STAFF_IDS.other, employeeCode: 'ISS01', fullName: '他店員工', branchId: OTHER_BRANCH_ID },
+    { ...staff, id: STAFF_IDS.resigned, employeeCode: 'ISS02', fullName: '離職員工', status: 'RESIGNED' },
+    { ...staff, id: STAFF_IDS.coach, employeeCode: 'ISS03', fullName: '本店教練', jobTitleId: COACH_TITLE_ID },
+    { ...staff, id: STAFF_IDS.valid, employeeCode: 'ISS04', fullName: '本店櫃台' },
+  ]).onConflictDoNothing();
   api = createAuthClient(await getAuthToken());
   const base = { memberId: TEST_MEMBER_ID, type: 'EQUIPMENT' as const, content: '跑步機螢幕沒有反應，請協助處理' };
   const rows = await db.insert(issueReports).values([
@@ -32,6 +44,8 @@ beforeEach(() => { vi.restoreAllMocks(); });
 afterAll(async () => {
   await db.delete(notifications).where(inArray(notifications.referenceId, [ownId, otherId]));
   await db.delete(issueReports).where(inArray(issueReports.id, [ownId, otherId]));
+  await db.delete(employees).where(inArray(employees.id, Object.values(STAFF_IDS)));
+  await db.delete(jobTitles).where(eq(jobTitles.id, COACH_TITLE_ID));
   await db.delete(branches).where(eq(branches.id, OTHER_BRANCH_ID));
   await setRole('admin');
   await cleanupTestFixtures();
@@ -113,4 +127,45 @@ it('rejects an empty or too long reply', async () => {
   await setRole('manager');
   expect((await api.patch(`${path}/${ownId}`, { reply: '' })).status).toBe(400);
   expect((await api.patch(`${path}/${ownId}`, { reply: 'x'.repeat(2001) })).status).toBe(400);
+});
+
+it('assigns only an active, non-coach employee of the manager\'s branch', async () => {
+  await setRole('manager');
+  for (const bad of [STAFF_IDS.other, STAFF_IDS.resigned, STAFF_IDS.coach]) {
+    const res = await api.patch(`${path}/${ownId}`, { assignedTo: bad });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('無效的處理人員');
+  }
+  expect((await api.patch(`${path}/${ownId}`, { assignedTo: STAFF_IDS.valid })).status).toBe(200);
+  const [row] = await db.select({ assignedTo: issueReports.assignedTo }).from(issueReports).where(eq(issueReports.id, ownId));
+  expect(row!.assignedTo).toBe(STAFF_IDS.valid);
+});
+
+it('clears resolvedAt on reopen, keeps it when closing, and refuses to leave CLOSED', async () => {
+  await setRole('manager');
+  vi.spyOn(pushService, 'sendToMember').mockResolvedValue(1);
+  const read = async () => (await db.select().from(issueReports).where(eq(issueReports.id, ownId)))[0]!;
+  expect((await read()).resolvedAt).not.toBeNull();
+  expect((await api.patch(`${path}/${ownId}`, { status: 'IN_PROGRESS' })).status).toBe(200);
+  expect(await read()).toMatchObject({ status: 'IN_PROGRESS', resolvedAt: null });
+  expect((await api.patch(`${path}/${ownId}`, { status: 'RESOLVED' })).status).toBe(200);
+  const resolvedAt = (await read()).resolvedAt;
+  expect(resolvedAt).not.toBeNull();
+  expect((await api.patch(`${path}/${ownId}`, { status: 'CLOSED' })).status).toBe(200);
+  expect(await read()).toMatchObject({ status: 'CLOSED', resolvedAt });
+
+  const before = await read();
+  const res = await api.patch(`${path}/${ownId}`, { status: 'SUBMITTED' });
+  expect(res.status).toBe(400);
+  expect((await res.json()).error).toBe('已關閉的問題回報無法變更狀態');
+  expect(await read()).toEqual(before);
+  expect((await api.patch(`${path}/${ownId}`, { status: 'CLOSED', reply: '已結案' })).status).toBe(200);
+});
+
+it('refuses a move the transition table does not allow', async () => {
+  await setRole('manager');
+  await db.update(issueReports).set({ status: 'IN_PROGRESS' }).where(eq(issueReports.id, ownId));
+  const res = await api.patch(`${path}/${ownId}`, { status: 'SUBMITTED' });
+  expect(res.status).toBe(400);
+  expect((await res.json()).error).toBe('無法從處理中改為已提交');
 });

@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { and, desc, eq, gte, isNull } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { attendances } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
 
@@ -13,13 +13,15 @@ type Success = { ok: true; record: typeof attendances.$inferSelect };
 const gpsText = (gps?: Gps) => gps ? `${gps.latitude},${gps.longitude}` : null;
 const validIp = (ip: string | null) => ip && isIP(ip) ? ip : null;
 // A record left open for more than a day (forgot to check out) does not block a new one.
-const openSince = () => new Date(Date.now() - 24 * 60 * 60 * 1000);
+export const isOpenRecord = () =>
+  and(isNull(attendances.checkOut), gte(attendances.checkIn, new Date(Date.now() - 24 * 60 * 60 * 1000)));
 
 export async function clockIn(tx: DbTransaction, input: {
   employeeId: string; branchId: string | null; ip: string | null; gps?: Gps;
 }): Promise<Success | Failure> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('attendance-clock'), hashtext(${input.employeeId}))`);
   const [open] = await tx.select({ id: attendances.id }).from(attendances)
-    .where(and(eq(attendances.employeeId, input.employeeId), isNull(attendances.checkOut), gte(attendances.checkIn, openSince())))
+    .where(and(eq(attendances.employeeId, input.employeeId), isOpenRecord()))
     .limit(1);
   if (open) return { ok: false, status: 409, error: '此員工已打卡上班，尚未打卡下班' };
 
@@ -33,13 +35,13 @@ export async function clockIn(tx: DbTransaction, input: {
   return { ok: true, record: record! };
 }
 
-/** Clocks out the given open record, or without attendanceId the employee's latest open one. */
+/** Clocks out the given open record, or without attendanceId the employee's latest one open within 24h. */
 export async function clockOut(tx: DbTransaction, input: {
   employeeId: string; ip: string | null; gps?: Gps; attendanceId?: string;
 }): Promise<Success | Failure> {
   const [existing] = await tx.select().from(attendances)
     .where(and(eq(attendances.employeeId, input.employeeId),
-      input.attendanceId ? eq(attendances.id, input.attendanceId) : isNull(attendances.checkOut)))
+      input.attendanceId ? eq(attendances.id, input.attendanceId) : isOpenRecord()))
     .orderBy(desc(attendances.checkIn))
     .limit(1);
   if (!existing) return { ok: false, status: 404, error: '找不到尚未下班的打卡記錄' };

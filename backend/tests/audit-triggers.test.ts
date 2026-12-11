@@ -56,7 +56,7 @@ it('keeps actor attribution and records a redacted password change', async () =>
   const rows = await sql`select * from audit_logs where resource_id=${id}`;
   expect(rows).toHaveLength(3);
   for (const r of rows) {
-    expect(r).toMatchObject({ actor_type: 'staff', user_id: id, operation_id: operationId });
+    expect(r).toMatchObject({ actor_type: 'staff', user_id: id, operation_id: operationId, branch_id: null });
     expect(r.old_values ?? {}).not.toHaveProperty('password_hash');
     expect(r.new_values ?? {}).not.toHaveProperty('password_hash');
   }
@@ -137,6 +137,17 @@ it('redacts VAPID private keys on insert, rotation and delete', async () => {
   });
 });
 
+it('keeps locally stored file contents out of the audit log', async () => {
+  await expect(sql.begin(async tx => {
+    const id = randomUUID();
+    await tx`insert into files(id,filename,storage_key,local_content) values (${id},'sig.png','audit/sig.png','aGVsbG8=')`;
+    const [row] = await tx`select new_values,metadata from audit_logs where resource_id=${id} and action='create'`;
+    expect(row!.new_values).not.toHaveProperty('local_content');
+    expect(row!.metadata.redacted).toContain('local_content');
+    throw Error('roll back fixture');
+  })).rejects.toThrow('roll back fixture');
+});
+
 it('uses the row tenant first, then the context tenant for an unassigned row', async () => {
   const tenant = randomUUID(), contextTenant = randomUUID(), branch = randomUUID();
   await sql.begin(async tx => {
@@ -214,7 +225,7 @@ it('logs each truncate once at critical severity', async () => {
   })).rejects.toThrow('roll back truncate');
 });
 
-it('configures valid scope paths and only the eight shared tables', async () => {
+it('configures valid scope paths and only the seven shared tables', async () => {
   const columns = await sql`select table_name,column_name from information_schema.columns where table_schema='public'`;
   const names = new Set(columns.map(c => c.table_name + '.' + c.column_name));
   for (const [table, policy] of Object.entries(AUDITED_TABLES)) {
@@ -227,7 +238,7 @@ it('configures valid scope paths and only the eight shared tables', async () => 
     }
   }
   expect(Object.keys(AUDITED_TABLES).filter(t => AUDITED_TABLES[t]?.tenantLevel).sort()).toEqual([
-    'campaigns', 'coupons', 'job_titles', 'kpi_templates', 'membership_plans', 'shift_schedules', 'teaching_materials', 'users',
+    'campaigns', 'coupons', 'job_titles', 'kpi_templates', 'membership_plans', 'shift_schedules', 'teaching_materials',
   ]);
 });
 

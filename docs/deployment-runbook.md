@@ -386,6 +386,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0027_personal_t
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0029_teaching_material_visibility.sql
 # Decision 32: drops employees.supervisor_id and its foreign key. No app reads or writes it; approvals follow role and branch. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0033_drop_supervisor.sql
+# Adds the nullable leads.member_id (member who tapped 「我有興趣」) with its FK and index. Additive, re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0034_lead_member_link.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.
@@ -453,6 +455,7 @@ The supported Hono upgrade procedure uses the explicit SQL files above and `bun 
 Booking idempotency responses are retained for seven days. The hourly cleanup removes expired records.
 
 - [ ] Before rolling out the audit log update in each environment, run `bun run postdb:push` from `backend/` with that environment’s `DATABASE_URL`. This refreshes the trigger function even when the table schema is unchanged.
+- [ ] Installing the triggers takes a brief lock on every audited table, so writes can stall for up to about 5 seconds. If a write transaction is still open, the install times out after 5 seconds and `db:push` fails; nothing is changed, and running it again is safe. Prefer a quiet period.
 - [ ] During the first production peak after enabling audit logging, record database connections and lock waits from `pg_stat_activity`. For the same interval, use the API logs from both replicas to record request rate, p95 latency, and timeout counts for `POST /api/check-ins` and `POST /api/member/bookings`.
 
 Every successful `bun run db:push` also installs the audit triggers. For a fresh volume initialized with `drizzle/schema/init.sql`, run `bun run postdb:push` from `backend/` with the same `DATABASE_URL` before starting the API or seeding data. Inspect writes without application context using the following query.

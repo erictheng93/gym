@@ -56,14 +56,14 @@ it('shows class changes and the reason in place of a revert button', async () =>
 
 it.each([
   ['void_payment', 'payments', 'create', { amount: '1250.00', payment_date: '2026-12-09' }, ['1250.00', '2026-12-09', '合約將回到未付／部分付款']],
-  ['resume_contract', 'contracts', 'update', {status: 'PAUSED'}, ['暫停中 → 啟用']],
+  ['resume_contract', 'contracts', 'update', {status: 'PAUSED'}, ['暫停中 → 啟用', '不是撤銷暫停', '確認提前恢復']],
   ['generic', 'leads', 'delete', null, ['重新建立', '0911']]
 ] as const)('previews %s for %s before sending', async (mode, resourceType, action, newValues, expected) => {
   const w = await page()
   fetcher.mockResolvedValueOnce({...detail, changes:[{...change,resourceType,action,newValues}], revert:{mode,revertible:true,reason:null}})
   const click = (label: string) => w.findAll('button').find(b => b.text().includes(label))!.trigger('click')
   await click(row.summary); await flushPromises()
-  await click('還原此操作')
+  await click(mode === 'resume_contract' ? '提前恢復合約' : '還原此操作')
   const preview = w.findAll('[role=dialog]').at(-1)!.text()
   for (const label of expected) expect(preview).toContain(label)
   expect(preview.includes('不會重新檢查業務規則')).toBe(mode === 'generic')
