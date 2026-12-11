@@ -209,11 +209,12 @@ TUNNEL_TOKEN=eyJhIjoixxxxxx...
 
 # Database
 DB_USER=gym_nexus
-DB_PASSWORD=<STRONG_PASSWORD>
+# 密碼請加單引號，Compose 才會保留 $ 與 # 字元
+DB_PASSWORD='<STRONG_PASSWORD>'
 DB_DATABASE=gym_nexus
 # API 使用的受限帳號（由 db-setup 建立）；DB_USER 只給 db-setup 與手動遷移使用
 APP_DB_USER=gym_app
-APP_DB_PASSWORD=<ANOTHER_STRONG_PASSWORD>
+APP_DB_PASSWORD='<ANOTHER_STRONG_PASSWORD>'
 
 # API
 NODE_ENV=production
