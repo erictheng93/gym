@@ -11,7 +11,7 @@ const viaEmployee: TablePolicy = { ...standard, scope: [['employee_id', 'employe
 const viaSession: TablePolicy = { ...standard, scope: [['session_id', 'class_sessions']] };
 
 export const AUDITED_TABLES: Record<string, TablePolicy> = {
-  users: { tenantLevel: true, redact: ['password_hash'], ignore: ['updated_at', 'last_login_at', 'failed_attempts', 'locked_until'] },
+  users: { ...viaEmployee, redact: ['password_hash'], ignore: ['updated_at', 'last_login_at', 'failed_attempts', 'locked_until'] },
   tenants: standard,
   branches: standard,
   job_titles: tenantLevel,
@@ -38,7 +38,7 @@ export const AUDITED_TABLES: Record<string, TablePolicy> = {
   coupon_usages: viaMember,
   subscriptions: standard,
   invoices: standard,
-  files: standard,
+  files: { ...standard, redact: ['local_content'] },
   lead_activities: { ...standard, scope: [['lead_id', 'leads']] },
   member_credentials: { ...viaMember, redact: ['password_hash', 'password_reset_token_hash', 'password_reset_expires_at', 'last_password_change_at'] },
   member_social_accounts: { ...viaMember, redact: ['access_token', 'refresh_token', 'token_expires_at', 'raw_profile'] },

@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { and, desc, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gte, or } from 'drizzle-orm';
 import { db, attendances } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach } from '../middleware/index.js';
 import type { CoachVariables } from '../middleware/index.js';
 import { getClientIp } from '../middleware/client-ip.js';
-import { clockIn, clockOut } from '../services/attendance-clock.js';
+import { clockIn, clockOut, isOpenRecord } from '../services/attendance-clock.js';
 import { zValidator } from '../utils/member-validator.js';
 import { localToday } from '../utils/report-dates.js';
 
@@ -23,7 +23,7 @@ app.get('/today', async (c) => {
   const coach = c.get('coach')!;
   const [record] = await db.select().from(attendances)
     .where(and(eq(attendances.employeeId, coach.id), or(
-      and(isNull(attendances.checkOut), gte(attendances.checkIn, new Date(Date.now() - 24 * 60 * 60 * 1000))),
+      isOpenRecord(),
       gte(attendances.checkIn, new Date(`${localToday()}T00:00:00+08:00`)),
     )))
     .orderBy(desc(attendances.checkIn))

@@ -551,7 +551,8 @@ CREATE TABLE "leads" (
 	"expected_budget" numeric(10, 2),
 	"converted_member_id" uuid,
 	"converted_at" timestamp with time zone,
-	"campaign_id" uuid
+	"campaign_id" uuid,
+	"member_id" uuid
 );
 
 CREATE TABLE "leave_approval_logs" (
@@ -1222,6 +1223,7 @@ ALTER TABLE "leads" ADD CONSTRAINT "leads_branch_id_branches_id_fk" FOREIGN KEY 
 ALTER TABLE "leads" ADD CONSTRAINT "leads_assigned_to_id_employees_id_fk" FOREIGN KEY ("assigned_to_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_converted_member_id_members_id_fk" FOREIGN KEY ("converted_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leads" ADD CONSTRAINT "leads_campaign_id_campaigns_id_fk" FOREIGN KEY ("campaign_id") REFERENCES "public"."campaigns"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "leads" ADD CONSTRAINT "leads_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "leave_approval_logs" ADD CONSTRAINT "leave_approval_logs_action_by_employees_id_fk" FOREIGN KEY ("action_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leave_approval_logs" ADD CONSTRAINT "leave_approval_logs_leave_request_id_leave_requests_id_fk" FOREIGN KEY ("leave_request_id") REFERENCES "public"."leave_requests"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "leave_balances" ADD CONSTRAINT "leave_balances_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
@@ -1381,6 +1383,7 @@ CREATE INDEX "idx_kpi_templates_active" ON "kpi_templates" USING btree ("is_acti
 CREATE INDEX "idx_lead_activities_lead" ON "lead_activities" USING btree ("lead_id");
 CREATE INDEX "idx_lead_activities_type" ON "lead_activities" USING btree ("activity_type");
 CREATE INDEX "idx_leads_campaign" ON "leads" USING btree ("campaign_id");
+CREATE INDEX "idx_leads_member" ON "leads" USING btree ("member_id");
 CREATE INDEX "idx_leads_branch" ON "leads" USING btree ("branch_id");
 CREATE INDEX "idx_leads_status" ON "leads" USING btree ("lead_status");
 CREATE INDEX "idx_leads_assigned" ON "leads" USING btree ("assigned_to_id");

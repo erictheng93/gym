@@ -35,10 +35,12 @@ export const staffPermissions: MiddlewareHandler<{ Variables: AuthVariables }> =
   if (user.role === 'staff' && resource === 'tenant' && (!read || (id && id !== 'quota') || operation)) return deny();
   if (user.role === 'staff' && resource === 'bookings' && !read && id && operation !== 'cancel') return deny();
   if (user.role === 'marketing' && ((resource === 'members' && (!read || id)) || (resource === 'branches' && !read))) return deny();
-  if (user.role === 'vice_manager' && (c.req.method === 'DELETE' || (operation === 'cancel' && resource !== 'bookings'))) return deny();
+  // Unassigning a coach ends an assignment and deletes nothing: it needs the same right as assigning one.
+  const unassign = c.req.method === 'DELETE' && resource === 'members' && operation === 'coaches';
+  if (user.role === 'vice_manager' && ((c.req.method === 'DELETE' && !unassign) || (operation === 'cancel' && resource !== 'bookings'))) return deny();
 
   const module = resource === 'pt-sessions' && read ? 'branches' : user.role === 'staff' && resource === 'tenant' ? 'members' : resource === 'pdf' ? (id === 'contracts' ? 'contracts' : 'payments') : moduleKeys[resource] ?? resource;
-  const action = read ? 'read' : c.req.method === 'DELETE' ? 'delete' : c.req.method === 'POST' && !id ? 'create' : 'update';
+  const action = read ? 'read' : c.req.method === 'DELETE' && !unassign ? 'delete' : c.req.method === 'POST' && !id ? 'create' : 'update';
 
   const [employee] = user.employeeId && user.tenantId ? await db
     .select({ custom: employees.customPermissions, defaults: jobTitles.permissionsConfig, title: jobTitles.code, status: employees.status })

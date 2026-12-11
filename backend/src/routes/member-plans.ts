@@ -75,7 +75,7 @@ app.post(
         eq(leads.branchId, member.branchId),
         eq(leads.source, 'MEMBER_APP'),
         eq(leads.status, 'NEW'),
-        eq(leads.phone, member.phone),
+        eq(leads.memberId, memberInfo.id),
         sql`${leads.interests} @> ${JSON.stringify([plan.name])}::jsonb`,
       )).limit(1);
       if (open) return false;
@@ -85,6 +85,7 @@ app.post(
         phone: member.phone,
         email: member.email,
         branchId: member.branchId,
+        memberId: memberInfo.id,
         source: 'MEMBER_APP',
         sourceDetail: '會員 App 方案目錄',
         status: 'NEW',

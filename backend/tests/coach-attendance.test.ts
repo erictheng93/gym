@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, attendances } from '../src/db/index.js';
+import { clockIn } from '../src/services/attendance-clock.js';
 import { authRequest, cleanupCoachTestFixtures, coachAuthRequest, createCoachTestFixtures, getAuthToken, getCoachToken,
   TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID } from './helpers.js';
 
@@ -53,6 +54,29 @@ describe('coach clock-in and clock-out (decision 23)', () => {
     const res = await send('/clock-in', 'POST', {});
     expect(res.status).toBe(201);
     expect((await res.json()).data.locationGps).toBeNull();
+  });
+
+  it('allows only one of several simultaneous clock-ins', async () => {
+    await db.delete(attendances).where(eq(attendances.employeeId, TEST_COACH_EMPLOYEE_ID));
+    // Warm 6 pooled connections and call the service directly: connection setup and HTTP overhead stagger requests and hide the race.
+    await Promise.all(Array.from({ length: 6 }, () => db.transaction(tx => tx.execute(sql`select pg_sleep(0.05)`))));
+    const results = await Promise.all(Array.from({ length: 6 }, () =>
+      db.transaction(tx => clockIn(tx, { employeeId: TEST_COACH_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, ip: null }))));
+    expect(results.filter(r => r.ok)).toHaveLength(1);
+    expect(results.filter(r => !r.ok && r.status === 409)).toHaveLength(5);
+    const open = await db.select().from(attendances)
+      .where(and(eq(attendances.employeeId, TEST_COACH_EMPLOYEE_ID), isNull(attendances.checkOut)));
+    expect(open).toHaveLength(1);
+  });
+
+  it('treats a record left open for over 24 hours as no open record', async () => {
+    await db.delete(attendances).where(eq(attendances.employeeId, TEST_COACH_EMPLOYEE_ID));
+    await db.insert(attendances).values({ employeeId: TEST_COACH_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date(Date.now() - 25 * 60 * 60 * 1000) });
+    expect((await (await send('/today')).json()).data).toBeNull();
+    const out = await send('/clock-out', 'POST', {});
+    expect(out.status).toBe(404);
+    expect((await out.json()).error).toBe('找不到尚未下班的打卡記錄');
+    expect((await send('/clock-in', 'POST', {})).status).toBe(201);
   });
 
   it('rejects staff sessions on coach routes and coach tokens on staff routes', async () => {

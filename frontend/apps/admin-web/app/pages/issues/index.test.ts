@@ -13,8 +13,10 @@ function setup() {
   vi.stubGlobal('definePageMeta', vi.fn())
   vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
   vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: vi.fn().mockResolvedValue([
-    { id: 'e1', fullName: '王店長', branchId: 'b1' }, { id: 'e2', fullName: '他店員工', branchId: 'b2' },
+    { id: 'e1', fullName: '王店長', branchId: 'b1', jobTitleId: 't1' }, { id: 'e2', fullName: '他店員工', branchId: 'b2', jobTitleId: 't1' },
+    { id: 'e3', fullName: '本店教練', branchId: 'b1', jobTitleId: 't2' },
   ]) }))
+  vi.stubGlobal('useJobTitles', () => ({ jobTitles: ref([{ id: 't1', code: 'MANAGER' }, { id: 't2', code: 'COACH' }]), fetchJobTitles: vi.fn() }))
   vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
   const api = {
     list: vi.fn().mockResolvedValue({ data: [row], pagination: { totalPages: 1 } }),
@@ -48,6 +50,7 @@ it('opens the detail panel and sends the changed status, assignee and reply', as
   expect(api.get).toHaveBeenCalledWith('i1')
   const panel = page.find('[role="dialog"]')
   expect(panel.text()).toContain('問題已提交')
+  expect(panel.find('select[aria-label="處理狀態"]').findAll('option').map(o => o.text())).toEqual(['已提交', '處理中', '已解決'])
   const assignee = panel.find('select[aria-label="負責人"]')
   expect(assignee.findAll('option').map(o => o.text())).toEqual(['未指派', '王店長'])
   await panel.find('select[aria-label="處理狀態"]').setValue('IN_PROGRESS')
@@ -70,5 +73,16 @@ it('does not send untouched fields', async () => {
   await page.find('[role="dialog"] form').trigger('submit')
   await flushPromises()
   expect(api.update).toHaveBeenCalledWith('i1', { reply: '收到' })
+  page.unmount()
+})
+
+it('offers only the statuses the current one can move to', async () => {
+  const api = setup()
+  api.get.mockResolvedValue({ data: { ...detail, status: 'IN_PROGRESS' } })
+  const page = mount(Page, { attachTo: document.body })
+  await flushPromises()
+  await page.find('button.row-open').trigger('click')
+  await flushPromises()
+  expect(page.find('select[aria-label="處理狀態"]').findAll('option').map(o => o.text())).toEqual(['處理中', '已解決'])
   page.unmount()
 })

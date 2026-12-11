@@ -468,6 +468,15 @@ const openAssignModal = () => {
                 <span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18 M19 9l-5 5-4-4-3 3" /></svg></span>
                 <span><small>來源說明</small><b>{{ lead.sourceDetail }}</b></span>
               </div>
+              <div v-if="lead.existingMember">
+                <span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.userCheck" /></svg></span>
+                <span>
+                  <small>既有會員</small>
+                  <NuxtLink :to="`/members/${lead.existingMember.id}`" class="kv__link">
+                    {{ lead.existingMember.fullName }}（{{ lead.existingMember.memberCode }}）
+                  </NuxtLink>
+                </span>
+              </div>
               <div v-if="lead.convertedMember">
                 <span class="ico"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="ICONS.userCheck" /></svg></span>
                 <span>

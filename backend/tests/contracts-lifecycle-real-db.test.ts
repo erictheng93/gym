@@ -2,7 +2,7 @@ import { runAsSystem } from '../src/services/audit-context.js';
 import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { db, contracts, contractLogs, payments } from '../src/db/index.js';
+import { db, contracts, contractLogs, members, payments } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -394,6 +394,21 @@ describe('Contract lifecycle (real DB)', () => {
       expect((await post(`/api/contracts/${id}/resume`)).status).toBe(400);
       expect(await logsOf(id)).toHaveLength(1);
     });
+
+    it.each([['SUSPENDED', 'SUSPENDED'], ['BANNED', 'BANNED'], ['EXPIRED', 'ACTIVE']] as const)(
+      'resumes the contract of a %s member, leaving the member %s', async (before, after) => {
+        const id = await createContract();
+        expect((await post(`/api/contracts/${id}/pause`, { startDate: '2026-06-01', endDate: '2026-06-11' })).status).toBe(200);
+        await db.update(members).set({ status: before }).where(eq(members.id, TEST_MEMBER_ID));
+        try {
+          expect((await post(`/api/contracts/${id}/resume`)).status).toBe(200);
+          expect((await getContract(id)).status).toBe('ACTIVE');
+          const [member] = await db.select({ status: members.status }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+          expect(member!.status).toBe(after);
+        } finally {
+          await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+        }
+      });
   });
 
   // ---------------------------------------------------------------------------

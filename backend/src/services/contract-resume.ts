@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, notInArray } from 'drizzle-orm';
 import { contracts, contractLogs, members } from '../db/index.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import type { DbTransaction } from './contract-payment.js';
@@ -125,7 +125,8 @@ export async function resumeContract(tx: DbTransaction, id: string, tenantId: st
   await tx
     .update(members)
     .set({ status: 'ACTIVE', updatedAt: new Date() })
-    .where(eq(members.id, contract.memberId));
+    // Pausing never changes the member, so a suspension or ban made since then stands.
+    .where(and(eq(members.id, contract.memberId), notInArray(members.status, ['SUSPENDED', 'BANNED'])));
 
   return { ok: true as const, contract: updated! };
 }

@@ -21,6 +21,8 @@ const listError = ref(''), detailError = ref(''), submitError = ref(''), reason 
 const detail = ref<AuditDetail | null>(null)
 const conflicts = ref<AuditConflict[]>([])
 const inverseChanges = computed(() => [...(detail.value?.changes ?? [])].reverse())
+// Undoing a pause runs the normal early resume: days already paused still extend the contract.
+const resuming = computed(() => detail.value?.revert.mode === 'resume_contract')
 const payment = computed(() => detail.value?.changes.find(c => c.resourceType === 'payments' && c.action === 'create')?.newValues)
 const keys = (c: AuditChange) => Object.keys({ ...c.oldValues, ...c.newValues })
 const value = (v: unknown) => v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)
@@ -148,12 +150,12 @@ onMounted(() => { void fetchBranches(true); void load() })
           </table>
           <p v-if="c.redacted.length">已遮蔽：{{ c.redacted.map(k => fieldLabels[k] ?? k).join('、') }}</p>
         </section>
-        <button v-if="detail.revert.revertible" class="btn btn-primary" @click="preview">還原此操作</button>
+        <button v-if="detail.revert.revertible" class="btn btn-primary" @click="preview">{{ resuming ? '提前恢復合約' : '還原此操作' }}</button>
         <p v-else>{{ detail.revert.reason }}</p>
       </template>
       <p v-else role="status">載入中…</p>
     </AppModal>
-    <AppModal :model-value="confirming" title="確認還原" @update:model-value="v => { if (!saving) confirming = v }">
+    <AppModal :model-value="confirming" :title="resuming ? '確認提前恢復合約' : '確認還原'" @update:model-value="v => { if (!saving) confirming = v }">
       <template v-if="detail?.revert.mode === 'generic'">
         <p>還原會直接寫回原本的值，不會重新檢查業務規則。</p>
         <section v-for="c in inverseChanges" :key="c.id">
@@ -166,10 +168,10 @@ onMounted(() => { void fetchBranches(true); void load() })
         </section>
       </template>
       <p v-else-if="detail?.revert.mode === 'void_payment'">作廢收款 NT$ {{ value(payment?.amount) }}（付款日期 {{ value(payment?.payment_date) }}）。合約將回到未付／部分付款。</p>
-      <p v-else-if="detail?.revert.mode === 'resume_contract'">合約狀態：暫停中 → 啟用</p>
-      <label>還原原因<textarea v-model="reason" required maxlength="500" rows="3" /></label>
+      <p v-else-if="resuming">這不是撤銷暫停，而是讓合約從今天起提前恢復：已暫停的天數仍會計入到期日展延，並留下一筆恢復紀錄。合約狀態：暫停中 → 啟用</p>
+      <label>{{ resuming ? '恢復原因' : '還原原因' }}<textarea v-model="reason" required maxlength="500" rows="3" /></label>
       <div v-if="submitError" role="alert">{{ submitError }}<ul v-if="conflicts.length"><li v-for="(c, i) in conflicts" :key="i">{{ resourceLabels[c.resourceType] ?? c.resourceType }} {{ c.resourceId }} {{ c.fields.map(k => fieldLabels[k] ?? k).join('、') }}</li></ul></div>
-      <template #footer><button class="btn" :disabled="saving" @click="confirming = false">取消</button><button class="btn btn-primary" :disabled="saving || !reason.trim() || reason.trim().length > 500" @click="submit">確認還原</button></template>
+      <template #footer><button class="btn" :disabled="saving" @click="confirming = false">取消</button><button class="btn btn-primary" :disabled="saving || !reason.trim() || reason.trim().length > 500" @click="submit">{{ resuming ? '確認提前恢復' : '確認還原' }}</button></template>
     </AppModal>
   </PageContainer>
 </template>

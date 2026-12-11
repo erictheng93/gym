@@ -102,6 +102,9 @@ export function recordAuditEvent(tx: DbTransaction, { actor, metadata, ...event 
   const identity = actor ?? context;
   return tx.insert(auditLogs).values({
     ...event, tenantId: event.tenantId === undefined ? context?.tenantId || null : event.tenantId,
+    // Account events belong to the account's employee branch, like the users row trigger.
+    branchId: event.branchId ?? (event.resourceType === 'users' && event.resourceId
+      ? sql`(select e.branch_id from users u join employees e on e.id=u.employee_id where u.id=${event.resourceId})` : null),
     actorType: identity?.actorType ?? 'direct_db', userId: identity?.userId, employeeId: identity?.employeeId,
     operationId: context?.operationId ?? sql`md5(txid_current()::text)::uuid`, revertsOperationId: context?.revertsOperationId,
     ipAddress: context?.ip, userAgent: context?.userAgent, requestMethod: context?.method, requestPath: context?.path,

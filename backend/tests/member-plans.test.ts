@@ -10,6 +10,7 @@ import {
   memberAuthRequest,
   TEST_TENANT_ID,
   TEST_BRANCH_ID,
+  TEST_MEMBER_ID,
   TEST_PLAN_ID,
   TEST_PLAN_B_ID,
 } from './helpers.js';
@@ -74,6 +75,7 @@ describe('member plan catalogue', () => {
       fullName: 'Test Member', phone: MEMBER_PHONE, email: 'member@test.test', branchId: TEST_BRANCH_ID,
       source: 'MEMBER_APP', sourceDetail: '會員 App 方案目錄', status: 'NEW', leadStatus: 'NEW',
       interests: ['Test Monthly Plan'], notes: '會員 M000001 對方案「Test Monthly Plan」有興趣',
+      memberId: TEST_MEMBER_ID, convertedMemberId: null,
     });
     const activities = await db.select().from(leadActivities).where(eq(leadActivities.leadId, lead.id));
     expect(activities).toHaveLength(1);
@@ -82,6 +84,16 @@ describe('member plan catalogue', () => {
     const list = await authRequest('/api/leads?limit=100');
     expect((await list.json()).data.map((l: { id: string }) => l.id)).toContain(lead.id);
 
+    const detail = await (await authRequest(`/api/leads/${lead.id}`)).json();
+    expect(detail.data).toMatchObject({
+      memberId: TEST_MEMBER_ID, existingMember: { id: TEST_MEMBER_ID, fullName: 'Test Member', memberCode: 'M000001' },
+    });
+    const convert = await authRequest(`/api/leads/${lead.id}/convert`, { method: 'POST' });
+    expect(convert.status).toBe(400);
+    expect((await convert.json()).error).toBe('此潛在客戶已是既有會員（M000001），無須轉換');
+
+    // Dedupe follows the member, not the copied phone the front desk may have edited
+    await db.update(leads).set({ phone: '0900000000' }).where(eq(leads.id, lead.id));
     const again = await memberAuthRequest(`/api/member/plans/${TEST_PLAN_ID}/interest`, { method: 'POST' });
     expect(again.status).toBe(200);
     expect((await again.json()).data).toEqual({ created: false });

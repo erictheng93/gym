@@ -596,8 +596,11 @@ export const leads = pgTable('leads', {
   convertedMemberId: uuid('converted_member_id').references(() => members.id),
   convertedAt: timestamp('converted_at', { withTimezone: true }),
   campaignId: uuid('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
+  // The existing member who raised this lead (member app interest); not the conversion result
+  memberId: uuid('member_id').references(() => members.id, { onDelete: 'set null' }),
 }, (table) => [
   index('idx_leads_campaign').on(table.campaignId),
+  index('idx_leads_member').on(table.memberId),
   index('idx_leads_branch').on(table.branchId),
   index('idx_leads_status').on(table.leadStatus),
   index('idx_leads_assigned').on(table.assignedToId),
