@@ -197,7 +197,7 @@
 ### 6.1 權限
 
 - 只有 `admin` 與 `manager` 可以查詢與還原，且限自己的租戶。
-- **`manager` 的範圍（業主決定）**：比照現有的分店範圍（`managerBranchFilter`），店長看得到 (a) `branch_id` 在自己分店內的紀錄，加上 (b) 分店為空、且資料表標為「租戶層級」的紀錄；`admin` 看全部。租戶層級的資料表：job_titles, membership_plans, coupons, campaigns, shift_schedules, teaching_materials, kpi_templates（可跨分店共用的設定）。帳號管理紀錄（users）不在此列：它經由所屬員工歸到分店，店長看得到自己分店員工的帳號紀錄（決策 52），看不到其他分店的。清單寫在 `AUDITED_TABLES` 的設定裡，實作者對照 `schema.ts` 確認這些表的 `branch_id` 為空確實代表共用。還原也受同一範圍限制：操作中有任何一筆紀錄不在店長的範圍內，該店長不能還原它。
+- **`manager` 的範圍（業主決定）**：比照現有的分店範圍（`managerBranchFilter`），店長看得到 (a) `branch_id` 在自己分店內的紀錄，加上 (b) 分店為空、且資料表標為「租戶層級」的紀錄；`admin` 看全部。租戶層級的資料表：job_titles, membership_plans, coupons, campaigns, shift_schedules, teaching_materials, kpi_templates（可跨分店共用的設定）。帳號管理紀錄（users）不在此列：它經由所屬員工歸到分店，店長看得到自己分店員工的帳號紀錄（決策 52），看不到其他分店的。業主於 2026-12-11 確認維持這個行為（原規格為店長看得到全租戶的帳號紀錄）。清單寫在 `AUDITED_TABLES` 的設定裡，實作者對照 `schema.ts` 確認這些表的 `branch_id` 為空確實代表共用。還原也受同一範圍限制：操作中有任何一筆紀錄不在店長的範圍內，該店長不能還原它。
 - `salary_records`、`performance_reviews`、`promotion_records` 的紀錄只有 `admin` 看得到（紀錄含薪資內容，不能因為開了紀錄頁就讓所有店長看到）。
 - 還原必須填原因，存進還原紀錄的 `metadata.reason`。
 
