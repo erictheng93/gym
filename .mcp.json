@@ -2,34 +2,20 @@
   "mcpServers": {
     "chrome-devtools": {
       "type": "stdio",
-      "command": "cmd",
-      "args": [
-        "/c",
-        "npx",
-        "-y",
-        "chrome-devtools-mcp@latest"
-      ],
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest"],
       "env": {}
     },
     "playwright": {
       "type": "stdio",
-      "command": "cmd",
-      "args": [
-        "/c",
-        "npx",
-        "@playwright/mcp@latest"
-      ],
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"],
       "env": {}
     },
     "context7": {
       "type": "stdio",
-      "command": "cmd",
-      "args": [
-        "/c",
-        "npx",
-        "-y",
-        "@upstash/context7-mcp"
-      ],
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp"],
       "env": {}
     }
   }
