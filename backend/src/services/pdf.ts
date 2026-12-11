@@ -85,10 +85,10 @@ async function getBrowser(): Promise<Browser> {
  * Cleanup browser instance
  */
 export async function closeBrowser(): Promise<void> {
-  if (browser) {
-    await browser.close();
-    browser = null;
-  }
+  // Forget it first, so a render that starts while this one closes launches a fresh browser
+  const closing = browser;
+  browser = null;
+  await closing?.close();
 }
 
 const PDF_CONTRACT_SELECT = {
@@ -691,10 +691,11 @@ export function isAllowedPdfRequest(url: string): boolean {
   return url === 'about:blank' || url.startsWith('data:image/png;base64,');
 }
 
-// ponytail: in-process limit on concurrent Chromium pages (~150MB each), so a burst
-// of downloads queues instead of exhausting memory. Move PDF rendering to a worker
-// queue if volume outgrows one process (#14).
-const MAX_CONCURRENT_PDF_PAGES = Math.max(1, Number(process.env.PDF_MAX_CONCURRENCY) || 2);
+// shortcut: in-process limit on concurrent Chromium pages, so a burst of downloads queues
+// instead of exhausting memory. Move PDF rendering to a worker queue if volume outgrows
+// one process (#14). One page at a time: the API container has 512 MB, and Chromium adds
+// about 120 MB idle, 210 MB rendering one page and up to 310 MB rendering two.
+const MAX_CONCURRENT_PDF_PAGES = Math.max(1, Number(process.env.PDF_MAX_CONCURRENCY) || 1);
 let activePdfPages = 0;
 const waitingForPdfPage: Array<() => void> = [];
 
@@ -715,8 +716,24 @@ export async function withPdfSlot<T>(fn: () => Promise<T>, limit = MAX_CONCURREN
   }
 }
 
-async function generatePdfFromHtml(html: string): Promise<Buffer> {
-  return withPdfSlot(() => renderPdf(html));
+// Chromium holds ~120 MB while idle; relaunching it costs ~150 ms, so close it between bursts.
+const BROWSER_IDLE_MS = 30_000;
+let pendingPdfJobs = 0;
+let idleClose: ReturnType<typeof setTimeout> | undefined;
+
+export async function generatePdfFromHtml(html: string): Promise<Buffer> {
+  pendingPdfJobs++;
+  clearTimeout(idleClose);
+  try {
+    return await withPdfSlot(() => renderPdf(html));
+  } finally {
+    if (--pendingPdfJobs === 0) {
+      idleClose = setTimeout(() => {
+        closeBrowser().catch((error) => console.error('[PDFService] Closing idle browser failed:', error));
+      }, BROWSER_IDLE_MS);
+      idleClose.unref();
+    }
+  }
 }
 
 async function renderPdf(html: string): Promise<Buffer> {
