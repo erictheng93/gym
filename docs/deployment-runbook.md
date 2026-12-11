@@ -384,6 +384,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0027_personal_t
 # becomes public, so all coaches still see it, but only a manager or admin can edit or delete
 # it from then on; tell the coaches before release. New coach materials are private. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0029_teaching_material_visibility.sql
+# Decision 32: drops employees.supervisor_id and its foreign key. No app reads or writes it; approvals follow role and branch. Re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0033_drop_supervisor.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.
@@ -693,9 +695,9 @@ docker compose exec database psql -U gym_nexus -c "SELECT count(*) FROM pg_stat_
 
 Follow the Hono upgrade procedure above, applying SQL files 0004 through 0008 to the gym database before running `bun run db:push` from `backend/`. Fresh Compose volumes use the verified Hono schema snapshot.
 
-If the standalone HR service is deployed, point `DATABASE_URL` at its **separate HR database** and run `bun run migrate:up` from `hr-service/` before restarting that service. Migration `002_checked_leave_balance.sql` adds the allocation record and checked balance updates. Migration `003_balance_checks_and_sync_order.sql` enforces the balances in PostgreSQL and tracks source employee update times. Migration `004_deferred_supervisor.sql` preserves a pending supervisor assignment until its source employee arrives. Migration `005_no_self_supervision.sql` clears existing self-supervisor links and prevents them from being stored again. Migration `006_pending_supervisor_clears_assignment.sql` removes the previous supervisor’s approval access while the replacement is pending.
+The standalone HR service (`hr-service/`, image `hr-api`) was removed in decision 32; Hono serves all HR requests. If an `hr-api` container or its separate HR database is still running in production, retire it separately.
 
-Both Hono 0004 and HR 003 enforce the balance constraint on new inserts and updates immediately. Historical rows can be reconciled after deployment. In the Hono database, list the affected records with the query below. In the standalone HR database substitute `carry_over_days` for `carried_over_days`. Reconcile each row against its approved and pending requests, then run the validation command separately in each database.
+Hono 0004 enforces the balance constraint on new inserts and updates immediately. Historical rows can be reconciled after deployment. In the Hono database, list the affected records with the query below. Reconcile each row against its approved and pending requests, then run the validation command.
 
 ```sql
 SELECT * FROM leave_balances

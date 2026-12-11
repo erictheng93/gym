@@ -159,7 +159,6 @@ export const jobTitles = pgTable('job_titles', {
 ]);
 
 export const employees = pgTable('employees', {
-  supervisorId: uuid('supervisor_id').references((): AnyPgColumn => employees.id),
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').references(() => users.id),
   branchId: uuid('branch_id').notNull().references(() => branches.id),
