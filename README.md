@@ -53,7 +53,7 @@
 | **PostgreSQL + PostGIS** | 核心資料庫與地理空間運算 | v17 + PostGIS 3.4 |
 | **Zod** | API 請求驗證 | v4.x |
 | **Bun** | 套件管理、開發與測試執行 | v1.4.x |
-| **Node.js** | 正式環境執行 (Docker runtime：API v22、hr-service v20) | v20 / v22 |
+| **Node.js** | 正式環境執行 (Docker runtime) | v22 |
 
 ### Frontend
 | 技術 | 用途 | 版本 |
@@ -124,7 +124,6 @@ gym/
 │   │   └── cron/              # 定時排程 (月結帳、日營收統計、RFM 分群、合約到期；多副本只執行一次)
 │   ├── tests/                 # Vitest 後端整合與單元測試套件
 │   ├── docker-compose.yml     # PostgreSQL + PostGIS 本地容器
-│   ├── packages/hr-business-logic/  # 人資共用業務邏輯 (hr-service 依賴)
 │   ├── package.json
 │   └── bun.lock               # bun lockfile
 │
@@ -141,7 +140,6 @@ gym/
 │   ├── package.json           # bun workspaces 管理
 │   └── bun.lock               # bun lockfile
 │
-├── hr-service/                 # 人資 API 服務 (Express, bun)
 ├── .github/workflows/          # CI 與 CodeQL
 ├── docker-compose.yml          # 資料庫 + API 容器（建置路徑 ./backend）
 ├── docker-compose.prod.yml     # 正式環境覆寫設定（cloudflared 等）
@@ -312,8 +310,7 @@ bun run lighthouse:member
 | `backend` | PostGIS 17 測試資料庫、`bun install --frozen-lockfile`、Lint、`tsc`、Schema 推播、全套測試 |
 | `frontend` | Lint、三端 App 型別檢查、全套測試、正式建置 |
 | `e2e` | 僅 Pull Request 執行：依 admin-web / coach-app / member-app 分別啟動後端與 Seed 資料並跑 Playwright |
-| `hr-service` | `hr-business-logic` 建置與測試、hr-service 型別檢查與測試 |
-| `docker` | 建置兩個正式映像並啟動，確認健康檢查端點回應 |
+| `docker` | 建置正式映像並啟動，確認健康檢查端點回應 |
 
 另有 CodeQL 安全掃描與 GitGuardian 機密掃描。
 
@@ -326,9 +323,6 @@ bun run lighthouse:member
 ```bash
 # 後端 API（建置路徑：backend/）
 docker build -t gym-api backend
-
-# 人資服務（建置路徑必須是 repo 根目錄，因為需要 backend/packages/hr-business-logic）
-docker build -f hr-service/docker/Dockerfile -t hr-api .
 ```
 
 ---

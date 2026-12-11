@@ -1,4 +1,3 @@
-backend/packages/hr-business-logic GHSA-3924-r96c-gp9w minimatch
 frontend GHSA-25mm-r35j-6hgm tar
 frontend GHSA-343g-5v7x-x325 tar
 frontend GHSA-3wwj-8j6r-q339 tar
@@ -26,4 +25,3 @@ frontend GHSA-qxr8-q827-836c glob
 frontend GHSA-rgjp-p5j7-w36x tar
 frontend GHSA-wpwg-r92p-fjjh tar
 frontend GHSA-xm6h-2993-3ch9 tar
-hr-service GHSA-3924-r96c-gp9w minimatch

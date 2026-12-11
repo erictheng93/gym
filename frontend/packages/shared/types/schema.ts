@@ -38,7 +38,6 @@ export interface Employee extends BaseFields {
   user_id: string | null
   branch_id: string | null
   job_title_id: string | null
-  supervisor_id: string | null
   hire_date: string | null
   employment_status: 'ACTIVE' | 'RESIGNED' | 'LEAVE'
   employment_type: 'FULL_TIME' | 'PART_TIME' | 'FREELANCE'
@@ -49,12 +48,10 @@ export interface Employee extends BaseFields {
   // Relations
   branch?: Branch
   job_title?: JobTitle
-  supervisor?: Employee
   employeeCode?: string | null
   fullName?: string
   branchId?: string | null
   jobTitleId?: string | null
-  supervisorId?: string | null
   hireDate?: string | null
   employmentStatus?: 'ACTIVE' | 'RESIGNED' | 'LEAVE'
   employmentType?: 'FULL_TIME' | 'PART_TIME' | 'FREELANCE'

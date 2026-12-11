@@ -247,55 +247,6 @@ jobs:
             frontend/test-results/
           retention-days: 7
 
-  hr-service:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: hr_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ['15432:5432']
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      DATABASE_URL: postgresql://postgres@localhost:15432/hr_test
-      HR_TEST_DATABASE_URL: postgresql://postgres@localhost:15432/hr_test
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.3
-      - name: hr-business-logic (build + test)
-        working-directory: backend/packages/hr-business-logic
-        run: |
-          bun install --frozen-lockfile
-          bun run build
-          bunx vitest run
-      - name: Apply and replay the HR balance guard over legacy data
-        working-directory: hr-service
-        run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE hr_legacy'
-          upgrade_url="${DATABASE_URL%/*}/hr_legacy"
-          psql "$upgrade_url" -v ON_ERROR_STOP=1 -f migrations/001_initial_schema.sql -f migrations/002_checked_leave_balance.sql >/dev/null
-          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
-          WITH emp AS (INSERT INTO employee_refs(external_id, full_name) VALUES (gen_random_uuid(), 'Legacy balance fixture') RETURNING id)
-          INSERT INTO leave_balances(employee_id, year, leave_type, total_days) SELECT id, 2026, 'ANNUAL', -1 FROM emp;
-          SQL
-          for pass in 1 2; do psql "$upgrade_url" -v ON_ERROR_STOP=1 -f migrations/003_balance_checks_and_sync_order.sql >/dev/null; done
-          test "$(psql "$upgrade_url" -At -c 'SELECT count(*) FROM leave_balances WHERE total_days < 0')" = 1
-          if psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'UPDATE leave_balances SET total_days=-2'; then exit 1; fi
-      - name: hr-service (install, typecheck/build, test)
-        working-directory: hr-service
-        run: |
-          bun install --frozen-lockfile
-          bun run build
-          bun run migrate:up
-          bunx vitest run
-
   # Build the production images and start them: install/symlink/dependency
   # problems in images often only show up at startup, not at build time.
   docker:
@@ -318,7 +269,6 @@ jobs:
       - name: Build images
         run: |
           docker build -t gym-api:ci backend
-          docker build -f hr-service/docker/Dockerfile -t hr-api:ci .
       - name: Start images and check health
         run: |
           db=postgresql://gym_nexus@localhost:15432/gym_nexus
@@ -328,11 +278,9 @@ jobs:
             -e MEMBER_JWT_SECRET="$(openssl rand -hex 32)" \
             -e COACH_JWT_SECRET="$(openssl rand -hex 32)" \
             -e CHECKIN_QR_SECRET="$(openssl rand -hex 32)" gym-api:ci
-          docker run -d --name hr --network host -e DATABASE_URL=$db -e PORT=3001 \
-            -e JWT_SECRET="$(openssl rand -hex 32)" hr-api:ci
-          for url in http://localhost:8056/health http://localhost:3001/api/health; do
+          for url in http://localhost:8056/health; do
             for i in $(seq 1 30); do curl -fsS "$url" && echo && continue 2; sleep 2; done
             echo "::error::$url did not become healthy"
-            docker logs api; docker logs hr
+            docker logs api
             exit 1
           done

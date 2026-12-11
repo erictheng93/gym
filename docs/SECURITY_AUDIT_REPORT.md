@@ -13,7 +13,7 @@
 A comprehensive security audit of the Gym Nexus repository (`erictheng93/gym`) was conducted across all subsystems:
 - **Backend Service (`backend/`)**: TypeScript / Hono API handling multi-tenant gym management, authentication, contracts, members, payments, and PDF generation.
 - **Rust Backend (`rust-backend/`)**: Axum HTTP service with CORS and database connectivity. *(Removed from the repository on 2026-12-09; the TypeScript `backend/` is the only API backend.)*
-- **HR Service (`hr-service/`)**: Express service handling attendance, leave, and employee synchronization.
+- **HR Service (`hr-service/`)**: Express service handling attendance, leave, and employee synchronization. *(Removed from the repository on 2026-12-10 (decision 32); HR requests are served by `backend/`.)*
 - **Frontend Applications (`frontend/`)**: Nuxt/Vue applications (`admin-web`, `member-app`, `coach-app`).
 
 The assessment identified **10 significant security findings**, including **1 Critical**, **5 High**, **3 Medium**, and **1 Low** severity vulnerabilities. All findings have been verified from source code analysis, mapped to specific affected files/line numbers, and submitted as tracked issues to GitHub repository `erictheng93/gym`.
@@ -97,7 +97,7 @@ The assessment identified **10 significant security findings**, including **1 Cr
 
 ### 9. Hardcoded fallback JWT secrets and shared keys across member and coach services
 - **Severity:** Medium (CVSS: 5.9)
-- **Location:** `backend/src/services/member-jwt.ts` (Line 10), `backend/src/services/coach-jwt.ts` (Line 10), `hr-service/src/config/index.ts` (Line 24)
+- **Location:** `backend/src/services/member-jwt.ts` (Line 10), `backend/src/services/coach-jwt.ts` (Line 10), `hr-service/src/config/index.ts` (Line 24; service since removed)
 - **GitHub Issue:** [#9](https://github.com/erictheng93/gym/issues/9)
 - **Impact:** Forged JWT authentication tokens if environment variables are not supplied.
 - **Remediation:** Abort startup in production if secrets are missing or default; require distinct secrets for each service.
