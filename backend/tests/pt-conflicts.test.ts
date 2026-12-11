@@ -45,11 +45,17 @@ it('refuses personal training over a group booking, including one that crosses m
   await db.update(classSessions).set({ sessionDate: today, startTime: '23:30', endTime: '00:30' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
   expect(await bookPt('00:00')).toMatchObject({ code: 'MEMBER_OVERLAP' });
   await db.update(bookings).set({ bookingStatus: 'CANCELLED' }).where(eq(bookings.id, TEST_BOOKING_ID));
+  // The fixture coach teaches this class too.
+  expect(await bookPt('00:00')).toMatchObject({ ok: false, status: 409, code: 'SLOT_TAKEN', error: '教練在此時段有團課' });
+  await db.update(classSessions).set({ sessionStatus: 'CANCELLED' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
   expect(await bookPt('00:00')).toMatchObject({ ok: true });
 });
 
 it('refuses a group class over a booked personal training session and allows adjacent times', async () => {
   const pt = await insertPt('09:30', '10:30');
+  expect(await bookGroup()).toMatchObject({ ok: false, status: 400, error: '此課程與已預約的教練課時間重疊' });
+  // Checking in early completes the lesson; it still holds the slot.
+  await db.update(ptSessions).set({ status: 'COMPLETED' }).where(eq(ptSessions.id, pt.id));
   expect(await bookGroup()).toMatchObject({ ok: false, status: 400, error: '此課程與已預約的教練課時間重疊' });
   await db.update(ptSessions).set({ status: 'CANCELLED' }).where(eq(ptSessions.id, pt.id));
   await insertPt('09:00', '10:00');

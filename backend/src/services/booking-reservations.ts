@@ -3,18 +3,28 @@ import { bookings, classSessions, contracts, ptSessions } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
 
 // Decision 50: overlap checks over [start, end), both 'YYYY-MM-DD HH:MM' Taipei wall-clock; class sessions may cross midnight.
+const scheduledClassDuring = (start: string, end: string) => and(eq(classSessions.sessionStatus, 'SCHEDULED'),
+  sql`(${classSessions.sessionDate} + ${classSessions.startTime}) < ${end}::timestamp`,
+  sql`(${classSessions.sessionDate} + ${classSessions.endTime}
+    + CASE WHEN ${classSessions.endTime} < ${classSessions.startTime} THEN interval '1 day' ELSE interval '0' END) > ${start}::timestamp`);
+
 export async function hasGroupOverlap(tx: Pick<DbTransaction, 'select'>, memberId: string, start: string, end: string) {
   const [row] = await tx.select({ id: bookings.id }).from(bookings).innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
     .where(and(eq(bookings.memberId, memberId), inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST', 'ATTENDED']),
-      eq(classSessions.sessionStatus, 'SCHEDULED'), sql`(${classSessions.sessionDate} + ${classSessions.startTime}) < ${end}::timestamp`,
-      sql`(${classSessions.sessionDate} + ${classSessions.endTime}
-        + CASE WHEN ${classSessions.endTime} < ${classSessions.startTime} THEN interval '1 day' ELSE interval '0' END) > ${start}::timestamp`)).limit(1);
+      scheduledClassDuring(start, end))).limit(1);
+  return !!row;
+}
+
+export async function isTeachingClass(tx: Pick<DbTransaction, 'select'>, coachId: string, start: string, end: string) {
+  const [row] = await tx.select({ id: classSessions.id }).from(classSessions)
+    .where(and(eq(classSessions.instructorId, coachId), scheduledClassDuring(start, end))).limit(1);
   return !!row;
 }
 
 export async function hasPtOverlap(tx: Pick<DbTransaction, 'select'>, memberId: string, start: string, end: string) {
   const [row] = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(eq(ptSessions.memberId, memberId),
-    eq(ptSessions.status, 'BOOKED'), sql`(${ptSessions.sessionDate} + ${ptSessions.startTime}) < ${end}::timestamp`,
+    // Checking in early marks the lesson COMPLETED; it still occupies its slot.
+    inArray(ptSessions.status, ['BOOKED', 'COMPLETED']), sql`(${ptSessions.sessionDate} + ${ptSessions.startTime}) < ${end}::timestamp`,
     sql`(${ptSessions.sessionDate} + ${ptSessions.endTime}) > ${start}::timestamp`)).limit(1);
   return !!row;
 }
