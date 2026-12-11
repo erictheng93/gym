@@ -1,4 +1,4 @@
-import { applyRevert, currentRevertState, revertMode, RevertError } from '../services/audit-revert.js';
+import { ADMIN_ONLY_REVERT, applyRevert, currentRevertState, revertMode, RevertError } from '../services/audit-revert.js';
 import { withRevertContext } from '../services/audit-context.js';
 import { Hono, type Context } from 'hono';
 import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
@@ -156,7 +156,7 @@ function redactSnapshot(change: Change): Change {
   return { ...change, oldValues, newValues, metadata: { ...metadata, redacted: [...redacted] } };
 }
 
-async function readOperation(tx: DbTransaction, id: string, tenant: string, scope: SQL, lock: boolean) {
+async function readOperation(tx: DbTransaction, id: string, tenant: string, scope: SQL, lock: boolean, manager: boolean) {
   const sameOperation = or(eq(auditLogs.operationId, id), and(isNull(auditLogs.operationId), eq(auditLogs.id, id)))!;
   const visible = and(scope, sameOperation)!;
   const [operation] = await summaries(tx, visible, tenant, undefined, sql`true`, 1);
@@ -166,7 +166,7 @@ async function readOperation(tx: DbTransaction, id: string, tenant: string, scop
   const [hidden] = await tx.select({ id: auditLogs.id }).from(auditLogs)
     .where(and(sameOperation, sql`(${scope}) is not true`)).limit(1);
   const state = await currentRevertState(tx, changes, tenant, lock);
-  const revert = revertMode(changes, { ...operation, partial: !!hidden, ...state });
+  const revert = revertMode(changes, { ...operation, partial: !!hidden, ...state, manager });
   return { operation, changes, revert };
 }
 
@@ -176,7 +176,7 @@ app.get('/operations/:operationId', async c => {
   const tenant = c.get('tenantId')!;
   const scope = await visibleScope(c);
   return db.transaction(async tx => {
-    const { operation, changes, revert } = await readOperation(tx, id, tenant, scope, false);
+    const { operation, changes, revert } = await readOperation(tx, id, tenant, scope, false, c.get('user')!.role !== 'admin');
     return c.json({
       operation: { ...operation, ipAddress: changes[0]?.ipAddress }, changes: changes.map(r => ({
         id: r.id, action: r.action, resourceType: r.resourceType,
@@ -195,9 +195,9 @@ app.post('/operations/:operationId/revert', async c => {
   const branches = await getStaffBranchIds(c);
   return withRevertContext(id, body.data.reason, operationId => db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id.toLowerCase()}, 0))`);
-    const { operation, changes, revert } = await readOperation(tx, id, tenant, scope, true);
+    const { operation, changes, revert } = await readOperation(tx, id, tenant, scope, true, c.get('user')!.role !== 'admin');
     if (operation.reverted) throw new RevertError(409, '這次操作已被還原');
-    if (!revert.mode) throw new RevertError(400, revert.reason!);
+    if (!revert.mode) throw new RevertError(revert.reason === ADMIN_ONLY_REVERT ? 403 : 400, revert.reason!);
     await applyRevert(tx, changes.reverse(), revert.mode, tenant, branches, c.get('user')!.employeeId);
     // Restoring historical ownership or a cascade must not write outside today's scope.
     const produced = await tx.select({
