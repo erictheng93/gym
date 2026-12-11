@@ -71,6 +71,25 @@ services:
   # ===========================================================================
   # Gym Nexus API v2 (Hono.js)
   # ===========================================================================
+  # One-shot, safe to repeat: installs the audit triggers and, when APP_DB_USER
+  # and APP_DB_PASSWORD are set, the API's least-privilege login. Inherits the
+  # image and the owner's DATABASE_URL from api.
+  db-setup:
+    extends:
+      service: api
+    restart: "no"
+    command: ["node", "dist/db/install-audit-triggers.js"]
+    ports: !reset []
+    healthcheck:
+      disable: true
+    # api waits for db-setup, so its own depends_on must not be inherited
+    depends_on: !override
+      database:
+        condition: service_healthy
+    environment:
+      APP_DB_USER: "${APP_DB_USER:-}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:-}"
+
   api:
     build:
       context: ./backend
@@ -82,6 +101,8 @@ services:
     depends_on:
       database:
         condition: service_healthy
+      db-setup:
+        condition: service_completed_successfully
     environment:
       NODE_ENV: "${NODE_ENV:-production}"
       PORT: 8056

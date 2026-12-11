@@ -454,11 +454,15 @@ The supported Hono upgrade procedure uses the explicit SQL files above and `bun 
 
 Booking idempotency responses are retained for seven days. The hourly cleanup removes expired records.
 
-- [ ] Before rolling out the audit log update in each environment, run `bun run postdb:push` from `backend/` with that environment’s `DATABASE_URL`. This refreshes the trigger function even when the table schema is unchanged.
+- [ ] The Compose `db-setup` service installs the audit triggers and the API's restricted database login on every `docker compose up`; it is safe to repeat. Outside Compose, run `bun run postdb:push` from `backend/` as the schema owner, with `APP_DB_USER` and `APP_DB_PASSWORD` set to create that login.
+- [ ] Set `APP_DB_PASSWORD` in the production `.env`; `docker-compose.prod.yml` refuses to start without it. In production the API connects as `APP_DB_USER` (default `gym_app`), which can read and write rows but cannot disable triggers or change `audit_logs`. `DB_USER` owns the schema and is used only by `db-setup` and manual migrations.
+- [ ] In production the API refuses to start while any audit trigger is missing, and names the tables.
 - [ ] Installing the triggers takes a brief lock on every audited table, so writes can stall for up to about 5 seconds. If a write transaction is still open, the install times out after 5 seconds and `db:push` fails; nothing is changed, and running it again is safe. Prefer a quiet period.
 - [ ] During the first production peak after enabling audit logging, record database connections and lock waits from `pg_stat_activity`. For the same interval, use the API logs from both replicas to record request rate, p95 latency, and timeout counts for `POST /api/check-ins` and `POST /api/member/bookings`.
 
-Every successful `bun run db:push` also installs the audit triggers. For a fresh volume initialized with `drizzle/schema/init.sql`, run `bun run postdb:push` from `backend/` with the same `DATABASE_URL` before starting the API or seeding data. Inspect writes without application context using the following query.
+Every successful `bun run db:push` also installs the audit triggers. A fresh volume is initialized from `drizzle/schema/init.sql`, which has no triggers; `db-setup` adds them before the API starts.
+
+**Fresh database versus upgrade.** `init.sql` already matches the current schema (verified column by column against `db:push`), so a first deployment runs no SQL files from `drizzle/migrations/`: not 0028, 0029 or 0033. Those files, the notice to coaches that existing teaching materials become public (0029), and the `hr-api` retirement below apply only when upgrading a database or host that predates them. Inspect writes without application context using the following query.
 
 ```sql
 SELECT resource_type, count(*)
@@ -698,7 +702,7 @@ docker compose exec database psql -U gym_nexus -c "SELECT count(*) FROM pg_stat_
 
 Follow the Hono upgrade procedure above, applying SQL files 0004 through 0008 to the gym database before running `bun run db:push` from `backend/`. Fresh Compose volumes use the verified Hono schema snapshot.
 
-The standalone HR service (`hr-service/`, image `hr-api`) was removed in decision 32; Hono serves all HR requests. If an `hr-api` container or its separate HR database is still running in production, retire it separately.
+The standalone HR service (`hr-service/`, image `hr-api`) was removed in decision 32; Hono serves all HR requests. If an `hr-api` container or its separate HR database is still running in production, retire it separately. A first deployment has neither: no Compose file defines them.
 
 Hono 0004 enforces the balance constraint on new inserts and updates immediately. Historical rows can be reconciled after deployment. In the Hono database, list the affected records with the query below. Reconcile each row against its approved and pending requests, then run the validation command.
 

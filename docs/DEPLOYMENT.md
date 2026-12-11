@@ -87,10 +87,12 @@ cp .env.production.example .env
 # 編輯 .env，填入：
 # - TUNNEL_TOKEN=<your-token>
 # - DB_PASSWORD=<strong-password>
+# - APP_DB_PASSWORD=<another-strong-password>（API 使用的受限帳號）
+# - MEMBER_APP_URL=<會員 App 網址>（未設定時 API 拒絕啟動）
 # - JWT_SECRET, SESSION_SECRET 等
 nano .env
 
-# 啟動服務
+# 啟動服務（db-setup 會先安裝稽核觸發器與受限帳號，完成後 API 才啟動）
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 # 檢查狀態

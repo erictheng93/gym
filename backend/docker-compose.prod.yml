@@ -16,6 +16,8 @@ services:
       - "127.0.0.1:${API_PORT:-8056}:8056"
     environment:
       NODE_ENV: production
+      # Production runs as the restricted login; the schema owner is used only by db-setup
+      DATABASE_URL: "postgresql://${APP_DB_USER:-gym_app}:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@database:5432/${DB_DATABASE:-gym_nexus}"
       # Cloudflare edge appends the visitor address; cloudflared forwards it
       TRUST_PROXY: "1"
       # CORS for Cloudflare Pages domains
@@ -33,6 +35,11 @@ services:
         reservations:
           cpus: '1'
           memory: 1G
+
+  db-setup:
+    environment:
+      APP_DB_USER: "${APP_DB_USER:-gym_app}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}"
 
   # ===========================================================================
   # Database Production Settings
