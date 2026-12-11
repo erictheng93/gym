@@ -135,10 +135,11 @@
 | lead_activities | `lead_id` → leads |
 | issue_status_logs | `issue_id` → issue_reports |
 | lesson_plans | `coach_id` → employees |
+| users | `employee_id` → employees（帳號歸所屬員工的分店；沒有員工資料的帳號分店為空，只有 `admin` 看得到。2026-12-11 稽核補記，程式於 #205 改） |
 | contract_logs | `contract_id` → contracts（有 `branch_id` 欄位但多數寫入沒填；2026-12-10 第二次稽核補） |
 | attendances | `employee_id` → employees（`branch_id` 可為空） |
 | attendances, makeup_requests, classes, class_schedules, class_sessions, check_ins, leads, issue_reports | 不需設定：自己有 `branch_id`，租戶由第 3 步取得 |
-| users, tenants, job_titles, subscriptions, invoices, kpi_templates, teaching_materials | 不設定：屬租戶層級，分店為空 |
+| tenants, job_titles, subscriptions, invoices, kpi_templates, teaching_materials | 不設定：屬租戶層級，分店為空 |
 
 實作者須對照 `schema.ts` 確認每個外鍵欄位存在；欄位可為空的，查不到就留空。
 
@@ -196,7 +197,7 @@
 ### 6.1 權限
 
 - 只有 `admin` 與 `manager` 可以查詢與還原，且限自己的租戶。
-- **`manager` 的範圍（業主決定）**：比照現有的分店範圍（`managerBranchFilter`），店長看得到 (a) `branch_id` 在自己分店內的紀錄，加上 (b) 分店為空、且資料表標為「租戶層級」的紀錄；`admin` 看全部。租戶層級的資料表：users, job_titles, membership_plans, coupons, campaigns, shift_schedules, teaching_materials, kpi_templates（決策 52 要求店長看得到帳號管理紀錄；其餘是可跨分店共用的設定）。清單寫在 `AUDITED_TABLES` 的設定裡，實作者對照 `schema.ts` 確認這些表的 `branch_id` 為空確實代表共用。還原也受同一範圍限制：操作中有任何一筆紀錄不在店長的範圍內，該店長不能還原它。
+- **`manager` 的範圍（業主決定）**：比照現有的分店範圍（`managerBranchFilter`），店長看得到 (a) `branch_id` 在自己分店內的紀錄，加上 (b) 分店為空、且資料表標為「租戶層級」的紀錄；`admin` 看全部。租戶層級的資料表：job_titles, membership_plans, coupons, campaigns, shift_schedules, teaching_materials, kpi_templates（可跨分店共用的設定）。帳號管理紀錄（users）不在此列：它經由所屬員工歸到分店，店長看得到自己分店員工的帳號紀錄（決策 52），看不到其他分店的。清單寫在 `AUDITED_TABLES` 的設定裡，實作者對照 `schema.ts` 確認這些表的 `branch_id` 為空確實代表共用。還原也受同一範圍限制：操作中有任何一筆紀錄不在店長的範圍內，該店長不能還原它。
 - `salary_records`、`performance_reviews`、`promotion_records` 的紀錄只有 `admin` 看得到（紀錄含薪資內容，不能因為開了紀錄頁就讓所有店長看到）。
 - 還原必須填原因，存進還原紀錄的 `metadata.reason`。
 
