@@ -63,6 +63,19 @@ interface ApiMemberContract {
   plan: { id: string; name: string; planType: 'TIME_BASED' | 'COUNT_BASED' } | null
 }
 
+/** GET /api/check-ins/member-lookup row: a member of any branch of the tenant, entry fields only */
+export interface MemberLookupRow {
+  id: string
+  memberCode: string
+  fullName: string
+  status: string
+  avatar: string | null
+  branchId: string
+  branchName: string
+  contract: Omit<ActiveContract, 'exhausted'> | null
+  contractRefusal: 'paused' | 'expired' | null
+}
+
 export interface CheckinRecord {
   id: string
   member: CheckinMember
@@ -303,6 +316,25 @@ export const useCheckin = () => {
     return promise
   }
 
+  /** Tenant-wide member search for the front desk (decision 64); [] on failure */
+  const lookupMembers = async (q: string, limit = 8): Promise<MemberLookupRow[]> => {
+    const query = q.trim()
+    if (!query) return []
+    try {
+      const { data } = await apiFetch<MemberLookupRow[]>('/check-ins/member-lookup', { params: { q: query } })
+      return (data ?? []).slice(0, limit)
+    } catch (error) {
+      handleError(error, { context: 'useCheckin.lookupMembers', customMessage: MESSAGES.ERRORS.MEMBER_FETCH_FAILED })
+      return []
+    }
+  }
+
+  /** The member whose code is exactly `code` (case-insensitive), or null */
+  const lookupMemberByCode = async (code: string): Promise<MemberLookupRow | null> => {
+    const wanted = code.trim().toLowerCase()
+    return (await lookupMembers(code)).find(m => m.memberCode.toLowerCase() === wanted) ?? null
+  }
+
   // Check if member has already checked in today
   const hasCheckedInToday = async (memberId: string, branchId?: string): Promise<boolean> => {
     const flightKey = `${memberId}_${branchId || ''}`
@@ -360,6 +392,8 @@ export const useCheckin = () => {
     fetchTodayCheckins,
     performCheckin,
     getMemberContractEligibility,
+    lookupMembers,
+    lookupMemberByCode,
     hasCheckedInToday,
     verifyQrCheckin
   }

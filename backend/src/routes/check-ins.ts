@@ -7,7 +7,8 @@ import { zValidator } from '../utils/member-validator.js';
 import { createCheckInSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
 import { db, checkIns, members, contracts, branches, employees, membershipPlans, bookings, classSessions } from '../db/index.js';
-import { eq, and, sql, desc, gte, lte, inArray } from 'drizzle-orm';
+import { eq, and, or, ilike, sql, desc, gte, lte, inArray } from 'drizzle-orm';
+import { normalizeMemberPhone } from '../utils/phone.js';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import {
@@ -136,6 +137,14 @@ const QR_ERRORS = {
   QR_EXPIRED: 'QR Code 已過期，請會員重新產生入場碼',
 } as const;
 
+// Compared as strings: INACTIVE (decision 65) is added to the status enum separately.
+const MEMBER_STATUS_REFUSALS: Record<string, { code: string; error: string }> = {
+  EXPIRED: { code: 'MEMBER_EXPIRED', error: '會員資格已到期，請先續約' },
+  SUSPENDED: { code: 'MEMBER_SUSPENDED', error: '會員已被停權，無法入場' },
+  BANNED: { code: 'MEMBER_BANNED', error: '會員已被列為拒絕往來，無法入場' },
+  INACTIVE: { code: 'MEMBER_NOT_ACTIVATED', error: '會員尚未啟用，請先完成合約啟用' },
+};
+
 // List check-ins
 app.get('/', async (c) => {
   const branchId = c.req.query('branchId');
@@ -147,6 +156,7 @@ app.get('/', async (c) => {
   const offset = (page - 1) * limit;
 
   try {
+    const tenantId = c.get('tenantId')!;
     const tenantBranchIds = await getStaffBranchIds(c);
     if (tenantBranchIds.length === 0) {
       return c.json({
@@ -188,7 +198,7 @@ app.get('/', async (c) => {
       db
         .select(CHECK_IN_LIST_SELECT)
         .from(checkIns)
-        .leftJoin(members, and(eq(checkIns.memberId, members.id), inArray(members.branchId, tenantBranchIds)))
+        .leftJoin(members, and(eq(checkIns.memberId, members.id), eq(members.tenantId, tenantId)))
         .innerJoin(branches, eq(checkIns.branchId, branches.id))
         .leftJoin(employees, eq(checkIns.processedById, employees.id))
         .where(whereCondition)
@@ -222,6 +232,58 @@ app.get('/', async (c) => {
     console.error('[check-ins GET /] Error:', error);
     return c.json({ success: false, error: '查詢入場紀錄失敗' }, 500);
   }
+});
+
+// Decision 64: front desk finds a member of any branch of the tenant, with only what entry needs.
+// Declared before /:id so it is not read as an id.
+app.get('/member-lookup', async (c) => {
+  const tenantId = c.get('tenantId')!;
+  const q = (c.req.query('q') ?? '').trim().slice(0, 100);
+  if (!q) return c.json({ success: true, data: [] });
+  const branchIds = await getStaffBranchIds(c);
+  if (branchIds.length === 0) return c.json({ success: true, data: [] });
+  const { businessSettings } = await getSystemSettings(tenantId);
+  const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const phone = normalizeMemberPhone(q);
+  const rows = await db.select({
+    id: members.id, memberCode: members.memberCode, fullName: members.fullName, status: members.status,
+    avatar: members.avatar, branchId: members.branchId, branchName: branches.name,
+  }).from(members).innerJoin(branches, eq(branches.id, members.branchId))
+    .where(and(
+      eq(members.tenantId, tenantId),
+      businessSettings.allowCrossBranchEntry ? undefined : inArray(members.branchId, branchIds),
+      or(ilike(members.fullName, pattern), ilike(members.memberCode, pattern), ilike(members.phone, pattern),
+        /^\+?\d+$/.test(phone) ? ilike(members.normalizedPhone, `%${phone}%`) : undefined),
+    )).orderBy(members.fullName).limit(8);
+  if (rows.length === 0) return c.json({ success: true, data: [] });
+
+  const today = localToday();
+  const contractRows = await db.select({
+    memberId: contracts.memberId, id: contracts.id, contractNo: contracts.contractNo, status: contracts.status,
+    startDate: contracts.startDate, endDate: contracts.endDate, remainingCounts: contracts.remainingCounts,
+    planId: membershipPlans.id, planName: membershipPlans.name, planType: membershipPlans.planType,
+  }).from(contracts).leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
+    .where(and(eq(contracts.tenantId, tenantId), inArray(contracts.memberId, rows.map(r => r.id))));
+
+  return c.json({
+    success: true,
+    data: rows.map(member => {
+      const own = contractRows.filter(row => row.memberId === member.id);
+      const active = own.filter(row => row.status === 'ACTIVE' && row.startDate <= today && row.endDate >= today)
+        .sort((a, b) => b.endDate.localeCompare(a.endDate))[0];
+      const paused = own.some(row => row.status === 'PAUSED' && row.endDate >= today);
+      const expired = own.some(row => row.status === 'EXPIRED' ||
+        ((row.status === 'ACTIVE' || row.status === 'PAUSED') && row.endDate < today));
+      return {
+        ...member,
+        contract: active ? {
+          id: active.id, contractNo: active.contractNo, startDate: active.startDate, endDate: active.endDate,
+          remainingCounts: active.remainingCounts, plan: { name: active.planName, planType: active.planType },
+        } : null,
+        contractRefusal: active ? null : paused ? 'paused' : expired ? 'expired' : null,
+      };
+    }),
+  });
 });
 
 // Create check-in (entry)
@@ -282,8 +344,9 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
   const tenantBranchIds = await getStaffBranchIds(c);
   const employeeId = user.employeeId;
   const { businessSettings } = await getSystemSettings(tenantId);
-  // A signed pass identifies this visiting member; staff may still only record a visit at their own desk.
-  const restrictToBranch = !(qr && businessSettings.allowCrossBranchEntry);
+  // Decision 64: with cross-branch entry on, a visiting member of the tenant may enter (QR or manual);
+  // staff may still only record the visit at their own branch (checked against tenantBranchIds below).
+  const restrictToBranch = !businessSettings.allowCrossBranchEntry;
   const contractScope = restrictToBranch ? inArray(contracts.branchId, tenantBranchIds) : undefined;
   return db.transaction(async tx => {
     // Calculate today bounds
@@ -337,7 +400,9 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
       return c.json({ success: false, error: '本館未開放跨分店入場', code: 'CROSS_BRANCH_ENTRY_DISABLED' }, 403);
     }
     if (member.status !== 'ACTIVE') {
-      return c.json({ success: false, error: '會員狀態無法入場，請確認會員資格', code: 'MEMBER_INACTIVE' }, 403);
+      const refusal = MEMBER_STATUS_REFUSALS[member.status as string]
+        ?? { code: 'MEMBER_INACTIVE', error: '會員狀態無法入場，請確認會員資格' };
+      return c.json({ success: false, error: refusal.error, code: refusal.code }, 403);
     }
 
     const activeContract = activeContractResult?.contract;
@@ -437,7 +502,7 @@ app.get('/:id', async (c) => {
   const [result] = await db
     .select(CHECK_IN_DETAIL_SELECT)
     .from(checkIns)
-    .leftJoin(members, and(eq(checkIns.memberId, members.id), inArray(members.branchId, branchIds)))
+    .leftJoin(members, and(eq(checkIns.memberId, members.id), eq(members.tenantId, tenantId)))
     .innerJoin(branches, eq(checkIns.branchId, branches.id))
     .leftJoin(contracts, and(eq(checkIns.contractId, contracts.id), inArray(contracts.branchId, branchIds)))
     .where(and(eq(checkIns.id, id), eq(branches.tenantId, tenantId), inArray(checkIns.branchId, branchIds)))

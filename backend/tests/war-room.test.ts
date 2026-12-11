@@ -541,12 +541,14 @@ it('applies the manager branch to documents, reports, exports and contract histo
 
     await db.update(members).set({ branchId: W2 }).where(eq(members.id, M1));
     expect((await request(`pdf/contracts/${C1}/pdf`)).status).toBe(404);
-    for (const path of ['reports/contract-expiry', 'reports/contract-expiry/export', 'contracts/export', `contracts/${C1}`, 'payments', 'payments/export', 'check-ins',
+    for (const path of ['reports/contract-expiry', 'reports/contract-expiry/export', 'contracts/export', `contracts/${C1}`, 'payments', 'payments/export',
       'admin/dashboard/contract-alerts', 'admin/dashboard/export?type=revenue&format=json', 'dashboard/recent-activities']) {
       const response = await request(path);
       expect(response.status).toBe(200);
       expect(await response.text(), path).not.toContain('王小明');
     }
+    // Decision 64: the visited branch's check-in list names a member whose own branch is another
+    expect(await (await request('check-ins')).text()).toContain('王小明');
   } finally {
     await db.update(members).set({ branchId: W1 }).where(eq(members.id, M1));
     await db.delete(contractLogs).where(eq(contractLogs.id, log.id));
