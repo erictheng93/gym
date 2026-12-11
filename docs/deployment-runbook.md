@@ -218,6 +218,8 @@ Contract and invoice PDFs are rendered by Chrome inside the API process, so ever
 
 After deploying, download one contract PDF from each host to confirm.
 
+**Memory.** `docker-compose.prod.yml` limits the API container to 512 MB, and Chromium runs inside it. The API starts Chromium for the first PDF and closes it 30 seconds after the last one, so between PDFs it uses no memory. While a PDF renders, Chromium adds about 210 MB to the API's own memory (about 70 MB at idle). PDFs render one at a time (`PDF_MAX_CONCURRENCY`, default 1); further requests wait, each about 0.1 s. Rendering two at once adds up to 310 MB: raise the API memory limit before setting `PDF_MAX_CONCURRENCY` above 1. To watch for out-of-memory kills, see [Monitor PDF memory](#monitor-pdf-memory).
+
 ### Docker Compose (with database)
 
 ```bash
@@ -597,6 +599,38 @@ docker logs -f gym-nexus-api
 pm2 logs gym-nexus-api
 ```
 
+### Monitor PDF memory
+
+When the API container reaches its 512 MB limit, the kernel kills a process inside it. If it kills Chromium, that PDF download fails with 「PDF 產生失敗」 and the API keeps running. If it kills the API itself, Docker restarts the container: check-ins, bookings and the admin site are unavailable for several seconds.
+
+Check after each deployment, and daily during the first busy week. Run from `backend/`:
+
+```bash
+api=$(docker compose ps -q api)
+
+# Out-of-memory kills in the last 24 hours: no output means none.
+# Kept by the Docker daemon since it last started.
+docker events --since 24h --until 0s --filter container=$api --filter event=oom
+
+# Restarts since the container was created: should stay 0
+docker inspect --format '{{.RestartCount}}' $api
+
+# Processes killed inside the running container (Chromium included): oom_kill should be 0.
+# Resets when the container restarts.
+docker exec $api grep oom_kill /sys/fs/cgroup/memory.events
+
+# Memory while downloading a contract PDF: expect a peak around 300 MiB of 512 MiB
+docker stats $api
+```
+
+Do not rely on `docker inspect --format '{{.State.OOMKilled}}'`: Docker resets it to `false` as soon as the container restarts.
+
+If any check shows a kill:
+
+1. Check the time against `docker logs $api` and whether PDFs were being generated then. A kill with no PDF activity means the API itself is using too much memory: report it as a bug.
+2. Confirm that `PDF_MAX_CONCURRENCY` is unset or `1`.
+3. Raise the `api` memory limit in `docker-compose.prod.yml` (for example to `768M`), and take the same amount from the `database` limit and `shared_buffers` in `docker-compose.yml`, or move to a 4 GB VPS.
+
 ---
 
 ## Rollback Procedures
@@ -648,6 +682,9 @@ docker logs gym-nexus-api --tail 100
 # Check database connection
 docker compose exec database pg_isready -U gym_nexus
 ```
+
+#### API restarts or PDF downloads fail with 「PDF 產生失敗」
+The API container may be running out of memory: see [Monitor PDF memory](#monitor-pdf-memory).
 
 #### Database connection failed
 ```bash
