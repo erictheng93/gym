@@ -19,7 +19,7 @@ services:
       # Cloudflare edge appends the visitor address; cloudflared forwards it
       TRUST_PROXY: "1"
       # CORS for Cloudflare Pages domains
-      CORS_ORIGIN: "https://admin.imfinethankyouandyou.com,https://app.imfinethankyouandyou.com,https://coach.imfinethankyouandyou.com"
+      CORS_ORIGIN: "https://admin.example.com,https://app.example.com,https://coach.example.com"
     logging:
       driver: "json-file"
       options:

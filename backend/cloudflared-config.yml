@@ -14,7 +14,7 @@ ingress:
   # ===========================================================================
   # API (Hono.js Backend)
   # ===========================================================================
-  - hostname: api.imfinethankyouandyou.com
+  - hostname: api.example.com
     service: http://api:8056
     originRequest:
       noTLSVerify: true
@@ -22,7 +22,7 @@ ingress:
   # ===========================================================================
   # Admin Web (Staff Dashboard)
   # ===========================================================================
-  - hostname: admin.imfinethankyouandyou.com
+  - hostname: admin.example.com
     service: http://admin-web:3001
     originRequest:
       noTLSVerify: true
@@ -30,7 +30,7 @@ ingress:
   # ===========================================================================
   # Member App (PWA)
   # ===========================================================================
-  - hostname: app.imfinethankyouandyou.com
+  - hostname: app.example.com
     service: http://member-app:3002
     originRequest:
       noTLSVerify: true
@@ -38,7 +38,7 @@ ingress:
   # ===========================================================================
   # Coach App
   # ===========================================================================
-  - hostname: coach.imfinethankyouandyou.com
+  - hostname: coach.example.com
     service: http://coach-app:3003
     originRequest:
       noTLSVerify: true
