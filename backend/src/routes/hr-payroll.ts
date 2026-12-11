@@ -7,7 +7,10 @@ import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, salaryRecords, promotionRecords, employees, jobTitles, branches } from '../db/index.js';
-import { eq, ne, and, desc, sql, inArray } from 'drizzle-orm';
+import { eq, ne, and, desc, sql, inArray, notInArray } from 'drizzle-orm';
+import type { Context } from 'hono';
+import type { SQL } from 'drizzle-orm';
+import { salaryLevelCap, employeesAboveLevel } from '../services/salary-visibility.js';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { generateExcel, generateCsv, payrollColumns, translateStatus } from '../services/export.js';
@@ -20,6 +23,23 @@ import { generateExcel, generateCsv, payrollColumns, translateStatus } from '../
 // branches matches nothing.
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
+
+/** Salary records the caller may touch: own branches, minus anyone ranked above a manager (decision 67) */
+async function payrollScope(c: Context<{ Variables: AuthVariables & TenantVariables }>, branchIds: string[]) {
+  const cap = await salaryLevelCap(c.get('user')!);
+  return and(inArray(salaryRecords.branchId, branchIds), cap === null ? undefined : notInArray(salaryRecords.employeeId, employeesAboveLevel(cap)))!;
+}
+
+// Decision 67: approved personal leave (事假) is unpaid at the daily rate of base salary / 30
+const PERSONAL_LEAVE_DAILY_DIVISOR = 30;
+
+function personalLeaveDeduction(baseSalary: number, leaveDays: Record<string, number> | null | undefined) {
+  return Math.round(baseSalary * (leaveDays?.personal ?? 0) / PERSONAL_LEAVE_DAILY_DIVISOR);
+}
+
+// On recalculation: (new personal days - recorded personal days) at the record's own daily rate
+const personalLeaveDeltaSql = sql`round((coalesce((excluded.leave_days->>'personal')::numeric, 0)
+  - coalesce((${salaryRecords.leaveDays}->>'personal')::numeric, 0)) * ${salaryRecords.baseSalary} / ${sql.raw(String(PERSONAL_LEAVE_DAILY_DIVISOR))})`;
 
 function payrollWindow() {
   const today = localToday();
@@ -190,9 +210,10 @@ app.use('*', authMiddleware, requireAuth, requireTenant, requireRole(...HR_READ_
 app.get('/salary-records', async (c) => {
   const { employee_id, period, status, branch_id, limit = '20', offset = '0' } = c.req.query();
   const branchIds = await getStaffBranchIds(c);
+  const salaryScope = await payrollScope(c, branchIds);
 
   if (branch_id && !branchIds.includes(branch_id.toLowerCase())) return invalidStaffBranch(c);
-  const conditions = [inArray(salaryRecords.branchId, branchIds)];
+  const conditions = [salaryScope];
   if (employee_id) conditions.push(eq(salaryRecords.employeeId, employee_id));
   if (period) conditions.push(eq(salaryRecords.period, period));
   if (status) conditions.push(eq(salaryRecords.status, status as 'PENDING' | 'APPROVED' | 'PAID'));
@@ -266,6 +287,7 @@ function previousPeriod(period: string): string {
 app.get('/salary-records/:id', async (c) => {
   const id = c.req.param('id');
   const branchIds = await getStaffBranchIds(c);
+  const salaryScope = await payrollScope(c, branchIds);
 
   const [record] = await db
     .select(SALARY_RECORD_BY_ID_SELECT)
@@ -273,7 +295,7 @@ app.get('/salary-records/:id', async (c) => {
     .innerJoin(employees, eq(salaryRecords.employeeId, employees.id))
     .innerJoin(branches, eq(salaryRecords.branchId, branches.id))
     .leftJoin(jobTitles, and(eq(employees.jobTitleId, jobTitles.id), eq(jobTitles.tenantId, c.get('tenantId')!)))
-    .where(and(eq(salaryRecords.id, id), inArray(salaryRecords.branchId, branchIds)))
+    .where(and(eq(salaryRecords.id, id), salaryScope))
     .limit(1);
 
   if (!record) {
@@ -284,7 +306,7 @@ app.get('/salary-records/:id', async (c) => {
   const [prev] = await db
     .select({ netSalary: salaryRecords.netSalary })
     .from(salaryRecords)
-    .where(and(eq(salaryRecords.employeeId, record.employeeId), eq(salaryRecords.period, prevPeriod), inArray(salaryRecords.branchId, branchIds)))
+    .where(and(eq(salaryRecords.employeeId, record.employeeId), eq(salaryRecords.period, prevPeriod), salaryScope))
     .limit(1);
   const prevNet = prev ? parseFloat(prev.netSalary) : null;
   const netSalary = parseFloat(record.netSalary);
@@ -346,6 +368,7 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   if (period < first || period > last) return c.json({ success: false, error: '薪資期別限當月與前兩個月' }, 400);
   const tenantId = c.get('tenantId')!;
   const branchIds = await getStaffBranchIds(c);
+  const salaryScope = await payrollScope(c, branchIds);
 
   if (branch_id && !branchIds.includes(branch_id)) {
     return invalidStaffBranch(c);
@@ -353,6 +376,8 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
 
   // Get employees to generate records for: never outside the caller's tenant
   const conditions = [eq(employees.status, 'ACTIVE'), inArray(employees.branchId, branchIds)];
+  const cap = await salaryLevelCap(c.get('user')!);
+  if (cap !== null) conditions.push(notInArray(employees.id, employeesAboveLevel(cap)));
   if (branch_id) conditions.push(eq(employees.branchId, branch_id));
   if (employee_ids && employee_ids.length > 0) {
     const requestedIds = [...new Set(employee_ids)];
@@ -391,11 +416,15 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     return c.json({ success: true, data: { generated: 0, recalculated: 0, skipped: 0 } });
   }
 
-  const rows = employeeList.map(emp => ({
-    employeeId: emp.id, branchId: emp.branchId, tenantId, period,
-    baseSalary: emp.basicSalary ?? '0', netSalary: emp.basicSalary ?? '0',
-    workDays: emp.attendance.days, leaveDays: emp.leaveDays, overtimeHours: emp.attendance.overtime.toString(),
-  })).sort((a, b) => a.employeeId.localeCompare(b.employeeId));
+  const rows = employeeList.map(emp => {
+    const base = Number(emp.basicSalary ?? 0);
+    const deduction = personalLeaveDeduction(base, emp.leaveDays);
+    return {
+      employeeId: emp.id, branchId: emp.branchId, tenantId, period,
+      baseSalary: emp.basicSalary ?? '0', deductions: deduction.toFixed(2), netSalary: (base - deduction).toFixed(2),
+      workDays: emp.attendance.days, leaveDays: emp.leaveDays, overtimeHours: emp.attendance.overtime.toString(),
+    };
+  }).sort((a, b) => a.employeeId.localeCompare(b.employeeId));
   if (rows.some(row => Number(row.baseSalary) < 0 || Number(row.netSalary) > 9_999_999_999.99 || Number(row.overtimeHours) > 9999.99)) {
     return c.json({ success: false, error: '薪資或加班時數超出可記錄範圍' }, 400);
   }
@@ -413,8 +442,11 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
       set: {
         overtimeHours: sql`excluded.overtime_hours`, workDays: sql`excluded.work_days`,
         leaveDays: sql`excluded.leave_days`, updatedAt: new Date(),
+        // Leave approved since the last run: shift only the personal-leave part, keeping manual adjustments
+        deductions: sql`${salaryRecords.deductions} + ${personalLeaveDeltaSql}`,
+        netSalary: sql`${salaryRecords.netSalary} - ${personalLeaveDeltaSql}`,
       },
-      setWhere: and(eq(salaryRecords.status, 'PENDING'), inArray(salaryRecords.branchId, branchIds)),
+      setWhere: and(eq(salaryRecords.status, 'PENDING'), salaryScope),
     }).returning(SALARY_RECORD_ID_SELECT);
     return { generated: inserted.length, recalculated: refreshed.length, skipped: existing.length - refreshed.length };
   });
@@ -438,7 +470,8 @@ app.patch('/salary-records/:id', requireRole('admin', 'manager'), zValidator('js
   const id = c.req.param('id');
   const updates = c.req.valid('json');
   const branchIds = await getStaffBranchIds(c);
-  const scoped = and(eq(salaryRecords.id, id), inArray(salaryRecords.branchId, branchIds));
+  const salaryScope = await payrollScope(c, branchIds);
+  const scoped = and(eq(salaryRecords.id, id), salaryScope);
 
   return db.transaction(async tx => {
     // Get current record
@@ -491,13 +524,13 @@ app.patch('/salary-records/:id', requireRole('admin', 'manager'), zValidator('js
 // POST /api/payroll/salary-records/:id/approve - Approve Salary Record
 // -----------------------------------------------------------------------------
 
-function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>, branchIds: string[]) {
+function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>, scope: SQL) {
   return db.transaction(async tx => tx.update(salaryRecords).set({
     status: 'APPROVED', approvedBy: user.employeeId, approvedByUserId: user.id, approvedAt: new Date(), updatedAt: new Date(),
   }).where(and(
     inArray(salaryRecords.id, ids), eq(salaryRecords.status, 'PENDING'), validPayroll(),
     user.role !== 'manager' && user.employeeId ? ne(salaryRecords.employeeId, user.employeeId) : undefined,
-    inArray(salaryRecords.branchId, branchIds),
+    scope,
   )).returning(SALARY_RECORD_ID_SELECT));
 }
 
@@ -505,7 +538,8 @@ app.post('/salary-records/:id/approve', async (c) => {
   const id = c.req.param('id');
   const user = c.get('user')!;
   const branchIds = await getStaffBranchIds(c);
-  const [approved] = await approveSalaries([id], user, branchIds);
+  const salaryScope = await payrollScope(c, branchIds);
+  const [approved] = await approveSalaries([id], user, salaryScope);
 
   if (approved) {
     return c.json({ success: true, message: '薪資已核准' });
@@ -515,7 +549,7 @@ app.post('/salary-records/:id/approve', async (c) => {
   const [record] = await db
     .select({ employeeId: salaryRecords.employeeId })
     .from(salaryRecords)
-    .where(and(eq(salaryRecords.id, id), inArray(salaryRecords.branchId, branchIds)))
+    .where(and(eq(salaryRecords.id, id), salaryScope))
     .limit(1);
 
   if (!record) {
@@ -538,8 +572,9 @@ app.post('/batch-approve', zValidator('json', batchApproveSchema), async (c) => 
   const { ids } = c.req.valid('json');
   const user = c.get('user')!;
   const branchIds = await getStaffBranchIds(c);
+  const salaryScope = await payrollScope(c, branchIds);
 
-  const approved = await approveSalaries(ids, user, branchIds);
+  const approved = await approveSalaries(ids, user, salaryScope);
 
   return c.json({
     success: true,
@@ -554,6 +589,7 @@ app.post('/batch-approve', zValidator('json', batchApproveSchema), async (c) => 
 app.post('/salary-records/:id/pay', requireRole('super_admin', 'admin', 'manager'), async (c) => {
   const id = c.req.param('id');
   const branchIds = await getStaffBranchIds(c);
+  const salaryScope = await payrollScope(c, branchIds);
 
   // Fast-path atomic update if in APPROVED status
   const [paid] = await db.transaction(async tx => tx
@@ -570,7 +606,7 @@ app.post('/salary-records/:id/pay', requireRole('super_admin', 'admin', 'manager
         eq(salaryRecords.id, id),
         eq(salaryRecords.status, 'APPROVED'),
         validPayroll(),
-        inArray(salaryRecords.branchId, branchIds)
+        salaryScope
       )
     )
     .returning(SALARY_RECORD_ID_SELECT));
@@ -583,7 +619,7 @@ app.post('/salary-records/:id/pay', requireRole('super_admin', 'admin', 'manager
   const [record] = await db
     .select(SALARY_RECORD_ID_SELECT)
     .from(salaryRecords)
-    .where(and(eq(salaryRecords.id, id), inArray(salaryRecords.branchId, branchIds)))
+    .where(and(eq(salaryRecords.id, id), salaryScope))
     .limit(1);
 
   if (!record) {
@@ -602,9 +638,10 @@ const leaveNames: Record<string, string> = { annual: '特休', sick: '病假', p
 app.get('/export', async (c) => {
   const { period, branch_id, status, format = 'csv' } = c.req.query();
   const branchIds = await getStaffBranchIds(c);
+  const salaryScope = await payrollScope(c, branchIds);
 
   if (branch_id && !branchIds.includes(branch_id.toLowerCase())) return invalidStaffBranch(c);
-  const conditions = [inArray(salaryRecords.branchId, branchIds)];
+  const conditions = [salaryScope];
   if (period) conditions.push(eq(salaryRecords.period, period));
   if (status) conditions.push(eq(salaryRecords.status, status as 'PENDING' | 'APPROVED' | 'PAID'));
   if (branch_id) conditions.push(eq(salaryRecords.branchId, branch_id));

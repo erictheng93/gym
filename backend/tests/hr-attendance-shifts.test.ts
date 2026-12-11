@@ -5,7 +5,7 @@ import { hash } from '@node-rs/argon2';
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import {
-  db, users, sessions, employees, attendances, shiftSchedules, employeeShifts, salaryRecords, performanceReviews,
+  db, users, sessions, employees, jobTitles, leaveRequests, attendances, shiftSchedules, employeeShifts, salaryRecords, performanceReviews,
 } from '../src/db/index.js';
 import {
   createTestFixtures,
@@ -407,6 +407,113 @@ describe('HR attendance, shifts and payroll roles', () => {
       }
     });
 
+    it('a manager can approve or reject branch reviews, but not their own or another branch', async () => {
+      const subjects = [TEST_EMPLOYEE_ID, OTHER_EMPLOYEE_ID, OTHER_EMPLOYEE_ID, TEST_EMPLOYEE_B_ID];
+      const reviews = await db.insert(performanceReviews).values(subjects.map((employeeId, i) => ({
+        employeeId, reviewPeriod: `2097-Q${i + 1}`, tenantId: employeeId === TEST_EMPLOYEE_B_ID ? TEST_TENANT_B_ID : TEST_TENANT_ID, status: 'SUBMITTED' as const,
+      }))).returning();
+      try {
+        expect((await send(managerToken, `/api/performance/reviews/${reviews[0].id}/approve`, 'POST')).status).toBe(403);
+        expect((await send(managerToken, `/api/performance/reviews/${reviews[1].id}/approve`, 'POST')).status).toBe(200);
+        expect((await send(managerToken, `/api/performance/reviews/${reviews[2].id}/reject`, 'POST', { reason: 'QA' })).status).toBe(200);
+        expect((await send(managerToken, `/api/performance/reviews/${reviews[0].id}/reject`, 'POST', {})).status).toBe(404);
+        expect((await send(managerToken, `/api/performance/reviews/${reviews[3].id}/approve`, 'POST')).status).toBe(404);
+        expect((await send(staffToken, `/api/performance/reviews/${reviews[2].id}/approve`, 'POST')).status).toBe(403);
+      } finally {
+        await db.delete(performanceReviews).where(inArray(performanceReviews.id, reviews.map(row => row.id)));
+      }
+    });
+
+    it('nobody can approve or reject a review they wrote themselves', async () => {
+      const [review] = await db.insert(performanceReviews).values({
+        employeeId: OTHER_EMPLOYEE_ID, reviewerId: TEST_EMPLOYEE_ID, reviewPeriod: '2097-Q8', tenantId: TEST_TENANT_ID, status: 'SUBMITTED',
+      }).returning();
+      try {
+        expect((await send(managerToken, `/api/performance/reviews/${review.id}/approve`, 'POST')).status).toBe(403);
+        expect((await send(managerToken, `/api/performance/reviews/${review.id}/reject`, 'POST', {})).status).toBe(403);
+        expect((await db.select().from(performanceReviews).where(eq(performanceReviews.id, review.id)))[0].status).toBe('SUBMITTED');
+      } finally {
+        await db.delete(performanceReviews).where(eq(performanceReviews.id, review.id));
+      }
+    });
+
+    it('a manager never sees the pay of someone who outranks them (decision 67)', async () => {
+      const [boss] = await db.insert(jobTitles).values({ name: 'Test GM', code: 'TGM2', level: 999, tenantId: TEST_TENANT_ID }).returning();
+      const bossId = randomUUID();
+      await db.insert(employees).values({
+        id: bossId, fullName: 'Boss Payee', employeeCode: 'EMPF98', branchId: TEST_BRANCH_ID, jobTitleId: boss.id, basicSalary: '90000',
+        status: 'ACTIVE', employmentType: 'FULL_TIME', hireDate: '2020-01-01', tenantId: TEST_TENANT_ID,
+      });
+      const [record] = await db.insert(salaryRecords).values({
+        employeeId: bossId, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, period: localToday().slice(0, 7), baseSalary: '90000', netSalary: '90000',
+      }).returning();
+      try {
+        const list = await (await send(managerToken, '/api/payroll/salary-records?limit=100')).json();
+        expect(list.data.map((row: { employee_id: string }) => row.employee_id)).not.toContain(bossId);
+        expect((await send(managerToken, `/api/payroll/salary-records/${record.id}`)).status).toBe(404);
+        expect((await send(managerToken, `/api/payroll/salary-records/${record.id}/approve`, 'POST')).status).toBe(404);
+        expect(await (await send(managerToken, '/api/payroll/export')).text()).not.toContain('Boss Payee');
+        expect((await (await send(managerToken, `/api/employees/${bossId}`)).json()).data.basicSalary).toBeNull();
+        expect((await (await send(adminToken, `/api/employees/${bossId}`)).json()).data.basicSalary).toBe('90000.00');
+        expect((await send(adminToken, `/api/payroll/salary-records/${record.id}`)).status).toBe(200);
+      } finally {
+        await db.delete(salaryRecords).where(eq(salaryRecords.employeeId, bossId));
+        await db.delete(employees).where(eq(employees.id, bossId));
+        await db.delete(jobTitles).where(eq(jobTitles.id, boss.id));
+      }
+    });
+
+    it('approved personal leave is unpaid at base / 30 a day, also when approved after generation (decision 67)', async () => {
+      const period = localToday().slice(0, 7);
+      const employeeId = randomUUID();
+      await db.insert(employees).values({
+        id: employeeId, fullName: 'Leave Taker', employeeCode: 'EMPF97', branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, basicSalary: '30000',
+        status: 'ACTIVE', employmentType: 'FULL_TIME', hireDate: '2020-01-01', tenantId: TEST_TENANT_ID,
+      });
+      const leave = (type: 'PERSONAL' | 'SICK', from: string, to: string, isHalfDay = false) => db.insert(leaveRequests).values({
+        employeeId, leaveType: type, leaveStatus: 'APPROVED', isHalfDay,
+        startDate: new Date(`${period}-${from}T09:00:00+08:00`), endDate: new Date(`${period}-${to}T18:00:00+08:00`),
+      });
+      const recordOf = async () => (await db.select().from(salaryRecords).where(eq(salaryRecords.employeeId, employeeId)))[0]!;
+      try {
+        await leave('PERSONAL', '02', '03');
+        await leave('SICK', '05', '05');
+        expect((await send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] })).status).toBe(200);
+        expect(await recordOf()).toMatchObject({ deductions: '2000.00', netSalary: '28000.00' });
+
+        // A manual adjustment survives; a half personal day approved later adds 500
+        await db.update(salaryRecords).set({ deductions: '2100', netSalary: '27900' }).where(eq(salaryRecords.employeeId, employeeId));
+        await leave('PERSONAL', '08', '08', true);
+        expect((await send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] })).status).toBe(200);
+        expect(await recordOf()).toMatchObject({ deductions: '2600.00', netSalary: '27400.00' });
+      } finally {
+        await db.delete(salaryRecords).where(eq(salaryRecords.employeeId, employeeId));
+        await db.delete(leaveRequests).where(eq(leaveRequests.employeeId, employeeId));
+        await db.delete(employees).where(eq(employees.id, employeeId));
+      }
+    });
+
+    it('a manager cannot approve or reject the review of someone who outranks them', async () => {
+      const [boss] = await db.insert(jobTitles).values({ name: 'Test GM', code: 'TGM', level: 999, tenantId: TEST_TENANT_ID }).returning();
+      const bossId = randomUUID();
+      await db.insert(employees).values({
+        id: bossId, fullName: 'Boss Employee', employeeCode: 'EMPF99', branchId: TEST_BRANCH_ID, jobTitleId: boss.id,
+        status: 'ACTIVE', employmentType: 'FULL_TIME', hireDate: '2020-01-01', tenantId: TEST_TENANT_ID,
+      });
+      const [review] = await db.insert(performanceReviews).values({
+        employeeId: bossId, reviewPeriod: '2097-Q9', tenantId: TEST_TENANT_ID, status: 'SUBMITTED',
+      }).returning();
+      try {
+        expect((await send(managerToken, `/api/performance/reviews/${review.id}/approve`, 'POST')).status).toBe(403);
+        expect((await send(managerToken, `/api/performance/reviews/${review.id}/reject`, 'POST', {})).status).toBe(403);
+        expect((await send(adminToken, `/api/performance/reviews/${review.id}/approve`, 'POST')).status).toBe(200);
+      } finally {
+        await db.delete(performanceReviews).where(eq(performanceReviews.id, review.id));
+        await db.delete(employees).where(eq(employees.id, bossId));
+        await db.delete(jobTitles).where(eq(jobTitles.id, boss.id));
+      }
+    });
+
     it.each([
       ['GET', '/api/payroll/salary-records'],
       ['GET', '/api/payroll/export'],
@@ -427,8 +534,6 @@ describe('HR attendance, shifts and payroll roles', () => {
 
     it.each([
       ['POST', '/api/payroll/promotions', { employee_id: TEST_EMPLOYEE_ID, type: 'PROMOTION', effective_date: '2000-01-01' }],
-      ['POST', `/api/performance/reviews/${randomUUID()}/approve`, {}],
-      ['POST', `/api/performance/reviews/${randomUUID()}/reject`, { reason: 'x' }],
     ])('a manager gets 403 on %s %s (admin only)', async (method, path, body) => {
       const res = await send(managerToken, path, method, body);
       expect(res.status).toBe(403);

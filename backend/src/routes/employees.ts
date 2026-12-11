@@ -1,4 +1,5 @@
 import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
+import { salaryLevelCap } from '../services/salary-visibility.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { localToday } from '../utils/report-dates.js';
@@ -10,8 +11,11 @@ import { eq, and, or, ilike, sql, desc, inArray, type SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
-function canSeeSalary(user: AuthVariables['user'], employeeId: string) {
-  return user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'hr' || user?.role === 'manager' || user?.employeeId === employeeId;
+// cap: from salaryLevelCap, a manager's own title level; staff ranked above it keep their pay hidden (decision 67)
+function canSeeSalary(user: AuthVariables['user'], employeeId: string, targetLevel?: number | null, cap?: number | null) {
+  if (user?.employeeId === employeeId) return true;
+  if (!['super_admin', 'admin', 'hr', 'manager'].includes(user?.role ?? '')) return false;
+  return cap == null || targetLevel == null || targetLevel <= cap;
 }
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -94,6 +98,7 @@ const EMPLOYEE_LIST_JOIN_SELECT = {
   jobTitle: {
     id: jobTitles.id,
     name: jobTitles.name,
+    level: jobTitles.level,
   },
   branch: {
     id: branches.id,
@@ -106,6 +111,7 @@ const EMPLOYEE_DETAIL_JOIN_SELECT = {
   jobTitle: {
     id: jobTitles.id,
     name: jobTitles.name,
+    level: jobTitles.level,
     permissionsConfig: jobTitles.permissionsConfig,
   },
   branch: {
@@ -191,6 +197,7 @@ app.get('/', async (c) => {
   if (paginated) total = Number(totalRows[0]?.count || 0);
 
   const data = new Array(result.length);
+  const salaryCap = await salaryLevelCap(c.get('user')!);
   for (let i = 0; i < result.length; i++) {
     const r = result[i];
     if (directoryOnly) {
@@ -200,7 +207,7 @@ app.get('/', async (c) => {
     }
     data[i] = {
       ...r.employee,
-      basicSalary: canSeeSalary(c.get('user'), r.employee.id) ? r.employee.basicSalary : null,
+      basicSalary: canSeeSalary(c.get('user'), r.employee.id, r.jobTitle?.level, salaryCap) ? r.employee.basicSalary : null,
       jobTitle: r.jobTitle,
       branch: r.branch,
     };
@@ -245,7 +252,7 @@ app.get('/:id', async (c) => {
     success: true,
     data: {
       ...employee.employee,
-      basicSalary: canSeeSalary(c.get('user'), employee.employee.id) ? employee.employee.basicSalary : null,
+      basicSalary: canSeeSalary(c.get('user'), employee.employee.id, employee.jobTitle?.level, await salaryLevelCap(c.get('user')!)) ? employee.employee.basicSalary : null,
       jobTitle: employee.jobTitle,
       branch: employee.branch,
       recentAttendances,

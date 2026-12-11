@@ -8,6 +8,7 @@ import { db } from '../db/index.js';
 import { REVIEW_TYPE, performanceReviews, kpiTemplates, employees, jobTitles, branches } from '../db/schema.js';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
+import { outranksActor } from '../services/account-protection.js';
 
 // =============================================================================
 // HR PERFORMANCE ROUTES
@@ -20,10 +21,20 @@ import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 // Apply auth middleware
-// Performance reviews are managed by managers; approving/rejecting a review and
-// deleting a KPI template need an admin (same split as payroll).
+// Performance reviews are managed by managers; a manager may also approve/reject
+// reviews in their own branch (reviewScope). Deleting a KPI template needs an admin.
 const HR_READ_ROLES = ['super_admin', 'admin', 'hr', 'manager', 'vice_manager'];
 const HR_ADMIN_ROLES = ['super_admin', 'admin', 'hr'];
+const REVIEW_DECIDE_ROLES = [...HR_ADMIN_ROLES, 'manager'];
+const OUTRANKED_REVIEW = '不可核准或退回職級高於自己的員工考核';
+// Four-eyes: whoever wrote a review (its reviewer) cannot also decide it, admins included
+const OWN_WRITTEN_REVIEW = '不可核准或退回自己撰寫的考核，請由其他主管處理';
+
+// A manager decides only for staff who do not outrank them (e.g. never the GM's review)
+async function managerOutranked(c: Context<{ Variables: AuthVariables & TenantVariables }>, employeeId: string) {
+  const user = c.get('user')!;
+  return user.role === 'manager' && outranksActor(db, user, c.get('tenantId')!, { employeeId });
+}
 
 app.use('*', authMiddleware, requireAuth, requireTenant, requireRole(...HR_READ_ROLES));
 
@@ -144,6 +155,7 @@ const PERFORMANCE_ID_SELECT = { id: performanceReviews.id };
 
 const PERFORMANCE_STATUS_SELECT = {
   employeeId: performanceReviews.employeeId,
+  reviewerId: performanceReviews.reviewerId,
   status: performanceReviews.status,
 };
 
@@ -154,6 +166,8 @@ const JOB_TITLE_ID_SELECT = { id: jobTitles.id };
 const PERFORMANCE_REJECT_SELECT = {
   id: performanceReviews.id,
   status: performanceReviews.status,
+  employeeId: performanceReviews.employeeId,
+  reviewerId: performanceReviews.reviewerId,
   reviewerComments: performanceReviews.reviewerComments,
 };
 
@@ -449,7 +463,7 @@ app.post('/reviews/:id/submit', async (c) => {
 // POST /reviews/:id/approve - Approve performance review
 // -----------------------------------------------------------------------------
 
-app.post('/reviews/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c) => {
+app.post('/reviews/:id/approve', requireRole(...REVIEW_DECIDE_ROLES), async (c) => {
   const id = c.req.param('id');
   const user = c.get('user');
   const scope = await reviewScope(c);
@@ -464,6 +478,12 @@ app.post('/reviews/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c) => {
   }
   if (review.employeeId === user?.employeeId) {
     return c.json({ success: false, error: '不能核准自己的績效考核' }, 403);
+  }
+  if (user?.employeeId && review.reviewerId === user.employeeId) {
+    return c.json({ success: false, error: OWN_WRITTEN_REVIEW }, 403);
+  }
+  if (await managerOutranked(c, review.employeeId)) {
+    return c.json({ success: false, error: OUTRANKED_REVIEW }, 403);
   }
   if (review.status !== 'SUBMITTED') {
     return c.json({ success: false, error: '只有已提交狀態才能核准' }, 400);
@@ -491,13 +511,15 @@ app.post('/reviews/:id/approve', requireRole(...HR_ADMIN_ROLES), async (c) => {
 // POST /reviews/:id/reject - Reject performance review
 // -----------------------------------------------------------------------------
 
-app.post('/reviews/:id/reject', requireRole(...HR_ADMIN_ROLES), zValidator('json', z.object({
+app.post('/reviews/:id/reject', requireRole(...REVIEW_DECIDE_ROLES), zValidator('json', z.object({
   reason: z.string().nullish(),
 })), async (c) => {
   const id = c.req.param('id');
   const body = c.req.valid('json');
   const { reason } = body;
-  const scope = await editScope(c);
+  // Same scope as approve: any branch review except the caller's own
+  const user = c.get('user')!;
+  const scope = and(await reviewScope(c), user.employeeId ? ne(performanceReviews.employeeId, user.employeeId) : undefined);
 
   const existing = await db.select(PERFORMANCE_REJECT_SELECT)
     .from(performanceReviews)
@@ -508,6 +530,12 @@ app.post('/reviews/:id/reject', requireRole(...HR_ADMIN_ROLES), zValidator('json
     return c.json({ success: false, error: '找不到績效考核記錄' }, 404);
   }
 
+  if (user.employeeId && existing[0].reviewerId === user.employeeId) {
+    return c.json({ success: false, error: OWN_WRITTEN_REVIEW }, 403);
+  }
+  if (await managerOutranked(c, existing[0].employeeId)) {
+    return c.json({ success: false, error: OUTRANKED_REVIEW }, 403);
+  }
   if (existing[0].status !== 'SUBMITTED') {
     return c.json({ success: false, error: '只有已提交狀態才能退回' }, 400);
   }
