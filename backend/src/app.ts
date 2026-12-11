@@ -2,13 +2,14 @@ import { auditMiddleware } from './services/audit-context.js';
 import { staffPermissions } from './middleware/staff-permissions.js';
 import 'dotenv/config';
 import { serve } from '@hono/node-server';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { getCookie } from 'hono/cookie';
 import { SESSION_COOKIE } from './auth/staff-session.js';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { compress } from 'hono/compress';
+import { bodyLimit } from 'hono/body-limit';
 import { authMiddleware, tenantMiddleware, apiLogger } from './middleware/index.js';
 import type { AuthVariables } from './middleware/index.js';
 import type { TenantVariables } from './middleware/index.js';
@@ -128,6 +129,10 @@ const rawCorsOrigins = process.env.CORS_ORIGIN
 
 const configuredCorsOrigins = rawCorsOrigins.map(o => o.trim().replace(/\/$/, '')).filter(Boolean);
 
+// Read no more than a route can use, so an unauthenticated client cannot fill memory with request bodies.
+const tooLarge = (c: Context) => c.json({ success: false, error: '請求內容過大' }, 413);
+app.use('*', (c, next) => bodyLimit({ onError: tooLarge,
+  maxSize: c.req.path === '/api/files' ? 51 * 1024 * 1024 : 2 * 1024 * 1024 })(c, next));
 app.use('*', auditMiddleware);
 app.use('*', cors({
   origin: (origin) => {

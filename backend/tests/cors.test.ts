@@ -126,3 +126,16 @@ describe('staff cookie write origins', () => {
     expect(await res.json()).toMatchObject({ error: '不允許的請求來源' });
   });
 });
+
+describe('Request body cap', () => {
+  const login = (body: string) => app.request('/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+  });
+
+  it('rejects a body over 2 MiB with 413 and accepts a small one', async () => {
+    const res = await login(JSON.stringify({ email: 'a@test.test', password: 'x'.repeat(3 * 1024 * 1024) }));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ success: false, error: '請求內容過大' });
+    expect((await login('{}')).status).not.toBe(413);
+  });
+});
