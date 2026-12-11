@@ -27,7 +27,7 @@ definePageMeta({
 const route = useRoute()
 const toast = useToast()
 const { confirm } = useConfirm()
-const { canViewHr, canManagePayroll: canApproveReviews } = useHrAccess()
+const { canViewHr, canManagePayroll: canApproveReviews, canDecideReviews } = useHrAccess()
 
 const reviewId = computed(() => route.params.reviewId as string)
 
@@ -74,8 +74,9 @@ const canEditDraft = computed(() => {
   if (!canViewHr.value || review?.status !== 'DRAFT' || review.employee_id === user.value?.employeeId) return false
   return canApproveReviews.value || (!!user.value?.employeeId && review.reviewer_id === user.value.employeeId)
 })
-const canDecide = computed(() => canApproveReviews.value && currentReview.value?.status === 'SUBMITTED'
-  && currentReview.value.employee_id !== user.value?.employeeId)
+const canDecide = computed(() => canDecideReviews.value && currentReview.value?.status === 'SUBMITTED'
+  && currentReview.value.employee_id !== user.value?.employeeId
+  && currentReview.value.reviewer_id !== user.value?.employeeId)
 
 // Save edits
 const saveEdits = async () => {

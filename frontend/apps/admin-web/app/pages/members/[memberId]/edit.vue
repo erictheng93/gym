@@ -7,9 +7,10 @@ const genderOptions = [
 
 const statusOptions = [
   { value: 'ACTIVE', label: '有效' },
+  { value: 'INACTIVE', label: '未啟用' },
   { value: 'EXPIRED', label: '過期' },
-  { value: 'SUSPENDED', label: '暫停' },
-  { value: 'BANNED', label: '停權' }
+  { value: 'SUSPENDED', label: '停權' },
+  { value: 'BANNED', label: '封鎖' }
 ]
 </script>
 
@@ -73,8 +74,12 @@ const branchOptions = computed(() =>
 )
 
 const statusLocked = computed(() => !isStoreManager.value && ['SUSPENDED', 'BANNED'].includes(form.member_status ?? ''))
-const editableStatuses = computed(() => isStoreManager.value ? statusOptions : statusOptions.filter(option =>
-  option.value === form.member_status || !['SUSPENDED', 'BANNED'].includes(option.value)))
+// Decision 66: INACTIVE/EXPIRED become 有效 only through an activated contract; only lifting a suspension or ban is manual
+const savedStatus = ref('')
+const canChooseActive = computed(() => ['ACTIVE', 'SUSPENDED', 'BANNED'].includes(savedStatus.value))
+const editableStatuses = computed(() => statusOptions.filter(option =>
+  (option.value !== 'ACTIVE' || canChooseActive.value)
+  && (isStoreManager.value || option.value === form.member_status || !['SUSPENDED', 'BANNED'].includes(option.value))))
 
 const loadMember = async () => {
   isLoading.value = true
@@ -82,6 +87,7 @@ const loadMember = async () => {
     const member = await getMember(memberId.value)
     // getMember already showed the backend's reason
     if (!member) return
+    savedStatus.value = member.status
     setFormData(memberToForm(member))
   } finally {
     isLoading.value = false

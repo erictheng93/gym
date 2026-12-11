@@ -3,7 +3,7 @@ import { and, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or } from
 import { coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
   jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
-import { hasGroupOverlap, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { hasGroupOverlap, isTeachingClass, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { isCoachJobTitle } from './coach-jwt.js';
 import type { DbTransaction } from './contract-payment.js';
 import { readSystemSettings } from './system-settings.js';
@@ -105,8 +105,9 @@ export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId
       gt(ptSessions.endTime, startTime), or(eq(ptSessions.coachId, coachId), eq(ptSessions.memberId, memberId))));
   if (occupied.some(row => row.coachId === coachId)) return failure(409, 'SLOT_TAKEN', '該時段已被預約');
   if (occupied.length) return failure(409, 'MEMBER_OVERLAP', '學員在此時段已有教練課');
-  if (await hasGroupOverlap(tx, memberId, `${sessionDate} ${startTime}`, `${sessionDate} ${endTime}`))
-    return failure(409, 'MEMBER_OVERLAP', '學員在此時段已有團課');
+  const span = [`${sessionDate} ${startTime}`, `${sessionDate} ${endTime}`] as const;
+  if (await hasGroupOverlap(tx, memberId, ...span)) return failure(409, 'MEMBER_OVERLAP', '學員在此時段已有團課');
+  if (await isTeachingClass(tx, coachId, ...span)) return failure(409, 'SLOT_TAKEN', '教練在此時段有團課');
 
   // Match the lock order used by waitlist promotion and refunds, then spend the earliest available expiry.
   const candidates = await tx.select({ id: contracts.id, remaining: contracts.remainingCounts }).from(contracts)
@@ -158,11 +159,13 @@ async function recordAttendance(tx: DbTransaction, session: Session, attended: b
   const charge = attended || deductNoShow;
   if (session.countDeducted !== charge) {
     const owner = and(eq(contracts.id, session.contractId), eq(contracts.memberId, session.memberId), eq(contracts.tenantId, session.tenantId));
-    // A lesson actually taken is charged even if the contract was paused or ended after booking; a no-show charge still needs a valid contract.
+    // A lesson actually taken is charged even if the contract was paused or ended after booking; a no-show charge needs a contract
+    // covering the lesson date that is still ACTIVE or expired after the lesson (decision 54, as group attendance).
     const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status,
       start: contracts.startDate, end: contracts.endDate }).from(contracts).where(owner).for('no key update', { of: contracts });
     if (!contract || contract.remaining === null || contract.status === 'TRANSFERRED' || (charge && ((!attended
-      && (contract.status !== 'ACTIVE' || contract.start > session.sessionDate || contract.end < session.sessionDate))
+      && ((contract.status !== 'ACTIVE' && !(contract.status === 'EXPIRED' && session.sessionDate < localToday(now)))
+        || contract.start > session.sessionDate || contract.end < session.sessionDate))
       || contract.remaining <= await reservedClassCounts(tx, session.contractId, undefined, session.id)))) {
       return failure(400, 'CHARGE_UNAVAILABLE', charge ? '合約已失效或剩餘堂數不足' : '原合約無法退堂');
     }

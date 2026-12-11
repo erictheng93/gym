@@ -65,11 +65,20 @@ describe('POST /api/leads/:id/convert', () => {
 
     expect(body.data.lead.status).toBe('CONVERTED');
     expect(body.data.member.fullName).toBe('Prospect A');
+    // Decision 65: a converted lead is INACTIVE until a first contract is activated
+    expect(body.data.member.status).toBe('INACTIVE');
 
     const [row] = await db.select().from(leads).where(eq(leads.id, LEAD_ID));
     expect(row.status).toBe('CONVERTED');
     expect(row.convertedMemberId).toBe(body.data.member.id);
     expect(row.convertedAt).not.toBeNull();
+    const [member] = await db.select({ status: members.status }).from(members).where(eq(members.id, body.data.member.id));
+    expect(member!.status).toBe('INACTIVE');
+
+    // The members list can filter by the new status
+    const list = await authRequest('/api/members?status=INACTIVE&limit=100', { token });
+    expect(list.status).toBe(200);
+    expect((await list.json()).data.map((m: { id: string }) => m.id)).toContain(body.data.member.id);
   });
 
   it('converts a lead without a phone', async () => {

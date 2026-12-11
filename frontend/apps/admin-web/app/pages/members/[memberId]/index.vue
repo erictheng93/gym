@@ -4,8 +4,9 @@ import { STATUS, LABELS } from '~/constants'
 const MEMBER_STATUS_BADGE_MAP: Record<string, { label: string; class: string }> = {
   ACTIVE: { label: STATUS.MEMBER.ACTIVE, class: 'badge-success' },
   EXPIRED: { label: STATUS.MEMBER.EXPIRED, class: 'badge-error' },
-  SUSPENDED: { label: STATUS.MEMBER.PAUSED, class: 'badge-warning' },
-  BANNED: { label: STATUS.MEMBER.SUSPENDED, class: 'badge-error' }
+  INACTIVE: { label: STATUS.MEMBER.INACTIVE, class: '' },
+  SUSPENDED: { label: STATUS.MEMBER.SUSPENDED, class: 'badge-warning' },
+  BANNED: { label: STATUS.MEMBER.BANNED, class: 'badge-error' }
 }
 
 const CONTRACT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }> = {

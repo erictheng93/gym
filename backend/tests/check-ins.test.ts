@@ -116,6 +116,7 @@ describe('Check-ins API', () => {
       await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
       await db.update(employees).set({ customPermissions: { checkin: { create: true } } }).where(eq(employees.id, TEST_EMPLOYEE_ID));
       await db.update(members).set({ branchId: branch.id }).where(eq(members.id, TEST_MEMBER_ID));
+      await db.update(tenants).set({ settings: { system: { businessSettings: { allowCrossBranchEntry: false } } } }).where(eq(tenants.id, TEST_TENANT_ID));
       try {
         const response = await authRequest('/api/check-ins', { token: authToken, method: 'POST',
           body: JSON.stringify({ branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID }) });
@@ -126,6 +127,8 @@ describe('Check-ins API', () => {
         await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, TEST_EMPLOYEE_ID));
         await db.update(members).set({ branchId: TEST_BRANCH_ID }).where(eq(members.id, TEST_MEMBER_ID));
         await db.delete(branches).where(eq(branches.id, branch.id));
+        await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true } } } }).where(eq(tenants.id, TEST_TENANT_ID));
+        invalidateTenantBranchesCache(TEST_TENANT_ID);
       }
     });
 

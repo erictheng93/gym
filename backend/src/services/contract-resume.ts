@@ -1,7 +1,8 @@
-import { and, desc, eq, notInArray } from 'drizzle-orm';
-import { contracts, contractLogs, members } from '../db/index.js';
+import { and, desc, eq } from 'drizzle-orm';
+import { contracts, contractLogs } from '../db/index.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import type { DbTransaction } from './contract-payment.js';
+import { activateMemberForContract } from './member-status.js';
 
 export const CONTRACT_RETURNING = {
   id: contracts.id,
@@ -122,11 +123,8 @@ export async function resumeContract(tx: DbTransaction, id: string, tenantId: st
     tenantId,
   });
 
-  await tx
-    .update(members)
-    .set({ status: 'ACTIVE', updatedAt: new Date() })
-    // Pausing never changes the member, so a suspension or ban made since then stands.
-    .where(and(eq(members.id, contract.memberId), notInArray(members.status, ['SUSPENDED', 'BANNED'])));
+  // Pausing never changes the member, so a suspension or ban made since then stands.
+  await activateMemberForContract(tx, contract.memberId);
 
   return { ok: true as const, contract: updated! };
 }

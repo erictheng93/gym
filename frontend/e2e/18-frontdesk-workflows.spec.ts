@@ -2,11 +2,12 @@ import { randomInt } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
 import { createStaffBookingSession } from '../../backend/tests/e2e-staff-booking-fixture'
 import { goto, login, TEST_USERS } from './fixtures/auth'
-import { apiData, staffSession } from './fixtures/api'
+import { apiData } from './fixtures/api'
 
+// The seed gives the front desk employee (EMP007) her own login (decision 62)
 const frontDesk = {
   email: process.env.TEST_FRONTDESK_EMAIL || 'frontdesk@gym.com',
-  password: process.env.TEST_FRONTDESK_PASSWORD || 'Desk-e2e-123',
+  password: process.env.TEST_FRONTDESK_PASSWORD || 'staff123',
 }
 
 function posted(page: Page, path: string | RegExp) {
@@ -16,15 +17,9 @@ function posted(page: Page, path: string | RegExp) {
   })
 }
 
-test('front desk signs and activates a new member contract, collects payment, and both desk roles book and cancel', async ({ page, browser, request }) => {
+test('front desk signs and activates a new member contract, collects payment, and both desk roles book and cancel', async ({ page, browser }) => {
   test.setTimeout(120_000)
   if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL to the seeded E2E database')
-  await staffSession(request)
-  const available = await apiData<{ id: string; email: string }[]>(request, '/users/available-employees')
-  const desk = available.find(employee => employee.email === frontDesk.email)
-  if (desk) {
-    await apiData(request, '/users', { method: 'POST', data: { ...frontDesk, role: 'staff', employeeId: desk.id } }, 201)
-  }
   const homeRequests: string[] = []
   page.on('request', request => homeRequests.push(new URL(request.url()).pathname))
   await login(page, frontDesk)

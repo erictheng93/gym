@@ -1,4 +1,5 @@
 import { recordExport } from '../services/audit-context.js';
+import { NEW_MEMBER_STATUS } from '../services/member-status.js';
 import { nextMemberCode } from '../services/member-code.js';
 import { getStaffBranchIds, invalidStaffBranch, managerBranchFilter } from '../middleware/staff-scope.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError } from '../services/member-phone.js';
@@ -45,6 +46,7 @@ const updateLeadSchema = leadFieldsSchema.partial();
 class AlreadyConvertedError extends Error {}
 
 const existingMembers = alias(members, 'existing_members');
+
 
 const COUNT_SELECT = { count: sql<number>`count(*)` };
 
@@ -466,7 +468,7 @@ app.post('/:id/convert', async (c) => {
       memberCode: await nextMemberCode(tx),
       branchId: lead.branchId,
       tenantId,
-      status: 'ACTIVE',
+      status: NEW_MEMBER_STATUS,
       notes: lead.source ? `來源: ${lead.source}` : undefined,
       joinDate: localToday(now),
     }).returning(NEW_MEMBER_RETURNING);

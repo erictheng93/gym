@@ -8,6 +8,8 @@ const MEMBER_STATUS_CLASS_MAP: Record<string, string> = {
   active: 'badge-success',
   EXPIRED: 'badge-error',
   SUSPENDED: 'badge-error',
+  BANNED: 'badge-error',
+  INACTIVE: '', // base .badge is the neutral grey pill
   PAUSED: 'badge-warning'
 }
 
@@ -16,6 +18,8 @@ const MEMBER_STATUS_LABEL_MAP: Record<string, string> = {
   active: STATUS.MEMBER.ACTIVE,
   EXPIRED: STATUS.MEMBER.EXPIRED,
   SUSPENDED: STATUS.MEMBER.SUSPENDED,
+  BANNED: STATUS.MEMBER.BANNED,
+  INACTIVE: STATUS.MEMBER.INACTIVE,
   PAUSED: STATUS.MEMBER.PAUSED
 }
 
@@ -44,7 +48,7 @@ import type { VerificationMethod } from '~/components/VerificationMethodSelector
 import { useAttendance } from '~/composables/hr/useAttendance'
 import { apiErrorMessage } from '~/utils/api-error'
 import type { ApiMember } from '~/composables/useMembers'
-import type { ActiveContract } from '~/composables/useCheckin'
+import type { ActiveContract, MemberLookupRow } from '~/composables/useCheckin'
 
 definePageMeta({
   middleware: 'auth'
@@ -54,8 +58,6 @@ definePageMeta({
 const activeTab = ref<'member' | 'staff'>('member')
 
 // Common data
-const { searchMembers, findMemberByCode } = useMembers()
-const { branches, fetchBranches } = useBranches()
 const { fetchAllEmployees } = useEmployees()
 const employees = ref<Awaited<ReturnType<typeof fetchAllEmployees>>>([])
 const { currentEmployee } = useAuth()
@@ -67,7 +69,8 @@ const {
   isLoading: checkinLoading,
   fetchTodayCheckins,
   performCheckin: doCheckin,
-  getMemberContractEligibility,
+  lookupMembers,
+  lookupMemberByCode,
   hasCheckedInToday,
   verifyQrCheckin
 } = useCheckin()
@@ -88,8 +91,8 @@ const verificationMethod = ref<VerificationMethod>('MANUAL')
 
 // Member check-in state
 const searchQuery = ref('')
-const memberResults = ref<ApiMember[]>([])
-const selectedMember = ref<Pick<ApiMember, 'id' | 'fullName' | 'memberCode'> & Partial<ApiMember> | null>(null)
+const memberResults = ref<MemberLookupRow[]>([])
+const selectedMember = ref<Pick<ApiMember, 'id' | 'fullName' | 'memberCode'> & Partial<Omit<ApiMember, 'status'>> & { status?: string } | null>(null)
 const selectedContract = ref<ActiveContract | null>(null)
 const eligibilityError = ref(false)
 const memberBranch = ref<{ id: string; name: string } | null>(null)
@@ -155,7 +158,6 @@ const resetAttendanceSuccess = () => {
 
 onMounted(async () => {
   await Promise.all([
-    fetchBranches(),
     fetchAllEmployees().then(rows => { employees.value = rows }),
     fetchTodayCheckins(currentEmployee.value?.branch_id || undefined),
     fetchTodayAttendances(currentEmployee.value?.branch_id || undefined)
@@ -195,7 +197,7 @@ watch(searchQuery, (query) => {
   }
   memberSearchTimer = setTimeout(async () => {
     const seq = ++memberSearchSeq
-    const rows = await searchMembers(query, 5)
+    const rows = await lookupMembers(query, 5)
     // ignore a slower, older response
     if (seq === memberSearchSeq && searchQuery.value === query) memberResults.value = rows
   }, TIMING.DEBOUNCE)
@@ -213,14 +215,14 @@ const clearSelectedMember = () => {
   alreadyCheckedIn.value = false
 }
 
-const selectMember = async (member: ApiMember) => {
+const selectMember = async (member: MemberLookupRow) => {
   clearSelectedMember()
   selectedMember.value = member
   searchQuery.value = ''
   memberResults.value = []
   errorMessage.value = ''
 
-  memberBranch.value = branches.value.find(b => b.id === member.branchId) ?? null
+  memberBranch.value = { id: member.branchId, name: member.branchName }
 
   // Check if cross-branch
   const currentBranchId = currentEmployee.value?.branch_id
@@ -228,17 +230,16 @@ const selectMember = async (member: ApiMember) => {
     isCrossBranch.value = true
   }
 
-  // Check if member has already checked in today and fetch active contract in parallel
+  // The lookup already carries the active contract (the member's contracts list is own-branch only)
   isResolving.value = true
   try {
-    const [checkedIn, eligibility] = await Promise.all([
-      hasCheckedInToday(member.id, checkinBranchId(member)),
-      getMemberContractEligibility(member.id),
-    ])
+    const checkedIn = await hasCheckedInToday(member.id, checkinBranchId(member))
     if (selectedMember.value?.id !== member.id) return
     alreadyCheckedIn.value = checkedIn
-    selectedContract.value = eligibility.contract
-    contractRefusal.value = eligibility.reason
+    selectedContract.value = member.contract
+      ? { ...member.contract, exhausted: member.contract.plan?.planType === 'COUNT_BASED' && (member.contract.remainingCounts ?? 0) <= 0 }
+      : null
+    contractRefusal.value = member.contractRefusal
   } catch {
     if (selectedMember.value?.id === member.id) eligibilityError.value = true
   } finally {
@@ -450,7 +451,7 @@ const handleScannedCode = async (code: string) => {
   stopScanner()
 
   if (activeTab.value === 'member') {
-    const member = await findMemberByCode(code)
+    const member = await lookupMemberByCode(code)
     if (member) {
       await selectMember(member)
     } else {
@@ -551,11 +552,20 @@ const canMemberCheckin = computed(() => {
   return !alreadyCheckedIn.value
 })
 
+// Same wording as the backend refusal codes (check-ins.ts MEMBER_STATUS_REFUSALS)
+const STATUS_REFUSALS: Record<string, { title: string, detail: string }> = {
+  INACTIVE: { title: '會員尚未啟用', detail: '請先完成合約啟用，會員才能入場。' },
+  EXPIRED: { title: '會員資格已到期', detail: '請先為會員續約。' },
+  SUSPENDED: { title: '會員已被停權', detail: '停權期間無法入場，請洽店長。' },
+  BANNED: { title: '會員已被封鎖', detail: '此會員已被列為拒絕往來，無法入場。' }
+}
+
 // Why the desk must refuse entry, shown large on the red panel
 const memberRefusal = computed(() => {
   if (alreadyCheckedIn.value) return { title: '今日已入場', detail: '此會員今日已完成入場，不需重複登記。' }
   if (eligibilityError.value) return { title: '無法確認入場資格', detail: '請重新搜尋並選取會員後再試。' }
-  if (selectedMember.value?.status?.toUpperCase() !== 'ACTIVE') return { title: '會員狀態無法入場', detail: '請確認此會員的資格是否有效。' }
+  const status = selectedMember.value?.status?.toUpperCase()
+  if (status !== 'ACTIVE') return STATUS_REFUSALS[status ?? ''] ?? { title: '會員狀態無法入場', detail: '請確認此會員的資格是否有效。' }
   if (contractRefusal.value === 'paused') return { title: '合約已暫停', detail: '會員需恢復合約才能入場。' }
   if (contractRefusal.value === 'expired') return { title: '合約已過期', detail: '會員需續約才能入場。' }
   if (!selectedContract.value) return { title: '無有效合約', detail: '此會員目前沒有生效中的合約，系統不允許入場。' }
@@ -751,14 +761,6 @@ const todayCountLabel = computed(() => {
                   <span>剩餘堂數</span>
                   <b class="remaining-counts">{{ selectedContract.remainingCounts ?? 0 }} 堂</b>
                   <small v-if="!selectedContract.exhausted && (selectedContract.remainingCounts ?? 0) <= 3" class="low-warning">即將用完</small>
-                </div>
-                <div>
-                  <span>{{ MESSAGES.FORM.PHONE }}</span>
-                  <b>{{ selectedMember.phone || '—' }}</b>
-                </div>
-                <div v-if="selectedMember.email">
-                  <span>{{ MESSAGES.FORM.EMAIL }}</span>
-                  <b>{{ selectedMember.email }}</b>
                 </div>
               </div>
 

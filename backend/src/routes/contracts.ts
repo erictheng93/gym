@@ -8,9 +8,10 @@ import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { createContractSchema, paymentAmountSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
-import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
-import { eq, and, or, desc, asc, sql, inArray, ilike, gte, isNull } from 'drizzle-orm';
+import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, ptSessions, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
+import { eq, and, or, desc, asc, sql, inArray, notInArray, ilike, gte, isNull } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
+import { activateMemberForContract } from '../services/member-status.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
@@ -18,6 +19,7 @@ import { recalculateContractPayment, refundAmountError } from '../services/contr
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { cancelBooking, prepareRefundBookings, cancelRefundBookings } from '../services/booking.js';
+import { cancelPtSession } from '../services/personal-training.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -535,10 +537,7 @@ app.post('/:id/activate', async (c) => {
       .where(and(eq(contracts.id, id), eq(contracts.status, 'DRAFT')))
       .returning(CONTRACT_RETURNING);
     if (!updated) return null;
-    await tx
-      .update(members)
-      .set({ status: 'ACTIVE', updatedAt: new Date() })
-      .where(eq(members.id, contract.memberId));
+    await activateMemberForContract(tx, contract.memberId);
     return updated;
   });
 
@@ -905,6 +904,10 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       await tx.select({ id: classSessions.id }).from(classSessions)
         .where(inArray(classSessions.id, sessionIds)).orderBy(classSessions.id).for('no key update');
     }
+    // PT attendance locks its session before the contract; take the same order.
+    const ptBooked = await tx.select({ id: ptSessions.id, started: sql<boolean>`(${ptSessions.sessionDate} + ${ptSessions.startTime}) at time zone 'Asia/Taipei' <= now()` })
+      .from(ptSessions).where(and(eq(ptSessions.contractId, id), eq(ptSessions.status, 'BOOKED')))
+      .orderBy(ptSessions.id).for('no key update');
     const original = await lockContract(tx, id, tenantId, branchIds);
     if (!original) {
       return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
@@ -924,9 +927,12 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
         eq(classSessions.sessionStatus, 'SCHEDULED'), eq(classSessions.sessionDate, today),
         sql`(${classSessions.sessionDate} + ${classSessions.startTime}) at time zone 'Asia/Taipei' <= now()`))
       .limit(1);
-    if (unsettled) {
-      return { ok: false, status: 409, error: '合約尚有今日已開課但未點名的預約，請先完成點名再轉讓' } satisfies TxFailure;
+    if (unsettled || ptBooked.some(pt => pt.started)) {
+      return { ok: false, status: 409, error: '合約尚有已開課但未點名的預約，請先完成點名再轉讓' } satisfies TxFailure;
     }
+    const [newPt] = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(eq(ptSessions.contractId, id),
+      eq(ptSessions.status, 'BOOKED'), ptBooked.length ? notInArray(ptSessions.id, ptBooked.map(pt => pt.id)) : undefined)).limit(1);
+    if (newPt) return { ok: false, status: 409, error: '合約預約剛有異動，請重新操作' } satisfies TxFailure;
 
     const [[plan], [recipient]] = await Promise.all([
       tx
@@ -976,6 +982,11 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     for (const booking of open) {
       const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', waiveCancellationDeadline: true });
       if (!cancelled.ok) throw new Error(`Transfer could not cancel booking ${booking.id}: ${cancelled.error}`);
+    }
+    // Notifies both the member and the coach.
+    for (const pt of ptBooked) {
+      const cancelled = await cancelPtSession(tx, pt.id, { by: 'STAFF', reason: '合約已轉讓', enforceDeadline: false });
+      if (!cancelled.ok) throw new Error(`Transfer could not cancel PT session ${pt.id}: ${cancelled.error}`);
     }
     // Includes sessions about to start: the member must not turn up for a booking that is gone.
     if (open.length) {
@@ -1048,10 +1059,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
 
     const summary = await recalculateContractPayment(tx, created!.id, tenantId);
 
-    await tx
-      .update(members)
-      .set({ status: 'ACTIVE', updatedAt: new Date() })
-      .where(eq(members.id, recipient.id));
+    await activateMemberForContract(tx, recipient.id);
 
     return {
       ok: true as const,

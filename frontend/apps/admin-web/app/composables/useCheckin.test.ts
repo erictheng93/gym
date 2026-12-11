@@ -118,6 +118,20 @@ describe('useCheckin', () => {
     })
   })
 
+  describe('lookupMembers', () => {
+    it('searches the tenant-wide entry lookup, not /members', async () => {
+      const row = { ...member, status: 'ACTIVE', avatar: null, branchId: BRANCH_ID, branchName: '台中店', contract: null, contractRefusal: null }
+      api.mockResolvedValue({ success: true, data: [row] })
+      const { lookupMembers, lookupMemberByCode } = useCheckin()
+
+      expect(await lookupMembers(' 張三 ')).toEqual([row])
+      expect(api).toHaveBeenCalledWith('/check-ins/member-lookup', { params: { q: '張三' } })
+      expect(await lookupMemberByCode('m000001')).toEqual(row)
+      expect(await lookupMemberByCode('M0000')).toBeNull()
+      expect(await lookupMembers('  ')).toEqual([])
+    })
+  })
+
   describe('getMemberContractEligibility', () => {
     it('reads this member’s contracts from /members/:id/contracts (not the tenant-wide list)', async () => {
       api.mockResolvedValueOnce({ success: true, data: [memberContract({})] })

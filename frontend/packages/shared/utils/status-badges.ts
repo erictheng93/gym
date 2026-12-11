@@ -17,8 +17,9 @@ export interface StatusConfig {
 export const MEMBER_STATUS: Record<string, StatusConfig> = {
   ACTIVE: { label: '有效', variant: 'success' },
   EXPIRED: { label: '過期', variant: 'error' },
-  SUSPENDED: { label: '暫停', variant: 'warning' },
-  BANNED: { label: '停權', variant: 'error' }
+  SUSPENDED: { label: '停權', variant: 'warning' },
+  BANNED: { label: '封鎖', variant: 'error' },
+  INACTIVE: { label: '未啟用', variant: 'default' }
 }
 
 export function getMemberStatusBadge(status: string | undefined | null): StatusConfig {

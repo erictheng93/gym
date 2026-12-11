@@ -69,6 +69,8 @@ export const STATUS = {
     ACTIVE: '有效',
     EXPIRED: '過期',
     SUSPENDED: '停權',
+    BANNED: '封鎖',
+    INACTIVE: '未啟用',
     PAUSED: '暫停',
   },
   // Payment Status

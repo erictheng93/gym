@@ -89,13 +89,16 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema),
   const source = getClientIp(c);
   if (!candidates.length) await verifyLoginPassword('user', null, password, null, source);
   const verified = [];
+  // A throttled account is skipped, not checked, so it cannot block another account sharing the email.
+  let limited: Response | undefined;
   for (const candidate of candidates) {
-    const limited = resolvedLoginLimit(c, 'user', candidate.id);
-    if (limited) return limited;
+    const throttled = resolvedLoginLimit(c, 'user', candidate.id);
+    if (throttled) { limited = throttled; continue; }
     const result = await verifyLoginPassword('user', candidate, password, candidate.tenantId, source);
     if (result) verified.push(candidate);
   }
-  if (!verified.length) return invalid();
+  if (!verified.length) return limited ?? invalid();
+  // A throttled account is not a candidate: with one verified match the user signs in to it.
   if (verified.length !== 1) return c.json({ success: false, error: '請從所屬場館登入', code: 'MULTIPLE_ACCOUNTS' }, 409);
   const [user] = verified;
 

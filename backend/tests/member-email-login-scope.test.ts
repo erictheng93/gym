@@ -22,6 +22,19 @@ import { localToday } from '../src/utils/report-dates.js';
 // tenant-scoped password login / forgot-password, escaped email templates.
 // =============================================================================
 
+// Lets a test mark one credential's login budget as spent without 100 real logins
+const throttled = vi.hoisted(() => ({ credentialId: null as string | null }));
+vi.mock('../src/middleware/rate-limiter.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/middleware/rate-limiter.js')>();
+  return {
+    ...actual,
+    resolvedLoginLimit: (c: Parameters<typeof actual.resolvedLoginLimit>[0], kind: 'user' | 'member', id: string) =>
+      id === throttled.credentialId
+        ? c.json({ success: false, error: '登入嘗試過於頻繁，請稍後再試' }, 429)
+        : actual.resolvedLoginLimit(c, kind, id),
+  };
+});
+
 const ARGON2_OPTIONS = { memoryCost: 65536, timeCost: 3, parallelism: 4, outputLen: 32 };
 
 const MEMBER_A_EMAIL = 'member@test.test'; // fixture member (tenant A)
@@ -257,6 +270,24 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
       const b = await login({ email: SHARED_EMAIL, password: PASSWORD_B });
       expect(b.status).toBe(200);
       expect((await b.json()).data.member.id).toBe(SHARED_B_ID);
+    });
+
+    it('skips a throttled account: the other match signs in instead of 429', async () => {
+      const [credA] = await db.select({ id: memberCredentials.id }).from(memberCredentials).where(eq(memberCredentials.memberId, SHARED_A_ID));
+      throttled.credentialId = credA.id;
+      try {
+        const res = await login({ email: SHARED_EMAIL, password: PASSWORD_B });
+        expect(res.status).toBe(200);
+        expect((await res.json()).data.member.id).toBe(SHARED_B_ID);
+
+        // Nothing else verifies: the throttled account's 429 is reported
+        expect((await login({ email: SHARED_EMAIL, password: 'NotThePassword1' })).status).toBe(429);
+
+        const b = await login({ email: SHARED_EMAIL, password: PASSWORD_B, tenantSlug: 'other-gym' });
+        expect(b.status).toBe(200);
+      } finally {
+        throttled.credentialId = null;
+      }
     });
 
     it('without tenantSlug and a wrong password, answers like an unknown account but still counts the failure', async () => {
