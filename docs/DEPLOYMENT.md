@@ -209,8 +209,12 @@ TUNNEL_TOKEN=eyJhIjoixxxxxx...
 
 # Database
 DB_USER=gym_nexus
-DB_PASSWORD=<STRONG_PASSWORD>
+# 密碼請加單引號，Compose 才會保留 $ 與 # 字元
+DB_PASSWORD='<STRONG_PASSWORD>'
 DB_DATABASE=gym_nexus
+# API 使用的受限帳號（由 db-setup 建立）；DB_USER 只給 db-setup 與手動遷移使用
+APP_DB_USER=gym_app
+APP_DB_PASSWORD='<ANOTHER_STRONG_PASSWORD>'
 
 # API
 NODE_ENV=production
@@ -222,6 +226,9 @@ SESSION_SECRET=<SECRET>
 MEMBER_JWT_SECRET=<SECRET>
 COACH_JWT_SECRET=<SECRET>
 CHECKIN_QR_SECRET=<SECRET>
+
+# 會員 App 的公開網址（必填，未設定時 API 拒絕啟動）
+MEMBER_APP_URL=https://app.example.com
 ```
 
 ### Frontend (Cloudflare Pages)
@@ -245,6 +252,8 @@ docker compose logs -f api
 docker compose restart api
 
 # 更新部署
+# 若這次更新在 drizzle/migrations/ 新增了檔案，先以擁有者帳號套用，否則 API 會拒絕啟動並指出缺少的欄位：
+#   docker compose exec -T database psql -U gym_nexus -d gym_nexus -v ON_ERROR_STOP=1 < ../drizzle/migrations/<檔名>.sql
 git pull
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
