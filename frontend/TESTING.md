@@ -75,7 +75,7 @@ describe('MyComponent', () => {
 ## Git Hooks
 
 `.husky/pre-commit` 目前是停用狀態（直接 `exit 0`，原因是 Windows symlink 問題），提交時不會自動跑測試或 lint。
-`frontend/package.json` 的 `lint-staged` 設定為 `eslint --fix`（ts/tsx/vue）與 `prettier --write`（json/md），可手動執行：
+`frontend/package.json` 的 `lint-staged` 設定為 `eslint --fix`（ts/tsx/vue），可手動執行：
 
 ```bash
 cd frontend && bun run lint-staged
