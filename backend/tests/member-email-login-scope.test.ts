@@ -292,7 +292,7 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
 
     it('without tenantSlug and a wrong password, answers like an unknown account but still counts the failure', async () => {
       const wrong = await login({ email: SHARED_EMAIL, password: 'NotThePassword1' });
-      const unknown = await login({ email: 'nobody-here@scope.test', password: 'NotThePassword1' });
+      const unknown = await login({ email: `nobody-here-${crypto.randomUUID()}@scope.test`, password: 'NotThePassword1' });
 
       expect(wrong.status).toBe(401);
       expect(await wrong.json()).toEqual(await unknown.json());
