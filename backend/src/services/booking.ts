@@ -477,7 +477,7 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
     !['CONFIRMED', 'ATTENDED'].includes(booking.status ?? ''))) {
     return { ok: false, status: 400, error: '只有本人已確認的預約才能簽到' } as const;
   }
-  if (input.coachId && booking && !input.cancelSession) {
+  if (input.coachId && input.attended && booking) {
     const [active] = await tx.select({ id: members.id }).from(members).where(and(eq(members.id, booking.memberId),
       eq(members.tenantId, session.tenantId), eq(members.status, 'ACTIVE')));
     if (!active) return { ok: false, status: 403, error: '會員狀態無法簽到' } as const;

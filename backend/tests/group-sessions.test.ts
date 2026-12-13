@@ -65,9 +65,10 @@ it('shares the coach roster with member scans and does not charge twice', async 
     token: coachToken, method: 'POST', body: JSON.stringify({ attended }),
   });
   await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, TEST_MEMBER_ID));
-  expect((await mark(false)).status).toBe(403);
-  await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
   expect((await mark(false)).status).toBe(200);
+  expect(await balance()).toBe(3);
+  expect((await mark(true)).status).toBe(403);
+  await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
   expect((await mark(true)).status).toBe(200);
   expect((await db.select().from(bookings).where(eq(bookings.id, TEST_BOOKING_ID)))[0].attendanceMethod).toBe('MANUAL');
   expect((await write(sessions + '/' + TEST_COACH_SESSION_ID, { reason: '停課' }, 'PATCH')).status).toBe(200);
