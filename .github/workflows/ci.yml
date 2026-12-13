@@ -26,7 +26,7 @@ jobs:
           POSTGRES_DB: gym_nexus
         ports: ['15432:5432']
         options: >-
-          --health-cmd "pg_isready -U gym_nexus"
+          --health-cmd "pg_isready -h 127.0.0.1 -U gym_nexus"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://gym_nexus@localhost:15432/gym_nexus
@@ -167,7 +167,7 @@ jobs:
           POSTGRES_DB: gym_nexus
         ports: ['15432:5432']
         options: >-
-          --health-cmd "pg_isready -U gym_nexus"
+          --health-cmd "pg_isready -h 127.0.0.1 -U gym_nexus"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://gym_nexus@localhost:15432/gym_nexus
@@ -279,7 +279,7 @@ jobs:
           POSTGRES_DB: gym_nexus
         ports: ['15432:5432']
         options: >-
-          --health-cmd "pg_isready -U gym_nexus"
+          --health-cmd "pg_isready -h 127.0.0.1 -U gym_nexus"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
