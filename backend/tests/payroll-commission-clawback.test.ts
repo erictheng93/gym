@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { db, contracts, employees, payments, ptSessions, salaryRecords } from '../src/db/index.js';
+import { addMonths, localToday } from '../src/utils/report-dates.js';
+import { createCoachTestFixtures, cleanupCoachTestFixtures, createAuthClient, getAuthToken,
+  TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID, TEST_EMPLOYEE_ID } from './helpers.js';
+
+// Audit r12 numbers at 2.5 %: the current month and the two before it (the payroll window).
+const coach = TEST_COACH_EMPLOYEE_ID;
+const seller = TEST_EMPLOYEE_ID;
+const identity = { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID };
+const payment = { ...identity, paymentMethod: 'CASH' as const };
+const month = localToday().slice(0, 7);
+const last = addMonths(month + '-01', -1).slice(0, 7);
+const first = addMonths(last + '-01', -1).slice(0, 7);
+const at = (day: string) => new Date(day + 'T12:00:00+08:00');
+let api: ReturnType<typeof createAuthClient>;
+
+beforeEach(async () => {
+  await createCoachTestFixtures();
+  api = createAuthClient(await getAuthToken());
+});
+afterEach(async () => {
+  await db.delete(salaryRecords).where(eq(salaryRecords.tenantId, TEST_TENANT_ID));
+  await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+  await db.delete(ptSessions).where(eq(ptSessions.coachId, coach));
+  await db.update(contracts).set({ salesPersonId: null }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  await cleanupCoachTestFixtures();
+});
+
+async function configure(commissionStartDate: string, coachBonus = 0) {
+  const res = await api.patch('/api/tenant/settings', { system: { payrollSettings: {
+    commissionPercent: 2.5, commissionStartDate, coachBonus, seniorCoachBonus: 0, groupBonus: 0,
+  } } });
+  expect(res.status).toBe(200);
+  await db.update(contracts).set({ salesPersonId: coach }).where(eq(contracts.id, TEST_CONTRACT_ID));
+}
+
+async function generate(period: string, id = coach) {
+  expect((await api.post('/api/payroll/generate', { period, employee_ids: [id] })).status).toBe(200);
+  const [row] = await db.select().from(salaryRecords).where(and(eq(salaryRecords.employeeId, id), eq(salaryRecords.period, period)));
+  return row;
+}
+
+const approve = (id: string) => api.post(`/api/payroll/salary-records/${id}/approve`, {});
+
+it('N1: refuses to approve a slip whose payments changed after generation, until it is recalculated', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(last + '-05') });
+  const slip = await generate(last);
+  expect(slip.commission).toBe('100.00');
+  await db.insert(payments).values({ ...payment, amount: '2000', paymentDate: at(last + '-20') });
+
+  const refused = await approve(slip.id);
+  expect(refused.status).toBe(409);
+  expect((await refused.json()).error).toContain('重新計算');
+  const batch = await (await api.post('/api/payroll/batch-approve', { ids: [slip.id] })).json();
+  expect(batch.data).toMatchObject({ approved_count: 0, skipped: [{ id: slip.id, period: last }] });
+
+  expect((await generate(last)).commission).toBe('150.00');
+  // A manual adjustment alone does not block approval
+  expect((await api.patch('/api/payroll/salary-records/' + slip.id, { bonus: 10 })).status).toBe(200);
+  expect((await approve(slip.id)).status).toBe(200);
+  expect(await generate(last)).toMatchObject({ status: 'APPROVED', commission: '150.00' });
+});
+
+it('N2: claws a refund back from whoever was paid for the receipts it consumes, newest first', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '3000', paymentDate: at(last + '-10') });
+  expect((await approve((await generate(last)).id)).status).toBe(200);
+  await db.update(contracts).set({ salesPersonId: seller }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '1500', paymentDate: at(month + '-01') });
+  await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(month + '-02') });
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '37.50' });
+  expect(await generate(month, seller)).toMatchObject({ commission: '25.00', commissionCarry: '0.00' });
+
+  // Consumes the seller's 1000 first, then 500 of what is left of the coach's receipt
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '1500', paymentDate: at(month + '-03') });
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '50.00' });
+  expect(await generate(month, seller)).toMatchObject({ commission: '0.00', commissionCarry: '0.00' });
+});
+
+it('N3: never claws back a refund of money received before the start date', async () => {
+  await configure(last + '-01');
+  await db.insert(payments).values([
+    { ...payment, amount: '5000', paymentDate: at(first + '-10') },
+    { ...payment, type: 'REFUND', amount: '2000', paymentDate: at(last + '-20') },
+    { ...payment, amount: '3000', paymentDate: at(last + '-25') },
+  ]);
+  expect(await generate(last)).toMatchObject({ commission: '75.00', commissionCarry: '0.00' });
+});
+
+it('N5: claws a void back once in the next open month when its month is approved, else it just drops out', async () => {
+  await configure(first + '-01');
+  const [paid] = await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(last + '-05') }).returning();
+  expect((await approve((await generate(last)).id)).status).toBe(200);
+  await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, paid.id));
+  for (let i = 0; i < 2; i++) expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '100.00' });
+  expect(await generate(last)).toMatchObject({ status: 'APPROVED', commission: '100.00' });
+
+  const [open] = await db.insert(payments).values({ ...payment, amount: '2000', paymentDate: at(month + '-02') }).returning();
+  expect((await generate(month)).commissionCarry).toBe('50.00');
+  await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, open.id));
+  expect((await generate(month)).commissionCarry).toBe('100.00');
+});
+
+it('N4: completes two payments of one contract concurrently without a deadlock', async () => {
+  await configure(first + '-01');
+  const pending = await db.insert(payments).values([0, 1].map(() => ({ ...payment, amount: '100', status: 'PENDING' as const }))).returning();
+  let started = 0;
+  let release!: () => void;
+  const bothUpdated = new Promise<void>(resolve => { release = resolve; });
+  // As the gateway webhook: complete the payment, then lock the contract to recalculate it
+  await Promise.all(pending.map(row => db.transaction(async tx => {
+    await tx.update(payments).set({ status: 'COMPLETED' }).where(eq(payments.id, row.id));
+    if (++started === 2) release();
+    await bothUpdated;
+    await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID)).for('update');
+  })));
+  const rows = await db.select().from(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+  expect(rows.map(row => [row.status, row.commissionEmployeeId])).toEqual([['COMPLETED', coach], ['COMPLETED', coach]]);
+});
+
+it('F8: keeps a manually entered commission even when it equals the calculation', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '3000', paymentDate: at(month + '-02') });
+  const slip = await generate(month);
+  expect(slip.commission).toBe('75.00');
+  expect((await api.patch('/api/payroll/salary-records/' + slip.id, { commission: 75 })).status).toBe(200);
+  await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(month + '-03') });
+  expect(await generate(month)).toMatchObject({ commission: '75.00', calculatedCommission: '100.00' });
+});
+
+it('decision 85: pro-rates base salary in the resignation month and pays none after it', async () => {
+  const days = (period: string) => new Date(Date.UTC(+period.slice(0, 4), +period.slice(5), 0)).getUTCDate();
+  await db.update(employees).set({ basicSalary: '30000', status: 'RESIGNED', resignDate: last + '-15' }).where(eq(employees.id, coach));
+  expect((await generate(first)).baseSalary).toBe('30000.00');
+  expect((await generate(last)).baseSalary).toBe(Math.round(30000 * 15 / days(last)).toFixed(2));
+  expect(await generate(month)).toBeUndefined();
+  // Without resign_date, the day the status became RESIGNED (audit trail) counts
+  await db.update(employees).set({ resignDate: null }).where(eq(employees.id, coach));
+  const today = Number(localToday().slice(8));
+  expect((await generate(month)).baseSalary).toBe(Math.round(30000 * today / days(month)).toFixed(2));
+});
+
+it('never rewrites an approved or paid slip on recalculation, a later refund, a void or a lesson correction', async () => {
+  await configure(first + '-01', 300);
+  const [paid] = await db.insert(payments).values([
+    { ...payment, amount: '4000', paymentDate: at(last + '-05') },
+    { ...payment, amount: '2000', paymentDate: at(last + '-06') },
+  ]).returning();
+  const lesson = { ...identity, coachId: coach, bookedBy: 'MEMBER' as const, status: 'COMPLETED' as const, countDeducted: true };
+  await db.insert(ptSessions).values({ ...lesson, sessionDate: last + '-10', startTime: '10:00', endTime: '11:00' });
+  const slip = await generate(last);
+  expect(slip).toMatchObject({ commission: '150.00', bonus: '300.00' });
+  expect((await approve(slip.id)).status).toBe(200);
+  const approved = await generate(last);
+
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '1000', paymentDate: at(last + '-28') });
+  await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, paid.id));
+  await db.insert(ptSessions).values({ ...lesson, sessionDate: last + '-12', startTime: '10:00', endTime: '11:00' });
+  expect(await generate(last)).toEqual(approved);
+  await db.update(salaryRecords).set({ status: 'PAID' }).where(eq(salaryRecords.id, slip.id));
+  expect(await generate(last)).toEqual({ ...approved, status: 'PAID' });
+  // Both corrections land once in the next open month: 25.00 refund + 100.00 void
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '125.00' });
+});
+
+it('N6: rejects a start date after next month and keeps the start date a slip was calculated with', async () => {
+  const startDate = (commissionStartDate: string) => api.patch('/api/tenant/settings', { system: { payrollSettings: { commissionStartDate } } });
+  expect((await startDate('2099-01-01')).status).toBe(400);
+  expect((await startDate(addMonths(month + '-01', 2))).status).toBe(400);
+  expect((await startDate(addMonths(month + '-01', 1))).status).toBe(200);
+
+  await configure(last + '-01');
+  await db.insert(payments).values([
+    { ...payment, amount: '5000', paymentDate: at(first + '-10') },
+    { ...payment, amount: '4000', paymentDate: at(last + '-05') },
+  ]);
+  expect(await generate(last)).toMatchObject({ commission: '100.00', commissionStartDate: last + '-01' });
+  for (const moved of [first, month]) {
+    expect((await startDate(moved + '-01')).status).toBe(200);
+    expect(await generate(last)).toMatchObject({ commission: '100.00', commissionStartDate: last + '-01' });
+  }
+});

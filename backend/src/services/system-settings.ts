@@ -1,4 +1,4 @@
-import { localToday } from '../utils/report-dates.js';
+import { addMonths, localToday } from '../utils/report-dates.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, tenants } from '../db/index.js';
@@ -26,7 +26,8 @@ const notification = z.strictObject({
 });
 const payroll = z.strictObject({
   coachBonus: integer(0, 1000000, 0), seniorCoachBonus: integer(0, 1000000, 0), groupBonus: integer(0, 1000000, 0),
-  commissionStartDate: z.iso.date().nullable().default(null),
+  // Not after the first day of next month (Taipei): a far date would silently zero every commission
+  commissionStartDate: z.iso.date().refine(date => date <= addMonths(localToday().slice(0, 7) + '-01', 1)).nullable().default(null),
   commissionPercent: z.number().min(0).max(100).multipleOf(0.01).default(0),
 });
 const groups = { payrollSettings: payroll, securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };

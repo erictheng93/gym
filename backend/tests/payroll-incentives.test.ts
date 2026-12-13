@@ -11,6 +11,7 @@ const coach = TEST_COACH_EMPLOYEE_ID;
 const identity = { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID };
 const month = localToday().slice(0, 7);
 const last = addMonths(month + '-01', -1).slice(0, 7);
+const first = addMonths(last + '-01', -1).slice(0, 7);
 let api: ReturnType<typeof createAuthClient>;
 beforeEach(async () => {
   await createCoachTestFixtures();
@@ -34,7 +35,7 @@ async function generate(period: string, id = coach) {
 }
 
 it('pays only charged PT and completed groups, carries refund debt and keeps manual changes and approvals', async () => {
-  const settings = { coachBonus: 300, seniorCoachBonus: 500, groupBonus: 600, commissionPercent: 2.5, commissionStartDate: last + '-01' };
+  const settings = { coachBonus: 300, seniorCoachBonus: 500, groupBonus: 600, commissionPercent: 2.5, commissionStartDate: first + '-01' };
   expect((await api.patch('/api/tenant/settings', { system: { payrollSettings: settings } })).status).toBe(200);
   await db.update(employees).set({ basicSalary: '31000' }).where(eq(employees.id, coach));
   const contractPath = '/api/contracts/' + TEST_CONTRACT_ID;
@@ -45,6 +46,8 @@ it('pays only charged PT and completed groups, carries refund debt and keeps man
   await db.insert(ptSessions).values(statuses.map((status, i) => ({ ...identity, status, coachId: coach, bookedBy: 'MEMBER' as const,
     sessionDate: month + (i ? '-20' : '-10'), startTime: (10 + i) + ':00', endTime: (11 + i) + ':00', countDeducted: i < 2 })));
   const payment = { ...identity, paymentMethod: 'CASH' as const };
+  await db.insert(payments).values({ ...payment, amount: '800', paymentDate: new Date(first + '-10T10:00:00+08:00') });
+  await db.update(salaryRecords).set({ status: 'PAID' }).where(eq(salaryRecords.id, (await generate(first)).id));
   await db.insert(payments).values([
     { ...payment, type: 'REFUND', amount: '800', paymentDate: new Date(last + '-22T10:00:00+08:00') },
     { ...payment, type: 'INCOME', amount: '2000', paymentDate: new Date(month + '-01T00:01:00+08:00') },
@@ -121,7 +124,6 @@ it('excludes pre-cutoff receipts, unpaid requests and receipts completed without
 });
 
 it('posts late income and refunds once to the next open payroll using the original rate, even after resignation', async () => {
-  const first = addMonths(last + '-01', -1).slice(0, 7);
   await configure(5, first + '-01');
   const closed = await generate(first);
   await db.update(salaryRecords).set({ status: 'PAID' }).where(eq(salaryRecords.id, closed.id));

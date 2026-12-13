@@ -310,6 +310,8 @@ export const payments = pgTable('payments', {
   paymentMethod: varchar('payment_method', { length: 20 }).notNull().$type<typeof PAYMENT_METHOD[number]>(),
   commissionEmployeeId: uuid('commission_employee_id'),
   commissionPeriod: varchar('commission_period', { length: 7 }),
+  // Completed refunds: who loses commission for the receipts refunded (decision 83), set by capture_commission
+  commissionClawback: jsonb('commission_clawback').$type<{ income_id: string; employee_id: string | null; period: string | null; amount: number; income_date: string }[]>(),
   paymentDate: timestamp('payment_date', { withTimezone: true }).defaultNow().notNull(),
   type: varchar('type', { length: 20 }).notNull().default('INCOME').$type<typeof PAYMENT_TYPE[number]>(),
   status: varchar('status', { length: 20 }).notNull().default('COMPLETED').$type<typeof PAYMENT_RECORD_STATUS[number]>(),
@@ -1669,6 +1671,9 @@ export const salaryRecords = pgTable('salary_records', {
   calculatedBonus: decimal('calculated_bonus', { precision: 12, scale: 2 }),
   calculatedCommission: decimal('calculated_commission', { precision: 12, scale: 2 }),
   commissionPercent: decimal('commission_percent', { precision: 5, scale: 2 }),
+  commissionStartDate: date('commission_start_date'),
+  // Amounts a manager set by hand ('commission', 'bonus'): recalculation keeps them
+  manualFields: text('manual_fields').array(),
   commissionCarry: decimal('commission_carry', { precision: 12, scale: 2 }).notNull().default('0'),
   commission: decimal('commission', { precision: 12, scale: 2 }).default('0'),
   bonus: decimal('bonus', { precision: 12, scale: 2 }).default('0'),

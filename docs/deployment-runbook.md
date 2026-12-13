@@ -428,7 +428,11 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0036_review_cre
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0037_group_attendance.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0038_payroll_incentives.sql
 # Stop writes until db-setup installs capture_commission. Backfill uses the first later
-# seller change in the audit trail, falling back to the contract's seller if unavailable.
+# seller change in the audit trail, falling back to the contract's seller if unavailable, and
+# splits each refund over the contract's receipts newest first (decision 83). Run it as the
+# owner of payments: it pauses the payments audit trigger for the backfill only, so no audit row
+# is written per payment (decision 86). Copy its NOTICE (time and receipt/refund counts) into
+# the deployment record. Re-run safe (second run reports 0 and 0).
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0039_commission.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
