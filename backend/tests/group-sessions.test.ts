@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { bookings, classSessions, contracts, db, members, notifications, coachTimeOff, ptSessions } from '../src/db/index.js';
 import { localToday, addDays } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, coachRequest, getCoachToken, memberAuthRequest, getAuthToken,
@@ -78,7 +78,7 @@ it('shares the coach roster with member scans and does not charge twice', async 
   expect((await scan(token)).status).toBe(400);
 });
 
-it('edits and disables a weekly slot, skips both PT and other group conflicts and keeps generated sessions', async () => {
+it('edits and disables a weekly slot and skips both PT and other group conflicts', async () => {
   const date = addDays(localToday(), 3);
   const created = await write('/api/classes/schedules', { classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID,
     dayOfWeek: new Date(date).getUTCDay(), startTime: '16:00', endTime: '17:00' });
@@ -98,20 +98,21 @@ it('edits and disables a weekly slot, skips both PT and other group conflicts an
       expect.objectContaining({ sessionDate: other.sessionDate, reason: expect.stringContaining('其他課程') }),
     ]));
     expect(batch.data).toContainEqual(expect.objectContaining({ scheduleId: slot, sessionDate: addDays(date, 14), room: 'A' }));
-    expect((await write(path, { status: 'inactive' }, 'PATCH')).status).toBe(200);
+    expect(await (await write(path, { status: 'inactive' }, 'PATCH')).json()).toMatchObject({ kept: [], skipped: [] });
     expect((await (await write(sessions, { weeks: 4 })).json()).data).not.toContainEqual(expect.objectContaining({ scheduleId: slot }));
-    expect(await db.select().from(classSessions).where(eq(classSessions.scheduleId, slot))).toHaveLength(1);
-    expect((await write(path, { status: 'active' }, 'PATCH')).status).toBe(409);
-    expect((await write(path, { status: 'active', startTime: '16:00' }, 'PATCH')).status).toBe(409);
+    const live = () => db.select().from(classSessions).where(and(eq(classSessions.scheduleId, slot), eq(classSessions.sessionStatus, 'SCHEDULED')));
+    expect(await live()).toHaveLength(0);
+    // Decision 87: a conflict on one date no longer refuses a reactivation or an edit; generation skips that date.
+    expect((await write(path, { status: 'active' }, 'PATCH')).status).toBe(200);
     await db.insert(coachTimeOff).values({ tenantId: TEST_TENANT_ID, coachId: TEST_COACH_EMPLOYEE_ID, offDate: date });
-    const change = { status: 'active', startTime: '18:00', endTime: '19:00' };
-    expect((await write(path, change, 'PATCH')).status).toBe(409);
+    expect((await write(path, { startTime: '18:00', endTime: '19:00' }, 'PATCH')).status).toBe(200);
+    expect((await (await write(sessions, { weeks: 3 })).json()).skipped)
+      .toContainEqual(expect.objectContaining({ sessionDate: date, reason: expect.stringContaining('排休') }));
     await db.delete(coachTimeOff).where(eq(coachTimeOff.coachId, TEST_COACH_EMPLOYEE_ID));
-    expect((await write(path, change, 'PATCH')).status).toBe(200);
     await write(sessions, { weeks: 3 });
-    const updated = await db.select().from(classSessions).where(eq(classSessions.scheduleId, slot));
+    const updated = await live();
     expect(updated).toHaveLength(3);
-    expect(updated.filter(s => s.sessionDate === addDays(date, 14))).toMatchObject([{ startTime: '15:30:00' }]);
+    expect(updated.every(s => s.startTime === '18:00:00')).toBe(true);
   } finally {
     await db.delete(ptSessions).where(eq(ptSessions.id, pt.id));
     await db.delete(classSessions).where(eq(classSessions.id, other.id));
