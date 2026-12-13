@@ -183,3 +183,46 @@ it('N6: rejects a start date after next month and keeps the start date a slip wa
     expect(await generate(last)).toMatchObject({ commission: '100.00', commissionStartDate: last + '-01' });
   }
 });
+
+const setRate = async (commissionPercent: number) =>
+  expect((await api.patch('/api/tenant/settings', { system: { payrollSettings: { commissionPercent } } })).status).toBe(200);
+
+it('F3: claws a refund back at the rate its receipt was paid at, whichever way the rate moved', async () => {
+  for (const [paidAt, nowAt, paid] of [[2.5, 10, '100.00'], [10, 2.5, '400.00']] as const) {
+    await configure(first + '-01');
+    await setRate(paidAt);
+    await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(last + '-05') });
+    const slip = await generate(last);
+    expect(slip.commission).toBe(paid);
+    expect((await approve(slip.id)).status).toBe(200);
+    await setRate(nowAt);
+    await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '4000', paymentDate: at(month + '-02') });
+    expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: paid });
+    await db.delete(salaryRecords).where(eq(salaryRecords.tenantId, TEST_TENANT_ID));
+    await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+  }
+});
+
+it('F3: a refund spanning two receipts claws each part back at that receipt\'s rate', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '2000', paymentDate: at(first + '-05') });
+  expect((await approve((await generate(first)).id)).status).toBe(200);
+  await setRate(10);
+  await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(last + '-05') });
+  const slip = await generate(last);
+  expect(slip.commission).toBe('100.00');
+  expect((await approve(slip.id)).status).toBe(200);
+  await setRate(5);
+  // 1000 of the 10 % receipt (100.00) + 500 of the 2.5 % receipt (12.50)
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '1500', paymentDate: at(month + '-02') });
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '112.50' });
+});
+
+it('F4: records a resigned seller\'s later refund on a slip as carry', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(last + '-05') });
+  expect((await approve((await generate(last)).id)).status).toBe(200);
+  await db.update(employees).set({ status: 'RESIGNED', basicSalary: '30000', resignDate: last + '-20' }).where(eq(employees.id, coach));
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '2000', paymentDate: at(month + '-02') });
+  expect(await generate(month)).toMatchObject({ baseSalary: '0.00', commission: '0.00', commissionCarry: '50.00', netSalary: '0.00' });
+});
