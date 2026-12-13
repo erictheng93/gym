@@ -109,7 +109,11 @@ const flowStage = computed(() => ({ PENDING: 1, APPROVED: 2, PAID: 4 })[currentS
 // Save edits
 const saveEdits = async () => {
   try {
-    await updateSalaryRecord(recordId.value, editForm.value)
+    // Send only what was changed: a sent commission or bonus counts as set by hand and survives recalculation
+    const record = currentSalaryRecord.value
+    const changes = Object.fromEntries(Object.entries(editForm.value).filter(([key, value]) =>
+      key === 'notes' ? value !== (record?.notes || '') : Number(value) !== (Number(record?.[key as keyof typeof editForm.value]) || 0)))
+    await updateSalaryRecord(recordId.value, changes)
     toast.success('薪資明細已更新')
     isEditing.value = false
     await fetchSalaryRecord(recordId.value)

@@ -113,6 +113,14 @@ export interface UpdateSalaryInput {
   notes?: string
 }
 
+/** A slip batch approval left out because it must be recalculated first */
+export interface SkippedApproval {
+  id: string
+  period: string
+  employee_name: string
+  reason: string
+}
+
 interface ListResponse<T> {
   success: boolean
   data: T[]
@@ -295,15 +303,16 @@ export const usePayroll = () => {
 
   /**
    * Batch approve salary records (admin). Rows not PENDING / not in the tenant are silently
-   * left out, so compare `approved_count` with what was requested.
+   * left out, so compare `approved_count` with what was requested. `skipped` lists the slips
+   * whose payments changed since generation: they need a recalculation first (decision 84).
    */
-  const batchApproveSalary = async (ids: string[]): Promise<{ approved_count: number }> => {
-    const response = await apiFetch<{ approved_count: number }>('/payroll/batch-approve', {
+  const batchApproveSalary = async (ids: string[]): Promise<{ approved_count: number, skipped: SkippedApproval[] }> => {
+    const response = await apiFetch<{ approved_count: number, skipped?: SkippedApproval[] }>('/payroll/batch-approve', {
       method: 'POST',
       body: { ids }
     })
     invalidatePayrollReads()
-    return { approved_count: Number(response.data?.approved_count ?? 0) }
+    return { approved_count: Number(response.data?.approved_count ?? 0), skipped: response.data?.skipped ?? [] }
   }
 
   /**

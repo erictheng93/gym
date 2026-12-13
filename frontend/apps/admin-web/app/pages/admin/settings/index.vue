@@ -6,6 +6,7 @@
 
 import { useAuthV2 } from '~/composables/useAuthV2'
 import { useFetch } from '~/composables/core/useFetch'
+import { taipeiDate } from '@shared/utils/date'
 
 definePageMeta({
   middleware: 'auth'
@@ -23,6 +24,9 @@ const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sess
 const bookingSettings = reactive({ groupClassesEnabled: false, advanceBookingDays: 14, deductNoShow: false, cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
 const businessSettings = reactive({ allowCrossBranchEntry: true, requireContractSignature: true })
 const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, smsEnabled: false, contractExpiryDays: [30,14,7], classReminderHours: [24,2] })
+// The backend refuses a commission start date after the first day of next month (Taipei)
+const [thisYear, thisMonth] = taipeiDate.format(new Date()).split('-').map(Number) as [number, number]
+const latestCommissionStart = thisMonth === 12 ? `${thisYear + 1}-01-01` : `${thisYear}-${String(thisMonth + 1).padStart(2, '0')}-01`
 const payrollSettings = reactive({ coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0, commissionPercent: 0, commissionStartDate: null as string | null })
 const system = { payrollSettings, securitySettings, bookingSettings, businessSettings, notificationSettings }
 const reminders = reactive({ contractExpiryDays: '', classReminderHours: '' })
@@ -191,7 +195,7 @@ const activeGroup = ref('security')
                 <span class="list-row__sub">預設為首次啟用佣金的當月 1 日。之前的收款與退款不計。</span>
               </span>
               <input
-                type="date" class="input ctl" aria-label="佣金起算日" :value="payrollSettings.commissionStartDate"
+                type="date" class="input ctl" aria-label="佣金起算日" :value="payrollSettings.commissionStartDate" :max="latestCommissionStart"
                 @input="payrollSettings.commissionStartDate = ($event.target as HTMLInputElement).value || null"
               >
             </label>
