@@ -4,6 +4,7 @@ import { computed, watch, onMounted } from 'vue'
 import EmployeeEdit from './[employeeId]/edit.vue'
 import EmployeeDetail from './[employeeId]/index.vue'
 import { MESSAGES } from '~/constants'
+import { todayTaipei } from '~/utils/resign-date'
 import { PERMISSION_MODULES } from '~/constants/permissions'
 
 // vitest.setup.ts replaces computed/watch/onMounted with inert fakes for composable tests;
@@ -126,6 +127,40 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     expect(body).not.toHaveProperty('supervisorId')
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.EMPLOYEE_UPDATED)
     expect(mockPush).toHaveBeenCalledWith(`/hr/employees/${EMPLOYEE_ID}`)
+  })
+
+  it('setting resigned asks for the resignation date (default today), validates it and sends it', async () => {
+    const wrapper = await mountPage(EmployeeEdit)
+    expect(wrapper.find('#emp-resign').exists()).toBe(false)
+    await wrapper.findAll('.segmented')[0]!.findAll('button')[1]!.trigger('click')
+    const input = wrapper.get('#emp-resign')
+    expect((input.element as HTMLInputElement).value).toBe(todayTaipei())
+
+    await input.setValue('')
+    await submit(wrapper)
+    expect(mockUpdateEmployee).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('請填寫離職日')
+
+    await input.setValue('2099-01-01')
+    await submit(wrapper)
+    expect(mockUpdateEmployee).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('31 天')
+
+    await input.setValue('2026-02-01')
+    await submit(wrapper)
+    expect(mockUpdateEmployee.mock.calls[0]![1]).toMatchObject({ status: 'RESIGNED', resignDate: '2026-02-01' })
+  })
+
+  it('does not send a resignation date for an active employee', async () => {
+    const wrapper = await mountPage(EmployeeEdit)
+    await submit(wrapper)
+    expect(mockUpdateEmployee.mock.calls[0]![1]).not.toHaveProperty('resignDate')
+  })
+
+  it('shows the resignation date on the detail page of a resigned employee', async () => {
+    mockGetEmployee.mockResolvedValue({ ...employee, status: 'RESIGNED', resignDate: '2026-03-15' })
+    const wrapper = await mountPage(EmployeeDetail)
+    expect(wrapper.text()).toContain('2026年3月15日 離職')
   })
 
   it('sends salary and customPermissions when they changed', async () => {

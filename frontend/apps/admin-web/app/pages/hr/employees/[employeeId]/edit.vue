@@ -18,6 +18,7 @@ import { validateUUIDParam } from '~/utils/validation'
 import { PERMISSION_MODULES, createEmptyPermissions, editablePermissions } from '~/constants/permissions'
 import { MESSAGES } from '~/constants'
 import { formatNumber } from '@gym-nexus/shared/utils'
+import { resignDateError, todayTaipei } from '~/utils/resign-date'
 import type { ApiJobTitle } from '~/composables/useJobTitles'
 import type { PermissionMatrix, UpdateEmployeeInput } from '~/composables/useEmployees'
 import { HR_ADMIN_ROLES } from '~/composables/hr/useHrAccess'
@@ -68,6 +69,7 @@ const form = reactive({
   employment_status: 'ACTIVE' as 'ACTIVE' | 'RESIGNED' | 'LEAVE',
   employment_type: 'FULL_TIME' as 'FULL_TIME' | 'PART_TIME' | 'FREELANCE',
   hire_date: '',
+  resign_date: '',
   basic_salary: null as number | null,
   custom_permissions: createEmptyPermissions()
 })
@@ -111,6 +113,7 @@ const loadEmployee = async () => {
     form.employment_status = employee.status || 'ACTIVE'
     form.employment_type = employee.employmentType || 'FULL_TIME'
     form.hire_date = employee.hireDate || ''
+    form.resign_date = employee.resignDate || ''
     // decimal columns arrive as strings ("45000.00")
     form.basic_salary = employee.basicSalary !== null && employee.basicSalary !== undefined ? Number(employee.basicSalary) : null
     initial.value.jobTitleId = form.job_title_id
@@ -226,7 +229,17 @@ const validate = () => {
     errors.value.full_name = '請輸入員工姓名'
   }
 
+  if (form.employment_status === 'RESIGNED') {
+    const error = resignDateError(form.resign_date, form.hire_date)
+    if (error) errors.value.resign_date = error
+  }
+
   return Object.keys(errors.value).length === 0
+}
+
+const selectStatus = (status: typeof form.employment_status) => {
+  form.employment_status = status
+  if (status === 'RESIGNED' && !form.resign_date) form.resign_date = todayTaipei()
 }
 
 const handleSubmit = async () => {
@@ -241,7 +254,8 @@ const handleSubmit = async () => {
       phone: form.phone.trim() || null,
       email: form.email.trim() || null,
       status: form.employment_status,
-      employmentType: form.employment_type
+      employmentType: form.employment_type,
+      ...(form.employment_status === 'RESIGNED' ? { resignDate: form.resign_date } : {})
     }
 
     // The backend rejects these keys (even unchanged) for managers and for self edits,
@@ -360,11 +374,17 @@ const handleSubmit = async () => {
                   :key="opt.value"
                   type="button"
                   :aria-pressed="form.employment_status === opt.value"
-                  @click="form.employment_status = opt.value as typeof form.employment_status"
+                  @click="selectStatus(opt.value as typeof form.employment_status)"
                 >
                   {{ opt.label }}
                 </button>
               </div>
+            </div>
+            <div v-if="form.employment_status === 'RESIGNED'" class="field">
+              <label class="field__label" for="emp-resign">離職日（最後在職日）<span class="req"> *</span></label>
+              <input id="emp-resign" v-model="form.resign_date" type="date" class="input" />
+              <span v-if="errors.resign_date" class="field__error">{{ errors.resign_date }}</span>
+              <span v-else class="field__hint">薪資底薪依此日期按在職天數計算</span>
             </div>
             <div class="field">
               <span class="field__label">聘用類型</span>
