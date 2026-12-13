@@ -21,6 +21,8 @@ const route = useRoute()
 const router = useRouter()
 const { createContract, signContract } = useContracts()
 const { plans, fetchPlans } = usePlans()
+const { fetchAllEmployees } = useEmployees()
+const salesPeople = ref<Array<{ id: string; fullName: string; employeeCode: string }>>([])
 const { branches, fetchBranches } = useBranches()
 
 const isLoading = ref(true)
@@ -32,6 +34,7 @@ const totalSteps = 3
 const { errors, validate, setError, clearErrors } = useFormValidation<typeof form>()
 
 const form = reactive({
+  sales_person_id: '',
   member_id: route.query.member as string || '',
   plan_id: '',
   branch_id: '',
@@ -67,7 +70,8 @@ onMounted(async () => {
   await Promise.all([
     loadOptions(),
     fetchPlans({ activeOnly: true }),
-    fetchBranches()
+    fetchBranches(),
+    fetchAllEmployees().then(rows => { salesPeople.value = rows })
   ])
 
   // 預設選擇第一個分店
@@ -138,6 +142,7 @@ const handleSubmit = async (saveDraft = false) => {
     // Creating the draft first lets staff resume signing on its detail page after a storage failure.
     const created = await createContract({
       memberId: form.member_id,
+      ...(form.sales_person_id && { salesPersonId: form.sales_person_id }),
       planId: form.plan_id,
       branchId: form.branch_id,
       startDate: form.start_date,
@@ -270,6 +275,15 @@ const handleSubmit = async (saveDraft = false) => {
                 :class="{ 'input-error': errors.start_date }"
               />
               <span v-if="errors.start_date" class="error-text">{{ errors.start_date }}</span>
+            </div>
+            <div class="input-group">
+              <label class="input-label" for="sales-person">銷售人員</label>
+              <select id="sales-person" v-model="form.sales_person_id" class="input select">
+                <option value="">未指定，不計佣金</option>
+                <option v-for="person in salesPeople" :key="person.id" :value="person.id">
+                  {{ person.fullName }}（{{ person.employeeCode }}）
+                </option>
+              </select>
             </div>
           </div>
 

@@ -35,6 +35,9 @@ export interface SalaryRecord {
   base_salary: number
   overtime_hours: number
   overtime_pay: number
+  calculated_commission?: number | null
+  calculated_bonus?: number | null
+  commission_carry?: number
   commission: number
   bonus: number
   deductions: number

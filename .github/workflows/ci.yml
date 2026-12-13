@@ -78,6 +78,7 @@ jobs:
           psql "$bootstrap_url" -v ON_ERROR_STOP=1 <<'SQL'
           ALTER TABLE performance_reviews DROP COLUMN creator_user_id, DROP COLUMN creator_employee_id;
           ALTER TABLE bookings DROP COLUMN attendance_method;
+          ALTER TABLE salary_records DROP COLUMN calculated_bonus, DROP COLUMN calculated_commission, DROP COLUMN commission_carry;
           WITH branch AS (INSERT INTO branches(name, code) VALUES ('Legacy', 'LEGACY') RETURNING id),
           job AS (INSERT INTO job_titles(name, code) VALUES ('Legacy', 'LEGACY') RETURNING id),
           emp AS (INSERT INTO employees(full_name, employee_code, branch_id, job_title_id, employment_type, hire_date)
@@ -91,7 +92,7 @@ jobs:
               psql "$bootstrap_url" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
             done
             test "$(psql "$bootstrap_url" -At -c "SELECT count(*) FROM performance_reviews r JOIN audit_logs a ON a.resource_id=r.id WHERE r.creator_user_id=a.user_id AND r.creator_employee_id=a.employee_id")" = 1
-            psql "$bootstrap_url" -v ON_ERROR_STOP=1 -c 'SELECT attendance_method FROM bookings LIMIT 0'
+            psql "$bootstrap_url" -v ON_ERROR_STOP=1 -c 'SELECT attendance_method FROM bookings LIMIT 0; SELECT calculated_bonus, calculated_commission, commission_carry FROM salary_records LIMIT 0'
           done
       - run: bun run lint
       - run: bun run typecheck

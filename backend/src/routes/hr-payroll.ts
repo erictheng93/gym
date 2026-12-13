@@ -1,3 +1,4 @@
+import { getSystemSettings } from '../services/system-settings.js';
 import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
@@ -108,6 +109,9 @@ const SALARY_RECORD_LIST_SELECT = {
 };
 
 const SALARY_RECORD_BY_ID_SELECT = {
+  calculatedCommission: salaryRecords.calculatedCommission,
+  calculatedBonus: salaryRecords.calculatedBonus,
+  commissionCarry: salaryRecords.commissionCarry,
   id: salaryRecords.id,
   employeeId: salaryRecords.employeeId,
   period: salaryRecords.period,
@@ -333,6 +337,9 @@ app.get('/salary-records/:id', async (c) => {
       base_salary: parseFloat(record.baseSalary),
       overtime_hours: parseFloat(record.overtimeHours || '0'),
       overtime_pay: parseFloat(record.overtimePay || '0'),
+      calculated_commission: record.calculatedCommission === null ? null : Number(record.calculatedCommission),
+      calculated_bonus: record.calculatedBonus === null ? null : Number(record.calculatedBonus),
+      commission_carry: Number(record.commissionCarry),
       commission: parseFloat(record.commission || '0'),
       bonus: parseFloat(record.bonus || '0'),
       deductions: parseFloat(record.deductions || '0'),
@@ -396,9 +403,38 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   const start = sql`${period + '-01'}::date`;
   const end = sql`(${start} + interval '1 month')::date`;
   const day = sql`(punch.check_in AT TIME ZONE 'Asia/Taipei')::date`;
+  const { payrollSettings: rates } = await getSystemSettings(tenantId);
   const employeeList = await db
     .select({
       ...EMPLOYEE_GENERATE_SELECT,
+      title: sql<string>`(select j.code from job_titles j where j.id=employees.job_title_id)`,
+      ptCount: sql<number>`(select count(*) from pt_sessions p where p.tenant_id=${tenantId}
+        and p.coach_id=employees.id and p.session_date>=${start} and p.session_date<${end}
+        and p.status in ('COMPLETED','NO_SHOW') and p.count_deducted)`,
+      groupCount: sql<number>`(select count(*) from class_sessions s join branches b on b.id=s.branch_id
+        where s.instructor_id=employees.id and b.tenant_id=${tenantId} and s.session_status='COMPLETED'
+        and s.session_date>=${start} and s.session_date<${end})`,
+      // Start with the last recorded debt. Replay only missing months so a skipped payroll
+      // cannot erase a refund, and never reprice a period that already has a salary record.
+      sales: sql<{ carry: number; months: Record<string, number> }>`(
+        with prior as (
+          select period, commission_carry from salary_records
+          where employee_id=employees.id and tenant_id=${tenantId} and period<${period}
+          order by period desc limit 1
+        ), monthly as (
+          select to_char(p.payment_date at time zone 'Asia/Taipei','YYYY-MM') as month,
+            round(sum(case when p.type='REFUND' then -p.amount else p.amount end)
+              * ${rates.commissionPercent}::numeric) as cents
+          from payments p join contracts c on c.id=p.contract_id and c.tenant_id=p.tenant_id
+          where ${rates.commissionPercent}::numeric > 0 and p.tenant_id=${tenantId}
+            and c.sales_person_id=employees.id and p.status='COMPLETED'
+            and p.payment_date >= coalesce((select ((period || '-01')::date + interval '1 month')
+              at time zone 'Asia/Taipei' from prior), '-infinity'::timestamptz)
+            and p.payment_date < (${end}::timestamp at time zone 'Asia/Taipei')
+          group by 1
+        )
+        select json_build_object('carry', coalesce((select commission_carry * 100 from prior), 0),
+          'months', coalesce(json_object_agg(month, cents), '{}'::json)) from monthly)`,
       attendance: sql<{ days: number; overtime: number }>`(SELECT json_build_object(
         'days',count(DISTINCT ${day}),'overtime',coalesce(sum(t.overtime),0))
         FROM attendances punch LEFT JOIN LATERAL (${attendanceTiming(sql`punch.employee_id`, sql`punch.branch_id`, day, sql`punch.check_in`, sql`punch.check_out`)}) t ON true
@@ -421,13 +457,26 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   const rows = employeeList.map(emp => {
     const base = Number(emp.basicSalary ?? 0);
     const deduction = personalLeaveDeduction(base, emp.leaveDays);
+    const ptRate = emp.title === 'SRCOACH' ? rates.seniorCoachBonus : emp.title === 'COACH' ? rates.coachBonus : 0;
+    const bonus = ptRate * emp.ptCount + rates.groupBonus * emp.groupCount;
+    const { months } = emp.sales;
+    let debt = emp.sales.carry;
+    for (const month of Object.keys(months).sort()) {
+      if (month < period) debt = Math.max(0, debt - months[month]);
+    }
+    const cents = (months[period] ?? 0) - debt;
+    const commission = Math.max(0, cents) / 100;
+    const commissionCarry = Math.max(0, -cents) / 100;
     return {
       employeeId: emp.id, branchId: emp.branchId, tenantId, period,
-      baseSalary: emp.basicSalary ?? '0', deductions: deduction.toFixed(2), netSalary: (base - deduction).toFixed(2),
+      baseSalary: emp.basicSalary ?? '0', deductions: deduction.toFixed(2), netSalary: (base + bonus + commission - deduction).toFixed(2),
+      commission: commission.toFixed(2), bonus: bonus.toFixed(2), commissionCarry: commissionCarry.toFixed(2),
+      calculatedCommission: rates.commissionPercent ? commission.toFixed(2) : null,
+      calculatedBonus: ptRate || rates.groupBonus ? bonus.toFixed(2) : null,
       workDays: emp.attendance.days, leaveDays: emp.leaveDays, overtimeHours: emp.attendance.overtime.toString(),
     };
   }).sort((a, b) => a.employeeId.localeCompare(b.employeeId));
-  if (rows.some(row => Number(row.baseSalary) < 0 || Number(row.netSalary) > 9_999_999_999.99 || Number(row.overtimeHours) > 9999.99)) {
+  if (rows.some(row => Number(row.baseSalary) < 0 || [row.netSalary, row.bonus, row.commission, row.commissionCarry].some(v => Number(v) > 9_999_999_999.99) || Number(row.overtimeHours) > 9999.99)) {
     return c.json({ success: false, error: '薪資或加班時數超出可記錄範圍' }, 400);
   }
 
@@ -438,7 +487,11 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     const existing = rows.filter(row => !created.has(row.employeeId));
     if (!existing.length) return { generated: inserted.length, recalculated: 0, skipped: 0 };
 
-    // Recalculation refreshes only attendance totals. Existing payroll amounts belong to accounting.
+    // Refresh only untouched amounts. Historical manual values have no calculation snapshot.
+    const bonus = sql`case when excluded.calculated_bonus is not null and
+      ${salaryRecords.bonus}=coalesce(${salaryRecords.calculatedBonus},0) then excluded.bonus else ${salaryRecords.bonus} end`;
+    const commission = sql`case when excluded.calculated_commission is not null and
+      ${salaryRecords.commission}=coalesce(${salaryRecords.calculatedCommission},0) then excluded.commission else ${salaryRecords.commission} end`;
     const refreshed = await tx.insert(salaryRecords).values(existing).onConflictDoUpdate({
       target: [salaryRecords.employeeId, salaryRecords.period],
       set: {
@@ -446,7 +499,10 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
         leaveDays: sql`excluded.leave_days`, updatedAt: new Date(),
         // Leave approved since the last run: shift only the personal-leave part, keeping manual adjustments
         deductions: sql`${salaryRecords.deductions} + ${personalLeaveDeltaSql}`,
-        netSalary: sql`${salaryRecords.netSalary} - (${personalLeaveDeltaSql})`,
+        bonus, commission, commissionCarry: sql`excluded.commission_carry`,
+        calculatedBonus: sql`excluded.calculated_bonus`, calculatedCommission: sql`excluded.calculated_commission`,
+        netSalary: sql`${salaryRecords.netSalary} - (${personalLeaveDeltaSql})
+          + (${bonus}) - ${salaryRecords.bonus} + (${commission}) - ${salaryRecords.commission}`,
       },
       setWhere: and(eq(salaryRecords.status, 'PENDING'), salaryScope),
     }).returning(SALARY_RECORD_ID_SELECT);

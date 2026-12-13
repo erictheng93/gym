@@ -23,7 +23,8 @@ const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sess
 const bookingSettings = reactive({ groupClassesEnabled: false, advanceBookingDays: 14, deductNoShow: false, cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
 const businessSettings = reactive({ allowCrossBranchEntry: true, requireContractSignature: true })
 const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, smsEnabled: false, contractExpiryDays: [30,14,7], classReminderHours: [24,2] })
-const system = { securitySettings, bookingSettings, businessSettings, notificationSettings }
+const payrollSettings = reactive({ coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0, commissionPercent: 0 })
+const system = { payrollSettings, securitySettings, bookingSettings, businessSettings, notificationSettings }
 const reminders = reactive({ contractExpiryDays: '', classReminderHours: '' })
 
 onMounted(async () => {
@@ -70,6 +71,7 @@ type Row =
 
 const ICONS = {
   general: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+  payroll: '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/>',
   notify: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
   security: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/>',
   business: '<rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'
@@ -96,6 +98,12 @@ const groups = [
   { id: 'business', tile: 'lav', title: '入場與合約', desc: '櫃檯入場與合約啟用', rows: [
     sw('允許跨分店入場', businessSettings, 'allowCrossBranchEntry'),
     sw('合約啟用前必須完成簽名', businessSettings, 'requireContractSignature')
+  ] },
+  { id: 'payroll', tile: 'mint', title: '課時獎金與銷售佣金', desc: '設定為 0 時維持手動填寫。退款未扣完的佣金結轉下月。', rows: [
+    n('教練課時獎金', payrollSettings, 'coachBonus', 0, 1000000, '元／堂'),
+    n('資深教練課時獎金', payrollSettings, 'seniorCoachBonus', 0, 1000000, '元／堂'),
+    n('團課獎金', payrollSettings, 'groupBonus', 0, 1000000, '元／場'),
+    n('銷售佣金比例', payrollSettings, 'commissionPercent', 0, 100, '%')
   ] },
   { id: 'notify', tile: 'peach', title: '通知', desc: '提醒時段與發送管道', rows: [
     { type: 'text', label: '到期提醒（提前 1–90 天，以逗號分隔，最多 3 個）', model: reminders, key: 'contractExpiryDays' },
@@ -163,7 +171,7 @@ const activeGroup = ref('security')
               </span>
               <input v-if="row.type === 'text'" v-model="row.model[row.key]" type="text" class="input ctl ctl--text">
               <span v-else-if="row.type === 'number'" class="numctl">
-                <input v-model.number="row.model[row.key]" required type="number" class="input ctl ctl--num" :min="row.min" :max="row.max" :aria-label="row.label">
+                <input v-model.number="row.model[row.key]" required type="number" class="input ctl ctl--num" :step="row.key === 'commissionPercent' ? 0.01 : 1" :min="row.min" :max="row.max" :aria-label="row.label">
                 <span class="unit">{{ row.unit }}</span>
               </span>
               <button

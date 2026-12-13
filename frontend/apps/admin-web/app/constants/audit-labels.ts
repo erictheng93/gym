@@ -25,5 +25,7 @@ export const fieldLabels: Record<string, string> = {
   total_amount: '合約總額', paid_amount: '已付金額', payment_status: '付款狀態',
   digital_signature: '電子簽名', contract_pdf: '合約 PDF', transferred_from_contract_id: '轉入來源合約編號',
   terms_accepted: '已同意條款', contract_id: '合約編號', payment_method: '付款方式',
+  calculated_bonus: '課時獎金試算', calculated_commission: '佣金試算', commission_carry: '佣金待扣餘額',
+  bonus: '獎金', commission: '銷售佣金', attendance_method: '點名方式',
   type: '類型', receipt_no: '收據號碼'
 }

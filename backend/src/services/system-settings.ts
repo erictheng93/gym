@@ -23,7 +23,11 @@ const notification = z.strictObject({
   contractExpiryDays: offsets(90, 3, [30, 14, 7]), classReminderHours: offsets(72, 2, [24, 2]),
   emailEnabled: z.boolean().default(true), pushEnabled: z.boolean().default(true), smsEnabled: z.boolean().default(false),
 });
-const groups = { securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
+const payroll = z.strictObject({
+  coachBonus: integer(0, 1000000, 0), seniorCoachBonus: integer(0, 1000000, 0), groupBonus: integer(0, 1000000, 0),
+  commissionPercent: z.number().min(0).max(100).multipleOf(0.01).default(0),
+});
+const groups = { payrollSettings: payroll, securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
 export const systemSettingsSchema = z.strictObject(groups);
 export type SystemSettings = z.infer<typeof systemSettingsSchema>;
 
