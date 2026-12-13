@@ -15,9 +15,10 @@ export async function hasGroupOverlap(tx: Pick<DbTransaction, 'select'>, memberI
   return !!row;
 }
 
-export async function isTeachingClass(tx: Pick<DbTransaction, 'select'>, coachId: string, start: string, end: string) {
+export async function isTeachingClass(tx: Pick<DbTransaction, 'select'>, coachId: string, start: string, end: string, exceptSessionId?: string) {
   const [row] = await tx.select({ id: classSessions.id }).from(classSessions)
-    .where(and(eq(classSessions.instructorId, coachId), scheduledClassDuring(start, end))).limit(1);
+    .where(and(eq(classSessions.instructorId, coachId), scheduledClassDuring(start, end),
+      exceptSessionId ? ne(classSessions.id, exceptSessionId) : undefined)).limit(1);
   return !!row;
 }
 

@@ -22,7 +22,7 @@ export async function runContractExpiryCheck() {
           });
         if (!expired.length) return;
         await tx.insert(contractLogs).values(expired.map(row => ({ ...row, logType: 'EXPIRE' as const, reason: '合約到期' })));
-        for (const row of expired) await cancelContractBookings(tx, { ...row, memberId }, '合約到期');
+        for (const row of expired) await cancelContractBookings(tx, { ...row, memberId }, '合約到期', false);
         await expireMemberIfNoContract(tx, memberId);
       });
     } catch (error) {
