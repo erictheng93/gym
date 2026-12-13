@@ -189,13 +189,16 @@ it('refuses the reserved schedule reasons for a manual cancel and never reopens 
     const staff = await write(`/api/classes/${course}/sessions/${first.id}`, { reason }, 'PATCH');
     expect(staff.status).toBe(400);
     expect((await staff.json()).error).toContain('保留給每週排程');
-    const coach = await coachRequest(`/api/coach/classes/${second.id}/cancel`, { token: coachToken, method: 'POST', body: JSON.stringify({ reason }) });
-    expect(coach.status).toBe(400);
+    for (const sent of [reason, ' ' + reason + '\u3000', '\t' + reason + '\n']) {
+      const coach = await coachRequest(`/api/coach/classes/${second.id}/cancel`, { token: coachToken, method: 'POST', body: JSON.stringify({ reason: sent }) });
+      expect(coach.status).toBe(400);
+    }
   }
   expect(await live()).toEqual(expect.arrayContaining([first, second]));
   expect((await write(`/api/classes/${course}/sessions/${first.id}`, { reason: '每週排程已停用（場地維修）' }, 'PATCH')).status).toBe(200);
   expect((await coachRequest(`/api/coach/classes/${second.id}/cancel`, { token: coachToken, method: 'POST',
-    body: JSON.stringify({ reason: '教練請假' }) })).status).toBe(200);
+    body: JSON.stringify({ reason: '  教練請假 ' }) })).status).toBe(200);
+  expect((await rows()).find(row => row.id === second.id)?.cancelledReason).toBe('教練請假');
   expect((await edit({ status: 'inactive' })).status).toBe(200);
   expect((await edit({ status: 'active' })).status).toBe(200);
   await generate();

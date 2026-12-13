@@ -483,11 +483,14 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
     return { ok: false, status: 400, error: '只有本人已確認的預約才能簽到' } as const;
   }
   if (input.attended && booking) {
-    // Staff and the session's own coach may correct a past no-show after the member expired (the coach check is above).
-    const historicalCorrection = booking.status === 'NO_SHOW' && !input.scanningMemberId
-      && !!booking.contractId && session.sessionDate < today;
+    // An EXPIRED member may still be marked present, charged to the contract that covered the lesson (checked below):
+    // a lesson already under way when they expired (decision 91, also by QR scan) or a past no-show corrected by staff
+    // or the session's own coach (the coach check is above).
+    const expiredMayAttend = !!booking.contractId && (booking.status === 'CONFIRMED'
+      ? Date.parse(`${session.sessionDate}T${session.startTime}+08:00`) <= now.getTime()
+      : booking.status === 'NO_SHOW' && !input.scanningMemberId && session.sessionDate < today);
     const [active] = await tx.select({ id: members.id }).from(members).where(and(eq(members.id, booking.memberId),
-      eq(members.tenantId, session.tenantId), historicalCorrection ? inArray(members.status, ['ACTIVE', 'EXPIRED']) : eq(members.status, 'ACTIVE')));
+      eq(members.tenantId, session.tenantId), expiredMayAttend ? inArray(members.status, ['ACTIVE', 'EXPIRED']) : eq(members.status, 'ACTIVE')));
     if (!active) return { ok: false, status: 403, error: '會員狀態無法簽到' } as const;
   }
   const status = input.attended ? 'ATTENDED' : 'NO_SHOW';
