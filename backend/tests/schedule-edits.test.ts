@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { bookings, classes, classSchedules, classSessions, coachTimeOff, db, employees, members, notifications } from '../src/db/index.js';
 import { localToday, addDays } from '../src/utils/report-dates.js';
-import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, getAuthToken, TEST_BRANCH_ID, TEST_TENANT_ID,
+import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, coachRequest, getAuthToken, getCoachToken, TEST_BRANCH_ID, TEST_TENANT_ID,
   TEST_COACH_EMPLOYEE_ID, TEST_COACH_JOB_TITLE_ID, TEST_MEMBER_ID } from './helpers.js';
 
 // Decision 87: editing, deactivating and reactivating a weekly schedule.
@@ -113,7 +113,8 @@ it('saves an edit when one future date conflicts, skips that date and lists it',
   const result = await edit({ dayOfWeek: 3 });
   expect(result.status).toBe(200);
   expect(result.body.data.dayOfWeek).toBe(3);
-  expect(result.body.skipped).toEqual([{ sessionDate: blocked, startTime: '07:00:00', reason: blocked + ' 教練已排休' }]);
+  expect(result.body.skipped).toEqual([{ sessionDate: blocked, startTime: '07:00:00', reason: blocked + ' 教練已排休',
+    sessionId: before[1].id, fromDate: before[1].sessionDate, fromStartTime: '07:00:00' }]);
   await generate();
   const after = await live();
   onePerWeek(after);
@@ -149,6 +150,7 @@ it('deactivation cancels unbooked sessions and keeps booked ones; reactivation a
   expect(off.status).toBe(200);
   expect(off.body.kept).toEqual([expect.objectContaining({ id: booked.id, bookedCount: 1, waitlistCount: 0 })]);
   expect(await live()).toEqual([booked]);
+  expect(off.body.cancelled).toEqual([released, blocked].map(row => ({ id: row.id, sessionDate: row.sessionDate, startTime: row.startTime })));
   expect((await rows()).find(row => row.id === released.id)).toMatchObject({ sessionStatus: 'CANCELLED', cancelledReason: '每週排程已停用' });
   const memberNotices = await db.select().from(notifications).where(and(eq(notifications.targetMemberId, TEST_MEMBER_ID),
     inArray(notifications.referenceId, [released.id, blocked.id])));
@@ -177,4 +179,27 @@ it('runs six parallel edit and generate pairs without duplicates', async () => {
   const after = await live();
   onePerWeek(after);
   expect(new Set(after.map(row => row.startTime)).size).toBe(1);
+});
+
+it('refuses the reserved schedule reasons for a manual cancel and never reopens a hand-cancelled session', async () => {
+  const { course, generate, edit, rows, live } = await setup(new Date(addDays(localToday(), 2)).getUTCDay());
+  const [first, second] = await live();
+  const coachToken = await getCoachToken();
+  for (const reason of ['每週排程已停用', '每週排程已修改']) {
+    const staff = await write(`/api/classes/${course}/sessions/${first.id}`, { reason }, 'PATCH');
+    expect(staff.status).toBe(400);
+    expect((await staff.json()).error).toContain('保留給每週排程');
+    const coach = await coachRequest(`/api/coach/classes/${second.id}/cancel`, { token: coachToken, method: 'POST', body: JSON.stringify({ reason }) });
+    expect(coach.status).toBe(400);
+  }
+  expect(await live()).toEqual(expect.arrayContaining([first, second]));
+  expect((await write(`/api/classes/${course}/sessions/${first.id}`, { reason: '每週排程已停用（場地維修）' }, 'PATCH')).status).toBe(200);
+  expect((await coachRequest(`/api/coach/classes/${second.id}/cancel`, { token: coachToken, method: 'POST',
+    body: JSON.stringify({ reason: '教練請假' }) })).status).toBe(200);
+  expect((await edit({ status: 'inactive' })).status).toBe(200);
+  expect((await edit({ status: 'active' })).status).toBe(200);
+  await generate();
+  const after = await rows();
+  onePerWeek(after);
+  expect(after.filter(row => [first.id, second.id].includes(row.id)).map(row => row.sessionStatus)).toEqual(['CANCELLED', 'CANCELLED']);
 });

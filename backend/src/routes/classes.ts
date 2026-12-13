@@ -2,7 +2,7 @@ import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { isTeachingClass } from '../services/booking-reservations.js';
-import { cancelClassSession, CancelAttendanceError } from '../services/booking.js';
+import { cancelClassSession, CancelAttendanceError, RESERVED_REASON_ERROR, SCHEDULE_CANCEL_REASONS } from '../services/booking.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { localToday, addDays, eachDay } from '../utils/report-dates.js';
 import { Hono } from 'hono';
@@ -422,9 +422,6 @@ async function availableInstructor(tx: DbTransaction, tenantId: string, branchId
   return null;
 }
 
-// Sessions cancelled by a schedule deactivation or edit (never booked) do not block regeneration of their slot;
-// a session cancelled by hand keeps blocking it.
-const SCHEDULE_CANCEL_REASONS = ['每週排程已停用', '每週排程已修改'];
 // Weeks start on Sunday, matching dayOfWeek 0-6: a schedule has at most one session per week.
 const weekStart = (date: string) => addDays(date, -new Date(date).getUTCDay());
 
@@ -467,7 +464,9 @@ app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string(
         .from(bookings).where(and(inArray(bookings.sessionId, future.map(s => s.id)),
           inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST', 'ATTENDED', 'NO_SHOW']))).groupBy(bookings.sessionId) : [];
       const kept = [];
-      const skipped: { sessionDate: string; startTime: string; reason: string }[] = [];
+      // Each skipped entry also says where the untouched session still is.
+      const skipped: { sessionDate: string; startTime: string; reason: string; sessionId: string; fromDate: string; fromStartTime: string }[] = [];
+      const cancelled: { id: string; sessionDate: string; startTime: string }[] = [];
       const time = (value: string) => value.slice(0, 5);
       for (const session of future) {
         const sessionDate = addDays(weekStart(session.sessionDate), next.dayOfWeek);
@@ -487,6 +486,7 @@ app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string(
         if (remove) {
           await cancelClassSession(tx, session, tenantId, c.get('user')!.employeeId ?? null,
             next.status === 'active' ? SCHEDULE_CANCEL_REASONS[1] : SCHEDULE_CANCEL_REASONS[0]);
+          cancelled.push({ id: session.id, sessionDate: session.sessionDate, startTime: session.startTime });
           continue;
         }
         const [taken] = moves ? await tx.select({ id: classSessions.id }).from(classSessions).where(and(
@@ -495,12 +495,13 @@ app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string(
         const reason = taken ? '此時段已有場次' : moves && coach
           ? await availableInstructor(tx, tenantId, session.branchId, coach, sessionDate, target.startTime, target.endTime, session.id) : null;
         if (reason) {
-          skipped.push({ sessionDate, startTime: target.startTime, reason });
+          skipped.push({ sessionDate, startTime: target.startTime, reason, sessionId: session.id,
+            fromDate: session.sessionDate, fromStartTime: session.startTime });
           continue;
         }
         await tx.update(classSessions).set({ ...target, updatedAt: new Date() }).where(eq(classSessions.id, session.id));
       }
-      return c.json({ success: true, data: updated, kept, skipped });
+      return c.json({ success: true, data: updated, kept, skipped, cancelled });
     }).catch((error: unknown) => {
       if ((error as { cause?: { code?: string } }).cause?.code === '23505') {
         return c.json({ success: false, error: '此時段已有每週排程' }, 409);
@@ -579,6 +580,7 @@ app.patch('/:id/sessions/:sessionId', manage, zValidator('param', sessionParams)
     z.object({ reason: z.string().trim().min(1).max(500) }).strict()])), async c => {
     const { id, sessionId } = c.req.valid('param');
     const data = c.req.valid('json');
+    if ('reason' in data && SCHEDULE_CANCEL_REASONS.includes(data.reason)) return c.json({ success: false, error: RESERVED_REASON_ERROR }, 400);
     const tenantId = c.get('tenantId')!;
     const branchIds = await getStaffBranchIds(c);
     return db.transaction(async tx => {
