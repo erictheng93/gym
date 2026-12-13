@@ -1,7 +1,6 @@
 <script lang="ts">
 const employmentStatusOptions = [
   { value: 'ACTIVE', label: '在職' },
-  { value: 'RESIGNED', label: '離職' },
   { value: 'LEAVE', label: '留停' }
 ]
 

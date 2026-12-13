@@ -141,6 +141,7 @@ const handleDelete = async () => {
               <span v-if="employee.jobTitle">{{ employee.jobTitle.name }}</span>
               <span v-if="employee.branch">{{ employee.branch.name }}</span>
               <span v-if="employee.hireDate">{{ formatDate(employee.hireDate) }} 加入</span>
+              <span v-if="employee.status === 'RESIGNED' && employee.resignDate">{{ formatDate(employee.resignDate) }} 離職</span>
             </div>
           </div>
           <dl v-if="tenure" class="hero__facts">

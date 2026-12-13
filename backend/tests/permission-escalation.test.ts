@@ -158,7 +158,7 @@ describe('Permission self-escalation', () => {
     try {
       for (const role of ['admin', 'manager'] as const) {
         await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
-        const res = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, managerToken, { status: 'RESIGNED' });
+        const res = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, managerToken, { status: 'RESIGNED', resignDate: '2025-06-30' });
         expect(res.status).toBe(403);
       }
     } finally {

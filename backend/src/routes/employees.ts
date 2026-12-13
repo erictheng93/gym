@@ -33,8 +33,21 @@ const createEmployeeSchema = z.object({
   status: z.enum(['ACTIVE', 'RESIGNED', 'LEAVE']).optional(),
   employmentType: z.enum(['FULL_TIME', 'PART_TIME', 'FREELANCE']),
   hireDate: z.string().optional().nullable(),
+  resignDate: z.string().optional().nullable(),
   basicSalary: z.coerce.number().nonnegative().optional().nullable(),
 });
+
+// Decision 89: last day employed; back-dating is fine, at most 31 days ahead (Taipei date), never before hire
+function resignDateError(date: string | null | undefined, hireDate: string | null | undefined) {
+  if (!date) return '離職時必須填寫離職日';
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  if (!parsed || parsed.toISOString().slice(0, 10) !== date) return '離職日格式不正確（YYYY-MM-DD）';
+  const latest = new Date(`${localToday()}T00:00:00Z`);
+  latest.setUTCDate(latest.getUTCDate() + 31);
+  if (parsed > latest) return '離職日不可晚於今天之後 31 天';
+  if (hireDate && date < hireDate) return '離職日不可早於到職日';
+  return null;
+}
 
 async function getTenantTitle(id: string, tenantId: string) {
   const [title] = await db.select({ level: jobTitles.level }).from(jobTitles)
@@ -63,6 +76,7 @@ const updateEmployeeSchema = z.object({
   status: z.enum(['ACTIVE', 'RESIGNED', 'LEAVE']).optional(),
   employmentType: z.enum(['FULL_TIME', 'PART_TIME', 'FREELANCE']).optional(),
   hireDate: z.string().optional().nullable(),
+  resignDate: z.string().optional().nullable(),
   basicSalary: z.coerce.number().nonnegative().optional().nullable(),
   // module -> action -> allowed; per-employee override of the job title's permissionsConfig
   customPermissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional().nullable(),
@@ -136,6 +150,7 @@ const EMPLOYEE_ATTENDANCE_SELECT = {
 const EMPLOYEE_RESIGNED_RETURNING = {
   id: employees.id,
   userId: employees.userId,
+  resignDate: employees.resignDate,
 };
 
 app.get('/', async (c) => {
@@ -287,6 +302,10 @@ app.post('/', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_manager
     }
   }
 
+  const resignError = data.status === 'RESIGNED' ? resignDateError(data.resignDate, data.hireDate || localToday())
+    : data.resignDate ? '只有離職員工可填寫離職日' : null;
+  if (resignError) return c.json({ success: false, error: resignError }, 400);
+
   const [newEmployee] = await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('employee-code'), hashtext(${tenantId}))`);
     const [row] = await tx.select({
@@ -367,6 +386,21 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
     }
   }
 
+  const [current] = await db.select({ status: employees.status, hireDate: employees.hireDate, resignDate: employees.resignDate })
+    .from(employees).where(and(eq(employees.id, id), inArray(employees.branchId, branchIds))).limit(1);
+  if (!current) return c.json({ success: false, error: '員工不存在' }, 404);
+  const status = data.status ?? current.status;
+  if (status === 'RESIGNED') {
+    // Resigning needs a date; an already-resigned employee keeps theirs unless corrected
+    const resignDate = data.resignDate ?? (current.status === 'RESIGNED' ? current.resignDate : null);
+    if (data.status !== undefined || data.resignDate !== undefined || data.hireDate) {
+      const error = resignDateError(resignDate, data.hireDate || current.hireDate);
+      if (error) return c.json({ success: false, error }, 400);
+    }
+  } else if (data.resignDate) {
+    return c.json({ success: false, error: '只有離職員工可填寫離職日' }, 400);
+  }
+
   // Build update data, excluding null values for non-nullable fields
   const updateData: Record<string, unknown> = {
     updatedAt: new Date(),
@@ -377,6 +411,8 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
   if (data.branchId !== undefined) updateData.branchId = data.branchId;
   if (data.jobTitleId !== undefined) updateData.jobTitleId = data.jobTitleId;
   if (data.status !== undefined) updateData.status = data.status;
+  if (status !== 'RESIGNED') updateData.resignDate = null;
+  else if (data.resignDate) updateData.resignDate = data.resignDate;
   if (data.employmentType !== undefined) updateData.employmentType = data.employmentType;
   if (data.hireDate !== undefined && data.hireDate !== null) updateData.hireDate = data.hireDate;
   if (data.basicSalary !== undefined) updateData.basicSalary = data.basicSalary ? String(data.basicSalary) : null;
@@ -427,7 +463,7 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
       await tx.update(users).set({ isActive: false, updatedAt: new Date() }).where(eq(users.id, account.id));
     }
 
-    await tx.update(employees).set({ status: 'RESIGNED', updatedAt: new Date() }).where(target);
+    await tx.update(employees).set({ status: 'RESIGNED', resignDate: employee.resignDate ?? localToday(), updatedAt: new Date() }).where(target);
     return c.json({ success: true, message: '員工已封存' });
   });
   if (result.status === 200) await invalidateAuthChecks();
