@@ -427,6 +427,9 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0035_backfill_l
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0036_review_creator.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0037_group_attendance.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0038_payroll_incentives.sql
+# Stop writes until db-setup installs capture_commission. Backfill uses the first later
+# seller change in the audit trail, falling back to the contract's seller if unavailable.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0039_commission.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

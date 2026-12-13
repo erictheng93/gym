@@ -75,3 +75,21 @@ END;
 $$;
 CREATE OR REPLACE TRIGGER audit_immutable BEFORE UPDATE OR DELETE OR TRUNCATE
   ON public.audit_logs FOR EACH STATEMENT EXECUTE FUNCTION public.reject_audit_mutation();
+
+-- All settlement paths (cash, refunds and asynchronous gateway confirmations).
+CREATE OR REPLACE FUNCTION public.capture_commission() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status='COMPLETED' AND (TG_OP='INSERT' OR OLD.status <> 'COMPLETED') THEN
+    SELECT sales_person_id INTO NEW.commission_employee_id FROM public.contracts
+      WHERE id=NEW.contract_id AND tenant_id=NEW.tenant_id FOR SHARE;
+    NEW.commission_period := to_char(NEW.payment_date AT TIME ZONE 'Asia/Taipei','YYYY-MM');
+    WHILE EXISTS (SELECT 1 FROM public.salary_records WHERE employee_id=NEW.commission_employee_id
+      AND tenant_id=NEW.tenant_id AND period=NEW.commission_period AND status IN ('APPROVED','PAID')) LOOP
+      NEW.commission_period := to_char((NEW.commission_period || '-01')::date + interval '1 month','YYYY-MM');
+    END LOOP;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER capture_commission BEFORE INSERT OR UPDATE OF status ON public.payments
+  FOR EACH ROW EXECUTE FUNCTION public.capture_commission();

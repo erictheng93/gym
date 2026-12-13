@@ -28,12 +28,13 @@ it('loads the effective settings and saves reminder offsets as numbers with the 
   await page.get('button[aria-label="未到場扣堂"]').trigger('click')
   await page.get('input[aria-label="最早可預約時間"]').setValue('21')
   await page.get('input[aria-label="銷售佣金比例"]').setValue('2.5')
+  await page.get('input[aria-label="佣金起算日"]').setValue('2026-11-15')
   await page.findAll('input[type="text"]')[0]!.setValue('21，7')
   await page.get('form').trigger('submit')
   await flushPromises()
   expect(apiFetch).toHaveBeenLastCalledWith('/tenant/settings', expect.objectContaining({
     method: 'PATCH', body: { system: expect.objectContaining({
-      payrollSettings: expect.objectContaining({ commissionPercent: 2.5 }),
+      payrollSettings: expect.objectContaining({ commissionPercent: 2.5, commissionStartDate: '2026-11-15' }),
       bookingSettings: expect.objectContaining({ groupClassesEnabled: true, advanceBookingDays: 21, deductNoShow: true }),
       businessSettings: expect.objectContaining({ allowCrossBranchEntry: false }),
       notificationSettings: expect.objectContaining({ contractExpiryDays: [21, 7] })

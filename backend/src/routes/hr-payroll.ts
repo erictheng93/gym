@@ -383,7 +383,7 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   }
 
   // Get employees to generate records for: never outside the caller's tenant
-  const conditions = [eq(employees.status, 'ACTIVE'), inArray(employees.branchId, branchIds)];
+  const conditions = [inArray(employees.status, ['ACTIVE', 'RESIGNED']), inArray(employees.branchId, branchIds)];
   const cap = await salaryLevelCap(c.get('user')!);
   if (cap !== null) conditions.push(notInArray(employees.id, employeesAboveLevel(cap)));
   if (branch_id) conditions.push(eq(employees.branchId, branch_id));
@@ -404,11 +404,33 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   const end = sql`(${start} + interval '1 month')::date`;
   const day = sql`(punch.check_in AT TIME ZONE 'Asia/Taipei')::date`;
   const { payrollSettings: rates } = await getSystemSettings(tenantId);
+  const cutoff = rates.commissionStartDate ?? localToday().slice(0, 7) + '-01';
+  conditions.push(sql`(employees.status='ACTIVE' or exists (
+    select 1 from payments p where p.commission_employee_id=employees.id and p.tenant_id=${tenantId}
+      and p.commission_period=${period} and p.status='COMPLETED' and ${rates.commissionPercent}::numeric>0
+      and p.payment_date >= (${cutoff}::date::timestamp at time zone 'Asia/Taipei')
+  ) or exists (select 1 from salary_records s where s.employee_id=employees.id
+    and s.tenant_id=${tenantId} and s.period=${period} and s.status='PENDING'))`);
   const employeeList = await db
     .select({
       ...EMPLOYEE_GENERATE_SELECT,
-      title: sql<string>`(select j.code from job_titles j where j.id=employees.job_title_id)`,
-      ptCount: sql<number>`(select count(*) from pt_sessions p where p.tenant_id=${tenantId}
+      status: employees.status,
+      commissionRate: sql<string>`coalesce((select commission_percent from salary_records
+        where employee_id=employees.id and tenant_id=${tenantId} and period=${period}), ${rates.commissionPercent}::numeric)`,
+      ptBonus: sql<number>`(select coalesce(sum(case j.code when 'SRCOACH' then ${rates.seniorCoachBonus}::int
+          when 'COACH' then ${rates.coachBonus}::int else 0 end),0)
+        from pt_sessions p join job_titles j on j.id=coalesce(
+          (select to_job_title_id from promotion_records h where h.employee_id=p.coach_id
+            and h.effective_date<=p.session_date and h.to_job_title_id is not null
+            order by effective_date desc, created_at desc limit 1),
+          (select from_job_title_id from promotion_records h where h.employee_id=p.coach_id
+            and h.effective_date>p.session_date and h.from_job_title_id is not null and h.to_job_title_id is not null
+            order by effective_date, created_at limit 1),
+          (select (a.old_values->>'job_title_id')::uuid from audit_logs a
+            where a.resource_type='employees' and a.resource_id=p.coach_id and a.old_values ? 'job_title_id'
+              and a.created_at >= ((p.session_date + 1)::timestamp at time zone 'Asia/Taipei')
+            order by a.created_at limit 1), employees.job_title_id)
+        where p.tenant_id=${tenantId}
         and p.coach_id=employees.id and p.session_date>=${start} and p.session_date<${end}
         and p.status in ('COMPLETED','NO_SHOW') and p.count_deducted)`,
       groupCount: sql<number>`(select count(*) from class_sessions s join branches b on b.id=s.branch_id
@@ -422,15 +444,19 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
           where employee_id=employees.id and tenant_id=${tenantId} and period<${period}
           order by period desc limit 1
         ), monthly as (
-          select to_char(p.payment_date at time zone 'Asia/Taipei','YYYY-MM') as month,
-            round(sum(case when p.type='REFUND' then -p.amount else p.amount end)
-              * ${rates.commissionPercent}::numeric) as cents
-          from payments p join contracts c on c.id=p.contract_id and c.tenant_id=p.tenant_id
+          select p.commission_period as month,
+            sum(round((case when p.type='REFUND' then -abs(p.amount) else p.amount end)
+              * coalesce(original.commission_percent, applied.commission_percent, ${rates.commissionPercent}::numeric))) as cents
+          from payments p
+          left join salary_records original on original.employee_id=p.commission_employee_id
+            and original.period=to_char(p.payment_date at time zone 'Asia/Taipei','YYYY-MM')
+            and original.tenant_id=p.tenant_id
+          left join salary_records applied on applied.employee_id=p.commission_employee_id
+            and applied.period=p.commission_period and applied.tenant_id=p.tenant_id
           where ${rates.commissionPercent}::numeric > 0 and p.tenant_id=${tenantId}
-            and c.sales_person_id=employees.id and p.status='COMPLETED'
-            and p.payment_date >= coalesce((select ((period || '-01')::date + interval '1 month')
-              at time zone 'Asia/Taipei' from prior), '-infinity'::timestamptz)
-            and p.payment_date < (${end}::timestamp at time zone 'Asia/Taipei')
+            and p.commission_employee_id=employees.id and p.status='COMPLETED'
+            and p.payment_date >= (${cutoff}::date::timestamp at time zone 'Asia/Taipei')
+            and p.commission_period > coalesce((select period from prior),'') and p.commission_period <= ${period}
           group by 1
         )
         select json_build_object('carry', coalesce((select commission_carry * 100 from prior), 0),
@@ -455,10 +481,9 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   }
 
   const rows = employeeList.map(emp => {
-    const base = Number(emp.basicSalary ?? 0);
+    const base = emp.status === 'RESIGNED' ? 0 : Number(emp.basicSalary ?? 0);
     const deduction = personalLeaveDeduction(base, emp.leaveDays);
-    const ptRate = emp.title === 'SRCOACH' ? rates.seniorCoachBonus : emp.title === 'COACH' ? rates.coachBonus : 0;
-    const bonus = ptRate * emp.ptCount + rates.groupBonus * emp.groupCount;
+    const bonus = Number(emp.ptBonus) + rates.groupBonus * emp.groupCount;
     const { months } = emp.sales;
     let debt = emp.sales.carry;
     for (const month of Object.keys(months).sort()) {
@@ -469,10 +494,11 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     const commissionCarry = Math.max(0, -cents) / 100;
     return {
       employeeId: emp.id, branchId: emp.branchId, tenantId, period,
-      baseSalary: emp.basicSalary ?? '0', deductions: deduction.toFixed(2), netSalary: (base + bonus + commission - deduction).toFixed(2),
+      baseSalary: base.toFixed(2), deductions: deduction.toFixed(2), netSalary: (base + bonus + commission - deduction).toFixed(2),
       commission: commission.toFixed(2), bonus: bonus.toFixed(2), commissionCarry: commissionCarry.toFixed(2),
+      commissionPercent: rates.commissionPercent ? emp.commissionRate : null,
       calculatedCommission: rates.commissionPercent ? commission.toFixed(2) : null,
-      calculatedBonus: ptRate || rates.groupBonus ? bonus.toFixed(2) : null,
+      calculatedBonus: rates.coachBonus || rates.seniorCoachBonus || rates.groupBonus ? bonus.toFixed(2) : null,
       workDays: emp.attendance.days, leaveDays: emp.leaveDays, overtimeHours: emp.attendance.overtime.toString(),
     };
   }).sort((a, b) => a.employeeId.localeCompare(b.employeeId));
@@ -488,10 +514,8 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     if (!existing.length) return { generated: inserted.length, recalculated: 0, skipped: 0 };
 
     // Refresh only untouched amounts. Historical manual values have no calculation snapshot.
-    const bonus = sql`case when excluded.calculated_bonus is not null and
-      ${salaryRecords.bonus}=coalesce(${salaryRecords.calculatedBonus},0) then excluded.bonus else ${salaryRecords.bonus} end`;
-    const commission = sql`case when excluded.calculated_commission is not null and
-      ${salaryRecords.commission}=coalesce(${salaryRecords.calculatedCommission},0) then excluded.commission else ${salaryRecords.commission} end`;
+    const bonus = sql`case when ${salaryRecords.bonus}=coalesce(${salaryRecords.calculatedBonus},0) then excluded.bonus else ${salaryRecords.bonus} end`;
+    const commission = sql`case when ${salaryRecords.commission}=coalesce(${salaryRecords.calculatedCommission},0) then excluded.commission else ${salaryRecords.commission} end`;
     const refreshed = await tx.insert(salaryRecords).values(existing).onConflictDoUpdate({
       target: [salaryRecords.employeeId, salaryRecords.period],
       set: {
@@ -499,6 +523,7 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
         leaveDays: sql`excluded.leave_days`, updatedAt: new Date(),
         // Leave approved since the last run: shift only the personal-leave part, keeping manual adjustments
         deductions: sql`${salaryRecords.deductions} + ${personalLeaveDeltaSql}`,
+        commissionPercent: sql`excluded.commission_percent`,
         bonus, commission, commissionCarry: sql`excluded.commission_carry`,
         calculatedBonus: sql`excluded.calculated_bonus`, calculatedCommission: sql`excluded.calculated_commission`,
         netSalary: sql`${salaryRecords.netSalary} - (${personalLeaveDeltaSql})

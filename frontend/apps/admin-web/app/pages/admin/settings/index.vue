@@ -23,7 +23,7 @@ const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sess
 const bookingSettings = reactive({ groupClassesEnabled: false, advanceBookingDays: 14, deductNoShow: false, cancelBeforeHours: 0, attendanceOpenMinutes: 30, attendanceCloseHours: 2 })
 const businessSettings = reactive({ allowCrossBranchEntry: true, requireContractSignature: true })
 const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, smsEnabled: false, contractExpiryDays: [30,14,7], classReminderHours: [24,2] })
-const payrollSettings = reactive({ coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0, commissionPercent: 0 })
+const payrollSettings = reactive({ coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0, commissionPercent: 0, commissionStartDate: null as string | null })
 const system = { payrollSettings, securitySettings, bookingSettings, businessSettings, notificationSettings }
 const reminders = reactive({ contractExpiryDays: '', classReminderHours: '' })
 
@@ -47,13 +47,14 @@ const handleSave = async () => {
   if (!canSave.value || !settingsLoaded.value || isSaving.value) return
   isSaving.value = true
   try {
-    await apiFetch('/tenant/settings', {
+    const { data } = await apiFetch<{ settings: { system: typeof system } }>('/tenant/settings', {
       method: 'PATCH',
       body: { system: { ...system, notificationSettings: { ...notificationSettings,
         contractExpiryDays: parseOffsets(reminders.contractExpiryDays),
         classReminderHours: parseOffsets(reminders.classReminderHours)
       } } }
     })
+    if (data?.settings?.system) Object.assign(payrollSettings, data.settings.system.payrollSettings)
     await fetchTenantInfo(true)
     toast.success('設定已儲存')
   } catch (error) {
@@ -63,7 +64,7 @@ const handleSave = async () => {
   }
 }
 
-type RowNumberModel = Record<string, number | boolean>
+type RowNumberModel = Record<string, number | boolean | string | null>
 type Row =
   | { type: 'text', label: string, model: Record<string, string>, key: string }
   | { type: 'number', label: string, model: RowNumberModel, key: string, min: number, max: number, unit: string }
@@ -183,6 +184,16 @@ const activeGroup = ref('security')
                 :aria-label="row.label"
                 @click="row.model[row.key] = !row.model[row.key]"
               />
+            </label>
+            <label v-if="g.id === 'payroll'" class="list-row">
+              <span class="list-row__main">
+                <span class="list-row__title">佣金起算日</span>
+                <span class="list-row__sub">預設為首次啟用佣金的當月 1 日。之前的收款與退款不計。</span>
+              </span>
+              <input
+                type="date" class="input ctl" aria-label="佣金起算日" :value="payrollSettings.commissionStartDate"
+                @input="payrollSettings.commissionStartDate = ($event.target as HTMLInputElement).value || null"
+              >
             </label>
           </div>
         </section>

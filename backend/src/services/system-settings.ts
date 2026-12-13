@@ -1,3 +1,4 @@
+import { localToday } from '../utils/report-dates.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, tenants } from '../db/index.js';
@@ -25,6 +26,7 @@ const notification = z.strictObject({
 });
 const payroll = z.strictObject({
   coachBonus: integer(0, 1000000, 0), seniorCoachBonus: integer(0, 1000000, 0), groupBonus: integer(0, 1000000, 0),
+  commissionStartDate: z.iso.date().nullable().default(null),
   commissionPercent: z.number().min(0).max(100).multipleOf(0.01).default(0),
 });
 const groups = { payrollSettings: payroll, securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
@@ -52,7 +54,13 @@ export function validateSystemPatch(current: unknown, patch: unknown) {
     merged[key] = Object.hasOwn(stored, key) && value && typeof value === 'object' && !Array.isArray(value)
       ? { ...stored[key as keyof SystemSettings], ...value } : value;
   }
-  return systemSettingsSchema.safeParse(merged);
+  const result = systemSettingsSchema.safeParse(merged);
+  if (result.success) {
+    const pay = result.data.payrollSettings;
+    pay.commissionStartDate ??= stored.payrollSettings.commissionStartDate
+      ?? (pay.commissionPercent ? localToday().slice(0, 7) + '-01' : null);
+  }
+  return result;
 }
 
 export async function getSystemSettings(tenantId: string) {

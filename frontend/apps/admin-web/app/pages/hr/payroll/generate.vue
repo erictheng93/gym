@@ -21,7 +21,7 @@ const { branches, fetchBranches } = useBranches()
 const { fetchAllEmployees } = useEmployees()
 const { canWritePayroll } = useHrAccess()
 
-// GET /api/employees (active, unpaginated) answers in camelCase
+// Resigned sellers can still receive commission.
 const employees = ref<ApiEmployee[]>([])
 
 // Get current period
@@ -61,8 +61,8 @@ const filteredEmployees = computed(() => {
 
 onMounted(async () => {
   if (!canWritePayroll.value) return
-  const [, all] = await Promise.all([fetchBranches(), fetchAllEmployees()])
-  employees.value = all as unknown as ApiEmployee[]
+  const [, all] = await Promise.all([fetchBranches(), fetchAllEmployees(true)])
+  employees.value = all
 })
 
 // Generate period options
@@ -157,7 +157,7 @@ const scopeEmployees = computed(() =>
       ? (form.branch_id ? filteredEmployees.value : [])
       : employees.value
 )
-const estimatedBase = computed(() => scopeEmployees.value.reduce((sum, e) => sum + Number(e.basicSalary || 0), 0))
+const estimatedBase = computed(() => scopeEmployees.value.reduce((sum, e) => sum + (e.status === 'RESIGNED' ? 0 : Number(e.basicSalary || 0)), 0))
 
 const scopeSummary = computed(() =>
   selectionMode.value === 'selected'
@@ -231,7 +231,7 @@ const scopeSummary = computed(() =>
                 <span class="sec-no">2</span>
                 <div>
                   <h2 class="form-section__title">員工範圍</h2>
-                  <p class="form-section__desc">全部員工、依分店，或手動挑選</p>
+                  <p class="form-section__desc">離職員工有佣金款項時也會納入，不自動帶入底薪。</p>
                 </div>
               </div>
 
@@ -278,7 +278,7 @@ const scopeSummary = computed(() =>
                       @change="toggleEmployee(employee.id)"
                     >
                     <span :class="['avatar', avatarTone(employee.fullName)]">{{ employee.fullName?.[0] }}</span>
-                    <span><b>{{ employee.fullName }}</b><small>{{ employee.employeeCode }}</small></span>
+                    <span><b>{{ employee.fullName }}</b><small>{{ employee.employeeCode }}{{ employee.status === 'RESIGNED' ? ' · 已離職' : '' }}</small></span>
                     <span class="tick"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
                   </label>
                 </div>
