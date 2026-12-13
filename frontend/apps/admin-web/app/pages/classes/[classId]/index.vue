@@ -290,30 +290,30 @@ async function save(body: object, sessionId?: string) {
 
           <!-- Always in the DOM so screen readers announce the content when it appears -->
           <div role="status" aria-live="polite">
-          <div v-if="scheduleChanges" class="alert alert--warning changes">
-            <div class="changes__body">
-              <p v-if="scheduleChanges.cancelled.length" class="changes__title">
-                已取消 {{ scheduleChanges.cancelled.length }} 堂沒有預約的場次：{{ scheduleChanges.cancelled.map(row => shortDay(row.sessionDate, row.startTime)).join('、') }}
-              </p>
-              <template v-if="scheduleChanges.kept.length">
-                <p class="changes__title">{{ scheduleChanges.kept.length }} 堂已有預約或候補，維持原狀，請逐堂處理</p>
-                <ul>
-                  <li v-for="kept in scheduleChanges.kept" :key="kept.id">
-                    {{ shortDay(kept.sessionDate, kept.startTime) }} · 預約 {{ kept.bookedCount }} 人<template v-if="kept.waitlistCount"> · 候補 {{ kept.waitlistCount }} 人</template>
-                  </li>
-                </ul>
-              </template>
-              <template v-if="scheduleChanges.skipped.length">
-                <p class="changes__title">{{ scheduleChanges.skipped.length }} 堂因衝突維持原狀</p>
-                <ul>
-                  <li v-for="slot in scheduleChanges.skipped" :key="slot.sessionId">
-                    {{ shortDay(slot.fromDate, slot.fromStartTime) }} 的場次未能移到 {{ shortDay(slot.sessionDate, slot.startTime) }}：{{ bareReason(slot.reason) }}
-                  </li>
-                </ul>
-              </template>
+            <div v-if="scheduleChanges" class="alert alert--warning changes">
+              <div class="changes__body">
+                <p v-if="scheduleChanges.cancelled.length" class="changes__title">
+                  已取消 {{ scheduleChanges.cancelled.length }} 堂沒有預約的場次：{{ scheduleChanges.cancelled.map(row => shortDay(row.sessionDate, row.startTime)).join('、') }}
+                </p>
+                <template v-if="scheduleChanges.kept.length">
+                  <p class="changes__title">{{ scheduleChanges.kept.length }} 堂已有預約或候補，維持原狀，請逐堂處理</p>
+                  <ul>
+                    <li v-for="kept in scheduleChanges.kept" :key="kept.id">
+                      {{ shortDay(kept.sessionDate, kept.startTime) }} · 預約 {{ kept.bookedCount }} 人<template v-if="kept.waitlistCount"> · 候補 {{ kept.waitlistCount }} 人</template>
+                    </li>
+                  </ul>
+                </template>
+                <template v-if="scheduleChanges.skipped.length">
+                  <p class="changes__title">{{ scheduleChanges.skipped.length }} 堂因衝突維持原狀</p>
+                  <ul>
+                    <li v-for="slot in scheduleChanges.skipped" :key="slot.sessionId">
+                      {{ shortDay(slot.fromDate, slot.fromStartTime) }} 的場次未能移到 {{ shortDay(slot.sessionDate, slot.startTime) }}：{{ bareReason(slot.reason) }}
+                    </li>
+                  </ul>
+                </template>
+              </div>
+              <button type="button" class="btn btn-tinted-gray btn-small" @click="scheduleChanges = null">知道了</button>
             </div>
-            <button type="button" class="btn btn-tinted-gray btn-small" @click="scheduleChanges = null">知道了</button>
-          </div>
           </div>
 
           <div v-if="classItem.schedules.length" class="week">
