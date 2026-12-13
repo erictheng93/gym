@@ -69,7 +69,7 @@ async function cancelRow(row: StaffPtSession) {
           <tr v-for="row in rows" :key="row.id">
             <td>{{ row.sessionDate }} {{ row.startTime.slice(0, 5) }}–{{ row.endTime.slice(0, 5) }}</td>
             <td>{{ row.branchName }}</td><td>{{ row.coachName }}</td><td>{{ row.memberName }}</td>
-            <td>{{ labels[row.status] }}<span v-if="row.attendanceMethod" class="badge method">{{ row.attendanceMethod === 'QR' ? 'QR' : '手動' }}</span><small v-if="row.cancelReason">（{{ row.cancelReason }}）</small></td>
+            <td>{{ labels[row.status] }}<span v-if="row.attendanceMethod" class="badge method">{{ row.attendanceMethod === 'QR' ? 'QR' : '手動' }}</span><span v-else-if="row.status === 'COMPLETED' || row.status === 'NO_SHOW'" class="badge method">未記錄</span><small v-if="row.cancelReason">（{{ row.cancelReason }}）</small></td>
             <td v-if="canCancel"><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="cancelRow(row)">取消預約</button></td>
           </tr>
         </tbody>

@@ -67,6 +67,22 @@ describe('automatic class completion', () => {
     expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus).toBe('NO_SHOW');
   });
 
+  it('allows staff to correct a past covered no-show after expiry but not during suspension', async () => {
+    const { contract, booking, session } = await schedule('2020-04-09', 1);
+    await db.update(bookings).set({ bookingStatus: 'NO_SHOW' }).where(eq(bookings.id, booking.id));
+    await db.update(classSessions).set({ sessionStatus: 'COMPLETED' }).where(eq(classSessions.id, session.id));
+    await db.update(contracts).set({ status: 'EXPIRED' }).where(eq(contracts.id, contract.id));
+    const correct = () => db.transaction(tx => markBookingAttendance(tx, booking.id, { attended: true }));
+    try {
+      await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, TEST_MEMBER_ID));
+      expect(await correct()).toMatchObject({ ok: false, status: 403 });
+      await db.update(members).set({ status: 'EXPIRED' }).where(eq(members.id, TEST_MEMBER_ID));
+      expect(await correct()).toMatchObject({ ok: true, status: 'ATTENDED', remainingCounts: 0 });
+    } finally {
+      await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+    }
+  });
+
   it('preserves a manual no-show charge across correction and completion', async () => {
     await db.update(tenants).set({ settings: { system: { bookingSettings: { attendanceCloseHours: 2, deductNoShow: true } } } })
       .where(eq(tenants.id, TEST_TENANT_ID));

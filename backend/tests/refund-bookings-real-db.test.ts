@@ -1,3 +1,4 @@
+import { runContractExpiryCheck } from '../src/cron/contract-expiry.js';
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, contracts, bookings, checkIns, classSessions, members, notifications, payments, ptSessions } from '../src/db/index.js';
@@ -113,7 +114,17 @@ it.each(['SUSPENDED', 'BANNED'] as const)('cancels only the ended contract until
     sessionDate: dates[i], startTime: '13:00', endTime: '14:00' }))).returning();
   const cancel = (index: number) => api.post('/api/contracts/' + passes[index].id + '/cancel', { reason: '終止' });
   const ptStatus = async (i: number) => (await db.select().from(ptSessions).where(eq(ptSessions.id, pts[i].id)))[0].status;
-  expect((await cancel(0)).status).toBe(200);
+  if (status === 'SUSPENDED') {
+    await db.update(contracts).set({ startDate: addDays(localToday(), -10), endDate: addDays(localToday(), -1) })
+      .where(eq(contracts.id, passes[0].id));
+    await runContractExpiryCheck();
+    expect((await db.select().from(contracts).where(eq(contracts.id, passes[0].id)))[0].status).toBe('EXPIRED');
+  } else {
+    const ongoing = { sessionDate: localToday(), startTime: '00:00', endTime: '24:00' };
+    await db.update(classSessions).set(ongoing).where(eq(classSessions.id, slots[0].id));
+    await db.update(ptSessions).set(ongoing).where(eq(ptSessions.id, pts[0].id));
+    expect((await cancel(0)).status).toBe(200);
+  }
   expect(await statusOf(reservations[0].id)).toBe('CANCELLED');
   expect(await ptStatus(0)).toBe('CANCELLED');
   expect(await ptStatus(1)).toBe('BOOKED');

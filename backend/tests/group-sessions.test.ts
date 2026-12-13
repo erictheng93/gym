@@ -101,7 +101,17 @@ it('edits and disables a weekly slot, skips both PT and other group conflicts an
     expect((await write(path, { status: 'inactive' }, 'PATCH')).status).toBe(200);
     expect((await (await write(sessions, { weeks: 4 })).json()).data).not.toContainEqual(expect.objectContaining({ scheduleId: slot }));
     expect(await db.select().from(classSessions).where(eq(classSessions.scheduleId, slot))).toHaveLength(1);
-    expect((await write(path, { status: 'active' }, 'PATCH')).status).toBe(200);
+    expect((await write(path, { status: 'active' }, 'PATCH')).status).toBe(409);
+    expect((await write(path, { status: 'active', startTime: '16:00' }, 'PATCH')).status).toBe(409);
+    await db.insert(coachTimeOff).values({ tenantId: TEST_TENANT_ID, coachId: TEST_COACH_EMPLOYEE_ID, offDate: date });
+    const change = { status: 'active', startTime: '18:00', endTime: '19:00' };
+    expect((await write(path, change, 'PATCH')).status).toBe(409);
+    await db.delete(coachTimeOff).where(eq(coachTimeOff.coachId, TEST_COACH_EMPLOYEE_ID));
+    expect((await write(path, change, 'PATCH')).status).toBe(200);
+    await write(sessions, { weeks: 3 });
+    const updated = await db.select().from(classSessions).where(eq(classSessions.scheduleId, slot));
+    expect(updated).toHaveLength(3);
+    expect(updated.filter(s => s.sessionDate === addDays(date, 14))).toMatchObject([{ startTime: '15:30:00' }]);
   } finally {
     await db.delete(ptSessions).where(eq(ptSessions.id, pt.id));
     await db.delete(classSessions).where(eq(classSessions.id, other.id));

@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, classes, classSchedules, classSessions, branches, employees, jobTitles, ptSessions, bookings, coachTimeOff, notifications } from '../db/index.js';
-import { eq, and, gte, lte, inArray, sql } from 'drizzle-orm';
+import { eq, and, or, gte, lte, inArray, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -431,7 +431,7 @@ app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string(
     const data = c.req.valid('json');
     const branchIds = await getStaffBranchIds(c);
     return db.transaction(async tx => {
-      const [slot] = await tx.select(CLASS_SCHEDULE_RETURNING).from(classSchedules)
+      const [slot] = await tx.select({ ...CLASS_SCHEDULE_RETURNING, defaultCoach: classes.instructorId }).from(classSchedules)
         .innerJoin(classes, and(eq(classes.id, classSchedules.classId), eq(classes.branchId, classSchedules.branchId)))
         .where(and(eq(classSchedules.id, id), inArray(classSchedules.branchId, branchIds))).for('no key update');
       if (!slot) return c.json({ success: false, error: '找不到排程' }, 404);
@@ -440,8 +440,30 @@ app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string(
         (next.validFrom && next.validUntil && next.validFrom > next.validUntil)) {
         return c.json({ success: false, error: '排程時間或有效期間無效' }, 400);
       }
-      if ((data.instructorId || data.status === 'active') && !await validInstructor(c.get('tenantId')!, slot.branchId, next.instructorId, tx)) {
+      const coach = next.instructorId ?? slot.defaultCoach;
+      if (coach && (data.instructorId || next.status === 'active') && !await validInstructor(c.get('tenantId')!, slot.branchId, coach, tx)) {
         return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
+      }
+      if (coach && next.status === 'active') {
+        // Check every known date in the validity window, including overnight classes.
+        const [conflict] = await tx.execute(sql`
+          with busy as (
+            select off_date as day, '教練已排休' as reason from coach_time_off where coach_id=${coach}
+            union all
+            select session_date, '教練已有私人教練課' from pt_sessions
+              where coach_id=${coach} and status in ('BOOKED','COMPLETED')
+                and start_time < ${next.endTime}::time and end_time > ${next.startTime}::time
+            union all
+            select s.session_date + d, '教練已有其他課程' from class_sessions s
+              cross join generate_series(0,1) d
+              where instructor_id=${coach} and session_status='SCHEDULED' and schedule_id is distinct from ${id}
+                and session_date + start_time < session_date + d + ${next.endTime}::time
+                and session_date + (end_time < start_time)::int + end_time > session_date + d + ${next.startTime}::time
+          ) select day::text as date, reason from busy where extract(dow from day)=${next.dayOfWeek}
+            and day between coalesce(${next.validFrom}::date,'-infinity'::date) and coalesce(${next.validUntil}::date,'infinity'::date)
+            and day + ${next.startTime}::time > (now() at time zone 'Asia/Taipei')
+            order by day limit 1`);
+        if (conflict) return c.json({ success: false, error: conflict.date + ' ' + conflict.reason }, 409);
       }
       const [updated] = await tx.update(classSchedules).set({ ...data, updatedAt: new Date() })
         .where(eq(classSchedules.id, id)).returning(CLASS_SCHEDULE_RETURNING);
@@ -490,7 +512,8 @@ app.post('/:id/sessions', manage, zValidator('param', sessionParams.pick({ id: t
     // Lock coaches in a stable order across concurrent batches.
     for (const row of rows.sort((a, b) => (a.instructorId ?? '').localeCompare(b.instructorId ?? ''))) {
       const [existing] = await tx.select({ id: classSessions.id }).from(classSessions).where(and(eq(classSessions.classId, id),
-        eq(classSessions.branchId, branchId), eq(classSessions.sessionDate, row.sessionDate), eq(classSessions.startTime, row.startTime)));
+        eq(classSessions.branchId, branchId), eq(classSessions.sessionDate, row.sessionDate),
+        or(eq(classSessions.startTime, row.startTime), row.scheduleId ? eq(classSessions.scheduleId, row.scheduleId) : undefined)));
       const reason = existing ? '此時段已有場次' : row.instructorId &&
         await availableInstructor(tx, tenantId, branchId, row.instructorId, row.sessionDate, row.startTime, row.endTime);
       if (reason) {
