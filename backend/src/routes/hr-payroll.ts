@@ -433,13 +433,15 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
           where employee_id=employees.id and tenant_id=${tenantId} and period<${period}
           order by period desc limit 1
         ), entries as (
-          select p.commission_period as month, p.payment_date as paid, p.payment_date as earned,
+          -- paid/rated: which receipt's rate applies. A refund part takes the rate its receipt was paid at.
+          select p.commission_period as month, p.payment_date as paid, p.commission_period as rated, p.payment_date as earned,
             case when p.status='COMPLETED' then p.amount else -p.amount end as amount
           from payments p where p.tenant_id=${tenantId} and p.commission_employee_id=employees.id
             and p.type='INCOME' and p.status in ('COMPLETED','VOIDED')
           union all
-          select part.period, p.payment_date, part.income_date, -part.amount
-          from payments p, jsonb_to_recordset(p.commission_clawback) part(employee_id uuid, period text, amount numeric, income_date timestamptz)
+          select part.period, receipt.payment_date, receipt.commission_period, part.income_date, -part.amount
+          from payments p, jsonb_to_recordset(p.commission_clawback) part(income_id uuid, employee_id uuid, period text, amount numeric, income_date timestamptz)
+            join payments receipt on receipt.id=part.income_id
           where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and p.payment_date >= ${cutoff}
             and part.employee_id=employees.id
         ), monthly as (
@@ -449,7 +451,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
           left join salary_records original on original.employee_id=employees.id
             and original.period=to_char(e.paid at time zone 'Asia/Taipei','YYYY-MM') and original.tenant_id=${tenantId}
           left join salary_records applied on applied.employee_id=employees.id
-            and applied.period=e.month and applied.tenant_id=${tenantId}
+            and applied.period=e.rated and applied.tenant_id=${tenantId}
           where ${rates.commissionPercent}::numeric > 0 and e.earned >= ${cutoff}
             and e.month > coalesce((select period from prior),'') and e.month <= ${period}
           group by 1
@@ -538,6 +540,12 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     select 1 from payments p where p.commission_employee_id=employees.id and p.tenant_id=${tenantId}
       and p.commission_period=${period} and p.status='COMPLETED' and ${rates.commissionPercent}::numeric>0
       and p.payment_date >= (${startDate}::timestamp at time zone 'Asia/Taipei')
+  ) or exists (
+    -- A claw-back in this month is recorded on a slip (as carry), also for a resigned seller
+    select 1 from payments p, jsonb_to_recordset(p.commission_clawback) part(employee_id uuid, period text, income_date timestamptz)
+    where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and part.employee_id=employees.id
+      and part.period=${period} and ${rates.commissionPercent}::numeric>0
+      and part.income_date >= (${startDate}::timestamp at time zone 'Asia/Taipei')
   ) or exists (select 1 from salary_records s where s.employee_id=employees.id
     and s.tenant_id=${tenantId} and s.period=${period} and s.status='PENDING'))`);
   const rows = await calculateSalaries(db, tenantId, period, rates, and(...conditions)!);
