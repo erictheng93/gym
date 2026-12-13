@@ -1,5 +1,6 @@
-import { and, eq, notInArray } from 'drizzle-orm';
-import { members } from '../db/schema.js';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import { members, contracts } from '../db/schema.js';
+import { cancelFutureGroupBookings } from './booking.js';
 import type { DbTransaction } from './contract-payment.js';
 
 // Statuses only a manager lifts by hand (decision 46): a contract never clears them (decisions 59, 66)
@@ -14,9 +15,16 @@ export function activateMemberForContract(tx: DbTransaction, memberId: string) {
 
 // Decisions 65, 66: every new member (direct or from a lead) waits for a first activated contract
 export const NEW_MEMBER_STATUS = 'INACTIVE' as const;
-export const MANUAL_ACTIVATION_ERROR = '會員在合約啟用後才會生效，無法手動設為有效';
+export const MANUAL_ACTIVATION_ERROR = '會員須有啟用中的合約才能設為有效';
 
-/** Only lifting a suspension or ban is a manual move to ACTIVE; INACTIVE/EXPIRED become ACTIVE through a contract. */
-export function isManualActivationBlocked(from: string, to: string | undefined) {
-  return to === 'ACTIVE' && from !== 'ACTIVE' && !(MANUALLY_LIFTED_STATUSES as readonly string[]).includes(from);
+export async function expireMemberIfNoContract(tx: DbTransaction, memberId: string) {
+  // Serialize final cancellations on different contracts before checking what remains.
+  const [member] = await tx.select({ tenantId: members.tenantId }).from(members)
+    .where(and(eq(members.id, memberId), notInArray(members.status, [...MANUALLY_LIFTED_STATUSES]))).for('update');
+  if (!member) return;
+  const [remaining] = await tx.select({ id: contracts.id }).from(contracts)
+    .where(and(eq(contracts.memberId, memberId), inArray(contracts.status, ['ACTIVE', 'PAUSED']))).limit(1);
+  if (remaining) return;
+  await tx.update(members).set({ status: 'EXPIRED', updatedAt: new Date() }).where(eq(members.id, memberId));
+  if (member.tenantId) await cancelFutureGroupBookings(tx, { tenantId: member.tenantId, memberId });
 }

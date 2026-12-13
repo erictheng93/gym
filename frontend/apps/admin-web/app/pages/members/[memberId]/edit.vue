@@ -73,13 +73,7 @@ const branchOptions = computed(() =>
   }))
 )
 
-const statusLocked = computed(() => !isStoreManager.value && ['SUSPENDED', 'BANNED'].includes(form.member_status ?? ''))
-// Decision 66: INACTIVE/EXPIRED become 有效 only through an activated contract; only lifting a suspension or ban is manual
 const savedStatus = ref('')
-const canChooseActive = computed(() => ['ACTIVE', 'SUSPENDED', 'BANNED'].includes(savedStatus.value))
-const editableStatuses = computed(() => statusOptions.filter(option =>
-  (option.value !== 'ACTIVE' || canChooseActive.value)
-  && (isStoreManager.value || option.value === form.member_status || !['SUSPENDED', 'BANNED'].includes(option.value))))
 
 const loadMember = async () => {
   isLoading.value = true
@@ -106,7 +100,7 @@ const handleSubmit = async () => {
 
   await submit(
     async () => {
-      const { branchId, ...rest } = memberFormToInput(form)
+      const { branchId, ...rest } = memberFormToInput({ ...form, member_status: isStoreManager.value && savedStatus.value !== form.member_status ? form.member_status : undefined })
       // branchId is a required uuid on the backend; omit it rather than send ''
       const memberData = branchId ? { ...rest, branchId } : rest
 
@@ -166,12 +160,15 @@ const handleSubmit = async () => {
             />
 
             <FormSelect
+              v-if="isStoreManager"
               v-model="form.member_status"
               label="會員狀態"
-              :options="editableStatuses"
-              :disabled="statusLocked"
+              :options="statusOptions"
             />
 
+            <p v-if="isStoreManager && ['SUSPENDED', 'BANNED'].includes(savedStatus)" class="hint">
+              解除停權或封鎖後，有啟用中合約的會員會恢復有效，否則改為已過期。
+            </p>
             <FormRadioGroup
               :model-value="form.gender ?? undefined"
               label="性別"

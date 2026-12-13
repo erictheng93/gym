@@ -14,7 +14,7 @@ definePageMeta({
 
 const { member } = useMemberAuth()
 const groupClassesEnabled = computed(() => member.value?.group_classes_enabled === true)
-const { upcomingSessions, fetchUpcomingSessions, isLoading: classesLoading } = useClasses()
+const { attendClass, upcomingSessions, fetchUpcomingSessions, isLoading: classesLoading } = useClasses()
 const {
   upcomingBookings: upcomingGroupBookings,
   pastBookings: pastGroupBookings,
@@ -316,6 +316,12 @@ function openPtScanner() {
 async function onPtScan(token: string) {
   showPtScanner.value = false
   try {
+    if (token.startsWith('group:')) {
+      await attendClass(token)
+      setSuccessMessage('團課簽到成功')
+      await Promise.all([fetchMyBookings(), refreshCredits()])
+      return
+    }
     ptAttendance.value = await pt.attend(token)
     await Promise.all([loadPtBookings(), refreshCredits()])
   } catch (cause) {
@@ -497,7 +503,7 @@ async function onPtScan(token: string) {
     <Teleport to="body">
       <Transition name="modal">
         <div v-if="showPtScanner" class="scrim scrim--center" @click.self="showPtScanner = false">
-          <div class="pt-scanner" role="dialog" aria-modal="true" aria-label="掃描教練課簽到 QR">
+          <div class="pt-scanner" role="dialog" aria-modal="true" aria-label="掃描課堂簽到 QR">
             <LazyQrScanner auto-start @scan="onPtScan" @close="showPtScanner = false" />
           </div>
         </div>

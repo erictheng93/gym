@@ -1,3 +1,4 @@
+import { cancelFutureGroupBookings } from '../services/booking.js';
 import { db, contracts, contractLogs, members } from '../db/index.js';
 import { eq, and, sql, inArray, notExists } from 'drizzle-orm';
 import { localToday } from '../utils/report-dates.js';
@@ -22,11 +23,14 @@ export async function runContractExpiryCheck() {
       for (let offset = 0; offset < affectedMembers.length; offset += 1000) {
         const ids = affectedMembers.slice(offset, offset + 1000).map(row => row.member_id);
         await tx.select({ id: members.id }).from(members).where(inArray(members.id, ids)).orderBy(members.id).for('update');
-        await tx.update(members).set({ status: 'EXPIRED', updatedAt: new Date() }).where(and(
+        const expired = await tx.update(members).set({ status: 'EXPIRED', updatedAt: new Date() }).where(and(
           inArray(members.id, ids), eq(members.status, 'ACTIVE'),
           notExists(tx.select({ id: contracts.id }).from(contracts)
             .where(and(eq(contracts.memberId, members.id), inArray(contracts.status, ['ACTIVE', 'PAUSED']))))
-        ));
+        )).returning({ memberId: members.id, tenantId: members.tenantId });
+        for (const { tenantId, memberId } of expired) {
+          if (tenantId) await cancelFutureGroupBookings(tx, { tenantId, memberId });
+        }
       }
     })
     console.log('[ContractExpiry] Contract expiry check completed');

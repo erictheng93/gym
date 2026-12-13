@@ -239,7 +239,7 @@ describe('Members API', () => {
       expect(data.data.phone).toBe(updates.phone);
     });
 
-    it('accepts INACTIVE but never a manual INACTIVE/EXPIRED -> ACTIVE (decisions 65, 66)', async () => {
+    it('allows a manager to restore ACTIVE with an active contract (decision 69)', async () => {
       const patch = (status: string) => authRequest(`/api/members/${TEST_MEMBER_ID}`, {
         method: 'PATCH', token: authToken, body: JSON.stringify({ status }),
       });
@@ -247,9 +247,9 @@ describe('Members API', () => {
         const set = await patch('INACTIVE');
         expect(set.status).toBe(200);
         expect((await set.json()).data.status).toBe('INACTIVE');
-        expect((await patch('ACTIVE')).status).toBe(400);
+        expect((await patch('ACTIVE')).status).toBe(200);
         await db.update(members).set({ status: 'EXPIRED' }).where(eq(members.id, TEST_MEMBER_ID));
-        expect((await patch('ACTIVE')).status).toBe(400);
+        expect((await patch('ACTIVE')).status).toBe(200);
         // Lifting a suspension stays a manual (manager+) move
         await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, TEST_MEMBER_ID));
         expect((await patch('ACTIVE')).status).toBe(200);

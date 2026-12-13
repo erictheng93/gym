@@ -1,6 +1,6 @@
 import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
-import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
-import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
+import { loginFeedback, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
+import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
@@ -154,19 +154,21 @@ app.post(
   auditLoginFailure('employees'),
   async (c) => {
     const { email, employee_code, password, tenantSlug } = c.req.valid('json');
+    const slug = tenantSlug ?? (process.env.TENANT_SLUG || 'gym-nexus');
     const rows = await db.select({ employee: COACH_LOGIN_EMPLOYEE_SELECT, user: COACH_USER_AUTH_SELECT }).from(employees)
       .innerJoin(users, and(eq(users.id, employees.userId), eq(users.tenantId, employees.tenantId)))
       .innerJoin(tenants, eq(tenants.id, employees.tenantId))
-      .where(and(eq(tenants.slug, tenantSlug ?? (process.env.TENANT_SLUG || 'gym-nexus')),
+      .where(and(eq(tenants.slug, slug),
         email ? eq(sql`lower(${employees.email})`, email.toLowerCase()) : eq(employees.employeeCode, employee_code!)))
       .limit(2);
     // Ambiguous email within one gym can still be resolved with its unique employee code.
     const match = rows.length === 1 ? rows[0] : undefined;
     c.set('auditLoginTarget', match?.employee);
-    const limited = match && resolvedLoginLimit(c, 'user', match.user.id);
-    if (limited) return limited;
-    const result = await verifyLoginPassword('user', match?.user ?? null, password, match?.employee.tenantId ?? null, getClientIp(c));
-    if (!result || !match) return c.json({ success: false, message: loginFailureMessage, code: 'INVALID_CREDENTIALS' }, 401);
+    const source = getClientIp(c);
+    const feedback = loginFeedback(c, email ?? employee_code!, source, slug);
+    const result = await verifyLoginPassword(c, 'user', match?.user ?? null, password, match?.employee.tenantId ?? null, source);
+    if (!result || !match) return feedback.failed();
+    await feedback.clear();
     const { employee, user } = match;
     if (!user.isActive || employee.status !== 'ACTIVE') return c.json({ success: false, message: '帳號已停用', code: 'ACCOUNT_INACTIVE' }, 403);
     if (await isTenantBlocked(employee.tenantId)) return c.json(TENANT_BLOCKED_RESPONSE, 403);

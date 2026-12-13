@@ -38,6 +38,15 @@
         </div>
       </section>
 
+      <section v-if="classData.status === 'SCHEDULED'" class="class-qr">
+        <button class="btn btn-secondary" type="button" :aria-expanded="showQr" @click="toggleQr">
+          {{ showQr ? '關閉簽到 QR' : '顯示簽到 QR' }}
+        </button>
+        <template v-if="showQr">
+          <img v-if="qrImage" :src="qrImage" width="280" height="280" alt="團課簽到 QR">
+          <p class="caption">請學員開啟會員 App「課程預約」掃碼簽到。QR 會自動更新。</p>
+        </template>
+      </section>
       <div class="sec rise" style="--i: 2">
         <h2>學員點名</h2>
         <span class="caption">{{ classData.bookings.length }} 位學員</span>
@@ -48,7 +57,9 @@
           <span class="avatar avatar--peach">{{ booking.member_name?.charAt(0) }}</span>
           <div class="list-row__main">
             <b>{{ booking.member_name }}</b>
-            <span class="num">{{ booking.member_code }} · {{ getStatusText(booking.booking_status) }}</span>
+            <span class="num">{{ booking.member_code }} · {{ getStatusText(booking.booking_status) }}
+              <span v-if="booking.attendance_method"> · {{ booking.attendance_method === 'MANUAL' ? '手動點名' : 'QR 簽到' }}</span>
+            </span>
           </div>
           <a v-if="booking.member_phone" class="icon-btn ph" :href="`tel:${booking.member_phone}`" :aria-label="`撥打 ${booking.member_phone}`">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
@@ -162,6 +173,7 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import QRCode from 'qrcode'
 import { CLASS_CATEGORY_LABELS, type ClassCategoryCode } from '@gym-nexus/shared/utils'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 
@@ -172,7 +184,7 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { success, error: showError } = useToast()
-const { getClass, markAttendance, cancelClass, completeClass } = useCoachClasses()
+const { classQr, getClass, markAttendance, cancelClass, completeClass } = useCoachClasses()
 
 const { pendingCount, getPendingRequests, isSyncing } = useOfflineSync()
 const pendingAttendance = ref(new Set<string>())
@@ -194,6 +206,45 @@ watch([pendingCount, isSyncing], async ([, syncing], [, wasSyncing]) => {
 const loading = ref(true)
 const classData = ref<Awaited<ReturnType<typeof getClass>>>(null)
 const submitting = ref(false)
+const qrImage = ref('')
+const showQr = ref(false)
+let qrTimer: ReturnType<typeof setTimeout>
+let qrVersion = 0
+
+function closeQr() {
+  qrVersion++
+  clearTimeout(qrTimer)
+  showQr.value = false
+  qrImage.value = ''
+}
+
+async function refreshQr(version: number) {
+  const id = String(route.params.id)
+  try {
+    const { data } = await classQr(id)
+    const image = await QRCode.toDataURL(data.token, { width: 280, margin: 2 })
+    if (version !== qrVersion) return
+    qrImage.value = image
+    qrTimer = setTimeout(() => refreshQr(version), Math.max(1000, Date.parse(data.expiresAt) - Date.now() - 5000))
+  } catch {
+    if (version !== qrVersion) return
+    closeQr()
+    showError('無法產生簽到 QR，請確認連線及課程狀態')
+  }
+}
+
+async function toggleQr() {
+  if (showQr.value) {
+    closeQr()
+    const latest = await getClass(String(route.params.id))
+    if (latest) classData.value = latest
+    return
+  }
+  showQr.value = true
+  await refreshQr(++qrVersion)
+}
+onBeforeUnmount(closeQr)
+watch(() => classData.value?.status, status => { if (status !== 'SCHEDULED') closeQr() })
 // class_category is in contract §14 but not yet typed in the composable
 const classCategory = computed(() => (classData.value as { class_category?: string | null } | null)?.class_category ?? '')
 
@@ -285,6 +336,8 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.class-qr { display: grid; justify-items: center; gap: 12px; margin-top: 16px; text-align: center; }
+.class-qr img { max-width: 100%; height: auto; }
 .back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }
 .state-box { display: flex; justify-content: center; padding: 80px 20px; }
 .muted { color: var(--color-text-secondary); }

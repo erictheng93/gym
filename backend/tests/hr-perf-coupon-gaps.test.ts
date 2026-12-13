@@ -99,6 +99,10 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
       const body = await res.json();
       createdReviewIds.push(body.data.id);
       expect(body.data.reviewerId).toBe(TEST_EMPLOYEE_ID);
+      const path = '/api/performance/reviews/' + body.data.id;
+      expect((await send(path, 'PATCH', { reviewer_id: null })).status).toBe(200);
+      expect((await send(path + '/submit', 'POST')).status).toBe(200);
+      for (const action of ['approve', 'reject']) expect((await send(path + '/' + action, 'POST', { reason: '修改' })).status).toBe(403);
     });
 
     it('lets only the assigned manager edit a draft and locks edits on submission', async () => {

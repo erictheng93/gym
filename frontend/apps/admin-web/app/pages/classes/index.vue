@@ -17,10 +17,13 @@ const difficultyOptions = [
  * 課程定義列表。GET /api/classes 回傳完整清單（無分頁、無搜尋），
  * 搜尋、類別與難度篩選在前端進行。
  */
+import { useStoreManager } from '~/composables/useStoreManager'
 import { PAGINATION } from '~/constants'
 import { categoryTone } from '~/components/classes/categoryTone'
 import { getDifficultyBadge } from '@gym-nexus/shared'
 import { useClasses, filterClasses, getCategoryLabel, CLASS_CATEGORIES, type ApiClass, type ClassCategoryCode, type DifficultyLevel } from '~/composables/useClasses'
+
+const { isStoreManager } = useStoreManager()
 
 definePageMeta({
   middleware: 'auth'
@@ -96,7 +99,7 @@ const handleRowClick = (classItem: ApiClass) => {
           </svg>
           {{ PAGES.CLASS_BOOKINGS.TITLE }}
         </NuxtLink>
-        <NuxtLink to="/classes/new" class="btn btn-primary">
+        <NuxtLink v-if="isStoreManager" to="/classes/new" class="btn btn-primary">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           {{ PAGES.CLASSES.ADD_CLASS }}
         </NuxtLink>
@@ -150,7 +153,7 @@ const handleRowClick = (classItem: ApiClass) => {
       <div v-else-if="pageRows.length === 0" class="empty-state">
         <h2 class="empty-state__title">{{ PAGES.CLASSES.NO_CLASSES }}</h2>
         <p class="empty-state__desc">{{ PAGES.CLASSES.NO_CLASSES_HINT }}</p>
-        <NuxtLink to="/classes/new" class="btn btn-primary">{{ PAGES.CLASSES.ADD_CLASS }}</NuxtLink>
+        <NuxtLink v-if="isStoreManager" to="/classes/new" class="btn btn-primary">{{ PAGES.CLASSES.ADD_CLASS }}</NuxtLink>
       </div>
       <div v-else class="table-scroll">
         <table class="table">
@@ -197,7 +200,7 @@ const handleRowClick = (classItem: ApiClass) => {
                       <circle cx="12" cy="12" r="3" />
                     </svg>
                   </NuxtLink>
-                  <NuxtLink :to="`/classes/${row.id}/edit`" class="act" title="編輯" aria-label="編輯" @click.stop>
+                  <NuxtLink v-if="isStoreManager" :to="`/classes/${row.id}/edit`" class="act" title="編輯" aria-label="編輯" @click.stop>
                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
                       <path d="m15 5 4 4" />

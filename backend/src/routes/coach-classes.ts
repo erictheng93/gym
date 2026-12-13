@@ -1,6 +1,7 @@
 import type { coachSessionSchema, coachSessionDetailSchema } from '../api-contracts/coach-session.js';
 import { runIdempotent } from '../services/idempotency.js';
-import { classEndTime, completeClassSession, markBookingAttendance } from '../services/booking.js';
+import { signClassQrToken } from '../services/checkin-qr.js';
+import { CancelAttendanceError, cancelClassSession, classEndTime, completeClassSession, markBookingAttendance } from '../services/booking.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -12,7 +13,6 @@ import {
   members,
   classRecords,
   lessonPlans,
-  notifications,
 } from '../db/index.js';
 import { eq, and, desc, count, inArray } from 'drizzle-orm';
 import { coachAuthMiddleware, requireCoach } from '../middleware/index.js';
@@ -46,6 +46,7 @@ const COACH_SESSION_DETAIL_BOOKING_SELECT = {
   bookingStatus: bookings.bookingStatus,
   bookedAt: bookings.bookedAt,
   attendedAt: bookings.attendedAt,
+  attendanceMethod: bookings.attendanceMethod,
   cancelledAt: bookings.cancelledAt,
   cancelReason: bookings.cancelReason,
   contractId: bookings.contractId,
@@ -145,7 +146,7 @@ const attendanceSchema = z.object({
   }).optional(),
 });
 
-class CancelAttendanceError extends Error {}
+
 
 const cancelSchema = z.object({
   reason: z.string().min(1, '請填寫取消原因'),
@@ -271,6 +272,16 @@ app.get('/', async (c) => {
 // GET /api/coach/classes/:id - Get Class Details
 // -----------------------------------------------------------------------------
 
+app.get('/:id/qr-token', zValidator('param', z.object({ id: z.string().uuid() })), async c => {
+  const coach = c.get('coach')!;
+  const [session] = await db.select({ id: classSessions.id, classId: classSessions.classId }).from(classSessions)
+    .where(and(eq(classSessions.id, c.req.valid('param').id), eq(classSessions.instructorId, coach.id),
+      eq(classSessions.sessionStatus, 'SCHEDULED')));
+  if (!session) return c.json({ success: false, error: '找不到可簽到的課程' }, 404);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ success: true, data: signClassQrToken(session, coach) });
+});
+
 app.get('/:id', async (c) => {
   const coach = c.get('coach')!;
   const { id } = c.req.param();
@@ -356,6 +367,7 @@ app.get('/:id', async (c) => {
     booking_status: b.bookingStatus,
     booked_at: b.bookedAt,
     attended_at: b.attendedAt,
+    attendance_method: b.attendanceMethod,
     cancelled_at: b.cancelledAt,
     cancel_reason: b.cancelReason,
     contract_id: b.contractId,
@@ -501,61 +513,7 @@ app.post(
         }, 400);
       }
 
-      const charged = await tx.select({ id: bookings.id }).from(bookings).where(and(
-        eq(bookings.sessionId, session.id),
-        inArray(bookings.bookingStatus, ['ATTENDED', 'NO_SHOW']),
-        eq(bookings.countDeducted, true),
-      )).orderBy(bookings.contractId, bookings.id);
-      for (const booking of charged) {
-        const refund = await markBookingAttendance(tx, booking.id, {
-          attended: false, coachId: coach.id, employeeId: coach.id, cancelSession: true,
-        });
-        if (!refund.ok) throw new CancelAttendanceError(refund.error);
-      }
-
-      const now = new Date();
-      await tx
-        .update(classSessions)
-        .set({
-          sessionStatus: 'CANCELLED',
-          currentCount: 0,
-          waitlistCount: 0,
-          cancelledReason: reason,
-          cancelledAt: now,
-          cancelledBy: coach.id,
-          updatedAt: now,
-        })
-        .where(eq(classSessions.id, session.id));
-
-      // Keep class notes and contract logs for audit.
-      const affected = await tx
-        .update(bookings)
-        .set({
-          bookingStatus: 'CANCELLED',
-          waitlistPosition: null,
-          cancelledAt: now,
-          cancelReason: `教練取消: ${reason}`,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(bookings.sessionId, session.id),
-            inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST', 'ATTENDED', 'NO_SHOW'])
-          )
-        ).returning({ id: bookings.id, memberId: bookings.memberId });
-
-      if (affected.length) {
-        await tx.insert(notifications).values(affected.map(booking => ({
-          tenantId: coach.tenantId,
-          targetMemberId: booking.memberId,
-          notificationType: 'booking_cancelled',
-          title: '課程已取消',
-          message: `${session.sessionDate} ${session.startTime.slice(0, 5)} 的課程已由教練取消。原因：${reason}`,
-          referenceType: 'booking',
-          referenceId: booking.id,
-        })));
-      }
-
+      await cancelClassSession(tx, session, coach.tenantId, coach.id, reason, coach.id);
       return c.json({
         success: true,
         message: '課程已取消',

@@ -518,10 +518,14 @@ app.delete('/:id', requireRole('admin', 'manager'), async (c) => {
 
   const branchCondition = branchIds.length === 1 ? eq(leads.branchId, branchIds[0]) : inArray(leads.branchId, branchIds);
 
-  const [deleted] = await db.transaction(async tx => tx
-    .delete(leads)
-    .where(and(eq(leads.id, id), branchCondition))
-    .returning(LEAD_DELETE_RETURNING));
+  const [deleted] = await db.transaction(async tx => {
+    const scope = and(eq(leads.id, id), branchCondition);
+    const [lead] = await tx.select({ id: leads.id }).from(leads).where(scope).for('update');
+    if (!lead) return [];
+    // Capture the activities' branch in the audit trigger while their parent still exists.
+    await tx.delete(leadActivities).where(eq(leadActivities.leadId, id));
+    return tx.delete(leads).where(scope).returning(LEAD_DELETE_RETURNING);
+  });
 
   if (!deleted) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);

@@ -13,6 +13,7 @@ import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 // cap: from salaryLevelCap, a manager's own title level; staff ranked above it keep their pay hidden (decision 67)
 function canSeeSalary(user: AuthVariables['user'], employeeId: string, targetLevel?: number | null, cap?: number | null) {
+  if (user?.role === 'staff') return false;
   if (user?.employeeId === employeeId) return true;
   if (!['super_admin', 'admin', 'hr', 'manager'].includes(user?.role ?? '')) return false;
   return cap == null || targetLevel == null || targetLevel <= cap;
@@ -98,6 +99,7 @@ const EMPLOYEE_LIST_JOIN_SELECT = {
   jobTitle: {
     id: jobTitles.id,
     name: jobTitles.name,
+    code: jobTitles.code,
     level: jobTitles.level,
   },
   branch: {
@@ -111,6 +113,7 @@ const EMPLOYEE_DETAIL_JOIN_SELECT = {
   jobTitle: {
     id: jobTitles.id,
     name: jobTitles.name,
+    code: jobTitles.code,
     level: jobTitles.level,
     permissionsConfig: jobTitles.permissionsConfig,
   },

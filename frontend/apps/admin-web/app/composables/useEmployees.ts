@@ -33,7 +33,7 @@ export interface ApiEmployee {
   createdAt: string
   updatedAt: string
   tenantId: string
-  jobTitle?: { id: string; name: string; permissionsConfig?: PermissionMatrix | null } | null
+  jobTitle?: { id: string; name: string; code?: string; permissionsConfig?: PermissionMatrix | null } | null
   branch?: { id: string; name: string } | null
 }
 

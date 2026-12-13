@@ -76,7 +76,8 @@ const canEditDraft = computed(() => {
 })
 const canDecide = computed(() => canDecideReviews.value && currentReview.value?.status === 'SUBMITTED'
   && currentReview.value.employee_id !== user.value?.employeeId
-  && currentReview.value.reviewer_id !== user.value?.employeeId)
+  && !currentReview.value.created_by_me
+  && (!user.value?.employeeId || currentReview.value.reviewer_id !== user.value.employeeId))
 
 // Save edits
 const saveEdits = async () => {

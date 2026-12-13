@@ -32,7 +32,7 @@ const emit = defineEmits<{ submit: [input: ClassInput] }>()
 
 const { branches, fetchBranches } = useBranches()
 const { fetchAllEmployees } = useEmployees()
-const instructors = ref<Array<{ id: string; fullName: string }>>([])
+const instructors = ref<Array<{ id: string; fullName: string; branchId: string | null }>>([])
 
 const form = ref({
   name: props.initial?.name ?? '',
@@ -83,8 +83,7 @@ const handleSubmit = () => {
 
 onMounted(async () => {
   const [employees] = await Promise.all([fetchAllEmployees(), fetchBranches()])
-  // fetchAllEmployees returns the API rows (camelCase)
-  instructors.value = (employees as unknown as Array<{ id: string; fullName: string }>)
+  instructors.value = employees.filter(e => ['COACH', 'SRCOACH'].includes(e.jobTitle?.code ?? ''))
 })
 </script>
 
@@ -105,6 +104,7 @@ onMounted(async () => {
             placeholder="選擇分店"
             :error="errors.branchId"
             :options="branches.map(branch => ({ value: branch.id, label: branch.name }))"
+            @update:model-value="form.instructorId = ''"
           />
         </FormField>
 
@@ -114,7 +114,7 @@ onMounted(async () => {
             :placeholder="PAGES.CLASSES.SELECT_INSTRUCTOR"
             :options="[
               { value: '', label: '未指定' },
-              ...instructors.map(instructor => ({ value: instructor.id, label: instructor.fullName }))
+              ...instructors.filter(e => e.branchId === form.branchId).map(instructor => ({ value: instructor.id, label: instructor.fullName }))
             ]"
           />
         </FormField>

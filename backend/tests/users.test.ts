@@ -1265,8 +1265,8 @@ describe('Users API', () => {
         const res = await login('OtherPass123!');
         expect(res.status).toBe(200);
         expect((await res.json()).data.user.id).toBe(otherUserId);
-        // Nothing else verifies: the throttled account's 429 is reported
-        expect((await login('NotThePassword1')).status).toBe(429);
+        // No match: do not disclose per-account throttling.
+        expect((await login('NotThePassword1')).status).toBe(401);
         expect((await login('OtherPass123!', 'other-gym')).status).toBe(200);
       } finally {
         throttled.userId = null;

@@ -1,18 +1,20 @@
+import { verifyClassQrToken } from '../services/checkin-qr.js';
+import { markBookingAttendance } from '../services/booking.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { addDays, localToday, REPORT_TIME_ZONE } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, classes, classSessions, branches, employees } from '../db/index.js';
+import { db, bookings, classes, classSessions, branches, employees } from '../db/index.js';
 import { eq, and, gte, lte, inArray, asc, sql } from 'drizzle-orm';
-import { memberAuthMiddleware, requireMember } from '../middleware/index.js';
+import { memberAuthMiddleware, requireMember, rateLimiter } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 import { getTenantBranchIds } from '../utils/tenant-cache.js';
 
 // =============================================================================
 // MEMBER CLASSES ROUTES
 // =============================================================================
-// Class session browsing for member-app (read only).
+// Class session browsing for member-app.
 // Endpoints: GET /sessions, GET /sessions/:id
 //
 // Scoped to the branches of the tenant in the member token. Only member-facing
@@ -144,5 +146,27 @@ app.get('/sessions/:id', async (c) => {
 
   return c.json({ success: true, data: { session: formatSession(row) } });
 });
+
+app.post('/attend', rateLimiter({ windowMs: 60_000, max: 10, keyGenerator: c => 'class-attend:' + c.get('member').id }),
+  zValidator('json', z.object({ token: z.string().max(1000) })), async c => {
+    const member = c.get('member')!;
+    const verified = verifyClassQrToken(c.req.valid('json').token);
+    if (!verified.ok || verified.payload.tid !== member.tenantId) {
+      return c.json({ success: false, error: '團課 QR 無效或已過期，請重新掃描' }, 400);
+    }
+    const { sid, cid, coachId } = verified.payload;
+    const result = await db.transaction(async tx => {
+      const [booking] = await tx.select({ id: bookings.id }).from(bookings)
+        .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
+        .innerJoin(branches, eq(branches.id, classSessions.branchId))
+        .where(and(eq(bookings.memberId, member.id), eq(bookings.sessionId, sid),
+          eq(classSessions.classId, cid), eq(branches.tenantId, member.tenantId)));
+      if (!booking) return null;
+      return markBookingAttendance(tx, booking.id, { attended: true, coachId, scanningMemberId: member.id });
+    });
+    if (!result) return c.json({ success: false, error: '找不到您的團課預約' }, 404);
+    if (!result.ok) return c.json({ success: false, error: result.error }, result.status);
+    return c.json({ success: true, data: { status: result.status, remainingCounts: result.remainingCounts } });
+  });
 
 export default app;

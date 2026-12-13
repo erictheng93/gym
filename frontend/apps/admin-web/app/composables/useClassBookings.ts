@@ -27,6 +27,7 @@ export interface ApiBooking {
   cancelledAt: string | null
   cancelReason: string | null
   attendedAt: string | null
+  attendanceMethod?: 'QR' | 'MANUAL' | null
   countDeducted: boolean | null
   session: { id: string; sessionDate: string; startTime: string; endTime: string; sessionStatus: string | null }
   class: { id: string; name: string; category: string | null }

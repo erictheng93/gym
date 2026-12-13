@@ -169,17 +169,21 @@ export async function cancelRefundBookings(tx: DbTransaction, input: { tenantId:
     const result = await cancelPtSession(tx, session.id, { by: 'SYSTEM', reason: '合約已全額退款', enforceDeadline: false });
     if (!result.ok) throw new Error(result.error);
   }
-  // Decision 44: only bookings made under the refunded contract are cancelled.
-  const open = (await futureMemberBookings(tx, input.tenantId, input.memberId)).filter(b => b.contractId === input.contractId);
+  await cancelFutureGroupBookings(tx, input);
+}
+
+export async function cancelFutureGroupBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId?: string }) {
+  const reason = input.contractId ? '合約全額退款' : '會員資格已過期';
+  const open = (await futureMemberBookings(tx, input.tenantId, input.memberId)).filter(b => !input.contractId || b.contractId === input.contractId);
   for (const booking of open) {
     const result = await cancelBooking(tx, { branchIds: [booking.branchId], bookingId: booking.id,
-      memberId: input.memberId, reason: '合約已全額退款', waiveCancellationDeadline: true });
-    if (!result.ok) throw new Error(`Refund could not cancel booking ${booking.id}: ${result.error}`);
+      memberId: input.memberId, reason: input.contractId ? '合約已全額退款' : reason, waiveCancellationDeadline: true });
+    if (!result.ok) throw new Error(`Could not cancel booking ${booking.id}: ${result.error}`);
   }
   if (open.length) await tx.insert(notifications).values(open.map(b => ({
     tenantId: input.tenantId, targetMemberId: input.memberId, notificationType: 'booking_cancelled',
     title: b.status === 'WAITLIST' ? '課程候補已取消' : '課程預約已取消', referenceType: 'booking', referenceId: b.id,
-    message: `您在 ${b.sessionDate} ${b.startTime.slice(0, 5)} 的課程因合約全額退款已取消，如有疑問請洽櫃台。`,
+    message: `您在 ${b.sessionDate} ${b.startTime.slice(0, 5)} 的課程因${reason}已取消，如有疑問請洽櫃台。`,
   })));
 }
 
@@ -294,6 +298,11 @@ export async function createBooking(input: {
       }
       if (!contractId) return { ok: false, status: 400, error: '合約可預約堂數不足' } as const;
     }
+
+    // The expiry job can change membership while this request waits for the session.
+    const [active] = await tx.select({ id: members.id }).from(members).where(and(eq(members.id, memberId),
+      eq(members.tenantId, input.tenantId), eq(members.status, 'ACTIVE'))).for('share');
+    if (!active) return { ok: false, status: 400, error: '會員不存在或狀態無效' } as const;
 
     let waitlistPosition = null;
     if (joinQueue) {
@@ -439,6 +448,7 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
   coachId?: string;
   branchIds?: string[];
   cancelSession?: boolean;
+  scanningMemberId?: string;
   now?: Date;
 }) {
   // Cancellations also lock the session before the booking.
@@ -463,6 +473,15 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
   }
   const [booking] = await tx.select({ status: bookings.bookingStatus, memberId: bookings.memberId, contractId: bookings.contractId, deducted: bookings.countDeducted, deductedCounts: bookings.deductedCounts })
     .from(bookings).where(and(eq(bookings.id, bookingId), eq(bookings.sessionId, session.id))).for('no key update');
+  if (input.scanningMemberId && (booking?.memberId !== input.scanningMemberId ||
+    !['CONFIRMED', 'ATTENDED'].includes(booking.status ?? ''))) {
+    return { ok: false, status: 400, error: '只有本人已確認的預約才能簽到' } as const;
+  }
+  if (input.coachId && input.attended && booking) {
+    const [active] = await tx.select({ id: members.id }).from(members).where(and(eq(members.id, booking.memberId),
+      eq(members.tenantId, session.tenantId), eq(members.status, 'ACTIVE')));
+    if (!active) return { ok: false, status: 403, error: '會員狀態無法簽到' } as const;
+  }
   const status = input.attended ? 'ATTENDED' : 'NO_SHOW';
   const { attendanceOpenMinutes, attendanceCloseHours, deductNoShow } = readSystemSettings(session.settings).bookingSettings;
   const evaluateCharge = !input.cancelSession && (input.attended || deductNoShow);
@@ -550,6 +569,7 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
     });
   }
   await tx.update(bookings).set({ bookingStatus: status, attendedAt: input.attended ? now : null,
+    attendanceMethod: input.cancelSession ? undefined : input.scanningMemberId ? 'QR' : input.coachId || input.branchIds ? 'MANUAL' : null,
     countDeducted: alreadyCharged || (deductedCounts ?? 0) > 0, deductedCounts, updatedAt: now }).where(eq(bookings.id, bookingId));
   return { ok: true, status, sessionDate: session.sessionDate, remainingCounts } as const;
 }
@@ -578,4 +598,70 @@ export async function completeClassSession(tx: DbTransaction, session: { id: str
   }
   await tx.update(classSessions).set({ sessionStatus: 'COMPLETED', waitlistCount: 0, updatedAt: now })
     .where(eq(classSessions.id, session.id));
+}
+
+export class CancelAttendanceError extends Error {}
+
+export async function cancelClassSession(tx: DbTransaction, session: { id: string; sessionDate: string; startTime: string; instructorId: string | null },
+  tenantId: string, employeeId: string | null, reason: string, coachId?: string) {
+  const actor = coachId ? '教練' : '場館';
+  const charged = await tx.select({ id: bookings.id }).from(bookings).where(and(
+    eq(bookings.sessionId, session.id),
+    inArray(bookings.bookingStatus, ['ATTENDED', 'NO_SHOW']),
+    eq(bookings.countDeducted, true),
+  )).orderBy(bookings.contractId, bookings.id);
+  for (const booking of charged) {
+    const refund = await markBookingAttendance(tx, booking.id, {
+      attended: false, coachId, employeeId, cancelSession: true,
+    });
+    if (!refund.ok) throw new CancelAttendanceError(refund.error);
+  }
+
+  const now = new Date();
+  await tx
+    .update(classSessions)
+    .set({
+      sessionStatus: 'CANCELLED',
+      currentCount: 0,
+      waitlistCount: 0,
+      cancelledReason: reason,
+      cancelledAt: now,
+      cancelledBy: employeeId,
+      updatedAt: now,
+    })
+    .where(eq(classSessions.id, session.id));
+
+  // Keep class notes and contract logs for audit.
+  const affected = await tx
+    .update(bookings)
+    .set({
+      bookingStatus: 'CANCELLED',
+      waitlistPosition: null,
+      cancelledAt: now,
+      cancelReason: `${actor}取消: ${reason}`,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(bookings.sessionId, session.id),
+        inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST', 'ATTENDED', 'NO_SHOW'])
+      )
+    ).returning({ id: bookings.id, memberId: bookings.memberId });
+
+  if (session.instructorId) await tx.insert(notifications).values({
+    tenantId, targetEmployeeId: session.instructorId, notificationType: 'class_cancelled',
+    referenceType: 'class_session', referenceId: session.id, title: '團課場次已取消',
+    message: session.sessionDate + ' ' + session.startTime.slice(0, 5) + ' 的團課已取消，原因為' + reason,
+  });
+  if (affected.length) {
+    await tx.insert(notifications).values(affected.map(booking => ({
+      tenantId,
+      targetMemberId: booking.memberId,
+      notificationType: 'booking_cancelled',
+      title: '課程已取消',
+      message: `${session.sessionDate} ${session.startTime.slice(0, 5)} 的課程已由${actor}取消。原因：${reason}`,
+      referenceType: 'booking',
+      referenceId: booking.id,
+    })));
+  }
 }

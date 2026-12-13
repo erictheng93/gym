@@ -65,6 +65,9 @@ test.describe('Classes List', () => {
 test('records attendance for only the selected booking and adjusts the pass', async ({ page, request, rollCall }) => {
   await staffSession(request)
   await goto(page, `/classes/${rollCall.session.id}`)
+  await page.getByRole('button', { name: '顯示簽到 QR' }).click()
+  await expect(page.getByAltText('團課簽到 QR')).toHaveAttribute('src', /^data:image/)
+  await page.getByRole('button', { name: '關閉簽到 QR' }).click()
 
   const [first, second] = rollCall.roster.map(member => page.getByRole('group', { name: member.fullName }))
   const [firstBooking, secondBooking] = rollCall.reservations

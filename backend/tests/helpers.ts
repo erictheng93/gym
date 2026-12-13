@@ -670,6 +670,8 @@ export async function cleanupCoachTestFixtures() {
   await db.delete(classSessions).where(eq(classSessions.classId, TEST_COACH_CLASS_ID));
   await db.delete(classes).where(eq(classes.id, TEST_COACH_CLASS_ID));
 
+  await db.delete(contractLogs).where(eq(contractLogs.createdByEmployee, TEST_COACH_EMPLOYEE_ID));
+  await db.delete(notifications).where(eq(notifications.targetEmployeeId, TEST_COACH_EMPLOYEE_ID));
   // Delete coach employee, user, and job title
   await db.update(users).set({ employeeId: null }).where(eq(users.id, TEST_COACH_USER_ID));
   await db.delete(employees).where(eq(employees.id, TEST_COACH_EMPLOYEE_ID));

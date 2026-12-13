@@ -357,6 +357,9 @@ export const useCoachClasses = () => {
 
     // Actions
     fetchClasses,
+    classQr: (id: string) => sessionFetch<{ data: { token: string; expiresAt: string } }>(
+      `${apiUrl}/api/coach/classes/${id}/qr-token`, { headers: getAuthHeader() }
+    ),
     getClass,
     getSchedule,
     markAttendance,

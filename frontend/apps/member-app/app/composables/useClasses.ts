@@ -293,6 +293,9 @@ export const useClasses = () => {
   }
 
   return {
+    attendClass: (token: string) => sessionFetch(`${apiUrl}/api/member/classes/attend`, {
+      method: 'POST', headers: getAuthHeader(), body: { token }
+    }),
     upcomingSessions,
     isLoading,
     isOfflineData,

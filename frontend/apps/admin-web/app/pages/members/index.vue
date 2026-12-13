@@ -66,9 +66,7 @@ const pageSize = PAGINATION.DEFAULT_PAGE_SIZE
 
 // Batch selection state
 const selectedIds = ref<string[]>([])
-// Decision 66: 設為有效 only lifts a suspension or ban (manager+); INACTIVE/EXPIRED wait for a contract
-const canActivateSelection = computed(() => isStoreManager.value && selectedIds.value.every(id =>
-  members.value.some(member => member.id === id && ['SUSPENDED', 'BANNED'].includes(member.status))))
+
 
 // Modal state
 const showModal = ref(false)
@@ -146,7 +144,7 @@ const handleBatchStatusUpdate = async (status: MemberStatus) => {
 
   const confirmed = await confirm({
     title: '批量更新狀態',
-    message: `確定要將 ${selectedIds.value.length} 位會員的狀態更新為「${BATCH_STATUS_LABELS[status] || status}」嗎？`,
+    message: status === 'ACTIVE' ? '有啟用中合約的會員將恢復有效。解除停權或封鎖時，沒有啟用中合約者將改為已過期。確定繼續？' : `確定要將 ${selectedIds.value.length} 位會員的狀態更新為「${BATCH_STATUS_LABELS[status] || status}」嗎？`,
     confirmText: '確定更新',
     confirmVariant: 'primary'
   })
@@ -154,7 +152,7 @@ const handleBatchStatusUpdate = async (status: MemberStatus) => {
   if (!confirmed) return
 
   const { updated, failed } = await updateMembersStatus(selectedIds.value, status)
-  reportBatch(updated, failed, `已將 {n} 位會員設為「${BATCH_STATUS_LABELS[status] || status}」`, '{n} 位會員狀態更新失敗')
+  reportBatch(updated, failed, status === 'ACTIVE' ? '已依合約更新 {n} 位會員狀態' : `已將 {n} 位會員設為「${BATCH_STATUS_LABELS[status] || status}」`, '{n} 位會員狀態更新失敗')
   selectedIds.value = []
   await loadMembers()
 }
@@ -271,7 +269,7 @@ const getBranchName = (branchId: string | null | undefined) => {
         </span>
         <span class="grp">
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleExport(true)">匯出</button>
-          <button v-if="canActivateSelection" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
+          <button v-if="isStoreManager && members.some(m => selectedIds.includes(m.id) && m.status !== 'ACTIVE')" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('SUSPENDED')">設為停權</button>
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('BANNED')">設為封鎖</button>
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-danger" @click="handleBatchDelete">封存</button>

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { db, auditLogs, branches, contracts, contractLogs, classSessions, members, leads, payments, bookings } from '../src/db/index.js';
+import { db, auditLogs, branches, contracts, contractLogs, classSessions, members, leads, leadActivities, payments, bookings } from '../src/db/index.js';
 import {
   authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken,
   TEST_SESSION_ID, TEST_CONTRACT_ID as contractId, TEST_MEMBER_ID as memberId, TEST_BRANCH_ID as branchId, TEST_TENANT_ID, TEST_USER_ID
@@ -62,6 +62,14 @@ it('rolls back all inverse writes and reports only conflicting fields', async ()
   expect((await res.json()).conflicts).toContainEqual({ resourceType: 'leads', resourceId: a.id, fields: ['notes'] });
   expect((await db.select().from(leads).where(eq(leads.id, b.id)))[0].fullName).toBe('Changed');
   expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, op))).toHaveLength(0);
+});
+
+it('restores follow-up history with a deleted lead', async () => {
+  const [lead] = await db.insert(leads).values({ branchId, fullName: '已聯繫' }).returning();
+  const [activity] = await db.insert(leadActivities).values({ tenantId: TEST_TENANT_ID, leadId: lead.id, activityType: 'CALL', content: '明天回電' }).returning();
+  expect((await authRequest('/api/leads/' + lead.id, { token, method: 'DELETE' })).status).toBe(200);
+  expect((await revert(await lastOperation(lead.id, 'delete'))).status).toBe(200);
+  expect((await db.select().from(leadActivities).where(eq(leadActivities.id, activity.id)))[0]).toEqual(activity);
 });
 
 it('reinserts a deleted row through the trigger', async () => {

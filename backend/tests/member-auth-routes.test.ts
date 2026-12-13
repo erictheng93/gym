@@ -507,16 +507,19 @@ describe('Member Auth Routes', () => {
       const [cred] = await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
       await db.delete(loginFailures).where(eq(loginFailures.memberCredentialId, cred.id));
       try {
-        const unknown = await login({ email: 'unknown@test.test', password: 'WrongPass1' });
-        const generic = await unknown.json();
+        const email = crypto.randomUUID() + '@test.test';
+        await login({ email: 'member@test.test', password: TEST_MEMBER_PASSWORD });
         for (let attempt = 1; attempt <= 5; attempt++) {
           const res = await login({ email: 'member@test.test', password: 'WrongPass1' });
+          const unknown = await login({ email, password: 'WrongPass1' });
           expect(res.status).toBe(unknown.status);
-          expect(await res.json()).toEqual(generic);
+          const body = await res.json();
+          expect(body).toEqual(await unknown.json());
+          expect(body.retrySeconds).toBe(attempt === 5 ? 300 : undefined);
         }
         const correct = await login({ email: 'member@test.test', password: TEST_MEMBER_PASSWORD });
         expect(correct.status).toBe(401);
-        expect(await correct.json()).toEqual(generic);
+        expect((await correct.json()).retrySeconds).toBeGreaterThan(295);
         const [row] = await db.select().from(loginFailures).where(eq(loginFailures.memberCredentialId, cred.id));
         expect(row.attempts).toBe(5);
         expect(row.lockedUntil!.getTime()).toBeGreaterThan(Date.now());

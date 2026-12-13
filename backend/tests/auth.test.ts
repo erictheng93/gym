@@ -49,7 +49,7 @@ describe('Auth API', () => {
       });
       const login = (password: string, source = '192.0.2.1') => app.request('/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': source },
-        body: JSON.stringify({ email: TEST_USER_EMAIL, password }),
+        body: JSON.stringify({ email: TEST_USER_EMAIL, password, tenantSlug: 'test-gym' }),
       });
       vi.stubEnv('TRUST_PROXY', '1');
       const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
@@ -67,6 +67,7 @@ describe('Auth API', () => {
         expect((await login(TEST_USER_PASSWORD)).status).toBe(401);
         expect((await login(TEST_USER_PASSWORD, '192.0.2.2')).status).toBe(200);
         expect((await login(TEST_USER_PASSWORD)).status).toBe(401);
+        expect((await (await login(TEST_USER_PASSWORD)).json()).retrySeconds).toBeGreaterThan(115);
         const [locked] = await db.select({ until: loginFailures.lockedUntil }).from(loginFailures).where(eq(loginFailures.userId, TEST_USER_ID));
         expect(Math.abs(locked.until!.getTime() - Date.now() - 120_000)).toBeLessThan(5000);
         await db.update(loginFailures).set({ lockedUntil: new Date(Date.now() - 1) }).where(eq(loginFailures.userId, TEST_USER_ID));

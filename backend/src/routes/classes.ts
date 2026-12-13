@@ -1,11 +1,16 @@
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
-import { localToday, addDays } from '../utils/report-dates.js';
+import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
+import { getSystemSettings } from '../services/system-settings.js';
+import { isTeachingClass } from '../services/booking-reservations.js';
+import { cancelClassSession, CancelAttendanceError } from '../services/booking.js';
+import type { DbTransaction } from '../services/contract-payment.js';
+import { localToday, addDays, eachDay } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, classes, classSchedules, classSessions, branches, employees } from '../db/index.js';
+import { db, classes, classSchedules, classSessions, branches, employees, jobTitles, ptSessions, bookings, coachTimeOff, notifications } from '../db/index.js';
 import { eq, and, gte, lte, inArray, sql } from 'drizzle-orm';
-import { requireAuth, requireTenant } from '../middleware/index.js';
+import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -13,11 +18,23 @@ const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 app.use('*', requireAuth);
 app.use('*', requireTenant);
 
+function activeCoach(tenantId: string, branchId: string, coachId: string) {
+  return and(eq(employees.id, coachId), eq(employees.branchId, branchId), eq(employees.tenantId, tenantId),
+    eq(employees.status, 'ACTIVE'), inArray(jobTitles.code, COACH_JOB_TITLES));
+}
+
+async function validInstructor(tenantId: string, branchId: string, coachId?: string | null) {
+  if (!coachId) return true;
+  const [coach] = await db.select({ id: employees.id }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId)).where(activeCoach(tenantId, branchId, coachId));
+  return !!coach;
+}
+
 const classFieldsSchema = z.object({
   name: z.string().min(1, '請輸入課程名稱'),
   description: z.string().optional().nullable(),
-  durationMinutes: z.coerce.number().min(15).max(240),
-  maxCapacity: z.coerce.number().min(1).max(100),
+  durationMinutes: z.coerce.number().int().min(15).max(240),
+  maxCapacity: z.coerce.number().int().min(1).max(100),
   instructorId: z.string().uuid().optional().nullable(),
   branchId: z.string().uuid(),
   // null clears it (未分類)
@@ -44,13 +61,13 @@ const createScheduleSchema = z.object({
   classId: z.string().uuid(),
   branchId: z.string().uuid(),
   instructorId: z.string().uuid().optional().nullable(),
-  dayOfWeek: z.coerce.number().min(0).max(6),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/, '時間格式錯誤'),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/, '時間格式錯誤'),
-  room: z.string().optional().nullable(),
-  maxCapacity: z.coerce.number().optional().nullable(),
-  validFrom: z.string().optional().nullable(),
-  validUntil: z.string().optional().nullable(),
+  dayOfWeek: z.coerce.number().int().min(0).max(6),
+  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '時間格式錯誤'),
+  endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '時間格式錯誤'),
+  room: z.string().trim().max(50).optional().nullable(),
+  maxCapacity: z.coerce.number().int().min(1).max(100).optional().nullable(),
+  validFrom: z.iso.date().optional().nullable(),
+  validUntil: z.iso.date().optional().nullable(),
 });
 
 const CLASS_RETURNING = {
@@ -247,6 +264,9 @@ app.post('/', zValidator('json', createClassSchema), async (c) => {
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
+  if (!await validInstructor(c.get('tenantId')!, data.branchId, data.instructorId)) {
+    return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
+  }
   const [newClass] = await db.transaction(async tx => tx.insert(classes).values(data).returning(CLASS_RETURNING));
 
   return c.json({ success: true, data: newClass }, 201);
@@ -266,6 +286,15 @@ app.patch('/:id', zValidator('json', updateClassSchema), async (c) => {
   }
 
   const branchCondition = branchIds.length === 1 ? eq(classes.branchId, branchIds[0]) : inArray(classes.branchId, branchIds);
+  if (data.branchId || data.instructorId) {
+    const [current] = await db.select({ branchId: classes.branchId, instructorId: classes.instructorId }).from(classes)
+      .where(and(eq(classes.id, id), branchCondition));
+    if (!current) return c.json({ success: false, error: '課程不存在' }, 404);
+    const coachId = data.instructorId === undefined ? current.instructorId : data.instructorId;
+    if (!await validInstructor(c.get('tenantId')!, data.branchId ?? current.branchId, coachId)) {
+      return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
+    }
+  }
   const [updatedClass] = await db.transaction(async tx => tx
     .update(classes)
     .set({
@@ -313,9 +342,10 @@ app.get('/:id/sessions', async (c) => {
     return c.json({ success: false, error: '課程不存在' }, 404);
   }
 
-  const data = new Array(sessions.length);
-  for (let i = 0; i < sessions.length; i++) {
-    const s = sessions[i];
+  const visibleSessions = sessions.filter(row => branchIds.includes(row.session.branchId));
+  const data = new Array(visibleSessions.length);
+  for (let i = 0; i < visibleSessions.length; i++) {
+    const s = visibleSessions[i];
     data[i] = {
       ...s.session,
       instructor: s.instructor,
@@ -348,9 +378,133 @@ app.post('/schedules', zValidator('json', createScheduleSchema), async (c) => {
     return c.json({ success: false, error: '無效的課程' }, 400);
   }
 
-  const [newSchedule] = await db.transaction(async tx => tx.insert(classSchedules).values(data).returning(CLASS_SCHEDULE_RETURNING));
+  if (data.startTime >= data.endTime || (data.validFrom && data.validUntil && data.validFrom > data.validUntil)) {
+    return c.json({ success: false, error: '排程時間或有效期間無效' }, 400);
+  }
+  if (!await validInstructor(c.get('tenantId')!, data.branchId, data.instructorId)) {
+    return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
+  }
+  const [newSchedule] = await db.transaction(async tx => tx.insert(classSchedules).values(data).onConflictDoNothing().returning(CLASS_SCHEDULE_RETURNING));
+  if (!newSchedule) return c.json({ success: false, error: '此時段已有每週排程' }, 409);
 
   return c.json({ success: true, data: newSchedule }, 201);
 });
+
+const sessionParams = z.object({ id: z.string().uuid(), sessionId: z.string().uuid() });
+const sessionInput = z.union([
+  z.object({ weeks: z.number().int().min(1).max(12) }).strict(),
+  createScheduleSchema.pick({ startTime: true, endTime: true, room: true, instructorId: true, maxCapacity: true })
+    .extend({ sessionDate: z.iso.date() }).strict().refine(row => row.startTime < row.endTime, '結束時間需晚於開始時間'),
+]);
+
+async function availableInstructor(tx: DbTransaction, tenantId: string, branchId: string, coachId: string,
+  date: string, start: string, end: string) {
+  const [coach] = await tx.select({ id: employees.id }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+    .where(activeCoach(tenantId, branchId, coachId)).for('no key update', { of: employees });
+  if (!coach) return '請選擇本店在職教練';
+  const dates = end < start && !/^00:00(:00)?$/.test(end) ? [date, addDays(date, 1)] : [date];
+  const [off] = await tx.select({ date: coachTimeOff.offDate }).from(coachTimeOff).where(and(
+    eq(coachTimeOff.tenantId, tenantId), eq(coachTimeOff.coachId, coachId), inArray(coachTimeOff.offDate, dates))).limit(1);
+  if (off) return off.date + ' 教練已排休';
+  const from = date + ' ' + start;
+  const to = (end < start ? addDays(date, 1) : date) + ' ' + end;
+  const [pt] = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(eq(ptSessions.coachId, coachId),
+    inArray(ptSessions.status, ['BOOKED', 'COMPLETED']),
+    sql`(${ptSessions.sessionDate} + ${ptSessions.startTime}) < ${to}::timestamp`,
+    sql`(${ptSessions.sessionDate} + ${ptSessions.endTime}) > ${from}::timestamp`)).limit(1);
+  if (pt) return '教練已有私人教練課';
+  if (await isTeachingClass(tx, coachId, from, to)) return `${date} ${start.slice(0, 5)} 教練已有其他課程`;
+  return null;
+}
+
+const manage = requireRole('admin', 'manager');
+app.post('/:id/sessions', manage, zValidator('param', sessionParams.pick({ id: true })), zValidator('json', sessionInput), async c => {
+  const { id } = c.req.valid('param');
+  const input = c.req.valid('json');
+  const tenantId = c.get('tenantId')!;
+  const branchIds = await getStaffBranchIds(c);
+  if (!(await getSystemSettings(tenantId)).bookingSettings.groupClassesEnabled) {
+    return c.json({ success: false, error: '請先在系統設定開放團課' }, 400);
+  }
+  return db.transaction(async tx => {
+    const [course] = await tx.select().from(classes).where(and(eq(classes.id, id), eq(classes.status, 'active'),
+      eq(classes.isActive, true), inArray(classes.branchId, branchIds))).for('no key update');
+    if (!course) return c.json({ success: false, error: '課程不存在或已停用' }, 404);
+    const { branchId } = course;
+    const today = localToday();
+    const rows: (typeof classSessions.$inferInsert)[] = [];
+    if ('weeks' in input) {
+      const schedules = await tx.select().from(classSchedules).where(and(eq(classSchedules.classId, id),
+        eq(classSchedules.branchId, branchId), eq(classSchedules.status, 'active'), eq(classSchedules.isRecurring, true)));
+      for (const sessionDate of eachDay(today, addDays(today, input.weeks * 7 - 1))) {
+        for (const slot of schedules) {
+          if (new Date(sessionDate).getUTCDay() !== slot.dayOfWeek || (slot.validFrom && slot.validFrom > sessionDate)
+            || (slot.validUntil && slot.validUntil < sessionDate) || Date.parse(sessionDate + 'T' + slot.startTime + '+08:00') <= Date.now()) continue;
+          rows.push({ classId: id, branchId, sessionDate, scheduleId: slot.id, startTime: slot.startTime, endTime: slot.endTime,
+            instructorId: slot.instructorId ?? course.instructorId, room: slot.room, maxCapacity: slot.maxCapacity ?? course.maxCapacity });
+        }
+      }
+    } else {
+      if (Date.parse(input.sessionDate + 'T' + input.startTime + '+08:00') <= Date.now()) return c.json({ success: false, error: '請選擇未來的時間' }, 400);
+      rows.push({ ...input, classId: id, branchId, instructorId: input.instructorId ?? course.instructorId,
+        maxCapacity: input.maxCapacity ?? course.maxCapacity });
+    }
+    const created = [];
+    const skipped: { sessionDate: string; startTime: string; reason: string }[] = [];
+    // Lock coaches in a stable order across concurrent batches.
+    for (const row of rows.sort((a, b) => (a.instructorId ?? '').localeCompare(b.instructorId ?? ''))) {
+      const [existing] = await tx.select({ id: classSessions.id }).from(classSessions).where(and(eq(classSessions.classId, id),
+        eq(classSessions.branchId, branchId), eq(classSessions.sessionDate, row.sessionDate), eq(classSessions.startTime, row.startTime)));
+      const reason = existing ? '此時段已有場次' : row.instructorId &&
+        await availableInstructor(tx, tenantId, branchId, row.instructorId, row.sessionDate, row.startTime, row.endTime);
+      if (reason) {
+        if (!('weeks' in input)) return c.json({ success: false, error: reason }, 409);
+        skipped.push({ sessionDate: row.sessionDate, startTime: row.startTime, reason });
+        continue;
+      }
+      const [session] = await tx.insert(classSessions).values(row).returning(CLASS_SESSION_SELECT);
+      created.push(session);
+    }
+    return c.json({ success: true, data: created, skipped }, 201);
+  });
+});
+
+app.patch('/:id/sessions/:sessionId', manage, zValidator('param', sessionParams),
+  zValidator('json', z.union([z.object({ instructorId: z.string().uuid() }).strict(),
+    z.object({ reason: z.string().trim().min(1).max(500) }).strict()])), async c => {
+    const { id, sessionId } = c.req.valid('param');
+    const data = c.req.valid('json');
+    const tenantId = c.get('tenantId')!;
+    const branchIds = await getStaffBranchIds(c);
+    return db.transaction(async tx => {
+      const [session] = await tx.select().from(classSessions).where(and(eq(classSessions.id, sessionId),
+        eq(classSessions.classId, id), inArray(classSessions.branchId, branchIds))).for('no key update');
+      if (!session) return c.json({ success: false, error: '場次不存在' }, 404);
+      if (session.sessionStatus !== 'SCHEDULED') return c.json({ success: false, error: '場次已結束或取消' }, 409);
+      if ('reason' in data) {
+        await cancelClassSession(tx, session, tenantId, c.get('user')!.employeeId ?? null, data.reason);
+      } else if (data.instructorId !== session.instructorId) {
+        const error = await availableInstructor(tx, tenantId, session.branchId, data.instructorId,
+          session.sessionDate, session.startTime, session.endTime);
+        if (error) return c.json({ success: false, error }, 409);
+        await tx.update(classSessions).set({ instructorId: data.instructorId, updatedAt: new Date() }).where(eq(classSessions.id, sessionId));
+        const [course] = await tx.select({ name: classes.name, coach: employees.fullName }).from(classes)
+          .innerJoin(employees, eq(employees.id, data.instructorId)).where(eq(classes.id, id));
+        const participants = await tx.select({ targetMemberId: bookings.memberId }).from(bookings)
+          .where(and(eq(bookings.sessionId, sessionId), inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST'])));
+        const recipients = [...participants, { targetEmployeeId: data.instructorId }];
+        if (session.instructorId) recipients.push({ targetEmployeeId: session.instructorId });
+        await tx.insert(notifications).values(recipients.map(target => ({
+          ...target, tenantId, referenceType: 'class_session', referenceId: sessionId, notificationType: 'class_instructor_changed',
+          title: '團課教練異動', message: `${session.sessionDate} ${session.startTime.slice(0, 5)} 的「${course.name}」改由 ${course.coach} 授課。`,
+        })));
+      }
+      return c.json({ success: true });
+    }).catch((error: unknown) => {
+      if (error instanceof CancelAttendanceError) return c.json({ success: false, error: error.message }, 409);
+      throw error;
+    });
+  });
 
 export default app;
