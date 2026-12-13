@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
 .ink__copy { position: relative; z-index: 2; max-width: 620px; }
 .ink__eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.14em; color: rgba(245, 245, 247, 0.62); margin-bottom: 22px; }
 .ink__title { font-family: var(--font-display); font-size: clamp(52px, 5.6vw, 84px); line-height: 1.08; font-weight: 700; letter-spacing: -0.01em; color: #fff; }
-.ink__title em { font-style: normal; background: linear-gradient(100deg, #64d2ff 0%, #0a84ff 45%, #30d158 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ink__title em { font-style: normal; color: #64d2ff; }
 .ink__lead { margin-top: 26px; max-width: 440px; font-size: 18px; line-height: 1.65; color: rgba(245, 245, 247, 0.72); }
 .ink__chips { margin-top: 30px; display: flex; flex-wrap: wrap; gap: 8px; }
 .ink__chips span { height: 34px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: var(--radius-full); font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, 0.86); background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16); backdrop-filter: blur(12px); }
