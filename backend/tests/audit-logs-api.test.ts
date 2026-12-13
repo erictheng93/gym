@@ -108,6 +108,14 @@ it('paginates tied operation times without splitting operations or losing rows',
   expect((await page(admin, '&cursor=broken')).status).toBe(400);
 });
 
+it('lists an operation by a filter that only a later change matches, at the time of its first change', async () => {
+  const first = new Date('2020-02-01'), later = new Date('2020-02-02');
+  const id = await operation([{ resourceType: 'leads', createdAt: first }, { createdAt: later }]);
+  const body = await (await page(admin, '&from=2020-02-01&to=2020-02-03&resourceType=members')).json();
+  expect(body.data).toMatchObject([{ operationId: id, at: first.toISOString().replace('.000Z', '.000000Z'),
+    resources: expect.arrayContaining([{ type: 'leads', count: 1 }, { type: 'members', count: 1 }]) }]);
+});
+
 it('classifies generic, dedicated, redacted, reverted and legacy operations', async () => {
   const generic = await operation([{}]);
   const payment = await operation([{

@@ -61,12 +61,19 @@ async function summaries(reader: Pick<DbTransaction, 'execute'>, scope: SQL, ten
     with visible as not materialized (
       select *, ${key} as op from audit_logs where ${scope}
     ), selected as (
+      ${match ? sql`
+      -- Start from the matching rows so a selective filter does not scan every visible row of the period.
+      select v.op, v.created_at as at from (select distinct op from visible m where ${match}) x
+      cross join lateral (
+        select f.op, f.created_at from visible f where f.operation_id=x.op or (f.operation_id is null and f.id=x.op)
+        order by f.created_at, f.id limit 1
+      ) v
+      where ${page}` : sql`
       select v.op, v.created_at as at from visible v
       where ${page} and not exists (
         select 1 from visible earlier where earlier.operation_id=v.op
         and (earlier.created_at,earlier.id) < (v.created_at,v.id)
-      ) ${match ? sql`and exists (select 1 from visible m where
-        (m.operation_id=v.op or (m.operation_id is null and m.id=v.op)) and ${match})` : sql``}
+      )`}
       order by v.created_at desc, v.op desc limit ${limit}
     ), page_rows as materialized (
       select r.* from selected s cross join lateral (
