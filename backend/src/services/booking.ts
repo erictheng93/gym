@@ -610,6 +610,11 @@ export async function completeClassSession(tx: DbTransaction, session: { id: str
 
 export class CancelAttendanceError extends Error {}
 
+// Reasons a schedule edit or deactivation cancels its unbooked sessions with; such a slot may be generated again.
+// Reserved: a manual cancellation must not use them, or its session would be reopened.
+export const SCHEDULE_CANCEL_REASONS = ['每週排程已停用', '每週排程已修改'];
+export const RESERVED_REASON_ERROR = '此取消原因保留給每週排程使用，請改用其他說明';
+
 export async function cancelClassSession(tx: DbTransaction, session: { id: string; sessionDate: string; startTime: string; instructorId: string | null },
   tenantId: string, employeeId: string | null, reason: string, coachId?: string) {
   const actor = coachId ? '教練' : '場館';
