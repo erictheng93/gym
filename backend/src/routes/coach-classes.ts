@@ -150,7 +150,7 @@ const attendanceSchema = z.object({
 
 
 const cancelSchema = z.object({
-  reason: z.string().min(1, '請填寫取消原因'),
+  reason: z.string().trim().min(1, '請填寫取消原因'),
 });
 
 // -----------------------------------------------------------------------------

@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { bookings, classes, classSessions, contractLogs, contracts, db, members, notifications, ptSessions, tenants } from '../src/db/index.js';
 import { runContractExpiryCheck } from '../src/cron/contract-expiry.js';
 import { localToday, addDays } from '../src/utils/report-dates.js';
-import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, coachRequest, getAuthToken, getCoachToken, TEST_BRANCH_ID,
+import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, coachRequest, memberAuthRequest, getAuthToken, getCoachToken, TEST_BRANCH_ID,
   TEST_COACH_EMPLOYEE_ID, TEST_COUNT_PLAN_ID, TEST_MEMBER_ID, TEST_TENANT_ID } from './helpers.js';
 
 let token: string;
@@ -108,9 +108,42 @@ it('audit F4: the session coach may correct a past no-show of an expired member 
     expect(await status(noShow.id)).toMatchObject({ bookingStatus: 'ATTENDED', countDeducted: true, attendanceMethod: 'MANUAL' });
     expect(await balance(old.id)).toBe(2);
     const current = await contract({ status: 'EXPIRED' });
-    expect((await mark((await booking(current.id, -10, 50)).id)).status).toBe(403);
+    expect((await mark((await booking(current.id, 20, 80)).id)).status).toBe(403);
   } finally {
     await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
     await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, TEST_TENANT_ID));
+  }
+});
+
+it('decision 91: a member who expired during a class in progress can still be marked present that day, charged once', async () => {
+  const current = await contract({ remainingCounts: 10 });
+  const staffMark = (id: string) => authRequest('/api/bookings/' + id + '/attend', { token, method: 'POST', body: JSON.stringify({ attended: true }) });
+  const coachMark = (id: string) => coachRequest('/api/coach/classes/' + id + '/attendance', {
+    token: coachToken, method: 'POST', body: JSON.stringify({ attended: true }) });
+  const byStaff = await booking(current.id, -40, 20);
+  const byCoach = await booking(current.id, -41, 20);
+  const byScan = await booking(current.id, -42, 20);
+  const notStarted = await booking(current.id, 25, 85);
+  const suspended = await booking(current.id, -43, 20);
+  const cancelledContract = await contract({ status: 'CANCELLED' });
+  const underCancelled = await booking(cancelledContract.id, -44, 20);
+  try {
+    await db.update(members).set({ status: 'EXPIRED' }).where(eq(members.id, TEST_MEMBER_ID));
+    expect((await staffMark(notStarted.id)).status).toBe(403);
+    expect((await staffMark(underCancelled.id)).status).toBe(400);
+    expect((await staffMark(byStaff.id)).status).toBe(200);
+    expect((await coachMark(byCoach.id)).status).toBe(200);
+    const qr = await coachRequest('/api/coach/classes/' + byScan.sessionId + '/qr-token', { token: coachToken });
+    const scan = await memberAuthRequest('/api/member/classes/attend', { method: 'POST', body: JSON.stringify({ token: (await qr.json()).data.token }) });
+    expect(scan.status).toBe(200);
+    for (const row of [byStaff, byCoach, byScan]) expect(await status(row.id)).toMatchObject({ bookingStatus: 'ATTENDED', countDeducted: true });
+    expect(await balance(current.id)).toBe(7);
+    await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, TEST_MEMBER_ID));
+    expect((await staffMark(suspended.id)).status).toBe(403);
+    expect((await coachMark(suspended.id)).status).toBe(403);
+    expect(await status(notStarted.id)).toMatchObject({ bookingStatus: 'CONFIRMED', countDeducted: false });
+    expect(await balance(current.id)).toBe(7);
+  } finally {
+    await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
   }
 });
