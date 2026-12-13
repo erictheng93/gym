@@ -141,7 +141,7 @@ function futureMemberBookings(tx: DbTransaction, tenantId: string, memberId: str
     .orderBy(classSessions.id);
 }
 
-function futureRefundPt(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
+function futureContractPt(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
   return tx.select({ id: ptSessions.id }).from(ptSessions).where(and(
     eq(ptSessions.tenantId, input.tenantId), eq(ptSessions.memberId, input.memberId),
     eq(ptSessions.contractId, input.contractId), eq(ptSessions.status, 'BOOKED'),
@@ -149,12 +149,12 @@ function futureRefundPt(tx: DbTransaction, input: { tenantId: string; memberId: 
   )).orderBy(ptSessions.id);
 }
 
-// Reserve the member's booking set before the refund locks its contract. Cancellations
+// Reserve the member's booking set before the operation locks its contract. Cancellations
 // promote waitlists, which take session, contract and member locks in that order.
-export async function prepareRefundBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
+export async function prepareContractBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
   await lockMemberBookings(tx, input.memberId);
   // Attendance locks the PT session before its contract.
-  await futureRefundPt(tx, input).for('no key update');
+  await futureContractPt(tx, input).for('no key update');
   const open = await futureMemberBookings(tx, input.tenantId, input.memberId).for('no key update', { of: classSessions });
   if (!open.length) return;
   const waiting = tx.select({ id: bookings.contractId }).from(bookings)
@@ -164,20 +164,19 @@ export async function prepareRefundBookings(tx: DbTransaction, input: { tenantId
     .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
 }
 
-export async function cancelRefundBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
-  for (const session of await futureRefundPt(tx, input)) {
-    const result = await cancelPtSession(tx, session.id, { by: 'SYSTEM', reason: '合約已全額退款', enforceDeadline: false });
+export async function cancelContractBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }, reason = '合約已全額退款') {
+  for (const session of await futureContractPt(tx, input)) {
+    const result = await cancelPtSession(tx, session.id, { by: 'SYSTEM', reason, enforceDeadline: false });
     if (!result.ok) throw new Error(result.error);
   }
-  await cancelFutureGroupBookings(tx, input);
+  await cancelFutureGroupBookings(tx, input, reason);
 }
 
-export async function cancelFutureGroupBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId?: string }) {
-  const reason = input.contractId ? '合約全額退款' : '會員資格已過期';
+export async function cancelFutureGroupBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId?: string }, reason = '會員資格已過期') {
   const open = (await futureMemberBookings(tx, input.tenantId, input.memberId)).filter(b => !input.contractId || b.contractId === input.contractId);
   for (const booking of open) {
     const result = await cancelBooking(tx, { branchIds: [booking.branchId], bookingId: booking.id,
-      memberId: input.memberId, reason: input.contractId ? '合約已全額退款' : reason, waiveCancellationDeadline: true });
+      memberId: input.memberId, reason, waiveCancellationDeadline: true });
     if (!result.ok) throw new Error(`Could not cancel booking ${booking.id}: ${result.error}`);
   }
   if (open.length) await tx.insert(notifications).values(open.map(b => ({
@@ -477,7 +476,7 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
     !['CONFIRMED', 'ATTENDED'].includes(booking.status ?? ''))) {
     return { ok: false, status: 400, error: '只有本人已確認的預約才能簽到' } as const;
   }
-  if (input.coachId && input.attended && booking) {
+  if (input.attended && booking) {
     const [active] = await tx.select({ id: members.id }).from(members).where(and(eq(members.id, booking.memberId),
       eq(members.tenantId, session.tenantId), eq(members.status, 'ACTIVE')));
     if (!active) return { ok: false, status: 403, error: '會員狀態無法簽到' } as const;

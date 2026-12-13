@@ -23,9 +23,9 @@ function activeCoach(tenantId: string, branchId: string, coachId: string) {
     eq(employees.status, 'ACTIVE'), inArray(jobTitles.code, COACH_JOB_TITLES));
 }
 
-async function validInstructor(tenantId: string, branchId: string, coachId?: string | null) {
+async function validInstructor(tenantId: string, branchId: string, coachId?: string | null, reader: Pick<DbTransaction, 'select'> = db) {
   if (!coachId) return true;
-  const [coach] = await db.select({ id: employees.id }).from(employees)
+  const [coach] = await reader.select({ id: employees.id }).from(employees)
     .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId)).where(activeCoach(tenantId, branchId, coachId));
   return !!coach;
 }
@@ -124,6 +124,9 @@ const CLASS_WITH_RELATIONS_SELECT = {
 };
 
 const CLASS_SCHEDULE_LIST_SELECT = {
+  instructorId: classSchedules.instructorId,
+  validFrom: classSchedules.validFrom,
+  validUntil: classSchedules.validUntil,
   id: classSchedules.id,
   dayOfWeek: classSchedules.dayOfWeek,
   startTime: classSchedules.startTime,
@@ -358,7 +361,8 @@ app.get('/:id/sessions', async (c) => {
   });
 });
 
-app.post('/schedules', zValidator('json', createScheduleSchema), async (c) => {
+const manage = requireRole('admin', 'manager');
+app.post('/schedules', manage, zValidator('json', createScheduleSchema), async (c) => {
   const data = c.req.valid('json');
 
   const [tenantBranchIds, [classItem]] = await Promise.all([
@@ -418,7 +422,38 @@ async function availableInstructor(tx: DbTransaction, tenantId: string, branchId
   return null;
 }
 
-const manage = requireRole('admin', 'manager');
+const schedulePatch = createScheduleSchema.omit({ classId: true, branchId: true }).partial()
+  .extend({ status: z.enum(['active', 'inactive']).optional() }).strict().refine(data => Object.keys(data).length > 0);
+
+app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string().uuid() })),
+  zValidator('json', schedulePatch), async c => {
+    const { id } = c.req.valid('param');
+    const data = c.req.valid('json');
+    const branchIds = await getStaffBranchIds(c);
+    return db.transaction(async tx => {
+      const [slot] = await tx.select(CLASS_SCHEDULE_RETURNING).from(classSchedules)
+        .innerJoin(classes, and(eq(classes.id, classSchedules.classId), eq(classes.branchId, classSchedules.branchId)))
+        .where(and(eq(classSchedules.id, id), inArray(classSchedules.branchId, branchIds))).for('no key update');
+      if (!slot) return c.json({ success: false, error: '找不到排程' }, 404);
+      const next = { ...slot, ...data };
+      if (next.startTime.slice(0, 5) >= next.endTime.slice(0, 5) ||
+        (next.validFrom && next.validUntil && next.validFrom > next.validUntil)) {
+        return c.json({ success: false, error: '排程時間或有效期間無效' }, 400);
+      }
+      if ((data.instructorId || data.status === 'active') && !await validInstructor(c.get('tenantId')!, slot.branchId, next.instructorId, tx)) {
+        return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
+      }
+      const [updated] = await tx.update(classSchedules).set({ ...data, updatedAt: new Date() })
+        .where(eq(classSchedules.id, id)).returning(CLASS_SCHEDULE_RETURNING);
+      return c.json({ success: true, data: updated });
+    }).catch((error: unknown) => {
+      if ((error as { cause?: { code?: string } }).cause?.code === '23505') {
+        return c.json({ success: false, error: '此時段已有每週排程' }, 409);
+      }
+      throw error;
+    });
+  });
+
 app.post('/:id/sessions', manage, zValidator('param', sessionParams.pick({ id: true })), zValidator('json', sessionInput), async c => {
   const { id } = c.req.valid('param');
   const input = c.req.valid('json');

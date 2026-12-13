@@ -147,3 +147,26 @@ test('manager adds and cancels a single class session', async ({ page }) => {
     await fixture.cleanup()
   }
 })
+
+test('manager edits and disables a weekly schedule without changing existing sessions', async ({ page }) => {
+  const fixture = await createStaffBookingSession(TEST_USERS.coach.email)
+  try {
+    await login(page, TEST_USERS.manager)
+    await goto(page, '/classes/' + fixture.course.id)
+    await page.getByRole('button', { name: '新增排程' }).click()
+    await page.getByRole('button', { name: '儲存排程' }).click()
+    await page.getByRole('button', { name: '修改', exact: true }).click()
+    await page.locator('.schedule-form input[type="time"]').first().fill('08:30')
+    await page.getByRole('button', { name: '儲存排程' }).click()
+    await expect(page.locator('.week')).toContainText('08:30')
+    await page.locator('.week').getByRole('button', { name: '停用' }).click()
+    await expect(page.locator('.week')).toContainText('已停用')
+    await page.reload()
+    await expect(page.locator('.week')).toContainText('已停用')
+    await expect(page.getByRole('button', { name: '換教練或取消場次' })).toHaveCount(1)
+    await page.locator('.week').getByRole('button', { name: '啟用' }).click()
+    await expect(page.locator('.week')).not.toContainText('已停用')
+  } finally {
+    await fixture.cleanup()
+  }
+})

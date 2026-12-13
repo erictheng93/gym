@@ -1,10 +1,11 @@
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { db, bookings, checkIns, classSessions, members, notifications, payments, ptSessions } from '../src/db/index.js';
+import { db, contracts, bookings, checkIns, classSessions, members, notifications, payments, ptSessions } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { createTestFixtures, cleanupTestFixtures, createAuthClient, getAuthToken, memberAuthRequest, TEST_TENANT_ID, TEST_BRANCH_ID,
   TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_CLASS_ID, TEST_SESSION_ID, TEST_EMPLOYEE_ID } from './helpers.js';
 
+const statusOf = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0]?.bookingStatus;
 let api: ReturnType<typeof createAuthClient>;
 beforeAll(async () => {
   await createTestFixtures();
@@ -53,7 +54,6 @@ it('full refund of the last contract cancels all future group bookings, promotes
 
   expect((await refund(100)).status).toBe(201);
   expect((await db.select().from(ptSessions).where(eq(ptSessions.id, futurePt!.id)))[0]?.status).toBe('BOOKED');
-  const statusOf = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0]?.bookingStatus;
   expect(await statusOf(confirmed)).toBe('CONFIRMED');
   expect(await statusOf(waitlisted)).toBe('WAITLIST');
 
@@ -94,4 +94,36 @@ it('full refund of the last contract cancels all future group bookings, promotes
   expect(entry.status).toBe(403);
   expect((await entry.json()).code).toBe('MEMBER_EXPIRED');
   expect(await db.select().from(checkIns).where(eq(checkIns.memberId, TEST_MEMBER_ID))).toHaveLength(0);
+});
+
+it.each(['SUSPENDED', 'BANNED'] as const)('cancels only the ended contract until the last one, preserving %s', async status => {
+  const [base] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+  const [owner] = await db.insert(members).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
+    memberCode: status, fullName: '限制會員', phone: status === 'BANNED' ? '0911234510' : '0911234511', joinDate: localToday(), status }).returning();
+  const passes = await db.insert(contracts).values(['ACTIVE', 'PAUSED'].map((state, index) => ({
+    ...base, id: crypto.randomUUID(), memberId: owner.id, contractNo: status + index, status: state as 'ACTIVE' | 'PAUSED',
+  }))).returning();
+  const dates = [5, 6, 7].map(n => addDays(localToday(), n + (status === 'BANNED' ? 5 : 0)));
+  const slots = await db.insert(classSessions).values(dates.map(sessionDate => ({ branchId: TEST_BRANCH_ID, classId: TEST_CLASS_ID,
+    sessionDate, startTime: '15:00', endTime: '16:00', maxCapacity: 3, currentCount: 1 }))).returning();
+  const reservations = await db.insert(bookings).values(slots.map((slot, i) => ({ sessionId: slot.id, memberId: owner.id,
+    contractId: passes[i]?.id ?? null, bookingStatus: 'CONFIRMED' as const }))).returning();
+  const pts = await db.insert(ptSessions).values(passes.map((pass, i) => ({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
+    contractId: pass.id, memberId: owner.id, coachId: TEST_EMPLOYEE_ID, bookedBy: 'COACH' as const,
+    sessionDate: dates[i], startTime: '13:00', endTime: '14:00' }))).returning();
+  const cancel = (index: number) => api.post('/api/contracts/' + passes[index].id + '/cancel', { reason: '終止' });
+  const ptStatus = async (i: number) => (await db.select().from(ptSessions).where(eq(ptSessions.id, pts[i].id)))[0].status;
+  expect((await cancel(0)).status).toBe(200);
+  expect(await statusOf(reservations[0].id)).toBe('CANCELLED');
+  expect(await ptStatus(0)).toBe('CANCELLED');
+  expect(await ptStatus(1)).toBe('BOOKED');
+  expect(await statusOf(reservations[1].id)).toBe('CONFIRMED');
+  expect(await statusOf(reservations[2].id)).toBe('CONFIRMED');
+  expect((await cancel(1)).status).toBe(200);
+  expect(await ptStatus(1)).toBe('CANCELLED');
+  for (const booking of reservations) {
+    expect(await statusOf(booking.id)).toBe('CANCELLED');
+    expect(await db.select().from(notifications).where(eq(notifications.referenceId, booking.id))).toHaveLength(1);
+  }
+  expect((await db.select().from(members).where(eq(members.id, owner.id)))[0].status).toBe(status);
 });

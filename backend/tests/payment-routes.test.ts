@@ -62,8 +62,8 @@ let chain: any;
 })();
 
 vi.mock('../src/services/booking.js', () => ({
-  prepareRefundBookings: vi.fn(),
-  cancelRefundBookings: vi.fn(),
+  prepareContractBookings: vi.fn(),
+  cancelContractBookings: vi.fn(),
 }));
 
 const mockTransaction = vi.fn();

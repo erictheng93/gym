@@ -51,6 +51,9 @@ export interface ApiClass {
 
 /** A weekly time slot (GET /api/classes/:id → schedules[]) */
 export interface ClassScheduleSlot {
+  instructorId?: string | null
+  validFrom?: string | null
+  validUntil?: string | null
   id: string
   /** 0 = Sunday … 6 = Saturday */
   dayOfWeek: number
@@ -207,12 +210,13 @@ export const useClasses = () => {
     }
   }
 
-  const createSchedule = async (input: ClassScheduleInput): Promise<ActionResult> => {
+  const saveSchedule = async (input: Partial<ClassScheduleInput> & { status?: 'active' | 'inactive' }, id?: string): Promise<ActionResult> => {
     try {
-      await apiFetch('/classes/schedules', { method: 'POST', body: input })
+      const path = '/classes/schedules' + (id ? '/' + id : '')
+      await apiFetch(path, { method: id ? 'PATCH' : 'POST', body: input })
       return { ok: true, data: undefined }
     } catch (error) {
-      return { ok: false, error: errorMessage(error, '新增排程失敗') }
+      return { ok: false, error: errorMessage(error, '儲存排程失敗') }
     }
   }
 
@@ -224,7 +228,8 @@ export const useClasses = () => {
     createClass,
     updateClass,
     fetchSessions,
-    createSchedule,
+    createSchedule: saveSchedule,
+    saveSchedule,
     async saveSessions(classId: string, body: object, sessionId?: string): Promise<ActionResult<{ count: number, skipped: SkippedSession[] }>> {
       try {
         const path = `/classes/${classId}/sessions` + (sessionId ? '/' + sessionId : '')

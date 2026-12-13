@@ -20,11 +20,12 @@ export const MANUAL_ACTIVATION_ERROR = '會員須有啟用中的合約才能設�
 export async function expireMemberIfNoContract(tx: DbTransaction, memberId: string) {
   // Serialize final cancellations on different contracts before checking what remains.
   const [member] = await tx.select({ tenantId: members.tenantId }).from(members)
-    .where(and(eq(members.id, memberId), notInArray(members.status, [...MANUALLY_LIFTED_STATUSES]))).for('update');
+    .where(eq(members.id, memberId)).for('update');
   if (!member) return;
   const [remaining] = await tx.select({ id: contracts.id }).from(contracts)
     .where(and(eq(contracts.memberId, memberId), inArray(contracts.status, ['ACTIVE', 'PAUSED']))).limit(1);
   if (remaining) return;
-  await tx.update(members).set({ status: 'EXPIRED', updatedAt: new Date() }).where(eq(members.id, memberId));
-  if (member.tenantId) await cancelFutureGroupBookings(tx, { tenantId: member.tenantId, memberId });
+  await tx.update(members).set({ status: 'EXPIRED', updatedAt: new Date() })
+    .where(and(eq(members.id, memberId), notInArray(members.status, [...MANUALLY_LIFTED_STATUSES])));
+  if (member.tenantId) await cancelFutureGroupBookings(tx, { tenantId: member.tenantId, memberId }, '已無有效合約');
 }
