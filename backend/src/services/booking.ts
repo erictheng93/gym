@@ -129,7 +129,9 @@ async function promoteWaitlist(tx: DbTransaction, session: {
   return { promoted, cancelled };
 }
 
-function openMemberBookings(tx: DbTransaction, tenantId: string, memberId: string) {
+// startedToo: contract cancellation and refund also reach a session in progress (decision 88);
+// expiry only reaches sessions that have not started, the contract covered the rest.
+function openMemberBookings(tx: DbTransaction, tenantId: string, memberId: string, startedToo = true) {
   return tx.select({ id: bookings.id, status: bookings.bookingStatus, contractId: bookings.contractId, sessionId: classSessions.id,
     branchId: classSessions.branchId, sessionDate: classSessions.sessionDate, startTime: classSessions.startTime })
     .from(bookings)
@@ -137,15 +139,17 @@ function openMemberBookings(tx: DbTransaction, tenantId: string, memberId: strin
     .innerJoin(branches, eq(branches.id, classSessions.branchId))
     .where(and(eq(bookings.memberId, memberId), eq(branches.tenantId, tenantId),
       inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST']), eq(classSessions.sessionStatus, 'SCHEDULED'),
-      sql`(${classSessions.sessionDate} + (${classSessions.endTime} < ${classSessions.startTime})::int + ${classSessions.endTime}) > (now() at time zone 'Asia/Taipei')`))
+      startedToo
+        ? sql`(${classSessions.sessionDate} + (${classSessions.endTime} < ${classSessions.startTime})::int + ${classSessions.endTime}) > (now() at time zone 'Asia/Taipei')`
+        : sql`(${classSessions.sessionDate} + ${classSessions.startTime}) > (now() at time zone 'Asia/Taipei')`))
     .orderBy(classSessions.id);
 }
 
-function openContractPt(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
+function openContractPt(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }, startedToo = true) {
   return tx.select({ id: ptSessions.id }).from(ptSessions).where(and(
     eq(ptSessions.tenantId, input.tenantId), eq(ptSessions.memberId, input.memberId),
     eq(ptSessions.contractId, input.contractId), eq(ptSessions.status, 'BOOKED'),
-    sql`(${ptSessions.sessionDate} + ${ptSessions.endTime}) > (now() at time zone 'Asia/Taipei')`,
+    sql`(${ptSessions.sessionDate} + ${startedToo ? ptSessions.endTime : ptSessions.startTime}) > (now() at time zone 'Asia/Taipei')`,
   )).orderBy(ptSessions.id);
 }
 
@@ -164,16 +168,18 @@ export async function prepareContractBookings(tx: DbTransaction, input: { tenant
     .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
 }
 
-export async function cancelContractBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }, reason = '合約已全額退款') {
-  for (const session of await openContractPt(tx, input)) {
+export async function cancelContractBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string },
+  reason = '合約已全額退款', startedToo = true) {
+  for (const session of await openContractPt(tx, input, startedToo)) {
     const result = await cancelPtSession(tx, session.id, { by: 'SYSTEM', reason, enforceDeadline: false });
     if (!result.ok) throw new Error(result.error);
   }
-  await cancelFutureGroupBookings(tx, input, reason);
+  await cancelFutureGroupBookings(tx, input, reason, startedToo);
 }
 
-export async function cancelFutureGroupBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId?: string }, reason = '會員資格已過期') {
-  const open = (await openMemberBookings(tx, input.tenantId, input.memberId)).filter(b => !input.contractId || b.contractId === input.contractId);
+export async function cancelFutureGroupBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId?: string },
+  reason = '會員資格已過期', startedToo = false) {
+  const open = (await openMemberBookings(tx, input.tenantId, input.memberId, startedToo)).filter(b => !input.contractId || b.contractId === input.contractId);
   for (const booking of open) {
     const result = await cancelBooking(tx, { branchIds: [booking.branchId], bookingId: booking.id,
       memberId: input.memberId, reason, waiveCancellationDeadline: true });
@@ -477,7 +483,8 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
     return { ok: false, status: 400, error: '只有本人已確認的預約才能簽到' } as const;
   }
   if (input.attended && booking) {
-    const historicalCorrection = booking.status === 'NO_SHOW' && !input.coachId && !input.scanningMemberId
+    // Staff and the session's own coach may correct a past no-show after the member expired (the coach check is above).
+    const historicalCorrection = booking.status === 'NO_SHOW' && !input.scanningMemberId
       && !!booking.contractId && session.sessionDate < today;
     const [active] = await tx.select({ id: members.id }).from(members).where(and(eq(members.id, booking.memberId),
       eq(members.tenantId, session.tenantId), historicalCorrection ? inArray(members.status, ['ACTIVE', 'EXPIRED']) : eq(members.status, 'ACTIVE')));
@@ -514,7 +521,7 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
   const charge = contract?.planType === 'COUNT_BASED';
   if (contract && !booking.deducted && (input.attended || charge)) {
     const coveredDate = contract.startDate <= session.sessionDate && session.sessionDate <= contract.endDate;
-    const expiredAfterClass = (booking.status === 'CONFIRMED' || (correction && !input.coachId))
+    const expiredAfterClass = (booking.status === 'CONFIRMED' || correction)
       && contract.status === 'EXPIRED' && session.sessionDate < today;
     if (!coveredDate || (contract.status !== 'ACTIVE' && !expiredAfterClass)) {
       return { ok: false, status: 400, code: 'CHARGE_UNAVAILABLE', error: '合約已失效，無法扣堂' } as const;
