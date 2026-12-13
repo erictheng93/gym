@@ -128,7 +128,7 @@ describe('login.vue', () => {
       const wrapper = mountLogin()
       await submitWith(wrapper, '  test@example.com  ', 'password123')
 
-      expect(mockLogin).toHaveBeenCalledWith('test@example.com', 'password123')
+      expect(mockLogin).toHaveBeenCalledWith('test@example.com', 'password123', undefined)
       expect(mockNavigateTo).toHaveBeenCalledWith('/', { replace: true })
       expect(banner(wrapper).exists()).toBe(false)
     })
@@ -141,6 +141,16 @@ describe('login.vue', () => {
       expect(banner(wrapper).text()).toContain('帳號或密碼錯誤')
       expect(wrapper.find('.login-card').classes()).toContain('shake')
       expect(mockNavigateTo).not.toHaveBeenCalled()
+    })
+
+    it('asks for a gym and retries with the supplied slug', async () => {
+      mockLogin.mockResolvedValueOnce({ success: false, code: 'TENANT_REQUIRED', error: '請先輸入場館代號' })
+      const wrapper = mountLogin()
+      await submitWith(wrapper, 'test@example.com', 'wrong')
+      await wrapper.get('#gym-slug').setValue('test-gym')
+      mockLogin.mockResolvedValueOnce({ success: true })
+      await submitWith(wrapper, 'test@example.com', 'password123')
+      expect(mockLogin).toHaveBeenLastCalledWith('test@example.com', 'password123', 'test-gym')
     })
 
     it('falls back to the generic error when login gives no message', async () => {

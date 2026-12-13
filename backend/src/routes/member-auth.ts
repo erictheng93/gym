@@ -191,8 +191,11 @@ app.post(
     const { email, account, phone, password, tenantSlug } = c.req.valid('json');
     const identifier = (account || phone || email || '').trim();
 
-    const isEmail = identifier.includes('@');
+    const source = getClientIp(c);
     const parsedPhone = contactPhoneSchema.safeParse(identifier);
+    const feedback = await loginFeedback(c, parsedPhone.success ? parsedPhone.data : identifier, source, tenantSlug);
+    if (feedback instanceof Response) return feedback;
+    const isEmail = identifier.includes('@');
     const memberCondition = isEmail
       ? eq(sql`lower(${members.email})`, identifier.toLowerCase())
       : parsedPhone.success
@@ -215,8 +218,6 @@ app.post(
       .limit(LOGIN_LOOKUP_LIMIT);
 
     c.set('auditLoginTarget', rows.length === 1 ? rows[0].member : undefined);
-    const source = getClientIp(c);
-    const feedback = loginFeedback(c, parsedPhone.success ? parsedPhone.data : identifier, source, tenantSlug);
     if (!rows.length) await verifyLoginPassword(c, 'member', null, password, null, source);
     const verified = [];
     // A throttled account is skipped, not checked, so it cannot block another account sharing the identifier.

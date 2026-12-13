@@ -19,6 +19,8 @@ const form = reactive({
   email: '',
   password: ''
 })
+const needsGym = ref(false)
+const gymSlug = ref('')
 const error = ref('')
 const isShaking = ref(false)
 const isDark = ref(false)
@@ -63,11 +65,12 @@ const handleSubmit = async () => {
   }
 
   try {
-    const result = await login(form.email.trim(), form.password.trim())
+    const result = await login(form.email.trim(), form.password.trim(), gymSlug.value || undefined)
 
     if (result.success) {
       await navigateTo(homePath.value, { replace: true })
     } else {
+      if (result.code === 'TENANT_REQUIRED') needsGym.value = true
       error.value = result.error || MESSAGES.AUTH.LOGIN_ERROR
       triggerShake()
     }
@@ -162,6 +165,10 @@ onBeforeUnmount(() => {
             </div>
           </Transition>
 
+          <div v-if="needsGym" class="field">
+            <label class="field__label" for="gym-slug">場館代號（平台管理員請填 @platform）</label>
+            <input id="gym-slug" v-model.trim="gymSlug" class="input" required maxlength="100" autocomplete="organization">
+          </div>
           <div class="field">
             <label class="field__label" for="email">{{ MESSAGES.FORM.EMAIL }}</label>
             <input

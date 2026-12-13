@@ -69,7 +69,7 @@ export const useAuthV2 = () => {
     return response.json()
   }
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string, tenantSlug?: string) => {
     isLoading.value = true
     try {
       interface LoginData {
@@ -87,7 +87,7 @@ export const useAuthV2 = () => {
 
       const response = await apiRequest<LoginData>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password, tenantSlug: config.public?.tenantSlug || undefined }),
+        body: JSON.stringify({ email, password, tenantSlug: config.public?.tenantSlug || tenantSlug || undefined }),
       })
 
       if (!response.success || !response.data) {
@@ -125,7 +125,7 @@ export const useAuthV2 = () => {
         redirectOnAuth: false
       })
       const errorMessage = error instanceof Error ? error.message : MESSAGES.AUTH.LOGIN_ERROR
-      return { success: false as const, error: errorMessage }
+      return { success: false as const, code: (error as { code?: string })?.code, error: errorMessage }
     } finally {
       isLoading.value = false
     }
