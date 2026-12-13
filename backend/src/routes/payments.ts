@@ -1,3 +1,4 @@
+import { expireMemberIfNoContract } from '../services/member-status.js';
 import { recordExport } from '../services/audit-context.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { isIsoDate, localToday } from '../utils/report-dates.js';
@@ -511,6 +512,7 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
         startDate: today, endDate: today, daysAffected: 0, createdByEmployee: user.employeeId,
       });
       await cancelRefundBookings(tx, { tenantId, memberId: data.memberId, contractId });
+      await expireMemberIfNoContract(tx, data.memberId);
     }
     if (data.paymentType === 'INCOME' && totals && toCents(totals.paidAmount) > toCents(totals.totalAmount)) {
       // The stored balance can lag the ledger on older contracts. Roll back both writes.

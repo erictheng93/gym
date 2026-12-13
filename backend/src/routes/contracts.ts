@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, ptSessions, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
 import { eq, and, or, desc, asc, sql, inArray, notInArray, ilike, gte, isNull } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { activateMemberForContract } from '../services/member-status.js';
+import { activateMemberForContract, expireMemberIfNoContract } from '../services/member-status.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
@@ -698,12 +698,10 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
   const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
-    if (data.refund) {
-      const [target] = await tx.select({ memberId: contracts.memberId }).from(contracts)
-        .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
-      if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
-      await prepareRefundBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
-    }
+    const [target] = await tx.select({ memberId: contracts.memberId }).from(contracts)
+      .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
+    if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
+    await prepareRefundBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
     const contract = await lockContract(tx, id, tenantId, branchIds);
     if (!contract) {
       return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
@@ -756,6 +754,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
       .set({ status: 'CANCELLED', updatedAt: new Date() })
       .where(eq(contracts.id, id))
       .returning(CONTRACT_RETURNING);
+    if (contract.status !== 'DRAFT') await expireMemberIfNoContract(tx, contract.memberId);
     return { ok: true as const, contract: updated!, refund: refund ?? null };
   });
 
@@ -833,7 +832,7 @@ app.post('/:id/extend', zValidator('json', extendContractSchema), async (c) => {
 // POST /api/contracts/:id/transfer - Transfer an ACTIVE contract to another member
 // -----------------------------------------------------------------------------
 // Product decision 2 / PRD FR-CON-003 (轉讓: end_date 不變). Manager and above.
-// In ONE transaction, contract row locked first (same lock order as cancel):
+// In ONE transaction, booking rows locked before the contract (same lock order as cancel):
 //   1. ACTIVE only, plan.allowTransfer, not past its end date;
 //   2. recipient in this tenant, not the same member, not BANNED / SUSPENDED;
 //   3. original -> TRANSFERRED;
@@ -843,8 +842,8 @@ app.post('/:id/extend', zValidator('json', extendContractSchema), async (c) => {
 //   5. a TRANSFER log on both contracts (original/target member ids);
 //   6. the optional fee is a COMPLETED INCOME payment on the NEW contract, then
 //      recalculateContractPayment (the new contract owes 0, so it reads PAID);
-//   7. the recipient member becomes ACTIVE (as on activation). The original
-//      member's status is left alone, as on cancel (they may hold other contracts).
+//   7. the recipient member becomes ACTIVE (as on activation). The original member expires
+//      if no ACTIVE or PAUSED contract remains, unless suspended or banned.
 // Any failure rolls all of it back.
 
 /** Bookings that still hold a seat or waitlist place on an upcoming session; WAITLIST first (see transfer). */
@@ -897,6 +896,10 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
   const today = localToday();
 
   const outcome = await db.transaction(async (tx) => {
+    const [target] = await tx.select({ memberId: contracts.memberId }).from(contracts)
+      .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
+    if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
+    await prepareRefundBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
     // Booking paths lock the session before the contract, so lock the sessions of this
     // contract's open bookings first; taking the contract first would deadlock with them.
     const sessionIds = [...new Set((await openBookings(tx, id, today)).map(b => b.sessionId))].sort();
@@ -1059,6 +1062,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
 
     const summary = await recalculateContractPayment(tx, created!.id, tenantId);
 
+    await expireMemberIfNoContract(tx, original.memberId);
     await activateMemberForContract(tx, recipient.id);
 
     return {

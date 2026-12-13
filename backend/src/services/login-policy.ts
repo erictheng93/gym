@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { verify } from '@node-rs/argon2';
 import { z } from 'zod';
 import { eq, lt, sql } from 'drizzle-orm';
-import { db, loginFailures } from '../db/index.js';
+import { resolvedLoginLimit } from '../middleware/rate-limiter.js';
+import type { Context } from 'hono';
+import { db, loginFailures, tenants } from '../db/index.js';
 import { getSystemSettings, readSystemSettings } from './system-settings.js';
 
 export async function securitySettings(tenantId: string | null | undefined) {
@@ -26,9 +28,14 @@ export const loginFailureMessage = '帳號或密碼錯誤。若已多次嘗試�
 const dummyHash = '$argon2id$v=19$m=19456,t=2,p=1$fIe4UY/d1dYVWxrORzVVaQ$mwfTZ3s0+IlUoUBeEsNLFkZgmfhuBZ18CNbcDAnvXAw';
 
 export async function verifyLoginPassword(
-  kind: 'user' | 'member', credential: { id: string; passwordHash: string | null } | null,
+  c: Context, kind: 'user' | 'member', credential: { id: string; passwordHash: string | null } | null,
   password: string, tenantId: string | null, source: string,
 ) {
+  // Enforce the shared credential budget without exposing it through a 429 or its headers.
+  if (credential && resolvedLoginLimit(c, kind, credential.id)) {
+    c.header('Retry-After', undefined);
+    credential = null;
+  }
   const passwordHash = credential?.passwordHash;
   if (!credential || !passwordHash) {
     await verify(dummyHash, password);
@@ -37,16 +44,44 @@ export async function verifyLoginPassword(
 
   // A password rotation (including an admin reset) invalidates every old source lock.
   const sourceKey = createHash('sha256').update(JSON.stringify([kind, credential.id, credential.passwordHash, source])).digest('hex');
-  const policy = await securitySettings(tenantId);
+  const result = await trackFailures(sourceKey, await securitySettings(tenantId), {
+    password, passwordHash,
+    userId: kind === 'user' ? credential.id : null,
+    memberCredentialId: kind === 'member' ? credential.id : null,
+  });
+  return result === true;
+}
+
+// Count the submitted identifier once per response, independently of credential aliases,
+// password rotations, and the number of gyms matching an unscoped email.
+export function loginFeedback(c: Context, identifier: string, source: string, tenantSlug?: string) {
+  const key = createHash('sha256').update(JSON.stringify(['feedback', c.req.path, tenantSlug,
+    identifier.trim().toLowerCase(), source])).digest('hex');
+  return {
+    clear: () => db.transaction(tx => tx.delete(loginFailures).where(eq(loginFailures.sourceKey, key))),
+    async failed() {
+      const [tenant] = tenantSlug ? await db.select({ settings: tenants.settings }).from(tenants)
+        .where(eq(tenants.slug, tenantSlug)).limit(1) : [];
+      const until = await trackFailures(key, readSystemSettings(tenant?.settings).securitySettings);
+      const retrySeconds = until instanceof Date ? Math.max(1, Math.ceil((until.getTime() - Date.now()) / 1000)) : undefined;
+      if (retrySeconds) c.header('Retry-After', String(retrySeconds));
+      const message = retrySeconds ? `登入已暫時鎖定，請於 ${retrySeconds} 秒後再試。` : loginFailureMessage;
+      return c.json({ success: false, code: 'INVALID_CREDENTIALS', error: message, message, retrySeconds }, 401);
+    },
+  };
+}
+
+async function trackFailures(sourceKey: string, policy: Awaited<ReturnType<typeof securitySettings>>,
+  credential?: { password: string; passwordHash: string; userId: string | null; memberCredentialId: string | null }) {
   return db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${sourceKey}, 0))`);
     const [row] = await tx.select().from(loginFailures).where(eq(loginFailures.sourceKey, sourceKey));
     const now = Date.now();
     if (row?.lockedUntil && row.lockedUntil.getTime() > now) {
-      await verify(dummyHash, password);
-      return false;
+      if (credential) await verify(dummyHash, credential.password);
+      return row.lockedUntil;
     }
-    if (await verify(passwordHash, password)) {
+    if (credential && await verify(credential.passwordHash, credential.password)) {
       if (row) await tx.delete(loginFailures).where(eq(loginFailures.sourceKey, sourceKey));
       return true;
     }
@@ -55,10 +90,9 @@ export async function verifyLoginPassword(
     const expiresAt = lockedUntil ?? new Date(now + 24 * 60 * 60_000);
     await tx.delete(loginFailures).where(lt(loginFailures.expiresAt, new Date(now)));
     await tx.insert(loginFailures).values({
-      sourceKey, userId: kind === 'user' ? credential.id : null,
-      memberCredentialId: kind === 'member' ? credential.id : null,
+      sourceKey, userId: credential?.userId, memberCredentialId: credential?.memberCredentialId,
       attempts, lockedUntil, expiresAt,
     }).onConflictDoUpdate({ target: loginFailures.sourceKey, set: { attempts, lockedUntil, expiresAt } });
-    return false;
+    return lockedUntil;
   });
 }

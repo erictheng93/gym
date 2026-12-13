@@ -37,9 +37,10 @@ function personalLeaveDeduction(baseSalary: number, leaveDays: Record<string, nu
   return Math.round(baseSalary * (leaveDays?.personal ?? 0) / PERSONAL_LEAVE_DAILY_DIVISOR);
 }
 
-// On recalculation: (new personal days - recorded personal days) at the record's own daily rate
-const personalLeaveDeltaSql = sql`round((coalesce((excluded.leave_days->>'personal')::numeric, 0)
-  - coalesce((${salaryRecords.leaveDays}->>'personal')::numeric, 0)) * ${salaryRecords.baseSalary} / ${sql.raw(String(PERSONAL_LEAVE_DAILY_DIVISOR))})`;
+// Round each cumulative amount before subtracting, so repeated runs match a single run.
+const leaveRate = sql`${salaryRecords.baseSalary} / ${sql.raw(String(PERSONAL_LEAVE_DAILY_DIVISOR))}`;
+const personalLeaveDeltaSql = sql`round(coalesce((excluded.leave_days->>'personal')::numeric, 0) * ${leaveRate})
+  - round(coalesce((${salaryRecords.leaveDays}->>'personal')::numeric, 0) * ${leaveRate})`;
 
 function payrollWindow() {
   const today = localToday();
@@ -384,7 +385,8 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     const owned = await db
       .select(EMPLOYEE_ID_SELECT)
       .from(employees)
-      .where(and(inArray(employees.id, requestedIds), inArray(employees.branchId, branchIds)));
+      .where(and(inArray(employees.id, requestedIds), inArray(employees.branchId, branchIds),
+        cap === null ? undefined : notInArray(employees.id, employeesAboveLevel(cap))));
     if (owned.length !== requestedIds.length) {
       return c.json({ success: false, error: '無效的員工' }, c.get('user')!.role === 'manager' ? 404 : 400);
     }
@@ -444,7 +446,7 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
         leaveDays: sql`excluded.leave_days`, updatedAt: new Date(),
         // Leave approved since the last run: shift only the personal-leave part, keeping manual adjustments
         deductions: sql`${salaryRecords.deductions} + ${personalLeaveDeltaSql}`,
-        netSalary: sql`${salaryRecords.netSalary} - ${personalLeaveDeltaSql}`,
+        netSalary: sql`${salaryRecords.netSalary} - (${personalLeaveDeltaSql})`,
       },
       setWhere: and(eq(salaryRecords.status, 'PENDING'), salaryScope),
     }).returning(SALARY_RECORD_ID_SELECT);

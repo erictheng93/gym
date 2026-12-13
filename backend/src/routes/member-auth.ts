@@ -1,6 +1,6 @@
 import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
-import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword, securitySettings } from '../services/login-policy.js';
-import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
+import { loginFeedback, newPasswordSchema, passwordLengthError, verifyLoginPassword, securitySettings } from '../services/login-policy.js';
+import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { contactPhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
@@ -215,24 +215,17 @@ app.post(
       .limit(LOGIN_LOOKUP_LIMIT);
 
     c.set('auditLoginTarget', rows.length === 1 ? rows[0].member : undefined);
-    const invalidCredentials = () => c.json({
-      success: false,
-      error: loginFailureMessage,
-      code: 'INVALID_CREDENTIALS',
-    }, 401);
-
     const source = getClientIp(c);
-    if (!rows.length) await verifyLoginPassword('member', null, password, null, source);
+    const feedback = loginFeedback(c, parsedPhone.success ? parsedPhone.data : identifier, source, tenantSlug);
+    if (!rows.length) await verifyLoginPassword(c, 'member', null, password, null, source);
     const verified = [];
     // A throttled account is skipped, not checked, so it cannot block another account sharing the identifier.
-    let limited: Response | undefined;
     for (const row of rows) {
-      const throttled = row.credentials && resolvedLoginLimit(c, 'member', row.credentials.id);
-      if (throttled) { limited = throttled; continue; }
-      const result = await verifyLoginPassword('member', row.credentials, password, row.member.tenantId, source);
+      const result = await verifyLoginPassword(c, 'member', row.credentials, password, row.member.tenantId, source);
       if (result && row.credentials) verified.push({ ...row, credentials: row.credentials });
     }
-    if (!verified.length) return limited ?? invalidCredentials();
+    if (!verified.length) return feedback.failed();
+    await feedback.clear();
     // A throttled account is not a candidate: with one verified match the user signs in to it.
     if (verified.length !== 1) return c.json({ success: false, error: '請從所屬場館登入', code: 'MULTIPLE_ACCOUNTS' }, 409);
     const [{ member, credentials, branch }] = verified;

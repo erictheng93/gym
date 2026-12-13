@@ -17,6 +17,7 @@ export interface PerformanceReview {
     branch?: { name: string }
   }
   reviewer_id: string | null
+  created_by_me?: boolean
   reviewer?: {
     id: string
     full_name: string

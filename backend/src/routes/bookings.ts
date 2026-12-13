@@ -25,6 +25,7 @@ const BOOKING_SELECT = {
   cancelledAt: bookings.cancelledAt,
   cancelReason: bookings.cancelReason,
   attendedAt: bookings.attendedAt,
+  attendanceMethod: bookings.attendanceMethod,
   countDeducted: bookings.countDeducted,
   overrideReason: bookings.overrideReason,
   overrideBy: bookings.overrideBy,

@@ -126,7 +126,10 @@ app.get('/', async c => {
     q.to?.length === 10 ? sql`created_at < ${end}::timestamptz` : sql`created_at <= ${end}::timestamptz`)!;
   // Apply the cursor only to candidate rows. Later changes still count in an older operation.
   const position = cursor ? sql`(v.created_at,v.op) < (${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql`true`;
-  const rows = await summaries(db, period, c.get('tenantId')!, and(...filters), position, q.limit + 1);
+  const rows = await db.transaction(async tx => {
+    await tx.execute(sql`set local statement_timeout = '5s'`);
+    return summaries(tx, period, c.get('tenantId')!, and(...filters), position, q.limit + 1);
+  });
   const data = rows.slice(0, q.limit);
   const last = data.at(-1);
   return c.json({
@@ -137,8 +140,9 @@ app.get('/', async c => {
 
 type Change = typeof auditLogs.$inferSelect;
 // Older immutable snapshots can predate a table's current redaction policy.
-function redactSnapshot(change: Change): Change {
-  const fields = AUDITED_TABLES[change.resourceType]?.redact ?? [];
+function redactSnapshot(change: Change, manager: boolean): Change {
+  const fields = [...(AUDITED_TABLES[change.resourceType]?.redact ?? [])];
+  if (manager && change.resourceType === 'employees') fields.push('basic_salary', 'basicSalary');
   if (!fields.length) return change;
   const metadata = change.metadata as { redacted?: string[] } | null;
   const redacted = new Set(metadata?.redacted);
@@ -162,7 +166,7 @@ async function readOperation(tx: DbTransaction, id: string, tenant: string, scop
   const [operation] = await summaries(tx, visible, tenant, undefined, sql`true`, 1);
   if (!operation) throw new RevertError(404, '找不到操作紀錄');
   const records = await tx.select().from(auditLogs).where(visible).orderBy(auditLogs.createdAt, sql`ctid`);
-  const changes = records.map(redactSnapshot);
+  const changes = records.map(row => redactSnapshot(row, manager));
   const [hidden] = await tx.select({ id: auditLogs.id }).from(auditLogs)
     .where(and(sameOperation, sql`(${scope}) is not true`)).limit(1);
   const state = await currentRevertState(tx, changes, tenant, lock);

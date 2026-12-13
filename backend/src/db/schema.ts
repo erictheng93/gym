@@ -527,6 +527,7 @@ export const bookings = pgTable('bookings', {
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   cancelReason: text('cancel_reason'),
   attendedAt: timestamp('attended_at', { withTimezone: true }),
+  attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL'>(),
   countDeducted: boolean('count_deducted').default(false),
   deductedCounts: integer('deducted_counts'),
   // Set only when a manager+ booked the member without a valid contract (trial / make-up class).
@@ -1750,6 +1751,8 @@ export const REVIEW_STATUS = ['DRAFT', 'SUBMITTED', 'REVIEWED', 'APPROVED'] as c
 export const performanceReviews = pgTable('performance_reviews', {
   id: uuid('id').primaryKey().defaultRandom(),
   employeeId: uuid('employee_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+  creatorUserId: uuid('creator_user_id'),
+  creatorEmployeeId: uuid('creator_employee_id'),
   reviewerId: uuid('reviewer_id').references(() => employees.id),
   reviewPeriod: varchar('review_period', { length: 20 }).notNull(), // e.g., "2024-Q1"
   reviewType: varchar('review_type', { length: 20 }).default('MONTHLY'), // MONTHLY, QUARTERLY, ANNUAL

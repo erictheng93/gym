@@ -1,7 +1,7 @@
 import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
-import { loginFailureMessage, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
+import { loginFeedback, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
 import { isCoachStaffAccount } from '../middleware/auth.js';
-import { accountLoginLimiter, resolvedLoginLimit } from '../middleware/rate-limiter.js';
+import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
@@ -84,20 +84,19 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema),
     .where(and(eq(users.email, email.toLowerCase()), eq(users.isActive, true), tenantSlug ? eq(tenants.slug, tenantSlug) : undefined))
     .limit(11);
   c.set('auditLoginTarget', candidates.length === 1 ? candidates[0] : undefined);
-  const invalid = () => c.json({ success: false, error: loginFailureMessage }, 401);
-  if (candidates.length > 10) return invalid();
   const source = getClientIp(c);
-  if (!candidates.length) await verifyLoginPassword('user', null, password, null, source);
+  const feedback = loginFeedback(c, email, source, tenantSlug);
+  if (!candidates.length || candidates.length > 10) {
+    await verifyLoginPassword(c, 'user', null, password, null, source);
+    return feedback.failed();
+  }
   const verified = [];
   // A throttled account is skipped, not checked, so it cannot block another account sharing the email.
-  let limited: Response | undefined;
   for (const candidate of candidates) {
-    const throttled = resolvedLoginLimit(c, 'user', candidate.id);
-    if (throttled) { limited = throttled; continue; }
-    const result = await verifyLoginPassword('user', candidate, password, candidate.tenantId, source);
-    if (result) verified.push(candidate);
+    if (await verifyLoginPassword(c, 'user', candidate, password, candidate.tenantId, source)) verified.push(candidate);
   }
-  if (!verified.length) return limited ?? invalid();
+  if (!verified.length) return feedback.failed();
+  await feedback.clear();
   // A throttled account is not a candidate: with one verified match the user signs in to it.
   if (verified.length !== 1) return c.json({ success: false, error: '請從所屬場館登入', code: 'MULTIPLE_ACCOUNTS' }, 409);
   const [user] = verified;

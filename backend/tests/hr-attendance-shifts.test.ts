@@ -450,6 +450,7 @@ describe('HR attendance, shifts and payroll roles', () => {
       try {
         const list = await (await send(managerToken, '/api/payroll/salary-records?limit=100')).json();
         expect(list.data.map((row: { employee_id: string }) => row.employee_id)).not.toContain(bossId);
+        expect((await send(managerToken, '/api/payroll/generate', 'POST', { period: localToday().slice(0, 7), employee_ids: [bossId] })).status).toBe(404);
         expect((await send(managerToken, `/api/payroll/salary-records/${record.id}`)).status).toBe(404);
         expect((await send(managerToken, `/api/payroll/salary-records/${record.id}/approve`, 'POST')).status).toBe(404);
         expect(await (await send(managerToken, '/api/payroll/export')).text()).not.toContain('Boss Payee');
@@ -467,7 +468,7 @@ describe('HR attendance, shifts and payroll roles', () => {
       const period = localToday().slice(0, 7);
       const employeeId = randomUUID();
       await db.insert(employees).values({
-        id: employeeId, fullName: 'Leave Taker', employeeCode: 'EMPF97', branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, basicSalary: '30000',
+        id: employeeId, fullName: 'Leave Taker', employeeCode: 'EMPF97', branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, basicSalary: '31000',
         status: 'ACTIVE', employmentType: 'FULL_TIME', hireDate: '2020-01-01', tenantId: TEST_TENANT_ID,
       });
       const leave = (type: 'PERSONAL' | 'SICK', from: string, to: string, isHalfDay = false) => db.insert(leaveRequests).values({
@@ -476,16 +477,27 @@ describe('HR attendance, shifts and payroll roles', () => {
       });
       const recordOf = async () => (await db.select().from(salaryRecords).where(eq(salaryRecords.employeeId, employeeId)))[0]!;
       try {
-        await leave('PERSONAL', '02', '03');
+        await leave('PERSONAL', '02', '02');
+        const generate = () => send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] });
+        expect((await generate()).status).toBe(200);
+        expect((await recordOf()).deductions).toBe('1033.00');
+        await leave('PERSONAL', '03', '03');
         await leave('SICK', '05', '05');
         expect((await send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] })).status).toBe(200);
-        expect(await recordOf()).toMatchObject({ deductions: '2000.00', netSalary: '28000.00' });
+        expect(await recordOf()).toMatchObject({ deductions: '2067.00', netSalary: '28933.00' });
 
-        // A manual adjustment survives; a half personal day approved later adds 500
-        await db.update(salaryRecords).set({ deductions: '2100', netSalary: '27900' }).where(eq(salaryRecords.employeeId, employeeId));
+        // A manual adjustment survives; a half personal day approved later adds 516
+        await db.update(salaryRecords).set({ deductions: '2167', netSalary: '28833' }).where(eq(salaryRecords.employeeId, employeeId));
         await leave('PERSONAL', '08', '08', true);
         expect((await send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] })).status).toBe(200);
-        expect(await recordOf()).toMatchObject({ deductions: '2600.00', netSalary: '27400.00' });
+        expect(await recordOf()).toMatchObject({ deductions: '2683.00', netSalary: '28317.00' });
+        for (const status of ['APPROVED', 'PAID'] as const) {
+          await db.update(salaryRecords).set({ status }).where(eq(salaryRecords.employeeId, employeeId));
+          const day = status === 'APPROVED' ? '09' : '10';
+          await leave('PERSONAL', day, day);
+          expect((await generate()).status).toBe(200);
+          expect(await recordOf()).toMatchObject({ deductions: '2683.00', netSalary: '28317.00' });
+        }
       } finally {
         await db.delete(salaryRecords).where(eq(salaryRecords.employeeId, employeeId));
         await db.delete(leaveRequests).where(eq(leaveRequests.employeeId, employeeId));

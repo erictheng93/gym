@@ -280,8 +280,8 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
         expect(res.status).toBe(200);
         expect((await res.json()).data.member.id).toBe(SHARED_B_ID);
 
-        // Nothing else verifies: the throttled account's 429 is reported
-        expect((await login({ email: SHARED_EMAIL, password: 'NotThePassword1' })).status).toBe(429);
+        // No match: do not disclose per-account throttling.
+        expect((await login({ email: SHARED_EMAIL, password: 'NotThePassword1' })).status).toBe(401);
 
         const b = await login({ email: SHARED_EMAIL, password: PASSWORD_B, tenantSlug: 'other-gym' });
         expect(b.status).toBe(200);

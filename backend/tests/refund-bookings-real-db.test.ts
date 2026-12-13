@@ -16,7 +16,7 @@ afterAll(async () => {
   await cleanupTestFixtures();
 });
 
-it('full refund cancels only reservations made under that contract, promotes the waitlist and stops new bookings and entry', async () => {
+it('full refund of the last contract cancels all future group bookings, promotes the waitlist and stops new bookings and entry', async () => {
   const identity = { tenantId: TEST_TENANT_ID, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, contractId: TEST_CONTRACT_ID };
   await db.insert(payments).values({ ...identity, amount: '1000', paymentMethod: 'CASH', type: 'INCOME', status: 'COMPLETED' });
   const refund = (amount: number) => api.post('/api/payments', { memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID,
@@ -46,7 +46,7 @@ it('full refund cancels only reservations made under that contract, promotes the
   const confirmed = await reserve(TEST_SESSION_ID, TEST_MEMBER_ID, false, 'CONFIRMED');
   const promoted = await reserve(TEST_SESSION_ID, other!.id, true, 'WAITLIST');
   const otherSeat = await reserve(queued!.id, other!.id, true, 'CONFIRMED');
-  // Decision 44: a reservation made without the refunded contract survives the refund.
+  // Decision 73: the override survives a partial refund but ends with membership.
   const waitlisted = await reserve(queued!.id, TEST_MEMBER_ID, true, 'WAITLIST');
   const [history] = await db.insert(bookings).values({ sessionId: past!.id, memberId: TEST_MEMBER_ID,
     contractId: TEST_CONTRACT_ID, bookingStatus: 'CONFIRMED' }).returning();
@@ -62,12 +62,12 @@ it('full refund cancels only reservations made under that contract, promotes the
   expect([201, 400]).toContain(concurrentBooking.status);
   if (concurrentBooking.status === 201) expect(await statusOf((await concurrentBooking.json()).data.id)).toBe('CANCELLED');
   expect(await statusOf(confirmed)).toBe('CANCELLED');
-  expect(await statusOf(waitlisted)).toBe('WAITLIST');
+  expect(await statusOf(waitlisted)).toBe('CANCELLED');
   expect(await statusOf(promoted)).toBe('CONFIRMED');
   expect(await statusOf(otherSeat)).toBe('CONFIRMED');
   expect(await statusOf(history!.id)).toBe('CONFIRMED');
   for (const row of await db.select().from(classSessions).where(inArray(classSessions.id, [TEST_SESSION_ID, queued!.id]))) {
-    expect(row).toMatchObject({ currentCount: 1, waitlistCount: row.id === queued!.id ? 1 : 0 });
+    expect(row).toMatchObject({ currentCount: 1, waitlistCount: 0 });
   }
 
   expect((await db.select().from(ptSessions).where(eq(ptSessions.id, futurePt!.id)))[0])
@@ -76,8 +76,8 @@ it('full refund cancels only reservations made under that contract, promotes the
   const ptNotices = await db.select().from(notifications).where(eq(notifications.referenceId, futurePt!.id));
   expect(ptNotices.map(n => n.targetMemberId ?? n.targetEmployeeId).sort()).toEqual([TEST_MEMBER_ID, TEST_EMPLOYEE_ID].sort());
   const notices = await db.select().from(notifications).where(inArray(notifications.referenceId, [confirmed, waitlisted, promoted]));
-  expect(notices).toHaveLength(2);
-  for (const id of [confirmed]) expect(notices).toContainEqual(expect.objectContaining({
+  expect(notices).toHaveLength(3);
+  for (const id of [confirmed, waitlisted]) expect(notices).toContainEqual(expect.objectContaining({
     referenceId: id, tenantId: TEST_TENANT_ID, targetMemberId: TEST_MEMBER_ID, notificationType: 'booking_cancelled',
   }));
   expect(notices).toContainEqual(expect.objectContaining({ referenceId: promoted, targetMemberId: other!.id, notificationType: 'waitlist_promoted' }));
@@ -85,13 +85,13 @@ it('full refund cancels only reservations made under that contract, promotes the
   expect(inbox.status).toBe(200);
   const visible = (await inbox.json()).data.notifications.map((notice: { reference: { id: string } | null }) => notice.reference?.id);
   expect(visible).toContain(confirmed);
-  expect(visible).not.toContain(waitlisted);
+  expect(visible).toContain(waitlisted);
   expect(visible).not.toContain(promoted);
   const deniedBooking = await book(racing!.id);
   expect(deniedBooking.status).toBe(400);
-  expect((await deniedBooking.json()).code).toBe('NO_VALID_CONTRACT');
+  expect((await deniedBooking.json()).error).toBe('會員不存在或狀態無效');
   const entry = await api.post('/api/check-ins', { memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, contractId: TEST_CONTRACT_ID });
-  expect(entry.status).toBe(400);
-  expect((await entry.json()).code).toBe('NO_ACTIVE_CONTRACT');
+  expect(entry.status).toBe(403);
+  expect((await entry.json()).code).toBe('MEMBER_EXPIRED');
   expect(await db.select().from(checkIns).where(eq(checkIns.memberId, TEST_MEMBER_ID))).toHaveLength(0);
 });

@@ -12,6 +12,7 @@ export const coachSessionSchema = z.object({
     member_name: z.string(),
     member_code: z.string(),
     booking_status: z.string().nullable(),
+    attendance_method: z.enum(['QR', 'MANUAL']).nullish(),
   })),
 });
 

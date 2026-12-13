@@ -8,7 +8,6 @@ import {
   getAuthToken,
   TEST_BRANCH_ID,
   TEST_CLASS_ID,
-  TEST_EMPLOYEE_ID,
 } from './helpers.js';
 
 describe('Classes API', () => {
@@ -235,7 +234,7 @@ describe('Classes API', () => {
         body: JSON.stringify({
           classId: TEST_CLASS_ID,
           branchId: TEST_BRANCH_ID,
-          instructorId: TEST_EMPLOYEE_ID,
+          instructorId: null,
           dayOfWeek: 1,
           startTime: '09:00',
           endTime: '10:00',

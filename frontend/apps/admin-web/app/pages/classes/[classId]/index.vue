@@ -5,8 +5,10 @@ const SESSION_STATUS_LABELS: Record<string, string> = { SCHEDULED: '已排定', 
 
 <script setup lang="ts">
 /**
- * 課程詳情：基本資料、週排程（POST /api/classes/schedules）、未來 14 天場次與預約
+ * 課程詳情、週排程、場次與預約
  */
+import { useStoreManager } from '~/composables/useStoreManager'
+import { taipeiDate } from '@gym-nexus/shared/utils'
 import { PAGES } from '~/constants'
 import { getDifficultyBadge } from '@gym-nexus/shared'
 import { getCategoryLabel, type ApiClassDetail, type ApiClassSession } from '~/composables/useClasses'
@@ -19,7 +21,19 @@ definePageMeta({
 
 const route = useRoute()
 const toast = useToast()
-const { getClass, fetchSessions, createSchedule } = useClasses()
+const { getClass, fetchSessions, createSchedule, saveSessions } = useClasses()
+const { isStoreManager } = useStoreManager()
+const { fetchAllEmployees } = useEmployees()
+const coaches = ref<Array<{ id: string; fullName: string }>>([])
+const weeks = ref(4)
+const skipped = ref<import('~/composables/useClasses').SkippedSession[]>([])
+const single = ref({ sessionDate: '', startTime: '09:00', endTime: '10:00', room: '', instructorId: '' })
+const editing = ref('')
+const replacement = ref('')
+const cancelReason = ref('')
+const busy = ref(false)
+const today = taipeiDate.format(new Date())
+const endDate = ref(taipeiDate.format(new Date(Date.now() + 83 * 86400000)))
 
 const classId = computed(() => String(route.params.classId))
 const classItem = ref<ApiClassDetail | null>(null)
@@ -28,7 +42,7 @@ const isLoading = ref(true)
 const bookingSessionId = ref<string | null>(null)
 
 const load = async () => {
-  const [detail, list] = await Promise.all([getClass(classId.value), fetchSessions(classId.value)])
+  const [detail, list] = await Promise.all([getClass(classId.value), fetchSessions(classId.value, today, endDate.value)])
   classItem.value = detail
   sessions.value = list
 }
@@ -36,6 +50,9 @@ const load = async () => {
 onMounted(async () => {
   await load()
   isLoading.value = false
+  if (isStoreManager.value) {
+    coaches.value = (await fetchAllEmployees()).filter(e => e.branchId === classItem.value?.branchId && ['COACH', 'SRCOACH'].includes(e.jobTitle?.code ?? ''))
+  }
 })
 
 // --- Add weekly schedule -----------------------------------------------------
@@ -95,7 +112,29 @@ const fillPercent = (session: ApiClassSession) =>
 
 const onBooked = async () => {
   bookingSessionId.value = null
-  sessions.value = await fetchSessions(classId.value)
+  sessions.value = await fetchSessions(classId.value, today, endDate.value)
+}
+
+function toggleManagement(id: string) {
+  editing.value = editing.value === id ? '' : id
+  replacement.value = ''
+  cancelReason.value = ''
+}
+
+async function save(body: object, sessionId?: string) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const result = await saveSessions(classId.value, body, sessionId)
+    if (!result.ok) return toast.error(result.error)
+    if ('sessionDate' in body && single.value.sessionDate > endDate.value) endDate.value = single.value.sessionDate
+    if ('weeks' in body) skipped.value = result.data.skipped
+    toast.success(sessionId ? '已更新場次' : result.data.count ? `已新增 ${result.data.count} 場` : '沒有新增場次')
+    editing.value = ''
+    await onBooked()
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
@@ -130,7 +169,7 @@ const onBooked = async () => {
         </div>
         <div class="page-header__actions">
           <NuxtLink to="/classes/bookings" class="btn btn-tinted-gray">{{ PAGES.CLASS_BOOKINGS.TITLE }}</NuxtLink>
-          <NuxtLink :to="`/classes/${classItem.id}/edit`" class="btn btn-primary">編輯課程</NuxtLink>
+          <NuxtLink v-if="isStoreManager" :to="`/classes/${classItem.id}/edit`" class="btn btn-primary">編輯課程</NuxtLink>
         </div>
       </header>
 
@@ -172,7 +211,7 @@ const onBooked = async () => {
         <section class="card card-pad span-7 rise" style="--i: 2">
           <div class="card__header">
             <h2 class="card__title">{{ PAGES.CLASS_SCHEDULE.TITLE }}</h2>
-            <button type="button" class="btn btn-secondary btn-small" :aria-expanded="showScheduleForm" @click="showScheduleForm = !showScheduleForm">
+            <button v-if="isStoreManager" type="button" class="btn btn-secondary btn-small" :aria-expanded="showScheduleForm" @click="showScheduleForm = !showScheduleForm">
               {{ PAGES.CLASS_SCHEDULE.ADD_SCHEDULE }}
             </button>
           </div>
@@ -216,16 +255,38 @@ const onBooked = async () => {
             </div>
           </div>
           <p v-else class="empty-text">{{ PAGES.CLASS_SCHEDULE.NO_SCHEDULES }}</p>
-          <p class="hint">
-            <span class="badge">尚未開放</span>
-            依排程自動產生場次、修改或刪除排程尚未提供
-          </p>
+          <form v-if="isStoreManager && classItem.schedules.length" class="session-tools" @submit.prevent="save({ weeks })">
+            <label>未來週數 <input v-model.number="weeks" type="number" min="1" max="12" required class="input"></label>
+            <button class="btn btn-secondary btn-small" :disabled="busy">依每週排程產生場次</button>
+          </form>
+          <div v-if="skipped.length" role="status">
+            <p>略過 {{ skipped.length }} 場</p>
+            <ul>
+              <li v-for="(slot, index) in skipped" :key="index">
+                {{ slot.sessionDate }} {{ slot.startTime.slice(0, 5) }} {{ slot.reason }}
+              </li>
+            </ul>
+          </div>
         </section>
       </div>
 
-      <!-- Sessions -->
+      <details v-if="isStoreManager" class="card card-pad">
+        <summary>新增單筆場次</summary>
+        <form class="session-tools" @submit.prevent="save({ ...single, instructorId: single.instructorId || null })">
+          <label>日期<input v-model="single.sessionDate" type="date" :min="today" class="input" required></label>
+          <label>開始<input v-model="single.startTime" type="time" class="input" required></label>
+          <label>結束<input v-model="single.endTime" type="time" class="input" required></label>
+          <label>教室<input v-model="single.room" maxlength="50" class="input"></label>
+          <label>教練<select v-model="single.instructorId" class="select">
+            <option value="">沿用課程教練</option>
+            <option v-for="coach in coaches" :key="coach.id" :value="coach.id">{{ coach.fullName }}</option>
+          </select></label>
+          <button class="btn btn-primary" :disabled="busy">新增場次</button>
+        </form>
+      </details>
       <div class="section-header">
-        <h2>未來 14 天場次</h2>
+        <h2>場次與預約</h2>
+        <label>顯示至 <input v-model="endDate" type="date" :min="today" @change="onBooked"></label>
         <NuxtLink to="/classes/bookings">{{ PAGES.CLASS_BOOKINGS.TITLE }}</NuxtLink>
       </div>
       <section v-if="sessions.length" class="list sess rise" style="--i: 3">
@@ -237,7 +298,7 @@ const onBooked = async () => {
             </span>
             <span class="list-row__main cell__main">
               <span class="cell__title">{{ sessionDay(session.sessionDate).weekday }} {{ session.startTime.slice(0, 5) }}–{{ session.endTime.slice(0, 5) }}</span>
-              <span class="cell__sub">{{ session.sessionDate }}<template v-if="session.room"> · {{ session.room }}</template></span>
+              <span class="cell__sub">{{ session.sessionDate }} · {{ session.instructor?.fullName || '未指定教練' }}<template v-if="session.room"> · {{ session.room }}</template></span>
             </span>
             <span class="cap">
               <span class="cap__top">
@@ -263,6 +324,22 @@ const onBooked = async () => {
             </button>
             <span v-else class="book-btn" />
           </div>
+          <div v-if="isStoreManager && session.sessionStatus === 'SCHEDULED'" class="panel-wrap">
+            <button type="button" class="btn btn-tinted-gray btn-small" :aria-expanded="editing === session.id" @click="toggleManagement(session.id)">換教練或取消場次</button>
+          </div>
+          <div v-if="editing === session.id" class="panel-wrap">
+            <form class="session-tools" @submit.prevent="save({ instructorId: replacement }, session.id)">
+              <select v-model="replacement" required class="select" aria-label="代課教練">
+                <option value="">選擇代課教練</option>
+                <option v-for="coach in coaches" :key="coach.id" :value="coach.id" :disabled="coach.id === session.instructorId">{{ coach.fullName }}</option>
+              </select>
+              <button class="btn btn-secondary btn-small" :disabled="busy || !replacement">更換教練</button>
+            </form>
+            <form class="session-tools" @submit.prevent="save({ reason: cancelReason }, session.id)">
+              <input v-model.trim="cancelReason" class="input" required maxlength="500" aria-label="取消原因" placeholder="填寫取消原因">
+              <button class="btn btn-danger btn-small" :disabled="busy || !cancelReason">取消場次並通知學員</button>
+            </form>
+          </div>
           <div v-if="bookingSessionId === session.id" class="panel-wrap">
             <BookSessionPanel
               :session="session"
@@ -274,7 +351,7 @@ const onBooked = async () => {
         </template>
       </section>
       <section v-else class="card card-pad">
-        <p class="empty-text">未來 14 天沒有場次</p>
+        <p class="empty-text">此期間沒有場次</p>
       </section>
     </template>
   </div>
@@ -321,6 +398,10 @@ const onBooked = async () => {
 .dl dd { justify-content: flex-end; font-weight: 500; text-align: right; }
 .dl dt:not(:first-of-type), .dl dd:not(:first-of-type) { border-top: 1px solid var(--color-divider); }
 
+summary { cursor: pointer; font-weight: 600; }
+.session-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; }
+.session-tools label { display: grid; gap: 5px; font-size: 14px; }
+.session-tools .input, .session-tools .select { width: auto; max-width: 100%; }
 .schedule-form {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md);
   margin-bottom: var(--space-md); padding: var(--space-md); background: var(--color-bg-quaternary); border-radius: var(--radius-lg);

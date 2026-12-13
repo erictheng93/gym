@@ -187,6 +187,24 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
 
   // ---------------------------------------------------------------------------
   describe('POST /api/contracts/:id/transfer (decision 2)', () => {
+    it('leaves drafts inactive and cancels even override bookings on transfer of the last contract', async () => {
+      const [owner] = await db.insert(members).values({ fullName: '轉讓測試', phone: '0911000099',
+        memberCode: 'TRANSFER-ONLY', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, status: 'INACTIVE', joinDate: today() }).returning();
+      const status = async () => (await db.select().from(members).where(eq(members.id, owner.id)))[0].status;
+      const draft = await createContract({ memberId: owner.id, status: 'DRAFT' });
+      expect((await post('/api/contracts/' + draft + '/cancel', { reason: '測試' }, managerToken)).status).toBe(200);
+      expect(await status()).toBe('INACTIVE');
+      const id = await createContract({ memberId: owner.id });
+      await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, owner.id));
+      const [session] = await db.insert(classSessions).values({ classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID,
+        sessionDate: addDays(today(), 9), startTime: '08:00', endTime: '09:00', maxCapacity: 1, currentCount: 1 }).returning();
+      const [booking] = await db.insert(bookings).values({ memberId: owner.id, sessionId: session.id,
+        bookingStatus: 'CONFIRMED', overrideReason: '體驗' }).returning();
+      expect((await post('/api/contracts/' + id + '/transfer', { toMemberId: TEST_MEMBER_ID }, managerToken)).status).toBe(201);
+      expect(await status()).toBe('EXPIRED');
+      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus).toBe('CANCELLED');
+    });
+
     it('moves the contract to the recipient in one transaction: TRANSFERRED original, new contract, both logs, fee on the new contract', async () => {
       const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, remainingCounts: 7 });
 

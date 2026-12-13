@@ -11,7 +11,7 @@ import {
 
 const base = '/api/audit-logs';
 const marker = randomUUID();
-let admin: string, manager: string, staff: string;
+let admin: string, manager: string, staff: string, viceManager: string;
 type Row = typeof auditLogs.$inferInsert;
 async function operation(rows: Partial<Row>[]) {
   const id = randomUUID();
@@ -29,17 +29,24 @@ const revert = (token: string, id: string) => authRequest(base + '/operations/' 
 beforeAll(async () => {
   await createTestFixtures();
   admin = await getAuthToken();
-  for (const role of ['manager', 'staff'] as const) {
+  for (const role of ['manager', 'staff', 'vice_manager'] as const) {
     const [u] = await db.insert(users).values({
       email: randomUUID() + '@test.test', role, tenantId,
       employeeId: role === 'manager' ? TEST_EMPLOYEE_ID : null
     }).returning();
     const session = await createStaffSession(u);
     if (role === 'manager') manager = session.token;
-    else staff = session.token;
+    else if (role === 'staff') staff = session.token;
+    else viceManager = session.token;
   }
 });
 afterAll(cleanupTestFixtures);
+
+it('redacts employee pay in both manager snapshots', async () => {
+  const id = await operation([{ userId: randomUUID(), resourceType: 'employees', oldValues: { basic_salary: 90000 }, newValues: { basicSalary: 200000 } }]);
+  expect((await (await detail(manager, id)).json()).changes[0]).toMatchObject({ oldValues: {}, newValues: {} });
+  expect((await (await detail(admin, id)).json()).changes[0].oldValues.basic_salary).toBe(90000);
+});
 
 it('lets a manager revert only what a manager may change directly', async () => {
   const other = randomUUID(); // keeps these rows out of the listings the other tests assert on
@@ -62,11 +69,14 @@ it('scopes summaries, filters and detail to visible rows and denies a partial re
   const shared = await operation([{ resourceType: 'job_titles', branchId: null }]);
   const unowned = await operation([{ branchId: null }]);
   const foreign = await operation([{ tenantId: TEST_TENANT_B_ID }]);
-  expect((await page(staff)).status).toBe(403);
+  for (const token of [staff, viceManager]) {
+    expect((await page(token)).status).toBe(403);
+    expect((await detail(token, mixed)).status).toBe(403);
+    expect((await revert(token, mixed)).status).toBe(403);
+  }
   expect((await detail(admin, foreign)).status).toBe(404);
   expect((await detail(manager, unowned)).status).toBe(404);
   expect((await revert(manager, mixed)).status).toBe(400);
-  expect((await revert(staff, mixed)).status).toBe(403);
   expect((await revert(admin, foreign)).status).toBe(404);
   const list = await (await page(manager)).json();
   expect(list.data.map((o: { operationId: string }) => o.operationId).sort()).toEqual([mixed, shared].sort());

@@ -1,5 +1,7 @@
 import { recordExport } from '../services/audit-context.js';
-import { NEW_MEMBER_STATUS, MANUAL_ACTIVATION_ERROR, isManualActivationBlocked } from '../services/member-status.js';
+import { cancelFutureGroupBookings } from '../services/booking.js';
+import { lockMemberBookings } from '../services/booking-reservations.js';
+import { NEW_MEMBER_STATUS, MANUAL_ACTIVATION_ERROR } from '../services/member-status.js';
 import { nextMemberCode } from '../services/member-code.js';
 import { invalidStaffBranch, getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
@@ -314,7 +316,7 @@ app.get('/:id', async (c) => {
 app.post('/', zValidator('json', createMemberSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
-  if (restrictedStatus(data.status) && !['admin', 'manager'].includes(c.get('user')!.role)) {
+  if (data.status !== undefined && !['super_admin', 'admin', 'manager'].includes(c.get('user')!.role)) {
     return c.json({ success: false, error: '權限不足' }, 403);
   }
   if (data.status === 'ACTIVE') return c.json({ success: false, error: MANUAL_ACTIVATION_ERROR }, 400);
@@ -355,17 +357,27 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
   const branchCondition = branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds);
   const [updatedMember] = await db.transaction(async tx => {
     if (data.phone !== undefined || data.status !== undefined) {
+      if (data.status !== undefined) await lockMemberBookings(tx, id);
       const [own] = await tx.select({ status: members.status }).from(members)
         .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition)).limit(1).for('update');
       if (!own) return [];
-      if (data.status !== undefined && data.status !== own.status && (restrictedStatus(data.status) || restrictedStatus(own.status))
-        && !['admin', 'manager'].includes(c.get('user')!.role)) return ['forbidden'] as const;
-      if (isManualActivationBlocked(own.status, data.status)) return ['activation'] as const;
+      if (data.status !== undefined) {
+        if (!['super_admin', 'admin', 'manager'].includes(c.get('user')!.role)) return ['forbidden'] as const;
+        const lifting = restrictedStatus(own.status) && !restrictedStatus(data.status);
+        if (lifting || data.status === 'ACTIVE') {
+          const [active] = await tx.select({ id: contracts.id }).from(contracts)
+            .where(and(eq(contracts.memberId, id), eq(contracts.status, 'ACTIVE'))).limit(1);
+          if (lifting) data.status = active ? 'ACTIVE' : 'EXPIRED';
+          else if (!active) return ['activation'] as const;
+        }
+      }
       if (data.phone) await claimMemberPhone(tx, tenantId, data.phone, id);
     }
-    return tx.update(members).set({ ...data, phone: data.phone === null ? '' : data.phone, updatedAt: new Date() })
+    const updated = await tx.update(members).set({ ...data, phone: data.phone === null ? '' : data.phone, updatedAt: new Date() })
       .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition))
       .returning(MEMBER_RETURNING);
+    if (updated.length && data.status === 'EXPIRED') await cancelFutureGroupBookings(tx, { tenantId, memberId: id });
+    return updated;
   }).catch((error: unknown) => {
     if (isPhoneTakenError(error)) return [false] as const;
     throw error;

@@ -159,3 +159,19 @@ export function releaseCheckInQrJti(payload: CheckInQrPayload): void {
 export function resetCheckInQrJtiStoreForTests(): void {
   usedJti.clear();
 }
+
+const CLASS_SECRET = `${SECRET}:group-class`;
+type ClassQrPayload = { sid: string; cid: string; coachId: string; tid: string; iat: number; exp: number };
+
+export function signClassQrToken(session: { id: string; classId: string }, coach: { id: string; tenantId: string }) {
+  const iat = Math.floor(Date.now() / 1000);
+  const payload: ClassQrPayload = { sid: session.id, cid: session.classId, coachId: coach.id, tid: coach.tenantId,
+    iat, exp: iat + CHECKIN_QR_TTL_SECONDS };
+  const encoded = b64url(JSON.stringify(payload));
+  return { token: `group:${encoded}.${b64url(sign(encoded, CLASS_SECRET))}`, expiresAt: new Date(payload.exp * 1000) };
+}
+
+export function verifyClassQrToken(token: string) {
+  return verifyToken<ClassQrPayload>(token.replace(/^group:/, ''), CLASS_SECRET, Date.now(), p =>
+    ['sid', 'cid', 'coachId', 'tid'].every(key => typeof p[key] === 'string'));
+}

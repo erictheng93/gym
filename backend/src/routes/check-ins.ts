@@ -239,7 +239,7 @@ app.get('/', async (c) => {
 app.get('/member-lookup', async (c) => {
   const tenantId = c.get('tenantId')!;
   const q = (c.req.query('q') ?? '').trim().slice(0, 100);
-  if (!q) return c.json({ success: true, data: [] });
+  if (q.length < 2) return c.json({ success: true, data: [] });
   const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) return c.json({ success: true, data: [] });
   const { businessSettings } = await getSystemSettings(tenantId);
@@ -252,8 +252,8 @@ app.get('/member-lookup', async (c) => {
     .where(and(
       eq(members.tenantId, tenantId),
       businessSettings.allowCrossBranchEntry ? undefined : inArray(members.branchId, branchIds),
-      or(ilike(members.fullName, pattern), ilike(members.memberCode, pattern), ilike(members.phone, pattern),
-        /^\+?\d+$/.test(phone) ? ilike(members.normalizedPhone, `%${phone}%`) : undefined),
+      or(ilike(members.fullName, pattern), ilike(members.memberCode, pattern), and(inArray(members.branchId, branchIds), ilike(members.phone, pattern)),
+        /^\+?\d+$/.test(phone) ? eq(members.normalizedPhone, phone) : undefined),
     )).orderBy(members.fullName).limit(8);
   if (rows.length === 0) return c.json({ success: true, data: [] });
 

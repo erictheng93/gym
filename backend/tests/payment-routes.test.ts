@@ -4,6 +4,8 @@ import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest';
 // Constants
 // =============================================================================
 
+vi.mock('../src/services/member-status.js', () => ({ expireMemberIfNoContract: vi.fn() }));
+
 const TEST_TENANT_ID = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
 const TEST_USER = { id: 'user-1', employeeId: 'emp-1', username: 'testuser', role: 'admin' };
 const BRANCH_ID = 'bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb';

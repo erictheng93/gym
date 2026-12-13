@@ -71,11 +71,27 @@ jobs:
           test "$count" = 1
           test "$(psql "$upgrade_url" -At -c 'SELECT count(*) FROM leave_balances WHERE total_days < 0')" = 1
           if psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'UPDATE leave_balances SET total_days=-2'; then exit 1; fi
-          # 0012 onward need tables the legacy baseline lacks, so they replay on the current schema.
+          psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'ALTER TABLE employees ADD COLUMN IF NOT EXISTS supervisor_id uuid REFERENCES employees(id)' -f ../drizzle/migrations/0033_drop_supervisor.sql
+          test "$(psql "$upgrade_url" -At -c "SELECT count(*) FROM information_schema.columns WHERE table_name='employees' AND column_name='supervisor_id'")" = 0
+          # Recreate the pre-0036 review and booking structures with an existing review.
+          bootstrap_url="${DATABASE_URL%/*}/gym_bootstrap"
+          psql "$bootstrap_url" -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE performance_reviews DROP COLUMN creator_user_id, DROP COLUMN creator_employee_id;
+          ALTER TABLE bookings DROP COLUMN attendance_method;
+          WITH branch AS (INSERT INTO branches(name, code) VALUES ('Legacy', 'LEGACY') RETURNING id),
+          job AS (INSERT INTO job_titles(name, code) VALUES ('Legacy', 'LEGACY') RETURNING id),
+          emp AS (INSERT INTO employees(full_name, employee_code, branch_id, job_title_id, employment_type, hire_date)
+            SELECT 'Legacy review', 'LEGACY', branch.id, job.id, 'FULL_TIME', CURRENT_DATE FROM branch, job RETURNING id),
+          review AS (INSERT INTO performance_reviews(employee_id, review_period) SELECT id, '2026-12' FROM emp RETURNING id, employee_id)
+          INSERT INTO audit_logs(resource_type, action, resource_id, user_id, employee_id)
+          SELECT 'performance_reviews', 'create', id, gen_random_uuid(), employee_id FROM review;
+          SQL
           for pass in 1 2; do
             for migration in ../drizzle/migrations/001[2-9]_*.sql ../drizzle/migrations/00[2-9]?_*.sql; do
-              psql "${DATABASE_URL%/*}/gym_bootstrap" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
+              psql "$bootstrap_url" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
             done
+            test "$(psql "$bootstrap_url" -At -c "SELECT count(*) FROM performance_reviews r JOIN audit_logs a ON a.resource_id=r.id WHERE r.creator_user_id=a.user_id AND r.creator_employee_id=a.employee_id")" = 1
+            psql "$bootstrap_url" -v ON_ERROR_STOP=1 -c 'SELECT attendance_method FROM bookings LIMIT 0'
           done
       - run: bun run lint
       - run: bun run typecheck

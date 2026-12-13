@@ -13,6 +13,7 @@ import {
   TEST_MEMBER_ID,
   TEST_PLAN_ID,
   TEST_EMPLOYEE_ID,
+  TEST_CONTRACT_ID,
   TEST_CONTRACT_B_ID,
   TEST_MEMBER_B_ID,
 } from './helpers.js';
@@ -113,6 +114,27 @@ describe('Contract lifecycle (real DB)', () => {
 
   // ---------------------------------------------------------------------------
   describe('POST /api/contracts/:id/cancel', () => {
+    it('expires only after the last active or paused contract and preserves manual blocks', async () => {
+      const status = async () => (await db.select().from(members).where(eq(members.id, TEST_MEMBER_ID)))[0].status;
+      const cancel = async (id: string) => expect((await post('/api/contracts/' + id + '/cancel', { reason: '終止' })).status).toBe(200);
+      try {
+        await db.update(contracts).set({ status: 'PAUSED' }).where(eq(contracts.id, TEST_CONTRACT_ID));
+        await cancel(await createContract());
+        expect(await status()).toBe('ACTIVE');
+        await cancel(TEST_CONTRACT_ID);
+        expect(await status()).toBe('EXPIRED');
+        for (const blocked of ['BANNED', 'SUSPENDED'] as const) {
+          await db.update(members).set({ status: blocked }).where(eq(members.id, TEST_MEMBER_ID));
+          await cancel(await createContract());
+          expect(await status()).toBe(blocked);
+        }
+      } finally {
+        await db.delete(contractLogs).where(eq(contractLogs.contractId, TEST_CONTRACT_ID));
+        await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, TEST_CONTRACT_ID));
+        await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+      }
+    });
+
     it('cancels an ACTIVE contract and writes the CANCEL log, without a payment when no refund is given', async () => {
       const id = await createContract();
 

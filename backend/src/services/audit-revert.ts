@@ -1,12 +1,13 @@
+import { cancelFutureGroupBookings } from './booking.js';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { auditLogs, payments, contracts, contractLogs } from '../db/index.js';
 import { recalculateContractPayment, type DbTransaction } from './contract-payment.js';
 import { resumeContract } from './contract-resume.js';
 
-const GENERIC_REVERT_TABLES = new Set(['members', 'leads', 'membership_plans', 'classes', 'class_schedules',
+const GENERIC_REVERT_TABLES = new Set(['members', 'leads', 'lead_activities', 'membership_plans', 'classes', 'class_schedules',
   'coupons', 'campaigns', 'branches', 'shift_schedules', 'employee_shifts', 'revenue_targets', 'kpi_templates', 'branch_notification_config']);
 // What a manager may change directly through the routes; a revert of anything else, or of a row shared by all branches, is admin-only.
-const MANAGER_REVERT = new Set(['members:update', 'leads:update', 'leads:delete', 'membership_plans:update', 'classes:update',
+const MANAGER_REVERT = new Set(['members:update', 'leads:update', 'leads:delete', 'lead_activities:delete', 'membership_plans:update', 'classes:update',
   'coupons:update', 'campaigns:update', 'branches:update', 'shift_schedules:update', 'shift_schedules:delete',
   'employee_shifts:update', 'employee_shifts:delete']);
 export const ADMIN_ONLY_REVERT = '此操作需由管理員還原';
@@ -20,6 +21,9 @@ export function revertMode(changes: Change[], operation: { legacy: boolean; reve
   if (operation.reverted) return deny('這次操作已被還原');
   if (changes.some(r => r.revertsOperationId)) return deny('還原操作無法再次還原');
   if (changes.some(r => !r.resourceId || (r.metadata as { redacted?: string[] } | null)?.redacted?.length)) return deny('缺少還原所需的原始值');
+  if (changes.some(row => row.resourceType === 'lead_activities' && (row.action !== 'delete' ||
+    !changes.some(parent => parent.resourceType === 'leads' && parent.action === 'delete' &&
+      parent.resourceId === (row.oldValues as { lead_id?: string })?.lead_id)))) return deny('跟進紀錄須隨名單一併還原');
   if (changes.length && changes.every(r => GENERIC_REVERT_TABLES.has(r.resourceType) && ['update', 'delete'].includes(r.action))) {
     return operation.manager && changes.some(r => !r.branchId || !MANAGER_REVERT.has(r.resourceType + ':' + r.action))
       ? deny(ADMIN_ONLY_REVERT) : allow('generic');
@@ -99,6 +103,11 @@ async function restoreRow(tx: DbTransaction, change: Change) {
   if (!live) conflict(change);
   if (live.tenant !== change.tenantId || live.branch !== change.branchId) conflict(change, ['tenant_id', 'branch_id']);
   if (live.mismatches.length) conflict(change, live.mismatches);
+  if (change.resourceType === 'members' && (change.oldValues as { status?: string })?.status === 'ACTIVE') {
+    const [active] = await tx.select({ id: contracts.id }).from(contracts)
+      .where(and(eq(contracts.memberId, change.resourceId!), eq(contracts.status, 'ACTIVE'))).limit(1);
+    if (!active) conflict(change, ['status']);
+  }
   await tx.execute(sql`update ${table} t set (${fields})=(select ${prior})
     from ${source} where a.id=${change.id} and t.id=a.resource_id`);
 }
@@ -126,7 +135,15 @@ async function restoreGeneric(tx: DbTransaction, changes: Change[]) {
 
 export async function applyRevert(tx: DbTransaction, changes: Change[], mode: 'generic' | 'void_payment' | 'resume_contract',
   tenant: string, branchIds: string[], employeeId: string | null) {
-  if (mode === 'generic') return restoreGeneric(tx, changes);
+  if (mode === 'generic') {
+    await restoreGeneric(tx, changes);
+    for (const row of changes) {
+      if (row.resourceType === 'members' && (row.oldValues as { status?: string })?.status === 'EXPIRED') {
+        await cancelFutureGroupBookings(tx, { tenantId: tenant, memberId: row.resourceId! });
+      }
+    }
+    return;
+  }
   if (mode === 'resume_contract') {
     const paused = changes.find(r => r.resourceType === 'contracts' && (r.newValues as { status?: string })?.status === 'PAUSED')!;
     const result = await resumeContract(tx, paused.resourceId!, tenant, branchIds, employeeId);

@@ -519,7 +519,7 @@ app.get('/:id', async (c) => {
   const [result] = await db
     .select(TEACHING_MATERIAL_WITH_FILE_SELECT)
     .from(teachingMaterials)
-    .leftJoin(files, eq(teachingMaterials.fileId, files.id))
+    .leftJoin(files, and(eq(teachingMaterials.fileId, files.id), eq(files.tenantId, teachingMaterials.tenantId)))
     .where(and(eq(teachingMaterials.id, id), visibleTo(coach)))
     .limit(1);
 
@@ -582,12 +582,20 @@ app.get('/:id', async (c) => {
 // POST /api/coach/teaching-materials - Create Teaching Material
 // -----------------------------------------------------------------------------
 
+export async function validMaterialFile(tenantId: string, fileId?: string | null) {
+  if (!fileId) return true;
+  const [file] = await db.select({ id: files.id }).from(files)
+    .where(and(eq(files.id, fileId), eq(files.tenantId, tenantId))).limit(1);
+  return !!file;
+}
+
 app.post(
   '/',
   zValidator('json', createMaterialSchema),
   async (c) => {
     const coach = c.get('coach')!;
     const data = c.req.valid('json');
+    if (!await validMaterialFile(coach.tenantId, data.file_id)) return c.json({ success: false, error: '找不到檔案' }, 404);
 
     // Create material
     const [material] = await db.transaction(async tx => tx
@@ -623,6 +631,7 @@ app.patch(
     const coach = c.get('coach')!;
     const { id } = c.req.param();
     const data = c.req.valid('json');
+    if (!await validMaterialFile(coach.tenantId, data.file_id)) return c.json({ success: false, error: '找不到檔案' }, 404);
 
     // Atomic update with tenant check
     const [updatedMaterial] = await db.transaction(async tx => tx

@@ -27,7 +27,7 @@ const HR_READ_ROLES = ['super_admin', 'admin', 'hr', 'manager', 'vice_manager'];
 const HR_ADMIN_ROLES = ['super_admin', 'admin', 'hr'];
 const REVIEW_DECIDE_ROLES = [...HR_ADMIN_ROLES, 'manager'];
 const OUTRANKED_REVIEW = '不可核准或退回職級高於自己的員工考核';
-// Four-eyes: whoever wrote a review (its reviewer) cannot also decide it, admins included
+// Four-eyes: both the original creator and the current reviewer cannot also decide it, admins included
 const OWN_WRITTEN_REVIEW = '不可核准或退回自己撰寫的考核，請由其他主管處理';
 
 // A manager decides only for staff who do not outrank them (e.g. never the GM's review)
@@ -154,6 +154,7 @@ const PERFORMANCE_TEMPLATE_KPIS_SELECT = { kpis: kpiTemplates.kpis };
 const PERFORMANCE_ID_SELECT = { id: performanceReviews.id };
 
 const PERFORMANCE_STATUS_SELECT = {
+  creatorUserId: performanceReviews.creatorUserId, creatorEmployeeId: performanceReviews.creatorEmployeeId,
   employeeId: performanceReviews.employeeId,
   reviewerId: performanceReviews.reviewerId,
   status: performanceReviews.status,
@@ -164,6 +165,7 @@ const EMPLOYEE_ID_SELECT = { id: employees.id };
 const JOB_TITLE_ID_SELECT = { id: jobTitles.id };
 
 const PERFORMANCE_REJECT_SELECT = {
+  creatorUserId: performanceReviews.creatorUserId, creatorEmployeeId: performanceReviews.creatorEmployeeId,
   id: performanceReviews.id,
   status: performanceReviews.status,
   employeeId: performanceReviews.employeeId,
@@ -284,7 +286,12 @@ app.get('/reviews', async (c) => {
 app.get('/reviews/:id', async (c) => {
   const id = c.req.param('id');
 
-  const review = await db.select(PERFORMANCE_REVIEW_SELECT)
+  const actor = c.get('user')!;
+  const review = await db.select({
+    ...PERFORMANCE_REVIEW_SELECT,
+    created_by_me: sql<boolean>`coalesce(${performanceReviews.creatorUserId} = ${actor.id}
+      or ${performanceReviews.creatorEmployeeId} = ${actor.employeeId}, false)`,
+  })
     .from(performanceReviews)
     .where(and(eq(performanceReviews.id, id), await reviewScope(c)))
     .limit(1);
@@ -368,6 +375,7 @@ app.post('/reviews', zValidator('json', z.object({
   const [created] = await db.transaction(async tx => tx.insert(performanceReviews)
     .values({
       employeeId: employee_id,
+      creatorUserId: user!.id, creatorEmployeeId: reviewerId,
       reviewerId,
       reviewPeriod: review_period,
       reviewType: review_type,
@@ -479,7 +487,7 @@ app.post('/reviews/:id/approve', requireRole(...REVIEW_DECIDE_ROLES), async (c) 
   if (review.employeeId === user?.employeeId) {
     return c.json({ success: false, error: '不能核准自己的績效考核' }, 403);
   }
-  if (user?.employeeId && review.reviewerId === user.employeeId) {
+  if (review.creatorUserId === user!.id || (user?.employeeId && [review.creatorEmployeeId, review.reviewerId].includes(user.employeeId))) {
     return c.json({ success: false, error: OWN_WRITTEN_REVIEW }, 403);
   }
   if (await managerOutranked(c, review.employeeId)) {
@@ -530,7 +538,7 @@ app.post('/reviews/:id/reject', requireRole(...REVIEW_DECIDE_ROLES), zValidator(
     return c.json({ success: false, error: '找不到績效考核記錄' }, 404);
   }
 
-  if (user.employeeId && existing[0].reviewerId === user.employeeId) {
+  if (existing[0].creatorUserId === user.id || (user.employeeId && [existing[0].creatorEmployeeId, existing[0].reviewerId].includes(user.employeeId))) {
     return c.json({ success: false, error: OWN_WRITTEN_REVIEW }, 403);
   }
   if (await managerOutranked(c, existing[0].employeeId)) {

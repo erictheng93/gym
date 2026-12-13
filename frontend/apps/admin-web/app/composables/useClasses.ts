@@ -7,6 +7,8 @@
  * - POST   /api/classes                create
  * - PATCH  /api/classes/:id            partial update (no defaults are re-applied)
  * - GET    /api/classes/:id/sessions   sessions in [startDate, endDate]
+ * - POST   /api/classes/:id/sessions   generate weeks or add a single session
+ * - PATCH  /api/classes/:id/sessions/:sessionId   substitute or cancel
  * - POST   /api/classes/schedules      add a weekly time slot
  *
  * There is no DELETE and no active/inactive toggle on the backend, so neither is offered.
@@ -141,6 +143,8 @@ export const filterClasses = (rows: ApiClass[], filters: ClassListFilters = {}) 
 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string }
 
+export type SkippedSession = { sessionDate: string, startTime: string, reason: string }
+
 export const useClasses = () => {
   const { apiFetch } = useFetch()
   const { handleError } = useErrorHandler()
@@ -220,6 +224,16 @@ export const useClasses = () => {
     createClass,
     updateClass,
     fetchSessions,
-    createSchedule
+    createSchedule,
+    async saveSessions(classId: string, body: object, sessionId?: string): Promise<ActionResult<{ count: number, skipped: SkippedSession[] }>> {
+      try {
+        const path = `/classes/${classId}/sessions` + (sessionId ? '/' + sessionId : '')
+        const result = await apiFetch<ApiClassSession[]>(path, { method: sessionId ? 'PATCH' : 'POST', body })
+        const { skipped = [] } = result as typeof result & { skipped?: SkippedSession[] }
+        return { ok: true, data: { count: result.data?.length ?? 0, skipped } }
+      } catch (error) {
+        return { ok: false, error: errorMessage(error, '更新場次失敗') }
+      }
+    }
   }
 }

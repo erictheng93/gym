@@ -76,6 +76,7 @@ export interface CoachSession {
     member_name: string
     member_code: string
     booking_status: string
+    attendance_method?: 'QR' | 'MANUAL' | null
   }[]
 }
 

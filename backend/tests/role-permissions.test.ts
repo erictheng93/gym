@@ -132,7 +132,7 @@ describe('Role permissions', () => {
         expect((await request(leadPath, 'DELETE')).status).toBe(403);
         expect((await request('/api/payments', 'POST', { ...payment, paymentType: 'REFUND' })).status).toBe(403);
         expect((await request(`/api/contracts/${TEST_CONTRACT_ID}/cancel`, 'POST', { refund: { amount: 10, paymentMethod: 'CASH' } })).status).toBe(403);
-        for (const status of ['SUSPENDED', 'BANNED']) {
+        for (const status of ['SUSPENDED', 'BANNED', 'EXPIRED', 'INACTIVE']) {
           expect((await request(member, 'PATCH', { status })).status).toBe(403);
           expect((await request('/api/members', 'POST', { fullName: 'New member', branchId: TEST_BRANCH_ID, status })).status).toBe(403);
         }
@@ -142,9 +142,13 @@ describe('Role permissions', () => {
       expect((await request(leadPath, 'DELETE')).status).toBe(403);
 
       await setRole('staff');
+      await db.update(employees).set({ basicSalary: '31000' }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+      const own = await request('/api/employees/' + TEST_EMPLOYEE_ID, 'GET');
+      expect(own.status).toBe(200);
+      expect((await own.json()).data.basicSalary).toBeNull();
       await db.update(contracts).set({ paidAmount: '0', paymentStatus: 'UNPAID' }).where(eq(contracts.id, TEST_CONTRACT_ID));
       expect((await request('/api/payments', 'POST', payment)).status).toBe(201);
-      expect((await request(member, 'PATCH', { fullName: 'Edited', status: 'ACTIVE' })).status).toBe(200);
+      expect((await request(member, 'PATCH', { fullName: 'Edited' })).status).toBe(200);
       expect((await request(leadPath, 'PATCH', { status: 'LOST' })).status).toBe(200);
 
       await setRole('manager');
@@ -152,10 +156,14 @@ describe('Role permissions', () => {
       expect((await request('/api/payments', 'POST', { ...payment, paymentType: 'REFUND' })).status).toBe(201);
       expect((await request(leadPath, 'DELETE')).status).toBe(200);
       expect((await request(member, 'PATCH', { status: 'BANNED' })).status).toBe(200);
+      const lifted = await request(member, 'PATCH', { status: 'ACTIVE' });
+      expect((await lifted.json()).data.status).toBe('EXPIRED');
+      expect((await request(member, 'PATCH', { status: 'ACTIVE' })).status).toBe(400);
+      expect((await request(member, 'PATCH', { status: 'BANNED' })).status).toBe(200);
 
       await setRole('staff');
       expect((await request(member, 'PATCH', { status: 'ACTIVE' })).status).toBe(403);
-      expect((await request(member, 'PATCH', { status: 'BANNED', fullName: 'Still editable' })).status).toBe(200);
+      expect((await request(member, 'PATCH', { fullName: 'Still editable' })).status).toBe(200);
     } finally {
       await setRole('admin');
       await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));

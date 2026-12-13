@@ -75,6 +75,7 @@ CREATE TABLE "bookings" (
 	"cancelled_at" timestamp with time zone,
 	"cancel_reason" text,
 	"attended_at" timestamp with time zone,
+	"attendance_method" varchar(10),
 	"count_deducted" boolean DEFAULT false,
 	"deducted_counts" integer,
 	"override_reason" text,
@@ -852,6 +853,8 @@ CREATE TABLE "payments" (
 CREATE TABLE "performance_reviews" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"employee_id" uuid NOT NULL,
+	"creator_user_id" uuid,
+	"creator_employee_id" uuid,
 	"reviewer_id" uuid,
 	"review_period" varchar(20) NOT NULL,
 	"review_type" varchar(20) DEFAULT 'MONTHLY',

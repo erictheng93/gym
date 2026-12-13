@@ -71,6 +71,11 @@ describe('Cross-branch entry', () => {
     expect(JSON.stringify(row)).not.toMatch(/secret@example|private|phone/);
   });
 
+  it('only matches a complete normalized phone across branches', async () => {
+    expect((await (await lookup('091234567')).json()).data).toEqual([]);
+    expect((await (await lookup('0912-345-678')).json()).data[0].id).toBe(visitorId);
+  });
+
   it('keeps the lookup to the own branch when cross-branch entry is off', async () => {
     await setCross(false);
     expect((await (await lookup(await visitorCode())).json()).data).toEqual([]);

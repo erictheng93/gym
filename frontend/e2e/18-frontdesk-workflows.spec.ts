@@ -127,3 +127,23 @@ test('front desk signs and activates a new member contract, collects payment, an
     await managerPage.close()
   }
 })
+
+test('manager adds and cancels a single class session', async ({ page }) => {
+  const fixture = await createStaffBookingSession(TEST_USERS.coach.email)
+  try {
+    await login(page, TEST_USERS.manager)
+    await goto(page, '/classes/' + fixture.course.id)
+    await page.getByText('新增單筆場次', { exact: true }).click()
+    await page.getByLabel('日期', { exact: true }).fill(fixture.session.sessionDate)
+    await page.getByLabel('開始', { exact: true }).fill('05:00')
+    await page.getByLabel('結束', { exact: true }).fill('06:00')
+    await page.getByRole('button', { name: '新增場次' }).click()
+    await expect(page.locator('.list-row').filter({ hasText: '05:00' })).toHaveCount(1)
+    await page.getByRole('button', { name: '換教練或取消場次' }).first().click()
+    await page.getByLabel('取消原因').fill('臨時休館')
+    await page.getByRole('button', { name: '取消場次並通知學員' }).click()
+    await expect(page.locator('.list-row').filter({ hasText: '05:00' })).toContainText('已取消')
+  } finally {
+    await fixture.cleanup()
+  }
+})

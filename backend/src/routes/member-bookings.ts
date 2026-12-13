@@ -50,6 +50,7 @@ const BOOKING_LIST_SELECT = {
   bookedAt: bookings.bookedAt,
   cancelledAt: bookings.cancelledAt,
   attendedAt: bookings.attendedAt,
+  attendanceMethod: bookings.attendanceMethod,
   session: {
     sessionDate: classSessions.sessionDate,
     startTime: classSessions.startTime,

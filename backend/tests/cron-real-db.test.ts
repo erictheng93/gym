@@ -23,6 +23,7 @@ import {
   TEST_TENANT_ID,
   TEST_BRANCH_ID,
   TEST_CLASS_ID,
+  TEST_SESSION_ID,
   TEST_CONTRACT_ID,
 } from './helpers.js';
 
@@ -215,15 +216,21 @@ describe('cron jobs against the real database', () => {
   });
 
   it('expires active contracts only after their last Taiwan calendar day', async () => {
+    const [booking] = await db.insert(bookings).values({ sessionId: TEST_SESSION_ID, memberId: TEST_MEMBER_ID,
+      bookingStatus: 'CONFIRMED', overrideReason: '體驗' }).returning();
+    await db.update(classSessions).set({ currentCount: 1 }).where(eq(classSessions.id, TEST_SESSION_ID));
     for (const [endDate, expected] of [[localToday(), 'ACTIVE'], [addDays(localToday(), -1), 'EXPIRED']]) {
       await db.update(contracts).set({ status: 'ACTIVE', endDate }).where(eq(contracts.id, TEST_CONTRACT_ID));
       await runContractExpiryCheck();
       const [row] = await db.select({ status: contracts.status }).from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
       expect(row.status).toBe(expected);
+      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus)
+        .toBe(expected === 'EXPIRED' ? 'CANCELLED' : 'CONFIRMED');
     }
     await runContractExpiryCheck();
     const logs = await db.select().from(contractLogs).where(and(eq(contractLogs.contractId, TEST_CONTRACT_ID), eq(contractLogs.logType, 'EXPIRE')));
     expect(logs).toHaveLength(1);
+    expect(await db.select().from(notifications).where(eq(notifications.referenceId, booking.id))).toHaveLength(1);
     const [member] = await db.select().from(members).where(eq(members.id, TEST_MEMBER_ID));
     expect(member.status).toBe('EXPIRED');
   });

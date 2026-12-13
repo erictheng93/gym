@@ -5,7 +5,7 @@ import { db, teachingMaterials, files } from '../db/index.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import {
-  createMaterialSchema, updateMaterialSchema, toInsertValues, toUpdateValues, toDetailResponse,
+  validMaterialFile, createMaterialSchema, updateMaterialSchema, toInsertValues, toUpdateValues, toDetailResponse,
   TEACHING_MATERIAL_WITH_FILE_SELECT,
 } from './coach-teaching-materials.js';
 
@@ -26,7 +26,7 @@ app.get('/', async (c) => {
   const rows = await db
     .select(TEACHING_MATERIAL_WITH_FILE_SELECT)
     .from(teachingMaterials)
-    .leftJoin(files, eq(teachingMaterials.fileId, files.id))
+    .leftJoin(files, and(eq(teachingMaterials.fileId, files.id), eq(files.tenantId, teachingMaterials.tenantId)))
     .where(publicIn(c.get('tenantId')!))
     .orderBy(teachingMaterials.category, teachingMaterials.name);
   return c.json({ success: true, data: rows.map(toDetailResponse) });
@@ -36,7 +36,7 @@ app.get('/:id', async (c) => {
   const [row] = await db
     .select(TEACHING_MATERIAL_WITH_FILE_SELECT)
     .from(teachingMaterials)
-    .leftJoin(files, eq(teachingMaterials.fileId, files.id))
+    .leftJoin(files, and(eq(teachingMaterials.fileId, files.id), eq(files.tenantId, teachingMaterials.tenantId)))
     .where(and(eq(teachingMaterials.id, c.req.param('id')), publicIn(c.get('tenantId')!)))
     .limit(1);
   if (!row) return c.json(notFound, 404);
@@ -44,6 +44,7 @@ app.get('/:id', async (c) => {
 });
 
 app.post('/', zValidator('json', createMaterialSchema), async (c) => {
+  if (!await validMaterialFile(c.get('tenantId')!, c.req.valid('json').file_id)) return c.json(notFound, 404);
   // In a transaction so the audit log records who made the change.
   const [material] = await db.transaction(tx => tx
       .insert(teachingMaterials)
@@ -58,6 +59,7 @@ app.post('/', zValidator('json', createMaterialSchema), async (c) => {
 });
 
 app.patch('/:id', zValidator('json', updateMaterialSchema), async (c) => {
+  if (!await validMaterialFile(c.get('tenantId')!, c.req.valid('json').file_id)) return c.json(notFound, 404);
   const [material] = await db.transaction(tx => tx
       .update(teachingMaterials)
       .set(toUpdateValues(c.req.valid('json')))

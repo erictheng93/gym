@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
-import { db, teachingMaterials, users } from '../src/db/index.js';
+import { db, teachingMaterials, files, users } from '../src/db/index.js';
 import {
   createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
@@ -339,6 +339,18 @@ describe('Coach Teaching Materials API', () => {
   // ===========================================================================
 
   describe('POST /api/coach/teaching-materials', () => {
+    it('rejects a file from another tenant on creation and editing', async () => {
+      const [file] = await db.insert(files).values({ tenantId: TEST_TENANT_B_ID, filename: 'other.pdf', storageKey: 'other.pdf' }).returning();
+      try {
+        const base = '/api/coach/teaching-materials';
+        const body = JSON.stringify({ type: 'DOCUMENT', category: '訓練', name: '教材', file_id: file.id });
+        expect((await makeCoachRequest(base, { method: 'POST', body })).status).toBe(404);
+        expect((await makeCoachRequest(base + '/' + TEST_MATERIAL_ID, { method: 'PATCH', body })).status).toBe(404);
+      } finally {
+        await db.delete(files).where(eq(files.id, file.id));
+      }
+    });
+
     it('creates a material and persists the submitted values', async () => {
       const response = await makeCoachRequest('/api/coach/teaching-materials', {
         method: 'POST',
