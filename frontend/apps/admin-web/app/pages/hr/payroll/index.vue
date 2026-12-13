@@ -120,8 +120,8 @@ const handleBatchApprove = async () => {
     const requested = selectedIds.value.length
     const { approved_count, skipped } = await batchApproveSalary(selectedIds.value)
     if (skipped.length > 0) {
-      const names = skipped.map(s => `${s.employee_name}（${s.period}）`).join('、')
-      toast.warning(`已核准 ${approved_count} 筆；以下 ${skipped.length} 筆款項有變動，請先重新計算再核准：${names}`)
+      const details = skipped.map(s => `${s.employee_name}（${s.period}）${s.reason}`).join('；')
+      toast.warning(`已核准 ${approved_count} 筆；以下 ${skipped.length} 筆未核准：${details}`)
     } else if (approved_count === 0) {
       toast.warning('沒有可核准的薪資紀錄')
     } else if (approved_count < requested) {

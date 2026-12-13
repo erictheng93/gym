@@ -76,16 +76,20 @@ $$;
 CREATE OR REPLACE TRIGGER audit_immutable BEFORE UPDATE OR DELETE OR TRUNCATE
   ON public.audit_logs FOR EACH STATEMENT EXECUTE FUNCTION public.reject_audit_mutation();
 
--- First month from p_period whose payroll for p_employee is still open (decision 81). The shared
--- advisory lock makes approval, which takes it exclusively, wait for this transaction (decision 84).
+-- First month from p_period after every approved or paid payroll of p_employee (decisions 81, 83):
+-- nothing is posted into or before a closed month. The shared advisory lock makes approval, which
+-- takes it exclusively for the month and the earlier months of the window, wait for this transaction (decision 84).
 CREATE OR REPLACE FUNCTION public.open_commission_period(p_employee uuid, p_tenant uuid, p_period text) RETURNS text
 LANGUAGE plpgsql AS $$
+DECLARE
+  closed text;
 BEGIN
   LOOP
     PERFORM pg_advisory_xact_lock_shared(hashtext('payroll'), hashtext(p_employee::text || p_period));
-    EXIT WHEN NOT EXISTS (SELECT 1 FROM public.salary_records WHERE employee_id=p_employee
-      AND tenant_id=p_tenant AND period=p_period AND status IN ('APPROVED','PAID'));
-    p_period := to_char((p_period || '-01')::date + interval '1 month','YYYY-MM');
+    SELECT max(period) INTO closed FROM public.salary_records
+      WHERE employee_id=p_employee AND tenant_id=p_tenant AND status IN ('APPROVED','PAID');
+    EXIT WHEN closed IS NULL OR closed < p_period;
+    p_period := to_char((closed || '-01')::date + interval '1 month','YYYY-MM');
   END LOOP;
   RETURN p_period;
 END;
