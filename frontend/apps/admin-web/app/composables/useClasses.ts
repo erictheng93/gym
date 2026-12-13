@@ -10,8 +10,9 @@
  * - POST   /api/classes/:id/sessions   generate weeks or add a single session
  * - PATCH  /api/classes/:id/sessions/:sessionId   substitute or cancel
  * - POST   /api/classes/schedules      add a weekly time slot
+ * - PATCH  /api/classes/schedules/:id  edit, deactivate or reactivate a slot; answers { kept, skipped }
  *
- * There is no DELETE and no active/inactive toggle on the backend, so neither is offered.
+ * There is no DELETE on the backend, so none is offered.
  */
 
 import { useFetch } from '~/composables/core/useFetch'
@@ -147,6 +148,9 @@ export const filterClasses = (rows: ApiClass[], filters: ClassListFilters = {}) 
 export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error: string }
 
 export type SkippedSession = { sessionDate: string, startTime: string, reason: string }
+/** A future session left as it was because it has bookings or a waitlist (decision 87) */
+export type KeptSession = { id: string, sessionDate: string, startTime: string, bookedCount: number, waitlistCount: number }
+export type ScheduleChanges = { kept: KeptSession[], skipped: SkippedSession[] }
 
 export const useClasses = () => {
   const { apiFetch } = useFetch()
@@ -210,11 +214,13 @@ export const useClasses = () => {
     }
   }
 
-  const saveSchedule = async (input: Partial<ClassScheduleInput> & { status?: 'active' | 'inactive' }, id?: string): Promise<ActionResult> => {
+  /** An edit also reports the sessions it kept and the dates it skipped */
+  const saveSchedule = async (input: Partial<ClassScheduleInput> & { status?: 'active' | 'inactive' }, id?: string): Promise<ActionResult<ScheduleChanges>> => {
     try {
       const path = '/classes/schedules' + (id ? '/' + id : '')
-      await apiFetch(path, { method: id ? 'PATCH' : 'POST', body: input })
-      return { ok: true, data: undefined }
+      const result = await apiFetch(path, { method: id ? 'PATCH' : 'POST', body: input })
+      const { kept = [], skipped = [] } = result as typeof result & Partial<ScheduleChanges>
+      return { ok: true, data: { kept, skipped } }
     } catch (error) {
       return { ok: false, error: errorMessage(error, '儲存排程失敗') }
     }

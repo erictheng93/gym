@@ -11,7 +11,7 @@ import { useStoreManager } from '~/composables/useStoreManager'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 import { PAGES } from '~/constants'
 import { getDifficultyBadge } from '@gym-nexus/shared'
-import { getCategoryLabel, type ApiClassDetail, type ApiClassSession, type ClassScheduleSlot } from '~/composables/useClasses'
+import { getCategoryLabel, type ApiClassDetail, type ApiClassSession, type ClassScheduleSlot, type ScheduleChanges } from '~/composables/useClasses'
 import BookSessionPanel from '~/components/classes/BookSessionPanel.vue'
 import { categoryTone } from '~/components/classes/categoryTone'
 
@@ -59,6 +59,13 @@ onMounted(async () => {
 const showScheduleForm = ref(false)
 const scheduleSubmitting = ref(false)
 const editingSlot = ref('')
+// Sessions an edit, deactivation or reactivation left alone, for the manager to handle one by one (decision 87)
+const scheduleChanges = ref<ScheduleChanges | null>(null)
+const afterScheduleSave = async (changes: ScheduleChanges) => {
+  scheduleChanges.value = changes.kept.length || changes.skipped.length ? changes : null
+  classItem.value = await getClass(classId.value)
+  sessions.value = await fetchSessions(classId.value, today, endDate.value)
+}
 const emptySlot = () => ({ dayOfWeek: 1, startTime: '09:00', endTime: '10:00', room: '', instructorId: '',
   maxCapacity: null as number | null, validFrom: '', validUntil: '' })
 const scheduleForm = ref(emptySlot())
@@ -77,7 +84,7 @@ const toggleSlot = async (slot: ClassScheduleSlot) => {
   try {
     const result = await saveSchedule({ status: slot.status === 'active' ? 'inactive' : 'active' }, slot.id)
     if (!result.ok) return toast.error(result.error)
-    classItem.value = await getClass(classId.value)
+    await afterScheduleSave(result.data)
   } finally {
     scheduleSubmitting.value = false
   }
@@ -109,7 +116,7 @@ const submitSchedule = async () => {
     }
     toast.success(editingSlot.value ? '已更新排程' : '已新增排程')
     showScheduleForm.value = false
-    classItem.value = await getClass(classId.value)
+    await afterScheduleSave(result.data)
   } finally {
     scheduleSubmitting.value = false
   }
@@ -239,7 +246,7 @@ async function save(body: object, sessionId?: string) {
             </button>
           </div>
 
-          <p v-if="isStoreManager" class="hint">修改或停用排程只影響之後產生的場次，已排定的場次維持原狀。</p>
+          <p v-if="isStoreManager" class="hint">修改排程會同步更新沒有預約的未來場次，停用則取消這些場次；已有預約或候補的場次維持原狀並列出，請逐堂處理。</p>
           <form v-if="showScheduleForm" class="schedule-form" @submit.prevent="submitSchedule">
             <label class="field">
               <span class="field__label">{{ PAGES.CLASS_SCHEDULE.DAY_OF_WEEK }}</span>
@@ -272,6 +279,28 @@ async function save(body: object, sessionId?: string) {
               <button type="submit" class="btn btn-primary btn-small" :disabled="scheduleSubmitting">儲存排程</button>
             </div>
           </form>
+
+          <div v-if="scheduleChanges" class="alert alert--warning changes" role="status">
+            <div class="changes__body">
+              <template v-if="scheduleChanges.kept.length">
+                <p class="changes__title">{{ scheduleChanges.kept.length }} 堂已有預約或候補，維持原狀，請逐堂處理</p>
+                <ul>
+                  <li v-for="kept in scheduleChanges.kept" :key="kept.id">
+                    {{ kept.sessionDate }} {{ kept.startTime.slice(0, 5) }} · 預約 {{ kept.bookedCount }} 人<template v-if="kept.waitlistCount"> · 候補 {{ kept.waitlistCount }} 人</template>
+                  </li>
+                </ul>
+              </template>
+              <template v-if="scheduleChanges.skipped.length">
+                <p class="changes__title">{{ scheduleChanges.skipped.length }} 堂因衝突未更新</p>
+                <ul>
+                  <li v-for="(slot, index) in scheduleChanges.skipped" :key="index">
+                    {{ slot.sessionDate }} {{ slot.startTime.slice(0, 5) }} {{ slot.reason }}
+                  </li>
+                </ul>
+              </template>
+            </div>
+            <button type="button" class="btn btn-tinted-gray btn-small" @click="scheduleChanges = null">知道了</button>
+          </div>
 
           <div v-if="classItem.schedules.length" class="week">
             <div v-for="col in weekColumns" :key="col.day" class="week__col">
@@ -458,6 +487,10 @@ summary { cursor: pointer; font-weight: 600; }
 .block__to { opacity: 0.85; }
 .hint { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: var(--color-text-secondary); }
 .empty-text { margin: 0; font-size: 14px; color: var(--color-text-secondary); }
+.changes { justify-content: space-between; align-items: flex-start; margin-bottom: var(--space-md); }
+.changes__body { display: grid; gap: 4px; min-width: 0; }
+.changes__title { margin: 0; font-weight: 600; }
+.changes ul { margin: 0 0 var(--space-xs); padding-left: 18px; font-variant-numeric: tabular-nums; }
 
 .sess { --divider-inset: 0px; }
 .sess .list-row { padding: 12px 20px; min-height: 72px; gap: 16px; }
