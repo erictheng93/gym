@@ -62,7 +62,7 @@ const editingSlot = ref('')
 // Sessions an edit, deactivation or reactivation left alone, for the manager to handle one by one (decision 87)
 const scheduleChanges = ref<ScheduleChanges | null>(null)
 const afterScheduleSave = async (changes: ScheduleChanges) => {
-  scheduleChanges.value = changes.kept.length || changes.skipped.length ? changes : null
+  scheduleChanges.value = changes.kept.length || changes.skipped.length || changes.cancelled.length ? changes : null
   classItem.value = await getClass(classId.value)
   sessions.value = await fetchSessions(classId.value, today, endDate.value)
 }
@@ -132,6 +132,14 @@ const weekColumns = computed(() =>
   }))
 )
 const tone = computed(() => categoryTone(classItem.value?.category))
+
+// 12/14（一）07:00
+const shortDay = (date: string, time?: string) => {
+  const [, m, d] = date.split('-').map(Number)
+  return `${m}/${d}（${WEEKDAYS[new Date(date).getUTCDay()]!.slice(1)}）` + (time ? time.slice(0, 5) : '')
+}
+// Conflict reasons may start with the date (and time) already shown in the line
+const bareReason = (reason: string) => reason.replace(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})? /, '')
 
 const sessionDay = (date: string) => {
   const [y, m, d] = date.split('-').map(Number)
@@ -280,26 +288,32 @@ async function save(body: object, sessionId?: string) {
             </div>
           </form>
 
-          <div v-if="scheduleChanges" class="alert alert--warning changes" role="status">
+          <!-- Always in the DOM so screen readers announce the content when it appears -->
+          <div role="status" aria-live="polite">
+          <div v-if="scheduleChanges" class="alert alert--warning changes">
             <div class="changes__body">
+              <p v-if="scheduleChanges.cancelled.length" class="changes__title">
+                已取消 {{ scheduleChanges.cancelled.length }} 堂沒有預約的場次：{{ scheduleChanges.cancelled.map(row => shortDay(row.sessionDate, row.startTime)).join('、') }}
+              </p>
               <template v-if="scheduleChanges.kept.length">
                 <p class="changes__title">{{ scheduleChanges.kept.length }} 堂已有預約或候補，維持原狀，請逐堂處理</p>
                 <ul>
                   <li v-for="kept in scheduleChanges.kept" :key="kept.id">
-                    {{ kept.sessionDate }} {{ kept.startTime.slice(0, 5) }} · 預約 {{ kept.bookedCount }} 人<template v-if="kept.waitlistCount"> · 候補 {{ kept.waitlistCount }} 人</template>
+                    {{ shortDay(kept.sessionDate, kept.startTime) }} · 預約 {{ kept.bookedCount }} 人<template v-if="kept.waitlistCount"> · 候補 {{ kept.waitlistCount }} 人</template>
                   </li>
                 </ul>
               </template>
               <template v-if="scheduleChanges.skipped.length">
-                <p class="changes__title">{{ scheduleChanges.skipped.length }} 堂因衝突未更新</p>
+                <p class="changes__title">{{ scheduleChanges.skipped.length }} 堂因衝突維持原狀</p>
                 <ul>
-                  <li v-for="(slot, index) in scheduleChanges.skipped" :key="index">
-                    {{ slot.sessionDate }} {{ slot.startTime.slice(0, 5) }} {{ slot.reason }}
+                  <li v-for="slot in scheduleChanges.skipped" :key="slot.sessionId">
+                    {{ shortDay(slot.fromDate, slot.fromStartTime) }} 的場次未能移到 {{ shortDay(slot.sessionDate, slot.startTime) }}：{{ bareReason(slot.reason) }}
                   </li>
                 </ul>
               </template>
             </div>
             <button type="button" class="btn btn-tinted-gray btn-small" @click="scheduleChanges = null">知道了</button>
+          </div>
           </div>
 
           <div v-if="classItem.schedules.length" class="week">

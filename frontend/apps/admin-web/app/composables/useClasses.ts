@@ -150,7 +150,9 @@ export type ActionResult<T = void> = { ok: true; data: T } | { ok: false; error:
 export type SkippedSession = { sessionDate: string, startTime: string, reason: string }
 /** A future session left as it was because it has bookings or a waitlist (decision 87) */
 export type KeptSession = { id: string, sessionDate: string, startTime: string, bookedCount: number, waitlistCount: number }
-export type ScheduleChanges = { kept: KeptSession[], skipped: SkippedSession[] }
+/** A schedule edit's skipped entry also says where the untouched session still is */
+export type ScheduleSkip = SkippedSession & { sessionId: string, fromDate: string, fromStartTime: string }
+export type ScheduleChanges = { kept: KeptSession[], skipped: ScheduleSkip[], cancelled: Array<{ id: string, sessionDate: string, startTime: string }> }
 
 export const useClasses = () => {
   const { apiFetch } = useFetch()
@@ -219,8 +221,8 @@ export const useClasses = () => {
     try {
       const path = '/classes/schedules' + (id ? '/' + id : '')
       const result = await apiFetch(path, { method: id ? 'PATCH' : 'POST', body: input })
-      const { kept = [], skipped = [] } = result as typeof result & Partial<ScheduleChanges>
-      return { ok: true, data: { kept, skipped } }
+      const { kept = [], skipped = [], cancelled = [] } = result as typeof result & Partial<ScheduleChanges>
+      return { ok: true, data: { kept, skipped, cancelled } }
     } catch (error) {
       return { ok: false, error: errorMessage(error, '儲存排程失敗') }
     }

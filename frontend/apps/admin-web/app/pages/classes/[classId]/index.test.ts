@@ -25,7 +25,9 @@ describe('classes/[classId]/index.vue weekly schedule changes', () => {
   it('lists the kept sessions and skipped dates after a deactivation and reloads the sessions', async () => {
     saveSchedule.mockResolvedValue({ ok: true, data: {
       kept: [{ id: 's1', sessionDate: '2026-12-21', startTime: '07:00:00', bookedCount: 2, waitlistCount: 1 }],
-      skipped: [{ sessionDate: '2026-12-28', startTime: '07:00:00', reason: '2026-12-28 教練已排休' }]
+      skipped: [{ sessionDate: '2026-12-16', startTime: '07:00:00', reason: '2026-12-16 教練已排休',
+        sessionId: 's2', fromDate: '2026-12-14', fromStartTime: '07:00:00' }],
+      cancelled: [{ id: 's3', sessionDate: '2026-12-28', startTime: '07:00:00' }, { id: 's4', sessionDate: '2027-01-04', startTime: '07:00:00' }]
     } })
     const wrapper = mount(ClassDetailPage, { global: { stubs: { NuxtLink: true, AppBadge: true, BookSessionPanel: true } } })
     await flushPromises()
@@ -34,11 +36,14 @@ describe('classes/[classId]/index.vue weekly schedule changes', () => {
     await flushPromises()
     expect(saveSchedule).toHaveBeenCalledWith({ status: 'inactive' }, 'sl1')
     expect(fetchSessions).toHaveBeenCalledTimes(2)
-    const notice = wrapper.find('.changes')
+    const live = wrapper.find('[aria-live="polite"]')
+    const notice = live.find('.changes')
+    expect(notice.text()).toContain('已取消 2 堂沒有預約的場次：12/28（一）07:00、1/4（一）07:00')
     expect(notice.text()).toContain('1 堂已有預約或候補')
-    expect(notice.text()).toContain('2026-12-21 07:00 · 預約 2 人 · 候補 1 人')
-    expect(notice.text()).toContain('2026-12-28 07:00 2026-12-28 教練已排休')
+    expect(notice.text()).toContain('12/21（一）07:00 · 預約 2 人 · 候補 1 人')
+    expect(notice.text()).toContain('12/14（一）07:00 的場次未能移到 12/16（三）07:00：教練已排休')
     await notice.find('button').trigger('click')
     expect(wrapper.find('.changes').exists()).toBe(false)
+    expect(wrapper.find('[aria-live="polite"]').exists()).toBe(true)
   })
 })

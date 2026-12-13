@@ -111,8 +111,9 @@ describe('useClasses', () => {
   it('saveSchedule returns the sessions an edit kept and the dates it skipped', async () => {
     const kept = [{ id: 's1', sessionDate: '2026-12-21', startTime: '07:00:00', bookedCount: 1, waitlistCount: 0 }]
     const skipped = [{ sessionDate: '2026-12-28', startTime: '09:00', reason: '2026-12-28 教練已排休' }]
-    mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: {}, kept, skipped })
-    expect(await useClasses().saveSchedule({ startTime: '09:00' }, 'sl1')).toEqual({ ok: true, data: { kept, skipped } })
+    const cancelled = [{ id: 's3', sessionDate: '2027-01-04', startTime: '07:00:00' }]
+    mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: {}, kept, skipped, cancelled })
+    expect(await useClasses().saveSchedule({ startTime: '09:00' }, 'sl1')).toEqual({ ok: true, data: { kept, skipped, cancelled } })
     expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/classes/schedules/sl1', { method: 'PATCH', body: { startTime: '09:00' } })
   })
 
