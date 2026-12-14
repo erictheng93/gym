@@ -205,11 +205,28 @@ describe('useClassBookings', () => {
     expect(useClassBookings().canOverrideBooking.value).toBe(expected)
   })
 
-  it('getBookingStats counts each status via meta.total', async () => {
-    const totals: Record<string, number> = { CONFIRMED: 5, WAITLIST: 2, ATTENDED: 9, NO_SHOW: 1, CANCELLED: 3 }
-    mockFetchInstance.apiFetch.mockImplementation(async (_: string, opts: { params: { status: string } }) =>
-      ({ success: true, data: [], meta: { total: totals[opts.params.status] } }))
+  it('gets all five status totals in one date-scoped request', async () => {
+    const totals = { confirmed: 5, waitlist: 2, attended: 9, noShow: 1, cancelled: 3 }
+    mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: totals })
 
-    expect(await useClassBookings().getBookingStats('2026-11-27')).toEqual({ confirmed: 5, waitlist: 2, attended: 9, noShow: 1, cancelled: 3 })
+    expect(await useClassBookings().getBookingStats('2026-11-27')).toEqual(totals)
+    expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(1)
+    expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/bookings/stats', { params: { date: '2026-11-27' } })
+  })
+
+  it('ignores a slow response from the previous filter', async () => {
+    let finish!: () => void
+    mockFetchInstance.apiFetch
+      .mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ success: true, data: [], meta: { total: 0 } })
+      }))
+      .mockResolvedValueOnce({ success: true, data: [bookingRow], meta: { total: 1 } })
+    const { bookings, totalCount, fetchBookings } = useClassBookings()
+    const previous = fetchBookings({ status: 'WAITLIST' })
+    await fetchBookings({ status: 'CONFIRMED' })
+    finish()
+    await previous
+    expect(totalCount.value).toBe(1)
+    expect(bookings.value).toEqual([bookingRow])
   })
 })

@@ -1,7 +1,7 @@
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { clockIn, clockOut } from '../services/attendance-clock.js';
-import { localToday } from '../utils/report-dates.js';
+import { addDays, addMonths, localToday, timestampInDays } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { getClientIp } from '../middleware/client-ip.js';
 import { zValidator } from '../utils/member-validator.js';
@@ -28,6 +28,12 @@ function visibleAttendance(user: NonNullable<AuthVariables['user']>) {
   return user.employeeId ? eq(attendances.employeeId, user.employeeId) : sql`false`;
 }
 
+const punchTiming = attendanceTiming(
+  attendances.employeeId, sql`coalesce(${attendances.branchId}, ${employees.branchId})`,
+  sql`(coalesce(${attendances.checkIn}, ${attendances.checkOut}) AT TIME ZONE 'Asia/Taipei')::date`,
+  attendances.checkIn, attendances.checkOut,
+);
+
 const ATTENDANCE_SELECT = {
   id: attendances.id,
   employeeId: attendances.employeeId,
@@ -43,11 +49,7 @@ const ATTENDANCE_SELECT = {
   employeeCode: employees.employeeCode,
   branchName: branches.name,
   jobTitleName: jobTitles.name,
-  timing: sql<{late: number; early: number; overtime: number} | null>`(SELECT row_to_json(t) FROM (${attendanceTiming(
-    attendances.employeeId, sql`coalesce(${attendances.branchId}, ${employees.branchId})`,
-    sql`(coalesce(${attendances.checkIn}, ${attendances.checkOut}) AT TIME ZONE 'Asia/Taipei')::date`,
-    attendances.checkIn, attendances.checkOut,
-  )}) t)`,
+  timing: sql<{late: number; early: number; overtime: number} | null>`(SELECT row_to_json(t) FROM (${punchTiming}) t)`,
 };
 
 const ATTENDANCE_ID_SELECT = { id: attendances.id };
@@ -133,8 +135,14 @@ app.use('*', authMiddleware, requireAuth, requireTenant);
 // GET /api/attendances - List Attendances
 // -----------------------------------------------------------------------------
 
-app.get('/', async (c) => {
+const paginationSchema = z.object({
+  limit: z.coerce.number().int().positive().default(50).transform(n => Math.min(n, 200)),
+  offset: z.coerce.number().int().nonnegative().default(0),
+});
+
+app.get('/', zValidator('query', paginationSchema), async (c) => {
   try {
+  const { limit, offset } = c.req.valid('query');
   const {
     id,
     employee_id,
@@ -142,8 +150,6 @@ app.get('/', async (c) => {
     attendance_date,
     attendance_date_gte,
     attendance_date_lte,
-    limit = '50',
-    offset = '0',
     sortBy = 'check_in',
     sortOrder = 'desc'
   } = c.req.query();
@@ -199,8 +205,8 @@ app.get('/', async (c) => {
       .leftJoin(jobTitles, eq(employees.jobTitleId, jobTitles.id))
       .where(where)
       .orderBy(orderFn(sortColumn))
-      .limit(parseInt(limit))
-      .offset(parseInt(offset)),
+      .limit(limit)
+      .offset(offset),
     db
       .select(ATTENDANCE_COUNT_SELECT)
       .from(attendances)
@@ -213,15 +219,54 @@ app.get('/', async (c) => {
     data: records.map(formatAttendance),
     pagination: {
       total: Number(countResult[0]?.count || 0),
-      page: Math.floor(parseInt(offset) / parseInt(limit)) + 1,
-      limit: parseInt(limit),
-      totalPages: Math.ceil(Number(countResult[0]?.count || 0) / parseInt(limit)),
+      page: Math.floor(offset / limit) + 1,
+      limit,
+      totalPages: Math.ceil(Number(countResult[0]?.count || 0) / limit),
     },
   });
   } catch (error) {
     console.error('[Attendances Error]', error);
     return c.json({ success: false, error: '無法查詢考勤紀錄' }, 500);
   }
+});
+
+const monthlyQuery = z.object({
+  year: z.coerce.number().int().min(1000).max(9998),
+  month: z.coerce.number().int().min(1).max(12),
+  branch_id: z.string().uuid().optional(),
+});
+
+app.get('/monthly-stats', zValidator('query', monthlyQuery), async (c) => {
+  const { year, month, branch_id } = c.req.valid('query');
+  const start = `${year}-${String(month).padStart(2, '0')}-01`;
+  const branchIds = await getStaffBranchIds(c);
+  const data = await db.select({
+    employeeId: attendances.employeeId,
+    employeeName: employees.fullName,
+    employeeCode: employees.employeeCode,
+    totalDays: sql`count(*)`.mapWith(Number),
+    // Match formatAttendance: each punch counts as present, and late takes precedence over early.
+    lateDays: sql`count(*) filter (where timing.late > 0)`.mapWith(Number),
+    earlyLeaveDays: sql`count(*) filter (where timing.late = 0 and timing.early > 0)`.mapWith(Number),
+    totalWorkHours: sql`coalesce(sum(${attendances.workHours}), 0)`.mapWith(Number),
+    totalOvertimeHours: sql`coalesce(sum(timing.overtime), 0)`.mapWith(Number),
+    totalLateMinutes: sql`coalesce(sum(timing.late), 0)`.mapWith(Number),
+  }).from(attendances)
+    .innerJoin(employees, eq(attendances.employeeId, employees.id))
+    .leftJoin(sql`lateral (${punchTiming}) timing`, sql`true`)
+    .where(and(
+      inArray(employees.branchId, branchIds),
+      visibleAttendance(c.get('user')!),
+      branch_id ? eq(attendances.branchId, branch_id) : undefined,
+      timestampInDays(attendances.checkIn, start, addDays(addMonths(start, 1), -1)),
+    ))
+    .groupBy(attendances.employeeId, employees.fullName, employees.employeeCode)
+    .orderBy(asc(attendances.employeeId));
+
+  return c.json({
+    success: true,
+    data: data.map(row => ({ ...row, presentDays: row.totalDays, absentDays: 0, leaveDays: 0 })),
+  });
 });
 
 // -----------------------------------------------------------------------------

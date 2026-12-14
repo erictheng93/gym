@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { localToday } from '../src/utils/report-dates.js';
 import { randomUUID } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import app from '../src/app.js';
 import {
   db, users, sessions, employees, jobTitles, leaveRequests, attendances, shiftSchedules, employeeShifts, salaryRecords, performanceReviews,
@@ -113,6 +113,77 @@ describe('HR attendance, shifts and payroll roles', () => {
     await db.delete(sessions).where(inArray(sessions.userId, userIds));
     await db.delete(users).where(inArray(users.id, userIds));
     await cleanupTestFixtures();
+  });
+
+  describe('monthly attendance', () => {
+    it('limits the detail page without truncating a month with 10,001 records', async () => {
+      const date = new Date('2096-02-01T00:00:00+08:00');
+      const path = '/api/attendances/monthly-stats?year=2096&month=2';
+      try {
+        await db.execute(sql`
+          INSERT INTO attendances (employee_id, branch_id, check_in, check_out, work_hours)
+          SELECT ${TEST_EMPLOYEE_ID}, ${TEST_BRANCH_ID}, ${date.toISOString()}::timestamptz,
+                 ${date.toISOString()}::timestamptz + interval '1 hour', 1
+          FROM generate_series(1, 10000)
+        `);
+        await db.insert(attendances).values([
+          { employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date('2096-02-29T23:59:59.999+08:00') },
+          { employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date('2096-03-01T00:00:00+08:00') },
+          { employeeId: TEST_EMPLOYEE_B_ID, branchId: TEST_BRANCH_B_ID, checkIn: date, checkOut: date },
+        ]);
+        const result = await (await send(adminToken, path)).json();
+        expect(result.data).toHaveLength(2);
+        expect(result.data).toContainEqual(expect.objectContaining({
+          employeeId: TEST_EMPLOYEE_ID, totalDays: 10000, presentDays: 10000, totalWorkHours: 10000,
+        }));
+        expect(result.data).toContainEqual(expect.objectContaining({
+          employeeId: OTHER_EMPLOYEE_ID, totalDays: 1, totalWorkHours: 0, totalOvertimeHours: 0,
+        }));
+        const details = await (await send(adminToken, '/api/attendances?attendance_date=2096-02-01&limit=10000&offset=200')).json();
+        expect(details.data).toHaveLength(200);
+        expect(details.pagination).toEqual({ limit: 200, total: 10000, page: 2, totalPages: 50 });
+      } finally {
+        await db.delete(attendances).where(and(inArray(attendances.employeeId, employeeIds),
+          sql`${attendances.checkIn} between '2096-02-01T00:00:00+08:00' and '2096-03-01T00:00:00+08:00'`));
+      }
+    });
+
+    it('preserves shift rules, staff visibility and branch filters', async () => {
+      const [schedule] = await db.insert(shiftSchedules).values({
+        branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, name: 'Monthly', isDefault: true,
+        startTime: '09:00', endTime: '18:00', overtimeStartAfter: '18:30', applicableDays: null,
+      }).returning();
+      const path = '/api/attendances/monthly-stats?year=2095&month=12';
+      const punch = (employeeId: string, day: number, start: string, end: string) => ({
+        employeeId, branchId: TEST_BRANCH_ID,
+        checkIn: new Date(`2095-12-0${day}T${start}:00+08:00`),
+        checkOut: new Date(`2095-12-0${day}T${end}:00+08:00`),
+      });
+      try {
+        await db.insert(attendances).values([
+          punch(TEST_EMPLOYEE_ID, 1, '09:30', '17:00'),
+          punch(TEST_EMPLOYEE_ID, 2, '09:00', '17:00'),
+          punch(TEST_EMPLOYEE_ID, 3, '09:00', '20:00'),
+          punch(OTHER_EMPLOYEE_ID, 1, '09:00', '18:00'),
+        ]);
+        const staff = await (await send(staffToken, `${path}&branch_id=${TEST_BRANCH_ID}`)).json();
+        expect(staff.data).toEqual([expect.objectContaining({
+          employeeId: TEST_EMPLOYEE_ID, totalDays: 3, presentDays: 3, lateDays: 1,
+          earlyLeaveDays: 1, totalOvertimeHours: 1.5, totalLateMinutes: 15,
+        })]);
+        expect((await (await send(adminToken, `${path}&branch_id=${TEST_BRANCH_B_ID}`)).json()).data).toEqual([]);
+      } finally {
+        await db.delete(shiftSchedules).where(eq(shiftSchedules.id, schedule.id));
+        await db.delete(attendances).where(and(inArray(attendances.employeeId, employeeIds),
+          sql`${attendances.checkIn} between '2095-12-01T00:00:00+08:00' and '2095-12-04T00:00:00+08:00'`));
+      }
+    });
+
+    it('rejects invalid months and unbounded or malformed pagination', async () => {
+      for (const query of ['/monthly-stats?year=2026&month=13', '?limit=-1', '?limit=0', '?limit=abc', '?offset=-1']) {
+        expect((await send(adminToken, `/api/attendances${query}`)).status).toBe(400);
+      }
+    });
   });
 
   describe('attendance check-out', () => {

@@ -12,7 +12,7 @@ import { requireAuth, requireRole, requireTenant } from '../middleware/index.js'
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
 import { prepareContractBookings, cancelContractBookings } from '../services/booking.js';
-import { generateExcel, generateCsv, paymentsColumns, translatePaymentMethod, translatePaymentType } from '../services/export.js';
+import { EXPORT_ROW_LIMIT, generateExcel, generateCsv, paymentsColumns, translatePaymentMethod, translatePaymentType } from '../services/export.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -350,7 +350,12 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     .from(payments)
     .leftJoin(members, and(eq(payments.memberId, members.id), inArray(members.branchId, branchIds)))
     .where(and(...conditions))
-    .orderBy(desc(payments.createdAt));
+    .orderBy(desc(payments.createdAt))
+    .limit(EXPORT_ROW_LIMIT + 1);
+
+  if (result.length > EXPORT_ROW_LIMIT) {
+    return c.json({ success: false, error: `資料超過 ${EXPORT_ROW_LIMIT.toLocaleString()} 筆，請縮小篩選範圍後再匯出` }, 413);
+  }
 
   const exportData = new Array(result.length);
   for (let i = 0; i < result.length; i++) {

@@ -42,27 +42,30 @@ const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageS
 
 const stats = ref<BookingStats>({ confirmed: 0, waitlist: 0, attended: 0, noShow: 0, cancelled: 0 })
 
-const loadBookings = async () => {
-  const date = selectedDate.value || undefined
-  const [, statsResult] = await Promise.all([
-    fetchBookings({ page: currentPage.value, limit: pageSize, status: selectedStatus.value, date }),
-    getBookingStats(date)
-  ])
-  stats.value = statsResult
+const loadPage = () => fetchBookings({
+  page: currentPage.value, limit: pageSize, status: selectedStatus.value, date: selectedDate.value || undefined
+})
+
+let latestStatsRequest = 0
+const loadStats = async () => {
+  const request = ++latestStatsRequest
+  const result = await getBookingStats(selectedDate.value || undefined)
+  if (request === latestStatsRequest) stats.value = result
 }
 
-watch([selectedStatus, selectedDate], () => {
-  currentPage.value = 1
-  loadBookings()
+const loadBookings = () => Promise.all([loadPage(), loadStats()])
+
+watch([selectedStatus, selectedDate, currentPage], ([status, date, page], [oldStatus, oldDate]) => {
+  if (date !== oldDate) loadStats()
+  if ((status !== oldStatus || date !== oldDate) && page !== 1) {
+    // The page change triggers this watcher again. Only that pass should fetch rows.
+    currentPage.value = 1
+    return
+  }
+  loadPage()
 })
 
-watch(currentPage, () => {
-  loadBookings()
-})
-
-onMounted(() => {
-  loadBookings()
-})
+onMounted(loadBookings)
 
 // Chip counts come from the per-date stats; 全部/已取消 carry no count
 const statusCounts: Record<string, () => number | null> = {

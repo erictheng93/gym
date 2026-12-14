@@ -2,6 +2,7 @@ import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
+import { isIsoDate } from '../utils/report-dates.js';
 import { z } from 'zod';
 import { db, bookings, classSessions, classes, members, BOOKING_STATUS } from '../db/index.js';
 import { eq, and, sql, desc, inArray } from 'drizzle-orm';
@@ -107,6 +108,13 @@ const cancelBookingSchema = z.object({
   reason: z.string().optional(),
 });
 
+function bookingScope(branchIds: string[], date?: string) {
+  return and(
+    inArray(classSessions.branchId, branchIds),
+    date ? eq(classSessions.sessionDate, date) : undefined,
+  );
+}
+
 app.get('/', async (c) => {
   const memberId = c.req.query('memberId');
   const sessionId = c.req.query('sessionId');
@@ -117,7 +125,7 @@ app.get('/', async (c) => {
   const limit = Math.min(Number(c.req.query('limit')) || 20, 100);
   const offset = (page - 1) * limit;
 
-  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (date && !isIsoDate(date)) {
     return c.json({ success: false, error: '日期格式必須為 YYYY-MM-DD' }, 400);
   }
 
@@ -127,29 +135,12 @@ app.get('/', async (c) => {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit } });
   }
 
-  let conditions = [
-    branchIds.length === 1
-      ? eq(classSessions.branchId, branchIds[0])
-      : inArray(classSessions.branchId, branchIds),
-  ];
-
-  if (memberId) {
-    conditions.push(eq(bookings.memberId, memberId));
-  }
-
-  if (sessionId) {
-    conditions.push(eq(bookings.sessionId, sessionId));
-  }
-
-  if (status) {
-    conditions.push(eq(bookings.bookingStatus, status as typeof BOOKING_STATUS[number]));
-  }
-
-  if (date) {
-    conditions.push(eq(classSessions.sessionDate, date));
-  }
-
-  const whereCondition = and(...conditions);
+  const whereCondition = and(
+    bookingScope(branchIds, date),
+    memberId ? eq(bookings.memberId, memberId) : undefined,
+    sessionId ? eq(bookings.sessionId, sessionId) : undefined,
+    status ? eq(bookings.bookingStatus, status as typeof BOOKING_STATUS[number]) : undefined,
+  );
 
   const [[countResult], result] = await Promise.all([
     db
@@ -186,6 +177,33 @@ app.get('/', async (c) => {
     success: true,
     data,
     meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+  });
+});
+
+app.get('/stats', async (c) => {
+  const date = c.req.query('date');
+  if (date && !isIsoDate(date)) {
+    return c.json({ success: false, error: '日期格式必須為 YYYY-MM-DD' }, 400);
+  }
+
+  const branchIds = await getStaffBranchIds(c);
+  const rows = branchIds.length === 0 ? [] : await db
+    .select({ status: bookings.bookingStatus, ...BOOKING_COUNT_SELECT })
+    .from(bookings)
+    .innerJoin(classSessions, eq(bookings.sessionId, classSessions.id))
+    .where(bookingScope(branchIds, date))
+    .groupBy(bookings.bookingStatus);
+
+  const totals = new Map(rows.map(row => [row.status, Number(row.count)]));
+  return c.json({
+    success: true,
+    data: {
+      confirmed: totals.get('CONFIRMED') ?? 0,
+      waitlist: totals.get('WAITLIST') ?? 0,
+      attended: totals.get('ATTENDED') ?? 0,
+      noShow: totals.get('NO_SHOW') ?? 0,
+      cancelled: totals.get('CANCELLED') ?? 0,
+    },
   });
 });
 

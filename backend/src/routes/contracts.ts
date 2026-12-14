@@ -14,7 +14,7 @@ import type { SQL } from 'drizzle-orm';
 import { activateMemberForContract, expireMemberIfNoContract } from '../services/member-status.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
+import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
 import { recalculateContractPayment, refundAmountError } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
@@ -313,7 +313,12 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
     .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
     .where(and(...conditions))
-    .orderBy(desc(contracts.createdAt));
+    .orderBy(desc(contracts.createdAt))
+    .limit(EXPORT_ROW_LIMIT + 1);
+
+  if (result.length > EXPORT_ROW_LIMIT) {
+    return c.json({ success: false, error: `資料超過 ${EXPORT_ROW_LIMIT.toLocaleString()} 筆，請縮小篩選範圍後再匯出` }, 413);
+  }
 
   const exportData = new Array(result.length);
   for (let i = 0; i < result.length; i++) {

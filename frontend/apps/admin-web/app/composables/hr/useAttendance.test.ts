@@ -593,125 +593,30 @@ describe('useAttendance', () => {
   })
 
   describe('fetchMonthlyAttendanceStats', () => {
-    it('應該返回月度考勤統計', async () => {
-      const mockAttendances: Partial<Attendance>[] = [
-        {
-          id: 'att-1',
-          employee_id: 'emp-1',
-          employee: { full_name: 'John', employee_code: 'E001' } as Employee,
-          attendance_status: 'PRESENT',
-          work_hours: 8,
-          late_minutes: 0
-        },
-        {
-          id: 'att-2',
-          employee_id: 'emp-1',
-          employee: { full_name: 'John', employee_code: 'E001' } as Employee,
-          attendance_status: 'LATE',
-          work_hours: 8,
-          late_minutes: 15
-        }
-      ]
-
-      mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: mockAttendances,
-        total: 2
-      })
-
+    it('直接使用後端統計並合併相同月份與分店的請求', async () => {
+      const stats = [{
+        employeeId: 'emp-1', employeeName: 'John', employeeCode: 'E001',
+        totalDays: 2, presentDays: 2, lateDays: 1, earlyLeaveDays: 1, absentDays: 0,
+        leaveDays: 0, totalWorkHours: 16, totalOvertimeHours: 1.5, totalLateMinutes: 15
+      }]
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ data: stats })
       const { fetchMonthlyAttendanceStats } = useAttendance()
-
-      const result = await fetchMonthlyAttendanceStats({
-        year: 2025,
-        month: 1
+      const query = { year: 2025, month: 1, branchId: 'branch-1' }
+      expect(await Promise.all([fetchMonthlyAttendanceStats(query), fetchMonthlyAttendanceStats(query)]))
+        .toEqual([stats, stats])
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(1)
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/attendances/monthly-stats', {
+        params: { year: 2025, month: 1, branch_id: 'branch-1' }
       })
-
-      expect(result).toHaveLength(1)
-      expect(result[0]).toMatchObject({
-        employeeId: 'emp-1',
-        employeeName: 'John',
-        employeeCode: 'E001',
-        totalDays: 2,
-        presentDays: 2, // PRESENT + LATE both count as present
-        lateDays: 1,
-        totalWorkHours: 16,
-        totalLateMinutes: 15
-      })
+      expect(mockFetchInstance.readItems).not.toHaveBeenCalled()
     })
 
-    it('應該依狀態分別累計各員工的出勤、缺勤、早退、請假與加班時數', async () => {
-      const att = (employee_id: string, attendance_status: string, extra: object = {}) =>
-        ({ id: `${employee_id}-${attendance_status}`, employee_id, attendance_status, ...extra })
-
-      mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: [
-          att('emp-1', 'ABSENT'),
-          att('emp-1', 'EARLY_LEAVE', { work_hours: 6.5 }),
-          att('emp-1', 'LEAVE'),
-          att('emp-1', 'PRESENT', { work_hours: 9, overtime_hours: 1.5 }),
-          att('emp-2', 'LATE', { late_minutes: 20, work_hours: 7 })
-        ],
-        total: 5
-      })
-
+    it('查詢失敗時通知呼叫端並允許重試', async () => {
+      mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('離線')).mockResolvedValueOnce({ data: [] })
       const { fetchMonthlyAttendanceStats } = useAttendance()
-      const result = await fetchMonthlyAttendanceStats({ year: 2025, month: 2 })
-
-      expect(result).toHaveLength(2)
-      expect(result.find(r => r.employeeId === 'emp-1')).toMatchObject({
-        totalDays: 4,
-        presentDays: 2, // EARLY_LEAVE + PRESENT
-        absentDays: 1,
-        earlyLeaveDays: 1,
-        leaveDays: 1,
-        totalWorkHours: 15.5,
-        totalOvertimeHours: 1.5
-      })
-      expect(result.find(r => r.employeeId === 'emp-2')).toMatchObject({
-        totalDays: 1,
-        presentDays: 1,
-        lateDays: 1,
-        totalLateMinutes: 20
-      })
-    })
-
-    it('應該支援分店過濾', async () => {
-      mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: [],
-        total: 0
-      })
-
-      const { fetchMonthlyAttendanceStats } = useAttendance()
-
-      await fetchMonthlyAttendanceStats({
-        year: 2025,
-        month: 1,
-        branchId: 'branch-1'
-      })
-
-      expect(mockFetchInstance.readItems).toHaveBeenCalledWith(
-        'attendances',
-        expect.objectContaining({
-          filter: expect.objectContaining({
-            branch_id: 'branch-1'
-          })
-        })
-      )
-    })
-
-    it('應該在錯誤時返回空陣列', async () => {
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-      mockFetchInstance.readItems.mockRejectedValueOnce(new Error('Error'))
-
-      const { fetchMonthlyAttendanceStats } = useAttendance()
-
-      const result = await fetchMonthlyAttendanceStats({
-        year: 2025,
-        month: 1
-      })
-
-      expect(result).toEqual([])
-
-      consoleErrorSpy.mockRestore()
+      const query = { year: 2025, month: 1 }
+      await expect(fetchMonthlyAttendanceStats(query)).rejects.toThrow('離線')
+      expect(await fetchMonthlyAttendanceStats(query)).toEqual([])
     })
   })
 
@@ -810,14 +715,12 @@ describe('useAttendance', () => {
       )
     })
 
-    it('uses local month boundaries for monthly stats', async () => {
-      mockFetchInstance.readItems.mockResolvedValue({ data: [], total: 0 })
+    it('passes the selected calendar month without browser timezone conversion', async () => {
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ data: [] })
       await useAttendance().fetchMonthlyAttendanceStats({ year: 2026, month: 2 })
-      const filters = mockFetchInstance.readItems.mock.calls.map(c => c[1]?.filter)
-      expect(filters).toContainEqual(expect.objectContaining({
-        attendance_date_gte: '2026-02-01',
-        attendance_date_lte: '2026-02-28'
-      }))
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/attendances/monthly-stats', {
+        params: { year: 2026, month: 2, branch_id: undefined }
+      })
     })
   })
 })
