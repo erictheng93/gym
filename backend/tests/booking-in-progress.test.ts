@@ -35,6 +35,13 @@ function taipei(minutes: number) {
   return [stamp.slice(0, 10), stamp.slice(11, 16)] as const;
 }
 
+// A session `from`..`to` minutes around now on one Taipei day: sessions never cross midnight, so the part containing now is kept.
+function span(from: number, to: number) {
+  const [start, end, now] = [taipei(from), taipei(to), taipei(0)];
+  if (start[0] === end[0]) return [start[0], start[1], end[1]] as const;
+  return start[0] < now[0] ? [end[0], '00:00', end[1]] as const : [start[0], start[1], '23:59:59'] as const;
+}
+
 async function contract(values: Partial<typeof contracts.$inferInsert> = {}) {
   const [row] = await db.insert(contracts).values({ memberId: TEST_MEMBER_ID, tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
     planId: TEST_COUNT_PLAN_ID, contractNo: 'RUN-' + crypto.randomUUID().slice(0, 8), startDate: addDays(localToday(), -10),
@@ -46,9 +53,9 @@ async function contract(values: Partial<typeof contracts.$inferInsert> = {}) {
 
 async function booking(contractId: string, fromMinutes: number, toMinutes: number, values: Partial<typeof bookings.$inferInsert> = {},
   sessionDate?: string, times?: [string, string]) {
-  const [date, startTime] = taipei(fromMinutes);
+  const [date, startTime, endTime] = span(fromMinutes, toMinutes);
   const [session] = await db.insert(classSessions).values({ classId, branchId: TEST_BRANCH_ID, instructorId: TEST_COACH_EMPLOYEE_ID,
-    sessionDate: sessionDate ?? date, startTime: times?.[0] ?? startTime, endTime: times?.[1] ?? taipei(toMinutes)[1],
+    sessionDate: sessionDate ?? date, startTime: times?.[0] ?? startTime, endTime: times?.[1] ?? endTime,
     maxCapacity: 10, currentCount: 1 }).returning();
   const [row] = await db.insert(bookings).values({ sessionId: session.id, memberId: TEST_MEMBER_ID, contractId,
     bookingStatus: 'CONFIRMED', ...values }).returning();
@@ -62,9 +69,9 @@ it('decision 88: cancelling a contract cancels unmarked bookings of sessions in 
   const cancelled = await contract();
   const running = await booking(cancelled.id, -30, 30);
   const attended = await booking(cancelled.id, -31, 30, { bookingStatus: 'ATTENDED', countDeducted: true, deductedCounts: 1 });
-  const [pDate, pStart] = taipei(-20);
+  const [pDate, pStart, pEnd] = span(-20, 40);
   const [pt] = await db.insert(ptSessions).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID,
-    memberId: TEST_MEMBER_ID, contractId: cancelled.id, sessionDate: pDate, startTime: pStart, endTime: taipei(40)[1], bookedBy: 'COACH' }).returning();
+    memberId: TEST_MEMBER_ID, contractId: cancelled.id, sessionDate: pDate, startTime: pStart, endTime: pEnd, bookedBy: 'COACH' }).returning();
   const response = await authRequest('/api/contracts/' + cancelled.id + '/cancel', { token, method: 'POST', body: JSON.stringify({ reason: '解約' }) });
   expect(response.status).toBe(200);
   expect(await status(running.id)).toMatchObject({ bookingStatus: 'CANCELLED', countDeducted: false });
