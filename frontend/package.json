@@ -39,7 +39,6 @@
     "@eslint/js": "^10",
     "@lhci/cli": "^0.16.0",
     "@nuxt/eslint": "^1.12.1",
-    "@nuxt/test-utils": "^4.4.0",
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
@@ -76,5 +75,10 @@
   "dependencies": {
     "vue": "^3.5.47",
     "zod": "^4.6.7"
+  },
+  "overrides": {
+    "tar": "8.0.2",
+    "glob": "14.0.6",
+    "minimatch": "11.0.10"
   }
 }
