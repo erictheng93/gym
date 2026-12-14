@@ -116,6 +116,26 @@ it('lists an operation by a filter that only a later change matches, at the time
     resources: expect.arrayContaining([{ type: 'leads', count: 1 }, { type: 'members', count: 1 }]) }]);
 });
 
+it('pages through a filter that matches thousands of changes, newest operation first', async () => {
+  const user = randomUUID(), ops: string[] = [], rows: Partial<Row>[] = [];
+  for (let i = 0; i < 1700; i++) {
+    const operationId = randomUUID();
+    ops.push(operationId);
+    for (let j = 0; j < 3; j++) rows.push({ operationId, userId: user, createdAt: new Date(Date.UTC(2020, 5, 1) + i * 60000) });
+  }
+  for (let i = 0; i < rows.length; i += 1000) await db.insert(auditLogs).values(rows.slice(i, i + 1000).map(row => (
+    { tenantId, branchId, actorType: 'staff', action: 'update' as const, resourceType: 'members', resourceId: randomUUID(), ...row })));
+  const seen: string[] = [];
+  let cursor = '';
+  do {
+    const res = await authRequest(base + '?userId=' + user + '&from=2020-06-01&to=2020-06-03&limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { token: admin });
+    const body = await res.json();
+    seen.push(...body.data.map((o: { operationId: string }) => o.operationId));
+    cursor = body.nextCursor;
+  } while (cursor);
+  expect(seen).toEqual(ops.reverse());
+}, 60000);
+
 it('classifies generic, dedicated, redacted, reverted and legacy operations', async () => {
   const generic = await operation([{}]);
   const payment = await operation([{
