@@ -5,6 +5,9 @@ import { localToday } from '../utils/report-dates.js';
 // =============================================================================
 // Generates CSV and Excel files for data export
 
+// Query one extra row so oversized exports are rejected instead of silently truncated.
+export const EXPORT_ROW_LIMIT = 50_000;
+
 // -----------------------------------------------------------------------------
 // Types
 // -----------------------------------------------------------------------------

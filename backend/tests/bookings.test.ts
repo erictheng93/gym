@@ -112,6 +112,47 @@ describe('Bookings API', () => {
     });
   });
 
+  describe('GET /api/bookings/stats', () => {
+    it('groups all statuses by session date within the authorized branches, including zero counts', async () => {
+      const date = '2038-03-12';
+      const slots = await db.insert(classSessions).values([
+        { branchId: TEST_BRANCH_ID, sessionDate: date },
+        { branchId: TEST_BRANCH_ID, sessionDate: date },
+        { branchId: TEST_BRANCH_ID, sessionDate: date },
+        { branchId: TEST_BRANCH_ID, sessionDate: '2038-03-13' },
+        { branchId: TEST_BRANCH_B_ID, sessionDate: date },
+      ].map((slot, i) => ({
+        ...slot, classId: TEST_CLASS_ID, startTime: `${10 + i}:00`, endTime: `${11 + i}:00`, maxCapacity: 10,
+      }))).returning();
+      try {
+        await db.insert(bookings).values([
+          { sessionId: slots[0].id, memberId: TEST_MEMBER_ID, bookingStatus: 'CONFIRMED' },
+          { sessionId: slots[1].id, memberId: TEST_MEMBER_ID, bookingStatus: 'CONFIRMED' },
+          { sessionId: slots[2].id, memberId: TEST_MEMBER_ID, bookingStatus: 'NO_SHOW' },
+          { sessionId: slots[3].id, memberId: TEST_MEMBER_ID, bookingStatus: 'WAITLIST' },
+          { sessionId: slots[4].id, memberId: TEST_MEMBER_B_ID, bookingStatus: 'ATTENDED' },
+        ]);
+        const response = await authRequest(`/api/bookings/stats?date=${date}`, { token: authToken });
+        expect(response.status).toBe(200);
+        expect((await response.json()).data).toEqual({
+          confirmed: 2, waitlist: 0, attended: 0, noShow: 1, cancelled: 0,
+        });
+        const allDates = await authRequest('/api/bookings/stats', { token: authToken });
+        expect((await allDates.json()).data.waitlist).toBeGreaterThanOrEqual(1);
+      } finally {
+        for (const slot of slots) {
+          await db.delete(bookings).where(eq(bookings.sessionId, slot.id));
+          await db.delete(classSessions).where(eq(classSessions.id, slot.id));
+        }
+      }
+    });
+
+    it('rejects invalid session dates before querying PostgreSQL', async () => {
+      const response = await authRequest('/api/bookings/stats?date=2026-02-30', { token: authToken });
+      expect(response.status).toBe(400);
+    });
+  });
+
   // =========================================================================
   // POST /api/bookings
   // =========================================================================

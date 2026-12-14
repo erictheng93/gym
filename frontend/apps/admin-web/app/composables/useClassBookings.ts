@@ -3,6 +3,7 @@
  *
  * Mirrors the staff bookings API (backend/src/routes/bookings.ts), camelCase:
  * - GET  /api/bookings?memberId=&sessionId=&status=&date=&page=&limit=   totals in `meta`
+ * - GET  /api/bookings/stats?date=   counts for all statuses
  * - POST /api/bookings              { sessionId, memberId, contractId? } or, manager+ only,
  *                                   { sessionId, memberId, override: { reason } } (no contract, never deducts)
  * - POST /api/bookings/:id/cancel   { reason? } (not within 2 h of the start; promotes the waitlist)
@@ -73,38 +74,36 @@ export const useClassBookings = () => {
   const bookings = useState<ApiBooking[]>('class_bookings', () => [])
   const isLoading = useState('class_bookings_loading', () => false)
   const totalCount = useState('class_bookings_total', () => 0)
+  let latestListRequest = 0
 
   const fetchBookings = async (filters: BookingListFilters = {}) => {
+    const request = ++latestListRequest
     isLoading.value = true
     try {
       const { page = 1, limit = 20, memberId, sessionId, status, date } = filters
       const response = await apiFetch<ApiBooking[]>('/bookings', {
         params: { page, limit, memberId, sessionId, status: status || undefined, date }
       }) as ListBody
+      if (request !== latestListRequest) return
       bookings.value = response.data ?? []
       totalCount.value = response.meta?.total ?? 0
     } catch (error) {
+      if (request !== latestListRequest) return
       handleError(error, { context: 'useClassBookings.fetchBookings', customMessage: '載入預約資料失敗' })
     } finally {
-      isLoading.value = false
+      if (request === latestListRequest) isLoading.value = false
     }
   }
 
-  /** Per-status counts (same date filter as the list) from the list endpoint's `meta.total` */
+  /** Counts are scoped by session date, independently of pagination and selected status. */
   const getBookingStats = async (date?: string): Promise<BookingStats> => {
-    const count = async (status: BookingStatus) => {
-      const response = await apiFetch<ApiBooking[]>('/bookings', { params: { status, date, limit: 1 } }) as ListBody
-      return response.meta?.total ?? 0
-    }
     try {
-      const [confirmed, waitlist, attended, noShow, cancelled] = await Promise.all([
-        count('CONFIRMED'), count('WAITLIST'), count('ATTENDED'), count('NO_SHOW'), count('CANCELLED')
-      ])
-      return { confirmed, waitlist, attended, noShow, cancelled }
+      const response = await apiFetch<BookingStats>('/bookings/stats', { params: { date } })
+      if (response.data) return response.data
     } catch (error) {
       handleError(error, { context: 'useClassBookings.getBookingStats', showToast: false })
-      return { confirmed: 0, waitlist: 0, attended: 0, noShow: 0, cancelled: 0 }
     }
+    return { confirmed: 0, waitlist: 0, attended: 0, noShow: 0, cancelled: 0 }
   }
 
   /** Book a member into a session; the backend puts them on the waitlist when it is full */

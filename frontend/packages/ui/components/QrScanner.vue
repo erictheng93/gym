@@ -21,6 +21,8 @@ const errorMessage = ref('')
 const devices = ref<MediaDeviceInfo[]>([])
 const selectedDeviceId = ref('')
 let mediaStream: MediaStream | null = null
+let frameId: number | undefined
+const SCAN_INTERVAL_MS = 100
 
 // Start scanning
 const startScanning = async () => {
@@ -52,10 +54,34 @@ const startScanning = async () => {
     videoRef.value.srcObject = mediaStream
     await videoRef.value.play()
 
+    const jsQR = (await import('jsqr')).default
+    if (!videoRef.value || !mediaStream) return
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) throw new Error('Canvas unavailable')
+    let nextScan = 0
+    const scanLoop = (now: number) => {
+      const video = videoRef.value
+      if (!isScanning.value || !video) return
+      frameId = requestAnimationFrame(scanLoop)
+      if (now < nextScan || !video.videoWidth || !video.videoHeight) return
+      nextScan = now + SCAN_INTERVAL_MS
+      try {
+        if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth
+        if (canvas.height !== video.videoHeight) canvas.height = video.videoHeight
+        ctx.drawImage(video, 0, 0)
+        const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+        const code = jsQR(data, width, height, { inversionAttempts: 'dontInvert' })
+        if (code) {
+          stopScanning()
+          emit('scan', code.data)
+        }
+      } catch (err) {
+        console.error('Scan error:', err)
+      }
+    }
     isScanning.value = true
-
-    // Start scanning loop
-    scanLoop()
+    frameId = requestAnimationFrame(scanLoop)
   } catch (err) {
     stopScanning()
     console.error('Failed to start scanning:', err)
@@ -66,49 +92,11 @@ const startScanning = async () => {
   }
 }
 
-// Scan loop using canvas
-const scanLoop = async () => {
-  if (!isScanning.value || !videoRef.value) return
-
-  try {
-    const canvas = document.createElement('canvas')
-    const ctx = canvas.getContext('2d')
-
-    if (!ctx) return
-
-    canvas.width = videoRef.value.videoWidth
-    canvas.height = videoRef.value.videoHeight
-
-    ctx.drawImage(videoRef.value, 0, 0, canvas.width, canvas.height)
-
-    // Get image data
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-
-    // Try to detect QR code using jsQR
-    const jsQR = (await import('jsqr')).default
-    const code = jsQR(imageData.data, imageData.width, imageData.height, {
-      inversionAttempts: 'dontInvert',
-    })
-
-    if (code) {
-      // QR code found!
-      stopScanning()
-      emit('scan', code.data)
-      return
-    }
-  } catch (err) {
-    console.error('Scan error:', err)
-  }
-
-  // Continue scanning
-  if (isScanning.value) {
-    requestAnimationFrame(scanLoop)
-  }
-}
-
 // Stop scanning
 const stopScanning = () => {
   isScanning.value = false
+  if (frameId !== undefined) globalThis.cancelAnimationFrame(frameId)
+  frameId = undefined
 
   if (mediaStream) {
     mediaStream.getTracks().forEach(track => track.stop())

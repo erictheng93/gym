@@ -427,76 +427,12 @@ export const useAttendance = () => {
 
     const generation = attendanceGeneration
     const promise = (async () => {
-      const startDate = toLocalDateString(new Date(year, month - 1, 1))
-      const endDate = toLocalDateString(new Date(year, month, 0))
-
       try {
-        const filter: Record<string, unknown> = {
-          attendance_date_gte: startDate,
-          attendance_date_lte: endDate
-        }
-        if (branchId) filter.branch_id = branchId
-
-        const result = await readItems<Attendance>('attendances', {
-          filter,
-          sort: 'employee_id',
-          limit: 10000
+        const result = await apiFetch<MonthlyAttendanceStats[]>('/attendances/monthly-stats', {
+          params: { year, month, branch_id: branchId }
         })
-        const attendances = result.data
-
-        const statsMap = new Map<string, MonthlyAttendanceStats>()
-
-        for (const att of attendances) {
-          const empId = att.employee_id
-          if (!statsMap.has(empId)) {
-            statsMap.set(empId, {
-              employeeId: empId,
-              employeeName: (att as unknown as { employee?: { full_name?: string } }).employee?.full_name || '',
-              employeeCode: (att as unknown as { employee?: { employee_code?: string } }).employee?.employee_code || '',
-              totalDays: 0,
-              presentDays: 0,
-              absentDays: 0,
-              lateDays: 0,
-              earlyLeaveDays: 0,
-              leaveDays: 0,
-              totalWorkHours: 0,
-              totalOvertimeHours: 0,
-              totalLateMinutes: 0
-            })
-          }
-
-          const stats = statsMap.get(empId)!
-          stats.totalDays++
-
-          switch (att.attendance_status) {
-            case 'PRESENT':
-              stats.presentDays++
-              break
-            case 'ABSENT':
-              stats.absentDays++
-              break
-            case 'LATE':
-              stats.lateDays++
-              stats.presentDays++
-              break
-            case 'EARLY_LEAVE':
-              stats.earlyLeaveDays++
-              stats.presentDays++
-              break
-            case 'LEAVE':
-              stats.leaveDays++
-              break
-          }
-
-          stats.totalWorkHours += att.work_hours || 0
-          stats.totalOvertimeHours += att.overtime_hours || 0
-          stats.totalLateMinutes += att.late_minutes || 0
-        }
-
-        return Array.from(statsMap.values())
-      } catch (error) {
-        console.error('Failed to fetch monthly attendance stats:', error)
-        return []
+        if (!result.data) throw new Error('缺少月度考勤統計')
+        return result.data
       } finally {
         if (generation === attendanceGeneration) inFlightMonthlyStatsMap.delete(key)
       }

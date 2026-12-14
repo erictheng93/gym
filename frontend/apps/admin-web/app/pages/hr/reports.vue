@@ -76,16 +76,23 @@ const months = [
   { value: 12, label: '十二月' }
 ]
 
+let statsRequest = 0
 const loadStats = async () => {
+  const request = ++statsRequest
   isLoading.value = true
   try {
-    stats.value = await fetchMonthlyAttendanceStats({
+    const result = await fetchMonthlyAttendanceStats({
       branchId: selectedBranch.value || undefined,
       year: selectedYear.value,
       month: selectedMonth.value
     })
+    if (request === statsRequest) stats.value = result
+  } catch (error) {
+    if (request !== statsRequest) return
+    stats.value = []
+    toast.error(apiErrorMessage(error, '無法載入月度考勤統計'))
   } finally {
-    isLoading.value = false
+    if (request === statsRequest) isLoading.value = false
   }
 }
 
