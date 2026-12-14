@@ -15,7 +15,7 @@ import { eq, and, or, ilike, sql, desc, asc, inArray, isNull } from 'drizzle-orm
 import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
+import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -237,7 +237,12 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     .select(MEMBER_EXPORT_SELECT)
     .from(members)
     .where(baseCondition)
-    .orderBy(desc(members.createdAt));
+    .orderBy(desc(members.createdAt))
+    .limit(EXPORT_ROW_LIMIT + 1);
+
+  if (result.length > EXPORT_ROW_LIMIT) {
+    return c.json({ success: false, error: `資料超過 ${EXPORT_ROW_LIMIT.toLocaleString()} 筆，請縮小篩選範圍後再匯出` }, 413);
+  }
 
   const exportData = new Array(result.length);
   for (let i = 0; i < result.length; i++) {

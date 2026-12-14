@@ -22,7 +22,7 @@ import { db, members, contracts, payments, checkIns, branches, membershipPlans, 
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import type { TenantBranchInfo } from '../utils/tenant-cache.js';
-import { generateCsv } from '../services/export.js';
+import { EXPORT_ROW_LIMIT, generateCsv } from '../services/export.js';
 import type { ExportColumn } from '../services/export.js';
 import {
   PERIOD_TYPES,
@@ -616,9 +616,6 @@ const KPI_EXPORT_COLUMNS: ExportColumn[] = [
   { header: '指標', key: 'metric' },
   { header: '數值', key: 'value' },
 ];
-
-// Rows are fetched one past the cap so an oversized export is rejected, never silently cut.
-const EXPORT_ROW_LIMIT = 50_000;
 
 async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantBranchInfo[], window: ReportWindow, today: string) {
   const { start, end } = window;
