@@ -39,7 +39,9 @@ function taipei(minutes: number) {
 function span(from: number, to: number) {
   const [start, end, now] = [taipei(from), taipei(to), taipei(0)];
   if (start[0] === end[0]) return [start[0], start[1], end[1]] as const;
-  return start[0] < now[0] ? [end[0], '00:00', end[1]] as const : [start[0], start[1], '23:59:59'] as const;
+  // Seconds keep the start times of several sessions of one class distinct (uq_session) once they are clamped to midnight.
+  return start[0] < now[0] ? [end[0], '00:00:' + String(Math.abs(from) % 60).padStart(2, '0'), end[1]] as const
+    : [start[0], start[1], '23:59:59'] as const;
 }
 
 async function contract(values: Partial<typeof contracts.$inferInsert> = {}) {
