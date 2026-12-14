@@ -839,6 +839,9 @@ CREATE TABLE "payments" (
 	"branch_id" uuid NOT NULL,
 	"amount" numeric(10, 2) NOT NULL,
 	"payment_method" varchar(20) NOT NULL,
+	"commission_employee_id" uuid,
+	"commission_period" varchar(7),
+	"commission_clawback" jsonb,
 	"payment_date" timestamp with time zone DEFAULT now() NOT NULL,
 	"type" varchar(20) DEFAULT 'INCOME' NOT NULL,
 	"status" varchar(20) DEFAULT 'COMPLETED' NOT NULL,
@@ -955,6 +958,12 @@ CREATE TABLE "salary_records" (
 	"overtime_rate" numeric(8, 2),
 	"overtime_hours" numeric(6, 2) DEFAULT '0',
 	"overtime_pay" numeric(12, 2) DEFAULT '0',
+	"calculated_bonus" numeric(12, 2),
+	"calculated_commission" numeric(12, 2),
+	"commission_percent" numeric(5, 2),
+	"commission_start_date" date,
+	"manual_fields" text[],
+	"commission_carry" numeric(12, 2) DEFAULT '0' NOT NULL,
 	"commission" numeric(12, 2) DEFAULT '0',
 	"bonus" numeric(12, 2) DEFAULT '0',
 	"deductions" numeric(12, 2) DEFAULT '0',
@@ -1418,6 +1427,7 @@ CREATE INDEX "idx_notifications_branch" ON "notifications" USING btree ("branch_
 CREATE INDEX "idx_notifications_target_employee" ON "notifications" USING btree ("target_employee_id");
 CREATE INDEX "idx_notifications_tenant" ON "notifications" USING btree ("tenant_id");
 CREATE INDEX "idx_notifications_recipient" ON "notifications" USING btree ("recipient_type","recipient_id");
+CREATE INDEX "idx_payments_commission" ON "payments" USING btree ("commission_employee_id","commission_period");
 CREATE INDEX "idx_payments_contract" ON "payments" USING btree ("contract_id");
 CREATE INDEX "idx_payments_branch" ON "payments" USING btree ("branch_id");
 CREATE INDEX "idx_payments_member" ON "payments" USING btree ("member_id");

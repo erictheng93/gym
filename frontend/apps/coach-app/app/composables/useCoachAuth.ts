@@ -34,7 +34,8 @@ export const useCoachAuth = () => {
   /**
    * Login with email/employee_code and password
    */
-  const login = async (identifier: string, password: string): Promise<{
+  const login = async (identifier: string, password: string, tenantSlug?: string): Promise<{
+    code?: string
     success: boolean
     message?: string
   }> => {
@@ -60,7 +61,7 @@ export const useCoachAuth = () => {
         body: {
           ...(isEmail ? { email: identifier } : { employee_code: identifier }),
           password,
-          ...(config.public.tenantSlug && { tenantSlug: config.public.tenantSlug }),
+          ...((config.public.tenantSlug || tenantSlug) && { tenantSlug: config.public.tenantSlug || tenantSlug }),
         },
       })
 
@@ -73,7 +74,7 @@ export const useCoachAuth = () => {
       return { success: false, message: response.message }
     } catch (error: unknown) {
       const message = (error as { data?: { message?: string } })?.data?.message || '登入失敗'
-      return { success: false, message }
+      return { success: false, message, code: (error as { data?: { code?: string } })?.data?.code }
     } finally {
       session.setLoading(false)
     }

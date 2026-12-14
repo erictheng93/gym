@@ -18,7 +18,7 @@ import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, contractsColum
 import { recalculateContractPayment, refundAmountError } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
-import { cancelBooking, prepareRefundBookings, cancelRefundBookings } from '../services/booking.js';
+import { cancelBooking, prepareContractBookings, cancelContractBookings } from '../services/booking.js';
 import { cancelPtSession } from '../services/personal-training.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -414,6 +414,13 @@ app.get('/:id', async (c) => {
   });
 });
 
+async function validSalesPerson(id: string, tenantId: string, branchIds: string[]) {
+  const [employee] = await db.select({ id: employees.id }).from(employees)
+    .where(and(eq(employees.id, id), eq(employees.tenantId, tenantId), inArray(employees.branchId, branchIds),
+      eq(employees.status, 'ACTIVE'))).limit(1);
+  return !!employee;
+}
+
 app.post('/', zValidator('json', createContractSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   // User context available for future audit logging: c.get('user')
@@ -422,6 +429,10 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
   const branchIds = await getStaffBranchIds(c);
   if (!branchIds.includes(data.branchId)) {
     return invalidStaffBranch(c);
+  }
+
+  if (data.salesPersonId && !await validSalesPerson(data.salesPersonId, tenantId, branchIds)) {
+    return c.json({ success: false, error: '請選擇可管理分店的在職銷售人員' }, 400);
   }
 
   const [[member], [plan]] = await Promise.all([
@@ -493,6 +504,10 @@ app.patch('/:id', zValidator('json', updateContractSchema), async (c) => {
 
   if (!contract || !contract.branchId || !branchIds.includes(contract.branchId)) {
     return c.json({ success: false, error: '合約不存在' }, 404);
+  }
+
+  if (data.salesPersonId && !await validSalesPerson(data.salesPersonId, c.get('tenantId')!, branchIds)) {
+    return c.json({ success: false, error: '請選擇可管理分店的在職銷售人員' }, 400);
   }
 
   const [updatedContract] = await db.transaction(async tx => tx
@@ -706,7 +721,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
     const [target] = await tx.select({ memberId: contracts.memberId }).from(contracts)
       .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
     if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
-    await prepareRefundBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
+    await prepareContractBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
     const contract = await lockContract(tx, id, tenantId, branchIds);
     if (!contract) {
       return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
@@ -748,10 +763,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
         tenantId,
       }).returning(REFUND_PAYMENT_RETURNING);
 
-      const totals = await recalculateContractPayment(tx, id, tenantId);
-      if (totals?.paymentStatus === 'REFUNDED') {
-        await cancelRefundBookings(tx, { tenantId, memberId: contract.memberId, contractId: id });
-      }
+      await recalculateContractPayment(tx, id, tenantId);
     }
 
     const [updated] = await tx
@@ -759,6 +771,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
       .set({ status: 'CANCELLED', updatedAt: new Date() })
       .where(eq(contracts.id, id))
       .returning(CONTRACT_RETURNING);
+    await cancelContractBookings(tx, { tenantId, memberId: contract.memberId, contractId: id }, '合約已終止');
     if (contract.status !== 'DRAFT') await expireMemberIfNoContract(tx, contract.memberId);
     return { ok: true as const, contract: updated!, refund: refund ?? null };
   });
@@ -904,7 +917,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     const [target] = await tx.select({ memberId: contracts.memberId }).from(contracts)
       .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
     if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
-    await prepareRefundBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
+    await prepareContractBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
     // Booking paths lock the session before the contract, so lock the sessions of this
     // contract's open bookings first; taking the contract first would deadlock with them.
     const sessionIds = [...new Set((await openBookings(tx, id, today)).map(b => b.sessionId))].sort();

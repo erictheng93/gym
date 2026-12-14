@@ -62,6 +62,6 @@ it('labels how attendance was recorded', async () => {
   vi.stubGlobal('useConfirm', () => ({ confirm: vi.fn() }))
   const page = mount(Page)
   await flushPromises()
-  expect(page.findAll('.method').map(b => b.text())).toEqual(['QR', '手動'])
+  expect(page.findAll('.method').map(b => b.text())).toEqual(['QR', '手動', '未記錄'])
   page.unmount()
 })

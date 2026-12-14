@@ -245,6 +245,7 @@ const viewMember = (memberId: string | undefined) => {
                   :variant="getBookingStatusBadge(row.bookingStatus).variant"
                 />
                 <small v-if="row.attendanceMethod">{{ row.attendanceMethod === 'MANUAL' ? '手動點名' : 'QR 簽到' }}</small>
+                <small v-else-if="row.bookingStatus === 'ATTENDED' || row.bookingStatus === 'NO_SHOW'">未記錄</small>
               </td>
               <td>
                 <div class="row-actions">

@@ -19,6 +19,7 @@ const record = ref<Record<string, unknown> | null>(null)
 const mockApprove = vi.fn()
 const mockPaid = vi.fn()
 const mockFetchRecord = vi.fn()
+const mockUpdate = vi.fn()
 const canManage = ref(true)
 const canView = ref(true)
 const actor = ref({ employeeId: 'other', role: 'hr' })
@@ -29,7 +30,7 @@ vi.mock('~/composables/hr', () => ({
     currentSalaryRecord: record,
     isLoading: ref(false),
     fetchSalaryRecord: mockFetchRecord,
-    updateSalaryRecord: vi.fn(),
+    updateSalaryRecord: mockUpdate,
     approveSalary: mockApprove,
     markAsPaid: mockPaid,
     getStatusLabel: (s: string) => s,
@@ -113,6 +114,17 @@ describe('hr/payroll/[recordId].vue', () => {
 
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith('此記錄無法核准')
+  })
+
+  it('saves only the amounts that were changed, so an untouched commission stays automatic', async () => {
+    actor.value.role = 'manager'
+    record.value = { ...makeRecord('PENDING'), commission: 75, notes: 'n' }
+    const wrapper = await mountPage()
+    await clickButton(wrapper, '調整')
+    ;(wrapper.vm as unknown as { editForm: { bonus: number } }).editForm.bonus = 500
+    await clickButton(wrapper, '儲存變更')
+
+    expect(mockUpdate).toHaveBeenCalledWith('rec-1', { bonus: 500 })
   })
 
   it('shows the backend error when marking as paid fails', async () => {

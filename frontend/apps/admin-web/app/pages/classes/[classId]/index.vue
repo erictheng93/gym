@@ -11,7 +11,7 @@ import { useStoreManager } from '~/composables/useStoreManager'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 import { PAGES } from '~/constants'
 import { getDifficultyBadge } from '@gym-nexus/shared'
-import { getCategoryLabel, type ApiClassDetail, type ApiClassSession } from '~/composables/useClasses'
+import { getCategoryLabel, type ApiClassDetail, type ApiClassSession, type ClassScheduleSlot, type ScheduleChanges } from '~/composables/useClasses'
 import BookSessionPanel from '~/components/classes/BookSessionPanel.vue'
 import { categoryTone } from '~/components/classes/categoryTone'
 
@@ -21,7 +21,7 @@ definePageMeta({
 
 const route = useRoute()
 const toast = useToast()
-const { getClass, fetchSessions, createSchedule, saveSessions } = useClasses()
+const { getClass, fetchSessions, saveSchedule, saveSessions } = useClasses()
 const { isStoreManager } = useStoreManager()
 const { fetchAllEmployees } = useEmployees()
 const coaches = ref<Array<{ id: string; fullName: string }>>([])
@@ -58,7 +58,37 @@ onMounted(async () => {
 // --- Add weekly schedule -----------------------------------------------------
 const showScheduleForm = ref(false)
 const scheduleSubmitting = ref(false)
-const scheduleForm = ref({ dayOfWeek: 1, startTime: '09:00', endTime: '10:00', room: '' })
+const editingSlot = ref('')
+// Sessions an edit, deactivation or reactivation left alone, for the manager to handle one by one (decision 87)
+const scheduleChanges = ref<ScheduleChanges | null>(null)
+const afterScheduleSave = async (changes: ScheduleChanges) => {
+  scheduleChanges.value = changes.kept.length || changes.skipped.length || changes.cancelled.length ? changes : null
+  classItem.value = await getClass(classId.value)
+  sessions.value = await fetchSessions(classId.value, today, endDate.value)
+}
+const emptySlot = () => ({ dayOfWeek: 1, startTime: '09:00', endTime: '10:00', room: '', instructorId: '',
+  maxCapacity: null as number | null, validFrom: '', validUntil: '' })
+const scheduleForm = ref(emptySlot())
+const openSlot = (slot?: ClassScheduleSlot) => {
+  editingSlot.value = slot?.id ?? ''
+  scheduleForm.value = slot ? {
+    dayOfWeek: slot.dayOfWeek, startTime: slot.startTime.slice(0, 5), endTime: slot.endTime.slice(0, 5),
+    room: slot.room ?? '', instructorId: slot.instructorId ?? '', maxCapacity: slot.maxCapacity,
+    validFrom: slot.validFrom ?? '', validUntil: slot.validUntil ?? ''
+  } : emptySlot()
+  scheduleError.value = ''
+  showScheduleForm.value = true
+}
+const toggleSlot = async (slot: ClassScheduleSlot) => {
+  scheduleSubmitting.value = true
+  try {
+    const result = await saveSchedule({ status: slot.status === 'active' ? 'inactive' : 'active' }, slot.id)
+    if (!result.ok) return toast.error(result.error)
+    await afterScheduleSave(result.data)
+  } finally {
+    scheduleSubmitting.value = false
+  }
+}
 const scheduleError = ref('')
 
 const submitSchedule = async () => {
@@ -71,22 +101,22 @@ const submitSchedule = async () => {
   scheduleError.value = ''
   scheduleSubmitting.value = true
   try {
-    const result = await createSchedule({
-      classId: classItem.value.id,
-      branchId: classItem.value.branchId,
-      instructorId: classItem.value.instructorId,
+    const result = await saveSchedule({
+      ...(!editingSlot.value && { classId: classItem.value.id, branchId: classItem.value.branchId }),
+      instructorId: f.instructorId || null, validFrom: f.validFrom || null, validUntil: f.validUntil || null,
+      maxCapacity: f.maxCapacity || null,
       dayOfWeek: f.dayOfWeek,
       startTime: f.startTime,
       endTime: f.endTime,
       room: f.room.trim() || null
-    })
+    }, editingSlot.value)
     if (!result.ok) {
       toast.error(result.error)
       return
     }
-    toast.success('已新增排程')
+    toast.success(editingSlot.value ? '已更新排程' : '已新增排程')
     showScheduleForm.value = false
-    classItem.value = await getClass(classId.value)
+    await afterScheduleSave(result.data)
   } finally {
     scheduleSubmitting.value = false
   }
@@ -102,6 +132,14 @@ const weekColumns = computed(() =>
   }))
 )
 const tone = computed(() => categoryTone(classItem.value?.category))
+
+// 12/14（一）07:00
+const shortDay = (date: string, time?: string) => {
+  const [, m, d] = date.split('-').map(Number)
+  return `${m}/${d}（${WEEKDAYS[new Date(date).getUTCDay()]!.slice(1)}）` + (time ? time.slice(0, 5) : '')
+}
+// Conflict reasons may start with the date (and time) already shown in the line
+const bareReason = (reason: string) => reason.replace(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})? /, '')
 
 const sessionDay = (date: string) => {
   const [y, m, d] = date.split('-').map(Number)
@@ -211,11 +249,12 @@ async function save(body: object, sessionId?: string) {
         <section class="card card-pad span-7 rise" style="--i: 2">
           <div class="card__header">
             <h2 class="card__title">{{ PAGES.CLASS_SCHEDULE.TITLE }}</h2>
-            <button v-if="isStoreManager" type="button" class="btn btn-secondary btn-small" :aria-expanded="showScheduleForm" @click="showScheduleForm = !showScheduleForm">
+            <button v-if="isStoreManager" type="button" class="btn btn-secondary btn-small" :aria-expanded="showScheduleForm" @click="openSlot()">
               {{ PAGES.CLASS_SCHEDULE.ADD_SCHEDULE }}
             </button>
           </div>
 
+          <p v-if="isStoreManager" class="hint">修改排程會同步更新沒有預約的未來場次，停用則取消這些場次；已有預約或候補的場次維持原狀並列出，請逐堂處理。</p>
           <form v-if="showScheduleForm" class="schedule-form" @submit.prevent="submitSchedule">
             <label class="field">
               <span class="field__label">{{ PAGES.CLASS_SCHEDULE.DAY_OF_WEEK }}</span>
@@ -235,11 +274,47 @@ async function save(body: object, sessionId?: string) {
               <span class="field__label">{{ PAGES.CLASS_SCHEDULE.ROOM }}</span>
               <input v-model="scheduleForm.room" type="text" class="input" placeholder="選填" />
             </label>
+            <label class="field">教練<select v-model="scheduleForm.instructorId" class="select">
+              <option value="">沿用課程教練</option>
+              <option v-for="coach in coaches" :key="coach.id" :value="coach.id">{{ coach.fullName }}</option>
+            </select></label>
+            <label class="field">人數上限<input v-model.number="scheduleForm.maxCapacity" type="number" min="1" max="100" class="input" placeholder="沿用課程上限"></label>
+            <label class="field">生效日<input v-model="scheduleForm.validFrom" type="date" class="input"></label>
+            <label class="field">截止日<input v-model="scheduleForm.validUntil" type="date" :min="scheduleForm.validFrom" class="input"></label>
             <p v-if="scheduleError" class="field__error full" role="alert">{{ scheduleError }}</p>
             <div class="schedule-actions">
+              <button type="button" class="btn btn-secondary btn-small" @click="showScheduleForm = false">取消</button>
               <button type="submit" class="btn btn-primary btn-small" :disabled="scheduleSubmitting">儲存排程</button>
             </div>
           </form>
+
+          <!-- Always in the DOM so screen readers announce the content when it appears -->
+          <div role="status" aria-live="polite">
+            <div v-if="scheduleChanges" class="alert alert--warning changes">
+              <div class="changes__body">
+                <p v-if="scheduleChanges.cancelled.length" class="changes__title">
+                  已取消 {{ scheduleChanges.cancelled.length }} 堂沒有預約的場次：{{ scheduleChanges.cancelled.map(row => shortDay(row.sessionDate, row.startTime)).join('、') }}
+                </p>
+                <template v-if="scheduleChanges.kept.length">
+                  <p class="changes__title">{{ scheduleChanges.kept.length }} 堂已有預約或候補，維持原狀，請逐堂處理</p>
+                  <ul>
+                    <li v-for="kept in scheduleChanges.kept" :key="kept.id">
+                      {{ shortDay(kept.sessionDate, kept.startTime) }} · 預約 {{ kept.bookedCount }} 人<template v-if="kept.waitlistCount"> · 候補 {{ kept.waitlistCount }} 人</template>
+                    </li>
+                  </ul>
+                </template>
+                <template v-if="scheduleChanges.skipped.length">
+                  <p class="changes__title">{{ scheduleChanges.skipped.length }} 堂因衝突維持原狀</p>
+                  <ul>
+                    <li v-for="slot in scheduleChanges.skipped" :key="slot.sessionId">
+                      {{ shortDay(slot.fromDate, slot.fromStartTime) }} 的場次未能移到 {{ shortDay(slot.sessionDate, slot.startTime) }}：{{ bareReason(slot.reason) }}
+                    </li>
+                  </ul>
+                </template>
+              </div>
+              <button type="button" class="btn btn-tinted-gray btn-small" @click="scheduleChanges = null">知道了</button>
+            </div>
+          </div>
 
           <div v-if="classItem.schedules.length" class="week">
             <div v-for="col in weekColumns" :key="col.day" class="week__col">
@@ -251,6 +326,13 @@ async function save(body: object, sessionId?: string) {
                   <span class="block__to">至 {{ slot.endTime.slice(0, 5) }}</span>
                 </div>
                 <span>{{ slot.room }}</span>
+                <span v-if="slot.status !== 'active'">已停用</span>
+                <template v-if="isStoreManager">
+                  <button type="button" class="btn btn-secondary btn-small" :disabled="scheduleSubmitting" @click="openSlot(slot)">修改</button>
+                  <button type="button" class="btn btn-secondary btn-small" :disabled="scheduleSubmitting" @click="toggleSlot(slot)">
+                    {{ slot.status === 'active' ? '停用' : '啟用' }}
+                  </button>
+                </template>
               </div>
             </div>
           </div>
@@ -413,12 +495,16 @@ summary { cursor: pointer; font-weight: 600; }
 .week__col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .week__day { text-align: center; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); }
 .week__cell { height: 132px; border-radius: 14px; background: var(--color-bg-quaternary); }
-.block { height: 132px; border-radius: 14px; padding: 10px 10px 12px; display: flex; flex-direction: column; justify-content: space-between; }
+.block { min-height: 132px; gap: 6px; border-radius: 14px; padding: 10px 10px 12px; display: flex; flex-direction: column; justify-content: space-between; }
 .block strong { display: block; font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .block span { font-size: 12px; font-weight: 500; }
 .block__to { opacity: 0.85; }
 .hint { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: var(--color-text-secondary); }
 .empty-text { margin: 0; font-size: 14px; color: var(--color-text-secondary); }
+.changes { justify-content: space-between; align-items: flex-start; margin-bottom: var(--space-md); }
+.changes__body { display: grid; gap: 4px; min-width: 0; }
+.changes__title { margin: 0; font-weight: 600; }
+.changes ul { margin: 0 0 var(--space-xs); padding-left: 18px; font-variant-numeric: tabular-nums; }
 
 .sess { --divider-inset: 0px; }
 .sess .list-row { padding: 12px 20px; min-height: 72px; gap: 16px; }

@@ -75,3 +75,73 @@ END;
 $$;
 CREATE OR REPLACE TRIGGER audit_immutable BEFORE UPDATE OR DELETE OR TRUNCATE
   ON public.audit_logs FOR EACH STATEMENT EXECUTE FUNCTION public.reject_audit_mutation();
+
+-- First month from p_period after every approved or paid payroll of p_employee (decisions 81, 83):
+-- nothing is posted into or before a closed month. The shared advisory lock makes approval, which
+-- takes it exclusively for the month and the earlier months of the window, wait for this transaction (decision 84).
+CREATE OR REPLACE FUNCTION public.open_commission_period(p_employee uuid, p_tenant uuid, p_period text) RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+  closed text;
+BEGIN
+  LOOP
+    PERFORM pg_advisory_xact_lock_shared(hashtext('payroll'), hashtext(p_employee::text || p_period));
+    SELECT max(period) INTO closed FROM public.salary_records
+      WHERE employee_id=p_employee AND tenant_id=p_tenant AND status IN ('APPROVED','PAID');
+    EXIT WHEN closed IS NULL OR closed < p_period;
+    p_period := to_char((closed || '-01')::date + interval '1 month','YYYY-MM');
+  END LOOP;
+  RETURN p_period;
+END;
+$$;
+
+-- All settlement paths (cash, refunds and asynchronous gateway confirmations).
+CREATE OR REPLACE FUNCTION public.capture_commission() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  month text := to_char(NEW.payment_date AT TIME ZONE 'Asia/Taipei','YYYY-MM');
+  part record;
+BEGIN
+  IF NEW.status='COMPLETED' AND (TG_OP='INSERT' OR OLD.status <> 'COMPLETED') AND NEW.type='REFUND' THEN
+    -- Decision 83: the refund consumes what is left of this contract's receipts, newest first, and each
+    -- part is clawed back from whoever got that receipt's commission. Parts without a seller are kept
+    -- (employee_id null) so later refunds see the receipt as consumed.
+    NEW.commission_employee_id := NULL;
+    NEW.commission_period := NULL;
+    NEW.commission_clawback := '[]';
+    FOR part IN
+      SELECT id, commission_employee_id, payment_date, least(remaining, abs(NEW.amount) - newer) AS amount
+      FROM (SELECT *, coalesce(sum(remaining) OVER (ORDER BY payment_date DESC, created_at DESC, id DESC
+          ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS newer
+        FROM (SELECT i.id, i.commission_employee_id, i.payment_date, i.created_at, i.amount - coalesce((
+            SELECT sum((x->>'amount')::numeric) FROM public.payments f, jsonb_array_elements(f.commission_clawback) x
+            WHERE f.contract_id=NEW.contract_id AND f.tenant_id=NEW.tenant_id AND f.type='REFUND' AND f.status='COMPLETED'
+              AND f.id <> NEW.id AND x->>'income_id'=i.id::text), 0) AS remaining
+          FROM public.payments i WHERE i.contract_id=NEW.contract_id AND i.tenant_id=NEW.tenant_id
+            AND i.type='INCOME' AND i.status='COMPLETED' AND i.payment_date <= NEW.payment_date) receipts
+        WHERE remaining > 0) ordered
+      WHERE newer < abs(NEW.amount)
+      ORDER BY commission_employee_id, payment_date
+    LOOP
+      NEW.commission_clawback := NEW.commission_clawback || jsonb_build_object('income_id', part.id,
+        'employee_id', part.commission_employee_id, 'amount', part.amount, 'income_date', part.payment_date,
+        'period', CASE WHEN part.commission_employee_id IS NOT NULL
+          THEN public.open_commission_period(part.commission_employee_id, NEW.tenant_id, month) END);
+    END LOOP;
+  ELSIF NEW.status='COMPLETED' AND (TG_OP='INSERT' OR OLD.status <> 'COMPLETED') THEN
+    -- A plain read: payment paths lock the contract FOR UPDATE afterwards, a share lock here deadlocks them.
+    SELECT sales_person_id INTO NEW.commission_employee_id FROM public.contracts
+      WHERE id=NEW.contract_id AND tenant_id=NEW.tenant_id;
+    NEW.commission_period := CASE WHEN NEW.commission_employee_id IS NULL THEN month
+      ELSE public.open_commission_period(NEW.commission_employee_id, NEW.tenant_id, month) END;
+  ELSIF TG_OP='UPDATE' AND OLD.status='COMPLETED' AND NEW.status <> 'COMPLETED' AND OLD.type='INCOME' THEN
+    -- Decision 83: a voided receipt already in an approved payroll is clawed back in the next open
+    -- month (the row keeps that month); otherwise it simply drops out of the open payroll.
+    month := CASE WHEN OLD.commission_employee_id IS NOT NULL AND OLD.commission_period IS NOT NULL
+      THEN public.open_commission_period(OLD.commission_employee_id, NEW.tenant_id, OLD.commission_period) END;
+    NEW.commission_period := CASE WHEN month <> OLD.commission_period THEN month END;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER capture_commission BEFORE INSERT OR UPDATE OF status ON public.payments
+  FOR EACH ROW EXECUTE FUNCTION public.capture_commission();

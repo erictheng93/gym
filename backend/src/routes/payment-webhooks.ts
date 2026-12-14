@@ -359,6 +359,7 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
         .update(payments)
         .set({
           status: 'COMPLETED',
+          paymentDate: new Date(),
           receiptNo: details.transactionId,
           notes: `Paid via ${details.gateway} - Transaction: ${details.transactionId}`,
         })

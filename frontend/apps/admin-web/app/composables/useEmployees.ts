@@ -213,8 +213,8 @@ export const useEmployees = () => {
   }
 
   // 取得所有在職員工（用於下拉選單）
-  const fetchAllEmployees = async () => {
-    if (inFlightAllEmployeesPromise) {
+  const fetchAllEmployees = async (includeResigned = false) => {
+    if (!includeResigned && inFlightAllEmployeesPromise) {
       return inFlightAllEmployeesPromise
     }
 
@@ -222,8 +222,8 @@ export const useEmployees = () => {
     const promise = (async () => {
       try {
         // no `page` param: the backend returns the full list
-        const { data } = await apiFetch<ApiEmployee[]>('/employees', { params: { status: 'ACTIVE' } })
-        return data || []
+        const { data } = await apiFetch<ApiEmployee[]>('/employees', { params: includeResigned ? {} : { status: 'ACTIVE' } })
+        return (data ?? []).filter(employee => employee.status !== 'LEAVE')
       } catch (error) {
         handleError(error, {
           context: 'useEmployees.fetchAllEmployees',
@@ -232,11 +232,11 @@ export const useEmployees = () => {
         })
         return []
       } finally {
-        if (generation === employeesGeneration) inFlightAllEmployeesPromise = null
+        if (!includeResigned && generation === employeesGeneration) inFlightAllEmployeesPromise = null
       }
     })()
 
-    inFlightAllEmployeesPromise = promise
+    if (!includeResigned) inFlightAllEmployeesPromise = promise
     return promise
   }
 

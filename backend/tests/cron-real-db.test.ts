@@ -4,7 +4,7 @@
  * cannot catch driver-level problems (e.g. binding a Date in a raw sql param).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, tenants, bookings, classSessions, cronJobSlots, contracts, contractLogs, members, payments, usageRecords, notifications } from '../src/db/index.js';
 import { emailService } from '../src/services/email.js';
 import cron from 'node-cron';
@@ -213,6 +213,34 @@ describe('cron jobs against the real database', () => {
     const tags = member?.tags as string[];
     expect(tags).toContain('stale-tag'); // non-RFM tags are kept
     expect(tags.some(t => t.startsWith('RFM:'))).toBe(true);
+  });
+
+  it('rolls back only the owner whose booking cancellation fails', async () => {
+    const [original] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const [owner] = await db.insert(members).values({ fullName: '到期隔離', memberCode: 'CRON78', phone: '0911234500',
+      status: 'ACTIVE', joinDate: localToday(), branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID }).returning();
+    const endDate = addDays(localToday(), -1);
+    const [other] = await db.insert(contracts).values({ ...original, id: crypto.randomUUID(), contractNo: 'CRON78',
+      memberId: owner.id, endDate }).returning();
+    const [booking] = await db.insert(bookings).values({ memberId: TEST_MEMBER_ID, sessionId: TEST_SESSION_ID,
+      bookingStatus: 'CONFIRMED', contractId: TEST_CONTRACT_ID }).returning();
+    await db.update(contracts).set({ endDate }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await db.execute(sql`create function fail_one_expiry() returns trigger language plpgsql as
+        $$ begin raise exception 'expiry test'; end $$`);
+      await db.execute(sql`create trigger fail_one_expiry before update on bookings for each row
+        when (old.id = ${sql.raw("'" + booking.id + "'")}::uuid) execute function fail_one_expiry()`);
+      await runContractExpiryCheck();
+      expect((await db.select().from(contracts).where(eq(contracts.id, other.id)))[0].status).toBe('EXPIRED');
+      expect((await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID)))[0].status).toBe('ACTIVE');
+      expect(log).toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      await db.execute(sql`drop function if exists fail_one_expiry() cascade`);
+      await db.update(contracts).set({ endDate: original.endDate }).where(eq(contracts.id, original.id));
+      await db.delete(bookings).where(eq(bookings.id, booking.id));
+    }
   });
 
   it('expires active contracts only after their last Taiwan calendar day', async () => {

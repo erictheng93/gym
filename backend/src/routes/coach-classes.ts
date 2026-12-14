@@ -1,7 +1,8 @@
 import type { coachSessionSchema, coachSessionDetailSchema } from '../api-contracts/coach-session.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { signClassQrToken } from '../services/checkin-qr.js';
-import { CancelAttendanceError, cancelClassSession, classEndTime, completeClassSession, markBookingAttendance } from '../services/booking.js';
+import { CancelAttendanceError, cancelClassSession, classEndTime, completeClassSession, markBookingAttendance, RESERVED_REASON_ERROR,
+  SCHEDULE_CANCEL_REASONS } from '../services/booking.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -149,7 +150,7 @@ const attendanceSchema = z.object({
 
 
 const cancelSchema = z.object({
-  reason: z.string().min(1, '請填寫取消原因'),
+  reason: z.string().trim().min(1, '請填寫取消原因'),
 });
 
 // -----------------------------------------------------------------------------
@@ -473,6 +474,7 @@ app.post(
     const coach = c.get('coach')!;
     const { id } = c.req.param();
     const { reason } = c.req.valid('json');
+    if (SCHEDULE_CANCEL_REASONS.includes(reason)) return c.json({ success: false, error: RESERVED_REASON_ERROR }, 400);
 
     return Promise.resolve(runIdempotent(c, 'coach:' + coach.id, c.req.valid('json'), async tx => {
       const [session] = await tx

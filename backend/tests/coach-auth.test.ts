@@ -155,7 +155,7 @@ describe('Coach Auth API', () => {
     });
 
     it('rejects an unknown email with INVALID_CREDENTIALS', async () => {
-      const response = await login({ email: 'nonexistent@gym-nexus.test', password: TEST_COACH_PASSWORD });
+      const response = await login({ email: `nonexistent-${crypto.randomUUID()}@gym-nexus.test`, password: TEST_COACH_PASSWORD });
 
       expect(response.status).toBe(401);
 
@@ -173,7 +173,7 @@ describe('Coach Auth API', () => {
       expect(data.success).toBe(false);
       expect(data.code).toBe('INVALID_CREDENTIALS');
 
-      const unknown = await (await login({ email: 'nobody@gym-nexus.test', password: 'x' })).json();
+      const unknown = await (await login({ email: `nobody-${crypto.randomUUID()}@gym-nexus.test`, password: 'x' })).json();
       expect(unknown.message).toBe(data.message);
     });
 

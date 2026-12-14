@@ -1,40 +1,32 @@
-import { cancelFutureGroupBookings } from '../services/booking.js';
-import { db, contracts, contractLogs, members } from '../db/index.js';
-import { eq, and, sql, inArray, notExists } from 'drizzle-orm';
+import { db, contracts, contractLogs } from '../db/index.js';
+import { and, eq, lt } from 'drizzle-orm';
 import { localToday } from '../utils/report-dates.js';
-export async function runContractExpiryCheck() {
-  console.log('[ContractExpiry] Starting contract expiry check...');
+import { prepareContractBookings, cancelContractBookings } from '../services/booking.js';
+import { lockMemberBookings } from '../services/booking-reservations.js';
+import { expireMemberIfNoContract } from '../services/member-status.js';
 
-  try {
-    const today = localToday();
-    await db.transaction(async tx => {
-      const affectedMembers = await tx.execute<{ member_id: string }>(sql`
-        WITH expired AS (
-          UPDATE ${contracts} SET status = 'EXPIRED', updated_at = now()
-          WHERE status = 'ACTIVE' AND end_date < ${today}::date
-          RETURNING id, member_id, tenant_id, branch_id, end_date
-        ), logged AS (
-          INSERT INTO ${contractLogs} (contract_id, tenant_id, branch_id, end_date, log_type, reason)
-          SELECT id, tenant_id, branch_id, end_date, 'EXPIRE', '合約到期' FROM expired
-        )
-        SELECT DISTINCT member_id FROM expired ORDER BY member_id
-      `);
-      // Lock members before checking their other contracts, including concurrent renewals.
-      for (let offset = 0; offset < affectedMembers.length; offset += 1000) {
-        const ids = affectedMembers.slice(offset, offset + 1000).map(row => row.member_id);
-        await tx.select({ id: members.id }).from(members).where(inArray(members.id, ids)).orderBy(members.id).for('update');
-        const expired = await tx.update(members).set({ status: 'EXPIRED', updatedAt: new Date() }).where(and(
-          inArray(members.id, ids), eq(members.status, 'ACTIVE'),
-          notExists(tx.select({ id: contracts.id }).from(contracts)
-            .where(and(eq(contracts.memberId, members.id), inArray(contracts.status, ['ACTIVE', 'PAUSED']))))
-        )).returning({ memberId: members.id, tenantId: members.tenantId });
-        for (const { tenantId, memberId } of expired) {
-          if (tenantId) await cancelFutureGroupBookings(tx, { tenantId, memberId });
-        }
-      }
-    })
-    console.log('[ContractExpiry] Contract expiry check completed');
-  } catch (error) {
-    console.error('[ContractExpiry] Error running contract expiry check:', error);
+export async function runContractExpiryCheck() {
+  const due = and(eq(contracts.status, 'ACTIVE'), lt(contracts.endDate, localToday()));
+  const owners = await db.selectDistinct({ memberId: contracts.memberId }).from(contracts).where(due);
+  for (const { memberId } of owners) {
+    try {
+      await db.transaction(async tx => {
+        await lockMemberBookings(tx, memberId);
+        // Recheck after taking the lock. A renewal or a concurrent run may have won.
+        const targets = await tx.select({ contractId: contracts.id, tenantId: contracts.tenantId }).from(contracts)
+          .where(and(due, eq(contracts.memberId, memberId))).orderBy(contracts.id);
+        for (const target of targets) await prepareContractBookings(tx, { ...target, memberId });
+        const expired = await tx.update(contracts).set({ status: 'EXPIRED', updatedAt: new Date() })
+          .where(and(due, eq(contracts.memberId, memberId))).returning({
+            contractId: contracts.id, tenantId: contracts.tenantId, branchId: contracts.branchId, endDate: contracts.endDate,
+          });
+        if (!expired.length) return;
+        await tx.insert(contractLogs).values(expired.map(row => ({ ...row, logType: 'EXPIRE' as const, reason: '合約到期' })));
+        for (const row of expired) await cancelContractBookings(tx, { ...row, memberId }, '合約到期', false);
+        await expireMemberIfNoContract(tx, memberId);
+      });
+    } catch (error) {
+      console.error('[ContractExpiry] Could not expire contracts for member', memberId, error);
+    }
   }
 }

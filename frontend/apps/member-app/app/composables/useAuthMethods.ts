@@ -176,12 +176,12 @@ export const useAuthMethods = () => {
   /**
    * Email/Password login
    */
-  const login = async (email: string, password: string): Promise<AuthResult & { code?: string }> => {
+  const login = async (email: string, password: string, tenantSlug?: string): Promise<AuthResult & { code?: string }> => {
     setLoading(true)
     try {
       const response = await sessionFetch<EmailLoginResponse>(`${apiUrl}/api/member/auth/login`, {
         method: 'POST',
-        body: { email, account: email, password, ...tenantScope },
+        body: { email, account: email, password, ...(tenantSlug && { tenantSlug }), ...tenantScope },
       })
 
       if (response.success && response.data) {

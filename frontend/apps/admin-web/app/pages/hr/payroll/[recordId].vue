@@ -109,7 +109,11 @@ const flowStage = computed(() => ({ PENDING: 1, APPROVED: 2, PAID: 4 })[currentS
 // Save edits
 const saveEdits = async () => {
   try {
-    await updateSalaryRecord(recordId.value, editForm.value)
+    // Send only what was changed: a sent commission or bonus counts as set by hand and survives recalculation
+    const record = currentSalaryRecord.value
+    const changes = Object.fromEntries(Object.entries(editForm.value).filter(([key, value]) =>
+      key === 'notes' ? value !== (record?.notes || '') : Number(value) !== (Number(record?.[key as keyof typeof editForm.value]) || 0)))
+    await updateSalaryRecord(recordId.value, changes)
     toast.success('薪資明細已更新')
     isEditing.value = false
     await fetchSalaryRecord(recordId.value)
@@ -241,12 +245,17 @@ const handlePaid = async () => {
               <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.overtime_pay || 0) }}</span>
             </div>
             <div class="slip__row">
-              <span>抽成</span>
+              <span>抽成
+                <small v-if="currentSalaryRecord.calculated_commission != null">試算 {{ formatCurrency(currentSalaryRecord.calculated_commission) }}</small>
+                <small v-if="currentSalaryRecord.commission_carry">下月待扣 {{ formatCurrency(currentSalaryRecord.commission_carry) }}</small>
+              </span>
               <FormInput v-if="isEditing" v-model="editForm.commission" aria-label="抽成" type="number" :min="0" :step="0.01" class="inline-input" />
               <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.commission || 0) }}</span>
             </div>
             <div class="slip__row">
-              <span>獎金</span>
+              <span>獎金
+                <small v-if="currentSalaryRecord.calculated_bonus != null">試算 {{ formatCurrency(currentSalaryRecord.calculated_bonus) }}</small>
+              </span>
               <FormInput v-if="isEditing" v-model="editForm.bonus" aria-label="獎金" type="number" :min="0" :step="0.01" class="inline-input" />
               <span v-else class="amt">{{ formatCurrency(currentSalaryRecord.bonus || 0) }}</span>
             </div>

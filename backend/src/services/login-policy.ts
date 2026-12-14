@@ -54,15 +54,23 @@ export async function verifyLoginPassword(
 
 // Count the submitted identifier once per response, independently of credential aliases,
 // password rotations, and the number of gyms matching an unscoped email.
-export function loginFeedback(c: Context, identifier: string, source: string, tenantSlug?: string) {
+export async function loginFeedback(c: Context, identifier: string, source: string, tenantSlug?: string) {
+  // Resolve the public policy before looking up any account, including unknown identifiers.
+  const policies = await db.selectDistinct({
+    securitySettings: sql<unknown>`${tenants.settings}->'system'->'securitySettings'`,
+  }).from(tenants).where(tenantSlug ? eq(tenants.slug, tenantSlug) : undefined);
+  const settings = policies.map(system => readSystemSettings({ system }).securitySettings);
+  const policy = settings[0] ?? readSystemSettings(null).securitySettings;
+  if (settings.some(p => p.maxLoginAttempts !== policy.maxLoginAttempts || p.lockoutMinutes !== policy.lockoutMinutes)) {
+    const message = '各場館登入規則不同，請先輸入場館代號。';
+    return c.json({ success: false, code: 'TENANT_REQUIRED', error: message, message }, 400);
+  }
   const key = createHash('sha256').update(JSON.stringify(['feedback', c.req.path, tenantSlug,
     identifier.trim().toLowerCase(), source])).digest('hex');
   return {
     clear: () => db.transaction(tx => tx.delete(loginFailures).where(eq(loginFailures.sourceKey, key))),
     async failed() {
-      const [tenant] = tenantSlug ? await db.select({ settings: tenants.settings }).from(tenants)
-        .where(eq(tenants.slug, tenantSlug)).limit(1) : [];
-      const until = await trackFailures(key, readSystemSettings(tenant?.settings).securitySettings);
+      const until = await trackFailures(key, policy);
       const retrySeconds = until instanceof Date ? Math.max(1, Math.ceil((until.getTime() - Date.now()) / 1000)) : undefined;
       if (retrySeconds) c.header('Retry-After', String(retrySeconds));
       const message = retrySeconds ? `登入已暫時鎖定，請於 ${retrySeconds} 秒後再試。` : loginFailureMessage;

@@ -1,3 +1,4 @@
+import { addMonths, localToday } from '../utils/report-dates.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, tenants } from '../db/index.js';
@@ -23,7 +24,13 @@ const notification = z.strictObject({
   contractExpiryDays: offsets(90, 3, [30, 14, 7]), classReminderHours: offsets(72, 2, [24, 2]),
   emailEnabled: z.boolean().default(true), pushEnabled: z.boolean().default(true), smsEnabled: z.boolean().default(false),
 });
-const groups = { securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
+const payroll = z.strictObject({
+  coachBonus: integer(0, 1000000, 0), seniorCoachBonus: integer(0, 1000000, 0), groupBonus: integer(0, 1000000, 0),
+  // Not after the first day of next month (Taipei): a far date would silently zero every commission
+  commissionStartDate: z.iso.date().refine(date => date <= addMonths(localToday().slice(0, 7) + '-01', 1)).nullable().default(null),
+  commissionPercent: z.number().min(0).max(100).multipleOf(0.01).default(0),
+});
+const groups = { payrollSettings: payroll, securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
 export const systemSettingsSchema = z.strictObject(groups);
 export type SystemSettings = z.infer<typeof systemSettingsSchema>;
 
@@ -48,7 +55,13 @@ export function validateSystemPatch(current: unknown, patch: unknown) {
     merged[key] = Object.hasOwn(stored, key) && value && typeof value === 'object' && !Array.isArray(value)
       ? { ...stored[key as keyof SystemSettings], ...value } : value;
   }
-  return systemSettingsSchema.safeParse(merged);
+  const result = systemSettingsSchema.safeParse(merged);
+  if (result.success) {
+    const pay = result.data.payrollSettings;
+    pay.commissionStartDate ??= stored.payrollSettings.commissionStartDate
+      ?? (pay.commissionPercent ? localToday().slice(0, 7) + '-01' : null);
+  }
+  return result;
 }
 
 export async function getSystemSettings(tenantId: string) {

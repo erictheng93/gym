@@ -56,21 +56,36 @@ type Summary = {
   actor: { type: string | null; id: string | null; name: string | null }; counts: Counts[]
 };
 
+// Filters with fewer matching rows than this start from those rows; broader ones walk the period newest first.
+const SPARSE_MATCHES = 5000;
+
 async function summaries(reader: Pick<DbTransaction, 'execute'>, scope: SQL, tenant: string, match: SQL | undefined, page: SQL, limit: number) {
+  const [{ n }] = match ? await reader.execute<{ n: number }>(sql`
+    select count(*)::int as n from (select 1 from audit_logs where ${scope} and ${match} limit ${SPARSE_MATCHES}) s`) : [{ n: SPARSE_MATCHES }];
+  const sparse = n < SPARSE_MATCHES;
   const rows = await reader.execute<Summary>(sql`
     with visible as not materialized (
       select *, ${key} as op from audit_logs where ${scope}
     ), selected as (
+      ${match && sparse ? sql`
+      select v.op, v.created_at as at from (select distinct op from visible m where ${match}) x
+      cross join lateral (
+        select f.op, f.created_at from visible f where f.operation_id=x.op or (f.operation_id is null and f.id=x.op)
+        order by f.created_at, f.id limit 1
+      ) v
+      where ${page}` : sql`
       select v.op, v.created_at as at from visible v
       where ${page} and not exists (
-        select 1 from visible earlier where earlier.operation_id=v.op
-        and (earlier.created_at,earlier.id) < (v.created_at,v.id)
-      ) ${match ? sql`and exists (select 1 from visible m where
-        (m.operation_id=v.op or (m.operation_id is null and m.id=v.op)) and ${match})` : sql``}
+        select 1 from (select * from visible e where e.operation_id=v.op offset 0) earlier
+        where (earlier.created_at,earlier.id) < (v.created_at,v.id)
+      ) ${match ? sql`and (exists (select 1 from (select * from visible m where m.operation_id=v.op offset 0) m where ${match})
+        or exists (select 1 from (select * from visible m where m.id=v.op offset 0) m where m.operation_id is null and ${match}))` : sql``}`}
       order by v.created_at desc, v.op desc limit ${limit}
     ), page_rows as materialized (
       select r.* from selected s cross join lateral (
-        select * from visible v where v.operation_id=s.op or (v.operation_id is null and v.id=s.op) offset 0
+        select *, ${key} as op from (select * from audit_logs a where a.operation_id=s.op offset 0) audit_logs where ${scope}
+        union all
+        select *, ${key} as op from (select * from audit_logs a where a.id=s.op offset 0) audit_logs where operation_id is null and ${scope}
       ) r
     ), counts as (
       select op, resource_type as type, action, count(*)::int as count
@@ -128,6 +143,7 @@ app.get('/', async c => {
   const position = cursor ? sql`(v.created_at,v.op) < (${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql`true`;
   const rows = await db.transaction(async tx => {
     await tx.execute(sql`set local statement_timeout = '5s'`);
+    await tx.execute(sql`set local jit = off`); // compiling a large estimated plan costs more than running it
     return summaries(tx, period, c.get('tenantId')!, and(...filters), position, q.limit + 1);
   });
   const data = rows.slice(0, q.limit);

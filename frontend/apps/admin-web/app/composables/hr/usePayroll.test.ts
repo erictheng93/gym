@@ -211,7 +211,15 @@ describe('usePayroll', () => {
 
       expect(lastCall()[0]).toBe('/payroll/batch-approve')
       expect(lastCall()[1]).toEqual({ method: 'POST', body: { ids: ['a', 'b', 'c'] } })
-      expect(result).toEqual({ approved_count: 2 })
+      expect(result).toEqual({ approved_count: 2, skipped: [] })
+    })
+
+    it('列出需先重新計算而略過的薪資單', async () => {
+      const skipped = [{ id: 'c', period: '2026-11', employee_name: '王小明', reason: '請先重新計算再核准' }]
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: { approved_count: 2, skipped } })
+
+      const { batchApproveSalary } = usePayroll()
+      expect(await batchApproveSalary(['a', 'b', 'c'])).toEqual({ approved_count: 2, skipped })
     })
   })
 

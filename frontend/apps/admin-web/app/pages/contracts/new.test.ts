@@ -33,6 +33,7 @@ const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(
 
 vi.stubGlobal('useContracts', () => ({ createContract: mockCreateContract, signContract: mockSignContract }))
 vi.stubGlobal('useMembers', () => ({ fetchMemberOptions: mockFetchMembers, getMember: mockGetMember }))
+vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: async () => [{ id: 'seller', fullName: '王小文', employeeCode: 'E1' }] }))
 vi.stubGlobal('usePlans', () => ({ plans: mockPlans, fetchPlans: mockFetchPlans }))
 vi.stubGlobal('useBranches', () => ({ branches: mockBranches, fetchBranches: mockFetchBranches }))
 vi.stubGlobal('useToast', () => toast)
@@ -242,6 +243,7 @@ describe('contracts/new.vue', () => {
 
     it('posts the backend schema (camelCase, no derived fields) and opens the new DRAFT contract', async () => {
       const wrapper = await mountPage()
+      await wrapper.get('#sales-person').setValue('seller')
       await goToStep3(wrapper, 'plan-year')
       for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
       await wrapper.find('form').trigger('submit')
@@ -251,6 +253,7 @@ describe('contracts/new.vue', () => {
       // endDate / remainingCounts / status are derived by the backend.
       expect(mockCreateContract).toHaveBeenCalledWith({
         memberId: 'member-1',
+        salesPersonId: 'seller',
         planId: 'plan-year',
         branchId: 'branch-1',
         startDate: '2024-11-15',
@@ -266,6 +269,7 @@ describe('contracts/new.vue', () => {
     it('still opens the DRAFT, with a warning, when the signature fails to save', async () => {
       mockSignContract.mockResolvedValue(null)
       const wrapper = await mountPage()
+      await wrapper.get('#sales-person').setValue('seller')
       await goToStep3(wrapper, 'plan-year')
       for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
       await wrapper.find('form').trigger('submit')

@@ -155,6 +155,9 @@ app.post(
   async (c) => {
     const { email, employee_code, password, tenantSlug } = c.req.valid('json');
     const slug = tenantSlug ?? (process.env.TENANT_SLUG || 'gym-nexus');
+    const source = getClientIp(c);
+    const feedback = await loginFeedback(c, email ?? employee_code!, source, tenantSlug);
+    if (feedback instanceof Response) return feedback;
     const rows = await db.select({ employee: COACH_LOGIN_EMPLOYEE_SELECT, user: COACH_USER_AUTH_SELECT }).from(employees)
       .innerJoin(users, and(eq(users.id, employees.userId), eq(users.tenantId, employees.tenantId)))
       .innerJoin(tenants, eq(tenants.id, employees.tenantId))
@@ -164,8 +167,6 @@ app.post(
     // Ambiguous email within one gym can still be resolved with its unique employee code.
     const match = rows.length === 1 ? rows[0] : undefined;
     c.set('auditLoginTarget', match?.employee);
-    const source = getClientIp(c);
-    const feedback = loginFeedback(c, email ?? employee_code!, source, slug);
     const result = await verifyLoginPassword(c, 'user', match?.user ?? null, password, match?.employee.tenantId ?? null, source);
     if (!result || !match) return feedback.failed();
     await feedback.clear();

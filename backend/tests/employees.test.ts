@@ -364,6 +364,63 @@ describe('Employees API', () => {
     });
   });
 
+  describe('resignation date (decision 89)', () => {
+    let id: string;
+    const patch = (body: object) => authRequest(`/api/employees/${id}`, { method: 'PATCH', token: authToken, body: JSON.stringify(body) });
+    const addDays = (days: number) => {
+      const d = new Date(`${localToday()}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + days);
+      return d.toISOString().slice(0, 10);
+    };
+    const stored = async () => (await db.select().from(employees).where(eq(employees.id, id)))[0];
+
+    beforeAll(async () => {
+      const res = await authRequest('/api/employees', { method: 'POST', token: authToken, body: JSON.stringify({
+        fullName: 'Resign Date', branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: '2025-01-10',
+      }) });
+      id = (await res.json()).data.id;
+    });
+
+    it('refuses RESIGNED without a date', async () => {
+      const res = await patch({ status: 'RESIGNED' });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain('離職日');
+      expect((await stored()).status).toBe('ACTIVE');
+    });
+
+    it('refuses a date more than 31 days ahead, a bad date and one before the hire date', async () => {
+      expect((await patch({ status: 'RESIGNED', resignDate: addDays(32) })).status).toBe(400);
+      expect((await patch({ status: 'RESIGNED', resignDate: '2025-02-30' })).status).toBe(400);
+      expect((await patch({ status: 'RESIGNED', resignDate: '2025-01-09' })).status).toBe(400);
+      expect((await stored()).status).toBe('ACTIVE');
+    });
+
+    it('stores a back-dated or up-to-31-days-ahead date and returns it, then allows correcting it', async () => {
+      const res = await patch({ status: 'RESIGNED', resignDate: '2025-06-30' });
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.resignDate).toBe('2025-06-30');
+      const detail = await (await authRequest(`/api/employees/${id}`, { method: 'GET', token: authToken })).json();
+      expect(detail.data.resignDate).toBe('2025-06-30');
+
+      expect((await patch({ resignDate: addDays(31) })).status).toBe(200);
+      expect((await stored()).resignDate).toBe(addDays(31));
+      expect((await patch({ resignDate: '2025-01-01' })).status).toBe(400);
+      expect((await patch({ phone: '0911000222' })).status).toBe(200);
+      expect((await stored()).resignDate).toBe(addDays(31));
+    });
+
+    it('clears the date when the employee is reactivated and refuses a date on an active employee', async () => {
+      expect((await patch({ status: 'ACTIVE' })).status).toBe(200);
+      expect((await stored()).resignDate).toBeNull();
+      expect((await patch({ resignDate: '2025-06-30' })).status).toBe(400);
+    });
+
+    it('archiving through DELETE records today as the resignation date', async () => {
+      expect((await authRequest(`/api/employees/${id}`, { method: 'DELETE', token: authToken })).status).toBe(200);
+      expect((await stored()).resignDate).toBe(localToday());
+    });
+  });
+
   describe('Tenant Isolation', () => {
     it('should return 404 when getting an employee from another tenant', async () => {
       const response = await authRequest(`/api/employees/${TEST_EMPLOYEE_B_ID}`, {

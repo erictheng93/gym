@@ -1,3 +1,4 @@
+import { getSystemSettings } from '../services/system-settings.js';
 import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
@@ -10,6 +11,7 @@ import { db, salaryRecords, promotionRecords, employees, jobTitles, branches } f
 import { eq, ne, and, desc, sql, inArray, notInArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { SQL } from 'drizzle-orm';
+import type { DbTransaction } from '../services/contract-payment.js';
 import { salaryLevelCap, employeesAboveLevel } from '../services/salary-visibility.js';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -38,9 +40,9 @@ function personalLeaveDeduction(baseSalary: number, leaveDays: Record<string, nu
 }
 
 // Round each cumulative amount before subtracting, so repeated runs match a single run.
-const leaveRate = sql`${salaryRecords.baseSalary} / ${sql.raw(String(PERSONAL_LEAVE_DAILY_DIVISOR))}`;
-const personalLeaveDeltaSql = sql`round(coalesce((excluded.leave_days->>'personal')::numeric, 0) * ${leaveRate})
-  - round(coalesce((${salaryRecords.leaveDays}->>'personal')::numeric, 0) * ${leaveRate})`;
+const divisor = sql.raw(String(PERSONAL_LEAVE_DAILY_DIVISOR));
+const personalLeaveDeltaSql = sql`round(coalesce((excluded.leave_days->>'personal')::numeric, 0) * excluded.base_salary / ${divisor})
+  - round(coalesce((${salaryRecords.leaveDays}->>'personal')::numeric, 0) * ${salaryRecords.baseSalary} / ${divisor})`;
 
 function payrollWindow() {
   const today = localToday();
@@ -108,6 +110,9 @@ const SALARY_RECORD_LIST_SELECT = {
 };
 
 const SALARY_RECORD_BY_ID_SELECT = {
+  calculatedCommission: salaryRecords.calculatedCommission,
+  calculatedBonus: salaryRecords.calculatedBonus,
+  commissionCarry: salaryRecords.commissionCarry,
   id: salaryRecords.id,
   employeeId: salaryRecords.employeeId,
   period: salaryRecords.period,
@@ -156,6 +161,7 @@ const SALARY_RECORD_UPDATE_SELECT = {
   commission: salaryRecords.commission,
   bonus: salaryRecords.bonus,
   deductions: salaryRecords.deductions,
+  manualFields: salaryRecords.manualFields,
 };
 
 const SALARY_RECORD_EXPORT_SELECT = {
@@ -333,6 +339,9 @@ app.get('/salary-records/:id', async (c) => {
       base_salary: parseFloat(record.baseSalary),
       overtime_hours: parseFloat(record.overtimeHours || '0'),
       overtime_pay: parseFloat(record.overtimePay || '0'),
+      calculated_commission: record.calculatedCommission === null ? null : Number(record.calculatedCommission),
+      calculated_bonus: record.calculatedBonus === null ? null : Number(record.calculatedBonus),
+      commission_carry: Number(record.commissionCarry),
       commission: parseFloat(record.commission || '0'),
       bonus: parseFloat(record.bonus || '0'),
       deductions: parseFloat(record.deductions || '0'),
@@ -357,6 +366,167 @@ app.get('/salary-records/:id', async (c) => {
 // POST /api/payroll/generate - Generate Salary Records for Period
 // -----------------------------------------------------------------------------
 
+// Decision 80: a month keeps the start date it was first calculated with, like its percent
+function commissionStartDate(tenantId: string, period: string, rates: PayrollRates) {
+  const current = rates.commissionStartDate ?? localToday().slice(0, 7) + '-01';
+  return sql`coalesce((select commission_start_date from salary_records where employee_id=employees.id
+    and tenant_id=${tenantId} and period=${period}), ${current}::date)`;
+}
+
+// resign_date when HR filled it in, otherwise the day the status became RESIGNED
+const resignedOn = sql`coalesce(employees.resign_date, (select (a.created_at at time zone 'Asia/Taipei')::date from audit_logs a
+  where a.resource_type='employees' and a.resource_id=employees.id and a.new_values->>'status'='RESIGNED'
+  order by a.created_at desc limit 1))`;
+
+/** Decision 85: the resignation month pays the calendar days employed; later months pay no base */
+function baseSalaryFor(emp: { status: string | null; basicSalary: string | null; resignedOn: string | null }, period: string) {
+  const full = Number(emp.basicSalary ?? 0);
+  if (emp.status !== 'RESIGNED') return full;
+  if (!emp.resignedOn || emp.resignedOn < period + '-01') return 0;
+  if (emp.resignedOn.slice(0, 7) > period) return full;
+  const [year, month] = period.split('-').map(Number);
+  return Math.round(full * Number(emp.resignedOn.slice(8)) / new Date(Date.UTC(year, month, 0)).getUTCDate());
+}
+
+/** Commission posted to `period` for the employee: a receipt (while the rate is set), a void or a claw-back */
+function commissionActivity(tenantId: string, period: string, rates: PayrollRates) {
+  const cutoff = sql`(${commissionStartDate(tenantId, period, rates)}::timestamp at time zone 'Asia/Taipei')`;
+  return sql`(exists (
+    select 1 from payments p where p.commission_employee_id=employees.id and p.tenant_id=${tenantId}
+      and p.commission_period=${period} and p.payment_date >= ${cutoff}
+      and (p.status='VOIDED' or p.status='COMPLETED' and ${rates.commissionPercent}::numeric>0)
+  ) or exists (
+    -- A claw-back is recorded on a slip (as carry), also for a resigned seller and at rate 0
+    select 1 from payments p, jsonb_to_recordset(p.commission_clawback) part(employee_id uuid, period text, income_date timestamptz)
+    where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and part.employee_id=employees.id
+      and part.period=${period} and part.income_date >= ${cutoff}
+  ))`;
+}
+
+type PayrollRates = Awaited<ReturnType<typeof getSystemSettings>>['payrollSettings'];
+
+/** One calculated salary row per employee matching `where`, as generation would write it */
+async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: string, period: string, rates: PayrollRates, where: SQL) {
+  const start = sql`${period + '-01'}::date`;
+  const end = sql`(${start} + interval '1 month')::date`;
+  const day = sql`(punch.check_in AT TIME ZONE 'Asia/Taipei')::date`;
+  const startDate = commissionStartDate(tenantId, period, rates);
+  const cutoff = sql`(${startDate}::timestamp at time zone 'Asia/Taipei')`;
+  const employeeList = await exec
+    .select({
+      ...EMPLOYEE_GENERATE_SELECT,
+      status: employees.status,
+      resignedOn: sql<string | null>`to_char(${resignedOn}, 'YYYY-MM-DD')`,
+      commissionStart: sql<string>`to_char(${startDate}, 'YYYY-MM-DD')`,
+      // A pending slip keeps its stored percent (decision 80); one stored at 0 takes the rate again once it is set
+      commissionRate: sql<string>`case when ${rates.commissionPercent}::numeric = 0 then 0 else coalesce(nullif((select commission_percent
+        from salary_records where employee_id=employees.id and tenant_id=${tenantId} and period=${period}), 0), ${rates.commissionPercent}::numeric) end`,
+      ptBonus: sql<number>`(select coalesce(sum(case j.code when 'SRCOACH' then ${rates.seniorCoachBonus}::int
+          when 'COACH' then ${rates.coachBonus}::int else 0 end),0)
+        from pt_sessions p join job_titles j on j.id=coalesce(
+          (select to_job_title_id from promotion_records h where h.employee_id=p.coach_id
+            and h.effective_date<=p.session_date and h.to_job_title_id is not null
+            order by effective_date desc, created_at desc limit 1),
+          (select from_job_title_id from promotion_records h where h.employee_id=p.coach_id
+            and h.effective_date>p.session_date and h.from_job_title_id is not null and h.to_job_title_id is not null
+            order by effective_date, created_at limit 1),
+          (select (a.old_values->>'job_title_id')::uuid from audit_logs a
+            where a.resource_type='employees' and a.resource_id=p.coach_id and a.old_values ? 'job_title_id'
+              and a.created_at >= ((p.session_date + 1)::timestamp at time zone 'Asia/Taipei')
+            order by a.created_at limit 1), employees.job_title_id)
+        where p.tenant_id=${tenantId}
+        and p.coach_id=employees.id and p.session_date>=${start} and p.session_date<${end}
+        and p.status in ('COMPLETED','NO_SHOW') and p.count_deducted)`,
+      groupCount: sql<number>`(select count(*) from class_sessions s join branches b on b.id=s.branch_id
+        where s.instructor_id=employees.id and b.tenant_id=${tenantId} and s.session_status='COMPLETED'
+        and s.session_date>=${start} and s.session_date<${end})`,
+      // Start with the last recorded debt. Replay only missing months so a skipped payroll
+      // cannot erase a refund, and never reprice a period that already has a salary record.
+      // Entries: receipts (+), voids of receipts already paid out and refund parts (-), decision 83.
+      sales: sql<{ carry: number; months: Record<string, number> }>`(
+        with prior as (
+          select period, commission_carry from salary_records
+          where employee_id=employees.id and tenant_id=${tenantId} and period<${period}
+          order by period desc limit 1
+        ), entries as (
+          -- paid_on/rated locate the slip that paid the receipt; a refund part carries the receipt's amount
+          -- and how much of it has been refunded up to and including this part.
+          select p.commission_period as month, p.payment_date as paid_on, p.commission_period as rated, p.payment_date as earned,
+            case when p.status='COMPLETED' then p.amount else -p.amount end as amount, null::numeric as part, null::numeric as refunded
+          from payments p where p.tenant_id=${tenantId} and p.commission_employee_id=employees.id
+            and p.type='INCOME' and p.status in ('COMPLETED','VOIDED')
+          union all
+          select part.period, receipt.payment_date, receipt.commission_period, part.income_date, receipt.amount, part.amount,
+            sum(part.amount) over (partition by part.income_id order by p.payment_date, p.created_at, p.id)
+          from payments p, jsonb_to_recordset(p.commission_clawback) part(income_id uuid, employee_id uuid, period text, amount numeric, income_date timestamptz)
+            join payments receipt on receipt.id=part.income_id
+          where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and p.payment_date >= ${cutoff}
+            and part.employee_id=employees.id
+        ), priced as (
+          -- The rate the receipt was paid at: an approved or paid slip's stored percent (none stored = 0);
+          -- otherwise what its still open slip will be calculated with.
+          select e.*, case
+              when original.status in ('APPROVED','PAID') then coalesce(original.commission_percent, 0)
+              when applied.status in ('APPROVED','PAID') then coalesce(applied.commission_percent, 0)
+              when ${rates.commissionPercent}::numeric = 0 then 0
+              else coalesce(nullif(original.commission_percent, 0), nullif(applied.commission_percent, 0), ${rates.commissionPercent}::numeric)
+            end as rate
+          from entries e
+          left join salary_records original on original.employee_id=employees.id
+            and original.period=to_char(e.paid_on at time zone 'Asia/Taipei','YYYY-MM') and original.tenant_id=${tenantId}
+          left join salary_records applied on applied.employee_id=employees.id
+            and applied.period=e.rated and applied.tenant_id=${tenantId}
+        ), monthly as (
+          -- Claw-back of a receipt is cumulative: round(rate x refunded so far), never more than was paid for it
+          select month, sum(case when part is null then round(amount * rate)
+              else least(round(amount * rate), round((refunded - part) * rate)) - least(round(amount * rate), round(refunded * rate)) end) as cents
+          from priced
+          where earned >= ${cutoff} and month > coalesce((select period from prior),'') and month <= ${period}
+          group by 1
+        )
+        select json_build_object('carry', coalesce((select commission_carry * 100 from prior), 0),
+          'months', coalesce(json_object_agg(month, cents), '{}'::json)) from monthly)`,
+      attendance: sql<{ days: number; overtime: number }>`(SELECT json_build_object(
+        'days',count(DISTINCT ${day}),'overtime',coalesce(sum(t.overtime),0))
+        FROM attendances punch LEFT JOIN LATERAL (${attendanceTiming(sql`punch.employee_id`, sql`punch.branch_id`, day, sql`punch.check_in`, sql`punch.check_out`)}) t ON true
+        WHERE punch.employee_id=employees.id AND ${day}>=${start} AND ${day}<${end})`,
+      leaveDays: sql<Record<string, number>>`(SELECT coalesce(jsonb_object_agg(lower(leave_type), days), '{}'::jsonb) FROM (
+        SELECT r.leave_type,sum(CASE WHEN r.is_half_day THEN 0.5 ELSE
+          least((r.end_date AT TIME ZONE 'Asia/Taipei')::date, ${end}-1) -
+          greatest((r.start_date AT TIME ZONE 'Asia/Taipei')::date, ${start}) + 1 END) AS days
+        FROM leave_requests r WHERE r.employee_id=employees.id AND r.leave_status='APPROVED'
+          AND (r.start_date AT TIME ZONE 'Asia/Taipei')::date<${end} AND (r.end_date AT TIME ZONE 'Asia/Taipei')::date>=${start}
+        GROUP BY r.leave_type) totals)`,
+    })
+    .from(employees)
+    .where(where);
+
+  return employeeList.map(emp => {
+    const base = baseSalaryFor(emp, period);
+    const deduction = personalLeaveDeduction(base, emp.leaveDays);
+    const bonus = Number(emp.ptBonus) + rates.groupBonus * emp.groupCount;
+    const { months } = emp.sales;
+    let debt = emp.sales.carry;
+    for (const month of Object.keys(months).sort()) {
+      if (month < period) debt = Math.max(0, debt - months[month]);
+    }
+    const cents = (months[period] ?? 0) - debt;
+    const commission = Math.max(0, cents) / 100;
+    const commissionCarry = Math.max(0, -cents) / 100;
+    return {
+      employeeId: emp.id, branchId: emp.branchId, tenantId, period,
+      baseSalary: base.toFixed(2), deductions: deduction.toFixed(2), netSalary: (base + bonus + commission - deduction).toFixed(2),
+      commission: commission.toFixed(2), bonus: bonus.toFixed(2), commissionCarry: commissionCarry.toFixed(2),
+      commissionPercent: emp.commissionRate,
+      commissionStartDate: rates.commissionPercent ? emp.commissionStart : null,
+      // At rate 0 nothing new is filled in, but claw-backs of commission already paid still count
+      calculatedCommission: rates.commissionPercent || cents ? commission.toFixed(2) : null,
+      calculatedBonus: rates.coachBonus || rates.seniorCoachBonus || rates.groupBonus ? bonus.toFixed(2) : null,
+      workDays: emp.attendance.days, leaveDays: emp.leaveDays, overtimeHours: emp.attendance.overtime.toString(),
+    };
+  }).sort((a, b) => a.employeeId.localeCompare(b.employeeId));
+}
+
 const generateSchema = z.strictObject({
   period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Period must be YYYY-MM format'),
   branch_id: z.string().uuid().optional(),
@@ -376,7 +546,7 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   }
 
   // Get employees to generate records for: never outside the caller's tenant
-  const conditions = [eq(employees.status, 'ACTIVE'), inArray(employees.branchId, branchIds)];
+  const conditions = [inArray(employees.status, ['ACTIVE', 'RESIGNED']), inArray(employees.branchId, branchIds)];
   const cap = await salaryLevelCap(c.get('user')!);
   if (cap !== null) conditions.push(notInArray(employees.id, employeesAboveLevel(cap)));
   if (branch_id) conditions.push(eq(employees.branchId, branch_id));
@@ -393,41 +563,16 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     conditions.push(inArray(employees.id, requestedIds));
   }
 
-  const start = sql`${period + '-01'}::date`;
-  const end = sql`(${start} + interval '1 month')::date`;
-  const day = sql`(punch.check_in AT TIME ZONE 'Asia/Taipei')::date`;
-  const employeeList = await db
-    .select({
-      ...EMPLOYEE_GENERATE_SELECT,
-      attendance: sql<{ days: number; overtime: number }>`(SELECT json_build_object(
-        'days',count(DISTINCT ${day}),'overtime',coalesce(sum(t.overtime),0))
-        FROM attendances punch LEFT JOIN LATERAL (${attendanceTiming(sql`punch.employee_id`, sql`punch.branch_id`, day, sql`punch.check_in`, sql`punch.check_out`)}) t ON true
-        WHERE punch.employee_id=employees.id AND ${day}>=${start} AND ${day}<${end})`,
-      leaveDays: sql<Record<string, number>>`(SELECT coalesce(jsonb_object_agg(lower(leave_type), days), '{}'::jsonb) FROM (
-        SELECT r.leave_type,sum(CASE WHEN r.is_half_day THEN 0.5 ELSE
-          least((r.end_date AT TIME ZONE 'Asia/Taipei')::date, ${end}-1) -
-          greatest((r.start_date AT TIME ZONE 'Asia/Taipei')::date, ${start}) + 1 END) AS days
-        FROM leave_requests r WHERE r.employee_id=employees.id AND r.leave_status='APPROVED'
-          AND (r.start_date AT TIME ZONE 'Asia/Taipei')::date<${end} AND (r.end_date AT TIME ZONE 'Asia/Taipei')::date>=${start}
-        GROUP BY r.leave_type) totals)`,
-    })
-    .from(employees)
-    .where(and(...conditions));
-
-  if (!employeeList.length) {
+  const rates = (await getSystemSettings(tenantId)).payrollSettings;
+  conditions.push(sql`(employees.status='ACTIVE' or ${resignedOn} >= ${period + '-01'}::date
+    or ${commissionActivity(tenantId, period, rates)}
+    or exists (select 1 from salary_records s where s.employee_id=employees.id
+    and s.tenant_id=${tenantId} and s.period=${period} and s.status='PENDING'))`);
+  const rows = await calculateSalaries(db, tenantId, period, rates, and(...conditions)!);
+  if (!rows.length) {
     return c.json({ success: true, data: { generated: 0, recalculated: 0, skipped: 0 } });
   }
-
-  const rows = employeeList.map(emp => {
-    const base = Number(emp.basicSalary ?? 0);
-    const deduction = personalLeaveDeduction(base, emp.leaveDays);
-    return {
-      employeeId: emp.id, branchId: emp.branchId, tenantId, period,
-      baseSalary: emp.basicSalary ?? '0', deductions: deduction.toFixed(2), netSalary: (base - deduction).toFixed(2),
-      workDays: emp.attendance.days, leaveDays: emp.leaveDays, overtimeHours: emp.attendance.overtime.toString(),
-    };
-  }).sort((a, b) => a.employeeId.localeCompare(b.employeeId));
-  if (rows.some(row => Number(row.baseSalary) < 0 || Number(row.netSalary) > 9_999_999_999.99 || Number(row.overtimeHours) > 9999.99)) {
+  if (rows.some(row => Number(row.baseSalary) < 0 || [row.netSalary, row.bonus, row.commission, row.commissionCarry].some(v => Number(v) > 9_999_999_999.99) || Number(row.overtimeHours) > 9999.99)) {
     return c.json({ success: false, error: '薪資或加班時數超出可記錄範圍' }, 400);
   }
 
@@ -438,15 +583,26 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     const existing = rows.filter(row => !created.has(row.employeeId));
     if (!existing.length) return { generated: inserted.length, recalculated: 0, skipped: 0 };
 
-    // Recalculation refreshes only attendance totals. Existing payroll amounts belong to accounting.
+    // Refresh only amounts nobody set by hand. Historical manual values have no calculation snapshot.
+    const automatic = (field: 'bonus' | 'commission') => {
+      const [value, calculated] = [sql.identifier(field), sql.identifier('calculated_' + field)];
+      return sql`case when ${field}=any(coalesce(${salaryRecords.manualFields}, '{}'))
+        or salary_records.${value}<>coalesce(salary_records.${calculated},0) then salary_records.${value} else excluded.${value} end`;
+    };
+    const bonus = automatic('bonus');
+    const commission = automatic('commission');
     const refreshed = await tx.insert(salaryRecords).values(existing).onConflictDoUpdate({
       target: [salaryRecords.employeeId, salaryRecords.period],
       set: {
         overtimeHours: sql`excluded.overtime_hours`, workDays: sql`excluded.work_days`,
-        leaveDays: sql`excluded.leave_days`, updatedAt: new Date(),
+        leaveDays: sql`excluded.leave_days`, updatedAt: new Date(), baseSalary: sql`excluded.base_salary`,
         // Leave approved since the last run: shift only the personal-leave part, keeping manual adjustments
         deductions: sql`${salaryRecords.deductions} + ${personalLeaveDeltaSql}`,
-        netSalary: sql`${salaryRecords.netSalary} - (${personalLeaveDeltaSql})`,
+        commissionPercent: sql`excluded.commission_percent`, commissionStartDate: sql`excluded.commission_start_date`,
+        bonus, commission, commissionCarry: sql`excluded.commission_carry`,
+        calculatedBonus: sql`excluded.calculated_bonus`, calculatedCommission: sql`excluded.calculated_commission`,
+        netSalary: sql`${salaryRecords.netSalary} - (${personalLeaveDeltaSql}) + excluded.base_salary - ${salaryRecords.baseSalary}
+          + (${bonus}) - ${salaryRecords.bonus} + (${commission}) - ${salaryRecords.commission}`,
       },
       setWhere: and(eq(salaryRecords.status, 'PENDING'), salaryScope),
     }).returning(SALARY_RECORD_ID_SELECT);
@@ -510,6 +666,8 @@ app.patch('/salary-records/:id', requireRole('admin', 'manager'), zValidator('js
         bonus: bonus.toString(),
         deductions: deductions.toString(),
         netSalary: netSalary.toString(),
+        // F8: a value typed in stays even when it equals the calculation
+        manualFields: [...new Set([...record.manualFields ?? [], ...(['commission', 'bonus'] as const).filter(field => updates[field] !== undefined)])],
         notes: updates.notes,
         updatedAt: new Date(),
       })
@@ -526,14 +684,72 @@ app.patch('/salary-records/:id', requireRole('admin', 'manager'), zValidator('js
 // POST /api/payroll/salary-records/:id/approve - Approve Salary Record
 // -----------------------------------------------------------------------------
 
-function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>, scope: SQL) {
-  return db.transaction(async tx => tx.update(salaryRecords).set({
-    status: 'APPROVED', approvedBy: user.employeeId, approvedByUserId: user.id, approvedAt: new Date(), updatedAt: new Date(),
-  }).where(and(
+const STALE_PAYROLL = '薪資單產生後收款、退款、作廢或課堂有變動，請先重新計算再核准';
+
+const months = (from: string, to: string) => {
+  const list: string[] = [];
+  for (let month = from; month < to; month = addMonths(month + '-01', 1).slice(0, 7)) list.push(month);
+  return list;
+};
+
+/**
+ * Decision 84: approves only slips whose commission and bonus still match a fresh calculation.
+ * Commission months are approved in order: a month waits while an earlier month of the payroll window
+ * has commission activity but no approved slip, so every receipt is priced and clawed back at one rate.
+ */
+function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>, scope: SQL, tenantId: string) {
+  const filter = and(
     inArray(salaryRecords.id, ids), eq(salaryRecords.status, 'PENDING'), validPayroll(),
     user.role !== 'manager' && user.employeeId ? ne(salaryRecords.employeeId, user.employeeId) : undefined,
     scope,
-  )).returning(SALARY_RECORD_ID_SELECT));
+  );
+  const { first } = payrollWindow();
+  return db.transaction(async tx => {
+    const keys = await tx.select({ employeeId: salaryRecords.employeeId, period: salaryRecords.period })
+      .from(salaryRecords).where(filter).orderBy(salaryRecords.employeeId, salaryRecords.period);
+    // Same keys and order as open_commission_period: payments being recorded for these or earlier
+    // months of the window finish first, later ones see the approval and move on
+    const locked = new Set<string>();
+    for (const key of keys) {
+      for (const month of [...months(first, key.period), key.period]) {
+        if (locked.has(key.employeeId + month)) continue;
+        locked.add(key.employeeId + month);
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('payroll'), hashtext(${key.employeeId} || ${month}))`);
+      }
+    }
+    const slips = await tx.select({
+      id: salaryRecords.id, employeeId: salaryRecords.employeeId, period: salaryRecords.period,
+      calculatedCommission: salaryRecords.calculatedCommission, calculatedBonus: salaryRecords.calculatedBonus,
+      commissionCarry: salaryRecords.commissionCarry,
+    }).from(salaryRecords).where(filter).orderBy(salaryRecords.period).for('update');
+    const rates = (await getSystemSettings(tenantId)).payrollSettings;
+    const approved: { id: string }[] = [];
+    const skipped: (typeof slips[number] & { reason: string })[] = [];
+    // Earlier periods first, so approving Oct and Nov together lets Nov see Oct approved
+    for (const slip of slips) {
+      let reason = STALE_PAYROLL;
+      for (const month of months(first, slip.period)) {
+        const [open] = await tx.select(EMPLOYEE_ID_SELECT).from(employees).where(and(eq(employees.id, slip.employeeId),
+          commissionActivity(tenantId, month, rates), sql`not exists (select 1 from salary_records s where s.employee_id=employees.id
+            and s.tenant_id=${tenantId} and s.period=${month} and s.status in ('APPROVED','PAID'))`));
+        if (open) { reason = `請先核准 ${month} 的薪資單：該月有佣金異動，佣金需依月份順序核准`; break; }
+      }
+      const [row] = reason === STALE_PAYROLL
+        ? await calculateSalaries(tx, tenantId, slip.period, rates, eq(employees.id, slip.employeeId)) : [];
+      if (row && row.calculatedCommission === slip.calculatedCommission
+        && row.calculatedBonus === slip.calculatedBonus && row.commissionCarry === slip.commissionCarry) {
+        approved.push(...await tx.update(salaryRecords).set({
+          status: 'APPROVED', approvedBy: user.employeeId, approvedByUserId: user.id, approvedAt: new Date(), updatedAt: new Date(),
+        }).where(and(eq(salaryRecords.id, slip.id), filter)).returning(SALARY_RECORD_ID_SELECT));
+      } else skipped.push({ ...slip, reason });
+    }
+    const names = skipped.length ? await tx.select({ id: employees.id, name: employees.fullName }).from(employees)
+      .where(inArray(employees.id, skipped.map(slip => slip.employeeId))) : [];
+    return {
+      approved,
+      skipped: skipped.map(slip => ({ id: slip.id, period: slip.period, employee_name: names.find(n => n.id === slip.employeeId)?.name ?? '', reason: slip.reason })),
+    };
+  });
 }
 
 app.post('/salary-records/:id/approve', async (c) => {
@@ -541,11 +757,12 @@ app.post('/salary-records/:id/approve', async (c) => {
   const user = c.get('user')!;
   const branchIds = await getStaffBranchIds(c);
   const salaryScope = await payrollScope(c, branchIds);
-  const [approved] = await approveSalaries([id], user, salaryScope);
+  const { approved: [approved], skipped } = await approveSalaries([id], user, salaryScope, c.get('tenantId')!);
 
   if (approved) {
     return c.json({ success: true, message: '薪資已核准' });
   }
+  if (skipped.length) return c.json({ success: false, error: skipped[0].reason }, 409);
 
   // Fallback to distinguish between 404 and 400
   const [record] = await db
@@ -576,11 +793,11 @@ app.post('/batch-approve', zValidator('json', batchApproveSchema), async (c) => 
   const branchIds = await getStaffBranchIds(c);
   const salaryScope = await payrollScope(c, branchIds);
 
-  const approved = await approveSalaries(ids, user, salaryScope);
+  const { approved, skipped } = await approveSalaries(ids, user, salaryScope, c.get('tenantId')!);
 
   return c.json({
     success: true,
-    data: { approved_count: approved.length },
+    data: { approved_count: approved.length, skipped },
   });
 });
 

@@ -59,6 +59,7 @@
             <b>{{ booking.member_name }}</b>
             <span class="num">{{ booking.member_code }} · {{ getStatusText(booking.booking_status) }}
               <span v-if="booking.attendance_method"> · {{ booking.attendance_method === 'MANUAL' ? '手動點名' : 'QR 簽到' }}</span>
+              <span v-else-if="booking.booking_status === 'ATTENDED' || booking.booking_status === 'NO_SHOW'"> · 未記錄</span>
             </span>
           </div>
           <a v-if="booking.member_phone" class="icon-btn ph" :href="`tel:${booking.member_phone}`" :aria-label="`撥打 ${booking.member_phone}`">

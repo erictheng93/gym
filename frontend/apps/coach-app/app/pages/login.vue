@@ -23,6 +23,10 @@
     </header>
 
     <form class="login__form rise" :class="{ shake: isShaking }" style="--i: 2" @submit.prevent="handleLogin">
+      <div v-if="needsGym" class="field">
+        <label class="field__label" for="gym-slug">場館代號</label>
+        <input id="gym-slug" v-model.trim="gymSlug" class="input" required maxlength="100" autocomplete="organization">
+      </div>
       <div class="field">
         <label class="field__label" for="identifier">帳號</label>
         <div class="iw">
@@ -118,6 +122,8 @@ const { login, isLoading, isAuthenticated } = useCoachAuth()
 const identifier = ref('')
 const password = ref('')
 const showPassword = ref(false)
+const needsGym = ref(false)
+const gymSlug = ref('')
 const error = ref('')
 const isDark = ref(false)
 const isShaking = ref(false)
@@ -165,11 +171,12 @@ onBeforeUnmount(() => {
 const handleLogin = async () => {
   error.value = ''
 
-  const result = await login(identifier.value.trim(), password.value.trim())
+  const result = await login(identifier.value.trim(), password.value.trim(), gymSlug.value || undefined)
 
   if (result.success) {
     await router.push('/')
   } else {
+    if (result.code === 'TENANT_REQUIRED') needsGym.value = true
     error.value = result.message || '登入失敗，請檢查帳號密碼'
     triggerShake()
   }

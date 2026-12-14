@@ -21,7 +21,7 @@ const { branches, fetchBranches } = useBranches()
 const { fetchAllEmployees } = useEmployees()
 const { canWritePayroll } = useHrAccess()
 
-// GET /api/employees (active, unpaginated) answers in camelCase
+// Resigned sellers can still receive commission.
 const employees = ref<ApiEmployee[]>([])
 
 // Get current period
@@ -61,8 +61,8 @@ const filteredEmployees = computed(() => {
 
 onMounted(async () => {
   if (!canWritePayroll.value) return
-  const [, all] = await Promise.all([fetchBranches(), fetchAllEmployees()])
-  employees.value = all as unknown as ApiEmployee[]
+  const [, all] = await Promise.all([fetchBranches(), fetchAllEmployees(true)])
+  employees.value = all
 })
 
 // Generate period options
@@ -157,7 +157,7 @@ const scopeEmployees = computed(() =>
       ? (form.branch_id ? filteredEmployees.value : [])
       : employees.value
 )
-const estimatedBase = computed(() => scopeEmployees.value.reduce((sum, e) => sum + Number(e.basicSalary || 0), 0))
+const estimatedBase = computed(() => scopeEmployees.value.reduce((sum, e) => sum + (e.status === 'RESIGNED' ? 0 : Number(e.basicSalary || 0)), 0))
 
 const scopeSummary = computed(() =>
   selectionMode.value === 'selected'
@@ -231,7 +231,7 @@ const scopeSummary = computed(() =>
                 <span class="sec-no">2</span>
                 <div>
                   <h2 class="form-section__title">員工範圍</h2>
-                  <p class="form-section__desc">全部員工、依分店，或手動挑選</p>
+                  <p class="form-section__desc">離職員工有佣金款項時也會納入，不自動帶入底薪。</p>
                 </div>
               </div>
 
@@ -278,7 +278,7 @@ const scopeSummary = computed(() =>
                       @change="toggleEmployee(employee.id)"
                     >
                     <span :class="['avatar', avatarTone(employee.fullName)]">{{ employee.fullName?.[0] }}</span>
-                    <span><b>{{ employee.fullName }}</b><small>{{ employee.employeeCode }}</small></span>
+                    <span><b>{{ employee.fullName }}</b><small>{{ employee.employeeCode }}{{ employee.status === 'RESIGNED' ? ' · 已離職' : '' }}</small></span>
                     <span class="tick"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg></span>
                   </label>
                 </div>
@@ -295,7 +295,7 @@ const scopeSummary = computed(() =>
               </div>
               <div class="alert alert--info">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 16v-4M12 8h.01" /></svg>
-                <div><b>薪資計算說明</b><br>新薪資單帶入底薪，請在明細填入加班費、獎金、抽成與扣款。重算僅更新待核准薪資單的出勤天數、請假天數及加班時數，保留已填金額。</div>
+                <div><b>薪資計算說明</b><br>未扣完的退款佣金會按月結轉。系統依出勤、事假、授課與實收款項試算，費率為 0 的項目請手填。重算只更新待核准的薪資單，保留手動調整。</div>
               </div>
               <div v-if="errors.submit" class="alert alert--error submit-error" role="alert">{{ errors.submit }}</div>
             </section>

@@ -50,6 +50,8 @@ const inOtpStep = computed(() => loginMethod.value === 'phone' && otpStep.value 
 
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 
+const needsGym = ref(false)
+const gymSlug = ref('')
 const error = ref('')
 const accountLocked = ref(false)
 
@@ -69,11 +71,12 @@ const handleEmailLogin = async () => {
   emailLoading.value = true
 
   try {
-    const loginResult = await login(result.data.email as string, result.data.password as string)
+    const loginResult = await login(result.data.email as string, result.data.password as string, gymSlug.value || undefined)
 
     if (loginResult.success) {
       await navigateTo('/')
     } else {
+      if (loginResult.code === 'TENANT_REQUIRED') needsGym.value = true
       accountLocked.value = loginResult.code === 'ACCOUNT_LOCKED'
       error.value = accountLocked.value
         ? (loginResult.message.includes('鎖定') ? loginResult.message : '帳號暫時鎖定，請稍後再試')
@@ -206,6 +209,10 @@ onUnmounted(() => {
       <Transition name="fade-slide" mode="out-in">
         <!-- Email 登入表單 -->
         <form v-if="loginMethod === 'email'" key="email" class="form" @submit.prevent="handleEmailLogin">
+          <div v-if="needsGym" class="field">
+            <label class="field__label" for="gym-slug">場館代號</label>
+            <input id="gym-slug" v-model.trim="gymSlug" class="input" required maxlength="100" autocomplete="organization">
+          </div>
           <div class="field">
             <label class="field__label" for="email">帳號（Email 或手機號碼）</label>
             <div class="lead-in">

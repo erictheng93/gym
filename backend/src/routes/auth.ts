@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { hash, verify } from '@node-rs/argon2';
 import { createStaffSession, invalidateSession, invalidateUserSessions, sessionCookie } from '../auth/staff-session.js';
 import { db, users, tenants, employees, branches, jobTitles } from '../db/index.js';
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and, sql, isNull } from 'drizzle-orm';
 import { requireAuth, authRateLimiter, getClientIp } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -79,13 +79,14 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema),
   accountLoginLimiter(['email'], 20, { perSource: false, windowMs: 15 * 60_000 }),
   auditLoginFailure('users'), async (c) => {
   const { email, password, tenantSlug } = c.req.valid('json');
+  const source = getClientIp(c);
+  const feedback = await loginFeedback(c, email, source, tenantSlug);
+  if (feedback instanceof Response) return feedback;
   const candidates = await db.select(AUTH_USER_SELECT).from(users)
     .leftJoin(tenants, eq(tenants.id, users.tenantId))
-    .where(and(eq(users.email, email.toLowerCase()), eq(users.isActive, true), tenantSlug ? eq(tenants.slug, tenantSlug) : undefined))
+    .where(and(eq(users.email, email.toLowerCase()), eq(users.isActive, true), tenantSlug === '@platform' ? isNull(users.tenantId) : tenantSlug ? eq(tenants.slug, tenantSlug) : undefined))
     .limit(11);
   c.set('auditLoginTarget', candidates.length === 1 ? candidates[0] : undefined);
-  const source = getClientIp(c);
-  const feedback = loginFeedback(c, email, source, tenantSlug);
   if (!candidates.length || candidates.length > 10) {
     await verifyLoginPassword(c, 'user', null, password, null, source);
     return feedback.failed();

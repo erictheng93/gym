@@ -83,6 +83,7 @@ describe('後台上課紀錄', () => {
       wrapper.unmount()
       return
     }
+    expect(wrapper.text()).toContain('未記錄')
     expect(buttons).toHaveLength(3)
     await buttons[1]!.trigger('click')
     await flushPromises()

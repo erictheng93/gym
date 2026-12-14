@@ -2,14 +2,14 @@ import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { isTeachingClass } from '../services/booking-reservations.js';
-import { cancelClassSession, CancelAttendanceError } from '../services/booking.js';
+import { cancelClassSession, CancelAttendanceError, RESERVED_REASON_ERROR, SCHEDULE_CANCEL_REASONS } from '../services/booking.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { localToday, addDays, eachDay } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, classes, classSchedules, classSessions, branches, employees, jobTitles, ptSessions, bookings, coachTimeOff, notifications } from '../db/index.js';
-import { eq, and, gte, lte, inArray, sql } from 'drizzle-orm';
+import { eq, and, or, gte, lte, ne, inArray, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -23,9 +23,9 @@ function activeCoach(tenantId: string, branchId: string, coachId: string) {
     eq(employees.status, 'ACTIVE'), inArray(jobTitles.code, COACH_JOB_TITLES));
 }
 
-async function validInstructor(tenantId: string, branchId: string, coachId?: string | null) {
+async function validInstructor(tenantId: string, branchId: string, coachId?: string | null, reader: Pick<DbTransaction, 'select'> = db) {
   if (!coachId) return true;
-  const [coach] = await db.select({ id: employees.id }).from(employees)
+  const [coach] = await reader.select({ id: employees.id }).from(employees)
     .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId)).where(activeCoach(tenantId, branchId, coachId));
   return !!coach;
 }
@@ -124,6 +124,9 @@ const CLASS_WITH_RELATIONS_SELECT = {
 };
 
 const CLASS_SCHEDULE_LIST_SELECT = {
+  instructorId: classSchedules.instructorId,
+  validFrom: classSchedules.validFrom,
+  validUntil: classSchedules.validUntil,
   id: classSchedules.id,
   dayOfWeek: classSchedules.dayOfWeek,
   startTime: classSchedules.startTime,
@@ -358,7 +361,8 @@ app.get('/:id/sessions', async (c) => {
   });
 });
 
-app.post('/schedules', zValidator('json', createScheduleSchema), async (c) => {
+const manage = requireRole('admin', 'manager');
+app.post('/schedules', manage, zValidator('json', createScheduleSchema), async (c) => {
   const data = c.req.valid('json');
 
   const [tenantBranchIds, [classItem]] = await Promise.all([
@@ -398,7 +402,7 @@ const sessionInput = z.union([
 ]);
 
 async function availableInstructor(tx: DbTransaction, tenantId: string, branchId: string, coachId: string,
-  date: string, start: string, end: string) {
+  date: string, start: string, end: string, exceptSessionId?: string) {
   const [coach] = await tx.select({ id: employees.id }).from(employees)
     .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
     .where(activeCoach(tenantId, branchId, coachId)).for('no key update', { of: employees });
@@ -414,11 +418,98 @@ async function availableInstructor(tx: DbTransaction, tenantId: string, branchId
     sql`(${ptSessions.sessionDate} + ${ptSessions.startTime}) < ${to}::timestamp`,
     sql`(${ptSessions.sessionDate} + ${ptSessions.endTime}) > ${from}::timestamp`)).limit(1);
   if (pt) return '教練已有私人教練課';
-  if (await isTeachingClass(tx, coachId, from, to)) return `${date} ${start.slice(0, 5)} 教練已有其他課程`;
+  if (await isTeachingClass(tx, coachId, from, to, exceptSessionId)) return `${date} ${start.slice(0, 5)} 教練已有其他課程`;
   return null;
 }
 
-const manage = requireRole('admin', 'manager');
+// Weeks start on Sunday, matching dayOfWeek 0-6: a schedule has at most one session per week.
+const weekStart = (date: string) => addDays(date, -new Date(date).getUTCDay());
+
+const schedulePatch = createScheduleSchema.omit({ classId: true, branchId: true }).partial()
+  .extend({ status: z.enum(['active', 'inactive']).optional() }).strict().refine(data => Object.keys(data).length > 0);
+
+app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string().uuid() })),
+  zValidator('json', schedulePatch), async c => {
+    const { id } = c.req.valid('param');
+    const data = c.req.valid('json');
+    const branchIds = await getStaffBranchIds(c);
+    return db.transaction(async tx => {
+      // Locks the class row too, so this edit and a batch generation of the class run one after the other.
+      const [slot] = await tx.select({ ...CLASS_SCHEDULE_RETURNING, defaultCoach: classes.instructorId, defaultCapacity: classes.maxCapacity })
+        .from(classSchedules)
+        .innerJoin(classes, and(eq(classes.id, classSchedules.classId), eq(classes.branchId, classSchedules.branchId)))
+        .where(and(eq(classSchedules.id, id), inArray(classSchedules.branchId, branchIds))).for('no key update');
+      if (!slot) return c.json({ success: false, error: '找不到排程' }, 404);
+      const next = { ...slot, ...data };
+      if (next.startTime.slice(0, 5) >= next.endTime.slice(0, 5) ||
+        (next.validFrom && next.validUntil && next.validFrom > next.validUntil)) {
+        return c.json({ success: false, error: '排程時間或有效期間無效' }, 400);
+      }
+      const tenantId = c.get('tenantId')!;
+      const coach = next.instructorId ?? slot.defaultCoach;
+      if (coach && (data.instructorId || next.status === 'active') && !await validInstructor(tenantId, slot.branchId, coach, tx)) {
+        return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
+      }
+      const [updated] = await tx.update(classSchedules).set({ ...data, updatedAt: new Date() })
+        .where(eq(classSchedules.id, id)).returning(CLASS_SCHEDULE_RETURNING);
+
+      // Decision 87: unbooked future sessions follow the schedule, booked ones stay and are listed, conflicting dates are skipped.
+      const future = await tx.select().from(classSessions).where(and(eq(classSessions.scheduleId, id),
+        eq(classSessions.sessionStatus, 'SCHEDULED'),
+        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) > (now() at time zone 'Asia/Taipei')`))
+        .orderBy(classSessions.sessionDate).for('no key update');
+      const counts = future.length ? await tx.select({ sessionId: bookings.sessionId,
+        booked: sql<number>`count(*) filter (where ${bookings.bookingStatus} <> 'WAITLIST')`.mapWith(Number),
+        waitlist: sql<number>`count(*) filter (where ${bookings.bookingStatus} = 'WAITLIST')`.mapWith(Number) })
+        .from(bookings).where(and(inArray(bookings.sessionId, future.map(s => s.id)),
+          inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST', 'ATTENDED', 'NO_SHOW']))).groupBy(bookings.sessionId) : [];
+      const kept = [];
+      // Each skipped entry also says where the untouched session still is.
+      const skipped: { sessionDate: string; startTime: string; reason: string; sessionId: string; fromDate: string; fromStartTime: string }[] = [];
+      const cancelled: { id: string; sessionDate: string; startTime: string }[] = [];
+      const time = (value: string) => value.slice(0, 5);
+      for (const session of future) {
+        const sessionDate = addDays(weekStart(session.sessionDate), next.dayOfWeek);
+        const target = { sessionDate, startTime: next.startTime, endTime: next.endTime, instructorId: coach,
+          room: next.room, maxCapacity: next.maxCapacity ?? slot.defaultCapacity };
+        const moves = sessionDate !== session.sessionDate || time(target.startTime) !== time(session.startTime)
+          || time(target.endTime) !== time(session.endTime) || coach !== session.instructorId;
+        const remove = next.status !== 'active' || (next.validFrom && next.validFrom > sessionDate)
+          || (next.validUntil && next.validUntil < sessionDate) || Date.parse(sessionDate + 'T' + time(target.startTime) + '+08:00') <= Date.now();
+        if (!remove && !moves && target.room === session.room && target.maxCapacity === session.maxCapacity) continue;
+        const booked = counts.find(row => row.sessionId === session.id);
+        if (booked) {
+          kept.push({ id: session.id, sessionDate: session.sessionDate, startTime: session.startTime,
+            bookedCount: booked.booked, waitlistCount: booked.waitlist });
+          continue;
+        }
+        if (remove) {
+          await cancelClassSession(tx, session, tenantId, c.get('user')!.employeeId ?? null,
+            next.status === 'active' ? SCHEDULE_CANCEL_REASONS[1] : SCHEDULE_CANCEL_REASONS[0]);
+          cancelled.push({ id: session.id, sessionDate: session.sessionDate, startTime: session.startTime });
+          continue;
+        }
+        const [taken] = moves ? await tx.select({ id: classSessions.id }).from(classSessions).where(and(
+          eq(classSessions.classId, session.classId), eq(classSessions.branchId, session.branchId), eq(classSessions.sessionDate, sessionDate),
+          eq(classSessions.startTime, target.startTime), ne(classSessions.id, session.id))) : [];
+        const reason = taken ? '此時段已有場次' : moves && coach
+          ? await availableInstructor(tx, tenantId, session.branchId, coach, sessionDate, target.startTime, target.endTime, session.id) : null;
+        if (reason) {
+          skipped.push({ sessionDate, startTime: target.startTime, reason, sessionId: session.id,
+            fromDate: session.sessionDate, fromStartTime: session.startTime });
+          continue;
+        }
+        await tx.update(classSessions).set({ ...target, updatedAt: new Date() }).where(eq(classSessions.id, session.id));
+      }
+      return c.json({ success: true, data: updated, kept, skipped, cancelled });
+    }).catch((error: unknown) => {
+      if ((error as { cause?: { code?: string } }).cause?.code === '23505') {
+        return c.json({ success: false, error: '此時段已有每週排程' }, 409);
+      }
+      throw error;
+    });
+  });
+
 app.post('/:id/sessions', manage, zValidator('param', sessionParams.pick({ id: true })), zValidator('json', sessionInput), async c => {
   const { id } = c.req.valid('param');
   const input = c.req.valid('json');
@@ -454,16 +545,30 @@ app.post('/:id/sessions', manage, zValidator('param', sessionParams.pick({ id: t
     const skipped: { sessionDate: string; startTime: string; reason: string }[] = [];
     // Lock coaches in a stable order across concurrent batches.
     for (const row of rows.sort((a, b) => (a.instructorId ?? '').localeCompare(b.instructorId ?? ''))) {
-      const [existing] = await tx.select({ id: classSessions.id }).from(classSessions).where(and(eq(classSessions.classId, id),
-        eq(classSessions.branchId, branchId), eq(classSessions.sessionDate, row.sessionDate), eq(classSessions.startTime, row.startTime)));
-      const reason = existing ? '此時段已有場次' : row.instructorId &&
+      const week = weekStart(row.sessionDate);
+      const matches = await tx.select({ id: classSessions.id, sessionDate: classSessions.sessionDate, startTime: classSessions.startTime,
+        status: classSessions.sessionStatus, cancelledReason: classSessions.cancelledReason }).from(classSessions)
+        .where(and(eq(classSessions.classId, id), eq(classSessions.branchId, branchId), or(
+          and(eq(classSessions.sessionDate, row.sessionDate), eq(classSessions.startTime, row.startTime)),
+          row.scheduleId ? and(eq(classSessions.scheduleId, row.scheduleId),
+            gte(classSessions.sessionDate, week), lte(classSessions.sessionDate, addDays(week, 6))) : undefined)));
+      const released = (match: typeof matches[number]) => !!row.scheduleId && match.status === 'CANCELLED'
+        && SCHEDULE_CANCEL_REASONS.includes(match.cancelledReason ?? '');
+      const reused = matches.find(match => released(match) && match.sessionDate === row.sessionDate
+        && match.startTime.slice(0, 5) === row.startTime.slice(0, 5));
+      const reason = matches.some(match => !released(match)) ? '此時段已有場次' : row.instructorId &&
         await availableInstructor(tx, tenantId, branchId, row.instructorId, row.sessionDate, row.startTime, row.endTime);
       if (reason) {
         if (!('weeks' in input)) return c.json({ success: false, error: reason }, 409);
         skipped.push({ sessionDate: row.sessionDate, startTime: row.startTime, reason });
         continue;
       }
-      const [session] = await tx.insert(classSessions).values(row).returning(CLASS_SESSION_SELECT);
+      // A released slot at the same date and time is reopened in place (uq_session covers cancelled rows too).
+      const [session] = reused
+        ? await tx.update(classSessions).set({ ...row, sessionStatus: 'SCHEDULED', currentCount: 0, waitlistCount: 0,
+          cancelledReason: null, cancelledAt: null, cancelledBy: null, updatedAt: new Date() })
+          .where(eq(classSessions.id, reused.id)).returning(CLASS_SESSION_SELECT)
+        : await tx.insert(classSessions).values(row).returning(CLASS_SESSION_SELECT);
       created.push(session);
     }
     return c.json({ success: true, data: created, skipped }, 201);
@@ -475,6 +580,7 @@ app.patch('/:id/sessions/:sessionId', manage, zValidator('param', sessionParams)
     z.object({ reason: z.string().trim().min(1).max(500) }).strict()])), async c => {
     const { id, sessionId } = c.req.valid('param');
     const data = c.req.valid('json');
+    if ('reason' in data && SCHEDULE_CANCEL_REASONS.includes(data.reason)) return c.json({ success: false, error: RESERVED_REASON_ERROR }, 400);
     const tenantId = c.get('tenantId')!;
     const branchIds = await getStaffBranchIds(c);
     return db.transaction(async tx => {
