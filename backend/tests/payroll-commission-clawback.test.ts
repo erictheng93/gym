@@ -13,6 +13,7 @@ const payment = { ...identity, paymentMethod: 'CASH' as const };
 const month = localToday().slice(0, 7);
 const last = addMonths(month + '-01', -1).slice(0, 7);
 const first = addMonths(last + '-01', -1).slice(0, 7);
+const before = addMonths(first + '-01', -1).slice(0, 7);
 const at = (day: string) => new Date(day + 'T12:00:00+08:00');
 let api: ReturnType<typeof createAuthClient>;
 
@@ -236,4 +237,22 @@ it('decision 93: a pending slip takes the new resign date on recalculation and c
   expect((await res.json()).error).toBe('底薪或離職日有變動，請先重新計算再核准');
   expect((await generate(month)).baseSalary).toBe('0.00');
   expect((await api.post(`/api/payroll/salary-records/${slip.id}/approve`, {})).status).toBe(200);
+});
+
+it('decision 94: posts a backdated receipt and refund to the first open window month', async () => {
+  await configure(before + '-01');
+  await setRate(5);
+  const [row] = await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(before + '-10') }).returning();
+  expect(row.commissionPeriod).toBe(first);
+  expect((await generate(first)).commission).toBe('50.00');
+  const [refund] = await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '400', paymentDate: at(before + '-11') }).returning();
+  expect(refund.commissionClawback).toMatchObject([{ period: first }]);
+  expect((await generate(first)).commission).toBe('30.00');
+});
+
+it('decision 94: a backdated receipt before the commission start still earns nothing', async () => {
+  await configure(first + '-01');
+  const [row] = await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(before + '-10') }).returning();
+  expect(row.commissionPeriod).toBe(first);
+  expect((await generate(first)).commission).toBe('0.00');
 });

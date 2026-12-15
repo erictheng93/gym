@@ -99,6 +99,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.capture_commission() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   month text := to_char(NEW.payment_date AT TIME ZONE 'Asia/Taipei','YYYY-MM');
+  window_first text := to_char((now() AT TIME ZONE 'Asia/Taipei') - interval '2 months', 'YYYY-MM');
   part record;
 BEGIN
   IF NEW.status='COMPLETED' AND (TG_OP='INSERT' OR OLD.status <> 'COMPLETED') AND NEW.type='REFUND' THEN
@@ -125,14 +126,14 @@ BEGIN
       NEW.commission_clawback := NEW.commission_clawback || jsonb_build_object('income_id', part.id,
         'employee_id', part.commission_employee_id, 'amount', part.amount, 'income_date', part.payment_date,
         'period', CASE WHEN part.commission_employee_id IS NOT NULL
-          THEN public.open_commission_period(part.commission_employee_id, NEW.tenant_id, month) END);
+          THEN public.open_commission_period(part.commission_employee_id, NEW.tenant_id, greatest(month, window_first)) END);
     END LOOP;
   ELSIF NEW.status='COMPLETED' AND (TG_OP='INSERT' OR OLD.status <> 'COMPLETED') THEN
     -- A plain read: payment paths lock the contract FOR UPDATE afterwards, a share lock here deadlocks them.
     SELECT sales_person_id INTO NEW.commission_employee_id FROM public.contracts
       WHERE id=NEW.contract_id AND tenant_id=NEW.tenant_id;
     NEW.commission_period := CASE WHEN NEW.commission_employee_id IS NULL THEN month
-      ELSE public.open_commission_period(NEW.commission_employee_id, NEW.tenant_id, month) END;
+      ELSE public.open_commission_period(NEW.commission_employee_id, NEW.tenant_id, greatest(month, window_first)) END;
   ELSIF TG_OP='UPDATE' AND OLD.status='COMPLETED' AND NEW.status <> 'COMPLETED' AND OLD.type='INCOME' THEN
     -- Decision 83: a voided receipt already in an approved payroll is clawed back in the next open
     -- month (the row keeps that month); otherwise it simply drops out of the open payroll.
