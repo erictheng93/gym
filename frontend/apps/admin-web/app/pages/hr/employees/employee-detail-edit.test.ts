@@ -96,6 +96,20 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     mockUpdateEmployee.mockResolvedValue(employee)
   })
 
+  it('waits for acknowledgement of the overpaid amounts before leaving', async () => {
+    mockUpdateEmployee.mockResolvedValue({ ...employee, overpaidSalaries: [
+      { period: '2026-10', status: 'APPROVED', baseSalary: 30000, expectedBaseSalary: 12000 }
+    ] })
+    const wrapper = await mountPage(EmployeeEdit)
+    await submit(wrapper)
+    expect(mockPush).not.toHaveBeenCalled()
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('2026-10（已核准）')
+    expect(dialog.text()).toContain('多付 NT$ 18,000')
+    await dialog.get('button').trigger('click')
+    expect(mockPush).toHaveBeenCalledWith(`/hr/employees/${EMPLOYEE_ID}`)
+  })
+
   it('reads the camelCase employee (fullName, employeeCode, status, string salary) into the form', async () => {
     const wrapper = await mountPage(EmployeeEdit)
     const inputs = wrapper.findAll('input.input').map(i => (i.element as HTMLInputElement).value)
@@ -262,8 +276,8 @@ describe('hr/employees/[employeeId]/index.vue', () => {
     await flushPromises()
   }
 
-  it('does not toast success or redirect when the delete is refused (deleteEmployee resolves false)', async () => {
-    mockDeleteEmployee.mockResolvedValue(false)
+  it('does not toast success or redirect when the delete is refused (deleteEmployee resolves null)', async () => {
+    mockDeleteEmployee.mockResolvedValue(null)
     const wrapper = await mountPage(EmployeeDetail)
     await confirmDelete(wrapper)
 
@@ -272,8 +286,20 @@ describe('hr/employees/[employeeId]/index.vue', () => {
     expect(mockPush).not.toHaveBeenCalled()
   })
 
+  it('waits on archive and omits hidden amounts', async () => {
+    mockDeleteEmployee.mockResolvedValue([{ period: '2026-11', status: 'PAID', baseSalary: null, expectedBaseSalary: null }])
+    const wrapper = await mountPage(EmployeeDetail)
+    await confirmDelete(wrapper)
+    expect(mockPush).not.toHaveBeenCalled()
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('2026-11（已發放）')
+    expect(dialog.text()).not.toContain('NT$')
+    await dialog.get('button').trigger('click')
+    expect(mockPush).toHaveBeenCalledWith('/hr/employees')
+  })
+
   it('toasts success and redirects after the backend archived the employee', async () => {
-    mockDeleteEmployee.mockResolvedValue(true)
+    mockDeleteEmployee.mockResolvedValue([])
     const wrapper = await mountPage(EmployeeDetail)
     await confirmDelete(wrapper)
 

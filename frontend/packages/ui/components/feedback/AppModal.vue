@@ -20,6 +20,7 @@
 interface Props {
   /** 控制顯示/隱藏 */
   drawer?: boolean
+  dismissible?: boolean
   modelValue: boolean
   /** 標題 */
   title?: string
@@ -28,6 +29,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  dismissible: true,
   title: undefined,
   maxWidth: 'md'
 })
@@ -37,7 +39,7 @@ const emit = defineEmits<{
 }>()
 
 const close = () => {
-  emit('update:modelValue', false)
+  if (props.dismissible) emit('update:modelValue', false)
 }
 
 // Escape closes, Tab stays inside, focus returns to the trigger on close
@@ -102,7 +104,7 @@ const maxWidthMap = {
                 <h2 v-if="title" class="modal-title">{{ title }}</h2>
               </slot>
             </div>
-            <button class="icon-btn modal-close" type="button" aria-label="關閉" @click="close">
+            <button v-if="dismissible" class="icon-btn modal-close" type="button" aria-label="關閉" @click="close">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M18 6 6 18" /><path d="m6 6 12 12" />
               </svg>

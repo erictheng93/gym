@@ -20,6 +20,8 @@ const EMPLOYEE_EMPLOYMENT_TYPE_BADGE_MAP: Record<string, { label: string; class:
 </script>
 
 <script setup lang="ts">
+import OverpaidSalariesDialog from '~/components/OverpaidSalariesDialog.vue'
+import type { OverpaidSalary } from '~/composables/useEmployees'
 import { validateUUIDParam } from '~/utils/validation'
 import { formatCurrency } from '@shared/utils/formatters'
 import { MESSAGES } from '~/constants'
@@ -31,6 +33,7 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
+const overpaid = ref<OverpaidSalary[]>([])
 const { getEmployee, deleteEmployee } = useEmployees()
 
 const employee = ref<Awaited<ReturnType<typeof getEmployee>> | null>(null)
@@ -96,8 +99,12 @@ const handleDelete = async () => {
   if (!employee.value) return
   isDeleting.value = true
   try {
-    // deleteEmployee toasts the backend's reason (e.g. 403 for non-admins) and returns false
-    if (!(await deleteEmployee(employee.value.id))) return
+    const slips = await deleteEmployee(employee.value.id)
+    if (!slips) return
+    if (slips.length) {
+      overpaid.value = slips
+      return
+    }
     useToast().success(MESSAGES.SUCCESS.EMPLOYEE_DELETED)
     router.push('/hr/employees')
   } finally {
@@ -215,6 +222,7 @@ const handleDelete = async () => {
         </div>
       </div>
     </Teleport>
+    <OverpaidSalariesDialog :slips="overpaid" @acknowledge="router.push('/hr/employees')" />
   </main>
 </template>
 

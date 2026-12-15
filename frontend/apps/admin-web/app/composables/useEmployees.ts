@@ -15,7 +15,15 @@ export type EmploymentType = 'FULL_TIME' | 'PART_TIME' | 'FREELANCE'
 /** module -> action -> allowed */
 export type PermissionMatrix = Record<string, Record<string, boolean>>
 
+export interface OverpaidSalary {
+  period: string
+  status: 'APPROVED' | 'PAID'
+  baseSalary: number | null
+  expectedBaseSalary: number | null
+}
+
 export interface ApiEmployee {
+  overpaidSalaries?: OverpaidSalary[]
   id: string
   userId: string | null
   branchId: string | null
@@ -197,18 +205,18 @@ export const useEmployees = () => {
     }
   }
 
-  /** The backend archives the employee (status RESIGNED). Returns false on failure, after showing why. */
-  const deleteEmployee = async (id: string): Promise<boolean> => {
+  /** The backend archives the employee (status RESIGNED). Returns null on failure, after showing why. */
+  const deleteEmployee = async (id: string): Promise<OverpaidSalary[] | null> => {
     try {
-      await apiFetch(`/employees/${id}`, { method: 'DELETE' })
+      const response = await apiFetch(`/employees/${id}`, { method: 'DELETE' })
       invalidateEmployeeReads()
-      return true
+      return (response as { overpaidSalaries?: OverpaidSalary[] }).overpaidSalaries ?? []
     } catch (error) {
       handleError(error, {
         context: 'useEmployees.deleteEmployee',
         customMessage: apiErrorMessage(error, MESSAGES.ERRORS.EMPLOYEE_DELETE_FAILED)
       })
-      return false
+      return null
     }
   }
 

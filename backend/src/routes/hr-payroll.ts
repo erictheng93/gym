@@ -1,3 +1,4 @@
+import { baseSalaryFor, resignedOn } from '../services/payroll-base.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
@@ -373,19 +374,15 @@ function commissionStartDate(tenantId: string, period: string, rates: PayrollRat
     and tenant_id=${tenantId} and period=${period}), ${current}::date)`;
 }
 
-// resign_date when HR filled it in, otherwise the day the status became RESIGNED
-const resignedOn = sql`coalesce(employees.resign_date, (select (a.created_at at time zone 'Asia/Taipei')::date from audit_logs a
-  where a.resource_type='employees' and a.resource_id=employees.id and a.new_values->>'status'='RESIGNED'
-  order by a.created_at desc limit 1))`;
+// An open posting can age out of the window. Closed months have already settled everything through that month.
+function lateMonth(col: SQL, tenantId: string, employee: SQL = sql`employees.id`) {
+  return sql`(${col} < ${payrollWindow().first} and ${col} > coalesce((select max(period) from salary_records
+    where employee_id=${employee} and tenant_id=${tenantId} and status in ('APPROVED','PAID')), ''))`;
+}
 
-/** Decision 85: the resignation month pays the calendar days employed; later months pay no base */
-function baseSalaryFor(emp: { status: string | null; basicSalary: string | null; resignedOn: string | null }, period: string) {
-  const full = Number(emp.basicSalary ?? 0);
-  if (emp.status !== 'RESIGNED') return full;
-  if (!emp.resignedOn || emp.resignedOn < period + '-01') return 0;
-  if (emp.resignedOn.slice(0, 7) > period) return full;
-  const [year, month] = period.split('-').map(Number);
-  return Math.round(full * Number(emp.resignedOn.slice(8)) / new Date(Date.UTC(year, month, 0)).getUTCDate());
+function postingMonth(col: SQL, tenantId: string, period: string) {
+  return period === payrollWindow().first
+    ? sql`case when ${lateMonth(col, tenantId)} then ${period} else ${col} end` : col;
 }
 
 /** Commission posted to `period` for the employee: a receipt (while the rate is set), a void or a claw-back */
@@ -393,13 +390,13 @@ function commissionActivity(tenantId: string, period: string, rates: PayrollRate
   const cutoff = sql`(${commissionStartDate(tenantId, period, rates)}::timestamp at time zone 'Asia/Taipei')`;
   return sql`(exists (
     select 1 from payments p where p.commission_employee_id=employees.id and p.tenant_id=${tenantId}
-      and p.commission_period=${period} and p.payment_date >= ${cutoff}
+      and ${postingMonth(sql`p.commission_period`, tenantId, period)}=${period} and p.payment_date >= ${cutoff}
       and (p.status='VOIDED' or p.status='COMPLETED' and ${rates.commissionPercent}::numeric>0)
   ) or exists (
     -- A claw-back is recorded on a slip (as carry), also for a resigned seller and at rate 0
     select 1 from payments p, jsonb_to_recordset(p.commission_clawback) part(employee_id uuid, period text, income_date timestamptz)
     where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and part.employee_id=employees.id
-      and part.period=${period} and part.income_date >= ${cutoff}
+      and ${postingMonth(sql`part.period`, tenantId, period)}=${period} and part.income_date >= ${cutoff}
   ))`;
 }
 
@@ -412,6 +409,8 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
   const day = sql`(punch.check_in AT TIME ZONE 'Asia/Taipei')::date`;
   const startDate = commissionStartDate(tenantId, period, rates);
   const cutoff = sql`(${startDate}::timestamp at time zone 'Asia/Taipei')`;
+  const { first } = payrollWindow();
+  const incomeMonth = postingMonth(sql`p.commission_period`, tenantId, period);
   const employeeList = await exec
     .select({
       ...EMPLOYEE_GENERATE_SELECT,
@@ -447,16 +446,24 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
         with prior as (
           select period, commission_carry from salary_records
           where employee_id=employees.id and tenant_id=${tenantId} and period<${period}
+          ${period === first ? sql`and status in ('APPROVED','PAID')` : sql``}
           order by period desc limit 1
         ), entries as (
           -- paid_on/rated locate the slip that paid the receipt; a refund part carries the receipt's amount
           -- and how much of it has been refunded up to and including this part.
-          select p.commission_period as month, p.payment_date as paid_on, p.commission_period as rated, p.payment_date as earned,
+          select ${incomeMonth} as month, p.payment_date as paid_on,
+            -- Voiding moves commission_period to the deduction month. Recover the slip that paid it.
+            coalesce(case when p.status='VOIDED' and p.commission_period is not null then (
+              select a.old_values->>'commission_period' from audit_logs a
+              where a.tenant_id=${tenantId} and a.resource_type='payments' and a.resource_id=p.id
+                and a.new_values->>'status'='VOIDED' order by a.created_at desc limit 1
+            ) end, ${incomeMonth}) as rated, p.payment_date as earned,
             case when p.status='COMPLETED' then p.amount else -p.amount end as amount, null::numeric as part, null::numeric as refunded
           from payments p where p.tenant_id=${tenantId} and p.commission_employee_id=employees.id
             and p.type='INCOME' and p.status in ('COMPLETED','VOIDED')
           union all
-          select part.period, receipt.payment_date, receipt.commission_period, part.income_date, receipt.amount, part.amount,
+          select ${postingMonth(sql`part.period`, tenantId, period)}, receipt.payment_date,
+            ${postingMonth(sql`receipt.commission_period`, tenantId, period)}, part.income_date, receipt.amount, part.amount,
             sum(part.amount) over (partition by part.income_id order by p.payment_date, p.created_at, p.id)
           from payments p, jsonb_to_recordset(p.commission_clawback) part(income_id uuid, employee_id uuid, period text, amount numeric, income_date timestamptz)
             join payments receipt on receipt.id=part.income_id
@@ -474,6 +481,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
           from entries e
           left join salary_records original on original.employee_id=employees.id
             and original.period=to_char(e.paid_on at time zone 'Asia/Taipei','YYYY-MM') and original.tenant_id=${tenantId}
+            ${period === first ? sql`and (original.status in ('APPROVED','PAID') or original.period >= ${first})` : sql``}
           left join salary_records applied on applied.employee_id=employees.id
             and applied.period=e.rated and applied.tenant_id=${tenantId}
         ), monthly as (
@@ -720,7 +728,7 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
     const slips = await tx.select({
       id: salaryRecords.id, employeeId: salaryRecords.employeeId, period: salaryRecords.period,
       calculatedCommission: salaryRecords.calculatedCommission, calculatedBonus: salaryRecords.calculatedBonus,
-      commissionCarry: salaryRecords.commissionCarry,
+      baseSalary: salaryRecords.baseSalary, commissionCarry: salaryRecords.commissionCarry,
     }).from(salaryRecords).where(filter).orderBy(salaryRecords.period).for('update');
     const rates = (await getSystemSettings(tenantId)).payrollSettings;
     const approved: { id: string }[] = [];
@@ -734,10 +742,21 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
             and s.tenant_id=${tenantId} and s.period=${month} and s.status in ('APPROVED','PAID'))`));
         if (open) { reason = `請先核准 ${month} 的薪資單：該月有佣金異動，佣金需依月份順序核准`; break; }
       }
+      const lateIncome = slip.period === first ? sql`tenant_id=${tenantId} and commission_employee_id=${slip.employeeId}
+        and type='INCOME' and status='COMPLETED'
+        and ${lateMonth(sql`commission_period`, tenantId, sql`${slip.employeeId}`)}` : null;
+      // A concurrent void locks the expired month, outside our window locks. Wait for it before pricing.
+      if (lateIncome) await tx.execute(sql`select id from payments where ${lateIncome} for update`);
       const [row] = reason === STALE_PAYROLL
         ? await calculateSalaries(tx, tenantId, slip.period, rates, eq(employees.id, slip.employeeId)) : [];
       if (row && row.calculatedCommission === slip.calculatedCommission
         && row.calculatedBonus === slip.calculatedBonus && row.commissionCarry === slip.commissionCarry) {
+        if (row.baseSalary !== slip.baseSalary) {
+          skipped.push({ ...slip, reason: '底薪或離職日有變動，請先重新計算再核准' });
+          continue;
+        }
+        // Save the paying slip for later refunds before approval advances the closed month.
+        if (lateIncome) await tx.execute(sql`update payments set commission_period=${first} where ${lateIncome}`);
         approved.push(...await tx.update(salaryRecords).set({
           status: 'APPROVED', approvedBy: user.employeeId, approvedByUserId: user.id, approvedAt: new Date(), updatedAt: new Date(),
         }).where(and(eq(salaryRecords.id, slip.id), filter)).returning(SALARY_RECORD_ID_SELECT));

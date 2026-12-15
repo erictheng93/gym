@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { db, users, employees } from '../src/db/index.js';
+import { db, users, employees, jobTitles, salaryRecords } from '../src/db/index.js';
 import { eq } from 'drizzle-orm';
 import { hash } from '@node-rs/argon2';
 import {
@@ -7,6 +7,7 @@ import {
   cleanupTestFixtures,
   authRequest,
   getAuthToken,
+  TEST_USER_ID,
   TEST_EMPLOYEE_ID,
   TEST_BRANCH_ID,
   TEST_JOB_TITLE_ID,
@@ -14,7 +15,7 @@ import {
   TEST_EMPLOYEE_B_ID,
   TEST_BRANCH_B_ID,
 } from './helpers.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { addMonths, localToday } from '../src/utils/report-dates.js';
 
 describe('Employees API', () => {
   let authToken: string;
@@ -361,6 +362,83 @@ describe('Employees API', () => {
       });
 
       expect(response.status).toBe(404);
+    });
+  });
+
+  describe('decision 93', () => {
+    const month = localToday().slice(0, 7);
+    const last = addMonths(month + '-01', -1).slice(0, 7);
+    const first = addMonths(month + '-01', -2).slice(0, 7);
+    const scope = { branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID };
+    const employee = async () => {
+      const [row] = await db.insert(employees).values({ ...scope, employeeCode: crypto.randomUUID().slice(0, 10),
+        fullName: 'Payroll', jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: '2025-01-01', basicSalary: '30000' }).returning();
+      return row.id;
+    };
+    const resign = (id: string, resignDate = first + '-15') => authRequest(`/api/employees/${id}`, {
+      method: 'PATCH', token: authToken, body: JSON.stringify({ status: 'RESIGNED', resignDate }),
+    });
+    const slip = (employeeId: string, period: string, status: 'PAID' | 'APPROVED' | 'PENDING') =>
+      ({ ...scope, employeeId, period, status, baseSalary: '30000', netSalary: '31000' });
+
+    it('reports only overpaid closed months without rewriting any slips', async () => {
+      const id = await employee();
+      await db.insert(salaryRecords).values([slip(id, last, 'PAID'), slip(id, first, 'APPROVED'), slip(id, month, 'PENDING')]);
+      const slips = () => db.select().from(salaryRecords).where(eq(salaryRecords.employeeId, id)).orderBy(salaryRecords.period);
+      const before = await slips();
+      const days = new Date(Date.UTC(+first.slice(0, 4), +first.slice(5), 0)).getUTCDate();
+      expect((await (await resign(id)).json()).data.overpaidSalaries).toEqual([
+        { period: first, status: 'APPROVED', baseSalary: 30000, expectedBaseSalary: Math.round(30000 * 15 / days) },
+        { period: last, status: 'PAID', baseSalary: 30000, expectedBaseSalary: 0 },
+      ]);
+      expect(await slips()).toEqual(before);
+    });
+
+    it('only repeats the warning when the resignation date actually changes', async () => {
+      const id = await employee();
+      await db.insert(salaryRecords).values(slip(id, month, 'PAID'));
+      expect((await (await resign(id)).json()).data.overpaidSalaries).toHaveLength(1);
+      const edit = await authRequest(`/api/employees/${id}`, {
+        method: 'PATCH', token: authToken,
+        body: JSON.stringify({ status: 'RESIGNED', resignDate: first + '-15', phone: '0911000222' }),
+      });
+      expect((await edit.json()).data).toMatchObject({ phone: '0911000222', overpaidSalaries: [] });
+      expect((await (await resign(id, last + '-15')).json()).data.overpaidSalaries).toHaveLength(1);
+    });
+
+    it('does not report a higher salary from before the resignation month', async () => {
+      const id = await employee();
+      await db.insert(salaryRecords).values({ ...slip(id, first, 'PAID'), baseSalary: '35000' });
+      expect((await (await resign(id, last + '-15')).json()).data.overpaidSalaries).toEqual([]);
+    });
+
+    it('returns an empty list without closed slips', async () => {
+      expect((await (await resign(await employee(), localToday())).json()).data.overpaidSalaries).toEqual([]);
+    });
+
+    it('hides amounts from a vice manager', async () => {
+      const id = await employee();
+      const [title] = await db.insert(jobTitles).values({ name: 'Junior', code: 'JR', level: 1, tenantId: TEST_TENANT_ID }).returning();
+      await db.update(jobTitles).set({ level: 2 }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+      await db.update(employees).set({ jobTitleId: title.id }).where(eq(employees.id, id));
+      await db.insert(salaryRecords).values(slip(id, last, 'PAID'));
+      await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        const res = await resign(id);
+        expect(res.status).toBe(200);
+        expect((await res.json()).data.overpaidSalaries).toEqual([
+          { period: last, status: 'PAID', baseSalary: null, expectedBaseSalary: null },
+        ]);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
+    });
+
+    it('reports current month overpayment on archive, including on the last day', async () => {
+      const id = await employee();
+      await db.insert(salaryRecords).values({ ...slip(id, month, 'APPROVED'), baseSalary: '31000' });
+      const res = await authRequest(`/api/employees/${id}`, { method: 'DELETE', token: authToken });
+      expect((await res.json()).overpaidSalaries).toMatchObject([{ period: month, status: 'APPROVED', baseSalary: 31000 }]);
     });
   });
 

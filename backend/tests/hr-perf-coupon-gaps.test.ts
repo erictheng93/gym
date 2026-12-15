@@ -48,6 +48,7 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
       branchId: BRANCH_2_ID,
       jobTitleId: TEST_JOB_TITLE_ID,
       employeeCode: 'PF2-001',
+      basicSalary: '40000',
       status: 'ACTIVE',
       employmentType: 'FULL_TIME',
       hireDate: today,
