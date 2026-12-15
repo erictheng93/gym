@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, contracts, employees, payments, ptSessions, salaryRecords } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, createAuthClient, getAuthToken,
@@ -254,5 +254,105 @@ it('decision 94: a backdated receipt before the commission start still earns not
   await configure(first + '-01');
   const [row] = await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(before + '-10') }).returning();
   expect(row.commissionPeriod).toBe(first);
+  expect((await generate(first)).commission).toBe('0.00');
+});
+
+const earlier = addMonths(before + '-01', -1).slice(0, 7);
+const oldSlip = { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, employeeId: coach,
+  period: earlier, baseSalary: '0', netSalary: '0', commissionPercent: '5' };
+
+async function agedReceipt(period = before) {
+  await configure(period + '-01');
+  await setRate(5);
+  const [row] = await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(period + '-10') }).returning();
+  // Simulate the payroll window moving forward after the receipt was posted.
+  await db.update(payments).set({ commissionPeriod: period }).where(eq(payments.id, row.id));
+  return row.id;
+}
+
+it('decision 94: pays an aged-out receipt once and records the paying month before closing it', async () => {
+  const id = await agedReceipt();
+  const slip = await generate(first);
+  expect(slip.commission).toBe('50.00');
+  expect((await generate(last)).commission).toBe('0.00');
+  expect((await approve(slip.id)).status).toBe(200);
+  expect(await db.select({ period: payments.commissionPeriod }).from(payments).where(eq(payments.id, id))).toEqual([{ period: first }]);
+  expect((await generate(last)).commission).toBe('0.00');
+});
+
+it('decision 94: claws back a refund at the rate paid even after a rate increase', async () => {
+  await agedReceipt();
+  expect((await approve((await generate(first)).id)).status).toBe(200);
+  await setRate(10);
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '400', paymentDate: at(last + '-02') });
+  expect(await generate(last)).toMatchObject({ commission: '0.00', commissionCarry: '20.00' });
+});
+
+it('decision 94: blocks later approval until the aged-out receipt is settled', async () => {
+  await agedReceipt();
+  const res = await approve((await generate(last)).id);
+  expect(res.status).toBe(409);
+  expect((await res.json()).error).toContain(`請先核准 ${first} 的薪資單`);
+});
+
+it('decision 94: generates a slip for a resigned seller with only aged-out income', async () => {
+  await agedReceipt();
+  await db.update(employees).set({ status: 'RESIGNED', resignDate: before + '-15' }).where(eq(employees.id, coach));
+  expect(await generate(first)).toMatchObject({ baseSalary: '0.00', commission: '50.00' });
+});
+
+it('decision 94: voiding unpaid aged-out income never creates debt', async () => {
+  const id = await agedReceipt();
+  await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, id));
+  expect(await generate(first)).toMatchObject({ commission: '0.00', commissionCarry: '0.00' });
+});
+
+it('decision 94: ignores expired pending rates and applies the last closed carry once', async () => {
+  await agedReceipt();
+  await db.insert(salaryRecords).values([
+    { ...oldSlip, status: 'APPROVED', commissionCarry: '30' },
+    { ...oldSlip, period: before, status: 'PENDING', commissionPercent: '8', commission: '80', commissionCarry: '0' },
+  ]);
+  expect((await generate(first)).commission).toBe('20.00');
+});
+
+it('decision 94: takes an aged-out refund of a paid receipt in the first month', async () => {
+  await agedReceipt(earlier);
+  await db.insert(salaryRecords).values({ ...oldSlip, status: 'PAID', commission: '50' });
+  const [refund] = await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '400', paymentDate: at(before + '-12') }).returning();
+  await db.update(payments).set({ commissionClawback: refund.commissionClawback!.map(part => ({ ...part, period: before })) })
+    .where(eq(payments.id, refund.id));
+  await db.insert(salaryRecords).values({ ...oldSlip, period: before, status: 'PENDING' });
+  const slip = await generate(first);
+  expect(slip).toMatchObject({ commission: '0.00', commissionCarry: '20.00' });
+  expect((await approve(slip.id)).status).toBe(200);
+  expect((await generate(last)).commissionCarry).toBe('20.00');
+});
+
+it('decision 94: voiding an already paid aged-out receipt uses the actual paid rate', async () => {
+  const id = await agedReceipt();
+  const slip = await generate(first);
+  expect(slip.commission).toBe('50.00');
+  expect((await approve(slip.id)).status).toBe(200);
+  await setRate(10);
+  await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, id));
+  expect((await generate(last)).commissionCarry).toBe('50.00');
+});
+
+it('decision 94: approval waits for a concurrent void of an expired receipt before calculating', async () => {
+  const id = await agedReceipt();
+  const slip = await generate(first);
+  let approval!: Promise<Response>;
+  await db.transaction(async tx => {
+    const [holder] = await tx.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, id))
+      .returning({ pid: sql<number>`pg_backend_pid()` });
+    approval = approve(slip.id);
+    await vi.waitFor(async () => {
+      const [waiter] = await db.execute(sql`select pid from pg_locks
+        where not granted and ${holder.pid}::int = any(pg_blocking_pids(pid))`);
+      expect(waiter).toBeDefined();
+    }, { timeout: 5000 });
+  });
+  expect((await approval).status).toBe(409);
   expect((await generate(first)).commission).toBe('0.00');
 });
