@@ -48,3 +48,23 @@ test.describe('Member Booking', () => {
     await expect(page.getByText('目前沒有預約的課程')).toBeHidden()
   })
 })
+
+test('home shows the earliest live booking and history has no cancellation actions', async ({ page }) => {
+  await loginAsMember(page)
+  const session = { sessionDate: '2099-01-02', startTime: '11:00', endTime: '12:00' }
+  const personal = { ...session, id: 'pt', coachName: '林教練', status: 'BOOKED', startTime: '09:00', endTime: '10:00' }
+  await page.context().route('**/api/member/pt/sessions', route => route.fulfill({ json: { success: true, data: [
+    { ...personal, id: 'past', sessionDate: '2020-01-01' },
+    { ...personal, id: 'cancelled', status: 'CANCELLED', sessionDate: '2099-01-01' },
+    personal,
+  ] } }))
+  await page.context().route(/\/api\/member\/bookings(\?|$)/, route => route.fulfill({ json: { success: true, data: {
+    bookings: [{ id: 'group', session, bookingStatus: 'CONFIRMED', class: { name: '瑜珈' } }],
+  } } }))
+  await goto(page, '/')
+  await expect(page.getByTestId('next-booking-name')).toHaveText('一對一教練課')
+  await expect(page.getByText('09:00 – 10:00')).toBeVisible()
+  await goto(page, '/bookings')
+  await expect(page.getByRole('heading', { name: '歷史紀錄' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '取消 一對一教練課 預約' })).toHaveCount(1)
+})

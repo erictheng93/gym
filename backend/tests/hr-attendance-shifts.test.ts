@@ -116,6 +116,7 @@ describe('HR attendance, shifts and payroll roles', () => {
   });
 
   describe('monthly attendance', () => {
+    // Fixture setup and cleanup fire over 20,000 audit triggers on the test database.
     it('limits the detail page without truncating a month with 10,001 records', async () => {
       const date = new Date('2096-02-01T00:00:00+08:00');
       const path = '/api/attendances/monthly-stats?year=2096&month=2';
@@ -146,7 +147,7 @@ describe('HR attendance, shifts and payroll roles', () => {
         await db.delete(attendances).where(and(inArray(attendances.employeeId, employeeIds),
           sql`${attendances.checkIn} between '2096-02-01T00:00:00+08:00' and '2096-03-01T00:00:00+08:00'`));
       }
-    });
+    }, 60_000);
 
     it('preserves shift rules, staff visibility and branch filters', async () => {
       const [schedule] = await db.insert(shiftSchedules).values({

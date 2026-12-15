@@ -105,3 +105,22 @@ test('shows the persisted session rosters on the home page and weekly schedule',
     await expect(page.getByRole('button', { name: new RegExp(`${rollCall.empty.name} 尚無學員`) })).toBeVisible()
   }
 })
+
+test('personal training appears on both daily views and opens the selected roll call', async ({ page }) => {
+  await loginAsCoach(page)
+  const sessionDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date())
+  await page.context().route('**/api/coach/pt/sessions?*', route => route.fulfill({ json: { success: true, data: [
+    { id: 'pt', sessionDate, memberName: '測試私教學員', startTime: '09:00', endTime: '10:00', status: 'BOOKED' },
+  ] } }))
+  await goto(page, '/')
+  await expect(page.getByRole('button', { name: /測試私教學員/ })).toBeVisible()
+  await goto(page, '/classes')
+  const row = page.getByRole('link', { name: /測試私教學員/ })
+  await expect(row).toBeVisible()
+  await statusFilters(page).getByRole('button', { name: '已完成' }).click()
+  await expect(page.getByText('載入課程中...')).toBeHidden()
+  await expect(row).toHaveCount(0)
+  await statusFilters(page).getByRole('button', { name: '待上課' }).click()
+  await row.click()
+  await expect(page.getByRole('button', { name: '顯示簽到 QR' })).toBeVisible()
+})

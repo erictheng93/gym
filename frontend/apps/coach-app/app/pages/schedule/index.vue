@@ -20,7 +20,7 @@
       </button>
     </div>
 
-    <section v-if="(schedule || ptSessions.length) && !loading && !ptLoading && !ptError" class="card sum rise" style="--i: 2" aria-label="本週統計">
+    <section v-if="schedule && !loading && !ptLoading && !ptError" class="card sum rise" style="--i: 2" aria-label="本週統計">
       <div class="stat">
         <span class="stat__label">本週課程</span>
         <span class="metric">{{ weekStats.total }}</span>
@@ -45,6 +45,7 @@
     </div>
 
     <template v-else>
+      <p v-if="!schedule" role="alert">團課載入失敗。<button class="btn btn-secondary" @click="loadSchedule">重試</button></p>
       <p v-if="ptError" role="alert">{{ ptError }} <button class="btn btn-secondary" @click="loadSchedule">重試</button></p>
       <p v-else-if="ptLoading" role="status">載入教練課中…</p>
       <div
@@ -59,47 +60,45 @@
         <div class="day__h">
           <span class="day__d">{{ Number(day.date.slice(8)) }}</span>
           <div><b>{{ formatWeekday(day.date) }}{{ isToday(day.date) ? ' · 今天' : '' }}</b></div>
-          <span class="day__n">{{ getClassCount(day.date) }} 堂課</span>
+          <span class="day__n">{{ getClassesForDay(day.date).length }} 堂課</span>
         </div>
 
-        <template v-if="getClassesForDay(day.date).length > 0">
+        <template v-for="session in getClassesForDay(day.date)" :key="session.id">
           <a
-            v-for="classItem in getClassesForDay(day.date)"
-            :key="classItem.id"
+            v-if="'scheduled_at' in session"
             class="blk"
-            :class="[getTone(classItem.status), { 'blk--x': isCancelled(classItem.status) }]"
-            :style="{ '--d': classItem.duration_minutes }"
+            :class="[getTone(session.status), { 'blk--x': isCancelled(session.status) }]"
+            :style="{ '--d': session.duration_minutes }"
             role="button"
             tabindex="0"
-            @click="goToClass(classItem.id)"
-            @keydown.enter="goToClass(classItem.id)"
+            @click="goToClass(session.id)"
+            @keydown.enter="goToClass(session.id)"
           >
-            <span class="blk__t">{{ formatTime(classItem.scheduled_at) }}<small>{{ classItem.duration_minutes }} 分</small></span>
+            <span class="blk__t">{{ formatTime(session.scheduled_at) }}<small>{{ session.duration_minutes }} 分</small></span>
             <span class="blk__m">
-              <b>{{ classItem.class_name }}</b>
-              <span>{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
+              <b>{{ session.class_name }}</b>
+              <span>{{ session.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
             </span>
-            <span class="badge badge--dot">{{ getStatusText(classItem.status) }}</span>
-          </a>
-        </template>
-
-        <details v-for="session in ptSessions.filter(s => s.sessionDate === day.date)" :key="session.id" class="card pt-detail">
-          <summary class="blk" :class="getTone(session.status)">
-            <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
-            <span class="blk__m"><b>教練課</b><span>{{ session.memberName }}</span></span>
-            <span v-if="session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
             <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
-          </summary>
-          <div v-if="session.status !== 'CANCELLED'" class="pt-actions">
-            <button v-if="session.status === 'BOOKED'" class="btn btn-primary" :disabled="!isOnline" @click="openQr(session)">顯示簽到 QR</button>
-            <template v-if="!session.attendanceCorrectedAt">
-              <button v-if="session.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, true)">{{ session.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
-              <button v-if="session.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, false)">{{ session.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
-            </template>
-            <button v-if="session.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="updatePt(session.id, 'cancel')">取消預約</button>
-          </div>
-        </details>
-        <div v-if="!getClassCount(day.date) && !ptLoading && !ptError" class="none">沒有排課</div>
+          </a>
+          <details v-else :open="session.id === route.query.pt" class="card pt-detail">
+            <summary class="blk" :class="getTone(session.status)">
+              <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
+              <span class="blk__m"><b>教練課</b><span>{{ session.memberName }}</span></span>
+              <span v-if="session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
+              <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
+            </summary>
+            <div v-if="session.status !== 'CANCELLED'" class="pt-actions">
+              <button v-if="session.status === 'BOOKED'" class="btn btn-primary" :disabled="!isOnline" @click="openQr(session)">顯示簽到 QR</button>
+              <template v-if="!session.attendanceCorrectedAt">
+                <button v-if="session.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, true)">{{ session.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
+                <button v-if="session.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, false)">{{ session.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
+              </template>
+              <button v-if="session.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="updatePt(session.id, 'cancel')">取消預約</button>
+            </div>
+          </details>
+        </template>
+        <div v-if="schedule && !getClassesForDay(day.date).length && !ptLoading && !ptError" class="none">沒有排課</div>
       </div>
     </template>
 
@@ -176,7 +175,9 @@ const ptLoading = ref(false)
 const ptBusy = ref(false)
 let latestWeek = 0
 const taipeiToday = () => new Date(taipeiDate.format(new Date()) + 'T12:00:00')
-const currentWeekStart = ref(getMonday(taipeiToday()))
+const route = useRoute()
+const initialDay = typeof route.query.date === 'string' ? new Date(route.query.date + 'T12:00:00') : taipeiToday()
+const currentWeekStart = ref(getMonday(Number.isNaN(initialDay.getTime()) ? taipeiToday() : initialDay))
 
 const weekDays = computed(() => {
   const days = []
@@ -212,17 +213,15 @@ const weekStats = computed(() => {
 })
 
 const classesByDay = computed(() => {
-  const map = new Map<string, CoachSession[]>()
-  if (!schedule.value?.classes) return map
-  for (const c of schedule.value.classes) {
-    const classDate = toLocalDateString(new Date(c.scheduled_at))
-    const list = map.get(classDate)
-    if (list) {
-      list.push(c)
-    } else {
-      map.set(classDate, [c])
-    }
+  const map = new Map<string, (CoachSession | CoachPtSession)[]>()
+  const start = (s: CoachSession | CoachPtSession) => 'scheduled_at' in s ? s.scheduled_at.slice(11, 16) : s.startTime.slice(0, 5)
+  for (const session of [...(schedule.value?.classes ?? []), ...ptSessions.value]) {
+    const date = 'scheduled_at' in session ? session.scheduled_at.slice(0, 10) : session.sessionDate
+    const list = map.get(date)
+    if (list) list.push(session)
+    else map.set(date, [session])
   }
+  for (const list of map.values()) list.sort((a, b) => start(a).localeCompare(start(b)))
   return map
 })
 
@@ -268,12 +267,8 @@ function isToday(dateStr: string) {
   return dateStr === taipeiDate.format(new Date())
 }
 
-function getClassesForDay(dateStr: string): CoachSession[] {
+function getClassesForDay(dateStr: string) {
   return classesByDay.value.get(dateStr) || []
-}
-
-function getClassCount(dateStr: string) {
-  return getClassesForDay(dateStr).length + ptSessions.value.filter(s => s.sessionDate === dateStr).length
 }
 
 function formatTime(dateStr: string) {
@@ -392,8 +387,12 @@ function closeQr() {
   qrImage.value = ''
 }
 
-onMounted(() => {
-  loadSchedule()
+onMounted(async () => {
+  await loadSchedule()
+  if (route.query.pt) {
+    await nextTick()
+    document.querySelector('.pt-detail[open]')?.scrollIntoView({ block: 'center' })
+  }
 })
 onBeforeUnmount(closeQr)
 </script>

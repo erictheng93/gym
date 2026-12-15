@@ -206,6 +206,18 @@ describe('useCoachClasses', () => {
   })
 
   describe('getSchedule', () => {
+    it('keeps the selected week when an earlier request finishes last', async () => {
+      let finish!: (value: unknown) => void
+      mockFetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+        .mockResolvedValueOnce({ success: true, data: { ...mockSchedule, bookings: [] } })
+      const { schedule, getSchedule } = useCoachClasses()
+      const previous = getSchedule({ start_date: '2026-12-07' })
+      await getSchedule({ start_date: '2026-12-14' })
+      finish({ success: true, data: mockSchedule })
+      await previous
+      expect(schedule.value?.classes).toEqual([])
+    })
+
     it('should fetch schedule successfully', async () => {
       mockFetch.mockResolvedValueOnce({
         success: true,
