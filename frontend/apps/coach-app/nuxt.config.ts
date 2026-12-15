@@ -213,7 +213,10 @@ export default defineNuxtConfig({
   // Security headers
   routeRules: {
     '/': { ssr: false, prerender: true },
+    // Auth middleware runs in the browser. Only public pages have a stable SSR layout.
+    '/login': { ssr: true },
     '/**': {
+      ssr: false,
       headers: {
         'X-Frame-Options': 'DENY',
         'X-Content-Type-Options': 'nosniff',
@@ -247,30 +250,6 @@ export default defineNuxtConfig({
     },
     // Cloudflare Pages deployment
     preset: 'cloudflare-pages',
-    routeRules: {
-      '/**': {
-        headers: {
-          'X-Frame-Options': 'DENY',
-          'X-Content-Type-Options': 'nosniff',
-          'X-XSS-Protection': '1; mode=block',
-          'Referrer-Policy': 'strict-origin-when-cross-origin',
-          'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)',
-          'Content-Security-Policy': [
-            "default-src 'self'",
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.sentry.io",
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-            "font-src 'self' https://fonts.gstatic.com data:",
-            "img-src 'self' data: blob: https:",
-            "connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:* https://*.sentry.io" + (process.env.API_BASE_URL ? ` ${process.env.API_BASE_URL} ${process.env.API_BASE_URL.replace(/^http/, 'ws')}` : ''),
-            "manifest-src 'self'",
-            "worker-src 'self' blob:",
-            "object-src 'none'",
-            "base-uri 'self'",
-            "form-action 'self'"
-          ].join('; ')
-        }
-      }
-    }
   },
 
   // Vite configuration with chunk splitting

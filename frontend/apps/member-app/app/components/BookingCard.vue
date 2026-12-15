@@ -3,6 +3,7 @@ import type { Booking } from '~/composables/useBookings'
 
 const props = defineProps<{
   booking: Booking
+  upcoming?: boolean
   now?: number
 }>()
 
@@ -87,7 +88,6 @@ const dateParts = computed(() => {
   }
 })
 
-const upcoming = computed(() => isWaitlisted.value || props.booking.booking_status === 'CONFIRMED')
 const badgeClass = computed(() => ({
   success: 'badge-success',
   warning: 'badge-warning',

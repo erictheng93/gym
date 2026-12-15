@@ -3,7 +3,7 @@ import { isBookableContract } from '../composables/useMemberContracts'
 import type { ClassSession } from '~/composables/useClasses'
 import { toPtBooking, type PtAttendance } from '../composables/useMemberPt'
 import { extractErrorMessage } from '../utils/apiHelpers'
-import { bookingEndTime, type Booking } from '../composables/useBookings'
+import { bookingEndTime, byStart, type Booking } from '../composables/useBookings'
 import type { ReviewEligibility } from '~/composables/useReviews'
 import { formatDateWithDay } from '@gym-nexus/shared'
 import { taipeiDate, toLocalDateString } from '@gym-nexus/shared/utils'
@@ -30,7 +30,6 @@ const ptAvailabilityRevision = ref(0)
 const ptBookings = ref<Booking[]>([])
 const ptListError = ref('')
 const now = ref(Date.now())
-const byStart = (a: Booking, b: Booking) => (a.session_date + ' ' + a.start_time).localeCompare(b.session_date + ' ' + b.start_time)
 const upcomingPt = (b: Booking) => b.booking_status === 'CONFIRMED' && bookingEndTime(b) > now.value
 const upcomingBookings = computed(() => [...upcomingGroupBookings.value, ...ptBookings.value.filter(upcomingPt)].sort(byStart))
 const pastBookings = computed(() => [...pastGroupBookings.value, ...ptBookings.value.filter(b => !upcomingPt(b))].sort((a, b) => byStart(b, a)))
@@ -377,6 +376,7 @@ async function onPtScan(token: string) {
           <BookingCard
             v-for="booking in upcomingBookings"
             :key="booking.id"
+            upcoming
             :booking="booking"
             :now="now"
             @cancel="startCancel(booking)"
@@ -397,7 +397,6 @@ async function onPtScan(token: string) {
             :key="booking.id"
             :booking="booking"
             :now="now"
-            @cancel="startCancel(booking)"
             @review="handleReview(booking)"
           />
         </div>

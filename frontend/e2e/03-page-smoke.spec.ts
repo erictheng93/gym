@@ -61,8 +61,14 @@ test.describe('admin-web 頁面載入', () => {
 test.describe('未登入存取受保護頁面', () => {
   for (const path of ['/members', '/contracts', '/hr/employees']) {
     test(`${path} 導向登入頁`, async ({ page }) => {
+      const mismatches: string[] = []
+      page.on('console', message => {
+        if (/hydration.*mismatch/i.test(message.text())) mismatches.push(message.text())
+      })
       await goto(page, path)
       await expect(page).toHaveURL('/login')
+      await expect(page.locator('#password')).toBeVisible()
+      expect(mismatches).toEqual([])
     })
   }
 })

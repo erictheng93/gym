@@ -17,20 +17,39 @@
 
 ## 前置條件
 
-1. 後端執行中（port 8056），且資料庫已執行 seed：
+從專案根目錄啟動後端。以下使用 backend/docker-compose.yml 的預設開發帳密。每輪使用新的空白測試資料庫，避免重複建立示範帳號或更動既有資料。
 
-   ```bash
-   cd backend
-   docker compose up -d
-   bun run db:push && bun run db:seed
-   bun run dev
-   ```
+```bash
+cd backend
+bun install
+docker compose up -d --wait database
+export DATABASE_URL=postgresql://gym_nexus:gym_nexus_dev@localhost:15432/gym_e2e
+docker compose exec -T database createdb -U gym_nexus gym_e2e
+bun run db:push && bun run db:seed
 
-   許多斷言依賴 seed 資料（例如會員 `趙小明` / `MEM001`、方案、合約）。請使用剛 seed 過的資料庫。
+# 僅測試租戶開啟團課，與 CI 相同
+docker compose exec -T database psql -U gym_nexus -d gym_e2e -v ON_ERROR_STOP=1 <<'SQL'
+UPDATE tenants SET settings = settings || '{"system":{"bookingSettings":{"groupClassesEnabled":true}}}'::jsonb
+WHERE slug = 'gym-nexus';
+SQL
 
-2. 營收流程需要可寫入的 S3 相容 bucket。CI 會啟動 MinIO 並建立 `gym-nexus-files`。本機可沿用 CI 的容器指令，並在啟動後端時設定 `S3_COMPATIBLE_ENDPOINT=http://127.0.0.1:29000`、`R2_ACCESS_KEY_ID=gym-e2e` 和 `R2_SECRET_ACCESS_KEY=gym-e2e-password`。
-3. 教練點名會建立並清除自己的場次資料。請讓 Playwright 的 `DATABASE_URL` 指向後端使用的同一個測試資料庫。營收流程會建立會員、合約和付款，請使用可丟棄的測試資料庫。
-4. 安裝瀏覽器：`cd frontend && bunx playwright install chromium`
+# 合約簽名使用本機暫存的 MinIO
+docker run -d --rm --name gym-e2e-storage -p 127.0.0.1:29000:9000 \
+  -e MINIO_ROOT_USER=gym-e2e -e MINIO_ROOT_PASSWORD=gym-e2e-password \
+  -e MINIO_DEFAULT_BUCKETS=gym-nexus-files bitnamilegacy/minio:2025.7.23-debian-12-r5
+export S3_COMPATIBLE_ENDPOINT=http://127.0.0.1:29000
+export R2_ACCESS_KEY_ID=gym-e2e R2_SECRET_ACCESS_KEY=gym-e2e-password
+ENABLE_CRON=false RELAX_RATE_LIMITS=true bun run dev
+```
+
+在另一個終端機從專案根目錄執行。櫃檯預約與教練點名會直接建立和清除測試場次，兩個終端機的 `DATABASE_URL` 必須相同。
+
+```bash
+cd frontend
+export DATABASE_URL=postgresql://gym_nexus:gym_nexus_dev@localhost:15432/gym_e2e
+bun install
+bunx playwright install chromium
+```
 
 三個前端 dev server 由 `playwright.config.ts` 的 `webServer` 自動啟動；若已在執行則直接沿用。
 
@@ -46,7 +65,7 @@
 ## 執行
 
 ```bash
-cd frontend
+# 在上述 frontend 終端機執行
 bun run test:e2e                          # 全部
 bunx playwright test --project=admin-web  # 單一應用
 bunx playwright test e2e/01-auth-flow.spec.ts
@@ -55,10 +74,12 @@ bunx playwright test --list               # 列出目前測試數與檔案數
 bunx playwright show-report
 ```
 
+測試結束並停止測試後端後，可用 `docker stop gym-e2e-storage` 移除暫存檔案。
+
 ## CI
 
 `.github/workflows/ci.yml` 的 `e2e` job（matrix：`admin-web`、`coach-app`、`member-app`）：PostGIS service →
-`drizzle-kit push` → `db:seed` → 以 `ENABLE_CRON=false RELAX_RATE_LIMITS=true` 啟動後端 →
+`drizzle-kit push` → `db:seed` → 開啟測試租戶團課 → 以 `ENABLE_CRON=false RELAX_RATE_LIMITS=true` 啟動後端 →
 `E2E_APPS=<app> bunx playwright test --project=<app>`。失敗時上傳 `playwright-report/`、
 `test-results/`（含 trace 與 `backend.log`）為 artifact：`gh run download <run-id>`。
 
@@ -88,7 +109,7 @@ bunx playwright show-report
 - 進入頁面後要互動（填表、點擊）時用 `fixtures/auth.ts` 的 `goto(page, path)`：它會等 Nuxt hydration 完成。hydration 前輸入的文字會被 Vue 重設，點擊也沒有作用。
 - 斷言使用 web-first（`await expect(locator).toBeVisible()`），不要用 `waitForTimeout`。
 - 不要寫 `if (await x.isVisible()) { ... }` 的條件分支，這種測試永遠不會失敗。
-- 選擇器以實際畫面文字（繁體中文）與 role 為主；應用程式碼目前沒有 `data-testid`。
+- 選擇器以實際畫面文字（繁體中文）與 role 為主。
 - 不要用 `test.skip` 讓測試通過：測試錯就修測試，應用程式錯就修應用程式；修不了的 production bug 用 `test.fail()` 並加上 `// BUG:` 說明。
 
 ### 實際 Web Push 送達

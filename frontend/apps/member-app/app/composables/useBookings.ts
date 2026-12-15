@@ -130,6 +130,8 @@ export function toBooking(b: ApiBooking, memberId: string): Booking {
   }
 }
 
+export const byStart = (a: Booking, b: Booking) => (a.session_date + ' ' + a.start_time).localeCompare(b.session_date + ' ' + b.start_time)
+
 export function bookingEndTime(b: Booking) {
   const day = b.session_date || b.session?.session_date
   const end = b.end_time || b.session?.end_time || b.session?.schedule?.end_time || '24:00'

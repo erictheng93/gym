@@ -1,5 +1,5 @@
 <template>
-  <main class="page--mobile">
+  <div class="page--mobile">
     <header class="lt rise">
       <div>
         <p class="eyebrow">{{ branchName }} · {{ formatDate(new Date()) }}</p>
@@ -29,14 +29,14 @@
       </div>
       <div>
         <p class="next__name">{{ nextClass.class_name }}</p>
-        <p class="next__who">{{ studentNames(nextClass) }} · {{ nextClass.duration_minutes }} 分鐘</p>
+        <p class="next__who">{{ nextClass.students }} · {{ nextClass.duration_minutes }} 分鐘</p>
       </div>
       <div class="next__foot">
         <div class="next__prog">
           <div class="caption"><span>今日進度</span><span class="num">{{ completedCount }} / {{ todayClasses.length }} 堂</span></div>
           <div class="progress"><span :style="{ width: `${progressPct}%` }"></span></div>
         </div>
-        <NuxtLink :to="`/classes/${nextClass.id}`" class="btn btn-white btn-xl">查看課程<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg></NuxtLink>
+        <NuxtLink :to="nextClass.path" class="btn btn-white btn-xl">查看課程<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg></NuxtLink>
       </div>
     </section>
 
@@ -64,12 +64,13 @@
       <NuxtLink to="/schedule">查看全部<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg></NuxtLink>
     </div>
 
+    <p v-if="loadError" role="alert">{{ loadError }}載入失敗。<button class="btn btn-secondary" @click="fetchTodayClasses">重試</button></p>
     <div v-if="loading" class="empty-state">
       <div class="spin" aria-hidden="true"></div>
       <p class="text-secondary">載入課程中...</p>
     </div>
 
-    <div v-else-if="todayClasses.length === 0" class="empty-state">
+    <div v-else-if="!loadError && todayClasses.length === 0" class="empty-state">
       <h3>今天沒有排定的課程</h3>
       <p class="text-secondary">享受您的休息時間，或查看明天的安排</p>
     </div>
@@ -82,8 +83,8 @@
         :class="{ done: classItem.status !== 'SCHEDULED', now: classItem.id === nextClass?.id }"
         role="button"
         tabindex="0"
-        @click="goToClass(classItem.id)"
-        @keydown.enter="goToClass(classItem.id)"
+        @click="router.push(classItem.path)"
+        @keydown.enter="router.push(classItem.path)"
       >
         <div class="t">
           <b>{{ formatTime(classItem.scheduled_at) }}</b>
@@ -91,7 +92,7 @@
         </div>
         <div class="list-row__main">
           <div class="list-row__title">{{ classItem.class_name }}</div>
-          <span class="list-row__sub">{{ studentNames(classItem) }}</span>
+          <span class="list-row__sub">{{ classItem.students }}</span>
         </div>
         <span class="badge badge--dot" :class="getStatusClass(classItem.status)">{{ getStatusText(classItem.status) }}</span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
@@ -117,7 +118,7 @@
         <div><b>教學資源庫</b><span>動作示範與影片庫</span></div>
       </NuxtLink>
     </div>
-  </main>
+  </div>
 </template>
 
 <script lang="ts">
@@ -144,23 +145,21 @@ const COACH_CLASS_STATUS_TEXTS: Record<string, string> = {
   SCHEDULED: '待上課',
   COMPLETED: '已完成',
   CANCELLED: '已取消',
+  NO_SHOW: '未到',
 }
 </script>
 
 <script setup lang="ts">
-import { useSessionFetch } from '../composables/useSessionFetch'
+import { useCoachDay } from '../composables/useCoachClasses'
 import { useCoachAttendance } from '~/composables/useCoachAttendance'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
-import type { CoachSession } from '~/types/coach'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-const sessionFetch = useSessionFetch()
 const router = useRouter()
-const config = useRuntimeConfig()
-const { displayName, branchName, studentCount, todayClassCount, getAuthHeader } = useCoachAuth()
+const { displayName, branchName, studentCount } = useCoachAuth()
 const toast = useToast()
 const { isOnline } = useOfflineSync()
 const attendance = useCoachAttendance()
@@ -184,8 +183,9 @@ const punch = async () => {
   }
 }
 
-const loading = ref(true)
-const todayClasses = ref<CoachSession[]>([])
+const { sessions: todayClasses, loading, loadDay, loadError } = useCoachDay()
+const fetchTodayClasses = () => loadDay(toLocalDateString())
+const todayClassCount = computed(() => todayClasses.value.filter(c => c.status === 'SCHEDULED').length)
 
 // Greeting based on time
 const greeting = computed(() => {
@@ -195,13 +195,11 @@ const greeting = computed(() => {
   return '晚安'
 })
 
-const studentNames = (c: CoachSession) => c.bookings.map(b => b.member_name).join('、') || '尚無學員'
-
 // Next upcoming class (derived from already-loaded sessions)
 const nextClass = computed(() => {
   const scheduled = todayClasses.value.filter(c => c.status === 'SCHEDULED')
   const now = Date.now()
-  return scheduled.find(c => new Date(c.scheduled_at).getTime() >= now) ?? scheduled[0] ?? null
+  return scheduled.find(c => new Date(c.scheduled_at).getTime() + c.duration_minutes * 60_000 > now) ?? null
 })
 const minutesUntilNext = computed(() => {
   if (!nextClass.value) return null
@@ -229,29 +227,6 @@ const formatDate = (date: Date) => {
   return dateFormatter.format(date)
 }
 
-// Fetch today's classes
-const fetchTodayClasses = async () => {
-  loading.value = true
-  try {
-    const today = toLocalDateString()
-    const response = await sessionFetch<{
-      success: boolean
-      data: CoachSession[]
-    }>(`${config.public.apiBaseUrl}/api/coach/classes`, {
-      headers: getAuthHeader(),
-      query: { date: today, limit: 10 },
-    })
-
-    if (response.success) {
-      todayClasses.value = response.data
-    }
-  } catch (error) {
-    console.error('Failed to fetch classes:', error)
-  } finally {
-    loading.value = false
-  }
-}
-
 const formatTime = (dateStr: string) => {
   if (!dateStr) return '-'
   const d = new Date(dateStr)
@@ -265,10 +240,6 @@ const getStatusClass = (status: string) => {
 
 const getStatusText = (status: string) => {
   return COACH_CLASS_STATUS_TEXTS[status] || status
-}
-
-const goToClass = (id: string) => {
-  router.push(`/classes/${id}`)
 }
 
 onMounted(() => {

@@ -1,36 +1,50 @@
 <script setup lang="ts">
 import QRCode from 'qrcode'
 import { useSessionFetch } from '../composables/useSessionFetch'
-import type { ApiBooking } from '~/composables/useBookings'
+import { bookingEndTime, byStart, toBooking, type ApiBooking, type Booking } from '~/composables/useBookings'
+import { toPtBooking, useMemberPt } from '../composables/useMemberPt'
 
 definePageMeta({
   middleware: 'auth'
 })
 
-const { member } = useMemberAuth()
+const { member, getAuthHeader } = useMemberAuth()
 const toast = useToast()
-const { getAuthHeader } = useMemberAuth()
+const pt = useMemberPt()
 const sessionFetch = useSessionFetch()
 const apiUrl = useRuntimeConfig().public.apiBaseUrl
 const { contracts, fetchContracts } = useMemberContracts()
 const { token: qrToken, expiresAt: qrExpiry, status: qrStatus, refresh: refreshQr, start: startQr, stop: stopQr } = useCheckInQr()
 
 const qrCodeDataUrl = ref('')
-const timeRemaining = ref(0)
 const now = ref(Date.now())
-const nextBooking = ref<ApiBooking | null>(null)
+const timeRemaining = computed(() => qrExpiry.value
+  ? Math.min(30, Math.max(0, Math.ceil((qrExpiry.value.getTime() - now.value) / 1000)))
+  : 0)
+const nextBooking = ref<Booking | null>(null)
+const bookingError = ref(false)
 
-// 下一堂預約（§7）；失敗時靜默，首頁顯示「今天沒有預約」
-const loadNextBooking = async () => {
-  try {
-    const res = await sessionFetch<{ data?: { bookings?: ApiBooking[] } }>(
+async function loadNextBooking() {
+  const owner = member.value?.id
+  if (!owner) return
+  const [group, personal] = await Promise.allSettled([
+    sessionFetch<{ data: { bookings: ApiBooking[] } }>(
       `${apiUrl}/api/member/bookings?upcoming=true&status=CONFIRMED&order=asc&limit=1`,
       { headers: getAuthHeader() }
-    )
-    nextBooking.value = res.data?.bookings?.[0] ?? null
-  } catch {
-    nextBooking.value = null
+    ),
+    pt.sessions()
+  ])
+  if (member.value?.id !== owner) return
+  bookingError.value = group.status === 'rejected' || personal.status === 'rejected'
+  const bookings = group.status === 'fulfilled' ? group.value.data.bookings.map(b => toBooking(b, owner)) : []
+  if (personal.status === 'fulfilled') {
+    for (const session of personal.value) {
+      if (session.status !== 'BOOKED') continue
+      const booking = toPtBooking(session, owner)
+      if (bookingEndTime(booking) > Date.now()) bookings.push(booking)
+    }
   }
+  nextBooking.value = bookings.sort(byStart)[0] ?? null
 }
 
 // Pull-to-refresh
@@ -61,19 +75,6 @@ watch(qrToken, async (value) => {
   }
 })
 
-const generateQRCode = () => refreshQr()
-
-// 更新倒數計時
-const updateCountdown = () => {
-  if (!qrExpiry.value) {
-    timeRemaining.value = 0
-    return
-  }
-
-  const remaining = Math.max(0, qrExpiry.value.getTime() - Date.now())
-  timeRemaining.value = Math.ceil(remaining / 1000)
-}
-
 // Pull-to-refresh handlers
 const handleTouchStart = (e: TouchEvent) => {
   const touch = e.touches[0]
@@ -100,8 +101,8 @@ const handleTouchEnd = async () => {
 
   if (pullDistance.value >= PULL_THRESHOLD) {
     isRefreshing.value = true
-    await generateQRCode()
-    toast.success('已更新')
+    await Promise.all([refreshQr(), loadNextBooking()])
+    if (!bookingError.value && qrStatus.value === 'ready') toast.success('已更新')
   }
 
   isPulling.value = false
@@ -117,10 +118,7 @@ onMounted(() => {
   // 每秒更新倒數
   loadNextBooking()
   fetchContracts().catch(() => {})
-  const timer = setInterval(() => {
-    now.value = Date.now()
-    updateCountdown()
-  }, 1000)
+  const timer = setInterval(() => { now.value = Date.now() }, 1000)
 
   onUnmounted(() => {
     clearInterval(timer)
@@ -145,8 +143,8 @@ const today = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', 
 
 const nextStart = computed(() => {
   const b = nextBooking.value
-  if (!b?.session?.sessionDate) return NaN
-  return Date.parse(`${b.session.sessionDate.slice(0, 10)}T${b.session.startTime}+08:00`)
+  if (!b?.session_date) return NaN
+  return Date.parse(`${b.session_date.slice(0, 10)}T${b.start_time}+08:00`)
 })
 
 const startsIn = computed(() => {
@@ -160,15 +158,15 @@ const startsIn = computed(() => {
 })
 
 const nextDayLabel = computed(() => {
-  const d = nextBooking.value?.session?.sessionDate
+  const d = nextBooking.value?.session_date
   if (!d) return ''
   const t = new Date(`${d.slice(0, 10)}T00:00:00+08:00`)
   return new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' }).format(t)
 })
 
 const timeRange = computed(() => {
-  const s = nextBooking.value?.session
-  return s ? `${s.startTime?.slice(0, 5)} – ${s.endTime?.slice(0, 5)}` : ''
+  const s = nextBooking.value
+  return s ? `${s.start_time?.slice(0, 5)} – ${s.end_time?.slice(0, 5)}` : ''
 })
 
 // 會籍環：TIME_BASED = 剩餘天數 / 總天數；COUNT_BASED = 剩餘次數（有 totalCounts 才畫環，§8）
@@ -239,21 +237,22 @@ const endDateText = computed(() => membership.value?.endDate
       </p>
 
       <div class="pass__top">
+        <p v-if="bookingError" role="status">部分預約無法載入，請下拉重新整理。</p>
         <template v-if="nextBooking">
           <div class="pass__eyebrow">
             <span class="live">下一堂 · {{ nextDayLabel }}</span>
             <span v-if="startsIn" class="chip-in">{{ startsIn }}</span>
           </div>
-          <p class="pass__title" data-testid="next-booking-name">{{ nextBooking.class?.name || '課程' }}</p>
+          <p class="pass__title" data-testid="next-booking-name">{{ nextBooking.class_name || '課程' }}</p>
           <div class="pass__time">{{ timeRange }}</div>
           <div class="pass__meta">
-            <span v-if="nextBooking.instructor?.fullName">{{ nextBooking.instructor.fullName }} 教練</span>
-            <span v-if="nextBooking.session?.room">{{ nextBooking.session.room }}</span>
+            <span v-if="nextBooking.instructor_name">{{ nextBooking.instructor_name }} 教練</span>
+            <span v-if="nextBooking.room">{{ nextBooking.room }}</span>
           </div>
         </template>
         <template v-else>
           <div class="pass__eyebrow"><span class="live">今天</span></div>
-          <p class="pass__title">今天沒有預約</p>
+          <p v-if="!bookingError" class="pass__title">今天沒有預約</p>
           <NuxtLink to="/bookings" class="rf rf--inline">預約課程</NuxtLink>
         </template>
       </div>
@@ -292,7 +291,7 @@ const endDateText = computed(() => membership.value?.endDate
             </span>
             <small>每 30 秒<br>自動更新</small>
           </div>
-          <button class="rf" type="button" aria-label="立即刷新 QR Code" @click="generateQRCode">
+          <button class="rf" type="button" aria-label="立即刷新 QR Code" @click="refreshQr">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M23 4v6h-6M1 20v-6h6" />
               <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />

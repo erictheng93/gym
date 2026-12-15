@@ -36,12 +36,13 @@
       </button>
     </div>
 
+    <p v-if="loadError" role="alert">{{ loadError }}載入失敗。<button class="btn btn-secondary" @click="loadClasses">重試</button></p>
     <div v-if="loading" class="state-box">
       <div class="apple-spinner" />
       <p>載入課程中...</p>
     </div>
 
-    <div v-else-if="classes.length === 0" class="empty-state">
+    <div v-else-if="!loadError && classes.length === 0" class="empty-state">
       <div class="empty-state__art">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -52,11 +53,11 @@
     </div>
 
     <div v-else class="list rise" style="--i: 3; margin-top: 8px">
-      <div
+      <NuxtLink
         v-for="classItem in classes"
         :key="classItem.id"
         class="list-row list-row--interactive"
-        @click="goToClass(classItem.id)"
+        :to="classItem.path"
       >
         <span class="tb" :class="getTimeBlockClass(classItem.status)">
           <b>{{ formatTime(classItem.scheduled_at) }}</b>
@@ -64,16 +65,16 @@
         </span>
         <span class="list-row__main">
           <span class="list-row__title">{{ classItem.class_name }}</span>
-          <span class="list-row__sub ellipsis">{{ classItem.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
+          <span class="list-row__sub ellipsis">{{ classItem.students }}</span>
         </span>
         <span class="badge badge--dot" :class="getStatusBadgeClass(classItem.status)">
           {{ getStatusText(classItem.status) }}
         </span>
         <svg class="list-row__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
-      </div>
+      </NuxtLink>
     </div>
 
-    <button v-if="classes.length > 0 && classes.length < total" class="loadmore" :disabled="loading" @click="loadMore">
+    <button v-if="!loading && classes.length > 0 && classes.length < total" class="loadmore" :disabled="loading" @click="loadMore">
       載入更多
       <span>{{ classes.length }} / {{ total }}</span>
     </button>
@@ -126,18 +127,16 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import { useCoachDay } from '~/composables/useCoachClasses'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
 definePageMeta({
   middleware: 'auth',
 })
 
-const router = useRouter()
-const { classes, loading, total, fetchClasses } = useCoachClasses()
+const { sessions: classes, loading, total, loadDay, loadError } = useCoachDay()
 
 const selectedDate = ref(toLocalDateString())
 const selectedStatus = ref('')
-const offset = ref(0)
-const limit = 20
 
 // Generate week days for date strip
 
@@ -178,34 +177,16 @@ const getDateLabel = () => {
 
 const selectDate = (date: string) => {
   selectedDate.value = date
-  offset.value = 0
   loadClasses()
 }
 
 const setStatusFilter = (status: string) => {
   selectedStatus.value = status
-  offset.value = 0
   loadClasses()
 }
 
-const loadClasses = async () => {
-  await fetchClasses({
-    date: selectedDate.value || undefined,
-    status: selectedStatus.value || undefined,
-    limit,
-    offset: offset.value,
-  })
-}
-
-const loadMore = async () => {
-  offset.value = classes.value.length
-  await fetchClasses({
-    date: selectedDate.value || undefined,
-    status: selectedStatus.value || undefined,
-    limit,
-    offset: offset.value,
-  })
-}
+const loadClasses = () => loadDay(selectedDate.value, selectedStatus.value)
+const loadMore = () => loadDay(selectedDate.value, selectedStatus.value, true)
 
 const formatTime = (dateStr: string) => {
   return timeFormatter.format(new Date(dateStr))
@@ -221,10 +202,6 @@ const getStatusBadgeClass = (status: string) => {
 
 const getStatusText = (status: string) => {
   return STATUS_TEXTS[status] || status
-}
-
-const goToClass = (id: string) => {
-  router.push(`/classes/${id}`)
 }
 
 onMounted(() => {

@@ -6,6 +6,7 @@ import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
  * Supports offline caching and attendance queue for unreliable network conditions.
  */
 
+import { useCoachPt, type CoachPtSession } from './useCoachPt'
 import type { CoachSession } from '../types/coach'
 import { deduplicateRequest } from '../utils/debounce'
 
@@ -78,6 +79,8 @@ export const useCoachClasses = () => {
 
   const classes = ref<CoachSession[]>([])
   let latestListRequest = 0
+  let latestScheduleRequest = 0
+  const listError = ref(false)
   const schedule = ref<{ classes: CoachSession[]; availability: Array<{ day_of_week: number; start_time: string; end_time: string; is_available: boolean }> } | null>(null)
   const loading = ref(false)
   const total = ref(0)
@@ -93,6 +96,7 @@ export const useCoachClasses = () => {
     offset?: number
   }): Promise<void> => {
     const request = ++latestListRequest
+    listError.value = false
     const offset = params?.offset ?? 0
     const cacheKey = `${CACHE_KEYS.classes}:${JSON.stringify(params || {})}`
     loading.value = true
@@ -118,16 +122,16 @@ export const useCoachClasses = () => {
         classes.value = offset ? [...classes.value.slice(0, offset), ...response.data] : response.data
         total.value = response.meta.total
         isOfflineData.value = fromCache
-      } else if (!offset) {
-        classes.value = []
-        total.value = 0
+      } else {
+        listError.value = true
       }
     } catch {
-      if (request === latestListRequest && !offset) {
+      if (request === latestListRequest) listError.value = true
+    } finally {
+      if (request === latestListRequest && listError.value && !offset) {
         classes.value = []
         total.value = 0
       }
-    } finally {
       if (request === latestListRequest) loading.value = false
     }
   }
@@ -171,57 +175,35 @@ export const useCoachClasses = () => {
     start_date?: string
     end_date?: string
   }): Promise<ScheduleResponse['data'] | null> => {
+    const request = ++latestScheduleRequest
     loading.value = true
     const cacheKey = `${CACHE_KEYS.schedule}:${JSON.stringify(params || {})}`
-
+    let data: ScheduleResponse['data'] | null = null
+    let cached = false
     try {
-      if (!isOnline.value) {
-        const cached = await getCache<ScheduleResponse['data']>(cacheKey)
-        if (cached) {
-          schedule.value = {
-            classes: cached.bookings,
-            availability: cached.availability,
-          }
-          isOfflineData.value = true
-          return cached
+      if (isOnline.value) {
+        try {
+          const response = await deduplicateRequest(cacheKey, () =>
+            sessionFetch<ScheduleResponse>(`${apiUrl}/api/coach/schedule`, { headers: getAuthHeader(), query: params })
+          )
+          if (!response.success) return null
+          data = response.data
+          await setCache(cacheKey, data, CACHE_TTL.schedule)
+        } catch (error) {
+          if (!data && !isRetryableError(error)) return null
         }
-        return null
       }
-
-      const response = await deduplicateRequest(`coach:schedule:${JSON.stringify(params || {})}`, () =>
-        sessionFetch<ScheduleResponse>(
-          `${apiUrl}/api/coach/schedule`,
-          {
-            headers: getAuthHeader(),
-            query: params,
-          }
-        )
-      )
-
-      if (response.success) {
-        schedule.value = {
-          classes: response.data.bookings,
-          availability: response.data.availability,
-        }
-        await setCache(cacheKey, response.data, CACHE_TTL.schedule)
-        return response.data
+      if (!data) {
+        data = await getCache<ScheduleResponse['data']>(cacheKey)
+        cached = true
       }
-      return null
-    } catch (error) {
-      if (!isRetryableError(error)) return null
-      const cached = await getCache<ScheduleResponse['data']>(cacheKey)
-      if (cached) {
-        schedule.value = {
-          classes: cached.bookings,
-          availability: cached.availability,
-        }
-        isOfflineData.value = true
-        return cached
-      }
-      schedule.value = null
-      return null
+      return data
     } finally {
-      loading.value = false
+      if (request === latestScheduleRequest) {
+        schedule.value = data ? { classes: data.bookings, availability: data.availability } : null
+        isOfflineData.value = cached && !!data
+        loading.value = false
+      }
     }
   }
 
@@ -349,6 +331,7 @@ export const useCoachClasses = () => {
   return {
     // State
     classes,
+    listError,
     schedule,
     loading,
     total,
@@ -365,5 +348,51 @@ export const useCoachClasses = () => {
     markAttendance,
     cancelClass,
     completeClass,
+  }
+}
+
+// Keep group pagination separate from the single-day personal training list.
+export function useCoachDay() {
+  const { classes: groups, fetchClasses, loading, total, listError } = useCoachClasses()
+  const pt = useCoachPt()
+  const personal = ref<CoachPtSession[]>([])
+  const ptLoading = ref(false)
+  const ptError = ref(false)
+  const filter = ref('')
+  let revision = 0
+
+  async function loadDay(date: string, status = '', more = false) {
+    const request = ++revision
+    filter.value = status
+    const groupRequest = fetchClasses({ date, status: status || undefined, limit: 20, offset: more ? groups.value.length : 0 })
+    if (more) return groupRequest
+    ptLoading.value = true
+    ptError.value = false
+    personal.value = []
+    try {
+      const rows = await pt.sessions(date, date)
+      if (request === revision) personal.value = rows
+    } catch {
+      if (request === revision) ptError.value = true
+    } finally {
+      if (request === revision) ptLoading.value = false
+    }
+    await groupRequest
+  }
+
+  const sessions = computed(() => [
+    ...groups.value.map(s => ({ ...s, students: s.bookings.map(b => b.member_name).join('、') || '尚無學員', path: '/classes/' + s.id })),
+    ...personal.value.map(s => ({
+      id: s.id, class_name: '一對一教練課', students: s.memberName, duration_minutes: 60,
+      scheduled_at: s.sessionDate + 'T' + s.startTime, status: s.status === 'BOOKED' ? 'SCHEDULED' : s.status,
+      path: '/schedule?date=' + s.sessionDate + '&pt=' + s.id,
+    })).filter(s => !filter.value || s.status === filter.value),
+  ].sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)))
+
+  return {
+    sessions, loadDay,
+    loadError: computed(() => [listError.value && '團課', ptError.value && '教練課'].filter(Boolean).join('、')),
+    loading: computed(() => loading.value || ptLoading.value),
+    total: computed(() => total.value + sessions.value.length - groups.value.length),
   }
 }

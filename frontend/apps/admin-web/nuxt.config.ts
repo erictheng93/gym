@@ -114,7 +114,10 @@ export default defineNuxtConfig({
 
   // Security headers for production
   routeRules: {
+    // Auth middleware runs in the browser. Only public pages have a stable SSR layout.
+    '/login': { ssr: true },
     '/**': {
+      ssr: false,
       headers: {
         'X-Frame-Options': 'DENY',
         'X-Content-Type-Options': 'nosniff',
