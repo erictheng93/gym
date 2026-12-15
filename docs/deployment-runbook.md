@@ -438,6 +438,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0039_commission
 # empty personal_leave_deduction counts as never charged, so recalculating it would charge the leave
 # a second time. The backfill reads what earlier payroll runs charged from the audit log. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0040_personal_leave_deduction.sql
+# Decision 96: adds promotion_records.applied_at and marks records already applied or due before
+# 2026-12-15 as handled without changing any employee. First run the review SELECT in the file's
+# header and hand the list to HR. Copy its NOTICE into the deployment record. Re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0041_promotion_applied_at.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

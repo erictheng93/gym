@@ -695,7 +695,10 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     { employeeId: coachLin.id, type: 'PROMOTION', fromJobTitleId: tCoach.id, toJobTitleId: tSenior.id, effectiveDate: '2026-10-01', newBaseSalary: '50000', reason: '學員續約率與滿意度表現優異。', createdBy: boss.id, createdAt: at('2026-09-18T10:00'), tenantId },
     { employeeId: coachHuang.id, type: 'TRANSFER', fromBranchId: hq.id, toBranchId: txg.id, fromJobTitleId: tCoach.id, toJobTitleId: tCoach.id, effectiveDate: '2026-09-01', newBaseSalary: '45000', reason: '台中店新增課程，調派支援開課。', createdBy: boss.id, createdAt: at('2026-08-15T10:00'), tenantId },
     { employeeId: front.id, type: 'PROMOTION', fromJobTitleId: tFront.id, toJobTitleId: tAmgr.id, effectiveDate: '2027-01-01', newBaseSalary: '42000', reason: '年度考核優良，2027 起晉升副店長。', createdBy: mgrTpe.id, createdAt: at('2026-12-01T15:00'), tenantId },
-  ].map(record => ({ ...record, appliedAt: record.effectiveDate <= new Date().toISOString().slice(0, 10) ? new Date() : null })));
+  ]);
+  // Seeded employees already hold their past promotions: the cron must leave those alone
+  await tx.execute(sql`update promotion_records set applied_at = now() where tenant_id = ${tenantId}
+    and effective_date <= (now() at time zone 'Asia/Taipei')::date`);
 
   // ---- revenue targets: previous + current month per branch ----
   const targetAmounts: Record<string, [number, number]> = { 'TPE-HQ': [420000, 450000], 'TXG-01': [200000, 220000], 'TNN-01': [140000, 150000], 'KHH-01': [170000, 180000], 'PIF-01': [95000, 100000] };
