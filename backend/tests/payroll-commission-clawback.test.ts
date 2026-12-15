@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { and, eq, sql } from 'drizzle-orm';
-import { db, contracts, employees, payments, ptSessions, salaryRecords } from '../src/db/index.js';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { db, auditLogs, contracts, employees, payments, ptSessions, salaryRecords } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, createAuthClient, getAuthToken,
-  TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID, TEST_EMPLOYEE_ID } from './helpers.js';
+  TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID } from './helpers.js';
 
 // Audit r12 numbers at 2.5 %: the current month and the two before it (the payroll window).
 const coach = TEST_COACH_EMPLOYEE_ID;
@@ -132,16 +132,70 @@ it('F8: keeps a manually entered commission even when it equals the calculation'
   expect(await generate(month)).toMatchObject({ commission: '75.00', calculatedCommission: '100.00' });
 });
 
+const hired: string[] = [];
+afterEach(async () => {
+  if (!hired.length) return;
+  await db.delete(salaryRecords).where(inArray(salaryRecords.employeeId, hired));
+  await db.delete(employees).where(inArray(employees.id, hired.splice(0)));
+});
+const hire = async (basicSalary: string | null) => {
+  const [row] = await db.insert(employees).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID,
+    employeeCode: crypto.randomUUID().slice(0, 10), fullName: 'Payroll', employmentType: 'FULL_TIME', hireDate: first + '-01',
+    basicSalary, createdAt: at(before + '-01') }).returning();
+  hired.push(row!.id);
+  return row!.id;
+};
+
 it('decision 85: pro-rates base salary in the resignation month and pays none after it', async () => {
   const days = (period: string) => new Date(Date.UTC(+period.slice(0, 4), +period.slice(5), 0)).getUTCDate();
-  await db.update(employees).set({ basicSalary: '30000', status: 'RESIGNED', resignDate: last + '-15' }).where(eq(employees.id, coach));
-  expect((await generate(first)).baseSalary).toBe('30000.00');
-  expect((await generate(last)).baseSalary).toBe(Math.round(30000 * 15 / days(last)).toFixed(2));
-  expect(await generate(month)).toBeUndefined();
+  const id = await hire('30000');
+  await db.update(employees).set({ status: 'RESIGNED', resignDate: last + '-15' }).where(eq(employees.id, id));
+  expect((await generate(first, id)).baseSalary).toBe('30000.00');
+  expect((await generate(last, id)).baseSalary).toBe(Math.round(30000 * 15 / days(last)).toFixed(2));
+  expect(await generate(month, id)).toBeUndefined();
   // Without resign_date, the day the status became RESIGNED (audit trail) counts
-  await db.update(employees).set({ resignDate: null }).where(eq(employees.id, coach));
+  await db.update(employees).set({ resignDate: null }).where(eq(employees.id, id));
   const today = Number(localToday().slice(8));
-  expect((await generate(month)).baseSalary).toBe(Math.round(30000 * today / days(month)).toFixed(2));
+  expect((await generate(month, id)).baseSalary).toBe(Math.round(30000 * today / days(month)).toFixed(2));
+});
+
+const setBase = (id: string, basicSalary: string) => db.update(employees).set({ basicSalary }).where(eq(employees.id, id));
+
+it('decision 95: a raise written after the month ended leaves that month at its old base', async () => {
+  const id = await hire('30000');
+  const slip = await generate(last, id);
+  expect(slip.baseSalary).toBe('30000.00');
+  await setBase(id, '35000');
+  expect(await generate(last, id)).toMatchObject({ baseSalary: '30000.00', netSalary: slip.netSalary });
+  expect((await approve(slip.id)).status).toBe(200);
+  expect((await generate(month, id)).baseSalary).toBe('35000.00');
+});
+
+it('decision 95: a month whose base was unset stays at zero after the base is set', async () => {
+  const id = await hire(null);
+  expect((await generate(last, id)).baseSalary).toBe('0.00');
+  await setBase(id, '30000');
+  expect((await generate(last, id)).baseSalary).toBe('0.00');
+  expect((await generate(month, id)).baseSalary).toBe('30000.00');
+});
+
+it('decision 95: takes the value at month end across several later changes and a change during the month', async () => {
+  const id = await hire('30000');
+  // audit_logs is append-only and stamped with clock_timestamp(): back-date the change made during last month by inserting its row
+  await db.insert(auditLogs).values({ tenantId: TEST_TENANT_ID, action: 'update', resourceType: 'employees', resourceId: id,
+    oldValues: { basic_salary: 25000 }, newValues: { basic_salary: 30000 }, createdAt: at(last + '-10') });
+  await setBase(id, '35000');
+  await setBase(id, '40000');
+  expect((await generate(first, id)).baseSalary).toBe('25000.00');
+  expect((await generate(last, id)).baseSalary).toBe('30000.00');
+  expect((await generate(month, id)).baseSalary).toBe('40000.00');
+});
+
+it('decision 95: pro-rates the resignation month on that month\'s base', async () => {
+  const id = await hire('30000');
+  await db.update(employees).set({ basicSalary: '60000', status: 'RESIGNED', resignDate: last + '-15' }).where(eq(employees.id, id));
+  const days = new Date(Date.UTC(+last.slice(0, 4), +last.slice(5), 0)).getUTCDate();
+  expect((await generate(last, id)).baseSalary).toBe(Math.round(30000 * 15 / days).toFixed(2));
 });
 
 it('never rewrites an approved or paid slip on recalculation, a later refund, a void or a lesson correction', async () => {

@@ -1,4 +1,4 @@
-import { baseSalaryFor, resignedOn } from '../services/payroll-base.js';
+import { baseSalaryFor, basicSalaryAt, resignedOn } from '../services/payroll-base.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
@@ -431,6 +431,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
   const employeeList = await exec
     .select({
       ...EMPLOYEE_GENERATE_SELECT,
+      basicSalary: basicSalaryAt(period),
       status: employees.status,
       resignedOn: sql<string | null>`to_char(${resignedOn}, 'YYYY-MM-DD')`,
       commissionStart: sql<string>`to_char(${startDate}, 'YYYY-MM-DD')`,
