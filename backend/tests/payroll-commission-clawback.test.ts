@@ -449,3 +449,16 @@ it('decision 94: approval waits for a concurrent void of an expired receipt befo
   expect((await approval).status).toBe(409);
   expect((await generate(first)).commission).toBe('0.00');
 });
+
+it('a pending slip gets its frozen rate back after the rate was turned off and on again (decision 80)', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(last + '-05') });
+  expect(await generate(last)).toMatchObject({ commissionPercent: '2.50', commission: '100.00' });
+  await setRate(0);
+  expect(await generate(last)).toMatchObject({ commissionPercent: '0.00', commission: '0.00' });
+  await setRate(10);
+  expect(await generate(last)).toMatchObject({ commissionPercent: '2.50', commission: '100.00' });
+  // A slip first calculated at rate 0 has nothing frozen and takes the current rate
+  await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(month + '-01') });
+  expect(await generate(month)).toMatchObject({ commissionPercent: '10.00', commission: '400.00' });
+});

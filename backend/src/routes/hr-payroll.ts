@@ -372,6 +372,13 @@ function commissionStartDate(tenantId: string, period: string, rates: PayrollRat
     and tenant_id=${tenantId} and period=${period}), ${current}::date)`;
 }
 
+/** A pending slip's frozen percent (decision 80). Rate 0 zeroes the stored one, so the audit trail keeps what it was. */
+function frozenPercent(slip: SQL) {
+  return sql`coalesce(nullif(${slip}.commission_percent, 0), (select (a.old_values->>'commission_percent')::numeric from audit_logs a
+    where a.resource_type='salary_records' and a.resource_id=${slip}.id and (a.old_values->>'commission_percent')::numeric > 0
+    order by a.created_at desc limit 1))`;
+}
+
 // An open posting can age out of the window. Closed months have already settled everything through that month.
 function lateMonth(col: SQL, tenantId: string, employee: SQL = sql`employees.id`) {
   return sql`(${col} < ${payrollWindow().first} and ${col} > coalesce((select max(period) from salary_records
@@ -435,9 +442,9 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
       status: employees.status,
       resignedOn: sql<string | null>`to_char(${resignedOn}, 'YYYY-MM-DD')`,
       commissionStart: sql<string>`to_char(${startDate}, 'YYYY-MM-DD')`,
-      // A pending slip keeps its stored percent (decision 80); one stored at 0 takes the rate again once it is set
-      commissionRate: sql<string>`case when ${rates.commissionPercent}::numeric = 0 then 0 else coalesce(nullif((select commission_percent
-        from salary_records where employee_id=employees.id and tenant_id=${tenantId} and period=${period}), 0), ${rates.commissionPercent}::numeric) end`,
+      // A pending slip keeps its percent (decision 80), also across the rate being turned off and on again
+      commissionRate: sql<string>`case when ${rates.commissionPercent}::numeric = 0 then 0 else coalesce((select ${frozenPercent(sql`s`)}
+        from salary_records s where s.employee_id=employees.id and s.tenant_id=${tenantId} and s.period=${period}), ${rates.commissionPercent}::numeric) end`,
       ptBonus: sql<number>`(select coalesce(sum(case j.code when 'SRCOACH' then ${rates.seniorCoachBonus}::int
           when 'COACH' then ${rates.coachBonus}::int else 0 end),0)
         from pt_sessions p join job_titles j on j.id=coalesce(
@@ -489,7 +496,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
               when original.status in ('APPROVED','PAID') then coalesce(original.commission_percent, 0)
               when applied.status in ('APPROVED','PAID') then coalesce(applied.commission_percent, 0)
               when ${rates.commissionPercent}::numeric = 0 then 0
-              else coalesce(nullif(original.commission_percent, 0), nullif(applied.commission_percent, 0), ${rates.commissionPercent}::numeric)
+              else coalesce(${frozenPercent(sql`original`)}, ${frozenPercent(sql`applied`)}, ${rates.commissionPercent}::numeric)
             end as rate,
             -- Never claw back what was not paid; what was paid stays owed if the start date later moves past it
             case when e.part is null and e.amount > 0 then ${cutoff}
