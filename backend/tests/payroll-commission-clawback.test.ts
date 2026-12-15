@@ -187,6 +187,45 @@ it('N6: rejects a start date after next month and keeps the start date a slip wa
 
 const setRate = async (commissionPercent: number) =>
   expect((await api.patch('/api/tenant/settings', { system: { payrollSettings: { commissionPercent } } })).status).toBe(200);
+const setStart = async (commissionStartDate: string) =>
+  expect((await api.patch('/api/tenant/settings', { system: { payrollSettings: { commissionStartDate } } })).status).toBe(200);
+
+// A receipt paid 50.00 on an approved slip, then the start date moves past it
+async function paidThenStartMoved() {
+  await configure(first + '-01');
+  await setRate(5);
+  const [receipt] = await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(last + '-05') }).returning();
+  const slip = await generate(last);
+  expect(slip.commission).toBe('50.00');
+  expect((await approve(slip.id)).status).toBe(200);
+  await setStart(month + '-01');
+  return receipt.id;
+}
+
+it('claws back a refund of a paid receipt after the start date moved past it', async () => {
+  await paidThenStartMoved();
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '1000', paymentDate: at(month + '-02') });
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '50.00' });
+});
+
+it('claws back a refund dated before the moved start date of a paid receipt', async () => {
+  await paidThenStartMoved();
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '400', paymentDate: at(last + '-28') });
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '20.00' });
+});
+
+it('claws back a void of a paid receipt after the start date moved past it', async () => {
+  const id = await paidThenStartMoved();
+  await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, id));
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '50.00' });
+});
+
+it('records a resigned seller\'s refund of a paid receipt after the start date moved past it', async () => {
+  await paidThenStartMoved();
+  await db.update(employees).set({ status: 'RESIGNED', basicSalary: '30000', resignDate: last + '-20' }).where(eq(employees.id, coach));
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '1000', paymentDate: at(month + '-02') });
+  expect(await generate(month)).toMatchObject({ baseSalary: '0.00', commission: '0.00', commissionCarry: '50.00', netSalary: '0.00' });
+});
 
 it('F3: claws a refund back at the rate its receipt was paid at, whichever way the rate moved', async () => {
   for (const [paidAt, nowAt, paid] of [[2.5, 10, '100.00'], [10, 2.5, '400.00']] as const) {
