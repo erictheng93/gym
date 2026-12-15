@@ -1,5 +1,5 @@
 import { recordExport } from '../services/audit-context.js';
-import { cancelFutureGroupBookings } from '../services/booking.js';
+import { cancelFutureGroupBookings, lockGroupBookingSessions } from '../services/booking.js';
 import { lockMemberBookings } from '../services/booking-reservations.js';
 import { NEW_MEMBER_STATUS, MANUAL_ACTIVATION_ERROR } from '../services/member-status.js';
 import { nextMemberCode } from '../services/member-code.js';
@@ -362,7 +362,11 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
   const branchCondition = branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds);
   const [updatedMember] = await db.transaction(async tx => {
     if (data.phone !== undefined || data.status !== undefined) {
-      if (data.status !== undefined) await lockMemberBookings(tx, id);
+      if (data.status !== undefined) {
+        await lockMemberBookings(tx, id);
+        // Lifting a restriction can also resolve to EXPIRED without an active contract.
+        if (!restrictedStatus(data.status)) await lockGroupBookingSessions(tx, { tenantId, memberId: id });
+      }
       const [own] = await tx.select({ status: members.status }).from(members)
         .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition)).limit(1).for('update');
       if (!own) return [];
