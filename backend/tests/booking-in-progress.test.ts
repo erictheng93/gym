@@ -8,21 +8,18 @@ import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, coachRe
 
 let token: string;
 let coachToken: string;
-let classId: string;
+const classIds: string[] = [];
 const contractIds: string[] = [];
 
 beforeAll(async () => {
   await createCoachTestFixtures();
   [token, coachToken] = [await getAuthToken(), await getCoachToken()];
-  const [course] = await db.insert(classes).values({ name: '進行中', maxCapacity: 10, branchId: TEST_BRANCH_ID,
-    instructorId: TEST_COACH_EMPLOYEE_ID }).returning();
-  classId = course.id;
 });
 afterAll(async () => {
-  const sessions = db.select({ id: classSessions.id }).from(classSessions).where(eq(classSessions.classId, classId));
+  const sessions = db.select({ id: classSessions.id }).from(classSessions).where(inArray(classSessions.classId, classIds));
   await db.delete(bookings).where(inArray(bookings.sessionId, sessions));
-  await db.delete(classSessions).where(eq(classSessions.classId, classId));
-  await db.delete(classes).where(eq(classes.id, classId));
+  await db.delete(classSessions).where(inArray(classSessions.classId, classIds));
+  await db.delete(classes).where(inArray(classes.id, classIds));
   await db.delete(ptSessions).where(inArray(ptSessions.contractId, contractIds));
   await db.delete(contractLogs).where(inArray(contractLogs.contractId, contractIds));
   await db.delete(contracts).where(inArray(contracts.id, contractIds));
@@ -54,7 +51,12 @@ async function contract(values: Partial<typeof contracts.$inferInsert> = {}) {
 async function booking(contractId: string, fromMinutes: number, toMinutes: number, values: Partial<typeof bookings.$inferInsert> = {},
   sessionDate?: string, times?: [string, string]) {
   const [date, startTime, endTime] = span(fromMinutes, toMinutes);
-  const [session] = await db.insert(classSessions).values({ classId, branchId: TEST_BRANCH_ID, instructorId: TEST_COACH_EMPLOYEE_ID,
+  // Before 00:44 several running sessions are clipped to 00:00. Give each
+  // scenario its own class so their (class, branch, date, start) keys stay distinct.
+  const [course] = await db.insert(classes).values({ name: '進行中', maxCapacity: 10, branchId: TEST_BRANCH_ID,
+    instructorId: TEST_COACH_EMPLOYEE_ID }).returning();
+  classIds.push(course.id);
+  const [session] = await db.insert(classSessions).values({ classId: course.id, branchId: TEST_BRANCH_ID, instructorId: TEST_COACH_EMPLOYEE_ID,
     sessionDate: sessionDate ?? date, startTime: times?.[0] ?? startTime, endTime: times?.[1] ?? endTime,
     maxCapacity: 10, currentCount: 1 }).returning();
   const [row] = await db.insert(bookings).values({ sessionId: session.id, memberId: TEST_MEMBER_ID, contractId,
@@ -127,9 +129,10 @@ it('decision 91: a member who expired during a class in progress can still be ma
   const staffMark = (id: string) => authRequest('/api/bookings/' + id + '/attend', { token, method: 'POST', body: JSON.stringify({ attended: true }) });
   const coachMark = (id: string) => coachRequest('/api/coach/classes/' + id + '/attendance', {
     token: coachToken, method: 'POST', body: JSON.stringify({ attended: true }) });
+  // Exercise the shared start time that midnight clipping produces, even during daytime CI.
   const byStaff = await booking(current.id, -40, 20);
-  const byCoach = await booking(current.id, -41, 20);
-  const byScan = await booking(current.id, -42, 20);
+  const byCoach = await booking(current.id, -40, 20);
+  const byScan = await booking(current.id, -40, 20);
   const notStarted = await booking(current.id, 25, 85);
   const suspended = await booking(current.id, -43, 20);
   const cancelledContract = await contract({ status: 'CANCELLED' });
