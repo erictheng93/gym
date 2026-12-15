@@ -1681,6 +1681,7 @@ export const salaryRecords = pgTable('salary_records', {
   netSalary: decimal('net_salary', { precision: 12, scale: 2 }).notNull(),
   hourlyRate: decimal('hourly_rate', { precision: 8, scale: 2 }),
   workDays: integer('work_days').default(0),
+  personalLeaveDeduction: decimal('personal_leave_deduction', { precision: 12, scale: 2 }),
   leaveDays: jsonb('leave_days'), // { annual: 2, sick: 1, ... }
   notes: text('notes'),
   status: varchar('status', { length: 20 }).default('PENDING').$type<typeof SALARY_STATUS[number]>(),

@@ -40,10 +40,8 @@ function personalLeaveDeduction(baseSalary: number, leaveDays: Record<string, nu
   return Math.round(baseSalary * (leaveDays?.personal ?? 0) / PERSONAL_LEAVE_DAILY_DIVISOR);
 }
 
-// Round each cumulative amount before subtracting, so repeated runs match a single run.
-const divisor = sql.raw(String(PERSONAL_LEAVE_DAILY_DIVISOR));
-const personalLeaveDeltaSql = sql`round(coalesce((excluded.leave_days->>'personal')::numeric, 0) * excluded.base_salary / ${divisor})
-  - round(coalesce((${salaryRecords.leaveDays}->>'personal')::numeric, 0) * ${salaryRecords.baseSalary} / ${divisor})`;
+// Compare rounded totals. Older slips may have recorded days without charging them.
+const personalLeaveDeltaSql = sql`excluded.personal_leave_deduction - coalesce(${salaryRecords.personalLeaveDeduction}, 0)`;
 
 function payrollWindow() {
   const today = localToday();
@@ -523,6 +521,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
     const commissionCarry = Math.max(0, -cents) / 100;
     return {
       employeeId: emp.id, branchId: emp.branchId, tenantId, period,
+      personalLeaveDeduction: deduction.toFixed(2),
       baseSalary: base.toFixed(2), deductions: deduction.toFixed(2), netSalary: (base + bonus + commission - deduction).toFixed(2),
       commission: commission.toFixed(2), bonus: bonus.toFixed(2), commissionCarry: commissionCarry.toFixed(2),
       commissionPercent: emp.commissionRate,
@@ -604,7 +603,7 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
       set: {
         overtimeHours: sql`excluded.overtime_hours`, workDays: sql`excluded.work_days`,
         leaveDays: sql`excluded.leave_days`, updatedAt: new Date(), baseSalary: sql`excluded.base_salary`,
-        // Leave approved since the last run: shift only the personal-leave part, keeping manual adjustments
+        personalLeaveDeduction: sql`excluded.personal_leave_deduction`,
         deductions: sql`${salaryRecords.deductions} + ${personalLeaveDeltaSql}`,
         commissionPercent: sql`excluded.commission_percent`, commissionStartDate: sql`excluded.commission_start_date`,
         bonus, commission, commissionCarry: sql`excluded.commission_carry`,
