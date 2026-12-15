@@ -3,7 +3,7 @@ import { getSystemSettings } from '../services/system-settings.js';
 import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
-import { invalidateAuthChecks } from '../services/auth-cache.js';
+import { applyDuePromotions } from '../services/promotions.js';
 import { addMonths, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -1084,17 +1084,8 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
     })
     .returning(PROMOTION_RECORD_RETURNING));
 
-  // Update employee if changes are effective today or earlier
-  const today = localToday();
-  if (data.effective_date <= today) {
-    const updates: Record<string, unknown> = { updatedAt: new Date() };
-    if (data.to_job_title_id) updates.jobTitleId = data.to_job_title_id;
-    if (data.to_branch_id) updates.branchId = data.to_branch_id;
-    if (data.new_base_salary != null) updates.basicSalary = data.new_base_salary.toString();
-
-    await db.transaction(async tx => tx.update(employees).set(updates).where(eq(employees.id, data.employee_id)));
-    if (data.to_job_title_id) await invalidateAuthChecks();
-  }
+  // Future-dated records are applied by the daily promotions cron (decision 96)
+  if (data.effective_date <= localToday()) await applyDuePromotions(data.employee_id);
 
   return c.json({ success: true, data: record });
 });

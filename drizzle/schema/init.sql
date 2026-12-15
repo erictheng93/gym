@@ -893,7 +893,8 @@ CREATE TABLE "promotion_records" (
 	"reason" text,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now(),
-	"tenant_id" uuid
+	"tenant_id" uuid,
+	"applied_at" timestamp with time zone
 );
 
 CREATE TABLE "pt_sessions" (

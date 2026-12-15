@@ -10,6 +10,7 @@ import { closeOverduePtSessions } from './pt-attendance.js';
 import { closeOverdueClasses } from './class-attendance.js';
 import { runMemberReminders } from './reminders.js';
 import { runRFMSegmentation } from './rfm.js';
+import { runPromotionApply } from './promotions.js';
 
 // Leader connections stay independent of the pool used for the job itself.
 const leaders = postgres(connectionString, { max: 5, idle_timeout: 30 });
@@ -49,9 +50,11 @@ export function initCronJobs() {
   schedule('pt-attendance', '*/10 * * * *', closeOverduePtSessions);
   schedule('class-attendance', '* * * * *', closeOverdueClasses);
   schedule('cleanup', '0 * * * *', runHourlyCleanup);
+  schedule('promotions', '5 0 * * *', runPromotionApply);
 
   console.log('[Cron] Scheduled jobs initialized');
   console.log('[Cron] Schedule:');
+  console.log('[Cron]   - 00:05 Daily: Apply due promotion records');
   console.log('[Cron]   - 03:00 Daily: Billing tasks');
   console.log('[Cron]   - 04:00 Daily: Analytics snapshot');
   console.log('[Cron]   - 05:00 Sunday: RFM segmentation');
