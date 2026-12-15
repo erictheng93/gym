@@ -211,23 +211,24 @@ describe('useEmployees', () => {
   })
 
   describe('deleteEmployee', () => {
-    it('成功時返回 true', async () => {
-      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, message: '員工已封存' })
+    it('成功時返回多付底薪清單', async () => {
+      const overpaidSalaries = [{ period: '2026-10', status: 'PAID', baseSalary: 30000, expectedBaseSalary: 0 }]
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, overpaidSalaries, message: '員工已封存' })
 
       const { deleteEmployee } = useEmployees()
       const result = await deleteEmployee('emp-1')
 
-      expect(result).toBe(true)
+      expect(result).toEqual(overpaidSalaries)
       expect(lastCall()).toEqual(['/employees/emp-1', { method: 'DELETE' }])
     })
 
-    it('後端回 403 時返回 false，並把後端的訊息交給 handleError', async () => {
+    it('後端回 403 時返回 null，並把後端的訊息交給 handleError', async () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('權限不足'))
 
       const { deleteEmployee } = useEmployees()
       const result = await deleteEmployee('emp-1')
 
-      expect(result).toBe(false)
+      expect(result).toBe(null)
       expect(mockHandleError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({
         customMessage: '權限不足'
       }))

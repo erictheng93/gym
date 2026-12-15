@@ -13,6 +13,8 @@ const employmentTypeOptions = [
 </script>
 
 <script setup lang="ts">
+import OverpaidSalariesDialog from '~/components/OverpaidSalariesDialog.vue'
+import type { OverpaidSalary } from '~/composables/useEmployees'
 import { PAYROLL_READ_ROLES } from '~/composables/hr/useHrAccess'
 import { validateUUIDParam } from '~/utils/validation'
 import { PERMISSION_MODULES, createEmptyPermissions, editablePermissions } from '~/constants/permissions'
@@ -30,6 +32,7 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
+const overpaid = ref<OverpaidSalary[]>([])
 const { getEmployee, updateEmployee } = useEmployees()
 const { branches, fetchBranches } = useBranches()
 const { jobTitles, fetchJobTitles, getJobTitle } = useJobTitles()
@@ -277,6 +280,10 @@ const handleSubmit = async () => {
       errors.value.submit = '更新員工失敗，請稍後再試'
       return
     }
+    if (updated.overpaidSalaries?.length) {
+      overpaid.value = updated.overpaidSalaries
+      return
+    }
     useToast().success(MESSAGES.SUCCESS.EMPLOYEE_UPDATED)
     router.push(`/hr/employees/${employeeId.value}`)
   } finally {
@@ -499,6 +506,7 @@ const handleSubmit = async () => {
         </div>
       </form>
     </div>
+    <OverpaidSalariesDialog :slips="overpaid" @acknowledge="router.push(`/hr/employees/${employeeId}`)" />
   </div>
 </template>
 
