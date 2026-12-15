@@ -1,3 +1,4 @@
+import { baseSalaryFor, resignedOn } from '../services/payroll-base.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
@@ -373,21 +374,6 @@ function commissionStartDate(tenantId: string, period: string, rates: PayrollRat
     and tenant_id=${tenantId} and period=${period}), ${current}::date)`;
 }
 
-// resign_date when HR filled it in, otherwise the day the status became RESIGNED
-const resignedOn = sql`coalesce(employees.resign_date, (select (a.created_at at time zone 'Asia/Taipei')::date from audit_logs a
-  where a.resource_type='employees' and a.resource_id=employees.id and a.new_values->>'status'='RESIGNED'
-  order by a.created_at desc limit 1))`;
-
-/** Decision 85: the resignation month pays the calendar days employed; later months pay no base */
-function baseSalaryFor(emp: { status: string | null; basicSalary: string | null; resignedOn: string | null }, period: string) {
-  const full = Number(emp.basicSalary ?? 0);
-  if (emp.status !== 'RESIGNED') return full;
-  if (!emp.resignedOn || emp.resignedOn < period + '-01') return 0;
-  if (emp.resignedOn.slice(0, 7) > period) return full;
-  const [year, month] = period.split('-').map(Number);
-  return Math.round(full * Number(emp.resignedOn.slice(8)) / new Date(Date.UTC(year, month, 0)).getUTCDate());
-}
-
 /** Commission posted to `period` for the employee: a receipt (while the rate is set), a void or a claw-back */
 function commissionActivity(tenantId: string, period: string, rates: PayrollRates) {
   const cutoff = sql`(${commissionStartDate(tenantId, period, rates)}::timestamp at time zone 'Asia/Taipei')`;
@@ -720,7 +706,7 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
     const slips = await tx.select({
       id: salaryRecords.id, employeeId: salaryRecords.employeeId, period: salaryRecords.period,
       calculatedCommission: salaryRecords.calculatedCommission, calculatedBonus: salaryRecords.calculatedBonus,
-      commissionCarry: salaryRecords.commissionCarry,
+      baseSalary: salaryRecords.baseSalary, commissionCarry: salaryRecords.commissionCarry,
     }).from(salaryRecords).where(filter).orderBy(salaryRecords.period).for('update');
     const rates = (await getSystemSettings(tenantId)).payrollSettings;
     const approved: { id: string }[] = [];
@@ -738,6 +724,10 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
         ? await calculateSalaries(tx, tenantId, slip.period, rates, eq(employees.id, slip.employeeId)) : [];
       if (row && row.calculatedCommission === slip.calculatedCommission
         && row.calculatedBonus === slip.calculatedBonus && row.commissionCarry === slip.commissionCarry) {
+        if (row.baseSalary !== slip.baseSalary) {
+          skipped.push({ ...slip, reason: '底薪或離職日有變動，請先重新計算再核准' });
+          continue;
+        }
         approved.push(...await tx.update(salaryRecords).set({
           status: 'APPROVED', approvedBy: user.employeeId, approvedByUserId: user.id, approvedAt: new Date(), updatedAt: new Date(),
         }).where(and(eq(salaryRecords.id, slip.id), filter)).returning(SALARY_RECORD_ID_SELECT));

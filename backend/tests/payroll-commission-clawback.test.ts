@@ -226,3 +226,14 @@ it('F4: records a resigned seller\'s later refund on a slip as carry', async () 
   await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '2000', paymentDate: at(month + '-02') });
   expect(await generate(month)).toMatchObject({ baseSalary: '0.00', commission: '0.00', commissionCarry: '50.00', netSalary: '0.00' });
 });
+
+it('decision 93: a pending slip takes the new resign date on recalculation and cannot be approved before it', async () => {
+  await db.update(employees).set({ basicSalary: '30000' }).where(eq(employees.id, coach));
+  const slip = await generate(month);
+  await db.update(employees).set({ status: 'RESIGNED', resignDate: last + '-15' }).where(eq(employees.id, coach));
+  const res = await api.post(`/api/payroll/salary-records/${slip.id}/approve`, {});
+  expect(res.status).toBe(409);
+  expect((await res.json()).error).toBe('底薪或離職日有變動，請先重新計算再核准');
+  expect((await generate(month)).baseSalary).toBe('0.00');
+  expect((await api.post(`/api/payroll/salary-records/${slip.id}/approve`, {})).status).toBe(200);
+});

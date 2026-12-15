@@ -457,7 +457,7 @@ describe('HR attendance, shifts and payroll roles', () => {
       const subjects = [TEST_EMPLOYEE_ID, OTHER_EMPLOYEE_ID];
       const salaries = await db.insert(salaryRecords).values(subjects.map(employeeId => ({
         employeeId, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, period: localToday().slice(0, 7),
-        baseSalary: '20000', netSalary: '20000',
+        baseSalary: '0', netSalary: '0',
       }))).returning();
       const reviews = await db.insert(performanceReviews).values(subjects.map(employeeId => ({
         employeeId, reviewPeriod: '2098-Q3', tenantId: TEST_TENANT_ID, status: 'SUBMITTED' as const,
@@ -625,7 +625,7 @@ describe('HR attendance, shifts and payroll roles', () => {
 
     it('records the manager approving their own and branch salaries individually or in a batch, then paying', async () => {
       const salary = (employeeId: string, branchId: string, tenantId: string) => ({
-        employeeId, branchId, tenantId, period: localToday().slice(0, 7), baseSalary: '30000', netSalary: '30000',
+        employeeId, branchId, tenantId, period: localToday().slice(0, 7), baseSalary: '0', netSalary: '0',
       });
       const [own, other, foreign] = await db.insert(salaryRecords).values([
         salary(TEST_EMPLOYEE_ID, TEST_BRANCH_ID, TEST_TENANT_ID), salary(OTHER_EMPLOYEE_ID, TEST_BRANCH_ID, TEST_TENANT_ID),
