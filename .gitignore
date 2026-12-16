@@ -62,3 +62,6 @@ cookie*.txt
 
 # Cloudflare wrangler local state (created by builds)
 .wrangler/
+
+# Local database dumps (never commit)
+/db/
