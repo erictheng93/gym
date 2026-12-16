@@ -1,6 +1,6 @@
 import { recordAuditEvent } from '../services/audit-context.js';
-import { and, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or } from 'drizzle-orm';
-import { coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
+import { and, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { classSessions, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
   jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
 import { hasGroupOverlap, isTeachingClass, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
@@ -35,6 +35,13 @@ async function availableStarts(tx: Reader, { coachId, tenantId, from, to, now = 
   const busy = omitBookings ? [] : await tx.select({ date: ptSessions.sessionDate, start: ptSessions.startTime, end: ptSessions.endTime })
     .from(ptSessions).where(and(eq(ptSessions.coachId, coachId), eq(ptSessions.tenantId, tenantId), ne(ptSessions.status, 'CANCELLED'),
       gte(ptSessions.sessionDate, from), lte(ptSessions.sessionDate, to)));
+  // Group classes the coach teaches, as 'YYYY-MM-DD HH:MM' spans; one from the day before may cross midnight.
+  const stamp = (at: unknown) => sql<string>`to_char(${at}, 'YYYY-MM-DD HH24:MI')`;
+  const teaching = omitBookings ? [] : await tx.select({ start: stamp(sql`${classSessions.sessionDate} + ${classSessions.startTime}`),
+    end: stamp(sql`${classSessions.sessionDate} + ${classSessions.endTime}
+      + CASE WHEN ${classSessions.endTime} < ${classSessions.startTime} THEN interval '1 day' ELSE interval '0' END`) })
+    .from(classSessions).where(and(eq(classSessions.instructorId, coachId), eq(classSessions.sessionStatus, 'SCHEDULED'),
+      gte(classSessions.sessionDate, addDays(from, -1)), lte(classSessions.sessionDate, to)));
   const slots: { date: string; startTime: string }[] = [];
   for (const date of eachDay(from, to)) {
     if (daysOff.some(off => off.date === date)) continue;
@@ -46,6 +53,7 @@ async function availableStarts(tx: Reader, { coachId, tenantId, from, to, now = 
         const until = localTime(date, startTime) - now.getTime();
         if (until <= 0 || until > advanceBookingDays * 86_400_000) continue;
         if (occupied.some(b => start < minutes(b.end) && minutes(b.start) < start + 60)) continue;
+        if (teaching.some(c => c.start < `${date} ${clock(start + 60)}` && `${date} ${startTime}` < c.end)) continue;
         slots.push({ date, startTime });
       }
     }

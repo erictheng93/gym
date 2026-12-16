@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, bookings, classSessions, coachAvailability, coachTimeOff, contracts, notifications, ptSessions } from '../src/db/index.js';
 import { createBooking } from '../src/services/booking.js';
-import { bookPtSession } from '../src/services/personal-training.js';
+import { bookPtSession, openSlots } from '../src/services/personal-training.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { coachRequest, cleanupCoachTestFixtures, createCoachTestFixtures, getCoachToken, TEST_BOOKING_ID, TEST_BRANCH_ID,
   TEST_COACH_EMPLOYEE_ID, TEST_COACH_SESSION_ID, TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_MEMBER_ID, TEST_SESSION_ID,
@@ -87,4 +87,16 @@ it('notifies only sessions that fall out of narrowed weekly hours', async () => 
   const notices = await changeNotices();
   expect(notices).toHaveLength(2);
   expect(notices.every(n => n.referenceId === dropped.id)).toBe(true);
+});
+
+it('does not offer slots over a group class the coach teaches, including one that crosses midnight', async () => {
+  const starts = async () => (await openSlots(db, { ...context, from: day, to: day, now })).map(slot => slot.startTime);
+  await db.update(classSessions).set({ sessionDate: day, startTime: '09:30', endTime: '10:30' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+  expect(await starts()).toEqual(expect.arrayContaining(['08:30', '10:30']));
+  expect(await starts()).not.toEqual(expect.arrayContaining(['09:00']));
+  expect(await starts()).not.toEqual(expect.arrayContaining(['10:00']));
+  await db.update(classSessions).set({ sessionDate: today, startTime: '23:30', endTime: '00:30' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+  expect((await starts()).slice(0, 2)).toEqual(['00:30', '01:00']);
+  await db.update(classSessions).set({ sessionStatus: 'CANCELLED' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+  expect((await starts())[0]).toBe('00:00');
 });
