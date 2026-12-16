@@ -223,6 +223,10 @@ jobs:
       - name: Install Playwright browser
         working-directory: frontend
         run: |
+          # Playwright only needs Ubuntu packages. An intermittent Microsoft feed 403 blocks apt update.
+          sudo find /etc/apt/sources.list.d -type f \
+            \( -name '*.list' -o -name '*.sources' \) \
+            -exec grep -qF 'packages.microsoft.com/ubuntu/' {} \; -exec mv {} {}.disabled \;
           if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
             bunx playwright install-deps chromium
           else
