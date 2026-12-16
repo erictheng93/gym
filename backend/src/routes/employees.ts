@@ -1,6 +1,6 @@
 import { overpaidSalaries } from '../services/payroll-base.js';
 import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
-import { salaryLevelCap } from '../services/salary-visibility.js';
+import { HR_READ_ROLES, payrollScope, salaryLevelCap } from '../services/salary-visibility.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { localToday } from '../utils/report-dates.js';
@@ -149,6 +149,7 @@ const EMPLOYEE_ATTENDANCE_SELECT = {
 };
 
 const EMPLOYEE_RESIGNED_RETURNING = {
+  status: employees.status,
   id: employees.id,
   userId: employees.userId,
   resignDate: employees.resignDate,
@@ -432,12 +433,12 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
 
   if (data.status !== undefined || data.jobTitleId !== undefined) await invalidateAuthChecks();
   const visible = canSeeSalary(user, id);
-  const slips = updatedEmployee.status === 'RESIGNED'
+  const slips = HR_READ_ROLES.includes(user.role) && updatedEmployee.status === 'RESIGNED'
     && (current.status !== updatedEmployee.status || current.resignDate !== updatedEmployee.resignDate)
-    ? await overpaidSalaries(db, id) : [];
+    ? await overpaidSalaries(db, id, c.get('tenantId')!, await payrollScope(user, branchIds)) : [];
   return c.json({ success: true, data: {
     ...updatedEmployee, basicSalary: visible ? updatedEmployee.basicSalary : null,
-    overpaidSalaries: visible ? slips : slips.map(({ period, status }) => ({ period, status, baseSalary: null, expectedBaseSalary: null })),
+    overpaidSalaries: slips,
   } });
 });
 
@@ -472,7 +473,9 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
     }
 
     await tx.update(employees).set({ status: 'RESIGNED', resignDate: employee.resignDate ?? localToday(), updatedAt: new Date() }).where(target);
-    return c.json({ success: true, message: '員工已封存', overpaidSalaries: await overpaidSalaries(tx, id) });
+    const slips = employee.status !== 'RESIGNED' && HR_READ_ROLES.includes(actor.role)
+      ? await overpaidSalaries(tx, id, tenantId, await payrollScope(actor, branchIds)) : [];
+    return c.json({ success: true, message: '員工已封存', overpaidSalaries: slips });
   });
   if (result.status === 200) await invalidateAuthChecks();
   return result;

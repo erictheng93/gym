@@ -1670,6 +1670,7 @@ export const salaryRecords = pgTable('salary_records', {
   overtimePay: decimal('overtime_pay', { precision: 12, scale: 2 }).default('0'),
   calculatedBonus: decimal('calculated_bonus', { precision: 12, scale: 2 }),
   calculatedCommission: decimal('calculated_commission', { precision: 12, scale: 2 }),
+  // This slip's monthly rate. Late receipts use the rate from their original month.
   commissionPercent: decimal('commission_percent', { precision: 5, scale: 2 }),
   commissionStartDate: date('commission_start_date'),
   // Amounts a manager set by hand ('commission', 'bonus'): recalculation keeps them

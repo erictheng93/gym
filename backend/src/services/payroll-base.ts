@@ -27,16 +27,16 @@ export function baseSalaryFor(emp: { status: string | null; basicSalary: string 
   return Math.round(full * Number(emp.resignedOn.slice(8)) / new Date(Date.UTC(year, month, 0)).getUTCDate());
 }
 
-export async function overpaidSalaries(exec: typeof db | DbTransaction, employeeId: string) {
+export async function overpaidSalaries(exec: typeof db | DbTransaction, employeeId: string, tenantId: string, scope: SQL) {
   const [emp] = await exec.select({
-    status: employees.status, basicSalary: employees.basicSalary, tenantId: employees.tenantId,
+    status: employees.status, basicSalary: employees.basicSalary,
     resignedOn: sql<string | null>`to_char(${resignedOn}, 'YYYY-MM-DD')`,
   }).from(employees).where(eq(employees.id, employeeId));
-  if (emp?.status !== 'RESIGNED' || !emp.tenantId || !emp.resignedOn) return [];
+  if (emp?.status !== 'RESIGNED' || !emp.resignedOn) return [];
 
   const slips = await exec.select({
     period: salaryRecords.period, status: sql<'APPROVED' | 'PAID'>`${salaryRecords.status}`, baseSalary: salaryRecords.baseSalary,
-  }).from(salaryRecords).where(and(eq(salaryRecords.employeeId, employeeId), eq(salaryRecords.tenantId, emp.tenantId),
+  }).from(salaryRecords).where(and(eq(salaryRecords.employeeId, employeeId), eq(salaryRecords.tenantId, tenantId), scope,
     gte(salaryRecords.period, emp.resignedOn.slice(0, 7)), inArray(salaryRecords.status, ['APPROVED', 'PAID']))).orderBy(salaryRecords.period);
   const bases = slips.length ? await exec.select(Object.fromEntries(slips.map(({ period }) => [period, basicSalaryAt(period)])))
     .from(employees).where(eq(employees.id, employeeId)) : [{}];

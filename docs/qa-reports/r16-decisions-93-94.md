@@ -94,3 +94,10 @@ Browser rendering of OverpaidSalariesDialog and the edit/detail pages; a second 
 
 ## Cleanup
 Server (pids 51521, 51523, 60590 of the second start, and the first start's tree) stopped by pid; port 8451 no longer answers. Databases `gym_r16` and `gym_r16_t` dropped (0 left); existing databases untouched. The repository working directory was not modified.
+
+## 2026-12-16 follow-up
+
+- F1 / F2 修正。離職追回清單沿用薪資頁的角色、分店及職級限制。可辦離職的副店長和只管新分店的店長都看不到舊分店的薪資單，同租戶的 admin 可見。
+- F5 不適用，尚未啟用。舊版觸發器留下的卡帳僅以 SQL 模擬，現階段無須回填。若啟用前匯入舊收款，再檢查並一次性回填受影響的期別。
+- F6 語意已註明。薪資單的 `commission_percent` 是當月費率，逾期併入的收款沿用原月份費率。計算及 API 不變。
+- F7 修正。員工缺少 `tenant_id` 時以請求的租戶查詢薪資單。重複封存已離職員工時回傳空清單。

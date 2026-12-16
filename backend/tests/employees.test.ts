@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { db, users, employees, jobTitles, salaryRecords } from '../src/db/index.js';
+import { db, users, employees, jobTitles, salaryRecords, branches } from '../src/db/index.js';
 import { eq } from 'drizzle-orm';
 import { hash } from '@node-rs/argon2';
 import {
@@ -15,6 +15,7 @@ import {
   TEST_EMPLOYEE_B_ID,
   TEST_BRANCH_B_ID,
 } from './helpers.js';
+import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
 
 describe('Employees API', () => {
@@ -426,21 +427,58 @@ describe('Employees API', () => {
       expect((await (await resign(await employee(), localToday())).json()).data.overpaidSalaries).toEqual([]);
     });
 
-    it('hides amounts from a vice manager', async () => {
+    const juniorEmployee = async () => {
       const id = await employee();
-      const [title] = await db.insert(jobTitles).values({ name: 'Junior', code: 'JR', level: 1, tenantId: TEST_TENANT_ID }).returning();
+      const [title] = await db.insert(jobTitles).values({ name: 'Junior', code: crypto.randomUUID().slice(0, 8), level: 1, tenantId: TEST_TENANT_ID }).returning();
       await db.update(jobTitles).set({ level: 2 }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
       await db.update(employees).set({ jobTitleId: title.id }).where(eq(employees.id, id));
+      return id;
+    };
+
+    it('hides the entire list from a vice manager allowed to resign the employee', async () => {
+      const id = await juniorEmployee();
       await db.insert(salaryRecords).values(slip(id, last, 'PAID'));
       await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, TEST_USER_ID));
       try {
         const res = await resign(id);
         expect(res.status).toBe(200);
-        expect((await res.json()).data.overpaidSalaries).toEqual([
-          { period: last, status: 'PAID', baseSalary: null, expectedBaseSalary: null },
-        ]);
+        expect((await res.json()).data.overpaidSalaries).toEqual([]);
       } finally {
         await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
+    });
+
+    it('only shows a transferred employee’s old branch slip to the tenant admin, not the new manager', async () => {
+      const id = await juniorEmployee();
+      const [oldBranch] = await db.insert(branches).values({
+        name: 'Previous branch', code: 'PREV', tenantId: TEST_TENANT_ID, status: 'published',
+      }).returning();
+      invalidateTenantBranchesCache(TEST_TENANT_ID);
+      await db.update(employees).set({ branchId: oldBranch.id }).where(eq(employees.id, id));
+      await db.insert(salaryRecords).values({ ...slip(id, last, 'APPROVED'), branchId: oldBranch.id });
+      await db.update(employees).set({ branchId: TEST_BRANCH_ID }).where(eq(employees.id, id));
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        const res = await resign(id);
+        expect(res.status).toBe(200);
+        expect((await res.json()).data.overpaidSalaries).toEqual([]);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
+      const admin = await resign(id, first + '-16');
+      expect((await admin.json()).data.overpaidSalaries).toEqual([
+        { period: last, status: 'APPROVED', baseSalary: 30000, expectedBaseSalary: 0 },
+      ]);
+    });
+
+    it('uses the caller tenant for employees without a tenant id', async () => {
+      const id = await employee();
+      await db.update(employees).set({ tenantId: null }).where(eq(employees.id, id));
+      try {
+        await db.insert(salaryRecords).values(slip(id, last, 'PAID'));
+        expect((await (await resign(id)).json()).data.overpaidSalaries).toHaveLength(1);
+      } finally {
+        await db.update(employees).set({ tenantId: TEST_TENANT_ID }).where(eq(employees.id, id));
       }
     });
 
@@ -449,6 +487,9 @@ describe('Employees API', () => {
       await db.insert(salaryRecords).values({ ...slip(id, month, 'APPROVED'), baseSalary: '31000' });
       const res = await authRequest(`/api/employees/${id}`, { method: 'DELETE', token: authToken });
       expect((await res.json()).overpaidSalaries).toMatchObject([{ period: month, status: 'APPROVED', baseSalary: 31000 }]);
+      const repeat = await authRequest(`/api/employees/${id}`, { method: 'DELETE', token: authToken });
+      expect(repeat.status).toBe(200);
+      expect((await repeat.json()).overpaidSalaries).toEqual([]);
     });
   });
 

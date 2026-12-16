@@ -1,5 +1,5 @@
-import { eq, gt } from 'drizzle-orm';
-import { db, employees, jobTitles } from '../db/index.js';
+import { and, eq, gt, inArray, notInArray } from 'drizzle-orm';
+import { db, employees, jobTitles, salaryRecords } from '../db/index.js';
 import type { AuthVariables } from '../middleware/index.js';
 
 type User = NonNullable<AuthVariables['user']>;
@@ -30,3 +30,10 @@ export function employeesAboveLevel(cap: number) {
     .where(gt(jobTitles.level, cap));
 }
 
+export const HR_READ_ROLES = ['super_admin', 'admin', 'hr', 'manager'];
+
+/** Salary records the caller may touch: own branches, minus anyone ranked above a manager (decision 67) */
+export async function payrollScope(user: User, branchIds: string[]) {
+  const cap = await salaryLevelCap(user);
+  return and(inArray(salaryRecords.branchId, branchIds), cap === null ? undefined : notInArray(salaryRecords.employeeId, employeesAboveLevel(cap)))!;
+}

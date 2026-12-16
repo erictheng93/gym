@@ -10,10 +10,9 @@ import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, salaryRecords, promotionRecords, employees, jobTitles, branches } from '../db/index.js';
 import { eq, ne, and, desc, sql, inArray, notInArray } from 'drizzle-orm';
-import type { Context } from 'hono';
 import type { SQL } from 'drizzle-orm';
 import type { DbTransaction } from '../services/contract-payment.js';
-import { salaryLevelCap, employeesAboveLevel } from '../services/salary-visibility.js';
+import { salaryLevelCap, employeesAboveLevel, HR_READ_ROLES, payrollScope } from '../services/salary-visibility.js';
 import { authMiddleware, requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { generateExcel, generateCsv, payrollColumns, translateStatus } from '../services/export.js';
@@ -26,12 +25,6 @@ import { generateExcel, generateCsv, payrollColumns, translateStatus } from '../
 // branches matches nothing.
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
-
-/** Salary records the caller may touch: own branches, minus anyone ranked above a manager (decision 67) */
-async function payrollScope(c: Context<{ Variables: AuthVariables & TenantVariables }>, branchIds: string[]) {
-  const cap = await salaryLevelCap(c.get('user')!);
-  return and(inArray(salaryRecords.branchId, branchIds), cap === null ? undefined : notInArray(salaryRecords.employeeId, employeesAboveLevel(cap)))!;
-}
 
 // Decision 67: approved personal leave (事假) is unpaid at the daily rate of base salary / 30
 const PERSONAL_LEAVE_DAILY_DIVISOR = 30;
@@ -204,7 +197,6 @@ const EMPLOYEE_PROMOTION_SELECT = {
   branchId: employees.branchId,
 };
 
-const HR_READ_ROLES = ['super_admin', 'admin', 'hr', 'manager'];
 const HR_ADMIN_ROLES = ['super_admin', 'admin', 'hr'];
 
 app.use('*', authMiddleware, requireAuth, requireTenant, requireRole(...HR_READ_ROLES));
@@ -216,7 +208,7 @@ app.use('*', authMiddleware, requireAuth, requireTenant, requireRole(...HR_READ_
 app.get('/salary-records', async (c) => {
   const { employee_id, period, status, branch_id, limit = '20', offset = '0' } = c.req.query();
   const branchIds = await getStaffBranchIds(c);
-  const salaryScope = await payrollScope(c, branchIds);
+  const salaryScope = await payrollScope(c.get('user')!, branchIds);
 
   if (branch_id && !branchIds.includes(branch_id.toLowerCase())) return invalidStaffBranch(c);
   const conditions = [salaryScope];
@@ -293,7 +285,7 @@ function previousPeriod(period: string): string {
 app.get('/salary-records/:id', async (c) => {
   const id = c.req.param('id');
   const branchIds = await getStaffBranchIds(c);
-  const salaryScope = await payrollScope(c, branchIds);
+  const salaryScope = await payrollScope(c.get('user')!, branchIds);
 
   const [record] = await db
     .select(SALARY_RECORD_BY_ID_SELECT)
@@ -571,7 +563,7 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   if (period < first || period > last) return c.json({ success: false, error: '薪資期別限當月與前兩個月' }, 400);
   const tenantId = c.get('tenantId')!;
   const branchIds = await getStaffBranchIds(c);
-  const salaryScope = await payrollScope(c, branchIds);
+  const salaryScope = await payrollScope(c.get('user')!, branchIds);
 
   if (branch_id && !branchIds.includes(branch_id)) {
     return invalidStaffBranch(c);
@@ -660,7 +652,7 @@ app.patch('/salary-records/:id', requireRole('admin', 'manager'), zValidator('js
   const id = c.req.param('id');
   const updates = c.req.valid('json');
   const branchIds = await getStaffBranchIds(c);
-  const salaryScope = await payrollScope(c, branchIds);
+  const salaryScope = await payrollScope(c.get('user')!, branchIds);
   const scoped = and(eq(salaryRecords.id, id), salaryScope);
 
   return db.transaction(async tx => {
@@ -804,7 +796,7 @@ app.post('/salary-records/:id/approve', async (c) => {
   const id = c.req.param('id');
   const user = c.get('user')!;
   const branchIds = await getStaffBranchIds(c);
-  const salaryScope = await payrollScope(c, branchIds);
+  const salaryScope = await payrollScope(user, branchIds);
   const { approved: [approved], skipped } = await approveSalaries([id], user, salaryScope, c.get('tenantId')!);
 
   if (approved) {
@@ -839,7 +831,7 @@ app.post('/batch-approve', zValidator('json', batchApproveSchema), async (c) => 
   const { ids } = c.req.valid('json');
   const user = c.get('user')!;
   const branchIds = await getStaffBranchIds(c);
-  const salaryScope = await payrollScope(c, branchIds);
+  const salaryScope = await payrollScope(user, branchIds);
 
   const { approved, skipped } = await approveSalaries(ids, user, salaryScope, c.get('tenantId')!);
 
@@ -856,7 +848,7 @@ app.post('/batch-approve', zValidator('json', batchApproveSchema), async (c) => 
 app.post('/salary-records/:id/pay', requireRole('super_admin', 'admin', 'manager'), async (c) => {
   const id = c.req.param('id');
   const branchIds = await getStaffBranchIds(c);
-  const salaryScope = await payrollScope(c, branchIds);
+  const salaryScope = await payrollScope(c.get('user')!, branchIds);
 
   // Fast-path atomic update if in APPROVED status
   const [paid] = await db.transaction(async tx => tx
@@ -905,7 +897,7 @@ const leaveNames: Record<string, string> = { annual: '特休', sick: '病假', p
 app.get('/export', async (c) => {
   const { period, branch_id, status, format = 'csv' } = c.req.query();
   const branchIds = await getStaffBranchIds(c);
-  const salaryScope = await payrollScope(c, branchIds);
+  const salaryScope = await payrollScope(c.get('user')!, branchIds);
 
   if (branch_id && !branchIds.includes(branch_id.toLowerCase())) return invalidStaffBranch(c);
   const conditions = [salaryScope];
