@@ -1,4 +1,5 @@
-import { cancelFutureGroupBookings } from './booking.js';
+import { cancelFutureGroupBookings, lockGroupBookingSessions } from './booking.js';
+import { lockMemberBookings } from './booking-reservations.js';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { auditLogs, payments, contracts, contractLogs } from '../db/index.js';
 import { recalculateContractPayment, type DbTransaction } from './contract-payment.js';
@@ -136,12 +137,14 @@ async function restoreGeneric(tx: DbTransaction, changes: Change[]) {
 export async function applyRevert(tx: DbTransaction, changes: Change[], mode: 'generic' | 'void_payment' | 'resume_contract',
   tenant: string, branchIds: string[], employeeId: string | null) {
   if (mode === 'generic') {
-    await restoreGeneric(tx, changes);
-    for (const row of changes) {
-      if (row.resourceType === 'members' && (row.oldValues as { status?: string })?.status === 'EXPIRED') {
-        await cancelFutureGroupBookings(tx, { tenantId: tenant, memberId: row.resourceId! });
-      }
+    const expiring = changes.filter(row => row.resourceType === 'members' && (row.oldValues as { status?: string })?.status === 'EXPIRED');
+    // Sessions before the member row, as waitlist promotion locks them; the reverse order deadlocks with it.
+    for (const row of expiring) {
+      await lockMemberBookings(tx, row.resourceId!);
+      await lockGroupBookingSessions(tx, { tenantId: tenant, memberId: row.resourceId! });
     }
+    await restoreGeneric(tx, changes);
+    for (const row of expiring) await cancelFutureGroupBookings(tx, { tenantId: tenant, memberId: row.resourceId! });
     return;
   }
   if (mode === 'resume_contract') {

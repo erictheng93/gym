@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import app from '../src/app.js';
 import {
   createTestFixtures,
@@ -6,13 +6,14 @@ import {
   authRequest,
   getAuthToken,
   TEST_MEMBER_ID,
+  TEST_SESSION_ID,
   TEST_BRANCH_ID,
   TEST_MEMBER_B_ID,
   TEST_USER_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
-import { eq } from 'drizzle-orm';
-import { db, users, members } from '../src/db/index.js';
+import { eq, sql } from 'drizzle-orm';
+import { bookings, db, users, members } from '../src/db/index.js';
 
 describe('Members API', () => {
   let authToken: string;
@@ -219,6 +220,37 @@ describe('Members API', () => {
   });
 
   describe('PATCH /api/members/:id', () => {
+    it('leaves a waitlisted member available for promotion while expiry waits for the session', async () => {
+      const [booking] = await db.insert(bookings).values({
+        sessionId: TEST_SESSION_ID, memberId: TEST_MEMBER_ID, bookingStatus: 'WAITLIST', waitlistPosition: 1,
+      }).returning();
+      let expiry!: Promise<Response>;
+      try {
+        await db.transaction(async tx => {
+          const [holder] = await tx.execute<{ pid: number }>(sql`
+            select pg_backend_pid() as pid from class_sessions where id = ${TEST_SESSION_ID} for no key update
+          `);
+          expiry = authRequest(`/api/members/${TEST_MEMBER_ID}`, {
+            method: 'PATCH', token: authToken, body: JSON.stringify({ status: 'EXPIRED' }),
+          });
+          await vi.waitFor(async () => {
+            const [waiter] = await tx.execute(sql`
+              select pid from pg_locks where not granted and ${holder!.pid}::int = any(pg_blocking_pids(pid))
+            `);
+            expect(waiter).toBeDefined();
+          }, { timeout: 5000 });
+          // Take the same lock as promoteWaitlist without waiting for a deadlock timeout.
+          await tx.execute(sql`select id from members where id = ${TEST_MEMBER_ID} for share nowait`);
+        });
+        expect((await expiry).status).toBe(200);
+        expect((await db.select().from(bookings).where(eq(bookings.id, booking!.id)))[0]?.bookingStatus).toBe('CANCELLED');
+      } finally {
+        await expiry;
+        await db.delete(bookings).where(eq(bookings.id, booking!.id));
+        await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+      }
+    });
+
     it('should update member', async () => {
       const updates = {
         fullName: 'Updated Member Name',

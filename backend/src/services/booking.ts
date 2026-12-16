@@ -159,12 +159,18 @@ export async function prepareContractBookings(tx: DbTransaction, input: { tenant
   await lockMemberBookings(tx, input.memberId);
   // Attendance locks the PT session before its contract.
   await openContractPt(tx, input).for('no key update');
-  const open = await openMemberBookings(tx, input.tenantId, input.memberId).for('no key update', { of: classSessions });
+  await lockGroupBookingSessions(tx, input);
+}
+
+// Caller holds lockMemberBookings. Match promotion's session → contract → member order.
+export async function lockGroupBookingSessions(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId?: string }) {
+  const open = await openMemberBookings(tx, input.tenantId, input.memberId, !!input.contractId)
+    .for('no key update', { of: classSessions });
   if (!open.length) return;
   const waiting = tx.select({ id: bookings.contractId }).from(bookings)
     .where(and(inArray(bookings.sessionId, open.map(b => b.sessionId)), eq(bookings.bookingStatus, 'WAITLIST')));
   await tx.select({ id: contracts.id }).from(contracts)
-    .where(or(eq(contracts.id, input.contractId), inArray(contracts.id, waiting)))
+    .where(or(input.contractId ? eq(contracts.id, input.contractId) : undefined, inArray(contracts.id, waiting)))
     .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
 }
 

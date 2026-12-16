@@ -970,6 +970,7 @@ CREATE TABLE "salary_records" (
 	"net_salary" numeric(12, 2) NOT NULL,
 	"hourly_rate" numeric(8, 2),
 	"work_days" integer DEFAULT 0,
+	"personal_leave_deduction" numeric(12, 2),
 	"leave_days" jsonb,
 	"notes" text,
 	"status" varchar(20) DEFAULT 'PENDING',

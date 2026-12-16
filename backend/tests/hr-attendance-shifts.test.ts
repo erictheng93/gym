@@ -35,13 +35,13 @@ const SCHEDULE_B_ID = '00000000-0000-4000-8000-0000000000f6';
 const ASSIGNMENT_B_ID = '00000000-0000-4000-8000-0000000000f7';
 const PASSWORD = 'RolePass123!';
 
-async function createUser(id: string, email: string, role: 'staff' | 'manager' | 'hr') {
+async function createUser(id: string, email: string, role: 'staff' | 'manager' | 'hr' | 'admin') {
   await db.insert(users).values({
     id,
     email,
     passwordHash: await hash(PASSWORD),
     role,
-    employeeId: TEST_EMPLOYEE_ID,
+    employeeId: role === 'admin' ? null : TEST_EMPLOYEE_ID,
     tenantId: TEST_TENANT_ID,
     isActive: true,
     emailVerified: true,
@@ -496,6 +496,28 @@ describe('HR attendance, shifts and payroll roles', () => {
       }
     });
 
+    it('blocks both decisions by the author even without a linked employee', async () => {
+      const id = randomUUID();
+      userIds.push(id);
+      const token = await createUser(id, 'hr-admin@gym-nexus.test', 'admin');
+      const created = await send(token, '/api/performance/reviews', 'POST', {
+        employee_id: OTHER_EMPLOYEE_ID, review_period: '2097-Q3', review_type: 'QUARTERLY',
+      });
+      expect(created.status).toBe(201);
+      const { data } = await created.json();
+      const path = '/api/performance/reviews/' + data.id;
+      try {
+        expect(data.reviewerId).toBeNull();
+        expect((await send(token, path + '/submit', 'POST')).status).toBe(200);
+        for (const action of ['approve', 'reject']) {
+          expect((await send(token, path + '/' + action, 'POST', {})).status).toBe(403);
+        }
+        expect((await send(adminToken, path + '/approve', 'POST')).status).toBe(200);
+      } finally {
+        await db.delete(performanceReviews).where(eq(performanceReviews.id, data.id));
+      }
+    });
+
     it('nobody can approve or reject a review they wrote themselves', async () => {
       const [review] = await db.insert(performanceReviews).values({
         employeeId: OTHER_EMPLOYEE_ID, reviewerId: TEST_EMPLOYEE_ID, reviewPeriod: '2097-Q8', tenantId: TEST_TENANT_ID, status: 'SUBMITTED',
@@ -552,15 +574,27 @@ describe('HR attendance, shifts and payroll roles', () => {
         await leave('PERSONAL', '02', '02');
         const generate = () => send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] });
         expect((await generate()).status).toBe(200);
-        expect((await recordOf()).deductions).toBe('1033.00');
+        expect(await recordOf()).toMatchObject({ deductions: '1033.00', personalLeaveDeduction: '1033.00' });
+        // Before decision 67, leave days were recorded but only manual deductions were charged.
+        await db.delete(salaryRecords).where(eq(salaryRecords.employeeId, employeeId));
+        await db.insert(salaryRecords).values({
+          employeeId, tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, period, baseSalary: '31000',
+          leaveDays: { personal: 1 }, deductions: '50', netSalary: '30950',
+        });
+        for (let run = 0; run < 2; run++) {
+          expect((await generate()).status).toBe(200);
+          expect(await recordOf()).toMatchObject({ deductions: '1083.00', netSalary: '29917.00' });
+        }
         await leave('PERSONAL', '03', '03');
         await leave('SICK', '05', '05');
         expect((await send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] })).status).toBe(200);
-        expect(await recordOf()).toMatchObject({ deductions: '2067.00', netSalary: '28933.00' });
+        expect(await recordOf()).toMatchObject({ deductions: '2117.00', netSalary: '28883.00' });
 
         // A manual adjustment survives; a half personal day approved later adds 516
         await db.update(salaryRecords).set({ deductions: '2167', netSalary: '28833' }).where(eq(salaryRecords.employeeId, employeeId));
         await leave('PERSONAL', '08', '08', true);
+        const early = await send(adminToken, `/api/payroll/salary-records/${(await recordOf()).id}/approve`, 'POST', {});
+        expect([early.status, (await early.json()).error]).toEqual([409, '事假扣款有變動，請先重新計算再核准']);
         expect((await send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] })).status).toBe(200);
         expect(await recordOf()).toMatchObject({ deductions: '2683.00', netSalary: '28317.00' });
         for (const status of ['APPROVED', 'PAID'] as const) {
