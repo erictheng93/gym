@@ -65,6 +65,30 @@ Mutations on the export (restored byte-identical to 83eef90 afterwards, verified
 3. Should the post-save recovery list be visible to roles outside payroll (F1) and should it use the base actually paid (F3)?
 4. F4: should an employee on LEAVE be recalculable (generate) so a changed base does not block approval?
 
+## Addendum 2026-12-16: decisions 95 and 96 and the follow-up PRs (#231, #232, #233)
+Source: main at 82a8e03. This addendum is from the code, the tests added with the changes and the suite; the live scenarios of sections 1 to 3 were NOT rerun against 82a8e03.
+
+Decision 95 (PR #231; a slip's base is the value in the system on the last day of its month, by when the change was written, read from audit_logs; `basicSalaryAt()` in services/payroll-base.ts, used by generation, by the approval check and by `overpaidSalaries()`).
+- F3: changed, not closed as written. The recovery list now compares against the base the month had, not the current salary, so the two F3 examples (salary raised or cut after the slip's month ended) list the right amount. A change written inside the slip's own month after it was generated still shifts the expected base; the list still does not use the base actually paid.
+- F4: narrowed. A raise written after the month ended no longer makes the stored base differ, so it no longer blocks approval of that month for an employee on LEAVE. A change written during the month still blocks until the employee can be regenerated; question 4 stays open.
+- Known side effect, by decision: a correction of a mistyped base written after the month ended does not reach that month either; HR adjusts by hand.
+- Tests: payroll-commission-clawback.test.ts (four "decision 95" cases: later raise, base unset then set, several changes, pro-rated resignation month) and employees.test.ts ("decision 95: expects the base the resignation month had").
+
+Decision 96 (PR #231; promotion, transfer and raise records dated in the future are applied on their effective date; `promotion_records.applied_at`, `applyDuePromotions()` in services/promotions.ts, cron `promotions` daily at 00:05 Asia/Taipei; a resigned employee's record is marked applied without changing the employee).
+- Not covered by r16. Before this change a record with a future effective date was never applied at all.
+- Migration 0041 marks records already applied or due before 2026-12-15 as handled without changing any employee; older records that were never applied are not replayed (review SELECT in the file header). The system is not live yet, so no such records are expected.
+- Tests: promotion-apply.test.ts (pending until its date then applied once, applied at creation when due today, effective-date order, resigned employee, other tenant untouched).
+
+Other payroll changes in the same PRs that touch this report:
+- 2(e) "Oct pending at 2.5, rate set to 10: stays 100.00": extended. A pending slip now also gets its percent back after the rate was set to 0 and then set again (read from audit_logs); before, it took the new rate. A slip approved at 0 is unchanged, so the r14 P1 result ("nothing was paid, nothing clawed") stands.
+- Claw-back after the commission start date is moved past a receipt that was already paid: the refund or void is now clawed back, using the start date of the slip that paid it. Receipts never paid are still not clawed. Not a scenario in section 2(c), which only moved nothing after payment.
+- Migration 0039 attributes a backfilled receipt to the seller at the time the payment completed, not when the row was created (edited in place; not live yet).
+- PR #233: approval also refuses a slip whose personal-leave deduction differs from a fresh calculation (409 "事假扣款有變動，請先重新計算再核准"); migration 0040 must run before the new version generates payroll (runbook).
+
+Unchanged by these PRs: F1, F2, F5, F6, F7 and questions 1 to 3.
+
+Suite at 82a8e03 parent state (rebased #231 on main with #232 and #233): typecheck and lint exit 0; 118 files, 2022 tests passed, 0 failed, on an empty database after db:push. CI green on all three PRs.
+
 ## Not checked
 Browser rendering of OverpaidSalariesDialog and the edit/detail pages; a second tenant live (cross-tenant for the approval rewrite is CODE-READ); window roll over into January 2027; webhook/online-payment commission paths; new trigger with the parent code; month-end days other than today for window_first vs payrollWindow; hr role with the default job-title permissions (needs custom permission to edit employees).
 
