@@ -1,9 +1,9 @@
-import { baseSalaryFor, resignedOn } from '../services/payroll-base.js';
+import { baseSalaryFor, basicSalaryAt, resignedOn } from '../services/payroll-base.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { recordExport } from '../services/audit-context.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
-import { invalidateAuthChecks } from '../services/auth-cache.js';
+import { applyDuePromotions } from '../services/promotions.js';
 import { addMonths, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -372,6 +372,13 @@ function commissionStartDate(tenantId: string, period: string, rates: PayrollRat
     and tenant_id=${tenantId} and period=${period}), ${current}::date)`;
 }
 
+/** A pending slip's frozen percent (decision 80). Rate 0 zeroes the stored one, so the audit trail keeps what it was. */
+function frozenPercent(slip: SQL) {
+  return sql`coalesce(nullif(${slip}.commission_percent, 0), (select (a.old_values->>'commission_percent')::numeric from audit_logs a
+    where a.resource_type='salary_records' and a.resource_id=${slip}.id and (a.old_values->>'commission_percent')::numeric > 0
+    order by a.created_at desc limit 1))`;
+}
+
 // An open posting can age out of the window. Closed months have already settled everything through that month.
 function lateMonth(col: SQL, tenantId: string, employee: SQL = sql`employees.id`) {
   return sql`(${col} < ${payrollWindow().first} and ${col} > coalesce((select max(period) from salary_records
@@ -383,18 +390,37 @@ function postingMonth(col: SQL, tenantId: string, period: string) {
     ? sql`case when ${lateMonth(col, tenantId)} then ${period} else ${col} end` : col;
 }
 
+// Voiding moves commission_period to the deduction month. Recover the slip that paid it.
+function voidedFrom(tenantId: string) {
+  return sql`(select a.old_values->>'commission_period' from audit_logs a
+    where a.tenant_id=${tenantId} and a.resource_type='payments' and a.resource_id=p.id
+      and a.new_values->>'status'='VOIDED' order by a.created_at desc limit 1)`;
+}
+
+/** Claw-back cutoff: the start date of the closed slip that paid the receipt (own month first), else `startDate` */
+function clawbackCutoff(tenantId: string, paidOn: SQL, rated: SQL, startDate: SQL) {
+  const paidMonth = sql`to_char(${paidOn} at time zone 'Asia/Taipei','YYYY-MM')`;
+  return sql`(coalesce((select s.commission_start_date from salary_records s where s.employee_id=employees.id
+    and s.tenant_id=${tenantId} and s.status in ('APPROVED','PAID') and s.period in (${paidMonth}, ${rated})
+    order by s.period=${paidMonth} desc limit 1), ${startDate})::timestamp at time zone 'Asia/Taipei')`;
+}
+
 /** Commission posted to `period` for the employee: a receipt (while the rate is set), a void or a claw-back */
 function commissionActivity(tenantId: string, period: string, rates: PayrollRates) {
-  const cutoff = sql`(${commissionStartDate(tenantId, period, rates)}::timestamp at time zone 'Asia/Taipei')`;
+  const startDate = commissionStartDate(tenantId, period, rates);
+  const cutoff = sql`(${startDate}::timestamp at time zone 'Asia/Taipei')`;
   return sql`(exists (
     select 1 from payments p where p.commission_employee_id=employees.id and p.tenant_id=${tenantId}
-      and ${postingMonth(sql`p.commission_period`, tenantId, period)}=${period} and p.payment_date >= ${cutoff}
-      and (p.status='VOIDED' or p.status='COMPLETED' and ${rates.commissionPercent}::numeric>0)
+      and ${postingMonth(sql`p.commission_period`, tenantId, period)}=${period}
+      and (p.status='VOIDED' and p.payment_date >= ${clawbackCutoff(tenantId, sql`p.payment_date`, voidedFrom(tenantId), startDate)}
+        or p.status='COMPLETED' and ${rates.commissionPercent}::numeric>0 and p.payment_date >= ${cutoff})
   ) or exists (
     -- A claw-back is recorded on a slip (as carry), also for a resigned seller and at rate 0
-    select 1 from payments p, jsonb_to_recordset(p.commission_clawback) part(employee_id uuid, period text, income_date timestamptz)
+    select 1 from payments p, jsonb_to_recordset(p.commission_clawback) part(income_id uuid, employee_id uuid, period text, income_date timestamptz)
+      join payments receipt on receipt.id=part.income_id
     where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and part.employee_id=employees.id
-      and ${postingMonth(sql`part.period`, tenantId, period)}=${period} and part.income_date >= ${cutoff}
+      and ${postingMonth(sql`part.period`, tenantId, period)}=${period}
+      and part.income_date >= ${clawbackCutoff(tenantId, sql`part.income_date`, sql`receipt.commission_period`, startDate)}
   ))`;
 }
 
@@ -412,12 +438,13 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
   const employeeList = await exec
     .select({
       ...EMPLOYEE_GENERATE_SELECT,
+      basicSalary: basicSalaryAt(period),
       status: employees.status,
       resignedOn: sql<string | null>`to_char(${resignedOn}, 'YYYY-MM-DD')`,
       commissionStart: sql<string>`to_char(${startDate}, 'YYYY-MM-DD')`,
-      // A pending slip keeps its stored percent (decision 80); one stored at 0 takes the rate again once it is set
-      commissionRate: sql<string>`case when ${rates.commissionPercent}::numeric = 0 then 0 else coalesce(nullif((select commission_percent
-        from salary_records where employee_id=employees.id and tenant_id=${tenantId} and period=${period}), 0), ${rates.commissionPercent}::numeric) end`,
+      // A pending slip keeps its percent (decision 80), also across the rate being turned off and on again
+      commissionRate: sql<string>`case when ${rates.commissionPercent}::numeric = 0 then 0 else coalesce((select ${frozenPercent(sql`s`)}
+        from salary_records s where s.employee_id=employees.id and s.tenant_id=${tenantId} and s.period=${period}), ${rates.commissionPercent}::numeric) end`,
       ptBonus: sql<number>`(select coalesce(sum(case j.code when 'SRCOACH' then ${rates.seniorCoachBonus}::int
           when 'COACH' then ${rates.coachBonus}::int else 0 end),0)
         from pt_sessions p join job_titles j on j.id=coalesce(
@@ -450,12 +477,8 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
           -- paid_on/rated locate the slip that paid the receipt; a refund part carries the receipt's amount
           -- and how much of it has been refunded up to and including this part.
           select ${incomeMonth} as month, p.payment_date as paid_on,
-            -- Voiding moves commission_period to the deduction month. Recover the slip that paid it.
-            coalesce(case when p.status='VOIDED' and p.commission_period is not null then (
-              select a.old_values->>'commission_period' from audit_logs a
-              where a.tenant_id=${tenantId} and a.resource_type='payments' and a.resource_id=p.id
-                and a.new_values->>'status'='VOIDED' order by a.created_at desc limit 1
-            ) end, ${incomeMonth}) as rated, p.payment_date as earned,
+            coalesce(case when p.status='VOIDED' and p.commission_period is not null then ${voidedFrom(tenantId)} end,
+              ${incomeMonth}) as rated, p.payment_date as earned,
             case when p.status='COMPLETED' then p.amount else -p.amount end as amount, null::numeric as part, null::numeric as refunded
           from payments p where p.tenant_id=${tenantId} and p.commission_employee_id=employees.id
             and p.type='INCOME' and p.status in ('COMPLETED','VOIDED')
@@ -465,8 +488,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
             sum(part.amount) over (partition by part.income_id order by p.payment_date, p.created_at, p.id)
           from payments p, jsonb_to_recordset(p.commission_clawback) part(income_id uuid, employee_id uuid, period text, amount numeric, income_date timestamptz)
             join payments receipt on receipt.id=part.income_id
-          where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and p.payment_date >= ${cutoff}
-            and part.employee_id=employees.id
+          where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and part.employee_id=employees.id
         ), priced as (
           -- The rate the receipt was paid at: an approved or paid slip's stored percent (none stored = 0);
           -- otherwise what its still open slip will be calculated with.
@@ -474,8 +496,11 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
               when original.status in ('APPROVED','PAID') then coalesce(original.commission_percent, 0)
               when applied.status in ('APPROVED','PAID') then coalesce(applied.commission_percent, 0)
               when ${rates.commissionPercent}::numeric = 0 then 0
-              else coalesce(nullif(original.commission_percent, 0), nullif(applied.commission_percent, 0), ${rates.commissionPercent}::numeric)
-            end as rate
+              else coalesce(${frozenPercent(sql`original`)}, ${frozenPercent(sql`applied`)}, ${rates.commissionPercent}::numeric)
+            end as rate,
+            -- Never claw back what was not paid; what was paid stays owed if the start date later moves past it
+            case when e.part is null and e.amount > 0 then ${cutoff}
+              else ${clawbackCutoff(tenantId, sql`e.paid_on`, sql`e.rated`, startDate)} end as cutoff
           from entries e
           left join salary_records original on original.employee_id=employees.id
             and original.period=to_char(e.paid_on at time zone 'Asia/Taipei','YYYY-MM') and original.tenant_id=${tenantId}
@@ -487,7 +512,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
           select month, sum(case when part is null then round(amount * rate)
               else least(round(amount * rate), round((refunded - part) * rate)) - least(round(amount * rate), round(refunded * rate)) end) as cents
           from priced
-          where earned >= ${cutoff} and month > coalesce((select period from prior),'') and month <= ${period}
+          where earned >= cutoff and month > coalesce((select period from prior),'') and month <= ${period}
           group by 1
         )
         select json_build_object('carry', coalesce((select commission_carry * 100 from prior), 0),
@@ -1066,17 +1091,8 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
     })
     .returning(PROMOTION_RECORD_RETURNING));
 
-  // Update employee if changes are effective today or earlier
-  const today = localToday();
-  if (data.effective_date <= today) {
-    const updates: Record<string, unknown> = { updatedAt: new Date() };
-    if (data.to_job_title_id) updates.jobTitleId = data.to_job_title_id;
-    if (data.to_branch_id) updates.branchId = data.to_branch_id;
-    if (data.new_base_salary != null) updates.basicSalary = data.new_base_salary.toString();
-
-    await db.transaction(async tx => tx.update(employees).set(updates).where(eq(employees.id, data.employee_id)));
-    if (data.to_job_title_id) await invalidateAuthChecks();
-  }
+  // Future-dated records are applied by the daily promotions cron (decision 96)
+  if (data.effective_date <= localToday()) await applyDuePromotions(data.employee_id);
 
   return c.json({ success: true, data: record });
 });

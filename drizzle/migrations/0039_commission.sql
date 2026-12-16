@@ -19,12 +19,15 @@ BEGIN
   SELECT tgenabled <> 'D' INTO audited FROM pg_trigger WHERE tgrelid = 'public.payments'::regclass AND tgname = 'audit_change';
   IF audited THEN ALTER TABLE public.payments DISABLE TRIGGER audit_change; END IF;
 
-  -- The first subsequent change records the seller at entry, including an explicit null.
+  -- The first change after the payment completed records the seller at that moment, including an explicit
+  -- null. A gateway payment is created PENDING and completes later, which is when capture_commission attributes it.
   UPDATE payments p SET
     commission_employee_id = (coalesce((
       SELECT old_values FROM audit_logs
       WHERE resource_type='contracts' AND resource_id=p.contract_id
-        AND created_at > p.created_at AND old_values ? 'sales_person_id'
+        AND created_at > coalesce((SELECT max(d.created_at) FROM audit_logs d WHERE d.resource_type='payments'
+          AND d.resource_id=p.id AND d.action='update' AND d.new_values->>'status'='COMPLETED'), p.created_at)
+        AND old_values ? 'sales_person_id'
       ORDER BY created_at LIMIT 1
     ), jsonb_build_object('sales_person_id', c.sales_person_id))->>'sales_person_id')::uuid,
     commission_period = to_char(p.payment_date AT TIME ZONE 'Asia/Taipei','YYYY-MM')

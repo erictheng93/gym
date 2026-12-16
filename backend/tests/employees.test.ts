@@ -412,6 +412,16 @@ describe('Employees API', () => {
       expect((await (await resign(id, last + '-15')).json()).data.overpaidSalaries).toEqual([]);
     });
 
+    it('decision 95: expects the base the resignation month had, not a raise written later', async () => {
+      const id = await employee();
+      await db.insert(salaryRecords).values(slip(id, first, 'APPROVED'));
+      await db.update(employees).set({ basicSalary: '40000' }).where(eq(employees.id, id));
+      const days = new Date(Date.UTC(+first.slice(0, 4), +first.slice(5), 0)).getUTCDate();
+      expect((await (await resign(id)).json()).data.overpaidSalaries).toEqual([
+        { period: first, status: 'APPROVED', baseSalary: 30000, expectedBaseSalary: Math.round(30000 * 15 / days) },
+      ]);
+    });
+
     it('returns an empty list without closed slips', async () => {
       expect((await (await resign(await employee(), localToday())).json()).data.overpaidSalaries).toEqual([]);
     });

@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import { db, employees, salaryRecords } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
 
@@ -6,6 +6,16 @@ import type { DbTransaction } from './contract-payment.js';
 export const resignedOn = sql`coalesce(employees.resign_date, (select (a.created_at at time zone 'Asia/Taipei')::date from audit_logs a
   where a.resource_type='employees' and a.resource_id=employees.id and a.new_values->>'status'='RESIGNED'
   order by a.created_at desc limit 1))`;
+
+/** Decision 95: the base salary in the system at the end of `period` (Taipei), by when it was actually changed */
+export function basicSalaryAt(period: string): SQL<string | null> {
+  // The whole old_values object keeps a JSON null (salary unset then) from falling through to the current salary
+  return sql<string | null>`coalesce((select a.old_values from audit_logs a
+    where a.resource_type='employees' and a.resource_id=employees.id and a.old_values ? 'basic_salary'
+      and a.created_at >= ((${period + '-01'}::date + interval '1 month')::timestamp at time zone 'Asia/Taipei')
+      and a.created_at >= employees.created_at
+    order by a.created_at limit 1), jsonb_build_object('basic_salary', employees.basic_salary))->>'basic_salary'`;
+}
 
 /** Decision 85: the resignation month pays the calendar days employed; later months pay no base */
 export function baseSalaryFor(emp: { status: string | null; basicSalary: string | null; resignedOn: string | null }, period: string) {
@@ -28,8 +38,10 @@ export async function overpaidSalaries(exec: typeof db | DbTransaction, employee
     period: salaryRecords.period, status: sql<'APPROVED' | 'PAID'>`${salaryRecords.status}`, baseSalary: salaryRecords.baseSalary,
   }).from(salaryRecords).where(and(eq(salaryRecords.employeeId, employeeId), eq(salaryRecords.tenantId, emp.tenantId),
     gte(salaryRecords.period, emp.resignedOn.slice(0, 7)), inArray(salaryRecords.status, ['APPROVED', 'PAID']))).orderBy(salaryRecords.period);
+  const bases = slips.length ? await exec.select(Object.fromEntries(slips.map(({ period }) => [period, basicSalaryAt(period)])))
+    .from(employees).where(eq(employees.id, employeeId)) : [{}];
   return slips.flatMap(({ period, status, baseSalary }) => {
-    const expectedBaseSalary = baseSalaryFor(emp, period);
+    const expectedBaseSalary = baseSalaryFor({ ...emp, basicSalary: bases[0]![period] ?? null }, period);
     return Number(baseSalary) > expectedBaseSalary
       ? [{ period, status, baseSalary: Number(baseSalary), expectedBaseSalary }] : [];
   });

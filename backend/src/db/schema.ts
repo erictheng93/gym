@@ -1734,6 +1734,7 @@ export const promotionRecords = pgTable('promotion_records', {
   createdBy: uuid('created_by').references(() => employees.id),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   tenantId: uuid('tenant_id').references(() => tenants.id),
+  appliedAt: timestamp('applied_at', { withTimezone: true }),
 }, (table) => [
   index('idx_promotion_records_employee').on(table.employeeId),
   index('idx_promotion_records_type').on(table.type),
