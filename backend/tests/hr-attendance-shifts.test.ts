@@ -593,6 +593,8 @@ describe('HR attendance, shifts and payroll roles', () => {
         // A manual adjustment survives; a half personal day approved later adds 516
         await db.update(salaryRecords).set({ deductions: '2167', netSalary: '28833' }).where(eq(salaryRecords.employeeId, employeeId));
         await leave('PERSONAL', '08', '08', true);
+        const early = await send(adminToken, `/api/payroll/salary-records/${(await recordOf()).id}/approve`, 'POST', {});
+        expect([early.status, (await early.json()).error]).toEqual([409, '事假扣款有變動，請先重新計算再核准']);
         expect((await send(adminToken, '/api/payroll/generate', 'POST', { period, employee_ids: [employeeId] })).status).toBe(200);
         expect(await recordOf()).toMatchObject({ deductions: '2683.00', netSalary: '28317.00' });
         for (const status of ['APPROVED', 'PAID'] as const) {

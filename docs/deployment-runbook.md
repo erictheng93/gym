@@ -434,6 +434,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0038_payroll_in
 # is written per payment (decision 86). Copy its NOTICE (time and receipt/refund counts) into
 # the deployment record. Re-run safe (second run reports 0 and 0).
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0039_commission.sql
+# Personal-leave deduction: run BEFORE the new version generates payroll. A pending slip left with an
+# empty personal_leave_deduction counts as never charged, so recalculating it would charge the leave
+# a second time. The backfill reads what earlier payroll runs charged from the audit log. Re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0040_personal_leave_deduction.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

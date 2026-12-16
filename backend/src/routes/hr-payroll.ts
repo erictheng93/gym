@@ -728,6 +728,7 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
       id: salaryRecords.id, employeeId: salaryRecords.employeeId, period: salaryRecords.period,
       calculatedCommission: salaryRecords.calculatedCommission, calculatedBonus: salaryRecords.calculatedBonus,
       baseSalary: salaryRecords.baseSalary, commissionCarry: salaryRecords.commissionCarry,
+      personalLeaveDeduction: salaryRecords.personalLeaveDeduction,
     }).from(salaryRecords).where(filter).orderBy(salaryRecords.period).for('update');
     const rates = (await getSystemSettings(tenantId)).payrollSettings;
     const approved: { id: string }[] = [];
@@ -752,6 +753,10 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
         && row.calculatedBonus === slip.calculatedBonus && row.commissionCarry === slip.commissionCarry) {
         if (row.baseSalary !== slip.baseSalary) {
           skipped.push({ ...slip, reason: '底薪或離職日有變動，請先重新計算再核准' });
+          continue;
+        }
+        if (Number(row.personalLeaveDeduction) !== Number(slip.personalLeaveDeduction ?? 0)) {
+          skipped.push({ ...slip, reason: '事假扣款有變動，請先重新計算再核准' });
           continue;
         }
         // Save the paying slip for later refunds before approval advances the closed month.
