@@ -16,6 +16,15 @@ test.describe('Member Login', () => {
       await expect(page.getByRole('button', { name: '登入', exact: true })).toBeVisible()
     })
 
+    test('theme toggle switches to dark and back', async ({ page }) => {
+      await goto(page, '/login')
+
+      await page.getByRole('button', { name: '切換深色模式' }).click()
+      await expect(page.locator('html')).toHaveClass(/theme-dark/)
+      await page.getByRole('button', { name: '切換淺色模式' }).click()
+      await expect(page.locator('html')).toHaveClass(/theme-light/)
+    })
+
     test('should show error for invalid credentials', async ({ page }) => {
       await goto(page, '/login')
 
