@@ -144,7 +144,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: 'Gym Nexus',
+      title: '後台 · Gym Nexus',
       htmlAttrs: {
         lang: 'zh-TW'
       },
@@ -179,7 +179,7 @@ export default defineNuxtConfig({
         { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#000000' }
       ],
       link: [
-        { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
+        { rel: 'icon', type: 'image/png', href: '/icons/favicon-32x32.png' },
         { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
         { rel: 'apple-touch-icon', sizes: '180x180', href: '/icons/apple-touch-icon-180x180.png' }
       ]

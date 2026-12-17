@@ -88,7 +88,7 @@ onBeforeUnmount(() => {
       <div class="ink__brand">
         <svg width="36" height="36" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect width="48" height="48" rx="12" fill="url(#logo-gradient)" />
-          <path d="M14 24h6v-8h8v8h6v4h-6v8h-8v-8h-6v-4z" fill="white" />
+          <path d="M16 15v18M32 15v18M11 19v10M37 19v10M16 24h16" stroke="#fff" stroke-width="3.6" stroke-linecap="round" />
           <defs>
             <linearGradient id="logo-gradient" x1="0" y1="0" x2="48" y2="48">
               <stop stop-color="#007aff" />

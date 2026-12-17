@@ -17,7 +17,7 @@
             <NuxtLink to="/" class="brand-link">
               <svg class="brand-logo" width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true">
                 <rect width="48" height="48" rx="12" fill="url(#coach-logo-grad)" />
-                <path d="M14 24h6v-8h8v8h6v4h-6v8h-8v-8h-6v-4z" fill="white" />
+                <path d="M16 15v18M32 15v18M11 19v10M37 19v10M16 24h16" stroke="#fff" stroke-width="3.6" stroke-linecap="round" />
                 <defs><linearGradient id="coach-logo-grad" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#007aff" /><stop offset="1" stop-color="#00c7be" /></linearGradient></defs>
               </svg>
               <span class="brand-text">GymNexus</span>

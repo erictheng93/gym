@@ -96,7 +96,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: 'Gym Nexus 會員',
+      title: '會員 · Gym Nexus',
       htmlAttrs: {
         lang: 'zh-TW'
       },

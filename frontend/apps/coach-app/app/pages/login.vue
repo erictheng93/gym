@@ -25,7 +25,7 @@
       </svg>
       <span class="mark">
         <svg width="56" height="56" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M14 24h6v-8h8v8h6v4h-6v8h-8v-8h-6v-4z" fill="#fff" />
+          <path d="M16 15v18M32 15v18M11 19v10M37 19v10M16 24h16" stroke="#fff" stroke-width="3.6" stroke-linecap="round" />
         </svg>
       </span>
       <p class="eyebrow">教練端 COACH</p>
