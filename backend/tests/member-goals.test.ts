@@ -156,16 +156,20 @@ describe('Member Goals Routes', () => {
 
   describe('GET /api/member/goals', () => {
     it('should return paginated goal list', async () => {
+      const goalId = await createIsolatedGoal('Paginated list isolated');
+      try {
+        const res = await memberRequest('/api/member/goals');
 
-      const res = await memberRequest('/api/member/goals');
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('goals');
-      expect(data.data).toHaveProperty('pagination');
-      expect(Array.isArray(data.data.goals)).toBe(true);
-      expect(data.data.goals.length).toBeGreaterThanOrEqual(1);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data).toHaveProperty('goals');
+        expect(data.data).toHaveProperty('pagination');
+        expect(Array.isArray(data.data.goals)).toBe(true);
+        expect(data.data.goals.length).toBeGreaterThanOrEqual(1);
+      } finally {
+        await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
+      }
     });
 
     it('should support pagination parameters', async () => {
@@ -178,13 +182,17 @@ describe('Member Goals Routes', () => {
     });
 
     it('should support status filter', async () => {
+      const goalId = await createIsolatedGoal('Status filter isolated');
+      try {
+        const res = await memberRequest('/api/member/goals?status=IN_PROGRESS');
 
-      const res = await memberRequest('/api/member/goals?status=IN_PROGRESS');
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data.goals.length).toBeGreaterThanOrEqual(1);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data.goals.length).toBeGreaterThanOrEqual(1);
+      } finally {
+        await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
+      }
     });
   });
 
