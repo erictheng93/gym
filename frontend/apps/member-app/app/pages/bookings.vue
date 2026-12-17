@@ -330,8 +330,14 @@ async function onPtScan(token: string) {
 </script>
 
 <template>
-  <div class="page--mobile">
-    <header class="hd rise"><h1 class="large-title">課程預約</h1></header>
+  <div class="page--mobile bookings">
+    <header class="hd rise">
+      <h1 class="large-title">課程預約</h1>
+      <button class="btn btn-secondary pt-scan" type="button" @click="openPtScanner">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" /></svg>
+        掃碼簽到
+      </button>
+    </header>
 
     <Transition name="slide-down">
       <div v-if="successMessage" class="alert success-toast" role="status">
@@ -340,67 +346,67 @@ async function onPtScan(token: string) {
       </div>
     </Transition>
 
-    <MemberPtBooking :availability-revision="ptAvailabilityRevision" @booked="onPtBooked" />
-    <button class="btn btn-secondary btn-large btn-block pt-scan" type="button" @click="openPtScanner">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10" /></svg>
-      掃碼簽到
-    </button>
     <p v-if="ptScanError" class="alert alert--error pt-scan-error" role="alert">{{ ptScanError }}</p>
 
-    <div class="segmented sb rise" style="--i:1" role="tablist">
-      <button v-if="groupClassesEnabled" type="button" role="tab" :aria-selected="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
-      <button type="button" role="tab" :aria-selected="activeTab === 'my-bookings'" @click="activeTab = 'my-bookings'">
-        我的預約
-        <span v-if="upcomingBookings.length > 0" class="seg-count">{{ upcomingBookings.length }}</span>
-      </button>
-    </div>
-
-    <div v-if="isLoading" class="loading-state" role="status">
-      <div class="spin" />
-      <p>載入中...</p>
-    </div>
-
-    <div v-else-if="groupClassesEnabled && activeTab === 'schedule'" class="tab-content">
-      <div class="schedule-filter">
-        <label>課表起日 <input type="date" class="input" :value="scheduleStart" :min="today" @change="changeScheduleStart"></label>
-        <label><input v-model="showAllBranches" type="checkbox"> 顯示其他分店</label>
-      </div>
-      <WeeklySchedule :key="scheduleStart" :start-date="scheduleStart" :sessions="upcomingSessions" @select-session="handleSelectSession" />
-    </div>
-
-    <div v-else class="tab-content">
-      <p v-if="ptListError" class="alert alert--error" role="alert">{{ ptListError }}</p>
-      <template v-if="upcomingBookings.length > 0">
-        <div class="sec"><h2>即將到來</h2><span class="footnote">{{ upcomingBookings.length }} 筆</span></div>
-        <div class="bks">
-          <BookingCard
-            v-for="booking in upcomingBookings"
-            :key="booking.id"
-            upcoming
-            :booking="booking"
-            :now="now"
-            @cancel="startCancel(booking)"
-          />
+    <div class="bk-grid">
+      <aside class="bk-side"><MemberPtBooking :availability-revision="ptAvailabilityRevision" @booked="onPtBooked" /></aside>
+      <div class="bk-main">
+        <div class="segmented sb rise" style="--i:1" role="tablist">
+          <button v-if="groupClassesEnabled" type="button" role="tab" :aria-selected="activeTab === 'schedule'" @click="activeTab = 'schedule'">課程時間表</button>
+          <button type="button" role="tab" :aria-selected="activeTab === 'my-bookings'" @click="activeTab = 'my-bookings'">
+            我的預約
+            <span v-if="upcomingBookings.length > 0" class="seg-count">{{ upcomingBookings.length }}</span>
+          </button>
         </div>
-      </template>
 
-      <div v-else class="card state">
-        <h2>目前沒有預約的課程</h2>
-        <button v-if="groupClassesEnabled" class="btn btn-primary btn-large" type="button" @click="activeTab = 'schedule'">瀏覽課程時間表</button>
-      </div>
-
-      <template v-if="pastBookings.length > 0">
-        <div class="sec"><h2>歷史紀錄</h2><span class="footnote">{{ pastBookings.length }} 筆</span></div>
-        <div class="bks">
-          <BookingCard
-            v-for="booking in pastBookings"
-            :key="booking.id"
-            :booking="booking"
-            :now="now"
-            @review="handleReview(booking)"
-          />
+        <div v-if="isLoading" class="loading-state" role="status">
+          <div class="spin" />
+          <p>載入中...</p>
         </div>
-      </template>
+
+        <div v-else-if="groupClassesEnabled && activeTab === 'schedule'" class="tab-content">
+          <div class="schedule-filter">
+            <label>課表起日 <input type="date" class="input" :value="scheduleStart" :min="today" @change="changeScheduleStart"></label>
+            <label><input v-model="showAllBranches" type="checkbox"> 顯示其他分店</label>
+          </div>
+          <WeeklySchedule :key="scheduleStart" :start-date="scheduleStart" :sessions="upcomingSessions" @select-session="handleSelectSession" />
+        </div>
+
+        <div v-else class="tab-content">
+          <p v-if="ptListError" class="alert alert--error" role="alert">{{ ptListError }}</p>
+          <template v-if="upcomingBookings.length > 0">
+            <div class="sec"><h2>即將到來</h2><span class="footnote">{{ upcomingBookings.length }} 筆</span></div>
+            <div class="bks">
+              <BookingCard
+                v-for="booking in upcomingBookings"
+                :key="booking.id"
+                upcoming
+                :booking="booking"
+                :now="now"
+                @cancel="startCancel(booking)"
+              />
+            </div>
+          </template>
+
+          <div v-else class="card state">
+            <h2>目前沒有預約的課程</h2>
+            <button v-if="groupClassesEnabled" class="btn btn-primary btn-large" type="button" @click="activeTab = 'schedule'">瀏覽課程時間表</button>
+          </div>
+
+          <template v-if="pastBookings.length > 0">
+            <div class="sec"><h2>歷史紀錄</h2><span class="footnote">{{ pastBookings.length }} 筆</span></div>
+            <div class="bks">
+              <BookingCard
+                v-for="booking in pastBookings"
+                :key="booking.id"
+                :booking="booking"
+                :now="now"
+                @review="handleReview(booking)"
+              />
+            </div>
+          </template>
+        </div>
+      </div>
     </div>
 
     <!-- Session details sheet -->
@@ -548,7 +554,9 @@ async function onPtScan(token: string) {
 .schedule-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .schedule-filter label { display: flex; gap: 6px; align-items: center; }
 .contract-picker { display: grid; gap: 6px; margin: 14px 0; }
-.hd { padding: 18px 0 14px; }
+.hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0 14px; }
+.bk-grid { display: grid; gap: 16px; }
+.bk-side { display: contents; }
 .sb { display: flex; width: 100%; }
 .sb button { flex: 1; height: 44px; }
 .seg-count {
@@ -617,9 +625,19 @@ async function onPtScan(token: string) {
 .cancel-details span { font-size: 14px; color: var(--color-text-secondary); }
 .btn-solid-danger { background: #d70015; color: #fff; }
 .confirm-modal .state__art--ok { background: var(--color-success-light); color: var(--color-success-ink); }
-.pt-scan { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 16px; }
+.pt-scan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; flex: none; }
 .pt-scan-error { margin-bottom: 16px; }
 .pt-scanner { width: min(440px, 100%); }
+
+@media (min-width: 1024px) {
+  .page--mobile.bookings { max-width: 1120px; }
+  .hd { padding: 26px 0 20px; }
+  .bk-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+  .bk-side { display: block; grid-column: 2; grid-row: 1; position: sticky; top: 24px; }
+  .bk-main { grid-column: 1; grid-row: 1; }
+  .sb { width: fit-content; min-width: 200px; }
+  .sec:first-child { margin-top: 20px; }
+}
 
 .modal-enter-active, .modal-leave-active { transition: opacity 0.25s ease-out; }
 .modal-enter-from, .modal-leave-to { opacity: 0; }

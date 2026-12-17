@@ -42,21 +42,23 @@ const navigateToNew = () => {
 
 <template>
   <div class="page--mobile">
-    <div class="nav-row">
-      <NuxtLink to="/fitness" class="nav-btn" aria-label="返回">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </NuxtLink>
-      <button class="nav-btn nav-btn--accent" aria-label="記錄運動" @click="navigateToNew">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <line x1="12" y1="5" x2="12" y2="19" />
-          <line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
-      </button>
-    </div>
-    <h1 class="large-title">運動紀錄</h1>
-    <p class="lede">訓練日誌<template v-if="totalWorkouts"> · 共 {{ totalWorkouts }} 筆</template></p>
+    <header class="hd">
+      <div class="nav-row">
+        <NuxtLink to="/fitness" class="nav-btn" aria-label="返回">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </NuxtLink>
+        <button class="nav-btn nav-btn--accent" aria-label="記錄運動" @click="navigateToNew">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+      </div>
+      <h1 class="large-title">運動紀錄</h1>
+      <p class="lede">訓練日誌<template v-if="totalWorkouts"> · 共 {{ totalWorkouts }} 筆</template></p>
+    </header>
 
     <div v-if="isLoading" class="loading-state">
       <div class="spin loading-spinner" />
@@ -126,7 +128,7 @@ const navigateToNew = () => {
   text-decoration: none; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out);
 }
 .nav-btn:active { transform: scale(0.92); }
-.nav-btn--accent { background: linear-gradient(180deg, #0071e3, #0068d6); color: #fff; box-shadow: var(--shadow-accent); }
+.nav-btn--accent { background: var(--color-accent-fill); color: #fff; box-shadow: var(--shadow-accent); }
 .large-title { margin: 0; }
 .lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
 .loading-state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 16px; color: var(--color-text-secondary); }
@@ -143,4 +145,18 @@ const navigateToNew = () => {
 .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 12px; }
 .sec-head h2 { font-size: var(--fs-title-2); font-weight: 600; }
 .workouts-list { display: flex; flex-direction: column; gap: 12px; }
+/* Desktop: back button above, title left and primary action right on one row */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 1040px; }
+  .hd { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; padding-top: 26px; }
+  .hd .nav-row { display: contents; }
+  .hd .nav-btn:first-child { grid-row: 1; grid-column: 1; justify-self: start; margin-bottom: 12px; }
+  .hd .nav-btn--accent { grid-row: 2 / 4; grid-column: 2; align-self: center; }
+  .hd .large-title { grid-column: 1; }
+  .hd .lede { grid-column: 1; margin-bottom: 20px; }
+  .seg-full { width: 360px; }
+  .wstats { grid-template-columns: 1.5fr 1fr 1fr; gap: 16px; }
+  .wstats .wide { grid-column: auto; }
+  .workouts-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+}
 </style>

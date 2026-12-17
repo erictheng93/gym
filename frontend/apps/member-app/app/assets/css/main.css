@@ -89,4 +89,5 @@ html, body {
 /* Desktop: pages keep a readable column, centred beside the sidebar (home widens itself) */
 @media (min-width: 1024px) {
   .page--mobile { max-width: 800px; margin-inline: auto; padding-bottom: 40px; }
+  .form-actions { bottom: 0; } /* no tab bar to clear on desktop */
 }

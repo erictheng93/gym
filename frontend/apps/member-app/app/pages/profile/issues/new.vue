@@ -160,4 +160,7 @@ const handleSubmit = async () => {
 .tile { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; }
 .type-btn[aria-pressed='true'] .tile { background: var(--color-accent-fill) !important; color: #fff !important; }
 .form-actions .btn { flex: 1; }
+@media (min-width: 1024px) {
+  .form-actions { bottom: 0; } /* no tab bar on desktop */
+}
 </style>

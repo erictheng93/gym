@@ -586,4 +586,7 @@ const getStatusLabel = (status: string) => {
 .history-title { font-weight: 600; color: var(--color-text-primary); }
 .history-text { font-size: 14px; color: var(--color-text-secondary); line-height: 1.5; }
 .history-error { margin: 0; text-align: center; font-size: 14px; color: var(--color-error); }
+@media (min-width: 1024px) {
+  .ch { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 </style>

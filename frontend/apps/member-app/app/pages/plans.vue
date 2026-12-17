@@ -35,7 +35,7 @@ onMounted(loadPlans)
 </script>
 
 <template>
-  <div class="page--mobile">
+  <div class="page--mobile plans">
     <header class="hd rise">
       <NuxtLink to="/contracts" class="back">我的合約</NuxtLink>
       <h1 class="large-title">方案目錄</h1>
@@ -79,6 +79,7 @@ onMounted(loadPlans)
 .back { font-size: 15px; color: var(--color-accent); text-decoration: none; }
 .sub { margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: var(--color-text-secondary); }
 .skeleton-stack, .list { display: flex; flex-direction: column; gap: 12px; }
+.list { background: none; box-shadow: none; border-radius: 0; overflow: visible; } /* each plan card carries its own surface */
 .empty-state { padding: 48px 24px; text-align: center; color: var(--color-text-secondary); }
 .empty-state p { margin: 0; font-size: 15px; }
 .plan { padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 8px; }
@@ -87,5 +88,13 @@ onMounted(loadPlans)
 .plan__price { flex: none; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .plan__term { margin: 0; font-size: 14px; color: var(--color-text-secondary); }
 .plan__desc { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-line; }
-.plan .btn { margin-top: 6px; }
+.plan .btn { margin-top: auto; }
+.plan__term + .plan__desc, .plan__desc { flex: 1; }
+
+@media (min-width: 1024px) {
+  .page--mobile.plans { max-width: 1040px; }
+  .hd { padding: 26px 0 20px; }
+  .skeleton-stack, .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .plan { padding: 22px 22px 20px; }
+}
 </style>

@@ -306,4 +306,9 @@ const handleSubmit = async () => {
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+/* Desktop: forms stay a narrow column */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 640px; }
+}
 </style>
