@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { db, users, employees, jobTitles, salaryRecords, branches } from '../src/db/index.js';
 import { eq } from 'drizzle-orm';
 import { hash } from '@node-rs/argon2';
@@ -20,7 +20,24 @@ import { addMonths, localToday } from '../src/utils/report-dates.js';
 
 describe('Employees API', () => {
   let authToken: string;
-  let createdEmployeeId: string;
+
+  const createEmployee = async (overrides: Record<string, unknown> = {}) => {
+    const response = await authRequest('/api/employees', {
+      method: 'POST',
+      token: authToken,
+      body: JSON.stringify({
+        fullName: 'Test Target Employee',
+        phone: '0933444555',
+        email: `emp-${crypto.randomUUID().slice(0, 8)}@test.test`,
+        branchId: TEST_BRANCH_ID,
+        jobTitleId: TEST_JOB_TITLE_ID,
+        employmentType: 'FULL_TIME',
+        ...overrides,
+      }),
+    });
+    expect(response.status).toBe(201);
+    return (await response.json()).data.id as string;
+  };
 
   beforeAll(async () => {
     await createTestFixtures();
@@ -159,8 +176,6 @@ describe('Employees API', () => {
       expect(data.data.fullName).toBe('New Employee');
       expect(data.data.employeeCode).toBeTruthy(); // Auto-generated E00002 pattern
       expect(data.data.employeeCode).toMatch(/^E\d{5}$/);
-
-      createdEmployeeId = data.data.id;
     });
 
     it('allocates distinct tenant codes under concurrent creation', async () => {
@@ -206,7 +221,8 @@ describe('Employees API', () => {
 
   describe('PATCH /api/employees/:id', () => {
     it('should update employee', async () => {
-      const response = await authRequest(`/api/employees/${createdEmployeeId}`, {
+      const employeeId = await createEmployee();
+      const response = await authRequest(`/api/employees/${employeeId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({
@@ -224,8 +240,9 @@ describe('Employees API', () => {
     });
 
     it('should save customPermissions and return them', async () => {
+      const employeeId = await createEmployee();
       const customPermissions = { members: { view: true, edit: false }, contracts: { view: true } };
-      const response = await authRequest(`/api/employees/${createdEmployeeId}`, {
+      const response = await authRequest(`/api/employees/${employeeId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({ customPermissions }),
@@ -234,12 +251,20 @@ describe('Employees API', () => {
       expect(response.status).toBe(200);
       expect((await response.json()).data.customPermissions).toEqual(customPermissions);
 
-      const detail = await authRequest(`/api/employees/${createdEmployeeId}`, { method: 'GET', token: authToken });
+      const detail = await authRequest(`/api/employees/${employeeId}`, { method: 'GET', token: authToken });
       expect((await detail.json()).data.customPermissions).toEqual(customPermissions);
     });
 
     it('should clear customPermissions with null', async () => {
-      const response = await authRequest(`/api/employees/${createdEmployeeId}`, {
+      const employeeId = await createEmployee();
+      const seed = await authRequest(`/api/employees/${employeeId}`, {
+        method: 'PATCH',
+        token: authToken,
+        body: JSON.stringify({ customPermissions: { members: { view: true } } }),
+      });
+      expect(seed.status).toBe(200);
+
+      const response = await authRequest(`/api/employees/${employeeId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({ customPermissions: null }),
@@ -250,7 +275,8 @@ describe('Employees API', () => {
     });
 
     it('should reject malformed customPermissions', async () => {
-      const response = await authRequest(`/api/employees/${createdEmployeeId}`, {
+      const employeeId = await createEmployee();
+      const response = await authRequest(`/api/employees/${employeeId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({ customPermissions: { members: 'yes' } }),
@@ -260,7 +286,8 @@ describe('Employees API', () => {
     });
 
     it('should validate new branchId belongs to tenant', async () => {
-      const response = await authRequest(`/api/employees/${createdEmployeeId}`, {
+      const employeeId = await createEmployee();
+      const response = await authRequest(`/api/employees/${employeeId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({
@@ -284,7 +311,8 @@ describe('Employees API', () => {
 
   describe('DELETE /api/employees/:id', () => {
     it('should soft-delete employee (set status=RESIGNED)', async () => {
-      const response = await authRequest(`/api/employees/${createdEmployeeId}`, {
+      const employeeId = await createEmployee();
+      const response = await authRequest(`/api/employees/${employeeId}`, {
         method: 'DELETE',
         token: authToken,
       });
@@ -295,7 +323,7 @@ describe('Employees API', () => {
       expect(data.success).toBe(true);
 
       // Verify the employee status is RESIGNED
-      const getResponse = await authRequest(`/api/employees/${createdEmployeeId}`, {
+      const getResponse = await authRequest(`/api/employees/${employeeId}`, {
         method: 'GET',
         token: authToken,
       });
@@ -503,7 +531,7 @@ describe('Employees API', () => {
     };
     const stored = async () => (await db.select().from(employees).where(eq(employees.id, id)))[0];
 
-    beforeAll(async () => {
+    beforeEach(async () => {
       const res = await authRequest('/api/employees', { method: 'POST', token: authToken, body: JSON.stringify({
         fullName: 'Resign Date', branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: '2025-01-10',
       }) });
@@ -539,6 +567,7 @@ describe('Employees API', () => {
     });
 
     it('clears the date when the employee is reactivated and refuses a date on an active employee', async () => {
+      expect((await patch({ status: 'RESIGNED', resignDate: '2025-06-30' })).status).toBe(200);
       expect((await patch({ status: 'ACTIVE' })).status).toBe(200);
       expect((await stored()).resignDate).toBeNull();
       expect((await patch({ resignDate: '2025-06-30' })).status).toBe(400);

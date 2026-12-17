@@ -47,8 +47,9 @@ beforeAll(async () => {
   tokenV = tokenFor(V, `ST2${suffix}`);
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
+  await db.delete(memberSocialAccounts).where(inArray(memberSocialAccounts.memberId, [A, V]));
 });
 
 afterAll(async () => {

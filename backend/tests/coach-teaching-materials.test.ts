@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { and, eq, ne } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import { db, teachingMaterials, files, users } from '../src/db/index.js';
@@ -79,8 +79,26 @@ const ids = (json: { data: Array<{ id: string }> }) => json.data.map(m => m.id);
 // =============================================================================
 
 describe('Coach Teaching Materials API', () => {
-  // Track IDs created during POST tests for use in PATCH/DELETE tests
-  let createdMaterialId: string;
+  async function createMaterial() {
+    const response = await makeCoachRequest('/api/coach/teaching-materials', {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'EXERCISE',
+        category: '有氧訓練',
+        name: '波比跳',
+        description: '全身性有氧運動',
+        muscle_groups: ['shoulders', 'full_body'],
+        equipment: ['none'],
+        difficulty: 'ADVANCED',
+        instructions: ['站姿開始', '蹲下雙手撐地', '跳回棒式', '做一下伏地挺身', '跳回蹲姿', '跳起'],
+        tips: ['保持核心穩定'],
+        common_mistakes: ['腰部下塌'],
+        is_public: true,
+      }),
+    });
+    expect(response.status).toBe(201);
+    return (await response.json()).data.id as string;
+  }
 
   beforeAll(async () => {
     await createCoachIsolationFixtures();
@@ -100,6 +118,12 @@ describe('Coach Teaching Materials API', () => {
       tips: [],
       commonMistakes: [],
     });
+  });
+
+  afterEach(async () => {
+    await db.delete(teachingMaterials).where(
+      and(eq(teachingMaterials.tenantId, TEST_TENANT_ID), ne(teachingMaterials.id, TEST_MATERIAL_ID))
+    );
   });
 
   afterAll(async () => {
@@ -375,15 +399,15 @@ describe('Coach Teaching Materials API', () => {
       expect(json.success).toBe(true);
       expect(json.data.type).toBe('EXERCISE');
       expect(json.data.name).toBe('波比跳');
-      createdMaterialId = json.data.id;
+      const materialId = json.data.id;
 
-      const [row] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, createdMaterialId));
+      const [row] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, materialId));
       expect(row.tenantId).toBe(TEST_TENANT_ID);
       expect(row.createdBy).toBe(TEST_COACH_EMPLOYEE_ID);
       expect(row.isActive).toBe(true);
       expect(row.isPublic).toBe(false);
 
-      const detail = await (await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`)).json();
+      const detail = await (await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`)).json();
       expect(detail.data).toMatchObject({
         category: '有氧訓練',
         description: '全身性有氧運動',
@@ -400,11 +424,12 @@ describe('Coach Teaching Materials API', () => {
     });
 
     it('returns the new material in the tenant lists but not to another tenant', async () => {
+      const materialId = await createMaterial();
       const mine = await (await makeCoachRequest('/api/coach/teaching-materials')).json();
-      expect(mine.data.map((m: { id: string }) => m.id)).toContain(createdMaterialId);
+      expect(mine.data.map((m: { id: string }) => m.id)).toContain(materialId);
 
       const theirs = await (await otherTenantRequest('/api/coach/teaching-materials')).json();
-      expect(theirs.data.map((m: { id: string }) => m.id)).not.toContain(createdMaterialId);
+      expect(theirs.data.map((m: { id: string }) => m.id)).not.toContain(materialId);
     });
 
     it('should return 400 when name is missing', async () => {
@@ -441,7 +466,8 @@ describe('Coach Teaching Materials API', () => {
 
   describe('PATCH /api/coach/teaching-materials/:id', () => {
     it('updates the given fields and keeps the others', async () => {
-      const response = await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`, {
+      const materialId = await createMaterial();
+      const response = await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           name: '波比跳（進階版）',
@@ -452,7 +478,7 @@ describe('Coach Teaching Materials API', () => {
       expect(response.status).toBe(200);
       expect((await response.json()).success).toBe(true);
 
-      const detail = await (await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`)).json();
+      const detail = await (await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`)).json();
       expect(detail.data).toMatchObject({
         name: '波比跳（進階版）',
         tips: ['保持核心穩定', '落地時膝蓋微彎'],
@@ -517,9 +543,10 @@ describe('Coach Teaching Materials API', () => {
     });
 
     it('sets and clears the thumbnail', async () => {
+      const materialId = await createMaterial();
       const url = 'https://cdn.example.com/burpee.jpg';
-      const detail = async () => (await (await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`)).json()).data;
-      const patch = (thumbnail_url: string | null) => makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`, {
+      const detail = async () => (await (await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`)).json()).data;
+      const patch = (thumbnail_url: string | null) => makeCoachRequest(`/api/coach/teaching-materials/${materialId}`, {
         method: 'PATCH',
         body: JSON.stringify({ thumbnail_url }),
       });
@@ -544,20 +571,21 @@ describe('Coach Teaching Materials API', () => {
     });
 
     it("cannot update another tenant's material, in either direction", async () => {
+      const materialId = await createMaterial();
       const mine = await makeCoachRequest(`/api/coach/teaching-materials/${OTHER_TENANT_MATERIAL_ID}`, {
         method: 'PATCH',
         body: JSON.stringify({ name: 'Hijacked' }),
       });
       expect(mine.status).toBe(404);
 
-      const theirs = await otherTenantRequest(`/api/coach/teaching-materials/${createdMaterialId}`, {
+      const theirs = await otherTenantRequest(`/api/coach/teaching-materials/${materialId}`, {
         method: 'PATCH',
         body: JSON.stringify({ name: 'Hijacked' }),
       });
       expect(theirs.status).toBe(404);
 
-      const [own] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, createdMaterialId));
-      expect(own.name).toBe('波比跳（進階版）');
+      const [own] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, materialId));
+      expect(own.name).toBe('波比跳');
       const [other] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, OTHER_TENANT_MATERIAL_ID));
       expect(other.name).toBe('他館啞鈴課');
     });
@@ -569,23 +597,25 @@ describe('Coach Teaching Materials API', () => {
 
   describe('DELETE /api/coach/teaching-materials/:id', () => {
     it("cannot delete another tenant's material, in either direction", async () => {
+      const materialId = await createMaterial();
       const mine = await makeCoachRequest(`/api/coach/teaching-materials/${OTHER_TENANT_MATERIAL_ID}`, {
         method: 'DELETE',
       });
       expect(mine.status).toBe(404);
 
-      const theirs = await otherTenantRequest(`/api/coach/teaching-materials/${createdMaterialId}`, {
+      const theirs = await otherTenantRequest(`/api/coach/teaching-materials/${materialId}`, {
         method: 'DELETE',
       });
       expect(theirs.status).toBe(404);
 
       const rows = await db.select().from(teachingMaterials);
-      const active = rows.filter(r => [createdMaterialId, OTHER_TENANT_MATERIAL_ID].includes(r.id));
+      const active = rows.filter(r => [materialId, OTHER_TENANT_MATERIAL_ID].includes(r.id));
       expect(active.map(r => r.isActive)).toEqual([true, true]);
     });
 
     it('soft-deletes an existing material and hides it from lists and search', async () => {
-      const response = await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`, {
+      const materialId = await createMaterial();
+      const response = await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`, {
         method: 'DELETE',
       });
 
@@ -593,11 +623,11 @@ describe('Coach Teaching Materials API', () => {
       expect((await response.json()).success).toBe(true);
 
       // Row is kept but deactivated
-      const [row] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, createdMaterialId));
+      const [row] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, materialId));
       expect(row.isActive).toBe(false);
 
       const list = await (await makeCoachRequest('/api/coach/teaching-materials')).json();
-      expect(list.data.map((m: { id: string }) => m.id)).not.toContain(createdMaterialId);
+      expect(list.data.map((m: { id: string }) => m.id)).not.toContain(materialId);
       expect(list.meta.total).toBe(1);
 
       const search = await (await makeCoachRequest(
@@ -607,11 +637,15 @@ describe('Coach Teaching Materials API', () => {
     });
 
     it('returns 404 when reading a soft-deleted material', async () => {
-      expect((await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`)).status).toBe(404);
+      const materialId = await createMaterial();
+      expect((await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`, { method: 'DELETE' })).status).toBe(200);
+      expect((await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`)).status).toBe(404);
     });
 
     it('returns 404 when deleting an already soft-deleted material', async () => {
-      const response = await makeCoachRequest(`/api/coach/teaching-materials/${createdMaterialId}`, {
+      const materialId = await createMaterial();
+      expect((await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`, { method: 'DELETE' })).status).toBe(200);
+      const response = await makeCoachRequest(`/api/coach/teaching-materials/${materialId}`, {
         method: 'DELETE',
       });
 

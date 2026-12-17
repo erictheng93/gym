@@ -121,14 +121,24 @@ describe('member contracts + check-in history/detail', () => {
     });
 
     it('reports zero available counts when the last credit is reserved', async () => {
-      await db.update(membershipPlans).set({ planType: 'COUNT_BASED' }).where(eq(membershipPlans.id, TEST_PLAN_ID));
-      await db.update(contracts).set({ remainingCounts: 1 }).where(eq(contracts.id, TEST_CONTRACT_ID));
-      await db.insert(bookings).values({
-        sessionId: TEST_SESSION_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, bookingStatus: 'CONFIRMED',
-      });
+      let bookingId: string | undefined;
+      try {
+        await db.update(membershipPlans).set({ planType: 'COUNT_BASED' }).where(eq(membershipPlans.id, TEST_PLAN_ID));
+        await db.update(contracts).set({ remainingCounts: 1 }).where(eq(contracts.id, TEST_CONTRACT_ID));
+        const [booking] = await db.insert(bookings).values({
+          sessionId: TEST_SESSION_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, bookingStatus: 'CONFIRMED',
+        }).returning({ id: bookings.id });
+        bookingId = booking.id;
 
-      const { data } = await (await memberAuthRequest('/api/member/contracts')).json();
-      expect(data.contracts).toMatchObject([{ id: TEST_CONTRACT_ID, remainingCounts: 1, availableCounts: 0 }]);
+        const { data } = await (await memberAuthRequest('/api/member/contracts')).json();
+        expect(data.contracts).toMatchObject([{ id: TEST_CONTRACT_ID, remainingCounts: 1, availableCounts: 0 }]);
+      } finally {
+        if (bookingId) {
+          await db.delete(bookings).where(eq(bookings.id, bookingId));
+        }
+        await db.update(contracts).set({ remainingCounts: null }).where(eq(contracts.id, TEST_CONTRACT_ID));
+        await db.update(membershipPlans).set({ planType: 'TIME_BASED' }).where(eq(membershipPlans.id, TEST_PLAN_ID));
+      }
     });
 
     it('has no member self-service pause/resume routes', async () => {

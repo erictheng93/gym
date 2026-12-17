@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { localToday } from '../src/utils/report-dates.js';
 import { randomUUID } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
@@ -188,8 +188,9 @@ describe('HR attendance, shifts and payroll roles', () => {
   });
 
   describe('attendance check-out', () => {
-    let mineId: string;
-    let otherId: string;
+    afterEach(async () => {
+      await db.delete(attendances).where(inArray(attendances.employeeId, [TEST_EMPLOYEE_ID, OTHER_EMPLOYEE_ID]));
+    });
 
     it('check-in returns the created record with its employee', async () => {
       vi.stubEnv('TRUST_PROXY', '1');
@@ -205,7 +206,6 @@ describe('HR attendance, shifts and payroll roles', () => {
       expect(new Date(data.check_in).getTime()).toBeGreaterThan(Date.now() - 60000);
       expect(data.location_ip).toBe('203.0.113.5');
       expect(data.location_gps).toBe('25,121.5');
-      mineId = data.id;
       expect(data.employee_id).toBe(TEST_EMPLOYEE_ID);
       expect(data.employee.full_name).toBe('Test Admin');
       expect(data.branch_id).toBe(TEST_BRANCH_ID);
@@ -213,16 +213,24 @@ describe('HR attendance, shifts and payroll roles', () => {
     });
 
     it('refuses a second check-in while the record is open', async () => {
+      const first = await send(staffToken, '/api/attendances', 'POST', { employee_id: TEST_EMPLOYEE_ID });
+      expect(first.status).toBe(201);
       const res = await send(staffToken, '/api/attendances', 'POST', { employee_id: TEST_EMPLOYEE_ID });
       expect(res.status).toBe(409);
     });
 
     it('returns the checked-out record itself, not the newest row of the table', async () => {
+      const checkInRes = await send(staffToken, '/api/attendances', 'POST', {
+        employee_id: TEST_EMPLOYEE_ID, gps: { latitude: 25, longitude: 121.5 },
+      });
+      expect(checkInRes.status).toBe(201);
+      const mineId = (await checkInRes.json()).data.id as string;
+
       // A newer check-in of another employee is the newest row (what the old ?id= lookup returned)
       const other = await send(staffToken, '/api/attendances', 'POST', { employee_id: OTHER_EMPLOYEE_ID });
       expect(other.status).toBe(403);
       const [inserted] = await db.insert(attendances).values({ employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date() }).returning();
-      otherId = inserted!.id;
+      const otherId = inserted!.id;
       expect((await send(staffToken, `/api/attendances/${otherId}`, 'PATCH', { check_out: new Date().toISOString() })).status).toBe(403);
 
       const res = await send(staffToken, `/api/attendances/${mineId}`, 'PATCH', { check_out: new Date().toISOString(), gps: { latitude:24.9, longitude:121.6 } });
@@ -239,14 +247,32 @@ describe('HR attendance, shifts and payroll roles', () => {
     });
 
     it('a second check-out click does not touch any record', async () => {
-      const res = await send(staffToken, `/api/attendances/${mineId}`, 'PATCH', { check_out: new Date().toISOString() });
+      const now = new Date();
+      const [mine] = await db.insert(attendances).values({
+        employeeId: TEST_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date(now.getTime() - 60_000), checkOut: now,
+      }).returning();
+      const [otherRow] = await db.insert(attendances).values({
+        employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: now,
+      }).returning();
+
+      const res = await send(staffToken, `/api/attendances/${mine!.id}`, 'PATCH', { check_out: new Date().toISOString() });
       expect(res.status).toBe(409);
 
-      const [other] = await db.select().from(attendances).where(eq(attendances.id, otherId));
+      const [other] = await db.select().from(attendances).where(eq(attendances.id, otherRow!.id));
       expect(other.checkOut).toBeNull();
     });
 
     it('a manager may correct a closed record; staff may not delete', async () => {
+      const now = new Date();
+      const [mine] = await db.insert(attendances).values({
+        employeeId: TEST_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: new Date(now.getTime() - 60_000), checkOut: now,
+      }).returning();
+      const [otherRow] = await db.insert(attendances).values({
+        employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, checkIn: now,
+      }).returning();
+      const mineId = mine!.id;
+      const otherId = otherRow!.id;
+
       expect((await send(managerToken, `/api/attendances/${mineId}`, 'PATCH', { work_hours: 8 })).status).toBe(403);
       expect((await send(managerToken, `/api/attendances/${mineId}`, 'DELETE')).status).toBe(403);
       expect((await send(staffToken, `/api/attendances/${otherId}`)).status).toBe(404);
@@ -376,14 +402,28 @@ describe('HR attendance, shifts and payroll roles', () => {
       const res = await send(managerToken, '/api/shift_schedules', 'POST', body);
       expect(res.status).toBe(201);
       const { data } = await res.json();
-      expect(data.applicable_days).toEqual(['SATURDAY', 'SUNDAY']);
-      const [row] = await db.select().from(shiftSchedules).where(eq(shiftSchedules.id, data.id));
-      expect(row.tenantId).toBe(TEST_TENANT_ID);
+      try {
+        expect(data.applicable_days).toEqual(['SATURDAY', 'SUNDAY']);
+        const [row] = await db.select().from(shiftSchedules).where(eq(shiftSchedules.id, data.id));
+        expect(row.tenantId).toBe(TEST_TENANT_ID);
+      } finally {
+        await db.delete(shiftSchedules).where(eq(shiftSchedules.id, data.id));
+      }
     });
   });
 
   describe('/api/employee_shifts', () => {
-    let assignmentId: string;
+    const createAssignment = async () => {
+      const res = await send(managerToken, '/api/employee_shifts', 'POST', {
+        employee_id: TEST_EMPLOYEE_ID, shift_schedule_id: SCHEDULE_A_ID, effective_date: '2026-01-01',
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()).data.id as string;
+    };
+
+    afterEach(async () => {
+      await db.delete(employeeShifts).where(eq(employeeShifts.employeeId, TEST_EMPLOYEE_ID));
+    });
 
     it('POST creates an assignment (it hit the shift-schedule create before)', async () => {
       const res = await send(managerToken, '/api/employee_shifts', 'POST', {
@@ -391,11 +431,11 @@ describe('HR attendance, shifts and payroll roles', () => {
       });
       expect(res.status).toBe(201);
       const { data } = await res.json();
-      assignmentId = data.id;
       expect(data).toMatchObject({ employee_id: TEST_EMPLOYEE_ID, shift_schedule_id: SCHEDULE_A_ID, effective_date: '2026-01-01', end_date: null });
     });
 
     it('GET lists assignments, not shift schedules', async () => {
+      const assignmentId = await createAssignment();
       const list = await (await send(staffToken, `/api/employee_shifts?employee_id=${TEST_EMPLOYEE_ID}`)).json();
       expect(list.data).toHaveLength(1);
       expect(list.data[0]).toMatchObject({
@@ -410,6 +450,7 @@ describe('HR attendance, shifts and payroll roles', () => {
     });
 
     it('PATCH ends the assignment (it patched a shift schedule before)', async () => {
+      const assignmentId = await createAssignment();
       const res = await send(managerToken, `/api/employee_shifts/${assignmentId}`, 'PATCH', { end_date: '2026-06-30' });
       expect(res.status).toBe(200);
       expect((await res.json()).data.end_date).toBe('2026-06-30');
@@ -440,6 +481,7 @@ describe('HR attendance, shifts and payroll roles', () => {
     });
 
     it('staff cannot assign; DELETE removes the assignment', async () => {
+      const assignmentId = await createAssignment();
       const staff = await send(staffToken, `/api/employee_shifts/${assignmentId}`, 'DELETE');
       expect(staff.status).toBe(403);
       const res = await send(managerToken, `/api/employee_shifts/${assignmentId}`, 'DELETE');

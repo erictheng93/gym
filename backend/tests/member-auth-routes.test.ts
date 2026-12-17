@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createHmac } from 'crypto';
 import { eq } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import app from '../src/app.js';
 import { db, members, memberCredentials, loginFailures } from '../src/db/index.js';
+import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import { generateMemberTokens, generateRecoveryToken } from '../src/services/member-jwt.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import {
@@ -279,6 +280,10 @@ describe('Member Auth Routes', () => {
       await cleanupTestFixtures();
     });
 
+    beforeEach(async () => {
+      await db.delete(loginFailures);
+    });
+
     it('POST /login should authenticate with correct credentials', async () => {
 
       const res = await app.request('/api/member/auth/login', {
@@ -451,6 +456,10 @@ describe('Member Auth Routes', () => {
           passwordResetExpiresAt: null,
         })
         .where(eq(memberCredentials.memberId, memberId));
+      await db.update(members)
+        .set({ tokenVersion: 0 })
+        .where(eq(members.id, memberId));
+      await invalidateAuthChecks();
     }
 
     async function createMemberWithoutPassword(memberCode: string, email: string, phone: string) {

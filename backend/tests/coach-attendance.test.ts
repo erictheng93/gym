@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, attendances } from '../src/db/index.js';
@@ -15,6 +15,9 @@ describe('coach clock-in and clock-out (decision 23)', () => {
     await createCoachTestFixtures();
     await db.delete(attendances).where(eq(attendances.employeeId, TEST_COACH_EMPLOYEE_ID));
     token = await getCoachToken();
+  });
+  beforeEach(async () => {
+    await db.delete(attendances).where(eq(attendances.employeeId, TEST_COACH_EMPLOYEE_ID));
   });
   afterAll(async () => {
     await db.delete(attendances).where(eq(attendances.employeeId, TEST_COACH_EMPLOYEE_ID));
@@ -41,6 +44,7 @@ describe('coach clock-in and clock-out (decision 23)', () => {
   });
 
   it('clocks out the open record with work hours and checkout GPS', async () => {
+    expect((await send('/clock-in', 'POST', {})).status).toBe(201);
     const res = await send('/clock-out', 'POST', { gps: { latitude: 24.9, longitude: 121.6 } });
     expect(res.status).toBe(200);
     const { data } = await res.json();

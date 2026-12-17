@@ -252,23 +252,31 @@ describe('Members API', () => {
     });
 
     it('should update member', async () => {
+      const [before] = await db.select({ fullName: members.fullName, phone: members.phone })
+        .from(members).where(eq(members.id, TEST_MEMBER_ID));
       const updates = {
         fullName: 'Updated Member Name',
         phone: '0911111111',
       };
 
-      const response = await authRequest(`/api/members/${TEST_MEMBER_ID}`, {
-        method: 'PATCH',
-        token: authToken,
-        body: JSON.stringify(updates),
-      });
+      try {
+        const response = await authRequest(`/api/members/${TEST_MEMBER_ID}`, {
+          method: 'PATCH',
+          token: authToken,
+          body: JSON.stringify(updates),
+        });
 
-      expect(response.status).toBe(200);
+        expect(response.status).toBe(200);
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(data.data.fullName).toBe(updates.fullName);
-      expect(data.data.phone).toBe(updates.phone);
+        const data = await response.json();
+        expect(data.success).toBe(true);
+        expect(data.data.fullName).toBe(updates.fullName);
+        expect(data.data.phone).toBe(updates.phone);
+      } finally {
+        await db.update(members)
+          .set({ fullName: before!.fullName, phone: before!.phone })
+          .where(eq(members.id, TEST_MEMBER_ID));
+      }
     });
 
     it('allows a manager to restore ACTIVE with an active contract (decision 69)', async () => {

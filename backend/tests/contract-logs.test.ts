@@ -11,11 +11,29 @@ import { localToday } from '../src/utils/report-dates.js';
 
 describe('Contract Logs API', () => {
   let authToken: string;
-  let createdLogId: string;
+  let fixtureLogId: string;
 
   beforeAll(async () => {
     await createTestFixtures();
     authToken = await getAuthToken();
+
+    const today = localToday(new Date());
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() + 7);
+    const seedRes = await authRequest('/api/contract-logs', {
+      method: 'POST',
+      token: authToken,
+      body: JSON.stringify({
+        contractId: TEST_CONTRACT_ID,
+        logType: 'EXTEND',
+        startDate: today,
+        endDate: localToday(endDate),
+        days: 7,
+        reason: 'Seed log',
+      }),
+    });
+    const seedData = await seedRes.json();
+    fixtureLogId = seedData.data.id;
   });
 
   afterAll(async () => {
@@ -50,8 +68,6 @@ describe('Contract Logs API', () => {
       expect(data.data.logType).toBe('EXTEND');
       expect(data.data.daysAffected).toBe(7);
       expect(data.data.reason).toBe('Vacation');
-
-      createdLogId = data.data.id;
     });
 
     it('refuses lifecycle PAUSE / RESUME logs: resume derives the end date from them', async () => {
@@ -195,7 +211,7 @@ describe('Contract Logs API', () => {
 
   describe('GET /api/contract-logs/:id', () => {
     it('should get a single log with joined data', async () => {
-      const response = await authRequest(`/api/contract-logs/${createdLogId}`, {
+      const response = await authRequest(`/api/contract-logs/${fixtureLogId}`, {
         method: 'GET',
         token: authToken,
       });
@@ -204,7 +220,7 @@ describe('Contract Logs API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
-      expect(data.data.id).toBe(createdLogId);
+      expect(data.data.id).toBe(fixtureLogId);
       expect(data.data).toHaveProperty('contract');
       expect(data.data).toHaveProperty('member');
       expect(data.data.contract.id).toBe(TEST_CONTRACT_ID);

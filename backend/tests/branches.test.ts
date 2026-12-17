@@ -12,7 +12,20 @@ import {
 
 describe('Branches API', () => {
   let authToken: string;
-  let createdBranchId: string;
+
+  async function createBranch(name = 'Temp Branch') {
+    const response = await authRequest('/api/branches', {
+      method: 'POST',
+      token: authToken,
+      body: JSON.stringify({
+        name,
+        type: 'BRANCH',
+      }),
+    });
+    expect(response.status).toBe(201);
+    const data = await response.json();
+    return data.data.id as string;
+  }
 
   beforeAll(async () => {
     await createTestFixtures();
@@ -97,8 +110,6 @@ describe('Branches API', () => {
       expect(data.data.name).toBe('New Branch');
       expect(data.data.type).toBe('BRANCH');
       expect(data.data.code).toBeTruthy(); // Auto-generated
-
-      createdBranchId = data.data.id;
     });
 
     it('should validate required fields', async () => {
@@ -116,7 +127,8 @@ describe('Branches API', () => {
 
   describe('PATCH /api/branches/:id', () => {
     it('should update branch', async () => {
-      const response = await authRequest(`/api/branches/${createdBranchId}`, {
+      const branchId = await createBranch('Branch To Update');
+      const response = await authRequest(`/api/branches/${branchId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({
@@ -134,7 +146,8 @@ describe('Branches API', () => {
     });
 
     it('should save taxId and status (archive / re-publish)', async () => {
-      const archive = await authRequest(`/api/branches/${createdBranchId}`, {
+      const branchId = await createBranch('Branch To Archive');
+      const archive = await authRequest(`/api/branches/${branchId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({ taxId: '12345678', status: 'archived' }),
@@ -144,7 +157,7 @@ describe('Branches API', () => {
       expect(archived.taxId).toBe('12345678');
       expect(archived.status).toBe('archived');
 
-      const publish = await authRequest(`/api/branches/${createdBranchId}`, {
+      const publish = await authRequest(`/api/branches/${branchId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({ status: 'published' }),
@@ -153,7 +166,8 @@ describe('Branches API', () => {
     });
 
     it('should reject an unknown status', async () => {
-      const response = await authRequest(`/api/branches/${createdBranchId}`, {
+      const branchId = await createBranch('Branch For Invalid Status');
+      const response = await authRequest(`/api/branches/${branchId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({ status: 'active' }),
@@ -174,7 +188,8 @@ describe('Branches API', () => {
 
   describe('DELETE /api/branches/:id', () => {
     it('should soft-delete a branch (set status=archived)', async () => {
-      const response = await authRequest(`/api/branches/${createdBranchId}`, {
+      const branchId = await createBranch('Branch To Delete');
+      const response = await authRequest(`/api/branches/${branchId}`, {
         method: 'DELETE',
         token: authToken,
       });
