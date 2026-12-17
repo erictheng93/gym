@@ -103,8 +103,13 @@ export default defineNuxtConfig({
       // Critical inline script to prevent theme flash on hard refresh
       // This runs synchronously before CSS loads to set the correct theme class
       script: [
+        // Shim for browsers without matchMedia or with legacy MediaQueryList (addListener only); @vite-pwa/nuxt and the theme code call them unguarded
         {
-          innerHTML: `(function(){try{var t=localStorage.getItem('gym-nexus-theme')||'light';var r=t==='system'?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;document.documentElement.classList.add('theme-'+r);document.documentElement.style.colorScheme=r;}catch(e){}})()`,
+          innerHTML: `(function(){var w=window;if(typeof w.matchMedia!=='function'){w.matchMedia=function(q){return{matches:false,media:q,onchange:null,addListener:function(){},removeListener:function(){},addEventListener:function(){},removeEventListener:function(){},dispatchEvent:function(){return false}}};return}var o=w.matchMedia;w.matchMedia=function(q){var m=o.call(w,q);if(m&&typeof m.addEventListener!=='function'){m.addEventListener=function(t,f){if(t==='change'&&typeof m.addListener==='function')m.addListener(f)};m.removeEventListener=function(t,f){if(t==='change'&&typeof m.removeListener==='function')m.removeListener(f)}}return m}})()`,
+          tagPosition: 'head'
+        },
+        {
+          innerHTML: `(function(){try{var t=localStorage.getItem('gym-nexus-theme');if(t!=='dark'&&t!=='system')t='light';var r=t==='system'?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;document.documentElement.classList.add('theme-'+r);document.documentElement.style.colorScheme=r;}catch(e){}})()`,
           tagPosition: 'head'
         }
       ],

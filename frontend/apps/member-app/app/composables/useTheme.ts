@@ -1,7 +1,6 @@
 /**
  * 主題管理 Composable
  * 支援 Light / Dark / System 三種模式
- * 預設為 Dark 模式
  */
 
 export type ThemeMode = 'light' | 'dark' | 'system'
@@ -9,18 +8,44 @@ export type ThemeMode = 'light' | 'dark' | 'system'
 const STORAGE_KEY = 'gym-nexus-theme'
 const DEFAULT_THEME: ThemeMode = 'light'
 
+function isValidThemeMode(value: unknown): value is ThemeMode {
+  return value === 'light' || value === 'dark' || value === 'system'
+}
+
+function readStoredTheme(): ThemeMode | null {
+  try {
+    const stored = globalThis.localStorage?.getItem(STORAGE_KEY)
+    return isValidThemeMode(stored) ? stored : null
+  } catch {
+    return null
+  }
+}
+
+function writeStoredTheme(mode: ThemeMode) {
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, mode)
+  } catch {
+    // Ignore storage write errors (e.g. SecurityError in private/sandboxed contexts)
+  }
+}
+
+function getPrefersDarkMediaQuery(): MediaQueryList | undefined {
+  if (typeof window === 'undefined') return undefined
+  return window.matchMedia?.('(prefers-color-scheme: dark)')
+}
+
 // Global state (shared across components)
 const themeMode = ref<ThemeMode>(DEFAULT_THEME)
 const resolvedTheme = ref<'light' | 'dark'>('light')
 let isMediaListenerInitialized = false
 
 export function useTheme() {
-  const isClient = import.meta.client
+  const isClient = typeof window !== 'undefined' && typeof document !== 'undefined'
 
   // Get system preference
   const getSystemTheme = (): 'light' | 'dark' => {
-    if (!isClient) return 'dark'
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    if (!isClient) return 'light'
+    return getPrefersDarkMediaQuery()?.matches ? 'dark' : 'light'
   }
 
   // Resolve the actual theme based on mode
@@ -55,11 +80,12 @@ export function useTheme() {
 
   // Set theme mode
   const setTheme = (mode: ThemeMode) => {
-    themeMode.value = mode
-    resolvedTheme.value = resolveTheme(mode)
+    const safeMode: ThemeMode = isValidThemeMode(mode) ? mode : DEFAULT_THEME
+    themeMode.value = safeMode
+    resolvedTheme.value = resolveTheme(safeMode)
 
     if (isClient) {
-      localStorage.setItem(STORAGE_KEY, mode)
+      writeStoredTheme(safeMode)
       applyTheme(resolvedTheme.value)
     }
   }
@@ -68,8 +94,8 @@ export function useTheme() {
   const initTheme = () => {
     if (!isClient) return
 
-    const stored = localStorage.getItem(STORAGE_KEY) as ThemeMode | null
-    const mode = stored || DEFAULT_THEME
+    const stored = readStoredTheme()
+    const mode: ThemeMode = stored ?? DEFAULT_THEME
 
     themeMode.value = mode
     resolvedTheme.value = resolveTheme(mode)
@@ -77,14 +103,21 @@ export function useTheme() {
 
     // Listen for system theme changes (attach at most once across the lifecycle)
     if (!isMediaListenerInitialized) {
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-      mediaQuery.addEventListener('change', () => {
-        if (themeMode.value === 'system') {
-          resolvedTheme.value = getSystemTheme()
-          applyTheme(resolvedTheme.value)
+      const mediaQuery = getPrefersDarkMediaQuery()
+      if (mediaQuery) {
+        const onMediaChange = () => {
+          if (themeMode.value === 'system') {
+            resolvedTheme.value = getSystemTheme()
+            applyTheme(resolvedTheme.value)
+          }
         }
-      })
-      isMediaListenerInitialized = true
+        if (typeof mediaQuery.addEventListener === 'function') {
+          mediaQuery.addEventListener('change', onMediaChange)
+        } else if (typeof mediaQuery.addListener === 'function') {
+          mediaQuery.addListener(onMediaChange)
+        }
+        isMediaListenerInitialized = true
+      }
     }
   }
 

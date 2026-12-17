@@ -69,11 +69,19 @@ export const useTheme = () => {
 
     watch(userTheme, applyTheme)
 
-    // Listen for system theme changes
-    mediaQuery?.addEventListener('change', onMediaChange)
+    // Listen for system theme changes (support legacy MediaQueryList.addListener fallback)
+    if (typeof mediaQuery?.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', onMediaChange)
+    } else if (typeof mediaQuery?.addListener === 'function') {
+      mediaQuery.addListener(onMediaChange)
+    }
 
     onUnmounted(() => {
-      mediaQuery?.removeEventListener('change', onMediaChange)
+      if (typeof mediaQuery?.removeEventListener === 'function') {
+        mediaQuery.removeEventListener('change', onMediaChange)
+      } else if (typeof mediaQuery?.removeListener === 'function') {
+        mediaQuery.removeListener(onMediaChange)
+      }
     })
   })
 

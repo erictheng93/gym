@@ -270,5 +270,32 @@ describe('useTheme', () => {
       await nextTick()
       expect(setAttributeSpy).toHaveBeenLastCalledWith('data-theme', 'dark')
     })
+
+    it('supports legacy MediaQueryList with addListener/removeListener only', async () => {
+      let legacyCb: (() => void) | undefined
+      const removeListener = vi.fn()
+      vi.spyOn(window, 'matchMedia').mockImplementation(() => ({
+        get matches() { return systemPrefersDark },
+        media: '(prefers-color-scheme: dark)',
+        addListener: vi.fn((cb: () => void) => { legacyCb = cb }),
+        removeListener,
+      }) as unknown as MediaQueryList)
+
+      systemPrefersDark = false
+      const { isDark, theme, setTheme, wrapper } = mountTheme()
+      setTheme('system')
+      await nextTick()
+      expect(legacyCb).toBeDefined()
+      expect(isDark.value).toBe(false)
+
+      systemPrefersDark = true
+      legacyCb!()
+      await nextTick()
+      expect(isDark.value).toBe(true)
+      expect(theme.value).toBe('dark')
+
+      wrapper.unmount()
+      expect(removeListener).toHaveBeenCalledWith(legacyCb)
+    })
   })
 })
