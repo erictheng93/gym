@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import app from '../src/app.js';
 import { eq } from 'drizzle-orm';
 import { db, users, tenants, loginFailures } from '../src/db/index.js';
@@ -14,6 +14,10 @@ import {
 describe('Auth API', () => {
   beforeAll(async () => {
     await createTestFixtures();
+  });
+
+  afterEach(async () => {
+    await db.delete(loginFailures).where(eq(loginFailures.userId, TEST_USER_ID));
   });
 
   afterAll(async () => {
