@@ -1,5 +1,5 @@
 <template>
-  <main class="page--mobile">
+  <main class="page--mobile lessons">
     <header class="lt rise">
       <div>
         <h1>教案管理</h1>
@@ -227,4 +227,16 @@ onBeforeUnmount(() => {
 .o { display: block; margin-top: 4px; font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .act { width: 44px; height: 44px; flex-shrink: 0; background: var(--color-error-light); color: var(--color-error-ink); }
 .act--copy { background: var(--color-accent-light); color: var(--color-accent-ink); }
+
+@media (min-width: 1024px) {
+  .page--mobile.lessons { max-width: 1040px; }
+  .lt { padding: 26px 0 20px; align-items: center; }
+  .seg-lg { width: 360px; }
+  .search { max-width: 480px; }
+  .pl { background: none; box-shadow: none; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  .pl .list-row { min-height: 108px; background: var(--color-bg-primary); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm); }
+  .pl .list-row::before { display: none; }
+  .pl .list-row--interactive:hover { background: var(--color-bg-primary); box-shadow: var(--shadow-md); }
+  .chips.cat-chips { margin: 12px 0 0; padding: 2px 0 6px; flex-wrap: wrap; }
+}
 </style>

@@ -178,4 +178,8 @@ const handleSubmit = async () => {
 .ph-h i { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; }
 .form-actions { border-radius: 0; justify-content: stretch; }
 .form-actions .btn { flex: 1; }
+
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 720px; }
+}
 </style>

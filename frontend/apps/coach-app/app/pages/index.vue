@@ -1,5 +1,5 @@
 <template>
-  <div class="page--mobile">
+  <div class="page--mobile home">
     <header class="lt rise">
       <div>
         <p class="eyebrow">{{ branchName }} · {{ formatDate(new Date()) }}</p>
@@ -8,115 +8,121 @@
       <span class="avatar avatar--lavender">{{ getInitials(displayName) }}</span>
     </header>
 
-    <section class="card punch rise" style="--i: 1">
-      <div class="punch__row">
-        <div>
-          <span class="stat__label">今日打卡</span>
-          <p class="punch__state">{{ punchState }}</p>
-        </div>
-        <button class="btn btn-primary" :disabled="punching || !isOnline" @click="punch">{{ isOpen ? '下班打卡' : '上班打卡' }}</button>
-      </div>
-      <p v-if="!isOnline" class="text-footnote text-secondary">目前離線，無法打卡，請改用<NuxtLink to="/account/makeup">補打卡申請</NuxtLink></p>
-    </section>
-
-    <section v-if="nextClass" class="card--ink next rise" style="--i: 1">
-      <div class="next__top">
-        <span class="stat__label">下一堂</span>
-        <span v-if="minutesUntilNext !== null" class="live">{{ startsIn }}後開始</span>
-      </div>
-      <div>
-        <span class="display-number">{{ formatTime(nextClass.scheduled_at) }}</span>
-      </div>
-      <div>
-        <p class="next__name">{{ nextClass.class_name }}</p>
-        <p class="next__who">{{ nextClass.students }} · {{ nextClass.duration_minutes }} 分鐘</p>
-      </div>
-      <div class="next__foot">
-        <div class="next__prog">
-          <div class="caption"><span>今日進度</span><span class="num">{{ completedCount }} / {{ todayClasses.length }} 堂</span></div>
-          <div class="progress"><span :style="{ width: `${progressPct}%` }"></span></div>
-        </div>
-        <NuxtLink :to="nextClass.path" class="btn btn-white btn-xl">查看課程<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg></NuxtLink>
-      </div>
-    </section>
-
-    <div class="tiles">
-      <div class="card tile rise" style="--i: 2">
-        <div class="stat">
-          <span class="stat__label">
-            <span class="stat__icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg></span>今日課程
-          </span>
-          <span class="stat__value">{{ todayClassCount }}<small>堂</small></span>
+    <div class="home-grid">
+      <div class="col col--side">
+        <section class="card punch rise" style="--i: 1">
+          <div class="punch__row">
+            <div>
+              <span class="stat__label">今日打卡</span>
+              <p class="punch__state">{{ punchState }}</p>
+            </div>
+            <button class="btn btn-primary" :disabled="punching || !isOnline" @click="punch">{{ isOpen ? '下班打卡' : '上班打卡' }}</button>
+          </div>
+          <p v-if="!isOnline" class="text-footnote text-secondary">目前離線，無法打卡，請改用<NuxtLink to="/account/makeup">補打卡申請</NuxtLink></p>
+        </section>
+        <div class="tiles tiles--side">
+          <div class="card tile rise" style="--i: 2">
+            <div class="stat">
+              <span class="stat__label">
+                <span class="stat__icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg></span>今日課程
+              </span>
+              <span class="stat__value">{{ todayClassCount }}<small>堂</small></span>
+            </div>
+          </div>
+          <div class="card tile rise" style="--i: 3">
+            <div class="stat">
+              <span class="stat__label">
+                <span class="stat__icon" style="background: var(--color-success-light); color: var(--color-success-ink)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg></span>指派學員
+              </span>
+              <span class="stat__value">{{ studentCount }}<small>人</small></span>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="card tile rise" style="--i: 3">
-        <div class="stat">
-          <span class="stat__label">
-            <span class="stat__icon" style="background: var(--color-success-light); color: var(--color-success-ink)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg></span>指派學員
-          </span>
-          <span class="stat__value">{{ studentCount }}<small>人</small></span>
+      <div class="col col--main">
+        <section v-if="nextClass" class="card--ink next rise" style="--i: 1">
+          <div class="next__top">
+            <span class="stat__label">下一堂</span>
+            <span v-if="minutesUntilNext !== null" class="live">{{ startsIn }}後開始</span>
+          </div>
+          <div>
+            <span class="display-number">{{ formatTime(nextClass.scheduled_at) }}</span>
+          </div>
+          <div>
+            <p class="next__name">{{ nextClass.class_name }}</p>
+            <p class="next__who">{{ nextClass.students }} · {{ nextClass.duration_minutes }} 分鐘</p>
+          </div>
+          <div class="next__foot">
+            <div class="next__prog">
+              <div class="caption"><span>今日進度</span><span class="num">{{ completedCount }} / {{ todayClasses.length }} 堂</span></div>
+              <div class="progress"><span :style="{ width: `${progressPct}%` }"></span></div>
+            </div>
+            <NuxtLink :to="nextClass.path" class="btn btn-white btn-xl">查看課程<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg></NuxtLink>
+          </div>
+        </section>
+        <div class="today-col">
+          <div class="sec rise" style="--i: 4">
+            <h2>今日課程</h2>
+            <NuxtLink to="/schedule">查看全部<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg></NuxtLink>
+          </div>
+
+          <p v-if="loadError" role="alert">{{ loadError }}載入失敗。<button class="btn btn-secondary" @click="fetchTodayClasses">重試</button></p>
+          <div v-if="loading" class="empty-state">
+            <div class="spin" aria-hidden="true"></div>
+            <p class="text-secondary">載入課程中...</p>
+          </div>
+
+          <div v-else-if="!loadError && todayClasses.length === 0" class="empty-state today-empty">
+            <h3>今天沒有排定的課程</h3>
+            <p class="text-secondary">享受您的休息時間，或查看明天的安排</p>
+          </div>
+
+          <div v-else class="list today rise" style="--i: 5">
+            <div
+              v-for="classItem in todayClasses"
+              :key="classItem.id"
+              class="list-row list-row--interactive"
+              :class="{ done: classItem.status !== 'SCHEDULED', now: classItem.id === nextClass?.id }"
+              role="button"
+              tabindex="0"
+              @click="router.push(classItem.path)"
+              @keydown.enter="router.push(classItem.path)"
+            >
+              <div class="t">
+                <b>{{ formatTime(classItem.scheduled_at) }}</b>
+                <span>{{ classItem.duration_minutes }} 分</span>
+              </div>
+              <div class="list-row__main">
+                <div class="list-row__title">{{ classItem.class_name }}</div>
+                <span class="list-row__sub">{{ classItem.students }}</span>
+              </div>
+              <span class="badge badge--dot" :class="getStatusClass(classItem.status)">{{ getStatusText(classItem.status) }}</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
-
-    <div class="sec rise" style="--i: 4">
-      <h2>今日課程</h2>
-      <NuxtLink to="/schedule">查看全部<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg></NuxtLink>
-    </div>
-
-    <p v-if="loadError" role="alert">{{ loadError }}載入失敗。<button class="btn btn-secondary" @click="fetchTodayClasses">重試</button></p>
-    <div v-if="loading" class="empty-state">
-      <div class="spin" aria-hidden="true"></div>
-      <p class="text-secondary">載入課程中...</p>
-    </div>
-
-    <div v-else-if="!loadError && todayClasses.length === 0" class="empty-state">
-      <h3>今天沒有排定的課程</h3>
-      <p class="text-secondary">享受您的休息時間，或查看明天的安排</p>
-    </div>
-
-    <div v-else class="list today rise" style="--i: 5">
-      <div
-        v-for="classItem in todayClasses"
-        :key="classItem.id"
-        class="list-row list-row--interactive"
-        :class="{ done: classItem.status !== 'SCHEDULED', now: classItem.id === nextClass?.id }"
-        role="button"
-        tabindex="0"
-        @click="router.push(classItem.path)"
-        @keydown.enter="router.push(classItem.path)"
-      >
-        <div class="t">
-          <b>{{ formatTime(classItem.scheduled_at) }}</b>
-          <span>{{ classItem.duration_minutes }} 分</span>
+      <div class="quick-col">
+        <div class="sec rise" style="--i: 6"><h2>快速操作</h2></div>
+        <div class="quick rise" style="--i: 7">
+          <NuxtLink to="/students" class="qa tone-sky">
+            <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg></i>
+            <div><b>學員管理</b><span>查看與管理指派學員</span></div>
+          </NuxtLink>
+          <NuxtLink to="/lessons" class="qa tone-mint">
+            <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg></i>
+            <div><b>教案管理</b><span>建立與管理訓練教案</span></div>
+          </NuxtLink>
+          <NuxtLink to="/schedule" class="qa tone-lav">
+            <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg></i>
+            <div><b>週行事曆</b><span>查看本週課程排程</span></div>
+          </NuxtLink>
+          <NuxtLink to="/library" class="qa tone-peach">
+            <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg></i>
+            <div><b>教學資源庫</b><span>動作示範與影片庫</span></div>
+          </NuxtLink>
         </div>
-        <div class="list-row__main">
-          <div class="list-row__title">{{ classItem.class_name }}</div>
-          <span class="list-row__sub">{{ classItem.students }}</span>
-        </div>
-        <span class="badge badge--dot" :class="getStatusClass(classItem.status)">{{ getStatusText(classItem.status) }}</span>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
       </div>
-    </div>
-
-    <div class="sec rise" style="--i: 6"><h2>快速操作</h2></div>
-    <div class="quick rise" style="--i: 7">
-      <NuxtLink to="/students" class="qa tone-sky">
-        <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg></i>
-        <div><b>學員管理</b><span>查看與管理指派學員</span></div>
-      </NuxtLink>
-      <NuxtLink to="/lessons" class="qa tone-mint">
-        <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg></i>
-        <div><b>教案管理</b><span>建立與管理訓練教案</span></div>
-      </NuxtLink>
-      <NuxtLink to="/schedule" class="qa tone-lav">
-        <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg></i>
-        <div><b>週行事曆</b><span>查看本週課程排程</span></div>
-      </NuxtLink>
-      <NuxtLink to="/library" class="qa tone-peach">
-        <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg></i>
-        <div><b>教學資源庫</b><span>動作示範與影片庫</span></div>
-      </NuxtLink>
     </div>
   </div>
 </template>
@@ -286,4 +292,28 @@ onMounted(() => {
 .qa span { font-size: 13px; font-weight: 500; color: inherit; }
 .qa i { color: inherit; }
 .dark .qa i { background: rgba(255, 255, 255, 0.12); }
+.col { display: contents; }
+.punch { order: 1; }
+.next { order: 2; }
+.tiles { order: 3; }
+.today-col { order: 4; }
+.quick-col { order: 5; }
+.home-grid { display: flex; flex-direction: column; }
+.today-empty { padding: 40px 20px; }
+@media (min-width: 1024px) {
+  .page--mobile.home { max-width: 1120px; }
+  .lt { padding: 26px 0 20px; }
+  .home-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); grid-template-rows: auto 1fr; gap: 16px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 16px; }
+  .col > * { margin: 0; order: 0; }
+  /* DOM follows the phone order (clock-in, classes, shortcuts); the grid only moves the columns */
+  .col--main { grid-column: 1; grid-row: 1 / span 2; }
+  .col--side, .quick-col { grid-column: 2; }
+  .today-col .sec { margin-bottom: 12px; }
+  .today-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 300px; border-radius: var(--radius-2xl); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); }
+  .tiles { margin-top: 0; gap: 16px; }
+  .quick { grid-template-columns: 1fr; gap: 12px; }
+  .qa { min-height: 64px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; padding: 12px 16px; }
+  .qa i { flex-shrink: 0; }
+}
 </style>

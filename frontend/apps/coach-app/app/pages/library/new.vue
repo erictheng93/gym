@@ -213,4 +213,8 @@ const handleSubmit = async () => {
 .danger { padding: 22px 20px 24px; border-top: 1px solid var(--color-divider); }
 .danger p { font-size: 13px; color: var(--color-text-secondary); margin: 4px 0 14px; }
 .danger__title { color: var(--color-error-ink); }
+
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 720px; }
+}
 </style>

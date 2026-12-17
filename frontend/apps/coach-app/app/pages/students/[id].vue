@@ -1,5 +1,5 @@
 <template>
-  <div class="page--mobile">
+  <div class="page--mobile detail-page">
     <button class="back rise" @click="router.back()">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>返回
     </button>
@@ -19,157 +19,161 @@
       <p class="empty-state__title">找不到學員資料</p>
     </div>
 
-    <template v-else>
-      <section class="card--ink hero rise" style="--i: 1">
-        <div class="who">
-          <span class="avatar avatar--lg avatar--peach">{{ student.full_name.charAt(0) }}</span>
-          <div class="who__name">
-            <h1>{{ student.full_name }}</h1>
-            <p>{{ student.member_code }}</p>
-          </div>
-          <span class="badge badge-ink badge--dot">{{ student.role === 'PRIMARY' ? '主教練' : '副教練' }}</span>
-        </div>
-        <div v-if="weightChange !== null" class="big">
-          <div class="stat">
-            <span class="stat__label">體重變化 · 自 {{ weightSince }}</span>
-            <span class="display-number">{{ weightChange > 0 ? '+' : '−' }}{{ Math.abs(weightChange).toFixed(1) }}<small>kg</small></span>
-          </div>
-        </div>
-        <div v-if="firstGoal" class="gp">
-          <div class="caption">
-            <span>目標：{{ getGoalText(firstGoal.goal_type) }} · {{ firstGoal.status === 'IN_PROGRESS' ? '進行中' : '已達成' }}</span>
-            <span v-if="firstGoal.target_date" class="num">{{ formatDate(firstGoal.target_date) }}</span>
-          </div>
-        </div>
-      </section>
-
-      <div class="qa3 rise" style="--i: 2">
-        <a v-if="student.phone" class="qb" :href="`tel:${student.phone}`"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></svg>電話</a>
-        <a v-if="student.email" class="qb" :href="`mailto:${student.email}`"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6" /></svg>郵件</a>
-        <button class="qb" @click="showNoteForm = true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>筆記</button>
-      </div>
-
-      <section class="card info rise" style="--i: 3">
-        <div><small>電話</small><b>{{ student.phone || '-' }}</b></div>
-        <div><small>入會日期</small><b>{{ formatDate(student.join_date) }}</b></div>
-        <div class="info__wide"><small>Email</small><b>{{ student.email || '-' }}</b></div>
-        <div><small>指派日期</small><b>{{ formatDate(student.assigned_at) }}</b></div>
-      </section>
-
-      <details class="card card-pad pt-book">
-        <summary>安排教練課</summary>
-        <form @submit.prevent="bookPt">
-          <label>上課日期<input v-model="ptDate" class="input" type="date" :min="taipeiDate.format(new Date())" :disabled="ptSaving" required></label>
-          <p v-if="slotsBusy" role="status">載入時段中…</p>
-          <p v-else-if="slotsError" role="alert">時段載入失敗。 <button type="button" class="btn btn-secondary" @click="loadSlots">重試</button></p>
-          <p v-else-if="ptDate && !slots.length">當天沒有可預約時段。</p>
-          <template v-if="slots.length">
-            <label>開始時間<select v-model="ptStart" class="input" required :disabled="ptSaving">
-              <option value="">選擇時段</option><option v-for="slot in slots" :key="slot">{{ slot }}</option>
-            </select></label>
-            <label>扣堂合約<select v-model="ptContract" class="input" :disabled="ptSaving">
-              <option value="">自動選擇</option>
-              <option v-for="c in ptContracts" :key="c.id" :value="c.id">{{ c.plan_name }} · {{ c.contract_no }} · 剩 {{ c.remaining_counts }} 堂</option>
-            </select></label>
-            <button class="btn btn-primary" :disabled="!ptStart || ptSaving">確認代訂</button>
-          </template>
-        </form>
-      </details>
-
-      <div class="segmented seg-lg rise" style="--i: 4">
-        <button v-for="tab in tabs" :key="tab.key" :aria-pressed="activeTab === tab.key" @click="activeTab = tab.key">
-          {{ tab.label }}
-        </button>
-      </div>
-
-      <div v-if="activeTab === 'contracts'" class="tab-content">
-        <div v-for="(contract, index) in student.contracts" :key="contract.id" class="card card-pad item rise" :style="{ '--i': index }">
-          <div class="item__head">
-            <div class="item__main">
-              <p class="item__title">{{ contract.plan_name }}</p>
-              <p class="item__sub">{{ contract.contract_no }}</p>
+    <div v-else class="detail">
+      <div class="side">
+        <section class="card--ink hero rise" style="--i: 1">
+          <div class="who">
+            <span class="avatar avatar--lg avatar--peach">{{ student.full_name.charAt(0) }}</span>
+            <div class="who__name">
+              <h1>{{ student.full_name }}</h1>
+              <p>{{ student.member_code }}</p>
             </div>
-            <span class="badge badge--dot" :class="badgeOf(getContractStatusClass(contract.status))">{{ getContractStatusText(contract.status) }}</span>
+            <span class="badge badge-ink badge--dot">{{ student.role === 'PRIMARY' ? '主教練' : '副教練' }}</span>
           </div>
-          <p class="item__sub">{{ formatDate(contract.start_date) }} ~ {{ formatDate(contract.end_date) }}</p>
-          <p v-if="contract.plan_type === 'COUNT_BASED'" class="item__strong">剩餘 {{ contract.remaining_counts }} 堂</p>
+          <div v-if="weightChange !== null" class="big">
+            <div class="stat">
+              <span class="stat__label">體重變化 · 自 {{ weightSince }}</span>
+              <span class="display-number">{{ weightChange > 0 ? '+' : '−' }}{{ Math.abs(weightChange).toFixed(1) }}<small>kg</small></span>
+            </div>
+          </div>
+          <div v-if="firstGoal" class="gp">
+            <div class="caption">
+              <span>目標：{{ getGoalText(firstGoal.goal_type) }} · {{ firstGoal.status === 'IN_PROGRESS' ? '進行中' : '已達成' }}</span>
+              <span v-if="firstGoal.target_date" class="num">{{ formatDate(firstGoal.target_date) }}</span>
+            </div>
+          </div>
+        </section>
+
+        <div class="qa3 rise" style="--i: 2">
+          <a v-if="student.phone" class="qb" :href="`tel:${student.phone}`"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></svg>電話</a>
+          <a v-if="student.email" class="qb" :href="`mailto:${student.email}`"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6" /></svg>郵件</a>
+          <button class="qb" @click="showNoteForm = true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>筆記</button>
         </div>
-        <p v-if="student.contracts.length === 0" class="muted">沒有有效合約</p>
+
+        <section class="card info rise" style="--i: 3">
+          <div><small>電話</small><b>{{ student.phone || '-' }}</b></div>
+          <div><small>入會日期</small><b>{{ formatDate(student.join_date) }}</b></div>
+          <div class="info__wide"><small>Email</small><b>{{ student.email || '-' }}</b></div>
+          <div><small>指派日期</small><b>{{ formatDate(student.assigned_at) }}</b></div>
+        </section>
+
+        <details class="card card-pad pt-book">
+          <summary>安排教練課</summary>
+          <form @submit.prevent="bookPt">
+            <label>上課日期<input v-model="ptDate" class="input" type="date" :min="taipeiDate.format(new Date())" :disabled="ptSaving" required></label>
+            <p v-if="slotsBusy" role="status">載入時段中…</p>
+            <p v-else-if="slotsError" role="alert">時段載入失敗。 <button type="button" class="btn btn-secondary" @click="loadSlots">重試</button></p>
+            <p v-else-if="ptDate && !slots.length">當天沒有可預約時段。</p>
+            <template v-if="slots.length">
+              <label>開始時間<select v-model="ptStart" class="input" required :disabled="ptSaving">
+                <option value="">選擇時段</option><option v-for="slot in slots" :key="slot">{{ slot }}</option>
+              </select></label>
+              <label>扣堂合約<select v-model="ptContract" class="input" :disabled="ptSaving">
+                <option value="">自動選擇</option>
+                <option v-for="c in ptContracts" :key="c.id" :value="c.id">{{ c.plan_name }} · {{ c.contract_no }} · 剩 {{ c.remaining_counts }} 堂</option>
+              </select></label>
+              <button class="btn btn-primary" :disabled="!ptStart || ptSaving">確認代訂</button>
+            </template>
+          </form>
+        </details>
       </div>
 
-      <div v-if="activeTab === 'goals'" class="tab-content">
-        <div v-for="(goal, index) in student.goals" :key="goal.id" class="card card-pad item rise" :style="{ '--i': index }">
-          <div class="item__head">
-            <p class="item__title">{{ getGoalText(goal.goal_type) }}</p>
-            <span class="badge badge--dot" :class="goal.status === 'IN_PROGRESS' ? 'badge-accent' : 'badge-success'">
-              {{ goal.status === 'IN_PROGRESS' ? '進行中' : '已達成' }}
-            </span>
-          </div>
-          <p class="item__sub">開始：{{ formatDate(goal.start_date) }}</p>
-          <p v-if="goal.target_date" class="item__sub">目標：{{ formatDate(goal.target_date) }}</p>
+      <div class="main">
+        <div class="segmented seg-lg rise" style="--i: 4">
+          <button v-for="tab in tabs" :key="tab.key" :aria-pressed="activeTab === tab.key" @click="activeTab = tab.key">
+            {{ tab.label }}
+          </button>
         </div>
-        <p v-if="student.goals.length === 0" class="muted">尚未設定目標</p>
-      </div>
 
-      <div v-if="activeTab === 'measurements'" class="tab-content">
-        <template v-if="latest">
-          <div class="sec"><h2>最新數據</h2><span class="caption">{{ formatDate(latest.date) }} · {{ latest.source }}</span></div>
-          <div class="m4">
-            <div v-for="metric in latestMetrics" :key="metric.label" class="card">
-              <span class="caption">{{ metric.label }}</span>
-              <span class="metric">{{ metric.value ?? '-' }}<small v-if="metric.value != null">{{ metric.unit }}</small></span>
-              <span v-if="metric.diff" class="delta" :class="metric.diff < 0 ? 'delta--up' : 'delta--down'">
-                {{ metric.diff < 0 ? '↓' : '↑' }} {{ Math.abs(metric.diff).toFixed(1) }}{{ metric.unit }}
+        <div v-if="activeTab === 'contracts'" class="tab-content">
+          <div v-for="(contract, index) in student.contracts" :key="contract.id" class="card card-pad item rise" :style="{ '--i': index }">
+            <div class="item__head">
+              <div class="item__main">
+                <p class="item__title">{{ contract.plan_name }}</p>
+                <p class="item__sub">{{ contract.contract_no }}</p>
+              </div>
+              <span class="badge badge--dot" :class="badgeOf(getContractStatusClass(contract.status))">{{ getContractStatusText(contract.status) }}</span>
+            </div>
+            <p class="item__sub">{{ formatDate(contract.start_date) }} ~ {{ formatDate(contract.end_date) }}</p>
+            <p v-if="contract.plan_type === 'COUNT_BASED'" class="item__strong">剩餘 {{ contract.remaining_counts }} 堂</p>
+          </div>
+          <p v-if="student.contracts.length === 0" class="muted">沒有有效合約</p>
+        </div>
+
+        <div v-if="activeTab === 'goals'" class="tab-content">
+          <div v-for="(goal, index) in student.goals" :key="goal.id" class="card card-pad item rise" :style="{ '--i': index }">
+            <div class="item__head">
+              <p class="item__title">{{ getGoalText(goal.goal_type) }}</p>
+              <span class="badge badge--dot" :class="goal.status === 'IN_PROGRESS' ? 'badge-accent' : 'badge-success'">
+                {{ goal.status === 'IN_PROGRESS' ? '進行中' : '已達成' }}
               </span>
             </div>
+            <p class="item__sub">開始：{{ formatDate(goal.start_date) }}</p>
+            <p v-if="goal.target_date" class="item__sub">目標：{{ formatDate(goal.target_date) }}</p>
           </div>
-          <section v-if="trend" class="card trend">
-            <div class="stat__label"><span>體重走勢</span></div>
-            <svg viewBox="0 0 300 80" fill="none" preserveAspectRatio="none" aria-hidden="true">
-              <path :d="trend.area" fill="currentColor" opacity="0.12" />
-              <path :d="trend.line" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <div class="lbl"><span v-for="pt in trend.labels" :key="pt">{{ pt }}</span></div>
-          </section>
-          <div class="sec"><h2>歷史紀錄</h2><span class="caption">體重 · 體脂 · 肌肉 · BMI</span></div>
-          <div class="list rec">
-            <div v-for="m in sortedMeasurements" :key="m.id" class="list-row">
-              <div class="d"><b>{{ formatDate(m.date) }}</b><span>{{ m.source }}</span></div>
-              <div class="v">
-                <span>{{ m.weight ?? '-' }}</span><span>{{ m.body_fat ?? '-' }}</span><span>{{ m.muscle_mass ?? '-' }}</span><span>{{ m.bmi ?? '-' }}</span>
+          <p v-if="student.goals.length === 0" class="muted">尚未設定目標</p>
+        </div>
+
+        <div v-if="activeTab === 'measurements'" class="tab-content">
+          <template v-if="latest">
+            <div class="sec"><h2>最新數據</h2><span class="caption">{{ formatDate(latest.date) }} · {{ latest.source }}</span></div>
+            <div class="m4">
+              <div v-for="metric in latestMetrics" :key="metric.label" class="card">
+                <span class="caption">{{ metric.label }}</span>
+                <span class="metric">{{ metric.value ?? '-' }}<small v-if="metric.value != null">{{ metric.unit }}</small></span>
+                <span v-if="metric.diff" class="delta" :class="metric.diff < 0 ? 'delta--up' : 'delta--down'">
+                  {{ metric.diff < 0 ? '↓' : '↑' }} {{ Math.abs(metric.diff).toFixed(1) }}{{ metric.unit }}
+                </span>
               </div>
             </div>
-          </div>
-        </template>
-        <p v-else class="muted">尚無身體數據記錄</p>
-      </div>
-
-      <div v-if="activeTab === 'notes'" class="tab-content">
-        <button class="btn btn-secondary btn-block add-note" @click="showNoteForm = true">新增筆記</button>
-        <div v-for="(note, index) in student.notes" :key="note.id" class="card card-pad item rise" :style="{ '--i': index }">
-          <div class="item__head">
-            <span class="badge" :class="badgeOf(getNoteTypeColor(note.note_type))">{{ getNoteTypeText(note.note_type) }}</span>
-            <span class="item__sub">{{ formatDate(note.created_at) }}</span>
-          </div>
-          <p class="note-text">{{ note.content }}</p>
-        </div>
-        <p v-if="student.notes.length === 0" class="muted">尚無筆記</p>
-      </div>
-
-      <div v-if="activeTab === 'history'" class="tab-content">
-        <div v-for="(cls, index) in student.class_history" :key="cls.id" class="card card-pad item rise" :style="{ '--i': index }">
-          <div class="item__head">
-            <div class="item__main">
-              <p class="item__title">{{ formatDateTime(cls.scheduled_at) }}</p>
-              <p class="item__sub">{{ cls.duration_minutes }} 分鐘</p>
+            <section v-if="trend" class="card trend">
+              <div class="stat__label"><span>體重走勢</span></div>
+              <svg viewBox="0 0 300 80" fill="none" preserveAspectRatio="none" aria-hidden="true">
+                <path :d="trend.area" fill="currentColor" opacity="0.12" />
+                <path :d="trend.line" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <div class="lbl"><span v-for="pt in trend.labels" :key="pt">{{ pt }}</span></div>
+            </section>
+            <div class="sec"><h2>歷史紀錄</h2><span class="caption">體重 · 體脂 · 肌肉 · BMI</span></div>
+            <div class="list rec">
+              <div v-for="m in sortedMeasurements" :key="m.id" class="list-row">
+                <div class="d"><b>{{ formatDate(m.date) }}</b><span>{{ m.source }}</span></div>
+                <div class="v">
+                  <span>{{ m.weight ?? '-' }}</span><span>{{ m.body_fat ?? '-' }}</span><span>{{ m.muscle_mass ?? '-' }}</span><span>{{ m.bmi ?? '-' }}</span>
+                </div>
+              </div>
             </div>
-            <span class="badge badge--dot" :class="badgeOf(getClassStatusClass(cls.status))">{{ getClassStatusText(cls.status) }}</span>
-          </div>
-          <p v-if="cls.coach_notes" class="note-text">{{ cls.coach_notes }}</p>
+          </template>
+          <p v-else class="muted">尚無身體數據記錄</p>
         </div>
-        <p v-if="student.class_history.length === 0" class="muted">尚無課程記錄</p>
+
+        <div v-if="activeTab === 'notes'" class="tab-content">
+          <button class="btn btn-secondary btn-block add-note" @click="showNoteForm = true">新增筆記</button>
+          <div v-for="(note, index) in student.notes" :key="note.id" class="card card-pad item rise" :style="{ '--i': index }">
+            <div class="item__head">
+              <span class="badge" :class="badgeOf(getNoteTypeColor(note.note_type))">{{ getNoteTypeText(note.note_type) }}</span>
+              <span class="item__sub">{{ formatDate(note.created_at) }}</span>
+            </div>
+            <p class="note-text">{{ note.content }}</p>
+          </div>
+          <p v-if="student.notes.length === 0" class="muted">尚無筆記</p>
+        </div>
+
+        <div v-if="activeTab === 'history'" class="tab-content">
+          <div v-for="(cls, index) in student.class_history" :key="cls.id" class="card card-pad item rise" :style="{ '--i': index }">
+            <div class="item__head">
+              <div class="item__main">
+                <p class="item__title">{{ formatDateTime(cls.scheduled_at) }}</p>
+                <p class="item__sub">{{ cls.duration_minutes }} 分鐘</p>
+              </div>
+              <span class="badge badge--dot" :class="badgeOf(getClassStatusClass(cls.status))">{{ getClassStatusText(cls.status) }}</span>
+            </div>
+            <p v-if="cls.coach_notes" class="note-text">{{ cls.coach_notes }}</p>
+          </div>
+          <p v-if="student.class_history.length === 0" class="muted">尚無課程記錄</p>
+        </div>
       </div>
-    </template>
+    </div>
 
     <Transition name="sheet">
       <div v-if="showNoteForm" class="sheet-overlay" @click="showNoteForm = false">
@@ -424,6 +428,14 @@ onMounted(loadDetails)
 
 <style scoped>
 .pt-book { margin: 16px 0; }
+@media (min-width: 1024px) {
+  .page--mobile.detail-page { max-width: 1120px; }
+  .detail { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px; align-items: start; }
+  .side { grid-column: 2; grid-row: 1; }
+  .main { grid-column: 1; grid-row: 1; }
+  .seg-lg { margin-top: 0 !important; }
+  .main .m4 { grid-template-columns: repeat(4, 1fr); }
+}
 .pt-book summary { font-weight: 600; cursor: pointer; }
 .pt-book form, .pt-book label { display: grid; gap: 8px; margin-top: 12px; }
 .back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: 4px 0 0 -10px; padding: 0 14px 0 6px; border: 0; background: none; color: var(--color-accent); font: 600 16px/1 var(--font-body); cursor: pointer; }

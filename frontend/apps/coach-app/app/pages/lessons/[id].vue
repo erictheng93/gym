@@ -331,4 +331,8 @@ onMounted(loadDetails)
 .add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 48px; border: 1.5px dashed var(--color-border-strong); border-radius: var(--radius-full); background: transparent; font: 600 14px/1 var(--font-body); color: var(--color-accent); cursor: pointer; }
 .form-actions { border-radius: 0; justify-content: stretch; }
 .form-actions .btn { flex: 1; }
+
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 720px; }
+}
 </style>

@@ -36,7 +36,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page acct">
     <NuxtLink class="btn" to="/account/settings">返回設定</NuxtLink>
     <h1>變更密碼</h1>
     <form class="card password-form" @submit.prevent="submit">
@@ -51,6 +51,17 @@ async function submit() {
 </template>
 
 <style scoped>
-.password-form { display: grid; gap: 16px; padding: 20px; max-width: 480px; }
+.password-form { display: grid; gap: 16px; padding: 20px; }
 .password-form label { display: grid; gap: 6px; }
+.acct { display: grid; gap: 16px; align-content: start; }
+.acct h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--color-text-primary); }
+.acct h2, .acct p, .acct ul, .acct dl { margin: 0; padding: 0; }
+.acct h2 { font-size: 20px; font-weight: 700; color: var(--color-text-primary); }
+.acct p { color: var(--color-text-secondary); }
+.acct > a:first-child { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; padding: 0; background: none; box-shadow: none; color: var(--color-accent-ink); font-weight: 600; text-decoration: none; }
+.acct [role='alert'] { color: var(--color-error-ink); }
+
+@media (min-width: 1024px) {
+  .acct { max-width: 560px; margin-inline: auto; padding-top: 26px; }
+}
 </style>
