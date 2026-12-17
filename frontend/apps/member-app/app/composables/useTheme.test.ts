@@ -58,17 +58,29 @@ describe('member-app useTheme', () => {
     expect(document.documentElement.style.colorScheme).toBe('dark')
   })
 
-  it('falls back to light when stored theme value is invalid (never applies theme-bad)', async () => {
+  it('falls back to the system preference when stored theme value is invalid (never applies theme-bad)', async () => {
     localStorage.setItem('gym-nexus-theme', 'bad')
     const { useTheme } = await import('./useTheme')
     const { themeMode, resolvedTheme, initTheme } = useTheme()
 
     initTheme()
 
-    expect(themeMode.value).toBe('light')
+    expect(themeMode.value).toBe('system')
     expect(resolvedTheme.value).toBe('light')
     expect(document.documentElement.classList.contains('theme-light')).toBe(true)
     expect(document.documentElement.classList.contains('theme-bad')).toBe(false)
+  })
+
+  it('follows a dark system preference when nothing is stored', async () => {
+    systemPrefersDark = true
+    const { useTheme } = await import('./useTheme')
+    const { themeMode, resolvedTheme, initTheme } = useTheme()
+
+    initTheme()
+
+    expect(themeMode.value).toBe('system')
+    expect(resolvedTheme.value).toBe('dark')
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(true)
   })
 
   it('does not throw when localStorage throws SecurityError on read or write', async () => {

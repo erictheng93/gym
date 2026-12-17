@@ -99,7 +99,7 @@ export default defineNuxtConfig({
           tagPosition: 'head'
         },
         {
-          innerHTML: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'){document.documentElement.classList.add('dark');}}catch(e){}})()`,
+          innerHTML: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme:dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})()`,
           tagPosition: 'head'
         }
       ],
