@@ -109,4 +109,55 @@ describe('profile/notifications.vue', () => {
     expect(badges).toEqual(['已讀', '未讀'])
     page.unmount()
   })
+
+  it('keeps existing history and shows inline error when loading next page fails', async () => {
+    const history = ref([
+      {
+        id: 'n1',
+        notification_type: 'booking_confirmation',
+        title: '第一頁通知',
+        body: '已載入的歷史紀錄',
+        successful_channel: null,
+        overall_status: 'read',
+        sent_at: '2026-01-01T10:00:00Z',
+        reference_type: null,
+        reference_id: null,
+        date_created: '2026-01-01T10:00:00Z',
+      },
+    ])
+    const historyError = ref<string | null>(null)
+    const isHistoryLoading = ref(false)
+    const loadMoreHistory = vi.fn().mockImplementation(async () => {
+      historyError.value = '載入更多通知失敗，請稍後再試'
+    })
+
+    stubCommonGlobals({
+      history,
+      historyError,
+      isHistoryLoading,
+      hasMoreHistory: ref(true),
+      loadMoreHistory,
+    })
+
+    const page = mount(Notifications, { global: { stubs: { NuxtLink: true } } })
+    await page.findAll('.tabs button')[1]!.trigger('click')
+    await flushPromises()
+
+    expect(page.text()).toContain('第一頁通知')
+    expect(page.find('.history-error').exists()).toBe(false)
+
+    const loadMoreButton = page.find('.history-list button')
+    await loadMoreButton.trigger('click')
+    await flushPromises()
+
+    expect(loadMoreHistory).toHaveBeenCalledTimes(1)
+    expect(page.text()).toContain('第一頁通知')
+    expect(page.find('.history-error').text()).toBe('載入更多通知失敗，請稍後再試')
+    expect(loadMoreButton.attributes('disabled')).toBeUndefined()
+
+    await loadMoreButton.trigger('click')
+    await flushPromises()
+    expect(loadMoreHistory).toHaveBeenCalledTimes(2)
+    page.unmount()
+  })
 })

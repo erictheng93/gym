@@ -519,6 +519,10 @@ const getStatusLabel = (status: string) => {
           </div>
         </div>
 
+        <p v-if="historyError && history.length > 0" class="history-error" role="alert">
+          {{ historyError }}
+        </p>
+
         <button v-if="hasMoreHistory" type="button" class="btn btn-tinted-gray btn-large" :disabled="isHistoryLoading" @click="loadMoreHistory">
           {{ isHistoryLoading ? '載入中...' : '載入更多' }}
         </button>
@@ -581,4 +585,5 @@ const getStatusLabel = (status: string) => {
 .history-date, .history-channel { font-size: 13px; color: var(--color-text-secondary); }
 .history-title { font-weight: 600; color: var(--color-text-primary); }
 .history-text { font-size: 14px; color: var(--color-text-secondary); line-height: 1.5; }
+.history-error { margin: 0; text-align: center; font-size: 14px; color: var(--color-error); }
 </style>
