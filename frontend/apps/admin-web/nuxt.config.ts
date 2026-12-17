@@ -293,7 +293,7 @@ export default defineNuxtConfig({
       navigateFallbackDenylist: [/^\/api\//]
     },
     client: {
-      installPrompt: true,
+      installPrompt: false,
       periodicSyncForUpdates: 3600 // 每小時檢查更新
     },
     devOptions: {
