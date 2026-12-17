@@ -188,3 +188,71 @@ it('does not let a remounted component checkSubscription overwrite an in-flight 
 
   second.wrapper.unmount()
 })
+
+it('ignores an older checkSubscription response when a newer checkSubscription finishes first', async () => {
+  const existingSub = {
+    endpoint: 'https://push.example/sub-stale-check',
+    unsubscribe: vi.fn().mockResolvedValue(true),
+  } as unknown as PushSubscription
+
+  let resolveFirstStatus!: (value: { active: boolean }) => void
+  const firstStatusPromise = new Promise<{ active: boolean }>((resolve) => {
+    resolveFirstStatus = resolve
+  })
+
+  const getSubscription = vi.fn()
+    .mockResolvedValueOnce(existingSub)
+    .mockResolvedValueOnce(null)
+
+  const fetch = vi.fn((url: string) => {
+    if (url.endsWith('/status')) return firstStatusPromise
+    return Promise.resolve({})
+  })
+
+  vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn() })
+  vi.stubGlobal('PushManager', class {})
+  vi.stubGlobal('navigator', {
+    serviceWorker: {
+      ready: Promise.resolve({
+        pushManager: { getSubscription },
+      }),
+    },
+  })
+
+  const mountPage = () => {
+    let api!: ReturnType<typeof useWebPush>
+    const wrapper = mount(defineComponent({
+      setup() {
+        api = useWebPush('', 'member', fetch as never, {
+          getAuthHeader: () => ({ Authorization: 'Bearer tok' }),
+          isAuthenticated: { value: true },
+        })
+        return {}
+      },
+      template: '<div />',
+    }))
+    return { api, wrapper }
+  }
+
+  // 1. First visit starts /status (still pending)
+  const first = mountPage()
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+
+  // 2. Leave and re-enter page; second check sees no browser subscription and sets false
+  first.wrapper.unmount()
+  const second = mountPage()
+  await vi.waitFor(() => expect(getSubscription).toHaveBeenCalledTimes(2))
+  await Promise.resolve()
+  expect(second.api.isSubscribed.value).toBe(false)
+  expect(second.api.subscription.value).toBeNull()
+
+  // 3. Stale first /status finally resolves { active: true } — must be discarded
+  resolveFirstStatus({ active: true })
+  await Promise.resolve()
+  await Promise.resolve()
+
+  expect(second.api.isSubscribed.value).toBe(false)
+  expect(second.api.subscription.value).toBeNull()
+
+  second.wrapper.unmount()
+})
