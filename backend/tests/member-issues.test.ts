@@ -25,7 +25,6 @@ import {
 // =============================================================================
 
 const MEMBER_TOKEN_HEADER = 'X-Member-Token';
-let createdIssueId: string;
 
 function getMemberAccessToken() {
   return generateMemberTokens({
@@ -111,7 +110,7 @@ describe('Member Issues Routes', () => {
       expect(data.data.issue.type).toBe('EQUIPMENT');
       expect(data.data.issue.status).toBe('SUBMITTED');
 
-      createdIssueId = data.data.issue.id;
+      const createdIssueId: string = data.data.issue.id;
 
       // creation writes the first status-history row
       const detail = await (await memberRequest(`/api/member/issues/${createdIssueId}`)).json();
@@ -221,21 +220,35 @@ describe('Member Issues Routes', () => {
     });
 
     it('should support status filter', async () => {
-      if (!createdIssueId) throw new Error('createdIssueId not set: earlier create test failed');
+      const createdRes = await memberRequest('/api/member/issues', {
+        method: 'POST',
+        body: JSON.stringify({
+          branchId: TEST_BRANCH_ID,
+          type: 'EQUIPMENT',
+          title: '狀態篩選測試問題',
+          content: '用於驗證狀態篩選功能的獨立測試資料，確保不依賴其他測試執行順序',
+        }),
+      });
+      expect(createdRes.status).toBe(201);
+      const issueId: string = (await createdRes.json()).data.issue.id;
 
-      const res = await memberRequest('/api/member/issues?status=SUBMITTED');
+      try {
+        const res = await memberRequest('/api/member/issues?status=SUBMITTED');
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(Array.isArray(data.data.issues)).toBe(true);
-      expect(data.data.issues.some((i: { id: string }) => i.id === createdIssueId)).toBe(true);
-      expect(data.data.issues.every((i: { status: string }) => i.status === 'SUBMITTED')).toBe(true);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(Array.isArray(data.data.issues)).toBe(true);
+        expect(data.data.issues.some((i: { id: string }) => i.id === issueId)).toBe(true);
+        expect(data.data.issues.every((i: { status: string }) => i.status === 'SUBMITTED')).toBe(true);
 
-      const resolved = await memberRequest('/api/member/issues?status=RESOLVED');
-      expect(resolved.status).toBe(200);
-      const resolvedData = await resolved.json();
-      expect(resolvedData.data.issues.some((i: { id: string }) => i.id === createdIssueId)).toBe(false);
+        const resolved = await memberRequest('/api/member/issues?status=RESOLVED');
+        expect(resolved.status).toBe(200);
+        const resolvedData = await resolved.json();
+        expect(resolvedData.data.issues.some((i: { id: string }) => i.id === issueId)).toBe(false);
+      } finally {
+        await db.delete(issueReports).where(eq(issueReports.id, issueId));
+      }
     });
   });
 
@@ -245,17 +258,31 @@ describe('Member Issues Routes', () => {
 
   describe('GET /api/member/issues/:id', () => {
     it('should return a specific issue with details', async () => {
-      if (!createdIssueId) throw new Error('createdIssueId not set: earlier create test failed');
+      const createdRes = await memberRequest('/api/member/issues', {
+        method: 'POST',
+        body: JSON.stringify({
+          branchId: TEST_BRANCH_ID,
+          type: 'EQUIPMENT',
+          title: '查詢單筆問題測試',
+          content: '用於驗證單筆問題查詢功能的獨立測試資料，確保不依賴其他測試執行順序',
+        }),
+      });
+      expect(createdRes.status).toBe(201);
+      const issueId: string = (await createdRes.json()).data.issue.id;
 
-      const res = await memberRequest(`/api/member/issues/${createdIssueId}`);
+      try {
+        const res = await memberRequest(`/api/member/issues/${issueId}`);
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data.issue.id).toBe(createdIssueId);
-      expect(data.data.issue).toHaveProperty('branch');
-      expect(data.data.issue).toHaveProperty('canEdit');
-      expect(data.data.issue.canEdit).toBe(true); // SUBMITTED status
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data.issue.id).toBe(issueId);
+        expect(data.data.issue).toHaveProperty('branch');
+        expect(data.data.issue).toHaveProperty('canEdit');
+        expect(data.data.issue.canEdit).toBe(true); // SUBMITTED status
+      } finally {
+        await db.delete(issueReports).where(eq(issueReports.id, issueId));
+      }
     });
 
     it('should return 404 for non-existent issue', async () => {
@@ -274,18 +301,32 @@ describe('Member Issues Routes', () => {
 
   describe('PUT /api/member/issues/:id', () => {
     it('should update an issue in SUBMITTED status', async () => {
-      if (!createdIssueId) throw new Error('createdIssueId not set: earlier create test failed');
-
-      const res = await memberRequest(`/api/member/issues/${createdIssueId}`, {
-        method: 'PUT',
+      const createdRes = await memberRequest('/api/member/issues', {
+        method: 'POST',
         body: JSON.stringify({
-          content: '更新的問題描述：三樓的跑步機編號 A3 無法正常運作，螢幕完全黑屏',
+          branchId: TEST_BRANCH_ID,
+          type: 'EQUIPMENT',
+          title: '更新問題測試',
+          content: '用於驗證更新 SUBMITTED 狀態問題回報的獨立測試資料內容',
         }),
       });
+      expect(createdRes.status).toBe(201);
+      const issueId: string = (await createdRes.json()).data.issue.id;
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
+      try {
+        const res = await memberRequest(`/api/member/issues/${issueId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            content: '更新的問題描述：三樓的跑步機編號 A3 無法正常運作，螢幕完全黑屏',
+          }),
+        });
+
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+      } finally {
+        await db.delete(issueReports).where(eq(issueReports.id, issueId));
+      }
     });
 
     it('should return 404 for non-existent issue', async () => {
@@ -302,23 +343,37 @@ describe('Member Issues Routes', () => {
     });
 
     it('should reject edit when status is not SUBMITTED', async () => {
-      if (!createdIssueId) throw new Error('createdIssueId not set: earlier create test failed');
-
-      // Manually update status to IN_PROGRESS to test the restriction
-      await db.update(issueReports).set({
-        status: 'IN_PROGRESS',
-      }).where(eq(issueReports.id, createdIssueId));
-
-      const res = await memberRequest(`/api/member/issues/${createdIssueId}`, {
-        method: 'PUT',
+      const createdRes = await memberRequest('/api/member/issues', {
+        method: 'POST',
         body: JSON.stringify({
-          content: '嘗試修改已在處理中的問題回報，這應該被拒絕',
+          branchId: TEST_BRANCH_ID,
+          type: 'EQUIPMENT',
+          title: '拒絕更新測試',
+          content: '用於驗證非 SUBMITTED 狀態無法編輯問題回報的獨立測試資料內容',
         }),
       });
+      expect(createdRes.status).toBe(201);
+      const issueId: string = (await createdRes.json()).data.issue.id;
 
-      expect(res.status).toBe(400);
-      const data = await res.json();
-      expect(data.code).toBe('CANNOT_EDIT');
+      try {
+        // Manually update status to IN_PROGRESS to test the restriction
+        await db.update(issueReports).set({
+          status: 'IN_PROGRESS',
+        }).where(eq(issueReports.id, issueId));
+
+        const res = await memberRequest(`/api/member/issues/${issueId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            content: '嘗試修改已在處理中的問題回報，這應該被拒絕',
+          }),
+        });
+
+        expect(res.status).toBe(400);
+        const data = await res.json();
+        expect(data.code).toBe('CANNOT_EDIT');
+      } finally {
+        await db.delete(issueReports).where(eq(issueReports.id, issueId));
+      }
     });
   });
 
