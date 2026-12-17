@@ -208,10 +208,17 @@ describe('useOfflineSync', () => {
   })
 
   describe('setupListeners', () => {
-    it('should not throw when called', () => {
-      const { setupListeners } = useOfflineSync()
-      // Should not throw
-      expect(() => setupListeners()).not.toThrow()
+    it('tracks browser online and offline events via window listeners', () => {
+      const { setupListeners, isOnline } = useOfflineSync()
+      setupListeners()
+
+      Object.defineProperty(navigator, 'onLine', { value: false, writable: true, configurable: true })
+      window.dispatchEvent(new Event('offline'))
+      expect(isOnline.value).toBe(false)
+
+      Object.defineProperty(navigator, 'onLine', { value: true, writable: true, configurable: true })
+      window.dispatchEvent(new Event('online'))
+      expect(isOnline.value).toBe(true)
     })
   })
 
@@ -227,14 +234,6 @@ describe('useOfflineSync', () => {
       const { getPendingRequests } = useOfflineSync()
 
       await expect(getPendingRequests()).rejects.toThrow('IndexedDB not available')
-    })
-  })
-
-  describe('loadPendingCount', () => {
-    it('should be called by setupListeners without error', () => {
-      const { setupListeners } = useOfflineSync()
-      // setupListeners calls loadPendingCount internally
-      expect(() => setupListeners()).not.toThrow()
     })
   })
 

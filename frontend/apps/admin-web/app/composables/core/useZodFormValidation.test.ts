@@ -2,20 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { z } from 'zod'
 import { useZodFormValidation } from './useZodFormValidation'
 
-// Mock formatZodErrors
-vi.mock('~/schemas/common.schema', () => ({
-  formatZodErrors: (error: z.ZodError) => {
-    const errors: Record<string, string> = {}
-    for (const issue of error.issues) {
-      const path = issue.path.join('.')
-      if (!errors[path]) {
-        errors[path] = issue.message
-      }
-    }
-    return errors
-  }
-}))
-
 describe('useZodFormValidation', () => {
   // 測試用的 Schema
   const testSchema = z.object({
@@ -249,16 +235,18 @@ describe('useZodFormValidation', () => {
 
   describe('computed 屬性', () => {
     it('isValid 應該反映驗證狀態', () => {
-      const { validate, isValid } = useZodFormValidation(testSchema, {
-        name: 'John',
-        email: 'john@example.com',
-        status: 'active'
-      })
+      const { formData, validate, isValid } = useZodFormValidation(testSchema, initialData)
 
       expect(isValid.value).toBe(true) // 初始時沒有錯誤
 
-      // 觸發驗證
-      validate()
+      // 無效資料驗證失敗 -> isValid 為 false
+      expect(validate()).toBe(false)
+      expect(isValid.value).toBe(false)
+
+      // 修正資料後驗證通過 -> isValid 恢復為 true
+      formData.name = 'John'
+      formData.email = 'john@example.com'
+      expect(validate()).toBe(true)
       expect(isValid.value).toBe(true)
     })
 

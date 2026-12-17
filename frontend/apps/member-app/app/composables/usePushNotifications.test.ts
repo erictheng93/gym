@@ -374,33 +374,39 @@ describe('usePushNotifications', () => {
     })
   })
 
-  describe('state management', () => {
-    it('should track subscription status', () => {
-      const { isSubscribed, subscription } = usePushNotifications()
+  describe('checkSupport and requestPermission', () => {
+    it('detects support and syncs Notification.permission when browser APIs exist', () => {
+      vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn() })
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve({ pushManager: mockPushManager }) } })
+      Object.defineProperty(window, 'PushManager', { configurable: true, value: function PushManager() {} })
 
-      expect(isSubscribed.value).toBe(false)
-      expect(subscription.value).toBeNull()
-
-      stateStore.set('push_subscribed', { value: true })
-      stateStore.set('push_subscription', { value: mockPushSubscription })
-
-      // Get fresh instance to check updated state
-      const { isSubscribed: newIsSubscribed, subscription: newSubscription } = usePushNotifications()
-
-      expect(newIsSubscribed.value).toBe(true)
-      expect(newSubscription.value).toBe(mockPushSubscription)
+      const { checkSupport, isSupported, permission } = usePushNotifications()
+      expect(checkSupport()).toBe(true)
+      expect(isSupported.value).toBe(true)
+      expect(permission.value).toBe('granted')
     })
 
-    it('should track permission status', () => {
-      const { permission } = usePushNotifications()
+    it('requests notification permission and updates permission state', async () => {
+      const requestPermissionMock = vi.fn().mockResolvedValue('granted')
+      vi.stubGlobal('Notification', { permission: 'default', requestPermission: requestPermissionMock })
+      stateStore.set('push_supported', { value: true })
 
-      expect(permission.value).toBe('default')
+      const { requestPermission, permission } = usePushNotifications()
+      const result = await requestPermission()
 
-      stateStore.set('push_permission', { value: 'granted' })
+      expect(requestPermissionMock).toHaveBeenCalledTimes(1)
+      expect(result).toBe('granted')
+      expect(permission.value).toBe('granted')
+    })
 
-      const { permission: newPermission } = usePushNotifications()
+    it('returns denied without prompting when push is not supported', async () => {
+      const requestPermissionMock = vi.fn()
+      vi.stubGlobal('Notification', { permission: 'default', requestPermission: requestPermissionMock })
+      stateStore.set('push_supported', { value: false })
 
-      expect(newPermission.value).toBe('granted')
+      const { requestPermission } = usePushNotifications()
+      expect(await requestPermission()).toBe('denied')
+      expect(requestPermissionMock).not.toHaveBeenCalled()
     })
   })
 })

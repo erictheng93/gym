@@ -70,6 +70,8 @@ describe('Check-ins API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect(Array.isArray(data.data)).toBe(true);
+      expect(data.data.every((row: { memberId: string }) => row.memberId === TEST_MEMBER_ID)).toBe(true);
     });
 
     it('should filter by date range', async () => {
@@ -83,6 +85,8 @@ describe('Check-ins API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect(Array.isArray(data.data)).toBe(true);
+      expect(data.data.every((row: { checkInTime: string }) => localToday(new Date(row.checkInTime)) >= today)).toBe(true);
     });
   });
 
@@ -429,6 +433,9 @@ describe('Check-ins API', () => {
 
   describe('GET /api/check-ins/:id', () => {
     it('should get check-in by ID', async () => {
+      // Clear any prior check-ins for TEST_MEMBER_ID so POST deterministically creates one
+      await db.delete(checkIns).where(eq(checkIns.memberId, TEST_MEMBER_ID));
+
       // First create a check-in
       const createResponse = await authRequest('/api/check-ins', {
         method: 'POST',
@@ -439,8 +446,9 @@ describe('Check-ins API', () => {
         }),
       });
 
+      expect(createResponse.status).toBe(201);
       const createData = await createResponse.json();
-      if (!createData.data?.id) return; // Skip if already checked in today
+      expect(createData.data?.id).toBeTruthy();
 
       const checkInId = createData.data.id;
 
@@ -454,6 +462,7 @@ describe('Check-ins API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect(data.data.id).toBe(checkInId);
       expect(data.data).toHaveProperty('member');
       expect(data.data).toHaveProperty('branch');
     });

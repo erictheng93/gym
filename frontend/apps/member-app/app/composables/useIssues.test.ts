@@ -87,16 +87,6 @@ const mockIssueClosed = {
   updated_at: '2024-01-18T10:00:00Z',
 }
 
-// Mock ISSUE_STATUS_COLORS
-vi.mock('../schemas/issue.schema', () => ({
-  ISSUE_STATUS_COLORS: {
-    SUBMITTED: 'warning',
-    IN_PROGRESS: 'primary',
-    RESOLVED: 'success',
-    CLOSED: 'muted',
-  },
-}))
-
 // Mock Nuxt composables
 vi.stubGlobal('useRuntimeConfig', () => ({
   public: {

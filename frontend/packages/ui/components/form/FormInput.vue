@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useAttrs } from 'vue'
+
 /**
  * FormInput - 通用輸入框組件
  *
@@ -48,9 +50,23 @@ interface Props {
   suffix?: string
 }
 
+defineOptions({ inheritAttrs: false })
+
 const props = withDefaults(defineProps<Props>(), {
   type: 'text',
   modelValue: ''
+})
+
+const attrs = useAttrs()
+
+const fieldAttrs = computed(() => {
+  const { class: cls, style } = attrs
+  return { class: cls, style }
+})
+
+const inputAttrs = computed(() => {
+  const { class: _cls, style: _style, ...rest } = attrs
+  return rest
 })
 
 const emit = defineEmits<{
@@ -71,6 +87,7 @@ const inputValue = computed({
 
 <template>
   <FormField
+    v-bind="fieldAttrs"
     :label="label"
     :required="required"
     :error="error"
@@ -80,6 +97,7 @@ const inputValue = computed({
     <div class="input-wrapper" :class="{ 'has-prefix': prefix, 'has-suffix': suffix }">
       <span v-if="prefix" class="input-prefix">{{ prefix }}</span>
       <input
+        v-bind="inputAttrs"
         v-model="inputValue"
         :type="type"
         class="input"

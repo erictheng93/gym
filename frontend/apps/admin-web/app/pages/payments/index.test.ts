@@ -82,9 +82,7 @@ async function mountPage() {
       // Nuxt auto-imports formatCurrency into templates
       mocks: { formatCurrency: (n: number) => `NT$${n}` },
       stubs: {
-        PageContainer: passthrough,
         PageHeader: true,
-        StatsBar: true,
         LoadingState: true,
         EmptyState: true,
         DataPagination: true,
@@ -103,7 +101,7 @@ describe('payments/index.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     payments.value = rows
-    totalCount.value = 3
+    totalCount.value = rows.length
     mockFetchPayments.mockResolvedValue(undefined)
     mockGetPaymentStats.mockResolvedValue({ totalIncome: 52000, totalRefund: 2000, netIncome: 50000, paymentCount: 7 })
   })

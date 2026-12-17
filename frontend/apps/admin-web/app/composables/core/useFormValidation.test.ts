@@ -5,22 +5,6 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { z } from 'zod'
-
-// Mock formatZodErrors
-vi.mock('~/schemas/common.schema', () => ({
-  formatZodErrors: (error: z.ZodError) => {
-    const errors: Record<string, string> = {}
-    for (const issue of error.issues) {
-      const path = issue.path.join('.')
-      if (!errors[path]) {
-        errors[path] = issue.message
-      }
-    }
-    return errors
-  }
-}))
-
-// Import after mocks
 import { useFormValidation } from './useFormValidation'
 
 describe('useFormValidation', () => {
@@ -137,13 +121,22 @@ describe('useFormValidation', () => {
       expect(errors.value).toEqual({})
     })
 
-    it('應該在驗證過程中設置 isValidating 為 true', async () => {
+    it('應該在驗證過程中設置 isValidating 為 true，結束後恢復為 false', async () => {
       const { validate, isValidating } = useFormValidation(basicSchema, initialData)
+      let validatingDuringParse = false
+      const origSafeParse = basicSchema.safeParse.bind(basicSchema)
+      const safeParseSpy = vi.spyOn(basicSchema, 'safeParse').mockImplementation((...args) => {
+        validatingDuringParse = isValidating.value
+        return origSafeParse(...args)
+      })
 
-      // isValidating should toggle during validation
-      const validatePromise = validate()
-      // Note: Since validation is sync, isValidating may be false already
-      await validatePromise
+      try {
+        await validate()
+      } finally {
+        safeParseSpy.mockRestore()
+      }
+
+      expect(validatingDuringParse).toBe(true)
       expect(isValidating.value).toBe(false)
     })
   })
@@ -185,16 +178,17 @@ describe('useFormValidation', () => {
       expect(errors.value.email).toBeDefined() // email 錯誤仍存在
     })
 
-    it('應該處理不存在的欄位 schema', async () => {
+    it('應該在欄位 schema 不存在時回退到完整表單驗證', async () => {
       const simpleSchema = z.object({
-        value: z.string()
+        value: z.string().min(2, '至少 2 個字')
       })
-      const { validateField } = useFormValidation(simpleSchema, { value: '' })
+      const { validateField, errors } = useFormValidation(simpleSchema, { value: '' })
 
-      // 如果欄位 schema 不存在，應該回退到完整驗證
-      const result = await validateField('value')
-      // 空字串驗證通過 (沒有 min 限制)
-      expect(result).toBe(true)
+      // 傳入不存在於 schema.shape 的欄位名稱，應回退到 validate() 並設定完整表單錯誤
+      const result = await validateField('nonexistent' as keyof { value: string })
+
+      expect(result).toBe(false)
+      expect(errors.value.value).toBe('至少 2 個字')
     })
   })
 

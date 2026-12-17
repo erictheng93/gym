@@ -161,7 +161,7 @@ describe('useCharts', () => {
       })
 
       expect(MockChart).toHaveBeenCalled()
-      expect(result).toBeDefined()
+      expect(result).not.toBeNull()
     })
 
     it('應該使用正確的圖表類型', () => {
@@ -327,7 +327,7 @@ describe('useCharts', () => {
       })
 
       expect(MockChart).toHaveBeenCalled()
-      expect(result).toBeDefined()
+      expect(result).not.toBeNull()
     })
 
     it('應該使用正確的圖表類型', () => {
@@ -437,7 +437,7 @@ describe('useCharts', () => {
       })
 
       expect(MockChart).toHaveBeenCalled()
-      expect(result).toBeDefined()
+      expect(result).not.toBeNull()
     })
 
     it('應該使用正確的圖表類型', () => {
@@ -628,6 +628,8 @@ describe('useCharts', () => {
           { label: 'Updated', data: [3, 4] }
         ])
 
+        expect(chart?.data.labels).toEqual(['C', 'D'])
+        expect(chart?.data.datasets[0]).toMatchObject({ label: 'Updated', data: [3, 4] })
         expect(getMockUpdate()).toHaveBeenCalledWith('none')
       })
 
@@ -822,10 +824,9 @@ describe('useCharts', () => {
         const mid = getHeatmapColor(50, 100)
         const high = getHeatmapColor(75, 100)
 
-        // All should be valid rgba colors
-        expect(low).toContain('rgba')
-        expect(mid).toContain('rgba')
-        expect(high).toContain('rgba')
+        expect(low).toBe('rgba(0, 122, 255, 0.30000000000000004)')
+        expect(mid).toBe('rgba(0, 122, 255, 0.5)')
+        expect(high).toBe('rgba(0, 122, 255, 0.75)')
       })
 
       it('應該支持自定義顏色比例', () => {
@@ -849,10 +850,21 @@ describe('useCharts', () => {
   // ============================================
   describe('Cleanup', () => {
     it('應該在 onUnmounted 時清理所有圖表', () => {
-      // onUnmounted is mocked, we just verify it's called
-      useCharts()
+      const { createLineChart, charts } = useCharts()
+      const canvas = createMockCanvas()
+      createLineChart(canvas, 'cleanup-chart', {
+        labels: ['A'],
+        datasets: [{ label: 'Test', data: [1] }]
+      })
+      expect(charts.size).toBe(1)
 
-      expect(vi.mocked(onUnmounted as any)).toHaveBeenCalled()
+      const onUnmountedMock = vi.mocked(onUnmounted as any)
+      expect(onUnmountedMock).toHaveBeenCalled()
+      const cleanup = onUnmountedMock.mock.calls.at(-1)![0] as () => void
+      cleanup()
+
+      expect(getMockDestroy()).toHaveBeenCalled()
+      expect(charts.size).toBe(0)
     })
   })
 
@@ -869,7 +881,7 @@ describe('useCharts', () => {
         datasets: []
       })
 
-      expect(result).toBeDefined()
+      expect(result).not.toBeNull()
     })
 
     it('應該處理大量數據點', () => {
@@ -884,7 +896,7 @@ describe('useCharts', () => {
         datasets: [{ label: 'Large Dataset', data }]
       })
 
-      expect(result).toBeDefined()
+      expect(result).not.toBeNull()
     })
 
     it('應該處理特殊字符在標籤中', () => {
@@ -896,7 +908,7 @@ describe('useCharts', () => {
         datasets: [{ label: '營收 (NT$)', data: [100, 200, 150] }]
       })
 
-      expect(result).toBeDefined()
+      expect(result).not.toBeNull()
     })
 
     it('應該處理負數數據', () => {
@@ -908,7 +920,7 @@ describe('useCharts', () => {
         datasets: [{ label: 'Profit', data: [100, -50, 75] }]
       })
 
-      expect(result).toBeDefined()
+      expect(result).not.toBeNull()
     })
   })
 })

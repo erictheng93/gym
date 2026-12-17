@@ -168,11 +168,12 @@ describe('useCoachClasses', () => {
     it('should handle fetch error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'))
 
-      const { classes, total, fetchClasses } = useCoachClasses()
+      const { classes, total, listError, fetchClasses } = useCoachClasses()
       await fetchClasses()
 
       expect(classes.value).toEqual([])
       expect(total.value).toBe(0)
+      expect(listError.value).toBe(true)
     })
   })
 

@@ -2,11 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { RouteLocationNormalized } from 'vue-router'
 import authMiddleware from './auth'
 
-const mockLoadSession = vi.fn()
-vi.mock('~/utils/session-storage', () => ({
-  loadSession: () => mockLoadSession()
-}))
-
 const mockNavigateTo = vi.fn()
 vi.stubGlobal('navigateTo', mockNavigateTo)
 
@@ -50,12 +45,10 @@ describe('auth middleware', () => {
   })
 
   it('does not verify or redirect during SSR (client hydration does that)', async () => {
-    mockLoadSession.mockReturnValue(null)
     auth.checkAuth.mockResolvedValue(false)
 
     expect(await run('/members/123')).toBeUndefined()
     expect(auth.checkAuth).not.toHaveBeenCalled()
-    expect(mockLoadSession).not.toHaveBeenCalled()
     expect(mockNavigateTo).not.toHaveBeenCalled()
   })
 })

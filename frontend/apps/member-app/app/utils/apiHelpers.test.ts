@@ -9,7 +9,6 @@ import {
   debounceAsync,
   throttleAsync,
   delay,
-  type ApiResult,
 } from './apiHelpers'
 
 describe('apiHelpers', () => {
@@ -269,29 +268,6 @@ describe('apiHelpers', () => {
       const result3 = await throttled()
       expect(result3).toBe('result')
       expect(fn).toHaveBeenCalledTimes(2)
-    })
-  })
-
-  describe('ApiResult type', () => {
-    it('should allow creating success results', () => {
-      const result: ApiResult<string> = {
-        success: true,
-        message: 'Success',
-        data: 'some data',
-      }
-
-      expect(result.success).toBe(true)
-      expect(result.data).toBe('some data')
-    })
-
-    it('should allow creating error results without data', () => {
-      const result: ApiResult = {
-        success: false,
-        message: 'Error occurred',
-      }
-
-      expect(result.success).toBe(false)
-      expect(result.data).toBeUndefined()
     })
   })
 })

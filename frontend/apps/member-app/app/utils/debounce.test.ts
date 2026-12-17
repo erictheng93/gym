@@ -151,11 +151,7 @@ describe('debounce', () => {
         return Promise.resolve('success')
       })
 
-      try {
-        await deduplicateRequest('key3', requestFn)
-      } catch {
-        // Expected
-      }
+      await expect(deduplicateRequest('key3', requestFn)).rejects.toThrow('first error')
 
       // After failure, should be able to make new request
       const result = await deduplicateRequest('key3', requestFn)

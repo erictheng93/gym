@@ -1320,8 +1320,8 @@ describe('Users API', () => {
           employeeId: TEST_EMPLOYEE_B_ID,
         }),
       });
-      expect(response.status).toBeGreaterThanOrEqual(400);
-      expect(response.status).toBeLessThan(500);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ success: false, error: '員工不存在' });
       const [row] = await db.select().from(users).where(eq(users.email, 'crosslink@test.test'));
       expect(row).toBeUndefined();
     });

@@ -15,6 +15,7 @@ import {
   TEST_CONTRACT_ID,
   TEST_CONTRACT_B_ID,
   TEST_TENANT_B_ID,
+  TEST_EMPLOYEE_ID,
 } from './helpers.js';
 
 // =============================================================================
@@ -384,7 +385,8 @@ describe('Reports API', () => {
     });
 
     it('should include coach metrics in response data', async () => {
-      const response = await authRequest('/api/reports/coach-performance', {
+      // coachId bypasses the no-activity filter; the fixture coach has no classes/students
+      const response = await authRequest(`/api/reports/coach-performance?coachId=${TEST_EMPLOYEE_ID}`, {
         method: 'GET',
         token,
       });
@@ -394,26 +396,24 @@ describe('Reports API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
 
-      // If there are coaches, check their structure
-      if (data.data.length > 0) {
-        const coach = data.data[0];
-        expect(coach).toHaveProperty('coach_id');
-        expect(coach).toHaveProperty('coach_name');
-        expect(coach).toHaveProperty('coach_code');
-        expect(coach).toHaveProperty('branch_id');
-        expect(coach).toHaveProperty('branch_name');
-        expect(coach).toHaveProperty('job_title');
-        expect(coach).toHaveProperty('metrics');
-        expect(coach.metrics).toHaveProperty('classes_taught');
-        expect(coach.metrics).toHaveProperty('total_students');
-        expect(coach.metrics).toHaveProperty('satisfaction_rating');
-        expect(coach.metrics).toHaveProperty('review_count');
-        expect(coach.metrics).toHaveProperty('attendance_rate');
-        expect(coach.metrics).toHaveProperty('notes_created');
-        expect(coach.metrics).toHaveProperty('lesson_plans_created');
-        expect(coach).toHaveProperty('details');
-        expect(coach.details).toHaveProperty('classes_by_category');
-      }
+      expect(data.data.length).toBeGreaterThan(0);
+      const coach = data.data[0];
+      expect(coach).toHaveProperty('coach_id');
+      expect(coach).toHaveProperty('coach_name');
+      expect(coach).toHaveProperty('coach_code');
+      expect(coach).toHaveProperty('branch_id');
+      expect(coach).toHaveProperty('branch_name');
+      expect(coach).toHaveProperty('job_title');
+      expect(coach).toHaveProperty('metrics');
+      expect(coach.metrics).toHaveProperty('classes_taught');
+      expect(coach.metrics).toHaveProperty('total_students');
+      expect(coach.metrics).toHaveProperty('satisfaction_rating');
+      expect(coach.metrics).toHaveProperty('review_count');
+      expect(coach.metrics).toHaveProperty('attendance_rate');
+      expect(coach.metrics).toHaveProperty('notes_created');
+      expect(coach.metrics).toHaveProperty('lesson_plans_created');
+      expect(coach).toHaveProperty('details');
+      expect(coach.details).toHaveProperty('classes_by_category');
     });
 
     it('should return numeric values for summary fields', async () => {

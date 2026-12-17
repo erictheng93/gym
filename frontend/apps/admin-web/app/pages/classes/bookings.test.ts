@@ -69,11 +69,7 @@ describe('後台上課紀錄', () => {
     }))
     vi.stubGlobal('useConfirm', () => ({ confirm }))
     vi.stubGlobal('useToast', () => ({ success }))
-    const wrapper = mount(BookingsPage, { global: { stubs: {
-      PageContainer: { template: '<div><slot/></div>' },
-      DataTable: { props: ['data'], template: '<div><slot v-for="row in data" name="actions" :row="row"/></div>' },
-      PageHeader: true, FilterBar: true, StatsBar: true, NuxtLink: true, AppPagination: true
-    } } })
+    const wrapper = mount(BookingsPage, { global: { stubs: { NuxtLink: true, AppBadge: true } } })
     await flushPromises()
     const buttons = wrapper.findAll('button[title="標記未出席"]')
     if (role === 'staff') {

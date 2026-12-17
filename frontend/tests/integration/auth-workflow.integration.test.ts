@@ -47,11 +47,11 @@ describe('Auth workflow (useAuth + session storage)', () => {
     vi.clearAllMocks()
     mockGlobalFetch.mockReset()
     sessionStorage.clear()
-    vi.spyOn(console, 'log').mockImplementation(() => {})
   })
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   it('login maps the employee, persists the session; logout clears it and redirects', async () => {
@@ -88,14 +88,16 @@ describe('Auth workflow (useAuth + session storage)', () => {
 
   it('logout still clears local state when the server call fails', async () => {
     mockGlobalFetch.mockResolvedValueOnce(jsonResponse({ success: true, data: { user: apiUser, employee: null } }))
-    const { login, logout, user } = useAuth()
+    const { login, logout, user, isAuthenticated } = useAuth()
     await login('admin@gym.com', 'pw')
 
     mockGlobalFetch.mockRejectedValueOnce(new Error('offline'))
     await logout()
 
     expect(user.value).toBeNull()
+    expect(isAuthenticated.value).toBe(false)
     expect(loadSession()).toBeNull()
+    expect(mockNavigateTo).toHaveBeenCalledWith('/login')
   })
 
   it('a rejected login leaves the user signed out and stores nothing', async () => {
@@ -112,8 +114,12 @@ describe('Auth workflow (useAuth + session storage)', () => {
 
   it('a network failure during login is reported, not thrown', async () => {
     mockGlobalFetch.mockRejectedValueOnce(new Error('Network error'))
-    const result = await useAuth().login('admin@gym.com', 'pw')
+    const { login, isAuthenticated } = useAuth()
+    const result = await login('admin@gym.com', 'pw')
     expect(result).toEqual({ success: false, error: 'Network error' })
+    expect(isAuthenticated.value).toBe(false)
+    expect(loadSession()).toBeNull()
+    expect(mockHandleError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ context: 'useAuthV2.login' }))
   })
 
   describe('checkAuth', () => {
@@ -161,6 +167,34 @@ describe('Auth workflow (useAuth + session storage)', () => {
       expect(await useAuth().checkAuth()).toBe(false)
       expect(calledEndpoints()).toEqual(['/api/auth/me'])
     })
+
+    it('falls back to cached session on 503 for non-coach staff, but refuses fallback for coach', async () => {
+      saveSession(apiUser, null)
+      mockGlobalFetch.mockResolvedValueOnce(jsonResponse({ success: false, error: 'Service Unavailable' }, false, 503))
+      const auth = useAuth()
+
+      expect(await auth.checkAuth()).toBe(true)
+      expect(auth.user.value?.id).toBe('user-1')
+
+      sessionStorage.clear()
+      auth.user.value = null
+      saveSession({ ...apiUser, role: 'coach' }, null)
+      mockGlobalFetch.mockResolvedValueOnce(jsonResponse({ success: false, error: 'Service Unavailable' }, false, 503))
+
+      expect(await auth.checkAuth()).toBe(false)
+      expect(loadSession()).toBeNull()
+    })
+
+    it('clears cached session without refreshing when account is disabled (403 ACCOUNT_DISABLED)', async () => {
+      saveSession(apiUser, null)
+      mockGlobalFetch.mockResolvedValueOnce(
+        jsonResponse({ success: false, error: 'Account disabled', code: 'ACCOUNT_DISABLED' }, false, 403)
+      )
+
+      expect(await useAuth().checkAuth()).toBe(false)
+      expect(calledEndpoints()).toEqual(['/api/auth/me'])
+      expect(loadSession()).toBeNull()
+    })
   })
 
   describe('changePassword', () => {
@@ -182,7 +216,10 @@ describe('Auth workflow (useAuth + session storage)', () => {
       const result = await useAuth().changePassword('wrong', 'newpassword123')
 
       expect(result.success).toBe(false)
-      expect(mockHandleError).toHaveBeenCalled()
+      expect(mockHandleError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Current password is incorrect' }),
+        expect.objectContaining({ context: 'useAuthV2.changePassword' })
+      )
     })
   })
 })
