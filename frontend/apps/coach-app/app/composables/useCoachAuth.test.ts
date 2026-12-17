@@ -65,9 +65,11 @@ vi.stubGlobal('$fetch', mockFetch)
 const mockResetForLogout = vi.fn().mockResolvedValue(undefined)
 vi.stubGlobal('useOfflineSync', () => ({ resetForLogout: mockResetForLogout }))
 
-// Mock navigateTo
+// Mock navigateTo & reloadNuxtApp
 const mockNavigateTo = vi.fn()
+const mockReloadNuxtApp = vi.fn()
 vi.stubGlobal('navigateTo', mockNavigateTo)
+vi.stubGlobal('reloadNuxtApp', mockReloadNuxtApp)
 
 // Mock useRouter
 vi.stubGlobal('useRouter', () => ({
@@ -237,6 +239,8 @@ describe('useCoachAuth', () => {
       // offline data must be flushed/wiped while the coach's token is still set
       expect(mockResetForLogout.mock.invocationCallOrder[0]).toBeLessThan(mockTokens.clearTokens.mock.invocationCallOrder[0]!)
       expect(mockSession.clearSession).toHaveBeenCalled()
+      expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
+      expect(mockTokens.clearTokens.mock.invocationCallOrder[0]).toBeLessThan(mockReloadNuxtApp.mock.invocationCallOrder[0]!)
     })
   })
 

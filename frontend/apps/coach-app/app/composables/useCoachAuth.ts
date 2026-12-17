@@ -92,6 +92,7 @@ export const useCoachAuth = () => {
     tokens.clearTokens()
     session.clearSession()
     clearNuxtState()
+    reloadNuxtApp({ path: '/login', force: true })
   }
 
   /**
