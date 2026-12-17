@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, onMounted } from 'vue'
+import { defineComponent } from 'vue'
 import Login from './login.vue'
+import { useTheme } from '~/composables/useTheme'
 import { MESSAGES, STORAGE_KEYS, TIMING } from '~/constants'
 
-// vitest.setup.ts fakes onMounted (runs the callback synchronously during setup); use Vue's real one.
-vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('definePageMeta', vi.fn())
+vi.stubGlobal('useTheme', useTheme)
 
 const mockNavigateTo = vi.fn()
 vi.stubGlobal('navigateTo', mockNavigateTo)
@@ -91,21 +91,43 @@ describe('login.vue', () => {
       expect(mockNavigateTo).not.toHaveBeenCalled()
     })
 
-    it('defaults to the dark theme', async () => {
+    it('defaults to the light theme via useTheme', async () => {
       mountLogin()
       await flushPromises()
-      expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light')
     })
 
-    it('applies a saved light theme, and the toggle persists the choice', async () => {
+    it('applies a saved light theme, and the toggle persists the choice via useTheme', async () => {
       localStorage.setItem(STORAGE_KEYS.THEME, 'light')
       const wrapper = mountLogin()
       await flushPromises()
       expect(document.documentElement.getAttribute('data-theme')).toBe('light')
 
       await wrapper.find('.theme-toggle').trigger('click')
+      await flushPromises()
       expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
       expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe('dark')
+    })
+
+    it('mounts cleanly when localStorage throws SecurityError', async () => {
+      const originalStorage = globalThis.localStorage
+      const err = new DOMException('Blocked', 'SecurityError')
+      vi.stubGlobal('localStorage', {
+        getItem: () => { throw err },
+        setItem: () => { throw err },
+        removeItem: () => { throw err },
+        clear: () => { throw err },
+      })
+      try {
+        const wrapper = mountLogin()
+        await flushPromises()
+        expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+        await wrapper.find('.theme-toggle').trigger('click')
+        await flushPromises()
+        expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+      } finally {
+        vi.stubGlobal('localStorage', originalStorage)
+      }
     })
   })
 

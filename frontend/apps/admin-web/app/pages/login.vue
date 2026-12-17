@@ -2,7 +2,6 @@
 import {
   APP_NAME,
   APP_COPYRIGHT_YEAR,
-  STORAGE_KEYS,
   TIMING,
   MESSAGES
 } from '~/constants'
@@ -13,6 +12,7 @@ definePageMeta({
 })
 
 const { login, isLoading, isAuthenticated, checkAuth, user } = useAuth()
+const { isDark, toggleTheme } = useTheme()
 const homePath = computed(() => user.value?.role === 'super_admin' ? '/admin/tenants' : '/')
 
 const form = reactive({
@@ -23,7 +23,6 @@ const needsGym = ref(false)
 const gymSlug = ref('')
 const error = ref('')
 const isShaking = ref(false)
-const isDark = ref(false)
 const mounted = ref(false)
 
 onMounted(async () => {
@@ -35,25 +34,7 @@ onMounted(async () => {
     await navigateTo(homePath.value)
     return
   }
-
-  // Check and apply theme (default to dark)
-  const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME)
-  if (savedTheme === 'light') {
-    isDark.value = false
-    document.documentElement.setAttribute('data-theme', 'light')
-  } else {
-    // Default to dark mode
-    isDark.value = true
-    document.documentElement.setAttribute('data-theme', 'dark')
-  }
 })
-
-const toggleTheme = () => {
-  isDark.value = !isDark.value
-  const theme = isDark.value ? 'dark' : 'light'
-  document.documentElement.setAttribute('data-theme', theme)
-  localStorage.setItem(STORAGE_KEYS.THEME, theme)
-}
 
 const handleSubmit = async () => {
   error.value = ''

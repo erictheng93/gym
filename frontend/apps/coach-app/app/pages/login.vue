@@ -112,12 +112,15 @@
 </template>
 
 <script setup lang="ts">
+import { useCoachTheme } from '~/composables/useCoachTheme'
+
 definePageMeta({
   layout: false,
 })
 
 const router = useRouter()
 const { login, isLoading, isAuthenticated } = useCoachAuth()
+const { isDark, initTheme, toggleDark } = useCoachTheme()
 
 const identifier = ref('')
 const password = ref('')
@@ -125,30 +128,15 @@ const showPassword = ref(false)
 const needsGym = ref(false)
 const gymSlug = ref('')
 const error = ref('')
-const isDark = ref(false)
 const isShaking = ref(false)
 
 // Redirect if already authenticated
 onMounted(async () => {
+  initTheme()
   if (isAuthenticated.value) {
     await router.push('/')
   }
-  
-  // Theme initialization (light by default)
-  isDark.value = localStorage.getItem('theme') === 'dark'
-  document.documentElement.classList.toggle('dark', isDark.value)
 })
-
-const toggleDark = () => {
-  isDark.value = !isDark.value
-  if (isDark.value) {
-    document.documentElement.classList.add('dark')
-    localStorage.setItem('theme', 'dark')
-  } else {
-    document.documentElement.classList.remove('dark')
-    localStorage.setItem('theme', 'light')
-  }
-}
 
 let shakeTimer: ReturnType<typeof setTimeout> | null = null
 

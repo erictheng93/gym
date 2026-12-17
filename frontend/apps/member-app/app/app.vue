@@ -1,10 +1,4 @@
 <script setup lang="ts">
-// Initialize theme on client side
-if (import.meta.client) {
-  const { initTheme } = useTheme()
-  initTheme()
-}
-
 // Get branding configuration
 const { fullBrandName } = useBranding('member')
 

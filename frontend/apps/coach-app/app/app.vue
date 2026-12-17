@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { useCoachTheme } from '~/composables/useCoachTheme'
+
 // Get branding configuration
 const { fullBrandName } = useBranding('coach')
+const { initTheme } = useCoachTheme()
 
 // Launch screen state - starts visible, fades out when app is ready
 const isAppReady = ref(false)
 
 onMounted(() => {
   // Initialize theme (light by default; dark only when chosen)
-  document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark')
+  initTheme()
 
   // Hide launch screen after minimum display time
   const minDisplayTime = 400
