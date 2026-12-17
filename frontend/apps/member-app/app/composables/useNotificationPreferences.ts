@@ -140,7 +140,7 @@ export function toNotificationHistory(n: ApiNotification): NotificationHistory {
     title: n.title,
     body: n.message,
     successful_channel: null,
-    overall_status: n.isRead ? 'READ' : 'SENT',
+    overall_status: n.isRead ? 'read' : 'unread',
     sent_at: n.createdAt,
     reference_type: n.reference?.type ?? null,
     reference_id: n.reference?.id ?? null,
@@ -164,6 +164,8 @@ export const useNotificationPreferences = () => {
   }))
   const channelDetails = useState<ChannelDetails | null>('notification_channel_details', () => null)
   const history = useState<NotificationHistory[]>('notification_history', () => [])
+  const isHistoryLoading = useState<boolean>('notification_history_loading', () => false)
+  const historyError = useState<string | null>('notification_history_error', () => null)
   const historyPagination = useState('notification_history_pagination', () => ({
     limit: 20,
     offset: 0,
@@ -284,6 +286,8 @@ export const useNotificationPreferences = () => {
 
     const dedupKey = `notification:history:${limit}:${offset}`
     return deduplicateRequest(dedupKey, async () => {
+      isHistoryLoading.value = true
+      historyError.value = null
       try {
         const page = Math.floor(offset / limit) + 1
         const response = await sessionFetch<HistoryResponse>(
@@ -303,9 +307,13 @@ export const useNotificationPreferences = () => {
           historyPagination.value = { limit, offset, total: response.data.pagination.total }
           return true
         }
+        historyError.value = '無法載入通知紀錄，請稍後再試'
         return false
       } catch {
+        historyError.value = '無法載入通知紀錄，請稍後再試'
         return false
+      } finally {
+        isHistoryLoading.value = false
       }
     })
   }
@@ -397,6 +405,8 @@ export const useNotificationPreferences = () => {
     channelDetails,
     history,
     historyPagination,
+    isHistoryLoading,
+    historyError,
     isLoading,
     error,
 

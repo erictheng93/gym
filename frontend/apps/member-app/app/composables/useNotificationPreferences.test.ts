@@ -419,7 +419,7 @@ describe('useNotificationPreferences', () => {
         title: 'T-n1',
         body: 'M-n1',
         successful_channel: null,
-        overall_status: 'READ',
+        overall_status: 'read',
         sent_at: '2024-01-01T10:00:00Z',
         reference_type: 'booking',
         reference_id: 'booking-123',

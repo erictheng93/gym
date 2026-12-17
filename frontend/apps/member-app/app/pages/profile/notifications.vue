@@ -7,6 +7,8 @@ const notificationDateFormatter = new Intl.DateTimeFormat('zh-TW', {
 })
 
 const NOTIFICATION_STATUS_LABEL_MAP: Record<string, string> = {
+  read: '已讀',
+  unread: '未讀',
   sent: '已發送',
   delivered: '已送達',
   failed: '失敗',
@@ -14,6 +16,8 @@ const NOTIFICATION_STATUS_LABEL_MAP: Record<string, string> = {
 }
 
 const NOTIFICATION_STATUS_CLASS_MAP: Record<string, string> = {
+  read: 'badge-success',
+  unread: 'badge-warning',
   sent: 'badge-success',
   delivered: 'badge-success',
   failed: 'badge-error',
@@ -114,6 +118,8 @@ const {
   availableChannels,
   channelDetails,
   history,
+  isHistoryLoading,
+  historyError,
   isLoading,
   fetchPreferences,
   updatePreferences,
@@ -262,12 +268,12 @@ const formatDate = (dateStr: string) => {
 
 // Get status badge class
 const getStatusClass = (status: string) => {
-  return NOTIFICATION_STATUS_CLASS_MAP[status] || ''
+  return NOTIFICATION_STATUS_CLASS_MAP[status.toLowerCase()] || ''
 }
 
 // Get status label
 const getStatusLabel = (status: string) => {
-  return NOTIFICATION_STATUS_LABEL_MAP[status] || status
+  return NOTIFICATION_STATUS_LABEL_MAP[status.toLowerCase()] || status
 }
 </script>
 
@@ -474,9 +480,15 @@ const getStatusLabel = (status: string) => {
     </div>
 
     <div v-else-if="activeTab === 'history'">
-      <div v-if="isLoading && history.length === 0" class="loading-state">
+      <div v-if="isHistoryLoading && history.length === 0" class="loading-state">
         <div class="spinner"></div>
         <p>載入中...</p>
+      </div>
+
+      <div v-else-if="historyError && history.length === 0" class="empty-state error-state">
+        <p class="empty-state__title">載入失敗</p>
+        <p class="empty-state__desc">{{ historyError }}</p>
+        <button type="button" class="btn btn-tinted-gray" @click="fetchHistory()">重試</button>
       </div>
 
       <div v-else-if="history.length === 0" class="empty-state">
@@ -507,8 +519,8 @@ const getStatusLabel = (status: string) => {
           </div>
         </div>
 
-        <button v-if="hasMoreHistory" type="button" class="btn btn-tinted-gray btn-large" :disabled="isLoading" @click="loadMoreHistory">
-          {{ isLoading ? '載入中...' : '載入更多' }}
+        <button v-if="hasMoreHistory" type="button" class="btn btn-tinted-gray btn-large" :disabled="isHistoryLoading" @click="loadMoreHistory">
+          {{ isHistoryLoading ? '載入中...' : '載入更多' }}
         </button>
       </div>
     </div>
