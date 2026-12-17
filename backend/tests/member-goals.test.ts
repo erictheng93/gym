@@ -26,7 +26,21 @@ import { localToday } from '../src/utils/report-dates.js';
 // =============================================================================
 
 const MEMBER_TOKEN_HEADER = 'X-Member-Token';
-let createdGoalId: string;
+
+async function createIsolatedGoal(notes = 'Isolated test goal'): Promise<string> {
+  const res = await memberRequest('/api/member/goals', {
+    method: 'POST',
+    body: JSON.stringify({
+      goalType: 'WEIGHT_LOSS',
+      targetValue: { value: 70, unit: 'kg' },
+      currentValue: { value: 80, unit: 'kg' },
+      startDate: localToday(new Date()),
+      notes,
+    }),
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()).data.goal.id as string;
+}
 
 function getMemberAccessToken() {
   return generateMemberTokens({
@@ -93,8 +107,6 @@ describe('Member Goals Routes', () => {
       expect(data.data.goal).toHaveProperty('id');
       expect(data.data.goal.goalType).toBe('WEIGHT_LOSS');
       expect(data.data.goal.status).toBe('IN_PROGRESS');
-
-      createdGoalId = data.data.goal.id;
     });
 
     it('should reject missing goalType', async () => {
@@ -182,14 +194,17 @@ describe('Member Goals Routes', () => {
 
   describe('GET /api/member/goals/:id', () => {
     it('should return a specific goal', async () => {
-      if (!createdGoalId) throw new Error('createdGoalId not set: earlier create test failed');
+      const goalId = await createIsolatedGoal('Get goal isolated');
+      try {
+        const res = await memberRequest(`/api/member/goals/${goalId}`);
 
-      const res = await memberRequest(`/api/member/goals/${createdGoalId}`);
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data.goal.id).toBe(createdGoalId);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data.goal.id).toBe(goalId);
+      } finally {
+        await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
+      }
     });
 
     it('should return 404 for non-existent goal', async () => {
@@ -208,35 +223,41 @@ describe('Member Goals Routes', () => {
 
   describe('PUT /api/member/goals/:id', () => {
     it('should update a goal', async () => {
-      if (!createdGoalId) throw new Error('createdGoalId not set: earlier create test failed');
+      const goalId = await createIsolatedGoal('Update goal isolated');
+      try {
+        const res = await memberRequest(`/api/member/goals/${goalId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            currentValue: { value: 75, unit: 'kg' },
+            notes: 'Updated goal progress',
+          }),
+        });
 
-      const res = await memberRequest(`/api/member/goals/${createdGoalId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          currentValue: { value: 75, unit: 'kg' },
-          notes: 'Updated goal progress',
-        }),
-      });
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+      } finally {
+        await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
+      }
     });
 
     it('should update goal status to ACHIEVED', async () => {
-      if (!createdGoalId) throw new Error('createdGoalId not set: earlier create test failed');
+      const goalId = await createIsolatedGoal('Achieve goal isolated');
+      try {
+        const res = await memberRequest(`/api/member/goals/${goalId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            status: 'ACHIEVED',
+          }),
+        });
 
-      const res = await memberRequest(`/api/member/goals/${createdGoalId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          status: 'ACHIEVED',
-        }),
-      });
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data.goal.status).toBe('ACHIEVED');
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data.goal.status).toBe('ACHIEVED');
+      } finally {
+        await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
+      }
     });
 
     it('should return 404 for non-existent goal', async () => {
@@ -259,25 +280,35 @@ describe('Member Goals Routes', () => {
 
   describe('DELETE /api/member/goals/:id', () => {
     it('should delete a goal', async () => {
-      if (!createdGoalId) throw new Error('createdGoalId not set: earlier create test failed');
+      const goalId = await createIsolatedGoal('Delete goal isolated');
+      try {
+        const res = await memberRequest(`/api/member/goals/${goalId}`, {
+          method: 'DELETE',
+        });
 
-      const res = await memberRequest(`/api/member/goals/${createdGoalId}`, {
-        method: 'DELETE',
-      });
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+      } finally {
+        await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
+      }
     });
 
     it('should return 404 for already deleted goal', async () => {
-      if (!createdGoalId) throw new Error('createdGoalId not set: earlier create test failed');
+      const goalId = await createIsolatedGoal('Double delete goal isolated');
+      try {
+        const firstDelete = await memberRequest(`/api/member/goals/${goalId}`, {
+          method: 'DELETE',
+        });
+        expect(firstDelete.status).toBe(200);
 
-      const res = await memberRequest(`/api/member/goals/${createdGoalId}`, {
-        method: 'DELETE',
-      });
-
-      expect(res.status).toBe(404);
+        const secondDelete = await memberRequest(`/api/member/goals/${goalId}`, {
+          method: 'DELETE',
+        });
+        expect(secondDelete.status).toBe(404);
+      } finally {
+        await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
+      }
     });
   });
 

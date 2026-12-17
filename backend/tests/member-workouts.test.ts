@@ -140,16 +140,32 @@ describe('Member Workout Routes', () => {
 
   describe('GET /api/member/workouts', () => {
     it('should return paginated workout list', async () => {
+      const createdRes = await memberRequest('/api/member/workouts', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: localToday(new Date()),
+          duration: 45,
+          calories: 220,
+          notes: 'Paginated list isolated workout',
+        }),
+      });
+      expect(createdRes.status).toBe(201);
+      const workoutId: string = (await createdRes.json()).data.id;
 
-      const res = await memberRequest('/api/member/workouts');
+      try {
+        const res = await memberRequest('/api/member/workouts');
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('workouts');
-      expect(data.data).toHaveProperty('pagination');
-      expect(Array.isArray(data.data.workouts)).toBe(true);
-      expect(data.data.workouts.length).toBeGreaterThanOrEqual(1);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data).toHaveProperty('workouts');
+        expect(data.data).toHaveProperty('pagination');
+        expect(Array.isArray(data.data.workouts)).toBe(true);
+        expect(data.data.workouts.length).toBeGreaterThanOrEqual(1);
+        expect(data.data.workouts.some((w: { id: string }) => w.id === workoutId)).toBe(true);
+      } finally {
+        await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
+      }
     });
 
     it('should support pagination parameters', async () => {

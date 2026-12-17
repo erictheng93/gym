@@ -26,7 +26,22 @@ import {
 // =============================================================================
 
 const MEMBER_TOKEN_HEADER = 'X-Member-Token';
-let createdMeasurementId: string;
+
+async function createIsolatedMeasurement(): Promise<string> {
+  const res = await memberRequest('/api/member/measurements', {
+    method: 'POST',
+    body: JSON.stringify({
+      date: localToday(new Date()),
+      weight: 75.5,
+      bodyFat: 18.2,
+      muscleMass: 35.0,
+      bmi: 23.5,
+      source: 'MANUAL',
+    }),
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()).data.measurement.id as string;
+}
 
 function getMemberAccessToken() {
   return generateMemberTokens({
@@ -93,8 +108,6 @@ describe('Member Measurements Routes', () => {
       expect(data.success).toBe(true);
       expect(data.data.measurement).toHaveProperty('id');
       expect(data.data.measurement.source).toBe('MANUAL');
-
-      createdMeasurementId = data.data.measurement.id;
     });
 
     it('returns the same measurement on offline replay', async () => {
@@ -263,25 +276,35 @@ describe('Member Measurements Routes', () => {
 
   describe('DELETE /api/member/measurements/:id', () => {
     it('should delete a measurement', async () => {
-      if (!createdMeasurementId) throw new Error('createdMeasurementId not set: earlier create test failed');
+      const measurementId = await createIsolatedMeasurement();
+      try {
+        const res = await memberRequest(`/api/member/measurements/${measurementId}`, {
+          method: 'DELETE',
+        });
 
-      const res = await memberRequest(`/api/member/measurements/${createdMeasurementId}`, {
-        method: 'DELETE',
-      });
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+      } finally {
+        await db.delete(bodyMeasurements).where(eq(bodyMeasurements.id, measurementId));
+      }
     });
 
     it('should return 404 for already deleted measurement', async () => {
-      if (!createdMeasurementId) throw new Error('createdMeasurementId not set: earlier create test failed');
+      const measurementId = await createIsolatedMeasurement();
+      try {
+        const firstDelete = await memberRequest(`/api/member/measurements/${measurementId}`, {
+          method: 'DELETE',
+        });
+        expect(firstDelete.status).toBe(200);
 
-      const res = await memberRequest(`/api/member/measurements/${createdMeasurementId}`, {
-        method: 'DELETE',
-      });
-
-      expect(res.status).toBe(404);
+        const secondDelete = await memberRequest(`/api/member/measurements/${measurementId}`, {
+          method: 'DELETE',
+        });
+        expect(secondDelete.status).toBe(404);
+      } finally {
+        await db.delete(bodyMeasurements).where(eq(bodyMeasurements.id, measurementId));
+      }
     });
   });
 
