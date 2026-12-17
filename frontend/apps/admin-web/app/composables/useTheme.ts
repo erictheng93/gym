@@ -4,13 +4,17 @@ export const useTheme = () => {
   const userTheme = useState<'light' | 'dark' | 'system'>(STORAGE_KEYS.THEME, () => 'light')
   // Restore the saved choice once per app, not on every component that calls useTheme()
   const restored = useState('theme-restored', () => false)
+  const systemPrefersDark = useState<boolean>('theme-system-dark', () => {
+    if (import.meta.server || typeof window === 'undefined') return false
+    return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false
+  })
 
   const isDark = computed(() => {
     if (import.meta.server) {
       return false // Light by default (the inline head script applies a saved choice before paint)
     }
     if (userTheme.value === 'system') {
-      return window.matchMedia('(prefers-color-scheme: dark)').matches
+      return systemPrefersDark.value
     }
     return userTheme.value === 'dark'
   })
@@ -23,8 +27,7 @@ export const useTheme = () => {
 
   const toggleTheme = () => {
     if (userTheme.value === 'system') {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-      userTheme.value = prefersDark ? 'light' : 'dark'
+      userTheme.value = systemPrefersDark.value ? 'light' : 'dark'
     } else {
       userTheme.value = userTheme.value === 'dark' ? 'light' : 'dark'
     }
@@ -32,18 +35,34 @@ export const useTheme = () => {
 
   // Apply theme to document (client-side only)
   onMounted(() => {
+    const mediaQuery = window.matchMedia?.('(prefers-color-scheme: dark)')
+    systemPrefersDark.value = mediaQuery?.matches ?? false
+
     if (!restored.value) {
       restored.value = true
-      const stored = globalThis.localStorage?.getItem(STORAGE_KEYS.THEME)
-      if (stored === 'light' || stored === 'dark' || stored === 'system') userTheme.value = stored
+      try {
+        const stored = globalThis.localStorage?.getItem(STORAGE_KEYS.THEME)
+        if (stored === 'light' || stored === 'dark' || stored === 'system') userTheme.value = stored
+      } catch {
+        // Ignore storage access errors (e.g. SecurityError in private/sandboxed contexts)
+      }
     }
 
     const applyTheme = () => {
-      globalThis.localStorage?.setItem(STORAGE_KEYS.THEME, userTheme.value)
+      try {
+        globalThis.localStorage?.setItem(STORAGE_KEYS.THEME, userTheme.value)
+      } catch {
+        // Still apply theme to document even when storage write is blocked
+      }
       const dark = userTheme.value === 'system'
-        ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? systemPrefersDark.value
         : userTheme.value === 'dark'
       document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+    }
+
+    const onMediaChange = () => {
+      systemPrefersDark.value = mediaQuery?.matches ?? false
+      applyTheme()
     }
 
     applyTheme()
@@ -51,11 +70,10 @@ export const useTheme = () => {
     watch(userTheme, applyTheme)
 
     // Listen for system theme changes
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.addEventListener('change', applyTheme)
+    mediaQuery?.addEventListener('change', onMediaChange)
 
     onUnmounted(() => {
-      mediaQuery.removeEventListener('change', applyTheme)
+      mediaQuery?.removeEventListener('change', onMediaChange)
     })
   })
 

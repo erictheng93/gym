@@ -203,11 +203,12 @@ describe('useTeachingMaterials', () => {
     it('should handle fetch error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'))
 
-      const { materials, total, fetchMaterials } = useTeachingMaterials()
+      const { materials, total, listError, fetchMaterials } = useTeachingMaterials()
       await fetchMaterials()
 
       expect(materials.value).toEqual([])
       expect(total.value).toBe(0)
+      expect(listError.value).toBeTruthy()
     })
 
     it('should set loading state during fetch', async () => {
@@ -400,10 +401,11 @@ describe('useTeachingMaterials', () => {
     it('should return null on error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Not found'))
 
-      const { getMaterial } = useTeachingMaterials()
+      const { getMaterial, detailError } = useTeachingMaterials()
       const result = await getMaterial('nonexistent')
 
       expect(result).toBeNull()
+      expect(detailError.value).toBeTruthy()
     })
   })
 

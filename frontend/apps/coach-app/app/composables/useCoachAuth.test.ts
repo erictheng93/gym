@@ -178,11 +178,10 @@ describe('useCoachAuth', () => {
     it('should call API with credentials and set tokens on success', async () => {
       mockFetch.mockResolvedValueOnce({
         success: true,
-        data: {
-          access_token: 'new-access-token',
-          refresh_token: 'new-refresh-token',
-          coach: mockCoach,
-        },
+        message: '登入成功',
+        access_token: 'new-access-token',
+        refresh_token: 'new-refresh-token',
+        coach: mockCoach,
       })
 
       const auth = useCoachAuth()
@@ -200,6 +199,8 @@ describe('useCoachAuth', () => {
           },
         })
       )
+      expect(mockTokens.setTokens).toHaveBeenCalledWith('new-access-token', 'new-refresh-token')
+      expect(mockSession.fetchCoach).toHaveBeenCalledWith('new-access-token')
     })
 
     it('should return error on failed login', async () => {
@@ -219,10 +220,19 @@ describe('useCoachAuth', () => {
     it('should clear tokens and session', async () => {
       stateStore.set('coach', { value: mockCoach })
       cookieStore.set('coach_access_token', { value: 'some-token' })
+      mockTokens.refreshToken.value = 'some-refresh-token'
 
       const auth = useCoachAuth()
       await auth.logout()
 
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://localhost:8056/api/coach/auth/logout',
+        expect.objectContaining({
+          method: 'POST',
+          headers: { 'X-Coach-Token': 'some-token' },
+          body: { refresh_token: 'some-refresh-token' },
+        })
+      )
       expect(mockTokens.clearTokens).toHaveBeenCalled()
       // offline data must be flushed/wiped while the coach's token is still set
       expect(mockResetForLogout.mock.invocationCallOrder[0]).toBeLessThan(mockTokens.clearTokens.mock.invocationCallOrder[0]!)
@@ -291,11 +301,13 @@ describe('useCoachAuth', () => {
   })
 
   describe('changePassword', () => {
-    it('should call API to change password', async () => {
+    it('should call API to change password and rotate tokens when returned', async () => {
       cookieStore.set('coach_access_token', { value: 'valid-token' })
       mockFetch.mockResolvedValueOnce({
         success: true,
         message: '密碼已更新',
+        access_token: 'rotated-access',
+        refresh_token: 'rotated-refresh',
       })
 
       const auth = useCoachAuth()
@@ -306,12 +318,14 @@ describe('useCoachAuth', () => {
         'http://localhost:8056/api/coach/auth/change-password',
         expect.objectContaining({
           method: 'POST',
+          headers: { 'X-Coach-Token': 'valid-token' },
           body: {
             current_password: 'oldpass',
             new_password: 'newpass',
           },
         })
       )
+      expect(mockTokens.setTokens).toHaveBeenCalledWith('rotated-access', 'rotated-refresh')
     })
   })
 

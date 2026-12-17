@@ -83,8 +83,7 @@ describe('Cross-branch entry', () => {
 
   it('refuses the lookup to a coach', async () => {
     const response = await coachAuthRequest(`/api/check-ins/member-lookup?q=x`);
-    expect(response.status).toBeGreaterThanOrEqual(401);
-    expect(response.status).toBeLessThan(500);
+    expect(response.status).toBe(401);
   });
 
   it('keeps /api/members branch-scoped', async () => {

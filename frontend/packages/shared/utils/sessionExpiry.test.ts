@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useSessionFetch as useCoachSessionFetch } from '../../../apps/coach-app/app/composables/useSessionFetch'
 import { useSessionFetch as useMemberSessionFetch } from '../../../apps/member-app/app/composables/useSessionFetch'
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('expired app sessions', () => {
   it.each([

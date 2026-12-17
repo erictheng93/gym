@@ -131,11 +131,12 @@ describe('useLessonPlans', () => {
     it('should handle fetch error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'))
 
-      const { plans, total, fetchPlans } = useLessonPlans()
+      const { plans, total, listError, fetchPlans } = useLessonPlans()
       await fetchPlans()
 
       expect(plans.value).toEqual([])
       expect(total.value).toBe(0)
+      expect(listError.value).toBeTruthy()
     })
   })
 
@@ -201,10 +202,11 @@ describe('useLessonPlans', () => {
     it('should return null on error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Not found'))
 
-      const { getPlan } = useLessonPlans()
+      const { getPlan, detailError } = useLessonPlans()
       const result = await getPlan('nonexistent')
 
       expect(result).toBeNull()
+      expect(detailError.value).toBeTruthy()
     })
   })
 

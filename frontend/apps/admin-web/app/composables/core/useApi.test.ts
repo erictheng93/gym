@@ -106,12 +106,17 @@ describe('useApi', () => {
 
     it('應該調用 handleError 處理錯誤', async () => {
       const { request } = useApi()
+      const testError = new Error('Test error')
 
       await request(async () => {
-        throw new Error('Test error')
+        throw testError
       }, { context: 'testContext' })
 
-      expect(mockHandleError).toHaveBeenCalled()
+      expect(mockHandleError).toHaveBeenCalledWith(testError, {
+        context: 'testContext',
+        showToast: true,
+        customMessage: undefined
+      })
     })
   })
 
@@ -286,7 +291,7 @@ describe('useApi', () => {
       expect(mockFn).toHaveBeenCalledTimes(1)
     })
 
-    it('應該使用指數退避', async () => {
+    it('應該依重試次數遞增退避時間', async () => {
       const { request } = useApi()
       const delays: number[] = []
       let lastTime = Date.now()
@@ -299,7 +304,7 @@ describe('useApi', () => {
 
       const mockFn = vi.fn().mockImplementation(() => {
         const now = Date.now()
-        if (delays.length > 0 || mockFn.mock.calls.length > 1) {
+        if (mockFn.mock.calls.length > 1) {
           delays.push(now - lastTime)
         }
         lastTime = now
@@ -327,6 +332,7 @@ describe('useApi', () => {
       await resultPromise
 
       expect(mockFn).toHaveBeenCalledTimes(4) // 1 initial + 3 retries
+      expect(delays).toEqual([100, 200, 300])
     })
   })
 
@@ -348,8 +354,9 @@ describe('useApi', () => {
 
     it('應該為每個請求添加索引 context', async () => {
       const { batchRequest } = useApi()
+      const err1 = new Error('Error 1')
 
-      const fn1 = async () => { throw new Error('Error 1') }
+      const fn1 = async () => { throw err1 }
       const fn2 = async () => ({ id: 2 })
 
       const { results } = await batchRequest([fn1, fn2] as const, {
@@ -358,6 +365,10 @@ describe('useApi', () => {
 
       expect(results[0].error).toBeDefined()
       expect(results[1].data).toEqual({ id: 2 })
+      expect(mockHandleError).toHaveBeenCalledWith(
+        err1,
+        expect.objectContaining({ context: 'BatchTest[0]' })
+      )
     })
 
     it('應該處理部分請求失敗', async () => {
@@ -575,17 +586,53 @@ describe('useApi', () => {
   })
 
   describe('cancelPending - 取消進行中的請求', () => {
-    it('應該清除所有進行中的請求', () => {
-      const { cancelPending } = useApi()
+    it('應該清除所有進行中的請求，使後續相同請求不再去重', async () => {
+      const { request, cancelPending } = useApi()
+      let resolveFirst!: (val: { id: number }) => void
+      const mockFn = vi.fn()
+        .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+        .mockResolvedValueOnce({ id: 2 })
 
-      // 這個功能主要是清除 Map，沒有直接的可測試返回值
-      expect(() => cancelPending()).not.toThrow()
+      const firstPromise = request(mockFn, { cacheKey: 'pending-all', dedupe: true })
+      cancelPending()
+      const secondPromise = request(mockFn, { cacheKey: 'pending-all', dedupe: true })
+
+      resolveFirst({ id: 1 })
+      const [result1, result2] = await Promise.all([firstPromise, secondPromise])
+
+      expect(mockFn).toHaveBeenCalledTimes(2)
+      expect(result1.data).toEqual({ id: 1 })
+      expect(result2.data).toEqual({ id: 2 })
     })
 
-    it('應該清除指定的請求', () => {
-      const { cancelPending } = useApi()
+    it('應該只清除指定的請求，保留其他進行中請求的去重', async () => {
+      const { request, cancelPending } = useApi()
+      let resolveA!: (val: { id: string }) => void
+      let resolveB!: (val: { id: string }) => void
+      const fnA = vi.fn()
+        .mockImplementationOnce(() => new Promise(resolve => { resolveA = resolve }))
+        .mockResolvedValueOnce({ id: 'A2' })
+      const fnB = vi.fn()
+        .mockImplementationOnce(() => new Promise(resolve => { resolveB = resolve }))
 
-      expect(() => cancelPending('specific-key')).not.toThrow()
+      const pA1 = request(fnA, { cacheKey: 'key-a', dedupe: true })
+      const pB1 = request(fnB, { cacheKey: 'key-b', dedupe: true })
+
+      cancelPending('key-a')
+
+      const pA2 = request(fnA, { cacheKey: 'key-a', dedupe: true })
+      const pB2 = request(fnB, { cacheKey: 'key-b', dedupe: true })
+
+      resolveA({ id: 'A1' })
+      resolveB({ id: 'B1' })
+      const [resA1, resA2, resB1, resB2] = await Promise.all([pA1, pA2, pB1, pB2])
+
+      expect(fnA).toHaveBeenCalledTimes(2)
+      expect(fnB).toHaveBeenCalledTimes(1)
+      expect(resA1.data).toEqual({ id: 'A1' })
+      expect(resA2.data).toEqual({ id: 'A2' })
+      expect(resB1.data).toEqual({ id: 'B1' })
+      expect(resB2.data).toEqual({ id: 'B1' })
     })
   })
 })

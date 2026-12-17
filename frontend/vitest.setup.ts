@@ -88,42 +88,13 @@ const globalStateStore = new Map<string, any>()
 vi.stubGlobal('useSessionFetch', () => async (...args: Parameters<typeof $fetch>) => $fetch(...args))
 vi.stubGlobal('clearNuxtState', () => globalStateStore.clear())
 
-// Mock Nuxt's useState
-export const mockUseState = <T>(key: string, init?: () => T): { value: T } => {
+// Mock Nuxt's useState with a real Vue ref so computed/watch react to state changes
+export const mockUseState = <T>(key: string, init?: () => T): Vue.Ref<T> => {
   if (!globalStateStore.has(key)) {
-    const state = {
-      _value: init ? init() : undefined as T,
-      get value(): T {
-        return this._value
-      },
-      set value(newValue: T) {
-        this._value = newValue
-      }
-    }
-    globalStateStore.set(key, state)
+    globalStateStore.set(key, Vue.ref(init ? init() : (undefined as T)))
   }
-  return globalStateStore.get(key) as { value: T }
+  return globalStateStore.get(key) as Vue.Ref<T>
 }
-
-// Mock Nuxt's computed
-export const mockComputed = <T>(getter: () => T): any => {
-  return {
-    get value() {
-      return getter()
-    }
-  }
-}
-
-// Mock Nuxt's watch
-export const mockWatch = vi.fn()
-
-// Mock Nuxt's onMounted
-export const mockOnMounted = vi.fn((callback: () => void) => {
-  // 在测试中立即执行回调
-  if (typeof callback === 'function') {
-    callback()
-  }
-})
 
 // Mock navigateTo
 export const mockNavigateTo = vi.fn().mockResolvedValue(undefined)
@@ -149,7 +120,7 @@ export const mockAuthUser = mockUseState('auth-user', () => ({ id: 'user-1' }))
 export const mockAuthInstance = {
   user: mockAuthUser,
   currentEmployee: mockUseState('current-employee', () => null),
-  isAuthenticated: mockComputed(() => !!mockAuthUser.value),
+  isAuthenticated: Vue.computed(() => !!mockAuthUser.value),
   isLoading: mockUseState('auth-loading', () => false),
   login: vi.fn(),
   logout: vi.fn(),
@@ -167,13 +138,10 @@ export const mockToast = {
 
 // useErrorHandler is mocked via vi.mock() at the top of this file
 
-// 在全局作用域设置 mocks
+// 在全局作用域设置 Nuxt auto-import mocks（Vue 的 computed/watch/onMounted 保留真實實作）
 // ponytail: untyped on purpose; Nuxt's generated auto-import types already declare these globals.
 Object.assign(globalThis, {
   useState: mockUseState,
-  computed: mockComputed,
-  watch: mockWatch,
-  onMounted: mockOnMounted,
   navigateTo: mockNavigateTo,
   defineNuxtRouteMiddleware: mockDefineNuxtRouteMiddleware,
   tryUseNuxtApp: () => null,
@@ -188,8 +156,6 @@ Object.assign(globalThis, {
 export function clearGlobalMocks() {
   globalStateStore.clear()
   mockNavigateTo.mockClear()
-  mockWatch.mockClear()
-  mockOnMounted.mockClear()
   // Clear useFetch mocks
   mockFetchInstance.apiFetch.mockClear()
   mockFetchInstance.readItems.mockClear().mockResolvedValue({ data: [], total: 0 })
@@ -206,8 +172,14 @@ export function clearGlobalMocks() {
   mockToast.warning.mockClear()
   mockToast.info.mockClear()
   mockHandleError.mockClear()
-  // Reset auth user to default
+  // Reset auth refs to defaults and re-register them in globalStateStore
+  // so useState('auth-user' | 'current-employee' | 'auth-loading') stays linked to mockAuthInstance
   mockAuthUser.value = { id: 'user-1' }
+  mockAuthInstance.currentEmployee.value = null
+  mockAuthInstance.isLoading.value = false
+  globalStateStore.set('auth-user', mockAuthUser)
+  globalStateStore.set('current-employee', mockAuthInstance.currentEmployee)
+  globalStateStore.set('auth-loading', mockAuthInstance.isLoading)
   // Reset fetch mock
   mockGlobalFetch.mockClear().mockResolvedValue({
     ok: true,

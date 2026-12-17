@@ -253,13 +253,15 @@ describe('useCoachSession', () => {
     })
 
     it('should try refresh token on fetch error', async () => {
-      cookieStore.set('coach_access_token', { value: 'expired-token' })
+      const tokenRef = { value: 'expired-token' as string | null }
+      cookieStore.set('coach_access_token', tokenRef)
 
       mockFetch.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { statusCode: 401 }))
-      mockRefreshAccessToken.mockResolvedValueOnce(true)
-
-      // After refresh, the second fetchCoach call should succeed
-      cookieStore.set('coach_access_token', { value: 'refreshed-token' })
+      mockRefreshAccessToken.mockImplementationOnce(async () => {
+        // Simulate refresh updating the stored cookie before retry
+        tokenRef.value = 'refreshed-token'
+        return true
+      })
       mockFetch.mockResolvedValueOnce({
         success: true,
         data: mockCoach,
@@ -270,6 +272,14 @@ describe('useCoachSession', () => {
 
       expect(result).toBe(true)
       expect(mockRefreshAccessToken).toHaveBeenCalledOnce()
+      expect(mockFetch).toHaveBeenNthCalledWith(
+        1,
+        'http://localhost:8056/api/coach/me',
+        expect.objectContaining({ headers: { 'X-Coach-Token': 'expired-token' } })
+      )
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+      expect(mockFetch.mock.calls[1]![0]).toBe('http://localhost:8056/api/coach/me')
+      expect(new Headers(mockFetch.mock.calls[1]![1].headers).get('X-Coach-Token')).toBe('refreshed-token')
     })
 
     it('should return false if refresh also fails', async () => {

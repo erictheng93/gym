@@ -116,4 +116,16 @@ describe('FormInput', () => {
     expect(none.find('.input-prefix').exists()).toBe(false)
     expect(none.find('.input-suffix').exists()).toBe(false)
   })
+
+  it('將 aria-label 轉發給 input，同時保留 class 在外層 FormField', () => {
+    const wrapper = mount(FormInput, {
+      attrs: { 'aria-label': '獎金', class: 'inline-input' },
+      global: { components: { FormField } }
+    })
+
+    expect(wrapper.find('input').attributes('aria-label')).toBe('獎金')
+    expect(wrapper.attributes('aria-label')).toBeUndefined()
+    expect(wrapper.classes()).toContain('inline-input')
+    expect(wrapper.find('input').classes()).not.toContain('inline-input')
+  })
 })

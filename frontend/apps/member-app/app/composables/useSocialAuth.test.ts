@@ -12,13 +12,7 @@ const mockConfig = {
     apiBaseUrl: 'http://localhost:8056',
   },
 }
-
-vi.mock('#imports', () => ({
-  useRuntimeConfig: vi.fn(() => mockConfig),
-  ref: vi.fn((val) => ({ value: val })),
-  computed: vi.fn((fn) => ({ value: fn() })),
-  readonly: vi.fn((val) => val),
-}))
+vi.stubGlobal('useRuntimeConfig', () => mockConfig)
 
 // Mock fetch globally
 const mockFetch = vi.fn()
@@ -95,11 +89,28 @@ describe('useSocialAuth', () => {
   })
 
   describe('availableProviders', () => {
-    it('should filter to enabled providers', async () => {
+    it('should filter to enabled providers after fetching', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            providers: [
+              { provider: 'google', enabled: true, name: 'Google' },
+              { provider: 'line', enabled: true, name: 'LINE' },
+            ],
+          },
+        }),
+      })
+
       const { useSocialAuth } = await import('./useSocialAuth')
-      const { availableProviders } = useSocialAuth()
+      const { availableProviders, fetchEnabledProviders } = useSocialAuth()
 
       expect(availableProviders.value).toEqual([])
+      await fetchEnabledProviders()
+
+      expect(availableProviders.value.map(p => p.id)).toEqual(['line', 'google'])
+      expect(availableProviders.value.map(p => p.id)).not.toContain('apple')
     })
   })
 
@@ -456,13 +467,16 @@ describe('useSocialAuth', () => {
 
   describe('clearError', () => {
     it('should clear error state', async () => {
+      mockSessionStorage['oauth_state'] = 'st'
+      mockSessionStorage['oauth_provider'] = 'google'
+      mockSessionStorage['oauth_verifier'] = 'separate-proof'
       mockFetch.mockRejectedValueOnce(new Error('Test error'))
 
       const { useSocialAuth } = await import('./useSocialAuth')
       const { handleCallback, clearError, error } = useSocialAuth()
 
-      await handleCallback('google', 'code')
-      expect(error.value).toBeTruthy()
+      await handleCallback('google', 'code', 'st')
+      expect(error.value).toBe('Test error')
 
       clearError()
       expect(error.value).toBeNull()

@@ -11,9 +11,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createNoteSchema, studentRoleSchema } from '../../../../../backend/src/api-contracts/coach-students'
 import { STUDENT_NOTE_TYPES } from '../types/coach'
 
-// Mock state
-const stateStore = new Map<string, { value: unknown }>()
-
 // Mock data
 const mockStudents = studentRoleSchema.loose().array().parse([
   {
@@ -48,14 +45,28 @@ const mockStudentDetail = {
     {
       id: 'contract-1',
       contract_no: 'C2024-001',
+      status: 'ACTIVE',
+      start_date: '2024-01-01',
+      end_date: '2024-12-31',
       plan_name: '私人教練課程',
+      plan_type: 'PT',
       remaining_counts: 8,
     },
   ],
-  goals: ['增肌減脂', '提升體能'],
-  measurements: [
-    { date: '2024-01-15', weight: 75, body_fat: 20 },
+  goals: [
+    {
+      id: 'goal-1',
+      goal_type: 'MUSCLE_GAIN',
+      target_value: { weight: 78 },
+      start_date: '2024-01-01',
+      status: 'ACTIVE',
+    },
   ],
+  measurements: [
+    { id: 'meas-1', date: '2024-01-15', weight: 75, body_fat: 20, source: 'INBODY' },
+  ],
+  class_history: [],
+  notes: [],
 }
 
 const mockNote = {
@@ -90,7 +101,6 @@ import { useStudents } from './useStudents'
 describe('useStudents', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    stateStore.clear()
     mockFetch.mockReset()
   })
 
@@ -154,11 +164,12 @@ describe('useStudents', () => {
     it('should handle fetch error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'))
 
-      const { students, total, fetchStudents } = useStudents()
+      const { students, total, listError, fetchStudents } = useStudents()
       await fetchStudents()
 
       expect(students.value).toEqual([])
       expect(total.value).toBe(0)
+      expect(listError.value).toBeTruthy()
     })
   })
 
@@ -184,10 +195,11 @@ describe('useStudents', () => {
     it('should return null on error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Not found'))
 
-      const { getStudent } = useStudents()
+      const { getStudent, detailError } = useStudents()
       const result = await getStudent('nonexistent')
 
       expect(result).toBeNull()
+      expect(detailError.value).toBeTruthy()
     })
   })
 

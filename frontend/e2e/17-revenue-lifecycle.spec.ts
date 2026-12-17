@@ -6,7 +6,7 @@ import { apiData, apiOrigin, staffOrigin } from './fixtures/api'
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
-test('collects payment, signs, activates, pauses, renews, transfers and deducts a visit', async ({ page }) => {
+test('collects payment, signs, activates, pauses, renews, transfers and checks in without deducting a class count', async ({ page }) => {
   test.setTimeout(90_000)
   await login(page)
   const api = page.request

@@ -38,6 +38,7 @@ export default tseslint.config(
         // Vue 3 auto-imports
         ref: 'readonly',
         computed: 'readonly',
+        useAttrs: 'readonly',
         reactive: 'readonly',
         watch: 'readonly',
         watchEffect: 'readonly',

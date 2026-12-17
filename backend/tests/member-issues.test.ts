@@ -221,12 +221,21 @@ describe('Member Issues Routes', () => {
     });
 
     it('should support status filter', async () => {
+      if (!createdIssueId) throw new Error('createdIssueId not set: earlier create test failed');
 
       const res = await memberRequest('/api/member/issues?status=SUBMITTED');
 
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      expect(Array.isArray(data.data.issues)).toBe(true);
+      expect(data.data.issues.some((i: { id: string }) => i.id === createdIssueId)).toBe(true);
+      expect(data.data.issues.every((i: { status: string }) => i.status === 'SUBMITTED')).toBe(true);
+
+      const resolved = await memberRequest('/api/member/issues?status=RESOLVED');
+      expect(resolved.status).toBe(200);
+      const resolvedData = await resolved.json();
+      expect(resolvedData.data.issues.some((i: { id: string }) => i.id === createdIssueId)).toBe(false);
     });
   });
 

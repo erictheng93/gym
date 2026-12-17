@@ -377,16 +377,19 @@ describe('useDashboard', () => {
       expect(mockHandleError).toHaveBeenCalled()
     })
 
-    it('應該設定 isLoading 狀態', async () => {
-      mockFetch.mockResolvedValueOnce(createMockResponse(mockKPIsResponse))
+    it('應該在請求期間設定 isLoading 為 true，完成後恢復為 false', async () => {
+      let resolveFetch!: (res: ReturnType<typeof createMockResponse>) => void
+      mockFetch.mockImplementationOnce(() => new Promise(resolve => { resolveFetch = resolve }))
 
-      const { fetchKPIs } = useDashboard()
+      const { fetchKPIs, isLoading } = useDashboard()
+      expect(isLoading.value).toBe(false)
 
-      // Note: In actual implementation, isLoading would be reactive
-      // Here we just check that the function completes
-      await fetchKPIs()
+      const promise = fetchKPIs()
+      expect(isLoading.value).toBe(true)
 
-      expect(mockFetch).toHaveBeenCalled()
+      resolveFetch(createMockResponse(mockKPIsResponse))
+      await promise
+      expect(isLoading.value).toBe(false)
     })
   })
 
@@ -768,8 +771,8 @@ describe('useDashboard', () => {
       stopLiveUpdates()
     })
 
-    it('應該立即執行一次 fetchKPIs', async () => {
-      mockFetch.mockResolvedValue(createMockResponse(mockKPIsResponse))
+    it('應該立即執行一次即時資料輪詢 (/live)', async () => {
+      mockFetch.mockResolvedValue(createMockResponse({ today_checkins: 5, today_revenue: 1000 }))
 
       const { startLiveUpdates, stopLiveUpdates } = useDashboard()
       startLiveUpdates()
@@ -777,7 +780,10 @@ describe('useDashboard', () => {
       // Advance a small amount for the immediate call, not the full interval
       await vi.advanceTimersByTimeAsync(100)
 
-      expect(mockFetch).toHaveBeenCalled()
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/admin/dashboard/live'),
+        expect.any(Object)
+      )
 
       // Clean up
       stopLiveUpdates()
@@ -910,7 +916,7 @@ describe('useDashboard', () => {
   // Request Headers 測試
   // ============================================
   describe('Request Headers', () => {
-    it('POST 請求應該包含正確的 headers', async () => {
+    it('PUT 請求應該包含正確的 headers', async () => {
       mockFetch
         .mockResolvedValueOnce(createMockResponse({ success: true }))
         .mockResolvedValueOnce(createMockResponse(mockRevenueTargetsResponse))

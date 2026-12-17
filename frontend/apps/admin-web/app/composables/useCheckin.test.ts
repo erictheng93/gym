@@ -3,11 +3,6 @@ import { mockFetchInstance, mockHandleError } from '@test/setup'
 import { useCheckin, pickActiveContract } from './useCheckin'
 import { createCheckInSchema } from '../../../../../backend/src/api-contracts/admin-writes'
 
-vi.mock('~/composables/core/useApi', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('~/composables/core/useApi')>()
-  return { ...actual, useApi: () => ({ invalidateCache: vi.fn() }) }
-})
-
 // =============================================================================
 // Fixtures in the exact wire format of backend/src/routes/check-ins.ts and
 // GET /api/members/:id/contracts (backend/src/routes/members.ts)

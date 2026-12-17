@@ -145,7 +145,7 @@ describe('useMakeupRequests', () => {
       expect(pendingMakeupApprovals.value[0]!.id).toBe('mr-1')
     })
 
-    it('應該在沒有下屬時返回空陣列', async () => {
+    it('應該在沒有待審核申請時返回空陣列', async () => {
       mockFetchInstance.readItems.mockResolvedValueOnce({ data: [], total: 0 })
 
       const { fetchPendingMakeupApprovals, pendingMakeupApprovals } = useMakeupRequests()
@@ -153,7 +153,10 @@ describe('useMakeupRequests', () => {
       await fetchPendingMakeupApprovals('supervisor-1')
 
       expect(pendingMakeupApprovals.value).toEqual([])
-      expect(mockFetchInstance.readItems).toHaveBeenCalledTimes(1) // 只呼叫一次（取下屬）
+      expect(mockFetchInstance.readItems).toHaveBeenCalledTimes(1)
+      expect(mockFetchInstance.readItems).toHaveBeenCalledWith('makeup_requests', expect.objectContaining({
+        filter: { request_status: 'PENDING', reviewable: true }
+      }))
     })
 
     it('應該處理取得失敗的情況', async () => {

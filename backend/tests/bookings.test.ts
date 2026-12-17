@@ -61,15 +61,34 @@ describe('Bookings API', () => {
     });
 
     it('should filter by memberId', async () => {
-      const response = await authRequest(`/api/bookings?memberId=${TEST_MEMBER_ID}`, {
-        method: 'GET',
-        token: authToken,
-      });
+      const [booking] = await db.insert(bookings).values({
+        sessionId: TEST_SESSION_ID,
+        memberId: TEST_MEMBER_ID,
+        bookingStatus: 'CONFIRMED',
+      }).returning();
 
-      expect(response.status).toBe(200);
+      try {
+        const response = await authRequest(`/api/bookings?memberId=${TEST_MEMBER_ID}`, {
+          method: 'GET',
+          token: authToken,
+        });
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
+        expect(response.status).toBe(200);
+
+        const data = await response.json();
+        expect(data.success).toBe(true);
+        expect(data.data.some((b: { id: string }) => b.id === booking.id)).toBe(true);
+        expect(data.data.every((b: { memberId: string }) => b.memberId === TEST_MEMBER_ID)).toBe(true);
+
+        const other = await authRequest('/api/bookings?memberId=00000000-0000-4000-8000-999999999999', {
+          method: 'GET',
+          token: authToken,
+        });
+        expect(other.status).toBe(200);
+        expect((await other.json()).data).toEqual([]);
+      } finally {
+        await db.delete(bookings).where(eq(bookings.id, booking.id));
+      }
     });
 
     it('should filter by session date', async () => {
@@ -100,15 +119,34 @@ describe('Bookings API', () => {
     });
 
     it('should filter by status', async () => {
-      const response = await authRequest('/api/bookings?status=CONFIRMED', {
-        method: 'GET',
-        token: authToken,
-      });
+      const [booking] = await db.insert(bookings).values({
+        sessionId: TEST_SESSION_ID,
+        memberId: TEST_MEMBER_ID,
+        bookingStatus: 'CONFIRMED',
+      }).returning();
 
-      expect(response.status).toBe(200);
+      try {
+        const response = await authRequest('/api/bookings?status=CONFIRMED', {
+          method: 'GET',
+          token: authToken,
+        });
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
+        expect(response.status).toBe(200);
+
+        const data = await response.json();
+        expect(data.success).toBe(true);
+        expect(data.data.some((b: { id: string }) => b.id === booking.id)).toBe(true);
+        expect(data.data.every((b: { bookingStatus: string }) => b.bookingStatus === 'CONFIRMED')).toBe(true);
+
+        const cancelled = await authRequest('/api/bookings?status=CANCELLED', {
+          method: 'GET',
+          token: authToken,
+        });
+        expect(cancelled.status).toBe(200);
+        expect((await cancelled.json()).data.some((b: { id: string }) => b.id === booking.id)).toBe(false);
+      } finally {
+        await db.delete(bookings).where(eq(bookings.id, booking.id));
+      }
     });
   });
 

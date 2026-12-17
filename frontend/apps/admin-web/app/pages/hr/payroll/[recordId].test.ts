@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, ref, onMounted, defineComponent } from 'vue'
 import RecordPage from './[recordId].vue'
+import FormField from '../../../../../../packages/ui/components/form/FormField.vue'
+import FormInput from '../../../../../../packages/ui/components/form/FormInput.vue'
+import FormTextarea from '../../../../../../packages/ui/components/form/FormTextarea.vue'
 
 // vitest.setup.ts replaces computed/onMounted with inert fakes for composable tests;
 // a page test needs Vue's real reactivity.
@@ -50,9 +53,7 @@ const stubs = {
   EmptyState: defineComponent({ props: { title: String }, template: '<div class="empty-state">{{ title }}</div>' }),
   LoadingState: true,
   AppAvatar: true,
-  AppBadge: true,
-  FormInput: true,
-  FormTextarea: true
+  AppBadge: true
 }
 
 const makeRecord = (status: string) => ({
@@ -73,7 +74,7 @@ const makeRecord = (status: string) => ({
 })
 
 const mountPage = async () => {
-  const wrapper = mount(RecordPage, { global: { stubs } })
+  const wrapper = mount(RecordPage, { global: { components: { FormField, FormInput, FormTextarea }, stubs } })
   await flushPromises()
   return wrapper
 }
@@ -121,7 +122,7 @@ describe('hr/payroll/[recordId].vue', () => {
     record.value = { ...makeRecord('PENDING'), commission: 75, notes: 'n' }
     const wrapper = await mountPage()
     await clickButton(wrapper, '調整')
-    ;(wrapper.vm as unknown as { editForm: { bonus: number } }).editForm.bonus = 500
+    await wrapper.get('input[aria-label="獎金"]').setValue('500')
     await clickButton(wrapper, '儲存變更')
 
     expect(mockUpdate).toHaveBeenCalledWith('rec-1', { bonus: 500 })

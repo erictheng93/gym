@@ -5,12 +5,20 @@
 
 import { describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import ClassForm from './ClassForm.vue'
+import FormField from '../../../../../packages/ui/components/form/FormField.vue'
+import FormInput from '../../../../../packages/ui/components/form/FormInput.vue'
+import FormSelect from '../../../../../packages/ui/components/form/FormSelect.vue'
+import FormTextarea from '../../../../../packages/ui/components/form/FormTextarea.vue'
 import type { ApiClass } from '~/composables/useClasses'
 
+vi.stubGlobal('computed', computed)
 vi.stubGlobal('onMounted', onMounted)
-vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn().mockResolvedValue([]) }))
+vi.stubGlobal('useBranches', () => ({
+  branches: ref([{ id: 'b0000000-0000-4000-8000-000000000001', name: '信義店' }]),
+  fetchBranches: vi.fn().mockResolvedValue([])
+}))
 vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: vi.fn().mockResolvedValue([]) }))
 
 const initial = {
@@ -31,13 +39,8 @@ const initial = {
 const mountForm = (props: { initial?: ApiClass | null }) => mount(ClassForm, {
   props: { ...props, submitLabel: '儲存', cancelTo: '/classes' },
   global: {
-    stubs: {
-      FormField: { template: '<div><slot /></div>' },
-      FormInput: true,
-      FormSelect: true,
-      FormTextarea: true,
-      NuxtLink: true
-    }
+    components: { FormField, FormInput, FormSelect, FormTextarea },
+    stubs: { NuxtLink: true }
   }
 })
 
@@ -60,10 +63,8 @@ describe('ClassForm category', () => {
     const wrapper = mountForm({})
     await flushPromises()
 
-    // required fields are filled through the form state (the inputs are stubbed)
-    const vm = wrapper.vm as unknown as { form: { name: string; branchId: string } }
-    vm.form.name = '新課程'
-    vm.form.branchId = initial.branchId
+    await wrapper.find('input').setValue('新課程')
+    await wrapper.find('select').setValue(initial.branchId)
     await wrapper.find('form').trigger('submit')
 
     const input = wrapper.emitted('submit')?.[0]?.[0]

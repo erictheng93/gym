@@ -1,5 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { createSessionFetch } from './sessionFetch'
+
+afterEach(() => vi.unstubAllGlobals())
 
 const header = 'X-Member-Token'
 const denied = { statusCode: 401, data: { code: 'UNAUTHORIZED' } }

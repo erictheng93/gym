@@ -165,6 +165,7 @@ describe('Member Workout Routes', () => {
     });
 
     it('should support date filters', async () => {
+      if (!createdWorkoutId) throw new Error('createdWorkoutId not set: earlier create test failed');
 
       const today = localToday(new Date());
       const res = await memberRequest(
@@ -174,6 +175,13 @@ describe('Member Workout Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      expect(Array.isArray(data.data.workouts)).toBe(true);
+      expect(data.data.workouts.some((w: { id: string }) => w.id === createdWorkoutId)).toBe(true);
+      expect(data.data.workouts.every((w: { date: string }) => w.date === today)).toBe(true);
+
+      const empty = await memberRequest('/api/member/workouts?startDate=1999-01-01&endDate=1999-01-01');
+      expect(empty.status).toBe(200);
+      expect((await empty.json()).data.workouts).toEqual([]);
     });
   });
 
@@ -265,6 +273,10 @@ describe('Member Workout Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      expect(typeof data.data.totalWorkouts).toBe('number');
+      expect(data.data.totalWorkouts).toBeGreaterThanOrEqual(1);
+      expect(typeof data.data.totalDuration).toBe('number');
+      expect(typeof data.data.totalCalories).toBe('number');
     });
   });
 

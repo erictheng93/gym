@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, defineComponent, h, watch, onMounted, onBeforeUnmount } from 'vue'
-import FilterBar from '@ui/components/layout/FilterBar.vue'
 import MembersIndex from './index.vue'
 import type { ApiMember } from '~/composables/useMembers'
 
@@ -52,13 +51,6 @@ vi.stubGlobal('useToast', () => toast)
 const mockConfirm = vi.fn()
 vi.stubGlobal('useConfirm', () => ({ confirm: mockConfirm }))
 
-// Minimal DataList: renders the #item slot for every row
-const DataListStub = defineComponent({
-  props: { data: { type: Array, required: true } },
-  setup(props, { slots }) {
-    return () => h('div', (props.data as ApiMember[]).map(row => h('div', { 'data-row': row.id }, slots.item?.({ row }))))
-  }
-})
 const passthrough = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) })
 
 async function mountPage() {
@@ -71,14 +63,9 @@ async function mountPage() {
       stubs: {
         PageContainer: passthrough,
         PageHeader: true,
-        FilterBar,
-        StatsBar: true,
-        DataPagination: true,
         AppAvatar: true,
-        AppBadge: true,
         AppModal: true,
-        NuxtLink: passthrough,
-        DataList: DataListStub
+        NuxtLink: passthrough
       }
     }
   })
