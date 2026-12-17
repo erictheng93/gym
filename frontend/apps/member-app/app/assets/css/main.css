@@ -85,3 +85,8 @@ html, body {
 
 /* sticky form bars sit above the fixed tab bar */
 .form-actions { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+
+/* Desktop: pages keep a readable column, centred beside the sidebar (home widens itself) */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 800px; margin-inline: auto; padding-bottom: 40px; }
+}

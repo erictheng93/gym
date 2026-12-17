@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { isAuthenticated, isAuthChecking, checkAuth } = useMemberAuth()
+const { member, isAuthenticated, isAuthChecking, checkAuth } = useMemberAuth()
 // Server never knows the session; match its loading screen until mounted to avoid a hydration mismatch
 const hydrated = ref(false)
 onMounted(() => {
@@ -35,7 +35,12 @@ const navItems = [
       <!-- Desktop Sidebar Navigation -->
       <aside v-if="isAuthenticated" class="desktop-sidebar">
         <div class="sidebar-header">
-          <h1 class="sidebar-logo">Gym Nexus</h1>
+          <span class="sidebar-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11" />
+            </svg>
+          </span>
+          <span class="sidebar-brand"><b>Gym Nexus</b><small>會員</small></span>
         </div>
         <nav class="sidebar-nav">
           <NuxtLink
@@ -75,6 +80,13 @@ const navItems = [
             <span class="sidebar-label">{{ item.label }}</span>
           </NuxtLink>
         </nav>
+        <div class="sidebar-foot">
+          <NuxtLink to="/profile" class="sidebar-user">
+            <span class="avatar avatar--lavender" aria-hidden="true">{{ (member?.full_name || '會').slice(0, 1) }}</span>
+            <span class="sidebar-user__text"><b>{{ member?.full_name || '會員' }}</b><small class="num">{{ member?.member_code }}</small></span>
+          </NuxtLink>
+          <ThemeToggle />
+        </div>
       </aside>
 
       <!-- Main Content -->
@@ -256,78 +268,56 @@ const navItems = [
     flex-direction: row;
   }
 
+  /* Floating panel, same language as the admin sidebar */
   .desktop-sidebar {
     display: flex;
     flex-direction: column;
-    width: 240px;
-    min-height: 100vh;
-    background: var(--color-surface);
-    border-right: 0.5px solid var(--color-border);
     position: fixed;
-    left: 0;
-    top: 0;
-    bottom: 0;
+    left: 14px;
+    top: 14px;
+    bottom: 14px;
+    width: 240px;
+    padding: 18px 12px 12px;
+    border-radius: 28px;
+    background: var(--color-bg-primary);
+    box-shadow: var(--shadow-md);
     z-index: 100;
   }
 
-  .sidebar-header {
-    padding: 24px 20px;
-    border-bottom: 0.5px solid var(--color-border);
+  .sidebar-header { display: flex; align-items: center; gap: 12px; padding: 4px 10px 18px; }
+  .sidebar-mark {
+    width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: none; color: #fff;
+    background: linear-gradient(160deg, #2f93ff, #0062cc);
   }
+  .sidebar-brand { display: flex; flex-direction: column; line-height: 1.25; }
+  .sidebar-brand b { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .sidebar-brand small { font-size: 12px; color: var(--color-text-secondary); }
 
-  .sidebar-logo {
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--color-primary);
-    letter-spacing: -0.4px;
-  }
-
-  .sidebar-nav {
-    flex: 1;
-    padding: 12px 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
+  .sidebar-nav { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 
   .sidebar-item {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 12px 16px;
-    border-radius: 10px;
-    color: var(--color-text);
+    min-height: 46px;
+    padding: 0 12px;
+    border-radius: 14px;
+    color: var(--color-text-primary);
     text-decoration: none;
-    transition: all 0.15s ease;
-    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast);
   }
+  .sidebar-item:hover { background: var(--color-bg-tertiary); }
+  .sidebar-item.active { background: var(--color-accent-light); color: var(--color-accent-ink); }
+  .sidebar-item.active .sidebar-icon { color: var(--color-accent-ink); }
+  .sidebar-icon { display: grid; place-items: center; width: 28px; height: 28px; color: var(--color-text-secondary); }
+  .sidebar-label { font-size: 15px; font-weight: 600; }
 
-  .sidebar-item:hover {
-    background: var(--color-surface-secondary);
-  }
-
-  .sidebar-item.active {
-    background: var(--color-primary-light);
-    color: var(--color-primary);
-  }
-
-  .sidebar-item.active .sidebar-icon {
-    color: var(--color-primary);
-  }
-
-  .sidebar-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    color: var(--color-text-secondary);
-  }
-
-  .sidebar-label {
-    font-size: 15px;
-    font-weight: 500;
-  }
+  .sidebar-foot { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 20px; background: var(--color-bg-quaternary); }
+  .sidebar-user { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+  .sidebar-user .avatar { width: 36px; height: 36px; font-size: 15px; flex: none; }
+  .sidebar-user__text { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+  .sidebar-user__text b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sidebar-user__text small { font-size: 12px; color: var(--color-text-secondary); }
 
   /* Hide bottom nav on desktop */
   .bottom-nav {
@@ -336,15 +326,14 @@ const navItems = [
 
   /* Adjust main content for sidebar */
   .main-content {
-    margin-left: 240px;
-    width: calc(100% - 240px);
-    max-width: 800px;
+    margin-left: 268px;
+    width: calc(100% - 268px);
     padding-bottom: 40px;
   }
 
   .auth-loading {
-    margin-left: 240px;
-    width: calc(100% - 240px);
+    margin-left: 268px;
+    width: calc(100% - 268px);
   }
 }
 

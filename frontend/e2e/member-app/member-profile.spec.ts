@@ -13,7 +13,7 @@ test.describe('Member Profile', () => {
 
   test('should display profile header with member info', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: '趙小明' })).toBeVisible()
-    await expect(page.getByText('MEM001', { exact: true })).toBeVisible()
+    await expect(page.getByRole('main').getByText('MEM001', { exact: true })).toBeVisible()
     await expect(page.getByText('有效會員', { exact: true })).toBeVisible()
   })
 
@@ -63,8 +63,8 @@ test.describe('Member Profile', () => {
 
   test('should show theme options', async ({ page }) => {
     await expect(page.getByText('外觀主題')).toBeVisible()
-    await expect(page.getByRole('button', { name: '淺色' })).toBeVisible()
-    await expect(page.getByRole('button', { name: '深色' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '淺色', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '深色', exact: true })).toBeVisible()
   })
 
   test('should show menu items', async ({ page }) => {
