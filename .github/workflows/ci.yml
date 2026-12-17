@@ -106,7 +106,10 @@ jobs:
       - name: Test
         run: bunx vitest run --coverage
       - name: Test (shuffled order)
-        run: bunx vitest run --sequence.shuffle.tests --sequence.seed=392
+        run: |
+          for seed in 392 147 7; do
+            bunx vitest run --sequence.shuffle.tests --sequence.seed=$seed
+          done
 
   frontend:
     runs-on: ubuntu-latest
