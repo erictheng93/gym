@@ -554,7 +554,7 @@ async function onPtScan(token: string) {
 .schedule-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .schedule-filter label { display: flex; gap: 6px; align-items: center; }
 .contract-picker { display: grid; gap: 6px; margin: 14px 0; }
-.hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0 14px; }
+.hd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0 14px; }
 .bk-grid { display: grid; gap: 16px; }
 .bk-side { display: contents; }
 .sb { display: flex; width: 100%; }
@@ -629,6 +629,8 @@ async function onPtScan(token: string) {
 .btn-solid-danger { background: var(--color-error-fill); color: #fff; }
 .confirm-modal .state__art--ok { background: var(--color-success-light); color: var(--color-success-ink); }
 .pt-scan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; flex: none; }
+/* phone: checking in happens one-handed at the gym, so the scan button gets the full row */
+@media (max-width: 1023px) { .pt-scan { flex: 1 0 100%; min-height: 52px; } }
 .pt-scan-error { margin-bottom: 16px; }
 .pt-scanner { width: min(440px, 100%); }
 

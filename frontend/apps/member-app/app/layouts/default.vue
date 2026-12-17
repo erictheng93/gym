@@ -13,6 +13,9 @@ const navItems = [
   { path: '/contracts', icon: 'document', label: '合約' },
   { path: '/profile', icon: 'user', label: '我的' }
 ]
+// Desktop has room for fitness; on the phone it stays a home shortcut so the tab bar keeps four items
+const sidebarItems = [...navItems.slice(0, 3), { path: '/fitness', icon: 'activity', label: '健身' }, navItems[3]!]
+const isActive = (path: string, current: string) => path === '/' ? current === '/' : current === path || current.startsWith(`${path}/`)
 </script>
 
 <template>
@@ -44,11 +47,11 @@ const navItems = [
         </div>
         <nav class="sidebar-nav">
           <NuxtLink
-            v-for="item in navItems"
+            v-for="item in sidebarItems"
             :key="item.path"
             :to="item.path"
             class="sidebar-item"
-            :class="{ active: $route.path === item.path }"
+            :class="{ active: isActive(item.path, $route.path) }"
           >
             <span class="sidebar-icon">
               <svg v-if="item.icon === 'qr'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -65,6 +68,9 @@ const navItems = [
                 <line x1="16" y1="2" x2="16" y2="6" />
                 <line x1="8" y1="2" x2="8" y2="6" />
                 <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+              <svg v-else-if="item.icon === 'activity'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
               </svg>
               <svg v-else-if="item.icon === 'document'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -104,7 +110,7 @@ const navItems = [
           :key="item.path"
           :to="item.path"
           class="nav-item"
-          :class="{ active: $route.path === item.path }"
+          :class="{ active: isActive(item.path, $route.path) }"
         >
           <span class="nav-icon">
             <svg v-if="item.icon === 'qr'" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
