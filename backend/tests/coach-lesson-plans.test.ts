@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { and, eq, ne } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import { db, lessonPlans } from '../src/db/index.js';
@@ -37,9 +37,6 @@ const MISSING_ID = '00000000-0000-4000-8000-999999999999';
 const SAME_TENANT_PRIVATE_PLAN_ID = '00000000-0000-4000-8000-0000000000d1';
 const SAME_TENANT_TEMPLATE_ID = '00000000-0000-4000-8000-0000000000d2';
 const OTHER_TENANT_PLAN_ID = '00000000-0000-4000-8000-0000000000d3';
-
-let createdPlanId: string;
-let createdTemplateId: string;
 
 async function makeCoachRequest(path: string, options: RequestInit = {}) {
   const token = await getCoachToken();
@@ -106,6 +103,47 @@ describe('Coach Lesson Plans API', () => {
         tenantId: TEST_TENANT_B_ID,
       },
     ]);
+  });
+
+  async function createOwnPlan() {
+    const res = await makeCoachRequest('/api/coach/lesson-plans', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: '下肢力量訓練',
+        objectives: ['增強腿部力量', '改善平衡'],
+        warmup_exercises: [{ name: '動態伸展', duration: '5min' }],
+        main_exercises: [
+          { name: '深蹲', sets: 4, reps: '8-10', weight: '60kg' },
+          { name: '硬舉', sets: 3, reps: '6-8', weight: '80kg' },
+        ],
+        cooldown_exercises: [{ name: '靜態伸展', duration: '5min' }],
+        notes: '注意膝蓋不超過腳尖',
+        difficulty: 'INTERMEDIATE',
+        duration_minutes: 60,
+      }),
+    });
+    expect(res.status).toBe(201);
+    return (await res.json()).data.id as string;
+  }
+
+  async function createOwnTemplate() {
+    const res = await makeCoachRequest('/api/coach/lesson-plans', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: '核心範本',
+        is_template: true,
+        template_category: '核心',
+        session_id: TEST_COACH_SESSION_ID,
+      }),
+    });
+    expect(res.status).toBe(201);
+    return (await res.json()).data.id as string;
+  }
+
+  afterEach(async () => {
+    await db.delete(lessonPlans).where(
+      and(eq(lessonPlans.coachId, TEST_COACH_EMPLOYEE_ID), ne(lessonPlans.id, TEST_LESSON_PLAN_ID))
+    );
   });
 
   afterAll(async () => {
@@ -261,9 +299,9 @@ describe('Coach Lesson Plans API', () => {
       const data = await res.json();
       expect(data.success).toBe(true);
       expect(data.data.title).toBe('下肢力量訓練');
-      createdPlanId = data.data.id;
+      const planId = data.data.id;
 
-      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${createdPlanId}`)).json();
+      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${planId}`)).json();
       expect(detail.data).toMatchObject({
         title: '下肢力量訓練',
         objectives: ['增強腿部力量', '改善平衡'],
@@ -279,7 +317,7 @@ describe('Coach Lesson Plans API', () => {
       expect(detail.data.main_exercises[0]).toEqual({ name: '深蹲', sets: 4, reps: '8-10', weight: '60kg' });
 
       // Owned by the creating coach and their tenant
-      const [row] = await db.select().from(lessonPlans).where(eq(lessonPlans.id, createdPlanId));
+      const [row] = await db.select().from(lessonPlans).where(eq(lessonPlans.id, planId));
       expect(row.coachId).toBe(TEST_COACH_EMPLOYEE_ID);
       expect(row.tenantId).toBe(TEST_TENANT_ID);
     });
@@ -296,9 +334,9 @@ describe('Coach Lesson Plans API', () => {
       });
 
       expect(res.status).toBe(201);
-      createdTemplateId = (await res.json()).data.id;
+      const templateId = (await res.json()).data.id;
 
-      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${createdTemplateId}`)).json();
+      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${templateId}`)).json();
       expect(detail.data.is_template).toBe(true);
       expect(detail.data.template_category).toBe('核心');
       expect(detail.data.session.id).toBe(TEST_COACH_SESSION_ID);
@@ -342,6 +380,7 @@ describe('Coach Lesson Plans API', () => {
 
   describe('GET /api/coach/lesson-plans/templates', () => {
     it("returns the coach's own templates with categories, not a colleague's or another tenant's", async () => {
+      const templateId = await createOwnTemplate();
       const res = await makeCoachRequest('/api/coach/lesson-plans/templates');
 
       expect(res.status).toBe(200);
@@ -349,7 +388,7 @@ describe('Coach Lesson Plans API', () => {
       const data = await res.json();
       expect(data.success).toBe(true);
 
-      const own = data.data.find((p: { id: string }) => p.id === createdTemplateId);
+      const own = data.data.find((p: { id: string }) => p.id === templateId);
       expect(own).toMatchObject({ title: '核心範本', template_category: '核心', is_own: true });
 
       const ids = data.data.map((p: { id: string }) => p.id);
@@ -360,6 +399,7 @@ describe('Coach Lesson Plans API', () => {
     });
 
     it('does not leak this tenant\'s templates to a coach of another tenant', async () => {
+      await createOwnTemplate();
       const res = await requestAs(otherTenantCoach, '/api/coach/lesson-plans/templates');
 
       expect(res.status).toBe(200);
@@ -369,14 +409,16 @@ describe('Coach Lesson Plans API', () => {
     });
 
     it('filters the plan list by is_template', async () => {
+      const planId = await createOwnPlan();
+      const templateId = await createOwnTemplate();
       const templates = await (await makeCoachRequest('/api/coach/lesson-plans?is_template=true')).json();
-      expect(templates.data.map((p: { id: string }) => p.id)).toEqual([createdTemplateId]);
+      expect(templates.data.map((p: { id: string }) => p.id)).toEqual([templateId]);
 
       const plans = await (await makeCoachRequest('/api/coach/lesson-plans?is_template=false')).json();
       const ids = plans.data.map((p: { id: string }) => p.id);
       expect(ids).toContain(TEST_LESSON_PLAN_ID);
-      expect(ids).toContain(createdPlanId);
-      expect(ids).not.toContain(createdTemplateId);
+      expect(ids).toContain(planId);
+      expect(ids).not.toContain(templateId);
     });
   });
 
@@ -386,7 +428,8 @@ describe('Coach Lesson Plans API', () => {
 
   describe('PATCH /api/coach/lesson-plans/:id', () => {
     it('updates the given fields', async () => {
-      const res = await makeCoachRequest(`/api/coach/lesson-plans/${createdPlanId}`, {
+      const planId = await createOwnPlan();
+      const res = await makeCoachRequest(`/api/coach/lesson-plans/${planId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           title: '下肢力量訓練（進階版）',
@@ -398,7 +441,7 @@ describe('Coach Lesson Plans API', () => {
       expect(res.status).toBe(200);
       expect((await res.json()).success).toBe(true);
 
-      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${createdPlanId}`)).json();
+      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${planId}`)).json();
       expect(detail.data).toMatchObject({
         title: '下肢力量訓練（進階版）',
         difficulty: 'ADVANCED',
@@ -408,20 +451,21 @@ describe('Coach Lesson Plans API', () => {
     });
 
     it('keeps fields that are not part of the PATCH body', async () => {
-      const res = await makeCoachRequest(`/api/coach/lesson-plans/${createdPlanId}`, {
+      const planId = await createOwnPlan();
+      const res = await makeCoachRequest(`/api/coach/lesson-plans/${planId}`, {
         method: 'PATCH',
-        // re-sends the current title so later tests still see it; only the omitted fields matter here
         body: JSON.stringify({ title: '下肢力量訓練（進階版）' }),
       });
       expect(res.status).toBe(200);
 
-      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${createdPlanId}`)).json();
+      const detail = await (await makeCoachRequest(`/api/coach/lesson-plans/${planId}`)).json();
       expect(detail.data.objectives).toEqual(['增強腿部力量', '改善平衡']);
       expect(detail.data.main_exercises).toHaveLength(2);
     });
 
     it("rejects linking an update to another coach's session with 403", async () => {
-      const res = await makeCoachRequest(`/api/coach/lesson-plans/${createdPlanId}`, {
+      const planId = await createOwnPlan();
+      const res = await makeCoachRequest(`/api/coach/lesson-plans/${planId}`, {
         method: 'PATCH',
         body: JSON.stringify({ session_id: TEST_SESSION_ID }),
       });
@@ -443,14 +487,15 @@ describe('Coach Lesson Plans API', () => {
     });
 
     it("cannot be used by another tenant's coach on this coach's plan", async () => {
-      const res = await requestAs(otherTenantCoach, `/api/coach/lesson-plans/${createdPlanId}`, {
+      const planId = await createOwnPlan();
+      const res = await requestAs(otherTenantCoach, `/api/coach/lesson-plans/${planId}`, {
         method: 'PATCH',
         body: JSON.stringify({ title: 'Hijacked' }),
       });
 
       expect(res.status).toBe(404);
-      const [row] = await db.select().from(lessonPlans).where(eq(lessonPlans.id, createdPlanId));
-      expect(row.title).toBe('下肢力量訓練（進階版）');
+      const [row] = await db.select().from(lessonPlans).where(eq(lessonPlans.id, planId));
+      expect(row.title).toBe('下肢力量訓練');
     });
 
     it('should return 404 for non-existent plan', async () => {
@@ -508,7 +553,8 @@ describe('Coach Lesson Plans API', () => {
     });
 
     it('copying a template yields a non-template plan owned by the copier', async () => {
-      const res = await makeCoachRequest(`/api/coach/lesson-plans/${createdTemplateId}/copy`, {
+      const templateId = await createOwnTemplate();
+      const res = await makeCoachRequest(`/api/coach/lesson-plans/${templateId}/copy`, {
         method: 'POST',
         body: JSON.stringify({}),
       });
@@ -570,24 +616,26 @@ describe('Coach Lesson Plans API', () => {
     });
 
     it('cannot be used by another tenant\'s coach to delete this coach\'s plan', async () => {
-      const res = await requestAs(otherTenantCoach, `/api/coach/lesson-plans/${createdPlanId}`, {
+      const planId = await createOwnPlan();
+      const res = await requestAs(otherTenantCoach, `/api/coach/lesson-plans/${planId}`, {
         method: 'DELETE',
       });
 
       expect(res.status).toBe(404);
-      const rows = await db.select().from(lessonPlans).where(eq(lessonPlans.id, createdPlanId));
+      const rows = await db.select().from(lessonPlans).where(eq(lessonPlans.id, planId));
       expect(rows).toHaveLength(1);
     });
 
     it('deletes the created plan', async () => {
-      const res = await makeCoachRequest(`/api/coach/lesson-plans/${createdPlanId}`, {
+      const planId = await createOwnPlan();
+      const res = await makeCoachRequest(`/api/coach/lesson-plans/${planId}`, {
         method: 'DELETE',
       });
 
       expect(res.status).toBe(200);
       expect((await res.json()).success).toBe(true);
 
-      const after = await makeCoachRequest(`/api/coach/lesson-plans/${createdPlanId}`);
+      const after = await makeCoachRequest(`/api/coach/lesson-plans/${planId}`);
       expect(after.status).toBe(404);
     });
 

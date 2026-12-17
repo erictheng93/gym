@@ -12,7 +12,22 @@ import {
 
 describe('Job Titles API', () => {
   let authToken: string;
-  let createdJobTitleId: string;
+
+  const createJobTitle = async (overrides: Record<string, unknown> = {}) => {
+    const response = await authRequest('/api/job-titles', {
+      method: 'POST',
+      token: authToken,
+      body: JSON.stringify({
+        name: 'Test Role',
+        code: `JT${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
+        description: 'Temporary test job title',
+        level: 3,
+        ...overrides,
+      }),
+    });
+    expect(response.status).toBe(201);
+    return (await response.json()).data.id as string;
+  };
 
   beforeAll(async () => {
     await createTestFixtures();
@@ -88,8 +103,6 @@ describe('Job Titles API', () => {
       expect(data.data.name).toBe('Coach');
       expect(data.data.code).toBe('COACH');
       expect(data.data.level).toBe(3);
-
-      createdJobTitleId = data.data.id;
     });
 
     it('should create a job title with permissionsConfig', async () => {
@@ -125,7 +138,8 @@ describe('Job Titles API', () => {
 
   describe('PATCH /api/job-titles/:id', () => {
     it('should update a job title', async () => {
-      const response = await authRequest(`/api/job-titles/${createdJobTitleId}`, {
+      const jobTitleId = await createJobTitle();
+      const response = await authRequest(`/api/job-titles/${jobTitleId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({
@@ -143,8 +157,9 @@ describe('Job Titles API', () => {
     });
 
     it('should save permissionsConfig on update and return it on read', async () => {
+      const jobTitleId = await createJobTitle();
       const permissionsConfig = { members: { view: true, create: false } };
-      const response = await authRequest(`/api/job-titles/${createdJobTitleId}`, {
+      const response = await authRequest(`/api/job-titles/${jobTitleId}`, {
         method: 'PATCH',
         token: authToken,
         body: JSON.stringify({ permissionsConfig }),
@@ -152,7 +167,7 @@ describe('Job Titles API', () => {
       expect(response.status).toBe(200);
       expect((await response.json()).data.permissionsConfig).toEqual(permissionsConfig);
 
-      const read = await authRequest(`/api/job-titles/${createdJobTitleId}`, { method: 'GET', token: authToken });
+      const read = await authRequest(`/api/job-titles/${jobTitleId}`, { method: 'GET', token: authToken });
       expect((await read.json()).data.permissionsConfig).toEqual(permissionsConfig);
     });
 
@@ -169,7 +184,8 @@ describe('Job Titles API', () => {
 
   describe('DELETE /api/job-titles/:id', () => {
     it('should hard-delete a job title', async () => {
-      const response = await authRequest(`/api/job-titles/${createdJobTitleId}`, {
+      const jobTitleId = await createJobTitle();
+      const response = await authRequest(`/api/job-titles/${jobTitleId}`, {
         method: 'DELETE',
         token: authToken,
       });
@@ -180,7 +196,7 @@ describe('Job Titles API', () => {
       expect(data.success).toBe(true);
 
       // Verify it's actually gone (hard delete)
-      const getResponse = await authRequest(`/api/job-titles/${createdJobTitleId}`, {
+      const getResponse = await authRequest(`/api/job-titles/${jobTitleId}`, {
         method: 'GET',
         token: authToken,
       });

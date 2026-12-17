@@ -99,16 +99,17 @@ describe('Contract lifecycle (real DB)', () => {
     token = await getAuthToken();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     failRecalculate.on = false;
+    if (createdContractIds.length > 0) {
+      const ids = createdContractIds.splice(0);
+      await db.delete(payments).where(inArray(payments.contractId, ids));
+      await db.delete(contractLogs).where(inArray(contractLogs.contractId, ids));
+      await db.delete(contracts).where(inArray(contracts.id, ids));
+    }
   });
 
   afterAll(async () => {
-    if (createdContractIds.length > 0) {
-      await db.delete(payments).where(inArray(payments.contractId, createdContractIds));
-      await db.delete(contractLogs).where(inArray(contractLogs.contractId, createdContractIds));
-      await db.delete(contracts).where(inArray(contracts.id, createdContractIds));
-    }
     await cleanupTestFixtures();
   });
 

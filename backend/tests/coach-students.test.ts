@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
@@ -103,6 +103,10 @@ describe('Coach Students API', () => {
       tenantId: TEST_TENANT_ID,
       unassignedAt: new Date(),
     });
+  });
+
+  afterEach(async () => {
+    await db.delete(coachNotes).where(eq(coachNotes.memberId, TEST_MEMBER_ID));
   });
 
   afterAll(async () => {
@@ -311,7 +315,26 @@ describe('Coach Students API', () => {
   // ===========================================================================
 
   describe('Notes CRUD', () => {
-    let createdNoteId: string;
+    async function createNote(body: { note_type: string; content: string; is_private?: boolean }) {
+      const res = await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}/notes`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()).data.id as string;
+    }
+
+    const createProgressNote = () => createNote({
+      note_type: 'PROGRESS',
+      content: 'Student is making great progress on upper body strength.',
+      is_private: false,
+    });
+
+    const createInjuryNote = () => createNote({
+      note_type: 'INJURY',
+      content: 'Left knee discomfort reported. Avoid heavy squats.',
+      is_private: true,
+    });
 
     // -------------------------------------------------------------------------
     // POST /api/coach/students/:id/notes - Create Note
@@ -337,11 +360,10 @@ describe('Coach Students API', () => {
         expect(data.data.content).toBe('Student is making great progress on upper body strength.');
         expect(data.data.is_private).toBe(false);
 
-        // Store note ID for subsequent tests
-        createdNoteId = data.data.id;
+        const noteId = data.data.id;
 
         // Persisted against the right coach, member and tenant
-        const [row] = await db.select().from(coachNotes).where(eq(coachNotes.id, createdNoteId));
+        const [row] = await db.select().from(coachNotes).where(eq(coachNotes.id, noteId));
         expect(row.coachId).toBe(TEST_COACH_EMPLOYEE_ID);
         expect(row.memberId).toBe(TEST_MEMBER_ID);
         expect(row.tenantId).toBe(TEST_TENANT_ID);
@@ -434,6 +456,9 @@ describe('Coach Students API', () => {
 
     describe('GET /api/coach/students/:id/notes', () => {
       it('lists exactly the notes created for the student', async () => {
+        const progressId = await createProgressNote();
+        await createInjuryNote();
+
         const response = await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}/notes`);
 
         expect(response.status).toBe(200);
@@ -443,7 +468,7 @@ describe('Coach Students API', () => {
         expect(data.meta).toEqual({ total: 2, limit: 20, offset: 0 });
         expect(data.data).toHaveLength(2);
 
-        const progress = data.data.find((n: { id: string }) => n.id === createdNoteId);
+        const progress = data.data.find((n: { id: string }) => n.id === progressId);
         expect(progress).toMatchObject({
           note_type: 'PROGRESS',
           content: 'Student is making great progress on upper body strength.',
@@ -452,6 +477,9 @@ describe('Coach Students API', () => {
       });
 
       it('filters notes by note_type', async () => {
+        await createProgressNote();
+        await createInjuryNote();
+
         const progress = await (
           await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}/notes?note_type=PROGRESS`)
         ).json();
@@ -473,6 +501,9 @@ describe('Coach Students API', () => {
       });
 
       it('supports pagination with limit and offset', async () => {
+        await createProgressNote();
+        await createInjuryNote();
+
         const page1 = await (
           await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}/notes?limit=1&offset=0`)
         ).json();
@@ -499,6 +530,8 @@ describe('Coach Students API', () => {
       });
 
       it("should not let another coach read this coach's notes", async () => {
+        await createProgressNote();
+
         const sameTenant = await requestAs(sameTenantOtherCoach, `/api/coach/students/${TEST_MEMBER_ID}/notes`);
         expect(sameTenant.status).toBe(403);
         expect(JSON.stringify(await sameTenant.json())).not.toContain('upper body');
@@ -508,10 +541,13 @@ describe('Coach Students API', () => {
       });
 
       it('shows the notes in the student detail view', async () => {
+        const progressId = await createProgressNote();
+        await createInjuryNote();
+
         const data = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`)).json();
 
         expect(data.data.notes).toHaveLength(2);
-        expect(data.data.notes.map((n: { id: string }) => n.id)).toContain(createdNoteId);
+        expect(data.data.notes.map((n: { id: string }) => n.id)).toContain(progressId);
       });
     });
 
@@ -521,8 +557,9 @@ describe('Coach Students API', () => {
 
     describe('PATCH /api/coach/students/:id/notes/:noteId', () => {
       it('should update note content and leave other fields unchanged', async () => {
+        const noteId = await createProgressNote();
         const response = await makeCoachRequest(
-          `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
+          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
           {
             method: 'PATCH',
             body: JSON.stringify({
@@ -535,15 +572,16 @@ describe('Coach Students API', () => {
 
         const data = await response.json();
         expect(data.success).toBe(true);
-        expect(data.data.id).toBe(createdNoteId);
+        expect(data.data.id).toBe(noteId);
         expect(data.data.content).toBe('Updated: Excellent progress on bench press.');
         expect(data.data.note_type).toBe('PROGRESS'); // unchanged
         expect(data.data.is_private).toBe(false); // unchanged
       });
 
       it('should update note_type', async () => {
+        const noteId = await createProgressNote();
         const response = await makeCoachRequest(
-          `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
+          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
           {
             method: 'PATCH',
             body: JSON.stringify({
@@ -557,12 +595,13 @@ describe('Coach Students API', () => {
         const data = await response.json();
         expect(data.success).toBe(true);
         expect(data.data.note_type).toBe('GOAL');
-        expect(data.data.content).toBe('Updated: Excellent progress on bench press.');
+        expect(data.data.content).toBe('Student is making great progress on upper body strength.');
       });
 
       it('should update is_private flag', async () => {
+        const noteId = await createProgressNote();
         const response = await makeCoachRequest(
-          `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
+          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
           {
             method: 'PATCH',
             body: JSON.stringify({
@@ -579,8 +618,9 @@ describe('Coach Students API', () => {
       });
 
       it('should reject an empty content update with 400', async () => {
+        const noteId = await createProgressNote();
         const response = await makeCoachRequest(
-          `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
+          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
           { method: 'PATCH', body: JSON.stringify({ content: '  ' }) }
         );
 
@@ -606,22 +646,24 @@ describe('Coach Students API', () => {
       });
 
       it("should not let another coach edit this coach's note", async () => {
+        const noteId = await createProgressNote();
         for (const coach of [sameTenantOtherCoach, otherTenantCoach]) {
           const response = await requestAs(
             coach,
-            `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
+            `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
             { method: 'PATCH', body: JSON.stringify({ content: 'Hijacked' }) }
           );
           expect(response.status).toBe(404);
         }
 
-        const [row] = await db.select().from(coachNotes).where(eq(coachNotes.id, createdNoteId));
-        expect(row.content).toBe('Updated: Excellent progress on bench press.');
+        const [row] = await db.select().from(coachNotes).where(eq(coachNotes.id, noteId));
+        expect(row.content).toBe('Student is making great progress on upper body strength.');
       });
 
       it('should not update a note through a different member id in the path', async () => {
+        const noteId = await createProgressNote();
         const response = await makeCoachRequest(
-          `/api/coach/students/${unassignedMemberId}/notes/${createdNoteId}`,
+          `/api/coach/students/${unassignedMemberId}/notes/${noteId}`,
           { method: 'PATCH', body: JSON.stringify({ content: 'Wrong member' }) }
         );
 
@@ -635,22 +677,25 @@ describe('Coach Students API', () => {
 
     describe('DELETE /api/coach/students/:id/notes/:noteId', () => {
       it("should not let another coach delete this coach's note", async () => {
+        const noteId = await createProgressNote();
         for (const coach of [sameTenantOtherCoach, otherTenantCoach]) {
           const response = await requestAs(
             coach,
-            `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
+            `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
             { method: 'DELETE' }
           );
           expect(response.status).toBe(404);
         }
 
-        const rows = await db.select().from(coachNotes).where(eq(coachNotes.id, createdNoteId));
+        const rows = await db.select().from(coachNotes).where(eq(coachNotes.id, noteId));
         expect(rows).toHaveLength(1);
       });
 
       it('should delete the note successfully', async () => {
+        const noteId = await createProgressNote();
+        await createInjuryNote();
         const response = await makeCoachRequest(
-          `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
+          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
           { method: 'DELETE' }
         );
 
@@ -661,7 +706,7 @@ describe('Coach Students API', () => {
         expect(data.message).toBe('筆記已刪除');
 
         const list = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}/notes`)).json();
-        expect(list.data.map((n: { id: string }) => n.id)).not.toContain(createdNoteId);
+        expect(list.data.map((n: { id: string }) => n.id)).not.toContain(noteId);
         expect(list.meta.total).toBe(1);
       });
 
@@ -679,8 +724,14 @@ describe('Coach Students API', () => {
       });
 
       it('should return 404 when deleting already-deleted note', async () => {
+        const noteId = await createProgressNote();
+        expect((await makeCoachRequest(
+          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
+          { method: 'DELETE' }
+        )).status).toBe(200);
+
         const response = await makeCoachRequest(
-          `/api/coach/students/${TEST_MEMBER_ID}/notes/${createdNoteId}`,
+          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
           { method: 'DELETE' }
         );
 

@@ -128,6 +128,10 @@ describe('member-app endpoints', () => {
     const put = (body: unknown, opts: { token?: string } = {}) =>
       memberAuthRequest('/api/member/notifications/preferences', { method: 'PUT', body: JSON.stringify(body), ...opts });
 
+    beforeEach(async () => {
+      await db.update(members).set({ tags: null }).where(inArray(members.id, [TEST_MEMBER_ID, NEIGHBOUR_ID]));
+    });
+
     it('returns 401 without a token', async () => {
       expect((await app.request('/api/member/notifications/preferences')).status).toBe(401);
     });
@@ -142,6 +146,8 @@ describe('member-app endpoints', () => {
     });
 
     it('keeps each member\'s preferences separate and refuses a member outside the token tenant', async () => {
+      expect((await put({ smsFallback: true })).status).toBe(200);
+
       const theirs = await (await memberAuthRequest('/api/member/notifications/preferences', { token: neighbourToken() })).json();
       expect(theirs.data.preferences.smsFallback).toBe(false);
 
@@ -268,11 +274,13 @@ describe('member-app endpoints', () => {
     it('lists later sessions today and excludes sessions that have started in Taipei', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2026-06-15T00:02:00+08:00'));
+      const insertedIds: string[] = [];
       try {
         const session = { classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: '2026-06-15', endTime: '02:00', maxCapacity: 10 };
         const [started, later] = await db.insert(classSessions).values([
           { ...session, startTime: '00:01' }, { ...session, startTime: '01:02' },
         ]).returning({ id: classSessions.id });
+        insertedIds.push(started.id, later.id);
         const res = await memberAuthRequest('/api/member/classes/sessions');
         expect(res.status).toBe(200);
         const ids = (await res.json()).data.sessions.map((s: { id: string }) => s.id);
@@ -280,6 +288,9 @@ describe('member-app endpoints', () => {
         expect(ids).not.toContain(started.id);
       } finally {
         vi.useRealTimers();
+        if (insertedIds.length > 0) {
+          await db.delete(classSessions).where(inArray(classSessions.id, insertedIds));
+        }
       }
     });
 

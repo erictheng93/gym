@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
 import { inArray, eq, sql } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, users, sessions, employees, jobTitles, leads, contracts, payments } from '../src/db/index.js';
+import { db, users, sessions, employees, jobTitles, leads, contracts, payments, members } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -121,6 +121,7 @@ describe('Role permissions', () => {
     const request = (path: string, method: string, body?: object) =>
       authRequest(path, { token, method, body: JSON.stringify(body) });
     const member = `/api/members/${TEST_MEMBER_ID}`;
+    const [originalMember] = await db.select({ status: members.status, fullName: members.fullName }).from(members).where(eq(members.id, TEST_MEMBER_ID));
     const [lead] = await db.insert(leads).values({ fullName: 'Role test', branchId: TEST_BRANCH_ID }).returning();
     const leadPath = `/api/leads/${lead!.id}`;
     const payment = { branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, paymentMethod: 'CASH', amount: 10 };
@@ -166,6 +167,7 @@ describe('Role permissions', () => {
       expect((await request(member, 'PATCH', { fullName: 'Still editable' })).status).toBe(200);
     } finally {
       await setRole('admin');
+      await db.update(members).set({ status: originalMember!.status, fullName: originalMember!.fullName }).where(eq(members.id, TEST_MEMBER_ID));
       await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
       await db.delete(leads).where(eq(leads.id, lead!.id));
     }
@@ -202,6 +204,7 @@ describe('Role permissions', () => {
 
   it('enforces job-title payment permissions and employee overrides', async () => {
     const token = await getAuthToken();
+    const [title] = await db.select({ permissionsConfig: jobTitles.permissionsConfig }).from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
     await db.update(users).set({ role: 'vice_manager' }).where(eq(users.id, TEST_USER_ID));
     try {
       await db.update(jobTitles).set({ permissionsConfig: {} }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
@@ -212,7 +215,7 @@ describe('Role permissions', () => {
       await db.update(employees).set({ customPermissions: { payments: { read: false } } }).where(eq(employees.id, TEST_EMPLOYEE_ID));
       expect((await authRequest('/api/payments', { token })).status).toBe(403);
     } finally {
-      await db.update(jobTitles).set({ permissionsConfig: {} }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+      await db.update(jobTitles).set({ permissionsConfig: title!.permissionsConfig }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
       await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, TEST_EMPLOYEE_ID));
       await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
     }

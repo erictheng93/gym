@@ -21,7 +21,7 @@ async function operation(rows: Partial<Row>[]) {
   })));
   return id;
 }
-const page = (token: string, query = '') => authRequest(base + '?userId=' + marker + query, { token });
+const page = (token: string, query = '', userId = marker) => authRequest(base + '?userId=' + userId + query, { token });
 const detail = (token: string, id: string) => authRequest(base + '/operations/' + id, { token });
 const revert = (token: string, id: string) => authRequest(base + '/operations/' + id + '/revert', {
   token, method: 'POST', body: JSON.stringify({ reason: '訂正' })
@@ -64,13 +64,15 @@ it('lets a manager revert only what a manager may change directly', async () => 
 });
 
 it('scopes summaries, filters and detail to visible rows and denies a partial revert', async () => {
-  const mixed = await operation([{}, { branchId: randomUUID() }, { resourceType: 'salary_records' },
+  const scopeUser = randomUUID();
+  const scopedOp = (rows: Partial<Row>[]) => operation(rows.map(row => ({ userId: scopeUser, ...row })));
+  const mixed = await scopedOp([{}, { branchId: randomUUID() }, { resourceType: 'salary_records' },
   { resourceType: 'promotion_records' }, { resourceType: 'performance_reviews' }]);
-  const shared = await operation([{ resourceType: 'job_titles', branchId: null }]);
-  const unowned = await operation([{ branchId: null }]);
-  const foreign = await operation([{ tenantId: TEST_TENANT_B_ID }]);
+  const shared = await scopedOp([{ resourceType: 'job_titles', branchId: null }]);
+  const unowned = await scopedOp([{ branchId: null }]);
+  const foreign = await scopedOp([{ tenantId: TEST_TENANT_B_ID }]);
   for (const token of [staff, viceManager]) {
-    expect((await page(token)).status).toBe(403);
+    expect((await page(token, '', scopeUser)).status).toBe(403);
     expect((await detail(token, mixed)).status).toBe(403);
     expect((await revert(token, mixed)).status).toBe(403);
   }
@@ -78,9 +80,9 @@ it('scopes summaries, filters and detail to visible rows and denies a partial re
   expect((await detail(manager, unowned)).status).toBe(404);
   expect((await revert(manager, mixed)).status).toBe(400);
   expect((await revert(admin, foreign)).status).toBe(404);
-  const list = await (await page(manager)).json();
+  const list = await (await page(manager, '', scopeUser)).json();
   expect(list.data.map((o: { operationId: string }) => o.operationId).sort()).toEqual([mixed, shared].sort());
-  expect((await (await page(manager, '&resourceType=salary_records')).json()).data).toEqual([]);
+  expect((await (await page(manager, '&resourceType=salary_records', scopeUser)).json()).data).toEqual([]);
   const body = await (await detail(manager, mixed)).json();
   expect(body.changes).toHaveLength(1);
   expect(body.operation.resources).toEqual([{ type: 'members', count: 1 }]);

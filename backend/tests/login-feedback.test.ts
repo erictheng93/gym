@@ -3,7 +3,7 @@ import { hash } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, memberCredentials, tenants } from '../src/db/index.js';
-import { createCoachTestFixtures, cleanupCoachTestFixtures, TEST_TENANT_ID, TEST_TENANT_B_ID, TEST_MEMBER_ID, TEST_USER_EMAIL, TEST_COACH_EMAIL } from './helpers.js';
+import { createCoachTestFixtures, cleanupCoachTestFixtures, TEST_TENANT_ID, TEST_MEMBER_ID, TEST_USER_EMAIL, TEST_COACH_EMAIL } from './helpers.js';
 
 beforeAll(async () => {
   await createCoachTestFixtures();
@@ -57,21 +57,28 @@ it('asks for a gym before lookup when lock policies differ, and uses the common 
     body: JSON.stringify({ email, password: 'WrongPass1' }),
   });
   const source = crypto.randomUUID().slice(0, 4);
-  await db.update(tenants).set({ settings }).where(eq(tenants.id, TEST_TENANT_ID));
-  for (const [path, email] of [['/api/auth/login', TEST_USER_EMAIL], ['/api/member/auth/login', 'member@test.test'],
-    ['/api/coach/auth/login', TEST_COACH_EMAIL]]) {
-    const known = await login(path, email);
-    expect(known.status).toBe(400);
-    const body = await known.json();
-    expect(body.code).toBe('TENANT_REQUIRED');
-    expect(await (await login(path, 'missing@test.test')).json()).toEqual(body);
-  }
-  await db.update(tenants).set({ settings }).where(eq(tenants.id, TEST_TENANT_B_ID));
-  for (const email of [TEST_USER_EMAIL, 'missing@test.test']) {
-    for (const seconds of [undefined, undefined, 120]) {
-      const res = await login('/api/auth/login', email);
-      expect(res.status).toBe(401);
-      expect((await res.json()).retrySeconds).toBe(seconds);
+  const originalTenants = await db.select({ id: tenants.id, settings: tenants.settings }).from(tenants);
+  try {
+    await db.update(tenants).set({ settings }).where(eq(tenants.id, TEST_TENANT_ID));
+    for (const [path, email] of [['/api/auth/login', TEST_USER_EMAIL], ['/api/member/auth/login', 'member@test.test'],
+      ['/api/coach/auth/login', TEST_COACH_EMAIL]]) {
+      const known = await login(path, email);
+      expect(known.status).toBe(400);
+      const body = await known.json();
+      expect(body.code).toBe('TENANT_REQUIRED');
+      expect(await (await login(path, 'missing@test.test')).json()).toEqual(body);
+    }
+    await db.update(tenants).set({ settings });
+    for (const email of [TEST_USER_EMAIL, 'missing@test.test']) {
+      for (const seconds of [undefined, undefined, 120]) {
+        const res = await login('/api/auth/login', email);
+        expect(res.status).toBe(401);
+        expect((await res.json()).retrySeconds).toBe(seconds);
+      }
+    }
+  } finally {
+    for (const t of originalTenants) {
+      await db.update(tenants).set({ settings: t.settings }).where(eq(tenants.id, t.id));
     }
   }
 });

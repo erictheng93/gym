@@ -58,27 +58,34 @@ describe('POST /api/leads/:id/convert', () => {
   });
 
   it('moves the pipeline stage (`status`) to CONVERTED and links the new member', async () => {
-    const res = await convert(LEAD_ID);
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    createdMemberIds.push(body.data.member.id);
+    const [lead] = await db.insert(leads).values({
+      fullName: 'Prospect C', phone: '0911000003', branchId: TEST_BRANCH_ID, status: 'TRIAL',
+    }).returning();
+    try {
+      const res = await convert(lead.id);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      createdMemberIds.push(body.data.member.id);
 
-    expect(body.data.lead.status).toBe('CONVERTED');
-    expect(body.data.member.fullName).toBe('Prospect A');
-    // Decision 65: a converted lead is INACTIVE until a first contract is activated
-    expect(body.data.member.status).toBe('INACTIVE');
+      expect(body.data.lead.status).toBe('CONVERTED');
+      expect(body.data.member.fullName).toBe('Prospect C');
+      // Decision 65: a converted lead is INACTIVE until a first contract is activated
+      expect(body.data.member.status).toBe('INACTIVE');
 
-    const [row] = await db.select().from(leads).where(eq(leads.id, LEAD_ID));
-    expect(row.status).toBe('CONVERTED');
-    expect(row.convertedMemberId).toBe(body.data.member.id);
-    expect(row.convertedAt).not.toBeNull();
-    const [member] = await db.select({ status: members.status }).from(members).where(eq(members.id, body.data.member.id));
-    expect(member!.status).toBe('INACTIVE');
+      const [row] = await db.select().from(leads).where(eq(leads.id, lead.id));
+      expect(row.status).toBe('CONVERTED');
+      expect(row.convertedMemberId).toBe(body.data.member.id);
+      expect(row.convertedAt).not.toBeNull();
+      const [member] = await db.select({ status: members.status }).from(members).where(eq(members.id, body.data.member.id));
+      expect(member!.status).toBe('INACTIVE');
 
-    // The members list can filter by the new status
-    const list = await authRequest('/api/members?status=INACTIVE&limit=100', { token });
-    expect(list.status).toBe(200);
-    expect((await list.json()).data.map((m: { id: string }) => m.id)).toContain(body.data.member.id);
+      // The members list can filter by the new status
+      const list = await authRequest('/api/members?status=INACTIVE&limit=100', { token });
+      expect(list.status).toBe(200);
+      expect((await list.json()).data.map((m: { id: string }) => m.id)).toContain(body.data.member.id);
+    } finally {
+      await db.delete(leads).where(eq(leads.id, lead.id));
+    }
   });
 
   it('converts a lead without a phone', async () => {
@@ -96,13 +103,24 @@ describe('POST /api/leads/:id/convert', () => {
   });
 
   it('refuses to convert the same lead twice (no second member)', async () => {
-    const before = await db.select({ id: members.id }).from(members).where(eq(members.phone, '0911000001'));
+    const [lead] = await db.insert(leads).values({
+      fullName: 'Prospect Twice', phone: '0911000004', branchId: TEST_BRANCH_ID, status: 'TRIAL',
+    }).returning();
+    try {
+      const first = await convert(lead.id);
+      expect(first.status).toBe(200);
+      createdMemberIds.push((await first.json()).data.member.id);
 
-    const res = await convert(LEAD_ID);
-    expect(res.status).toBe(400);
+      const before = await db.select({ id: members.id }).from(members).where(eq(members.phone, '0911000004'));
 
-    const after = await db.select({ id: members.id }).from(members).where(eq(members.phone, '0911000001'));
-    expect(after.length).toBe(before.length);
+      const res = await convert(lead.id);
+      expect(res.status).toBe(400);
+
+      const after = await db.select({ id: members.id }).from(members).where(eq(members.phone, '0911000004'));
+      expect(after.length).toBe(before.length);
+    } finally {
+      await db.delete(leads).where(eq(leads.id, lead.id));
+    }
   });
 
   it('refuses a lead whose stage is already CONVERTED', async () => {
@@ -114,10 +132,21 @@ describe('POST /api/leads/:id/convert', () => {
   });
 
   it('the converted stage shows up in the list filter', async () => {
-    const res = await authRequest('/api/leads?status=CONVERTED', { token });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    const ids = (body.data as Array<{ id?: string; lead?: { id: string } }>).map(r => r.lead?.id ?? r.id);
-    expect(ids).toContain(LEAD_ID);
+    const [lead] = await db.insert(leads).values({
+      fullName: 'Prospect Filter', phone: '0911000005', branchId: TEST_BRANCH_ID, status: 'TRIAL',
+    }).returning();
+    try {
+      const converted = await convert(lead.id);
+      expect(converted.status).toBe(200);
+      createdMemberIds.push((await converted.json()).data.member.id);
+
+      const res = await authRequest('/api/leads?status=CONVERTED', { token });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      const ids = (body.data as Array<{ id?: string; lead?: { id: string } }>).map(r => r.lead?.id ?? r.id);
+      expect(ids).toContain(lead.id);
+    } finally {
+      await db.delete(leads).where(eq(leads.id, lead.id));
+    }
   });
 });

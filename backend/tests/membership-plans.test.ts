@@ -12,7 +12,23 @@ import {
 
 describe('Membership Plans API', () => {
   let authToken: string;
-  let createdPlanId: string;
+
+  async function createDisposablePlan() {
+    const res = await authRequest('/api/membership-plans', {
+      method: 'POST',
+      token: authToken,
+      body: JSON.stringify({
+        name: 'Disposable Quarterly Plan',
+        code: `PLAN_${crypto.randomUUID().slice(0, 8)}`,
+        planType: 'TIME_BASED',
+        durationMonths: 3,
+        price: 2500,
+        branchId: TEST_BRANCH_ID,
+      }),
+    });
+    expect(res.status).toBe(201);
+    return (await res.json()).data.id as string;
+  }
 
   beforeAll(async () => {
     await createTestFixtures();
@@ -153,8 +169,6 @@ describe('Membership Plans API', () => {
       expect(data.data.name).toBe('New Quarterly Plan');
       expect(data.data.planType).toBe('TIME_BASED');
       expect(data.data.durationMonths).toBe(3);
-
-      createdPlanId = data.data.id;
     });
 
     it('should create a COUNT_BASED plan', async () => {
@@ -249,30 +263,40 @@ describe('Membership Plans API', () => {
 
   describe('PATCH /api/membership-plans/:id', () => {
     it('rejects a negative price and preserves the price when omitted', async () => {
-      const patch = (body: object) => authRequest('/api/membership-plans/' + createdPlanId, {
-        method: 'PATCH', token: authToken, body: JSON.stringify(body),
-      });
-      expect((await patch({ price: -5 })).status).toBe(400);
-      const renamed = await patch({ name: 'x' });
-      expect(renamed.status).toBe(200);
-      expect(Number((await renamed.json()).data.price)).toBe(2500);
+      const planId = await createDisposablePlan();
+      try {
+        const patch = (body: object) => authRequest('/api/membership-plans/' + planId, {
+          method: 'PATCH', token: authToken, body: JSON.stringify(body),
+        });
+        expect((await patch({ price: -5 })).status).toBe(400);
+        const renamed = await patch({ name: 'x' });
+        expect(renamed.status).toBe(200);
+        expect(Number((await renamed.json()).data.price)).toBe(2500);
+      } finally {
+        await db.delete(membershipPlans).where(eq(membershipPlans.id, planId));
+      }
     });
 
     it('should update a plan', async () => {
-      const response = await authRequest(`/api/membership-plans/${createdPlanId}`, {
-        method: 'PATCH',
-        token: authToken,
-        body: JSON.stringify({
-          name: 'Updated Quarterly Plan',
-          price: 2800,
-        }),
-      });
+      const planId = await createDisposablePlan();
+      try {
+        const response = await authRequest(`/api/membership-plans/${planId}`, {
+          method: 'PATCH',
+          token: authToken,
+          body: JSON.stringify({
+            name: 'Updated Quarterly Plan',
+            price: 2800,
+          }),
+        });
 
-      expect(response.status).toBe(200);
+        expect(response.status).toBe(200);
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(data.data.name).toBe('Updated Quarterly Plan');
+        const data = await response.json();
+        expect(data.success).toBe(true);
+        expect(data.data.name).toBe('Updated Quarterly Plan');
+      } finally {
+        await db.delete(membershipPlans).where(eq(membershipPlans.id, planId));
+      }
     });
 
     it('refuses to change the type of a plan that contracts already use', async () => {
@@ -286,13 +310,18 @@ describe('Membership Plans API', () => {
     });
 
     it('allows changing the type of a plan no contract uses', async () => {
-      const response = await authRequest(`/api/membership-plans/${createdPlanId}`, {
-        method: 'PATCH',
-        token: authToken,
-        body: JSON.stringify({ planType: 'COUNT_BASED', classCounts: 8 }),
-      });
-      expect(response.status).toBe(200);
-      expect((await response.json()).data.planType).toBe('COUNT_BASED');
+      const planId = await createDisposablePlan();
+      try {
+        const response = await authRequest(`/api/membership-plans/${planId}`, {
+          method: 'PATCH',
+          token: authToken,
+          body: JSON.stringify({ planType: 'COUNT_BASED', classCounts: 8 }),
+        });
+        expect(response.status).toBe(200);
+        expect((await response.json()).data.planType).toBe('COUNT_BASED');
+      } finally {
+        await db.delete(membershipPlans).where(eq(membershipPlans.id, planId));
+      }
     });
 
     it('should return 404 for non-existent plan', async () => {
@@ -308,24 +337,29 @@ describe('Membership Plans API', () => {
 
   describe('DELETE /api/membership-plans/:id', () => {
     it('should soft-delete a plan (set isActive=false)', async () => {
-      const response = await authRequest(`/api/membership-plans/${createdPlanId}`, {
-        method: 'DELETE',
-        token: authToken,
-      });
+      const planId = await createDisposablePlan();
+      try {
+        const response = await authRequest(`/api/membership-plans/${planId}`, {
+          method: 'DELETE',
+          token: authToken,
+        });
 
-      expect(response.status).toBe(200);
+        expect(response.status).toBe(200);
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
+        const data = await response.json();
+        expect(data.success).toBe(true);
 
-      // Verify the plan is now inactive
-      const getResponse = await authRequest(`/api/membership-plans/${createdPlanId}`, {
-        method: 'GET',
-        token: authToken,
-      });
+        // Verify the plan is now inactive
+        const getResponse = await authRequest(`/api/membership-plans/${planId}`, {
+          method: 'GET',
+          token: authToken,
+        });
 
-      const getData = await getResponse.json();
-      expect(getData.data.isActive).toBe(false);
+        const getData = await getResponse.json();
+        expect(getData.data.isActive).toBe(false);
+      } finally {
+        await db.delete(membershipPlans).where(eq(membershipPlans.id, planId));
+      }
     });
 
     it('should return 404 for non-existent plan', async () => {

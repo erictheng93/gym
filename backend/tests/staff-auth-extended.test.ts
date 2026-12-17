@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
@@ -61,6 +61,9 @@ describe('Staff Auth - Extended', () => {
 
     beforeAll(async () => {
       await createTestFixtures();
+    });
+
+    beforeEach(async () => {
       token = await getAuthToken();
     });
 
@@ -106,42 +109,36 @@ describe('Staff Auth - Extended', () => {
       });
 
       it('should change password successfully', async () => {
+        try {
+          const res = await app.request('/api/auth/change-password', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              currentPassword: TEST_USER_PASSWORD,
+              newPassword: 'BrandNew123!',
+            }),
+          });
 
-        // Get a fresh token (previous tests may have invalidated sessions)
-        const freshToken = await getAuthToken();
-
-        const res = await app.request('/api/auth/change-password', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${freshToken}`,
-          },
-          body: JSON.stringify({
-            currentPassword: TEST_USER_PASSWORD,
-            newPassword: 'BrandNew123!',
-          }),
-        });
-
-        expect(res.status).toBe(200);
-        const data = await res.json();
-        expect(data.success).toBe(true);
-
-        // Restore password for subsequent tests
-        const passwordHash = await hash(TEST_USER_PASSWORD);
-        await db.update(users).set({ passwordHash }).where(eq(users.id, TEST_USER_ID));
+          expect(res.status).toBe(200);
+          const data = await res.json();
+          expect(data.success).toBe(true);
+        } finally {
+          // Restore password for subsequent tests
+          const passwordHash = await hash(TEST_USER_PASSWORD);
+          await db.update(users).set({ passwordHash }).where(eq(users.id, TEST_USER_ID));
+        }
       });
     });
 
     describe('POST /api/auth/refresh', () => {
       it('should refresh session and return new token', async () => {
-
-        // Need a fresh login since change-password invalidates sessions
-        const freshToken = await getAuthToken();
-
         const res = await app.request('/api/auth/refresh', {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${freshToken}`,
+            Authorization: `Bearer ${token}`,
           },
         });
 
@@ -150,19 +147,16 @@ describe('Staff Auth - Extended', () => {
         expect(data.success).toBe(true);
         expect(data.data).toHaveProperty('token');
         expect(data.data).toHaveProperty('expiresAt');
-        expect(data.data.token).not.toBe(freshToken);
+        expect(data.data.token).not.toBe(token);
       });
     });
 
     describe('GET /api/auth/me/permissions', () => {
       it('should return permissions for authenticated user', async () => {
-
-        const freshToken = await getAuthToken();
-
         const res = await app.request('/api/auth/me/permissions', {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${freshToken}`,
+            Authorization: `Bearer ${token}`,
           },
         });
 

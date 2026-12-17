@@ -107,11 +107,11 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     await db.update(members).set({ email: MEMBER_A_EMAIL }).where(eq(members.id, TEST_MEMBER_ID));
     await db.delete(otpTokens).where(like(otpTokens.identifier, 'member:%'));
     await db.delete(otpTokens).where(eq(otpTokens.identifier, EVIL_EMAIL));
-    await db.delete(loginFailures).where(inArray(loginFailures.memberCredentialId, db.select({ id: memberCredentials.id }).from(memberCredentials)
-      .where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID]))));
+    await db.delete(loginFailures);
     await db.update(memberCredentials).set({ failedAttempts: 0, lockedUntil: null, passwordResetTokenHash: null })
       .where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID]));
   });
@@ -212,10 +212,13 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
       // the claim itself is refused too, even with a code that was valid before the address was taken
       const { body: ok } = await requestEmailCode(NEW_EMAIL);
       await db.update(members).set({ email: NEW_EMAIL }).where(eq(members.id, HOLDER_A_ID));
-      const change = await post('/api/member/me/email', { email: NEW_EMAIL, otpCode: ok.data.otp }, token());
-      await db.update(members).set({ email: 'Taken-Here@scope.test' }).where(eq(members.id, HOLDER_A_ID));
-      expect(change.status).toBe(409);
-      expect(await emailOf()).toBe(MEMBER_A_EMAIL);
+      try {
+        const change = await post('/api/member/me/email', { email: NEW_EMAIL, otpCode: ok.data.otp }, token());
+        expect(change.status).toBe(409);
+        expect(await emailOf()).toBe(MEMBER_A_EMAIL);
+      } finally {
+        await db.update(members).set({ email: 'Taken-Here@scope.test' }).where(eq(members.id, HOLDER_A_ID));
+      }
     });
 
     it('changes to a long address (up to the 255-char limit) whose code identifier would overflow otp_tokens', async () => {

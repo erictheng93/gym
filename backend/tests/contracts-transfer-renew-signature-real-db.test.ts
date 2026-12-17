@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { hash } from '@node-rs/argon2';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, contracts, contractLogs, payments, members, membershipPlans, files, users, sessions, bookings, classSessions, notifications, employees, ptSessions } from '../src/db/index.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
@@ -20,6 +20,7 @@ import {
   TEST_EMPLOYEE_ID,
   TEST_MEMBER_ID,
   TEST_PLAN_ID,
+  TEST_CONTRACT_ID,
   TEST_CONTRACT_B_ID,
   TEST_MEMBER_B_ID,
   TEST_CLASS_ID,
@@ -171,8 +172,16 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
     ]);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     failRecalculate.on = false;
+    const extraContracts = db.select({ id: contracts.id }).from(contracts)
+      .where(and(eq(contracts.tenantId, TEST_TENANT_ID), ne(contracts.id, TEST_CONTRACT_ID)));
+    await db.delete(payments).where(inArray(payments.contractId, extraContracts));
+    await db.delete(contractLogs).where(inArray(contractLogs.contractId, extraContracts));
+    await db.delete(contracts).where(and(eq(contracts.tenantId, TEST_TENANT_ID), isNotNull(contracts.transferredFromContractId)));
+    await db.delete(contracts).where(and(eq(contracts.tenantId, TEST_TENANT_ID), ne(contracts.id, TEST_CONTRACT_ID)));
+    await db.update(members).set({ status: 'EXPIRED' }).where(eq(members.id, RECIPIENT_ID));
+    await db.update(membershipPlans).set({ price: '4500' }).where(eq(membershipPlans.id, TRANSFER_TIME_PLAN_ID));
   });
 
   afterAll(async () => {
@@ -191,18 +200,27 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       const [owner] = await db.insert(members).values({ fullName: '轉讓測試', phone: '0911000099',
         memberCode: 'TRANSFER-ONLY', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, status: 'INACTIVE', joinDate: today() }).returning();
       const status = async () => (await db.select().from(members).where(eq(members.id, owner.id)))[0].status;
-      const draft = await createContract({ memberId: owner.id, status: 'DRAFT' });
-      expect((await post('/api/contracts/' + draft + '/cancel', { reason: '測試' }, managerToken)).status).toBe(200);
-      expect(await status()).toBe('INACTIVE');
-      const id = await createContract({ memberId: owner.id });
-      await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, owner.id));
-      const [session] = await db.insert(classSessions).values({ classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID,
-        sessionDate: addDays(today(), 9), startTime: '08:00', endTime: '09:00', maxCapacity: 1, currentCount: 1 }).returning();
-      const [booking] = await db.insert(bookings).values({ memberId: owner.id, sessionId: session.id,
-        bookingStatus: 'CONFIRMED', overrideReason: '體驗' }).returning();
-      expect((await post('/api/contracts/' + id + '/transfer', { toMemberId: TEST_MEMBER_ID }, managerToken)).status).toBe(201);
-      expect(await status()).toBe('EXPIRED');
-      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus).toBe('CANCELLED');
+      let sessionId: string | undefined;
+      try {
+        const draft = await createContract({ memberId: owner.id, status: 'DRAFT' });
+        expect((await post('/api/contracts/' + draft + '/cancel', { reason: '測試' }, managerToken)).status).toBe(200);
+        expect(await status()).toBe('INACTIVE');
+        const id = await createContract({ memberId: owner.id });
+        await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, owner.id));
+        const [session] = await db.insert(classSessions).values({ classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID,
+          sessionDate: addDays(today(), 9), startTime: '08:00', endTime: '09:00', maxCapacity: 1, currentCount: 1 }).returning();
+        sessionId = session.id;
+        const [booking] = await db.insert(bookings).values({ memberId: owner.id, sessionId: session.id,
+          bookingStatus: 'CONFIRMED', overrideReason: '體驗' }).returning();
+        expect((await post('/api/contracts/' + id + '/transfer', { toMemberId: TEST_MEMBER_ID }, managerToken)).status).toBe(201);
+        expect(await status()).toBe('EXPIRED');
+        expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus).toBe('CANCELLED');
+      } finally {
+        if (sessionId) {
+          await db.delete(bookings).where(eq(bookings.sessionId, sessionId));
+          await db.delete(classSessions).where(eq(classSessions.id, sessionId));
+        }
+      }
     });
 
     it('moves the contract to the recipient in one transaction: TRANSFERRED original, new contract, both logs, fee on the new contract', async () => {
