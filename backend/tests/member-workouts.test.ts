@@ -27,7 +27,6 @@ import { localToday } from '../src/utils/report-dates.js';
 // =============================================================================
 
 const MEMBER_TOKEN_HEADER = 'X-Member-Token';
-let createdWorkoutId: string;
 
 function getMemberAccessToken() {
   return generateMemberTokens({
@@ -107,8 +106,6 @@ describe('Member Workout Routes', () => {
       expect(data.data).toHaveProperty('id');
       expect(data.data.duration).toBe(60);
       expect(data.data.calories).toBe(300);
-
-      createdWorkoutId = data.data.id;
     });
 
     it('should reject missing date', async () => {
@@ -165,23 +162,37 @@ describe('Member Workout Routes', () => {
     });
 
     it('should support date filters', async () => {
-      if (!createdWorkoutId) throw new Error('createdWorkoutId not set: earlier create test failed');
-
       const today = localToday(new Date());
-      const res = await memberRequest(
-        `/api/member/workouts?startDate=${today}&endDate=${today}`
-      );
+      const createdRes = await memberRequest('/api/member/workouts', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: today,
+          duration: 45,
+          calories: 250,
+          notes: 'Date filter isolated workout',
+        }),
+      });
+      expect(createdRes.status).toBe(201);
+      const workoutId: string = (await createdRes.json()).data.id;
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(Array.isArray(data.data.workouts)).toBe(true);
-      expect(data.data.workouts.some((w: { id: string }) => w.id === createdWorkoutId)).toBe(true);
-      expect(data.data.workouts.every((w: { date: string }) => w.date === today)).toBe(true);
+      try {
+        const res = await memberRequest(
+          `/api/member/workouts?startDate=${today}&endDate=${today}`
+        );
 
-      const empty = await memberRequest('/api/member/workouts?startDate=1999-01-01&endDate=1999-01-01');
-      expect(empty.status).toBe(200);
-      expect((await empty.json()).data.workouts).toEqual([]);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(Array.isArray(data.data.workouts)).toBe(true);
+        expect(data.data.workouts.some((w: { id: string }) => w.id === workoutId)).toBe(true);
+        expect(data.data.workouts.every((w: { date: string }) => w.date === today)).toBe(true);
+
+        const empty = await memberRequest('/api/member/workouts?startDate=1999-01-01&endDate=1999-01-01');
+        expect(empty.status).toBe(200);
+        expect((await empty.json()).data.workouts).toEqual([]);
+      } finally {
+        await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
+      }
     });
   });
 
@@ -191,14 +202,28 @@ describe('Member Workout Routes', () => {
 
   describe('GET /api/member/workouts/:id', () => {
     it('should return a specific workout', async () => {
-      if (!createdWorkoutId) throw new Error('createdWorkoutId not set: earlier create test failed');
+      const createdRes = await memberRequest('/api/member/workouts', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: localToday(new Date()),
+          duration: 50,
+          calories: 280,
+          notes: 'Get workout isolated test',
+        }),
+      });
+      expect(createdRes.status).toBe(201);
+      const workoutId: string = (await createdRes.json()).data.id;
 
-      const res = await memberRequest(`/api/member/workouts/${createdWorkoutId}`);
+      try {
+        const res = await memberRequest(`/api/member/workouts/${workoutId}`);
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data.id).toBe(createdWorkoutId);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data.id).toBe(workoutId);
+      } finally {
+        await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
+      }
     });
 
     it('should return 404 for non-existent workout', async () => {
@@ -217,21 +242,35 @@ describe('Member Workout Routes', () => {
 
   describe('PUT /api/member/workouts/:id', () => {
     it('should update a workout', async () => {
-      if (!createdWorkoutId) throw new Error('createdWorkoutId not set: earlier create test failed');
-
-      const res = await memberRequest(`/api/member/workouts/${createdWorkoutId}`, {
-        method: 'PUT',
+      const createdRes = await memberRequest('/api/member/workouts', {
+        method: 'POST',
         body: JSON.stringify({
-          duration: 90,
-          calories: 450,
-          notes: 'Updated workout',
+          date: localToday(new Date()),
+          duration: 60,
+          calories: 300,
+          notes: 'Update workout isolated test',
         }),
       });
+      expect(createdRes.status).toBe(201);
+      const workoutId: string = (await createdRes.json()).data.id;
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data.duration).toBe(90);
+      try {
+        const res = await memberRequest(`/api/member/workouts/${workoutId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            duration: 90,
+            calories: 450,
+            notes: 'Updated workout',
+          }),
+        });
+
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data.duration).toBe(90);
+      } finally {
+        await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
+      }
     });
 
     it('should return 404 for non-existent workout', async () => {
@@ -267,16 +306,32 @@ describe('Member Workout Routes', () => {
     });
 
     it('should support period parameter', async () => {
+      const today = localToday(new Date());
+      const createdRes = await memberRequest('/api/member/workouts', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: today,
+          duration: 30,
+          calories: 180,
+          notes: 'Period stats isolated workout',
+        }),
+      });
+      expect(createdRes.status).toBe(201);
+      const workoutId: string = (await createdRes.json()).data.id;
 
-      const res = await memberRequest('/api/member/workouts/stats/summary?period=7');
+      try {
+        const res = await memberRequest('/api/member/workouts/stats/summary?period=7');
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(typeof data.data.totalWorkouts).toBe('number');
-      expect(data.data.totalWorkouts).toBeGreaterThanOrEqual(1);
-      expect(typeof data.data.totalDuration).toBe('number');
-      expect(typeof data.data.totalCalories).toBe('number');
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(typeof data.data.totalWorkouts).toBe('number');
+        expect(data.data.totalWorkouts).toBeGreaterThanOrEqual(1);
+        expect(typeof data.data.totalDuration).toBe('number');
+        expect(typeof data.data.totalCalories).toBe('number');
+      } finally {
+        await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
+      }
     });
   });
 
@@ -286,25 +341,57 @@ describe('Member Workout Routes', () => {
 
   describe('DELETE /api/member/workouts/:id', () => {
     it('should delete a workout', async () => {
-      if (!createdWorkoutId) throw new Error('createdWorkoutId not set: earlier create test failed');
-
-      const res = await memberRequest(`/api/member/workouts/${createdWorkoutId}`, {
-        method: 'DELETE',
+      const createdRes = await memberRequest('/api/member/workouts', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: localToday(new Date()),
+          duration: 40,
+          calories: 200,
+          notes: 'Delete workout isolated test',
+        }),
       });
+      expect(createdRes.status).toBe(201);
+      const workoutId: string = (await createdRes.json()).data.id;
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
+      try {
+        const res = await memberRequest(`/api/member/workouts/${workoutId}`, {
+          method: 'DELETE',
+        });
+
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+      } finally {
+        await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
+      }
     });
 
     it('should return 404 for already deleted workout', async () => {
-      if (!createdWorkoutId) throw new Error('createdWorkoutId not set: earlier create test failed');
-
-      const res = await memberRequest(`/api/member/workouts/${createdWorkoutId}`, {
-        method: 'DELETE',
+      const createdRes = await memberRequest('/api/member/workouts', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: localToday(new Date()),
+          duration: 40,
+          calories: 200,
+          notes: 'Double delete workout isolated test',
+        }),
       });
+      expect(createdRes.status).toBe(201);
+      const workoutId: string = (await createdRes.json()).data.id;
 
-      expect(res.status).toBe(404);
+      try {
+        const firstDelete = await memberRequest(`/api/member/workouts/${workoutId}`, {
+          method: 'DELETE',
+        });
+        expect(firstDelete.status).toBe(200);
+
+        const secondDelete = await memberRequest(`/api/member/workouts/${workoutId}`, {
+          method: 'DELETE',
+        });
+        expect(secondDelete.status).toBe(404);
+      } finally {
+        await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
+      }
     });
   });
 
