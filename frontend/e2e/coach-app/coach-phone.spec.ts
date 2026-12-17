@@ -10,7 +10,7 @@ test.use({ viewport: { width: 390, height: 844 }, colorScheme: 'light' })
 test('phone shell: tab bar navigation, theme toggle and sign-out from the menu', async ({ page }) => {
   await loginAsCoach(page)
 
-  const tabBar = page.getByRole('navigation').filter({ hasText: '資源' })
+  const tabBar = page.getByRole('navigation').filter({ hasText: '行事曆' })
   await expect(tabBar).toBeVisible()
   await expect(page.getByRole('complementary')).toBeHidden() // desktop sidebar stays out of the way
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll').toBe(true)
@@ -22,6 +22,10 @@ test('phone shell: tab bar navigation, theme toggle and sign-out from the menu',
   await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   await page.getByRole('button', { name: '切換淺色模式' }).click()
   await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
+
+  await tabBar.getByRole('link', { name: '行事曆' }).click()
+  await expect(page).toHaveURL(/\/schedule$/)
+  await expect(page.getByRole('heading', { name: '週行事曆', level: 1 })).toBeVisible()
 
   await tabBar.getByRole('link', { name: '學員' }).click()
   await expect(page).toHaveURL(/\/students$/)

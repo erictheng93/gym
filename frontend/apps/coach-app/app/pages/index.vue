@@ -75,6 +75,10 @@
           <div v-else-if="!loadError && todayClasses.length === 0" class="empty-state today-empty">
             <h3>今天沒有排定的課程</h3>
             <p class="text-secondary">享受您的休息時間，或查看明天的安排</p>
+            <div class="today-empty__actions">
+              <NuxtLink to="/schedule" class="btn btn-secondary">查看本週行事曆</NuxtLink>
+              <NuxtLink to="/availability" class="btn btn-secondary">設定可預約時段</NuxtLink>
+            </div>
           </div>
 
           <div v-else class="list today rise" style="--i: 5">
@@ -103,7 +107,17 @@
         </div>
       </div>
       <div class="quick-col">
-        <div class="sec rise" style="--i: 6"><h2>快速操作</h2></div>
+        <section v-if="attention.length" class="attn rise" style="--i: 6" aria-labelledby="attn-h">
+          <div class="sec"><h2 id="attn-h">需要關注的學員</h2><NuxtLink to="/students">全部學員</NuxtLink></div>
+          <div class="list">
+            <NuxtLink v-for="s in attention" :key="s.id" :to="`/students/${s.id}`" class="list-row list-row--interactive">
+              <span class="avatar" aria-hidden="true">{{ getInitials(s.full_name) }}</span>
+              <span class="list-row__main"><span class="list-row__title">{{ s.full_name }}</span><span class="list-row__sub">{{ s.reason }}</span></span>
+              <svg class="list-row__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>
+            </NuxtLink>
+          </div>
+        </section>
+        <div class="sec quick-h rise" style="--i: 6"><h2>快速操作</h2></div>
         <div class="quick rise" style="--i: 7">
           <NuxtLink to="/students" class="qa tone-sky">
             <i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg></i>
@@ -159,6 +173,7 @@ const COACH_CLASS_STATUS_TEXTS: Record<string, string> = {
 import { useCoachDay } from '../composables/useCoachClasses'
 import { useCoachAttendance } from '~/composables/useCoachAttendance'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { studentsNeedingAttention } from '~/utils/studentAttention'
 
 definePageMeta({
   middleware: 'auth',
@@ -188,6 +203,10 @@ const punch = async () => {
     punching.value = false
   }
 }
+
+// Students whose pack or membership is about to run out (first page of the roster is enough for a home summary)
+const { students, fetchStudents } = useStudents()
+const attention = computed(() => studentsNeedingAttention(students.value, toLocalDateString()).slice(0, 5))
 
 const { sessions: todayClasses, loading, loadDay, loadError } = useCoachDay()
 const fetchTodayClasses = () => loadDay(toLocalDateString())
@@ -251,6 +270,7 @@ const getStatusText = (status: string) => {
 onMounted(() => {
   fetchTodayClasses()
   attendance.load().catch(() => {})
+  fetchStudents({ limit: 50 }).catch(() => {})
 })
 </script>
 <style scoped>
@@ -300,6 +320,10 @@ onMounted(() => {
 .quick-col { order: 5; }
 .home-grid { display: flex; flex-direction: column; }
 .today-empty { padding: 40px 20px; }
+.today-empty__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 20px; }
+.attn .list-row { text-decoration: none; color: inherit; }
+.attn .list-row__main { display: flex; flex-direction: column; gap: 2px; }
+.attn .avatar { width: 40px; height: 40px; font-size: 16px; flex: none; }
 @media (min-width: 1024px) {
   .page--mobile.home { max-width: 1120px; }
   .lt { padding: 26px 0 20px; }
@@ -312,7 +336,8 @@ onMounted(() => {
   .today-col .sec { margin-bottom: 12px; }
   .today-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 300px; border-radius: var(--radius-2xl); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); }
   .tiles { margin-top: 0; gap: 16px; }
-  .quick { grid-template-columns: 1fr; gap: 12px; }
+  .quick, .quick-h { display: none; } /* the sidebar already carries these links */
+  .attn .sec { margin-top: 8px; }
   .qa { min-height: 64px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; padding: 12px 16px; }
   .qa i { flex-shrink: 0; }
 }
