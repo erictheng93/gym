@@ -188,10 +188,14 @@ describe('Permission self-escalation', () => {
   });
 
   it("an admin can set another employee's customPermissions but not their own", async () => {
-    const other = await patch(`/api/employees/${MANAGER_EMPLOYEE_ID}`, adminToken, { customPermissions: GRANT_ALL });
-    expect(other.status).toBe(200);
-    const own = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, adminToken, { basicSalary: 99999 });
-    expect(own.status).toBe(403);
+    try {
+      const other = await patch(`/api/employees/${MANAGER_EMPLOYEE_ID}`, adminToken, { customPermissions: GRANT_ALL });
+      expect(other.status).toBe(200);
+      const own = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, adminToken, { basicSalary: 99999 });
+      expect(own.status).toBe(403);
+    } finally {
+      await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
+    }
   });
 
   it('requires HQ authority for title changes through payroll promotions', async () => {

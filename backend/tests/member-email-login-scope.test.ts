@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { eq, inArray, like } from 'drizzle-orm';
 import { hash } from '@node-rs/argon2';
@@ -111,7 +112,19 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
     await db.update(members).set({ email: MEMBER_A_EMAIL }).where(eq(members.id, TEST_MEMBER_ID));
     await db.delete(otpTokens).where(like(otpTokens.identifier, 'member:%'));
     await db.delete(otpTokens).where(eq(otpTokens.identifier, EVIL_EMAIL));
-    await db.delete(loginFailures);
+    const feedbackKey = (identifier: string, tenantSlug?: string, source = 'unknown') =>
+      createHash('sha256').update(JSON.stringify(['feedback', '/api/member/auth/login', tenantSlug, identifier.trim().toLowerCase(), source])).digest('hex');
+    const creds = await db.select({ id: memberCredentials.id }).from(memberCredentials)
+      .where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID]));
+    if (creds.length > 0) {
+      await db.delete(loginFailures).where(inArray(loginFailures.memberCredentialId, creds.map(c => c.id)));
+    }
+    await db.delete(loginFailures).where(inArray(loginFailures.sourceKey, [
+      feedbackKey(SHARED_EMAIL),
+      feedbackKey(SHARED_EMAIL, 'test-gym'),
+      feedbackKey(SHARED_EMAIL, 'test-gym-b'),
+      feedbackKey(SHARED_EMAIL, 'no-such-gym'),
+    ]));
     await db.update(memberCredentials).set({ failedAttempts: 0, lockedUntil: null, passwordResetTokenHash: null })
       .where(inArray(memberCredentials.memberId, [SHARED_A_ID, SHARED_B_ID]));
   });

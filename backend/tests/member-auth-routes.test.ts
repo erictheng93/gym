@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { createHmac } from 'crypto';
-import { eq } from 'drizzle-orm';
+import { createHash, createHmac } from 'crypto';
+import { eq, inArray } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import app from '../src/app.js';
 import { db, members, memberCredentials, loginFailures } from '../src/db/index.js';
@@ -280,8 +280,21 @@ describe('Member Auth Routes', () => {
       await cleanupTestFixtures();
     });
 
+    const feedbackKey = (identifier: string, tenantSlug?: string, source = 'unknown') =>
+      createHash('sha256').update(JSON.stringify(['feedback', '/api/member/auth/login', tenantSlug, identifier.trim().toLowerCase(), source])).digest('hex');
+
     beforeEach(async () => {
-      await db.delete(loginFailures);
+      const creds = await db.select({ id: memberCredentials.id }).from(memberCredentials)
+        .where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+      await db.delete(loginFailures).where(inArray(loginFailures.sourceKey, [
+        feedbackKey('member@test.test'),
+        feedbackKey('member@test.test', 'test-gym'),
+        feedbackKey('0912345678'),
+        feedbackKey('nonexistent@test.test'),
+      ]));
+      if (creds.length > 0) {
+        await db.delete(loginFailures).where(inArray(loginFailures.memberCredentialId, creds.map(c => c.id)));
+      }
     });
 
     it('POST /login should authenticate with correct credentials', async () => {
