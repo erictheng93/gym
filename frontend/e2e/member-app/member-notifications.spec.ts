@@ -23,10 +23,14 @@ test.describe('Member Notifications', () => {
     await expect(page.getByRole('heading', { name: '勿擾時段' })).toBeVisible()
   })
 
-  test('should show empty state in history tab', async ({ page }) => {
+  // The demo seed gives this member notification history; the empty state must not flash while it loads
+  test('should show seeded notification history with read badges', async ({ page }) => {
     await page.getByRole('button', { name: '歷史紀錄' }).click()
 
-    await expect(page.getByText('尚無通知紀錄')).toBeVisible()
+    await expect(page.getByText('歡迎使用 Gym Nexus')).toBeVisible()
+    await expect(page.getByText('已讀', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('未讀', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('尚無通知紀錄')).toHaveCount(0)
   })
 })
 
