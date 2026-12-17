@@ -185,7 +185,7 @@ const selectedLabel = computed(() => {
 /* quieter, still readable (text-secondary keeps >= 4.5:1) */
 .day--empty { background: transparent; box-shadow: none; }
 .day--empty:not([aria-pressed='true']) .n { font-weight: 500; color: var(--color-text-secondary); }
-.day[aria-pressed='true'] { background: var(--color-accent); box-shadow: var(--shadow-accent); color: #fff; }
+.day[aria-pressed='true'] { background: var(--color-accent-fill); box-shadow: var(--shadow-accent); color: #fff; }
 .day[aria-pressed='true'] .w, .day[aria-pressed='true'] .c { color: rgba(255, 255, 255, 0.86); }
 .section-header { display: flex; align-items: baseline; justify-content: space-between; margin: 24px 0 12px; }
 .section-header h2 { font-size: 20px; font-weight: 600; }
@@ -203,6 +203,6 @@ const selectedLabel = computed(() => {
 .sess .in { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 14px; color: var(--color-text-secondary); }
 .sess.booked { background: var(--color-accent-light); }
 .sess.cancelled .nm { text-decoration: line-through; color: var(--color-text-secondary); }
-.badge--solid { background: var(--color-accent); color: #fff; }
+.badge--solid { background: var(--color-accent-fill); color: #fff; }
 .sess .badge { height: 26px; padding: 0 11px; font-size: 13px; white-space: nowrap; }
 </style>

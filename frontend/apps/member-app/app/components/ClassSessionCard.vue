@@ -193,7 +193,7 @@ const statusLabel = computed(() => {
 .session-category {
   font-size: 11px;
   padding: 2px 8px;
-  background-color: var(--color-primary);
+  background-color: var(--color-accent-fill);
   color: white;
   border-radius: 10px;
   flex-shrink: 0;
@@ -271,7 +271,7 @@ const statusLabel = computed(() => {
 }
 
 .btn-book {
-  background-color: var(--color-primary);
+  background-color: var(--color-accent-fill);
   color: white;
 }
 

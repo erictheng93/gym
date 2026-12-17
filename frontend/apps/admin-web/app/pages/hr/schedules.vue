@@ -913,7 +913,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
   top: 0;
   bottom: 0;
   width: 2px;
-  background: var(--color-error);
+  background: var(--color-error-fill);
   z-index: 2;
   border-radius: 2px;
 }
@@ -926,7 +926,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--color-error);
+  background: var(--color-error-fill);
 }
 
 .tt__days {
@@ -951,7 +951,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 
 .dd.on {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .tt__foot {
@@ -1175,7 +1175,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 }
 
 .weekday-btn.active {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   border-color: var(--color-accent);
   color: white;
 }
@@ -1187,7 +1187,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 }
 
 .btn-danger {
-  background: var(--color-error);
+  background: var(--color-error-fill);
   color: white;
 }
 
@@ -1404,7 +1404,7 @@ const handleRemoveAssignment = async (employeeShift: EmployeeShift) => {
 }
 
 .employee-select-item.selected .employee-checkbox {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   border-color: var(--color-accent);
   color: white;
 }

@@ -432,13 +432,13 @@ const selectedCount = computed(() =>
 }
 
 .ck.on {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: #fff;
 }
 
 .ck.part {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .na {

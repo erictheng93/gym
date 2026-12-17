@@ -871,7 +871,7 @@ onUnmounted(() => {
 
 .rank.top {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .share {
@@ -886,7 +886,7 @@ onUnmounted(() => {
 }
 
 .share .progress span {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
 }
 
 .share b,

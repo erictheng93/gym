@@ -213,7 +213,7 @@ const navItems = [
 
 .nav-item.active {
   background: var(--color-accent-light);
-  color: var(--color-accent-pressed);
+  color: var(--color-accent-ink);
 }
 
 .nav-item:active {

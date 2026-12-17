@@ -272,7 +272,7 @@ onMounted(async () => {
 .table td { height: 56px; }
 .strong { font-weight: 600; }
 .rank { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
-.rank.top { background: var(--color-accent-light); color: var(--color-accent); }
+.rank.top { background: var(--color-accent-light); color: var(--color-accent-ink); }
 .medal { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--color-bg-tertiary); color: var(--color-text-secondary); flex-shrink: 0; }
 .medal--1 { background: #fff1c2; color: #8a6500; }
 .medal--2 { background: #e9ecf1; color: #55606e; }

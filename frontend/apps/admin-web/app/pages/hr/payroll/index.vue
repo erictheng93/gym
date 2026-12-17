@@ -356,7 +356,7 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
 .flowbar { display: flex; height: 10px; border-radius: var(--radius-full); overflow: hidden; gap: 3px; }
 .flowbar i { display: block; height: 100%; border-radius: var(--radius-full); }
 .flow--pending { background: var(--color-warning); }
-.flow--approved { background: var(--color-accent); }
+.flow--approved { background: var(--color-accent-fill); }
 .flow--paid { background: var(--color-success); }
 .flowlegend { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 12px; font-size: 12px; color: rgba(245, 245, 247, 0.7); }
 .flowlegend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -371,7 +371,7 @@ const periodLabel = computed(() => periodOptions.value.find(o => o.value === sel
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .toolbar .grow { flex: 1; }
 .tool-select { width: auto; min-width: 132px; height: 36px; border-radius: var(--radius-full); font-size: var(--fs-footnote); font-weight: 500; padding-left: 14px; }
-.batch { display: inline-flex; align-items: center; gap: 10px; padding: 0 6px 0 16px; height: 36px; border-radius: var(--radius-full); background: var(--color-accent-light); color: var(--color-accent); font-size: 13px; font-weight: 600; }
+.batch { display: inline-flex; align-items: center; gap: 10px; padding: 0 6px 0 16px; height: 36px; border-radius: var(--radius-full); background: var(--color-accent-light); color: var(--color-accent-ink); font-size: 13px; font-weight: 600; }
 .batch .btn { height: 28px; }
 :deep(.data-table th.text-right), :deep(.data-table td.text-right) { text-align: right; }
 @media (max-width: 1024px) {

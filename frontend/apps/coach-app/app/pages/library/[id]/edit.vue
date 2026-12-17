@@ -224,7 +224,7 @@ onMounted(async () => {
 .col { display: flex; flex-direction: column; gap: 18px; }
 .types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .ty { height: 88px; border: 0; border-radius: var(--radius-lg); background: var(--color-bg-tertiary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font: 600 14px/1 var(--font-body); color: var(--color-text-primary); }
-.ty[aria-pressed='true'] { background: var(--color-accent-light); color: var(--color-accent); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
+.ty[aria-pressed='true'] { background: var(--color-accent-light); color: var(--color-accent-ink); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
 .dif { display: flex; gap: 8px; }
 .dif .chip { flex: 1; height: 44px; justify-content: center; padding: 0 8px; box-shadow: inset 0 0 0 1.5px var(--color-border-strong); background: transparent; }
 .dif .chip[aria-pressed='true'] { box-shadow: none; background: var(--color-text-primary); color: var(--color-bg-primary); }

@@ -122,7 +122,7 @@ const todayLabel = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numer
         </div>
         <div class="legend">
           <div class="legend-item">
-            <span class="legend-k"><i style="background: var(--color-accent)" />運動天數</span>
+            <span class="legend-k"><i style="background: var(--color-accent-fill)" />運動天數</span>
             <span class="legend-v">{{ actualDays }}<small>/ {{ targetDays }} 天</small></span>
           </div>
           <div class="legend-item">

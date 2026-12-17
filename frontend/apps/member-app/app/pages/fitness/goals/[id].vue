@@ -359,7 +359,7 @@ onMounted(() => {
 }
 
 .nav-btn--accent {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: #fff;
   box-shadow: var(--shadow-accent);
 }

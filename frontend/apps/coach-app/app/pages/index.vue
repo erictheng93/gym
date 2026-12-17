@@ -276,7 +276,7 @@ onMounted(() => {
 .today .list-row__main { padding-right: 10px; min-width: 0; }
 .today .list-row__sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .today .done .t b, .today .done .list-row__title { color: var(--color-text-secondary); font-weight: 500; }
-.today .now::after { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px; border-radius: 0 4px 4px 0; background: var(--color-accent); }
+.today .now::after { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px; border-radius: 0 4px 4px 0; background: var(--color-accent-fill); }
 .today .now { background: var(--color-accent-light); }
 .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .qa { min-height: 112px; padding: 16px; border-radius: var(--radius-xl); display: flex; flex-direction: column; justify-content: space-between; text-decoration: none; box-shadow: var(--shadow-sm); transition: transform var(--duration-fast) var(--ease-out); }

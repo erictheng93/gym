@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="light" data-brand="blue">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>色票提案評估與優化建議</title>
+<style>
+/* Token names are the ones already in packages/ui/assets/css/main.css; only values change. */
+:root {
+  --color-bg-primary: #fff; --color-bg-secondary: #f2f2f7; --color-bg-tertiary: #ebebf0;
+  --color-text-primary: #1c1c1e; --color-text-secondary: #66666b; --color-text-tertiary: #8e8e93;
+  --color-accent: #0068d6; --color-accent-ink: #0050a8; --color-accent-light: rgba(0,104,214,.1); --on-accent: #fff;
+  --color-success: #34c759; --color-success-ink: #1a7431; --color-success-light: rgba(52,199,89,.12);
+  --color-warning: #ff9500; --color-warning-ink: #a34a00; --color-warning-light: rgba(255,149,0,.12);
+  --color-error: #ff3b30; --color-error-ink: #c40013; --color-error-light: rgba(255,59,48,.1);
+  --color-energy: #5a9216; --color-energy-fill: #a3e635; --on-energy: #1a2e05;
+  --color-divider: rgba(60,60,67,.1); --shadow: 0 1px 2px rgba(0,0,0,.03), 0 4px 16px rgba(0,0,0,.06);
+  --ok: #1a7431; --bad: #c40013;
+}
+[data-brand="indigo"] { --color-accent: #4f46e5; --color-accent-ink: #4338ca; --color-accent-light: rgba(79,70,229,.1); }
+[data-theme="dark"] {
+  --color-bg-primary: #1c1c1e; --color-bg-secondary: #000; --color-bg-tertiary: #2c2c2e;
+  --color-text-primary: #f5f5f7; --color-text-secondary: #a1a1a6; --color-text-tertiary: #8e8e93;
+  --color-accent: #0071e3; --color-accent-ink: #409cff; --color-accent-light: rgba(10,132,255,.18);
+  --color-success: #30d158; --color-success-ink: #30d158; --color-success-light: rgba(48,209,88,.16);
+  --color-warning: #ff9f0a; --color-warning-ink: #ff9f0a; --color-warning-light: rgba(255,159,10,.16);
+  --color-error: #ff453a; --color-error-ink: #ff6961; --color-error-light: rgba(255,69,58,.16);
+  --color-energy: #a3e635;
+  --color-divider: rgba(84,84,88,.5); --shadow: 0 0 0 1px rgba(255,255,255,.05);
+  --ok: #30d158; --bad: #ff6961;
+}
+[data-theme="dark"][data-brand="indigo"] { --color-accent: #4f46e5; --color-accent-ink: #818cf8; --color-accent-light: rgba(99,102,241,.2); }
+
+* { box-sizing: border-box; margin: 0; }
+body { font: 15px/1.6 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'PingFang TC', 'Noto Sans TC', sans-serif;
+  background: var(--color-bg-secondary); color: var(--color-text-primary); padding: 20px; transition: background .25s ease-out; }
+main { max-width: 1080px; margin: 0 auto; display: grid; gap: 16px; }
+h1 { font-size: 30px; line-height: 1.2; } h2 { font-size: 20px; margin-bottom: 12px; } h3 { font-size: 15px; margin: 14px 0 6px; }
+p, li { color: var(--color-text-secondary); } li { margin: 4px 0; } ul { padding-left: 20px; } b, strong { color: var(--color-text-primary); }
+code { font: 12.5px ui-monospace, 'SF Mono', Menlo, monospace; background: var(--color-bg-tertiary); padding: 1px 6px; border-radius: 6px; }
+.card { background: var(--color-bg-primary); border-radius: 20px; padding: 20px; box-shadow: var(--shadow); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+.bar { position: sticky; top: 12px; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 10px 14px;
+  background: color-mix(in srgb, var(--color-bg-primary) 80%, transparent); backdrop-filter: blur(24px); border-radius: 9999px; box-shadow: var(--shadow); }
+.bar span { font-size: 13px; color: var(--color-text-secondary); margin: 0 4px 0 8px; }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 9999px; min-height: 36px; padding: 0 16px; cursor: pointer;
+  background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+button[aria-pressed="true"], .btn-primary { background: var(--color-accent); color: var(--on-accent); }
+button:focus-visible { outline: 2px solid var(--color-accent-ink); outline-offset: 2px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; color: var(--color-text-secondary); font-size: 12px; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--color-divider); vertical-align: middle; }
+.scroll { overflow-x: auto; }
+.sw { display: inline-block; padding: 3px 10px; border-radius: 8px; font-weight: 600; white-space: nowrap; }
+.fail { color: var(--bad); font-weight: 700; } .pass { color: var(--ok); font-weight: 700; }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 9999px; font-size: 12.5px; font-weight: 600; }
+.pill.s { background: var(--color-success-light); color: var(--color-success-ink); }
+.pill.w { background: var(--color-warning-light); color: var(--color-warning-ink); }
+.pill.e { background: var(--color-error-light); color: var(--color-error-ink); }
+.pill.a { background: var(--color-accent-light); color: var(--color-accent-ink); }
+.pill.pr { background: var(--color-energy-fill); color: var(--on-energy); }
+.verdict { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; } @media (max-width: 800px) { .verdict { grid-template-columns: 1fr; } }
+.verdict .card h2 { font-size: 15px; margin-bottom: 6px; }
+.phone { width: 300px; max-width: 100%; margin: 0 auto; background: var(--color-bg-secondary); border-radius: 32px; padding: 16px; display: grid; gap: 12px; }
+.phone .card { border-radius: 20px; padding: 16px; }
+.qr { background: #fff; border-radius: 16px; padding: 14px; width: 132px; margin: 8px auto 0; } /* always white: scanners need dark-on-light + quiet zone */
+.qr div { aspect-ratio: 1; background:
+  conic-gradient(#000 25%, #fff 0 50%, #000 0 75%, #fff 0) 0 0 / 26px 26px,
+  #fff; border: 8px solid #000; outline: 4px solid #fff; outline-offset: -12px; }
+.ring { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+  background: radial-gradient(var(--color-bg-primary) 58%, transparent 60%), conic-gradient(var(--color-energy) 75%, var(--color-bg-tertiary) 0); }
+.heat { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }
+.heat i { aspect-ratio: 1; border-radius: 5px; background: var(--color-bg-tertiary); } .heat i.on { background: var(--color-energy); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.small { font-size: 12.5px; color: var(--color-text-secondary); }
+input { font: inherit; width: 100%; min-height: 40px; border: 0; border-radius: 12px; padding: 0 12px; background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+input::placeholder { color: var(--color-text-secondary); }
+</style>
+</head>
+<body>
+<main>
+  <header class="card">
+    <p class="small">2026-12-17 · 針對「單一語意系統、雙主題自適應」色票提案的評估</p>
+    <h1>結論：方向對一半，色票本身不能直接用</h1>
+    <p style="margin-top:8px">提案宣稱「符合 WCAG AA」，但我逐一計算後，<b class="fail">淺色模式 4 個狀態色全部不合格、兩個主題的 muted 文字都不合格、深色主色按鈕差 0.03 不合格</b>。另外，你要建立的「單一語意 Token ＋ 雙主題」在專案裡<b>已經存在</b>，提案實際上是一次換色重塑，而不是新架構。</p>
+  </header>
+
+  <section class="verdict">
+    <div class="card"><h2 class="pass">同意</h2><ul>
+      <li>單一語意 Token、雙主題（現況已是如此）</li>
+      <li>後台預設淺色（現況已是如此）</li>
+      <li>把「成就／能量」與「狀態成功」分成兩個語意</li>
+      <li>教練端以今日時間軸為首頁、自動帶入上次重量</li>
+      <li>狀態用「淺底＋深字」膠囊（現況已有 <code>-light</code>／<code>-ink</code>）</li>
+    </ul></div>
+    <div class="card"><h2 class="fail">不同意</h2><ul>
+      <li>PWA <b>強制預設深色</b>：依據薄弱，建議改為跟隨系統</li>
+      <li>直接套用提案色值：對比度多處不合格</li>
+      <li>重新命名 Token（<code>--bg-*</code>／<code>--text-*</code>）：約 2,100 處引用要改，使用者得不到任何好處</li>
+      <li>後台「深色側欄＋淺色工作區」：等於第三套主題情境，違反單一語意</li>
+    </ul></div>
+    <div class="card"><h2>你沒提到的風險</h2><ul>
+      <li>深色模式下的 QR 掃描</li>
+      <li>入場 QR 30 秒效期，離線無法產生</li>
+      <li>櫃檯螢幕顯示「今日營收」</li>
+      <li>教練標籤屬於健康個資</li>
+      <li>色票提案夾帶了 5 個尚未存在的功能</li>
+    </ul></div>
+  </section>
+
+  <section class="card">
+    <h2>證據一：提案色票的實測對比度</h2>
+    <p class="small">WCAG 2.1 相對亮度公式計算。一般文字需 ≥ 4.5，圖形與大字需 ≥ 3.0。</p>
+    <div class="scroll"><table>
+      <tr><th>組合</th><th>樣本</th><th>對比度</th><th>結果</th><th>影響</th></tr>
+      <tr><td>淺 <code>--text-muted</code> 於白卡</td><td><span class="sw" style="background:#fff;color:#94A3B8">Placeholder 文字</span></td><td>2.56</td><td class="fail">不合格</td><td>Placeholder、次要註解讀不清</td></tr>
+      <tr><td>深 <code>--text-muted</code> 於卡片</td><td><span class="sw" style="background:#18181B;color:#71717A">Placeholder 文字</span></td><td>3.67</td><td class="fail">不合格</td><td>輸入框底色上更低，只有 3.08</td></tr>
+      <tr><td>淺 <code>--status-success</code> 當文字</td><td><span class="sw" style="background:#fff;color:#10B981">已報到</span></td><td>2.54</td><td class="fail">不合格</td><td rowspan="4">提案的「淺底配深字」膠囊需要深色字階，但 Token 表裡沒有這一階</td></tr>
+      <tr><td>淺 <code>--status-warning</code> 當文字</td><td><span class="sw" style="background:#fff;color:#F59E0B">將到期</span></td><td>2.15</td><td class="fail">不合格</td></tr>
+      <tr><td>淺 <code>--status-danger</code> 當文字</td><td><span class="sw" style="background:#fff;color:#EF4444">逾期未繳</span></td><td>3.76</td><td class="fail">不合格</td></tr>
+      <tr><td>淺 <code>--status-info</code> 當文字</td><td><span class="sw" style="background:#fff;color:#0EA5E9">團課預約</span></td><td>2.77</td><td class="fail">不合格</td></tr>
+      <tr><td>淺 白字於狀態色實心</td><td><span class="sw" style="background:#10B981;color:#fff">已核銷</span> <span class="sw" style="background:#F59E0B;color:#fff">候補中</span></td><td>2.54／2.15</td><td class="fail">不合格</td><td>實心標籤也不能用</td></tr>
+      <tr><td>深 白字於 <code>--brand-primary</code></td><td><span class="sw" style="background:#6366F1;color:#fff">立即預約</span></td><td>4.47</td><td class="fail">差 0.03</td><td>主要 CTA 按鈕</td></tr>
+      <tr><td>深 <code>--brand-primary</code> 當連結</td><td><span class="sw" style="background:#18181B;color:#6366F1">查看全部</span></td><td>3.97</td><td class="fail">不合格</td><td>連結、選中狀態文字</td></tr>
+      <tr><td>淺 <code>--brand-accent</code> 當文字</td><td><span class="sw" style="background:#fff;color:#16A34A">PR 突破</span></td><td>3.30</td><td class="fail">不合格</td><td>只能當圖形色</td></tr>
+      <tr><td>淺 accent 對 success</td><td><span class="sw" style="background:#16A34A;color:#fff">打卡成功</span> <span class="sw" style="background:#10B981;color:#fff">已報到</span></td><td>1.30</td><td class="fail">無法分辨</td><td>同一件事兩種綠，色覺異常者完全分不出</td></tr>
+      <tr><td>深 萊姆對琥珀警示</td><td><span class="sw" style="background:#A3E635;color:#09090B">達成</span> <span class="sw" style="background:#FBBF24;color:#09090B">將到期</span></td><td>1.11</td><td class="fail">亮度幾乎相同</td><td>紅綠色弱者容易混淆「達成」與「警告」</td></tr>
+      <tr><td>深 <code>--border-subtle</code> 對 <code>--bg-elevated</code></td><td><span class="sw" style="background:#27272A;color:#FAFAFA;border:1px solid #27272A">輸入框</span></td><td>1.00</td><td class="fail">同一色</td><td>邊框與 Hover 狀態在浮層上消失</td></tr>
+      <tr><td>深 白字於萊姆</td><td><span class="sw" style="background:#A3E635;color:#fff">打卡成功</span></td><td>1.51</td><td class="fail">不合格</td><td>缺少 <code>on-accent</code> 文字 Token</td></tr>
+      <tr><td>淺 白字於 <code>--brand-primary</code></td><td><span class="sw" style="background:#4F46E5;color:#fff">立即預約</span></td><td>6.29</td><td class="pass">合格</td><td>這一項比現況的 <code>#007AFF</code>（4.02）好</td></tr>
+    </table></div>
+    <h3>公平起見：現有系統也有三處不合格</h3>
+    <ul>
+      <li>白字於 <code>#007AFF</code> 為 4.02；深色模式白字於 <code>#0A84FF</code> 為 3.65</li>
+      <li><code>--color-success-ink #248A3D</code> 在白底為 4.40，在自己的淺綠底上為 3.98（CSS 註解寫 AA，實際沒過）</li>
+      <li><code>--color-text-tertiary #8E8E93</code> 為 3.26，文件已規定不可承載必讀資訊，但 Placeholder 常用它</li>
+    </ul>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>證據二：「PWA 預設深色」的三個理由</h2>
+      <h3>「場館燈光偏暗」</h3>
+      <p>多數商業健身房為了安全與鏡面訓練是高照度環境，只有飛輪、拳擊等精品教室偏暗。在亮環境中，深色介面的可讀性較差。這是你的場館實況問題，我無法替你判斷，但不該當成預設前提。</p>
+      <h3>「省電」</h3>
+      <p>只對 OLED 螢幕成立，而且幅度取決於亮度。Purdue 2021 的量測：亮度 30–50% 時約省 3–9%，亮度 100% 才省 39–47%。而進場 QR 畫面本來就必須是白底高亮度。</p>
+      <h3>「一眼看清」</h3>
+      <p>NN/g 2020 的整理：一般視力者在淺色（深字淺底）下的辨識表現較好，深色只在低照度環境有優勢。</p>
+      <p class="small" style="margin-top:8px">上面兩項文獻數字來自我的記憶，本次沒有重新查證原文。</p>
+      <h3>程式碼現況</h3>
+      <p>會員端與後台的 <code>useTheme</code> 預設都是 <code>'light'</code>，並已支援 <code>'system'</code>；教練端只有淺／深兩態。改成「跟隨系統」是一行預設值的事，強制深色則會推翻已經選過淺色的使用者預期。</p>
+    </div>
+    <div class="card">
+      <h2>證據三：這不是新架構，是換色</h2>
+      <ul>
+        <li><code>packages/ui/assets/css/main.css</code> 已有完整語意 Token 與深色覆寫，三端共用</li>
+        <li>三端 191 個 Vue 檔、約 2,100 處 <code>var(--color-*)</code> 引用。<b>只換值</b>的話這些都不用動</li>
+        <li>但有 <b>65 個檔、265 處寫死的色碼</b>，換色相時必須逐一檢查</li>
+        <li>PWA manifest 的 <code>theme_color</code> 現在是會員端 <code>#10b981</code>、教練端 <code>#3b82f6</code>，本來就與品牌色不一致，換色時要一併處理</li>
+        <li>啟動畫面有租戶品牌漸層（<code>branding-css.ts</code>）。若未來租戶可自訂品牌色，寫死靛藍會衝突</li>
+        <li>提案色值全部是 Tailwind 預設色階（slate／zinc／indigo-600／lime-400）。這是目前最常見的 SaaS 模板配色，辨識度低；淺色用冷灰 slate、深色用中性 zinc，兩個主題的灰階色溫也不一致</li>
+      </ul>
+      <h3>語意衝突</h3>
+      <ul>
+        <li><code>--status-info</code> 同時代表團課預約、系統通知、身體數據三件事</li>
+        <li>行事曆「藍＝團課、紫＝一對一」與靛藍主色（選中狀態）太接近</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>四個介面案例的風險</h2>
+    <div class="scroll"><table>
+      <tr><th>提案內容</th><th>風險</th><th>依據</th></tr>
+      <tr><td>首頁即顯示入場 QR，3 秒進場</td><td>QR 是後端簽發、30 秒效期。地下室或訊號差時 PWA 無法離線產生有效條碼</td><td>產品決策 #6</td></tr>
+      <tr><td>深色模式的全螢幕 QR</td><td>掃描器對反白 QR 辨識率差。QR 必須永遠是白底黑碼加留白區。瀏覽器沒有調高亮度的 API，只能用全白畫面加 Wake Lock（專案尚未使用）</td><td>程式碼中無 <code>wakeLock</code></td></tr>
+      <tr><td>後台 KPI「今日營收」</td><td>櫃檯螢幕常面向會員，且櫃檯角色已與店長權限分離。儀表板必須依角色顯示</td><td>產品決策 #62、#11</td></tr>
+      <tr><td>「目前場內人數」與會員端人流燈號</td><td>系統只記錄入場，沒有離場。這個數字只能估算，顯示成精確值會誤導</td><td>程式碼中無 occupancy</td></tr>
+      <tr><td>教練卡片「一鍵核銷堂數」</td><td>入場報到時已會扣 COUNT_BASED 堂數。教練再核銷可能重複扣堂；手汗誤觸也需要復原機制。<b>這一點需要你確認現行扣堂時機</b></td><td>CLAUDE.md 入場流程</td></tr>
+      <tr><td>快速標籤「左肩微緊、睡眠不足」</td><td>屬於健康類個資，需要告知同意與存取範圍控管</td><td>個資法特種資料</td></tr>
+      <tr><td>會員可展開閱讀教練課後評語</td><td>教練筆記可能含續約判斷等內部內容。必須區分「給會員看」與「內部」兩種可見度</td><td>現有 <code>studentNoteTypeSchema</code></td></tr>
+      <tr><td>底部導覽改為 首頁／約課／進場／履歷</td><td>現行是 入場／預約／合約／我的。合約、付款、客服、安全設定會失去入口</td><td><code>member-app/layouts/default.vue</code></td></tr>
+      <tr><td>「點擊可快速改期或取消」</td><td>必須受取消政策限制；會員自助請假已決定不開放</td><td>產品決策 #1</td></tr>
+      <tr><td>連續打卡週數</td><td>合約暫停、生病時連續紀錄中斷會造成反效果。暫停期間應凍結而非歸零</td><td>合約 PAUSED 狀態</td></tr>
+      <tr><td>POS 結帳、1RM 徽章、快速標籤、人流、熱門課實拍圖</td><td>這五項功能目前都不存在。它們是功能開發，不該放在色票規範裡一起核准</td><td>程式碼搜尋無結果</td></tr>
+    </table></div>
+  </section>
+
+  <div class="bar" role="group" aria-label="預覽切換">
+    <span>主題</span>
+    <button data-k="theme" data-v="light" aria-pressed="true">淺色</button>
+    <button data-k="theme" data-v="dark" aria-pressed="false">深色</button>
+    <span>主色</span>
+    <button data-k="brand" data-v="blue" aria-pressed="true">現有藍（修正）</button>
+    <button data-k="brand" data-v="indigo" aria-pressed="false">提案靛藍（修正）</button>
+  </div>
+
+  <section class="card">
+    <h2>我的優化方案：保留 Token 名稱，只修值，加一個新語意</h2>
+    <div class="grid2">
+      <div>
+        <div class="scroll"><table>
+          <tr><th>Token</th><th>淺色</th><th>深色</th><th>變更</th></tr>
+          <tr><td><code>--color-accent</code>（藍）</td><td>#0068D6</td><td>#0071E3</td><td>白字 5.31／4.70</td></tr>
+          <tr><td><code>--color-accent</code>（靛藍）</td><td>#4F46E5</td><td>#4F46E5</td><td>白字 6.29，深色不改亮</td></tr>
+          <tr><td><code>--color-accent-ink</code></td><td>#0050A8／#4338CA</td><td>#409CFF／#818CF8</td><td>深色連結 6.01／5.70</td></tr>
+          <tr><td><code>--color-text-secondary</code></td><td>#66666B</td><td>#A1A1A6</td><td>頁面底 5.12、輸入框底 4.81</td></tr>
+          <tr><td><code>--color-success-ink</code></td><td>#1A7431</td><td>#30D158</td><td>淺綠底上 5.30</td></tr>
+          <tr><td><code>--color-warning-ink</code></td><td>#A34A00</td><td>#FF9F0A</td><td>淺橘底上 5.38</td></tr>
+          <tr><td><code>--color-error-ink</code></td><td>#C40013</td><td>#FF6961</td><td>淺紅底上 5.46</td></tr>
+          <tr><td><code>--color-energy</code> 新增</td><td>#5A9216</td><td>#A3E635</td><td>進度環、熱力圖（圖形 ≥ 3）</td></tr>
+          <tr><td><code>--color-energy-fill</code>／<code>--on-energy</code> 新增</td><td colspan="2">#A3E635／#1A2E05</td><td>成就徽章，文字 9.69</td></tr>
+        </table></div>
+        <h3>規則</h3>
+        <ul>
+          <li>Placeholder 改用 <code>--color-text-secondary</code>，tertiary 只用於裝飾</li>
+          <li>能量色只用於成就與進度，<b>不承載狀態</b>；狀態一律搭配文字或圖示，不單靠顏色</li>
+          <li>QR 容器永遠白底，不跟主題</li>
+          <li>會員端與教練端預設改為跟隨系統，使用者已存的選擇不動</li>
+          <li>後台不做深色側欄</li>
+        </ul>
+      </div>
+      <div>
+        <div class="phone">
+          <div class="card" style="text-align:center">
+            <div class="row" style="justify-content:space-between"><b>入場條碼</b><span class="pill s">● 會籍有效</span></div>
+            <div class="qr"><div></div></div>
+            <p class="small" style="margin-top:8px">28 秒後更新</p>
+          </div>
+          <div class="grid2" style="grid-template-columns:1fr 1fr;gap:12px">
+            <div class="card"><p class="small">本週目標</p><div class="ring" style="margin-top:6px">3/4</div></div>
+            <div class="card"><p class="small">下一堂</p><b>19:30 飛輪</b><p class="small">A 教室</p><span class="pill w" style="margin-top:6px">剩 2 堂</span></div>
+          </div>
+          <div class="card">
+            <div class="row" style="justify-content:space-between"><b>出勤</b><span class="pill pr">★ 深蹲 PR</span></div>
+            <div class="heat"><i class="on"></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i><i class="on"></i><i class="on"></i><i></i><i class="on"></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="card">
+            <input placeholder="搜尋課程" aria-label="搜尋課程">
+            <div class="row" style="margin-top:10px"><button class="btn-primary">立即預約</button><span class="pill a">團課</span><span class="pill e">逾期未繳</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>需要你決定的三件事</h2>
+    <ul>
+      <li><b>主色要不要換成靛藍。</b>我的建議是不換：修正後的藍已合格，換色相要檢查 265 處寫死色碼、圖表色與粉彩色塊的協調，卻不解決任何使用問題。若這是品牌決策，用上方切換鈕看修正後的靛藍，值已算好。</li>
+      <li><b>PWA 預設主題。</b>我建議跟隨系統。若你的場館確實偏暗，請告訴我，那會改變結論。</li>
+      <li><b>四個介面案例中的新功能</b>要不要做、先做哪個。這與色票分開決定。</li>
+    </ul>
+  </section>
+</main>
+<script>
+document.querySelectorAll('button[data-k]').forEach(b => b.onclick = () => {
+  document.documentElement.dataset[b.dataset.k] = b.dataset.v
+  document.querySelectorAll(`button[data-k="${b.dataset.k}"]`).forEach(o => o.setAttribute('aria-pressed', o === b))
+})
+</script>
+</body>
+</html>

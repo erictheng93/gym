@@ -213,7 +213,7 @@ onMounted(() => {
 <style scoped>
 .nav-row { display: flex; align-items: center; justify-content: space-between; height: 60px; }
 .nav-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm); text-decoration: none; cursor: pointer; }
-.nav-btn--accent { background: linear-gradient(180deg, #1a86ff, #007aff); color: #fff; box-shadow: var(--shadow-accent); }
+.nav-btn--accent { background: linear-gradient(180deg, #0071e3, #0068d6); color: #fff; box-shadow: var(--shadow-accent); }
 .page--mobile > .large-title { margin: 0; }
 .lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
 .stack { display: flex; flex-direction: column; gap: var(--card-gap); }

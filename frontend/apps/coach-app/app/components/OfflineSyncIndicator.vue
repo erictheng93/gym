@@ -312,7 +312,7 @@ const formatTime = (ts: number) => {
   width: 100%;
   min-height: 48px;
   padding: 0 16px;
-  background-color: var(--color-accent);
+  background-color: var(--color-accent-fill);
   color: #fff;
   border: none;
   border-radius: var(--radius-full, 999px);

@@ -109,9 +109,9 @@ const changeClass = computed(() => {
 <style scoped>
 .kpi-card { padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-md); }
 .kpi-header { display: flex; align-items: center; gap: var(--space-sm); }
-.kpi-icon { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--color-accent-light); color: var(--color-accent); }
+.kpi-icon { width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--color-accent-light); color: var(--color-accent-ink); }
 .kpi-icon--revenue { background: var(--color-warning-light); color: var(--color-warning-ink); }
-.kpi-icon--checkin, .kpi-icon--contracts { background: var(--color-accent-light); color: var(--color-accent); }
+.kpi-icon--checkin, .kpi-icon--contracts { background: var(--color-accent-light); color: var(--color-accent-ink); }
 .kpi-icon--members { background: var(--color-success-light); color: var(--color-success-ink); }
 .kpi-icon--alert { background: var(--color-warning-light); color: var(--color-warning-ink); }
 .kpi-title-wrapper { display: flex; align-items: center; gap: var(--space-sm); }

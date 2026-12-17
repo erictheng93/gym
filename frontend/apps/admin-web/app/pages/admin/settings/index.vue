@@ -212,7 +212,7 @@ const activeGroup = ref('security')
 .rail .list-row { --divider-inset: 64px; min-height: 64px; text-decoration: none; color: inherit; }
 .rail__sum { display: block; }
 .rail__item.is-on { background: var(--color-accent-light); }
-.rail__item.is-on .list-row__title { color: var(--color-accent); }
+.rail__item.is-on .list-row__title { color: var(--color-accent-ink); }
 .tile { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; }
 .tile--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 .tile--peach { background: var(--pastel-peach); color: var(--pastel-peach-ink); }

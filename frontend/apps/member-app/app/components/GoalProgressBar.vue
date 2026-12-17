@@ -57,7 +57,7 @@ const clampedProgress = computed(() => Math.min(100, Math.max(0, props.progress)
 }
 
 .color-primary {
-  background-color: var(--color-primary);
+  background-color: var(--color-accent-fill);
 }
 
 .color-success {
@@ -69,7 +69,7 @@ const clampedProgress = computed(() => Math.min(100, Math.max(0, props.progress)
 }
 
 .color-error {
-  background-color: var(--color-error);
+  background-color: var(--color-error-fill);
 }
 
 .progress-label {

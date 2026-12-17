@@ -517,7 +517,7 @@ const handleSubmit = async () => {
 .sec-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
 .sec-head--toggle { margin-bottom: 16px; }
 .sec-grow { flex: 1; }
-.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent); flex-shrink: 0; margin-top: 1px; }
+.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent-ink); flex-shrink: 0; margin-top: 1px; }
 .sec-head .form-section__title { margin: 0; }
 .sec-head .form-section__desc { margin: 2px 0 0; }
 .switch-label { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; }
@@ -535,7 +535,7 @@ const handleSubmit = async () => {
 .perm__count { border: 0; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--color-text-secondary); background: var(--color-bg-primary); border-radius: var(--radius-full); padding: 2px 9px; font-variant-numeric: tabular-nums; }
 .perm__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .perm__pill { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px; border: 0; border-radius: var(--radius-full); background: var(--color-bg-primary); color: var(--color-text-secondary); font: 500 13px/1 var(--font-body); box-shadow: var(--shadow-xs); cursor: pointer; transition: all var(--duration-fast) var(--ease-out); }
-.perm__pill.is-on { background: var(--color-accent-light); color: var(--color-accent); box-shadow: none; font-weight: 600; }
+.perm__pill.is-on { background: var(--color-accent-light); color: var(--color-accent-ink); box-shadow: none; font-weight: 600; }
 .perm__pill.is-custom { box-shadow: inset 0 0 0 1.5px var(--color-warning); }
 .perm__dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--color-warning); margin-left: 2px; vertical-align: middle; }
 .perm-legend { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 12px; align-items: center; }

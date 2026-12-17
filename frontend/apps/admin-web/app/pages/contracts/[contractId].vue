@@ -1334,7 +1334,7 @@ const openTerminateModal = () => {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
 }
 
 .log-item::after {
@@ -1376,7 +1376,7 @@ const openTerminateModal = () => {
 .log-transfer,
 .log-extend {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .log-cancel {
@@ -1538,7 +1538,7 @@ const openTerminateModal = () => {
 
 .modal-icon-accent {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .modal-title {
@@ -1582,7 +1582,7 @@ const openTerminateModal = () => {
 
 /* New Action Buttons */
 .btn-accent {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: white;
 }
 

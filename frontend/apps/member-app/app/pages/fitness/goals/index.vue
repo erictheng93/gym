@@ -124,7 +124,7 @@ const navigateToNew = () => {
 }
 
 .nav-btn--accent {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: #fff;
   box-shadow: var(--shadow-accent);
 }
@@ -176,7 +176,7 @@ const navigateToNew = () => {
   border-radius: 9px;
   display: inline-grid;
   place-items: center;
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: #fff;
   font-size: 11px;
   font-weight: 700;

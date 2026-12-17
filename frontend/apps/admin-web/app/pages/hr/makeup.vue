@@ -796,7 +796,7 @@ const getActionLabel = (action: string) => {
   padding: 0 5px;
   margin-left: 4px;
   border-radius: var(--radius-full);
-  background: var(--color-error);
+  background: var(--color-error-fill);
   color: #fff;
   font-size: 11px;
 }
@@ -966,7 +966,7 @@ const getActionLabel = (action: string) => {
 
 .action-btn:hover {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .action-btn.danger:hover {
@@ -1217,7 +1217,7 @@ const getActionLabel = (action: string) => {
 .type-option.active {
   background: var(--color-accent-light);
   border-color: var(--color-accent);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
   font-weight: 600;
 }
 
@@ -1383,7 +1383,7 @@ const getActionLabel = (action: string) => {
 }
 
 .btn-error {
-  background: var(--color-error);
+  background: var(--color-error-fill);
   color: white;
 }
 

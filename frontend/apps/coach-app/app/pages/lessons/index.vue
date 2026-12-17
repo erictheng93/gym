@@ -209,7 +209,7 @@ onBeforeUnmount(() => {
 .lt { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 0 18px; }
 .lt h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--color-text-primary); }
 .lt p { margin-top: 4px; font-size: 15px; color: var(--color-text-secondary); }
-.fab { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #1a86ff, #007aff); box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.18); text-decoration: none; }
+.fab { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #0071e3, #0068d6); box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.18); text-decoration: none; }
 .seg-lg { display: flex; width: 100%; margin-bottom: 12px; }
 .seg-lg button { flex: 1; height: 44px; font-size: 14px; }
 .search .input { height: 48px; font-size: 16px; }
@@ -226,5 +226,5 @@ onBeforeUnmount(() => {
 .m .badge { height: 20px; font-size: 11px; padding: 0 8px; }
 .o { display: block; margin-top: 4px; font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .act { width: 44px; height: 44px; flex-shrink: 0; background: var(--color-error-light); color: var(--color-error-ink); }
-.act--copy { background: var(--color-accent-light); color: var(--color-accent); }
+.act--copy { background: var(--color-accent-light); color: var(--color-accent-ink); }
 </style>

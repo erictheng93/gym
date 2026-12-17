@@ -296,7 +296,7 @@ const formatDate = (dateStr: string | null) => {
 }
 
 .quota-progress.progress-error {
-  background: var(--color-error);
+  background: var(--color-error-fill);
 }
 
 .quota-warning {

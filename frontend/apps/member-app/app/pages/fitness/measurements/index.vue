@@ -168,7 +168,7 @@ const handleDelete = async () => {
 <style scoped>
 .nav-row { display: flex; align-items: center; justify-content: space-between; height: 60px; }
 .nav-btn { width: 44px; height: 44px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm); text-decoration: none; cursor: pointer; }
-.nav-btn--accent { background: var(--color-accent); color: #fff; box-shadow: var(--shadow-accent); }
+.nav-btn--accent { background: var(--color-accent-fill); color: #fff; box-shadow: var(--shadow-accent); }
 .lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
 .seg-full { display: flex; width: 100%; margin-bottom: 20px; }
 .seg-full button { flex: 1; min-width: 0; height: 38px; }

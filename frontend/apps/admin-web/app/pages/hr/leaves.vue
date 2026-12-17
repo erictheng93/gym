@@ -986,7 +986,7 @@ const getActionLabel = (action: string) => {
   padding: 0 5px;
   margin-left: 4px;
   border-radius: var(--radius-full);
-  background: var(--color-error);
+  background: var(--color-error-fill);
   color: #fff;
   font-size: 11px;
   font-weight: 600;
@@ -1304,7 +1304,7 @@ const getActionLabel = (action: string) => {
 }
 
 .radio-label.active {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   border-color: var(--color-accent);
   color: white;
 }
@@ -1373,7 +1373,7 @@ const getActionLabel = (action: string) => {
 }
 
 .timeline-dot.submit {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   border-color: var(--color-accent);
 }
 
@@ -1383,7 +1383,7 @@ const getActionLabel = (action: string) => {
 }
 
 .timeline-dot.reject {
-  background: var(--color-error);
+  background: var(--color-error-fill);
   border-color: var(--color-error);
 }
 
@@ -1464,7 +1464,7 @@ const getActionLabel = (action: string) => {
 }
 
 .btn-error {
-  background: var(--color-error);
+  background: var(--color-error-fill);
   color: white;
 }
 
@@ -1572,7 +1572,7 @@ const getActionLabel = (action: string) => {
 
 .summary-icon--accent {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .summary-icon--success {

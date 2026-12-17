@@ -114,14 +114,14 @@ const handleRemove = () => {
 <style scoped>
 .ex { background: var(--color-bg-quaternary); border-radius: var(--radius-lg); padding: 14px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .ex__head { display: flex; align-items: center; justify-content: space-between; }
-.ex__no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--color-accent); color: #fff; font-size: 13px; font-weight: 700; }
+.ex__no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--color-accent-fill); color: #fff; font-size: 13px; font-weight: 700; }
 .ex__rm { width: 44px; height: 44px; margin: -8px -8px -8px 0; border: 0; background: transparent; border-radius: 50%; display: grid; place-items: center; color: var(--color-text-secondary); cursor: pointer; }
 .ex__rm:active { background: var(--color-bg-tertiary); color: var(--color-error-ink); }
 .ex .input { background: var(--color-bg-primary); min-width: 0; width: 100%; font-size: 16px; }
 .field { min-width: 0; }
 .qs { margin: 0 -14px; padding: 0 14px 2px; }
 .qs .chip { height: 34px; flex-shrink: 0; box-shadow: none; background: var(--color-bg-primary); color: var(--color-text-secondary); }
-.qs .chip[aria-pressed='true'] { background: var(--color-accent); color: #fff; }
+.qs .chip[aria-pressed='true'] { background: var(--color-accent-fill); color: #fff; }
 .f3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .f2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 </style>

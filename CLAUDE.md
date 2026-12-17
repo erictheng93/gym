@@ -66,7 +66,9 @@ This is the **Apple-Native Soft Minimalism** design system (蘋果原生柔和�
 - **Shapes:** Cards `rounded-2xl`~`3xl`, buttons/tags `rounded-full`, NO hard borders
 - **Shadows:** Soft diffused shadows only, opacity ≤ 8%
 - **Colors:** Page bg `#F2F2F7`, cards `#FFFFFF`, text `#1C1C1E` (never pure black)
-- **Accents:** `#007AFF` (blue/primary), `#34C759` (green/success), `#FF9500` (orange/warning), `#FF3B30` (red/error)
+- **Accents:** `#0068D6` (blue/primary; dark mode `#0A84FF`), `#34C759` (green/success), `#FF9500` (orange/warning), `#FF3B30` (red/error)
+- **Energy:** `--color-energy` (`#5A9216` light / `#A3E635` dark) for achievement and progress only, never for status
+- **Theme default:** all three apps follow the system; entry QR always on white
 - **Pastels:** Low-saturation, high-brightness gradients for category tags and schedule blocks
 - **Materials:** Navbar glassmorphism `bg-white/80 backdrop-blur-xl` (局部使用)
 - **Icons:** SF Symbols style (Lucide Icons for web), outline/filled toggle

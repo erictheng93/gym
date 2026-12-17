@@ -217,7 +217,7 @@ const handleSubmit = async () => {
 .strength { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .strength__bars { display: flex; gap: 4px; flex: 1; }
 .strength__bars i { height: 5px; flex: 1; border-radius: 3px; background: var(--color-bg-tertiary); transition: background 0.25s ease-out; }
-.strength__bars i.on { background: var(--color-accent); }
+.strength__bars i.on { background: var(--color-accent-fill); }
 .strength b { font-size: 13px; min-width: 32px; color: var(--color-accent); }
 .reqs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .req {

@@ -615,7 +615,7 @@ const showRemaining = computed(() => !!todayAttendance.value?.check_in && !today
 }
 
 .punch--in .punch__ic {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
 }
 
 .punch--out .punch__ic {

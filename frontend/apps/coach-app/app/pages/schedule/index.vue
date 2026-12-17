@@ -436,7 +436,7 @@ onBeforeUnmount(closeQr)
 .day { margin-top: 26px; }
 .day__h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .day__d { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--color-bg-primary); box-shadow: var(--shadow-xs); }
-.day--today .day__d { background: var(--color-accent); color: #fff; box-shadow: var(--shadow-accent); }
+.day--today .day__d { background: var(--color-accent-fill); color: #fff; box-shadow: var(--shadow-accent); }
 .day__h b { font-size: 17px; font-weight: 700; display: block; line-height: 1.2; }
 .day__n { margin-left: auto; font-size: 13px; color: var(--color-text-secondary); }
 .blk { display: flex; align-items: flex-start; gap: 14px; padding: 14px 14px 14px 16px; margin-bottom: 8px; border-radius: var(--radius-xl); min-height: max(68px, calc(var(--d) * 1.15px)); text-decoration: none; box-shadow: var(--shadow-xs); cursor: pointer; }

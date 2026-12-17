@@ -669,11 +669,11 @@ const openAssignModal = () => {
 .track__step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .track__step::before { content: ''; position: absolute; top: 14px; right: 50%; width: 100%; height: 4px; border-radius: 2px; background: var(--color-bg-tertiary); transform-origin: left; z-index: 0; }
 .track__step:first-child::before { display: none; }
-.track__step.done::before, .track__step.now::before { background: var(--color-accent); animation: grow 600ms var(--ease-out) both; animation-delay: calc(var(--i) * 90ms + 200ms); }
+.track__step.done::before, .track__step.now::before { background: var(--color-accent-fill); animation: grow 600ms var(--ease-out) both; animation-delay: calc(var(--i) * 90ms + 200ms); }
 .track__node { position: relative; z-index: 1; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--color-bg-primary); box-shadow: inset 0 0 0 4px var(--color-bg-tertiary); }
-.track__step.done .track__node { background: var(--color-accent); box-shadow: none; color: #fff; }
+.track__step.done .track__node { background: var(--color-accent-fill); box-shadow: none; color: #fff; }
 .track__step.now .track__node { box-shadow: inset 0 0 0 4px var(--color-accent), 0 0 0 7px var(--color-accent-light); }
-.track__step.now .track__node::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--color-accent); }
+.track__step.now .track__node::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--color-accent-fill); }
 .track__label { font-size: var(--fs-footnote); color: var(--color-text-secondary); font-weight: 500; }
 .track__step.now .track__label { color: var(--color-text-primary); font-weight: 700; }
 .track__step.done .track__label { color: var(--color-text-primary); }
@@ -688,7 +688,7 @@ const openAssignModal = () => {
 .tl__item::before { content: ''; position: absolute; left: 19px; top: 42px; bottom: 2px; width: 2px; background: var(--color-divider); }
 .tl__item:last-child::before { display: none; }
 .tl__dot { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: var(--pastel-sky); color: var(--pastel-sky-ink); }
-.tl__item--now .tl__dot { background: var(--color-accent); color: #fff; box-shadow: 0 0 0 6px var(--color-accent-light); }
+.tl__item--now .tl__dot { background: var(--color-accent-fill); color: #fff; box-shadow: 0 0 0 6px var(--color-accent-light); }
 .tl__item--assign .tl__dot { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
 .tl__item--future .tl__dot { background: transparent; color: var(--color-text-secondary); box-shadow: inset 0 0 0 2px var(--color-border-strong); }
 .tl__item--future .tl__title { color: var(--color-text-secondary); }

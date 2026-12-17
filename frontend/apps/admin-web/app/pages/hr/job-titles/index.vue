@@ -296,7 +296,7 @@ const getPermissionCount = (jobTitle: ApiJobTitle) => {
 }
 
 .jt .progress > span {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
 }
 
 .jt-skeleton {

@@ -156,8 +156,8 @@ const handleSubmit = async () => {
 .field__count { align-self: flex-end; font-size: var(--fs-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .type-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .type-btn { min-height: 84px; padding: 14px; border: 0; border-radius: var(--radius-lg); background: var(--color-bg-tertiary); color: var(--color-text-primary); font: 500 var(--fs-callout) / 1.2 var(--font-body); display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; cursor: pointer; text-align: left; }
-.type-btn[aria-pressed='true'] { background: var(--color-accent-light); color: var(--color-accent); box-shadow: inset 0 0 0 1.5px var(--color-accent); font-weight: 600; }
+.type-btn[aria-pressed='true'] { background: var(--color-accent-light); color: var(--color-accent-ink); box-shadow: inset 0 0 0 1.5px var(--color-accent); font-weight: 600; }
 .tile { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; }
-.type-btn[aria-pressed='true'] .tile { background: var(--color-accent) !important; color: #fff !important; }
+.type-btn[aria-pressed='true'] .tile { background: var(--color-accent-fill) !important; color: #fff !important; }
 .form-actions .btn { flex: 1; }
 </style>

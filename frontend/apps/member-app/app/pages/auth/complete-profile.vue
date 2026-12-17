@@ -369,7 +369,7 @@ onUnmounted(() => {
 .topbar .icon-btn { width: 44px; height: 44px; background: var(--color-bg-primary); box-shadow: var(--shadow-sm); }
 .steps { display: flex; gap: 6px; margin: 6px 0 14px; }
 .steps i { height: 5px; flex: 1; border-radius: 3px; background: var(--color-bg-tertiary); }
-.steps i.on { background: var(--color-accent); }
+.steps i.on { background: var(--color-accent-fill); }
 .ptitle { font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; margin: 8px 0 6px; }
 .psub { font-size: 15px; color: var(--color-text-secondary); margin: 0 0 20px; line-height: 1.5; }
 .strong { color: var(--color-text-primary); }
@@ -403,7 +403,7 @@ onUnmounted(() => {
 .state h1 { font-size: 22px; font-weight: 700; }
 .state p { margin: 0; font-size: 15px; color: var(--color-text-secondary); line-height: 1.55; max-width: 300px; }
 .state .btn { margin-top: 16px; min-width: 200px; }
-.state__art { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 8px; background: var(--color-accent-light); color: var(--color-accent); }
+.state__art { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 8px; background: var(--color-accent-light); color: var(--color-accent-ink); }
 
 .spinner {
   width: 32px; height: 32px; border-radius: 50%;

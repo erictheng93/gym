@@ -612,7 +612,7 @@ const handleDelete = async () => {
 .tag {
   padding: 6px 14px;
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
   border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 500;
@@ -765,7 +765,7 @@ const handleDelete = async () => {
 }
 
 .btn-danger {
-  background: var(--color-error);
+  background: var(--color-error-fill);
   color: white;
 }
 

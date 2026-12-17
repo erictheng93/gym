@@ -559,7 +559,7 @@ const userEmail = computed(() => {
 }
 .sb__link:hover { background: var(--color-bg-tertiary); color: var(--color-text-primary); }
 .sb__link.is-active { background: var(--color-bg-primary); color: var(--color-accent-pressed); font-weight: 600; box-shadow: var(--shadow-sm); }
-.sb__link.is-active::before { content: ''; position: absolute; left: -14.75px; top: 50%; width: 4px; height: 16px; margin-top: -8px; border-radius: 3px; background: var(--color-accent); }
+.sb__link.is-active::before { content: ''; position: absolute; left: -14.75px; top: 50%; width: 4px; height: 16px; margin-top: -8px; border-radius: 3px; background: var(--color-accent-fill); }
 .sb :is(.sb__item, .sb__link):focus-visible { outline: none; box-shadow: var(--ring-focus); }
 
 .sb__foot { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-top: 10px; border-radius: 20px; background: var(--color-bg-primary); box-shadow: var(--shadow-xs); }

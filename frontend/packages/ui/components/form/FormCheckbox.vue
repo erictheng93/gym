@@ -145,7 +145,7 @@ const toggle = () => {
 }
 
 .form-checkbox.is-checked .checkbox-box {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   box-shadow: none;
 }
 

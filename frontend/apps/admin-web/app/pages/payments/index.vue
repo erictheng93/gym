@@ -260,7 +260,7 @@ const columns = [
         </div>
         <div class="dates">
           <input v-model="startDate" type="date" class="input" aria-label="起始日期">
-          <span class="sep">—</span>
+          <span class="sep" aria-hidden="true">—</span>
           <input v-model="endDate" type="date" class="input" aria-label="結束日期">
         </div>
       </div>
@@ -394,7 +394,7 @@ const columns = [
   padding: 2px 8px;
   border-radius: var(--radius-sm);
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
   font-family: var(--font-mono);
   font-size: 12px;
   text-decoration: none;

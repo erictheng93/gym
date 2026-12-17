@@ -210,7 +210,7 @@
 }
 
 .pill-button-primary {
-  background: var(--apple-blue);
+  background: var(--color-accent-fill);
   color: white;
 }
 
@@ -220,7 +220,7 @@
 }
 
 .pill-button-secondary.active {
-  background: var(--apple-blue);
+  background: var(--color-accent-fill);
   color: white;
 }
 

@@ -553,7 +553,7 @@ onMounted(async () => {
 
 .category-bar-fill {
   height: 100%;
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   border-radius: var(--radius-full);
   transition: width var(--duration-normal) var(--ease-out);
 }

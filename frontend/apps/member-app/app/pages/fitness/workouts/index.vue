@@ -126,7 +126,7 @@ const navigateToNew = () => {
   text-decoration: none; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out);
 }
 .nav-btn:active { transform: scale(0.92); }
-.nav-btn--accent { background: linear-gradient(180deg, #1a86ff, #007aff); color: #fff; box-shadow: var(--shadow-accent); }
+.nav-btn--accent { background: linear-gradient(180deg, #0071e3, #0068d6); color: #fff; box-shadow: var(--shadow-accent); }
 .large-title { margin: 0; }
 .lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
 .loading-state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 48px 16px; color: var(--color-text-secondary); }
