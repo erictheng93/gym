@@ -59,7 +59,7 @@ test.describe('Coach Login Flow', () => {
   test('should logout successfully', async ({ page }) => {
     await loginAsCoach(page)
 
-    await page.getByRole('button', { name: '開啟選單' }).click()
+    // desktop viewport: sign-out sits in the sidebar (the phone menu is covered by the layout unit test)
     await page.getByRole('button', { name: '登出' }).click()
 
     await expect(page).toHaveURL(/\/login/)

@@ -415,3 +415,8 @@
 
 /* sticky form bars sit above the fixed tab bar */
 .form-actions { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+
+/* Desktop: pages keep a readable column, centred beside the sidebar; a page widens itself when it has a multi-column layout */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 800px; margin-inline: auto; padding-top: 12px; padding-bottom: 40px; }
+}
