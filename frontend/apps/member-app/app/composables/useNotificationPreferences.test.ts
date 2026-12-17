@@ -480,6 +480,47 @@ describe('useNotificationPreferences', () => {
         expect.any(Object)
       )
     })
+
+    it('keeps existing history, sets historyError on page 2 failure, and retries page 2 on next call', async () => {
+      mockFetch
+        .mockResolvedValueOnce({
+          success: true,
+          data: historyPage([apiNotification('n1', 'booking_confirmation', true)], 25, 1),
+        })
+        .mockRejectedValueOnce(new Error('Network error'))
+        .mockResolvedValueOnce({
+          success: true,
+          data: historyPage([apiNotification('n2', 'booking_reminder_24h', false)], 25, 2),
+        })
+
+      const { fetchHistory, loadMoreHistory, history, historyError, historyPagination, hasMoreHistory } = useNotificationPreferences()
+
+      expect(await fetchHistory()).toBe(true)
+      expect(history.value.map(item => item.id)).toEqual(['n1'])
+      expect(historyError.value).toBeNull()
+      expect(hasMoreHistory.value).toBe(true)
+
+      expect(await loadMoreHistory()).toBe(false)
+      expect(history.value.map(item => item.id)).toEqual(['n1'])
+      expect(historyError.value).toBe('無法載入通知紀錄，請稍後再試')
+      expect(historyPagination.value.offset).toBe(0)
+      expect(hasMoreHistory.value).toBe(true)
+
+      expect(await loadMoreHistory()).toBe(true)
+      expect(historyError.value).toBeNull()
+      expect(history.value.map(item => item.id)).toEqual(['n1', 'n2'])
+      expect(historyPagination.value.offset).toBe(20)
+      expect(mockFetch).toHaveBeenNthCalledWith(
+        2,
+        'http://localhost:8056/api/member/notifications/history?limit=20&page=2',
+        expect.any(Object)
+      )
+      expect(mockFetch).toHaveBeenNthCalledWith(
+        3,
+        'http://localhost:8056/api/member/notifications/history?limit=20&page=2',
+        expect.any(Object)
+      )
+    })
   })
 
   describe('sendTestNotification', () => {
