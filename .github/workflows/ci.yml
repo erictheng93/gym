@@ -105,6 +105,8 @@ jobs:
           grep -F 'No changes detected' /tmp/second-push.log
       - name: Test
         run: bunx vitest run --coverage
+      - name: Test (shuffled order)
+        run: bunx vitest run tests/member-goals.test.ts tests/member-measurements.test.ts tests/member-workouts.test.ts tests/member-notifications.test.ts --sequence.shuffle.tests --sequence.seed=392
 
   frontend:
     runs-on: ubuntu-latest
@@ -147,6 +149,8 @@ jobs:
           exit $status
       - name: Test
         run: bunx vitest run --coverage
+      - name: Test (shuffled order)
+        run: bunx vitest run tests/member-goals.test.ts tests/member-measurements.test.ts tests/member-workouts.test.ts tests/member-notifications.test.ts --sequence.shuffle.tests --sequence.seed=392
       - name: Test (shuffled order)
         run: bunx vitest run --sequence.shuffle.tests --sequence.seed=147
       - name: Build

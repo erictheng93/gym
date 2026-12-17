@@ -173,16 +173,20 @@ describe('Member Measurements Routes', () => {
 
   describe('GET /api/member/measurements', () => {
     it('should return paginated measurement list', async () => {
+      const measurementId = await createIsolatedMeasurement();
+      try {
+        const res = await memberRequest('/api/member/measurements');
 
-      const res = await memberRequest('/api/member/measurements');
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('measurements');
-      expect(data.data).toHaveProperty('pagination');
-      expect(Array.isArray(data.data.measurements)).toBe(true);
-      expect(data.data.measurements.length).toBeGreaterThanOrEqual(1);
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data).toHaveProperty('measurements');
+        expect(data.data).toHaveProperty('pagination');
+        expect(Array.isArray(data.data.measurements)).toBe(true);
+        expect(data.data.measurements.length).toBeGreaterThanOrEqual(1);
+      } finally {
+        await db.delete(bodyMeasurements).where(eq(bodyMeasurements.id, measurementId));
+      }
     });
 
     it('filters before pagination and counts both calendar boundaries', async () => {
@@ -222,15 +226,19 @@ describe('Member Measurements Routes', () => {
 
   describe('GET /api/member/measurements/latest', () => {
     it('should return latest measurement', async () => {
+      const measurementId = await createIsolatedMeasurement();
+      try {
+        const res = await memberRequest('/api/member/measurements/latest');
 
-      const res = await memberRequest('/api/member/measurements/latest');
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('measurement');
-      expect(data.data.measurement).not.toBeNull();
-      expect(data.data.measurement).toHaveProperty('weight');
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.success).toBe(true);
+        expect(data.data).toHaveProperty('measurement');
+        expect(data.data.measurement).not.toBeNull();
+        expect(data.data.measurement).toHaveProperty('weight');
+      } finally {
+        await db.delete(bodyMeasurements).where(eq(bodyMeasurements.id, measurementId));
+      }
     });
   });
 
