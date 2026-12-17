@@ -38,7 +38,7 @@ async function signOut() {
 </script>
 
 <template>
-  <div class="page acct">
+  <div class="page--mobile acct">
     <NuxtLink class="btn" to="/account">返回個人資料</NuxtLink>
     <h1>設定</h1>
     <form class="list" @submit.prevent="saveContact">
@@ -58,7 +58,7 @@ async function signOut() {
 </template>
 
 <style scoped>
-.acct { display: grid; gap: 16px; align-content: start; }
+.acct { display: grid; gap: 16px; align-content: start; padding-top: 16px; }
 .acct h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--color-text-primary); }
 .acct h2, .acct p, .acct ul, .acct dl { margin: 0; padding: 0; }
 .acct h2 { font-size: 20px; font-weight: 700; color: var(--color-text-primary); }

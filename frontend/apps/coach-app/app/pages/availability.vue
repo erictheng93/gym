@@ -80,6 +80,8 @@ onMounted(load)
 </template>
 
 <style scoped>
+/* coaches use this on a phone: full-size touch targets for the per-row actions */
+.btn-small { min-height: 44px; }
 .pt-hours { display: grid; gap: 16px; }
 .pt-grid { display: grid; gap: 16px; }
 .pt-title { font-size: var(--fs-large-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; padding-top: 12px; }

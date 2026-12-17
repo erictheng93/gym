@@ -559,9 +559,12 @@ async function onPtScan(token: string) {
 .bk-side { display: contents; }
 .sb { display: flex; width: 100%; }
 .sb button { flex: 1; height: 44px; }
+/* group classes off leaves one tab: show it as a section title, a one-segment switch reads as a stray button */
+.sb:has(> button:only-child) { width: auto; min-width: 0; padding: 0; background: none; }
+.sb > button:only-child { flex: none; height: auto; padding: 0; background: none; box-shadow: none; font-size: var(--fs-title-2, 20px); font-weight: 700; color: var(--color-text-primary); cursor: default; }
 .seg-count {
   display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px;
-  border-radius: var(--radius-full); background: #d70015; color: #fff; font-size: 12px; font-weight: 700;
+  border-radius: var(--radius-full); background: var(--color-error-fill); color: #fff; font-size: 12px; font-weight: 700;
 }
 .success-toast { margin-bottom: 16px; background: var(--color-success-light); color: var(--color-success-ink); }
 .slide-down-enter-active, .slide-down-leave-active { transition: all 0.3s ease; }
@@ -623,7 +626,7 @@ async function onPtScan(token: string) {
 .cancel-details { margin: 16px 0 0; padding: 12px 14px; text-align: left; }
 .cancel-details b { display: block; font-size: 16px; }
 .cancel-details span { font-size: 14px; color: var(--color-text-secondary); }
-.btn-solid-danger { background: #d70015; color: #fff; }
+.btn-solid-danger { background: var(--color-error-fill); color: #fff; }
 .confirm-modal .state__art--ok { background: var(--color-success-light); color: var(--color-success-ink); }
 .pt-scan { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; flex: none; }
 .pt-scan-error { margin-bottom: 16px; }

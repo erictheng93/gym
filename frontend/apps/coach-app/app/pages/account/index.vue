@@ -12,7 +12,7 @@ const details = computed(() => [
 </script>
 
 <template>
-  <div class="page acct">
+  <div class="page--mobile acct">
     <header class="acct__hd">
       <h1>個人資料</h1>
       <h2>{{ coach?.full_name }}</h2>
@@ -35,7 +35,7 @@ const details = computed(() => [
 </template>
 
 <style scoped>
-.acct { display: grid; gap: 16px; align-content: start; }
+.acct { display: grid; gap: 16px; align-content: start; padding-top: 16px; }
 .acct dl { margin: 0; padding: 0; }
 .acct__hd h2 { margin: 0; }
 .acct__hd h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--color-text-primary); }

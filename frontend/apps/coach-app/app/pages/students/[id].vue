@@ -248,6 +248,11 @@ const STUDENT_CLASS_STATUS_CLASSES: Record<string, string> = {
   MEMBER_CANCELLED: 'gray',
   COACH_CANCELLED: 'gray',
   NO_SHOW: 'red',
+  // group-class bookings share this list and use their own status names
+  CONFIRMED: 'blue',
+  WAITLIST: 'gray',
+  CANCELLED: 'gray',
+  ATTENDED: 'green',
 }
 
 const STUDENT_CLASS_STATUS_TEXTS: Record<string, string> = {
@@ -256,6 +261,10 @@ const STUDENT_CLASS_STATUS_TEXTS: Record<string, string> = {
   MEMBER_CANCELLED: '學員取消',
   COACH_CANCELLED: '教練取消',
   NO_SHOW: '未到',
+  CONFIRMED: '已預約',
+  WAITLIST: '候補中',
+  CANCELLED: '已取消',
+  ATTENDED: '已出席',
 }
 
 const STUDENT_TABS = [
