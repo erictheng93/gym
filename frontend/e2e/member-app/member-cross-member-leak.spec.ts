@@ -7,7 +7,7 @@ const memberB = { email: 'member3@example.com', password: 'member123' }
 // In-app (SPA) navigation: avoids page.goto reload so module state persists across routes
 async function nav(page: Page, path: string) {
   await page.evaluate(p => (window as unknown as { useNuxtApp: () => { $router: { push: (target: string) => Promise<unknown> } } }).useNuxtApp().$router.push(p), path)
-  await expect(page).toHaveURL(new RegExp(path.replace(/\//g, '\\/') + '$'))
+  await expect(page).toHaveURL(url => url.pathname === path)
 }
 
 async function spaLogin(page: Page, user: { email: string; password: string }) {
@@ -59,7 +59,7 @@ test.describe('Cross-member data isolation on logout', () => {
     hold.release()
 
     await expect(page.locator('.loading-state')).toHaveCount(0)
-    await page.waitForTimeout(500)
+    await expect(page.getByText('尚無通知紀錄')).toBeVisible()
     await expect(page.getByText('歡迎使用 Gym Nexus')).toHaveCount(0)
   })
 
