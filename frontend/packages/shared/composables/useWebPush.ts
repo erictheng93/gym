@@ -28,6 +28,8 @@ export function useWebPush(
   const subscription = useState<PushSubscription | null>('push_subscription', () => null)
   const errorMessage = useState('push_error', () => '')
   const isLoading = useState('push_loading', () => false)
+  // Monotonic operation version so stale checkSubscription() responses cannot overwrite newer subscribe/unsubscribe results
+  const operationVersion = useState('push_operation_version', () => 0)
 
   /**
    * Check if push notifications are supported
@@ -77,6 +79,7 @@ export function useWebPush(
       return false
     }
 
+    const version = ++operationVersion.value
     isLoading.value = true
 
     try {
@@ -131,8 +134,12 @@ export function useWebPush(
       )
 
       if (response.success) {
-        subscription.value = pushSubscription
-        isSubscribed.value = true
+        if (version === operationVersion.value) {
+          subscription.value = pushSubscription
+          isSubscribed.value = true
+          // Bump version on commit so any checkSubscription() started during this operation is invalidated
+          operationVersion.value++
+        }
         return true
       }
 
@@ -157,6 +164,8 @@ export function useWebPush(
       return true
     }
 
+    const version = ++operationVersion.value
+    const currentSubscription = subscription.value
     isLoading.value = true
 
     try {
@@ -164,12 +173,16 @@ export function useWebPush(
       await sessionFetch(`${baseUrl}/unsubscribe`, {
         method: 'DELETE',
         headers: getAuthHeader(),
-        query: { endpoint: subscription.value.endpoint },
+        query: { endpoint: currentSubscription.endpoint },
       })
 
-      await subscription.value.unsubscribe()
-      subscription.value = null
-      isSubscribed.value = false
+      await currentSubscription.unsubscribe()
+      if (version === operationVersion.value) {
+        subscription.value = null
+        isSubscribed.value = false
+        // Bump version on commit so any checkSubscription() started during this operation is invalidated
+        operationVersion.value++
+      }
       return true
     } catch {
       errorMessage.value = '關閉推播失敗，請確認網路連線後重試。'
@@ -183,17 +196,20 @@ export function useWebPush(
    * Check current subscription status
    */
   const checkSubscription = async () => {
-    if (!isSupported.value) return
+    if (!isSupported.value || isLoading.value) return
+    const version = operationVersion.value
 
     try {
       const registration = await activeRegistration()
-      if (!registration) return
+      if (!registration || isLoading.value || version !== operationVersion.value) return
       const existingSubscription = await registration.pushManager.getSubscription()
+      if (isLoading.value || version !== operationVersion.value) return
 
       if (existingSubscription) {
         const result = await sessionFetch<{ active: boolean }>(`${baseUrl}/status`, {
           method: 'POST', headers: getAuthHeader(), body: { endpoint: existingSubscription.endpoint },
         })
+        if (isLoading.value || version !== operationVersion.value) return
         subscription.value = result.active ? existingSubscription : null
         isSubscribed.value = result.active
       } else {
