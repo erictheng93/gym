@@ -136,7 +136,7 @@ export const useAuthV2 = () => {
     clearNuxtState()
     user.value = null
     currentEmployee.value = null
-    await navigateTo('/login')
+    reloadNuxtApp({ path: '/login', force: true })
   }
 
   const logout = async () => {

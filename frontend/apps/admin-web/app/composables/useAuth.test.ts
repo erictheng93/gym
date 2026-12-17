@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { mockGlobalFetch, mockHandleError, mockNavigateTo, mockToast } from '@test/setup'
+import { mockGlobalFetch, mockHandleError, mockReloadNuxtApp, mockToast } from '@test/setup'
 import { useAuth } from './useAuth'
 import { loadSession, saveSession } from '~/utils/session-storage'
 
@@ -141,7 +141,7 @@ describe('useAuth', () => {
       expect(user.value).toBeNull()
       expect(currentEmployee.value).toBeNull()
       expect(loadSession()).toBeNull()
-      expect(mockNavigateTo).toHaveBeenCalledWith('/login')
+      expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
     })
 
     it('應該在登出 API 失敗時仍然清除狀態並導向登入頁', async () => {
@@ -155,7 +155,7 @@ describe('useAuth', () => {
 
       expect(user.value).toBeNull()
       expect(currentEmployee.value).toBeNull()
-      expect(mockNavigateTo).toHaveBeenCalledWith('/login')
+      expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
     })
   })
 

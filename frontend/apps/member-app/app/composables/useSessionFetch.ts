@@ -8,6 +8,6 @@ export function useSessionFetch() {
     tokens.clearTokens()
     clearNuxtState()
     await Promise.all([clearQueue(), clearCache()])
-    await app.runWithContext(() => navigateTo('/login'))
+    app.runWithContext(() => reloadNuxtApp({ path: '/login', force: true }))
   }))
 }

@@ -6,7 +6,7 @@
  * checkAuth recovery chain the auth middleware relies on.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mockGlobalFetch, mockHandleError, mockNavigateTo } from '@test/setup'
+import { mockGlobalFetch, mockHandleError, mockReloadNuxtApp } from '@test/setup'
 // Load useAuth at collection time: a cold transform inside the first test can
 // exceed the 5s test timeout under full-suite load.
 import { useAuth } from '~/composables/useAuth'
@@ -83,7 +83,7 @@ describe('Auth workflow (useAuth + session storage)', () => {
     expect(user.value).toBeNull()
     expect(currentEmployee.value).toBeNull()
     expect(loadSession()).toBeNull()
-    expect(mockNavigateTo).toHaveBeenCalledWith('/login')
+    expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
   })
 
   it('logout still clears local state when the server call fails', async () => {
@@ -97,7 +97,7 @@ describe('Auth workflow (useAuth + session storage)', () => {
     expect(user.value).toBeNull()
     expect(isAuthenticated.value).toBe(false)
     expect(loadSession()).toBeNull()
-    expect(mockNavigateTo).toHaveBeenCalledWith('/login')
+    expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
   })
 
   it('a rejected login leaves the user signed out and stores nothing', async () => {

@@ -18,14 +18,14 @@ describe('expired app sessions', () => {
       }
       const clearQueue = vi.fn().mockResolvedValue(undefined)
       const clearCache = vi.fn().mockResolvedValue(undefined)
-      const navigate = vi.fn().mockResolvedValue(undefined)
+      const reload = vi.fn()
       const clearState = vi.fn()
       const denied = { statusCode: 401, data: { code: 'UNAUTHORIZED' } }
       vi.stubGlobal(tokenComposable, () => tokens)
       vi.stubGlobal('useNuxtApp', () => ({ runWithContext: (fn: () => unknown) => fn() }))
       vi.stubGlobal('useOfflineSync', () => ({ clearQueue, clearCache }))
       vi.stubGlobal('clearNuxtState', clearState)
-      vi.stubGlobal('navigateTo', navigate)
+      vi.stubGlobal('reloadNuxtApp', reload)
       vi.stubGlobal('$fetch', vi.fn().mockRejectedValue(denied))
 
       await expect(useSessionFetch()('/protected', { headers: { [header]: 'expired-access' } })).rejects.toBe(denied)
@@ -34,6 +34,6 @@ describe('expired app sessions', () => {
       expect(clearQueue).toHaveBeenCalledTimes(1)
       expect(clearCache).toHaveBeenCalledTimes(1)
       expect(clearState).toHaveBeenCalledTimes(1)
-      expect(navigate).toHaveBeenCalledExactlyOnceWith('/login')
+      expect(reload).toHaveBeenCalledExactlyOnceWith({ path: '/login', force: true })
     })
 })

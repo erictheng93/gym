@@ -94,8 +94,9 @@ export const mockUseState = <T>(key: string, init?: () => T): Vue.Ref<T> => {
   return globalStateStore.get(key) as Vue.Ref<T>
 }
 
-// Mock navigateTo
+// Mock navigateTo & reloadNuxtApp
 export const mockNavigateTo = vi.fn().mockResolvedValue(undefined)
+export const mockReloadNuxtApp = vi.fn()
 
 // Mock useRuntimeConfig
 export const mockRuntimeConfig = {
@@ -157,6 +158,7 @@ Object.assign(globalThis, {
   useSessionFetch: mockUseSessionFetch,
   clearNuxtState: mockClearNuxtState,
   navigateTo: mockNavigateTo,
+  reloadNuxtApp: mockReloadNuxtApp,
   defineNuxtRouteMiddleware: mockDefineNuxtRouteMiddleware,
   tryUseNuxtApp: () => null,
   useRuntimeConfig: vi.fn(() => mockRuntimeConfig),
@@ -170,6 +172,7 @@ Object.assign(globalThis, {
 export function clearGlobalMocks() {
   resetStateStore({ id: 'user-1' })
   mockNavigateTo.mockClear()
+  mockReloadNuxtApp.mockClear()
   // Reset useFetch mocks (mockReset clears unconsumed mockResolvedValueOnce queues too)
   mockFetchInstance.apiFetch.mockReset()
   mockFetchInstance.readItems.mockReset().mockResolvedValue({ data: [], total: 0 })

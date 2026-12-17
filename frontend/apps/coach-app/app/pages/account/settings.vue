@@ -34,7 +34,6 @@ async function signOut() {
   const warning = useOfflineSync().pendingLogoutWarning()
   if (warning && !confirm(warning)) return
   await logout()
-  await navigateTo('/login')
 }
 </script>
 

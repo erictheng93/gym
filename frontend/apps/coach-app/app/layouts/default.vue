@@ -119,7 +119,6 @@
 
 <script setup lang="ts">
 const route = useRoute()
-const router = useRouter()
 const { coach, isAuthenticated, isAuthChecking, displayName, branchName, logout } = useCoachAuth()
 // Server never knows the session; match its loading screen until mounted to avoid a hydration mismatch
 const hydrated = ref(false)
@@ -148,7 +147,6 @@ const handleLogout = async () => {
   if (warning && !confirm(warning)) return
   menuOpen.value = false
   await logout()
-  router.push('/login')
 }
 
 // Menu items

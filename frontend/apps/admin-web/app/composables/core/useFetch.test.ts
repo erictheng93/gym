@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mockNavigateTo } from '@test/setup'
+import { mockReloadNuxtApp } from '@test/setup'
 import { loadSession, saveSession } from '~/utils/session-storage'
 
 // Unmock useFetch to test the actual implementation
@@ -37,7 +37,7 @@ describe('useFetch', () => {
       await expect(useFetch().apiFetch('/members')).rejects.toMatchObject({ status: 401 })
       expect(loadSession()).toBeNull()
       expect(state.value).toBeNull()
-      expect(mockNavigateTo).toHaveBeenCalledExactlyOnceWith('/login')
+      expect(mockReloadNuxtApp).toHaveBeenCalledExactlyOnceWith({ path: '/login', force: true })
     } finally {
       Object.assign(globalThis, { tryUseNuxtApp: previous })
     }
