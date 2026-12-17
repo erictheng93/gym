@@ -562,10 +562,6 @@ describe('useShiftSchedules', () => {
     })
 
     it('keeps existing assignments when adding another schedule', async () => {
-      mockFetchInstance.readItems.mockResolvedValueOnce({
-        data: [apiAssignment({ id: 'es-old', shift_schedule_id: 'weekend' })],
-        total: 1
-      })
       mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAssignment() })
 
       const { assignShiftToEmployee } = useShiftSchedules()
@@ -576,7 +572,6 @@ describe('useShiftSchedules', () => {
     })
 
     it('throws the backend error (e.g. 403 for staff) instead of returning null', async () => {
-      mockFetchInstance.readItems.mockResolvedValueOnce({ data: [], total: 0 })
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('權限不足'))
 
       const { assignShiftToEmployee } = useShiftSchedules()
@@ -589,7 +584,6 @@ describe('useShiftSchedules', () => {
 
   describe('員工排班 - batchAssignShift', () => {
     it('assigns every employee', async () => {
-      mockFetchInstance.readItems.mockResolvedValue({ data: [], total: 0 })
       mockFetchInstance.apiFetch
         .mockResolvedValueOnce({ success: true, data: apiAssignment({ id: 'es-1', employee_id: 'emp-1' }) })
         .mockResolvedValueOnce({ success: true, data: apiAssignment({ id: 'es-2', employee_id: 'emp-2' }) })
@@ -608,7 +602,6 @@ describe('useShiftSchedules', () => {
     })
 
     it('rejects when one assignment fails, so the page does not report success', async () => {
-      mockFetchInstance.readItems.mockResolvedValue({ data: [], total: 0 })
       mockFetchInstance.apiFetch
         .mockResolvedValueOnce({ success: true, data: apiAssignment({ id: 'es-1' }) })
         .mockRejectedValueOnce(new Error('員工不存在'))
