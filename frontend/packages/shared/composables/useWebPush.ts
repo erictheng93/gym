@@ -197,7 +197,7 @@ export function useWebPush(
    */
   const checkSubscription = async () => {
     if (!isSupported.value || isLoading.value) return
-    const version = operationVersion.value
+    const version = ++operationVersion.value
 
     try {
       const registration = await activeRegistration()
