@@ -92,6 +92,7 @@ describe('useBookings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     stateStore.clear()
+    mockMember.value = { id: 'member-1', full_name: 'Test Member' }
     // Reset mockOfflineSync
     mockOfflineSync.isOnline.value = true
     mockOfflineSync.getCache.mockResolvedValue(null)
