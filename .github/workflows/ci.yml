@@ -147,6 +147,8 @@ jobs:
           exit $status
       - name: Test
         run: bunx vitest run --coverage
+      - name: Test (shuffled order)
+        run: bunx vitest run --sequence.shuffle.tests --sequence.seed=147
       - name: Build
         run: bun run build
 
