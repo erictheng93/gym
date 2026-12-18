@@ -17,6 +17,7 @@ cd backend && bun install
 bun run dev / build / start
 bun run db:generate / db:push / db:studio / db:seed
 bun run test / test:coverage / lint / typecheck
+bun run test:db   # defaults to gym_nexus_test. Both setup and tests honor DATABASE_URL, so point it only at a test DB.
 
 # Frontend (admin :3001, member :3002, coach :3003)
 cd frontend && bun install
