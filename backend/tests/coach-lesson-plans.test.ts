@@ -379,6 +379,19 @@ describe('Coach Lesson Plans API', () => {
   // ===========================================================================
 
   describe('GET /api/coach/lesson-plans/templates', () => {
+    it('reports the full visible total across template pages', async () => {
+      await createOwnTemplate();
+      await createOwnTemplate();
+      const page = (offset: number) => makeCoachRequest(
+        `/api/coach/lesson-plans/templates?limit=1&offset=${offset}`
+      ).then(res => res.json());
+      const first = await page(0);
+      const second = await page(1);
+      expect(first.meta).toEqual({ total: 2, limit: 1, offset: 0 });
+      expect(second.meta).toEqual({ total: 2, limit: 1, offset: 1 });
+      expect(second.data[0].id).not.toBe(first.data[0].id);
+    });
+
     it("returns the coach's own templates with categories, not a colleague's or another tenant's", async () => {
       const templateId = await createOwnTemplate();
       const res = await makeCoachRequest('/api/coach/lesson-plans/templates');

@@ -129,11 +129,9 @@ export interface ClassListFilters {
   difficulty?: DifficultyLevel | ''
 }
 
-/** Backend error text when it is a readable message, otherwise the fallback */
-const errorMessage = (error: unknown, fallback: string) => {
-  const message = error instanceof Error ? error.message : ''
-  return message && !message.startsWith('[object') && !message.startsWith('HTTP ') ? message : fallback
-}
+import { apiErrorMessage } from '~/utils/api-error'
+
+let latestClassesSeq = 0
 
 /** Apply the filters the backend list does not support */
 export const filterClasses = (rows: ApiClass[], filters: ClassListFilters = {}) => {
@@ -163,14 +161,17 @@ export const useClasses = () => {
 
   /** Load the tenant's classes (optionally one branch) */
   const fetchClasses = async (branchId?: string) => {
+    const seq = ++latestClassesSeq
     isLoading.value = true
     try {
       const response = await apiFetch<ApiClass[]>('/classes', { params: { branchId } })
+      if (seq !== latestClassesSeq) return
       allClasses.value = response.data ?? []
     } catch (error) {
+      if (seq !== latestClassesSeq) return
       handleError(error, { context: 'useClasses.fetchClasses', customMessage: '載入課程資料失敗' })
     } finally {
-      isLoading.value = false
+      if (seq === latestClassesSeq) isLoading.value = false
     }
   }
 
@@ -191,7 +192,7 @@ export const useClasses = () => {
       if (!response.data) return { ok: false, error: '建立課程失敗' }
       return { ok: true, data: response.data }
     } catch (error) {
-      return { ok: false, error: errorMessage(error, '建立課程失敗') }
+      return { ok: false, error: apiErrorMessage(error, '建立課程失敗') }
     }
   }
 
@@ -201,7 +202,7 @@ export const useClasses = () => {
       if (!response.data) return { ok: false, error: '更新課程失敗' }
       return { ok: true, data: response.data }
     } catch (error) {
-      return { ok: false, error: errorMessage(error, '更新課程失敗') }
+      return { ok: false, error: apiErrorMessage(error, '更新課程失敗') }
     }
   }
 
@@ -224,7 +225,7 @@ export const useClasses = () => {
       const { kept = [], skipped = [], cancelled = [] } = result as typeof result & Partial<ScheduleChanges>
       return { ok: true, data: { kept, skipped, cancelled } }
     } catch (error) {
-      return { ok: false, error: errorMessage(error, '儲存排程失敗') }
+      return { ok: false, error: apiErrorMessage(error, '儲存排程失敗') }
     }
   }
 
@@ -245,7 +246,7 @@ export const useClasses = () => {
         const { skipped = [] } = result as typeof result & { skipped?: SkippedSession[] }
         return { ok: true, data: { count: result.data?.length ?? 0, skipped } }
       } catch (error) {
-        return { ok: false, error: errorMessage(error, '更新場次失敗') }
+        return { ok: false, error: apiErrorMessage(error, '更新場次失敗') }
       }
     }
   }

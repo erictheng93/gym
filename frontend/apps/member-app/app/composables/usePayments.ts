@@ -63,6 +63,7 @@ export function getPaymentStatusDisplay(
 }
 
 const PAGE_SIZE = 20
+let paymentsLoadSeq = 0
 
 export const usePayments = () => {
   const sessionFetch = useSessionFetch()
@@ -79,6 +80,7 @@ export const usePayments = () => {
   const load = async (nextPage: number, append: boolean) => {
     if (!member.value) return false
 
+    const seq = ++paymentsLoadSeq
     const memberId = member.value.id
     isLoading.value = true
     try {
@@ -87,8 +89,8 @@ export const usePayments = () => {
         query: { page: nextPage, limit: PAGE_SIZE }
       })
       if (!response.success) return false
-      // Logged out / switched account while in flight: never show another member's payments
-      if (member.value?.id !== memberId) return false
+      // Logged out / switched account or superseded by a newer request while in flight
+      if (seq !== paymentsLoadSeq || member.value?.id !== memberId) return false
 
       const { payments: rows, summary: sums, pagination } = response.data
       payments.value = append ? [...payments.value, ...rows] : rows
@@ -97,7 +99,7 @@ export const usePayments = () => {
       hasMore.value = pagination.page < pagination.totalPages
       return true
     } finally {
-      isLoading.value = false
+      if (seq === paymentsLoadSeq) isLoading.value = false
     }
   }
 

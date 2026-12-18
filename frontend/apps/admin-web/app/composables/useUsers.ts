@@ -1,3 +1,4 @@
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import type { StaffRole } from '~/utils/staff-roles'
 /**
  * useUsers - User management composable for backend-v2
@@ -56,7 +57,7 @@ interface ApiResponse<T> {
   }
 }
 
-const inFlightUsersMap = new Map<string, Promise<{ success: boolean; data?: User[] }>>()
+const listRequests = createLatestListRequest<string, { success: boolean; data?: User[] }>()
 const inFlightSingleUserMap = new Map<string, Promise<{ success: boolean; data: User | null }>>()
 let inFlightAvailableEmployeesPromise: Promise<{ success: boolean; data: AvailableEmployee[] }> | null = null
 // Bumped by every successful user write: a list read started before it must not write its result
@@ -81,7 +82,7 @@ export const useUsers = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateUserReads = () => {
     usersGeneration++
-    inFlightUsersMap.clear()
+    listRequests.clear()
     inFlightSingleUserMap.clear()
     inFlightAvailableEmployeesPromise = null // a user's linked employee may have changed
     isLoading.value = false
@@ -92,22 +93,23 @@ export const useUsers = () => {
     endpoint: string,
     options: RequestInit = {}
   ): Promise<ApiResponse<T>> => {
+    const { headers: optionHeaders, ...restOptions } = options
+    const headers: HeadersInit = {
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(optionHeaders || {}),
+    }
     const response = await fetch(`${apiBaseUrl}${endpoint}`, {
+      ...restOptions,
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
-      },
-      ...options,
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
     })
 
-    const data = await response.json()
-
     if (!response.ok) {
+      const data = await response.json().catch(() => ({}))
       throw new Error(data.error || `HTTP ${response.status}`)
     }
 
-    return data
+    return response.json()
   }
 
   const fetchUsers = async (options: {
@@ -118,13 +120,8 @@ export const useUsers = () => {
     isActive?: boolean
   } = {}, force = false) => {
     const key = JSON.stringify(options || {})
-    if (!force && inFlightUsersMap.has(key)) {
-      return inFlightUsersMap.get(key)!
-    }
-
-    const generation = usersGeneration
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(key, force, async (isCurrent) => {
       try {
         const params = new URLSearchParams()
         if (options.page) params.append('page', String(options.page))
@@ -138,8 +135,8 @@ export const useUsers = () => {
 
         const response = await apiRequest<User[]>(endpoint)
 
-        // started before a write: stale, leave the list to the post-write fetch
-        if (generation === usersGeneration && response.success && response.data) {
+        // started before a write or superseded by a newer read: stale
+        if (isCurrent() && response.success && response.data) {
           users.value = response.data
           if (response.pagination) {
             pagination.value = response.pagination
@@ -148,22 +145,16 @@ export const useUsers = () => {
 
         return { success: true, data: users.value }
       } catch (error) {
-        if (generation !== usersGeneration) return { success: false }
+        if (!isCurrent()) return { success: false }
         handleError(error, {
           context: 'useUsers.fetchUsers',
           customMessage: '載入使用者列表失敗',
         })
         return { success: false }
       } finally {
-        if (generation === usersGeneration) {
-          isLoading.value = false
-          inFlightUsersMap.delete(key)
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightUsersMap.set(key, promise)
-    return promise
+    })
   }
 
   const fetchUser = async (id: string, force = false) => {

@@ -104,8 +104,8 @@ let searchTimeout: ReturnType<typeof setTimeout>
 const handleSearch = () => {
   clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
-    currentPage.value = 1
-    loadPayments()
+    if (currentPage.value === 1) loadPayments()
+    else currentPage.value = 1
   }, TIMING.DEBOUNCE)
 }
 
@@ -118,14 +118,18 @@ const loadStats = async () => {
 }
 
 watch([selectedBranch, startDate, endDate], () => {
-  currentPage.value = 1
-  Promise.all([loadPayments(), loadStats()])
+  if (currentPage.value === 1) {
+    Promise.all([loadPayments(), loadStats()])
+  } else {
+    currentPage.value = 1
+    loadStats()
+  }
 })
 
 // type / status narrow the list only; the summary always compares completed income with refunds
 watch([selectedType, selectedStatus], () => {
-  currentPage.value = 1
-  loadPayments()
+  if (currentPage.value === 1) loadPayments()
+  else currentPage.value = 1
 })
 
 watch(currentPage, () => {

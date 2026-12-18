@@ -19,20 +19,23 @@ const {
   isQuotaNearLimit
 } = useTenant()
 
-// 加載租戶信息
-onMounted(async () => {
-  await fetchTenantInfo()
-  await fetchTenantQuota()
-})
-
 // 定期刷新配額信息（每5分鐘）
 const refreshInterval = 5 * 60 * 1000
-onMounted(() => {
-  const interval = setInterval(() => {
+let interval: ReturnType<typeof setInterval> | null = null
+
+// 加載租戶信息並啟動定期刷新
+onMounted(async () => {
+  interval = setInterval(() => {
     fetchTenantQuota()
   }, refreshInterval)
+  await Promise.all([fetchTenantInfo(), fetchTenantQuota()])
+})
 
-  onUnmounted(() => clearInterval(interval))
+onUnmounted(() => {
+  if (interval !== null) {
+    clearInterval(interval)
+    interval = null
+  }
 })
 
 // 獲取配額進度條顏色

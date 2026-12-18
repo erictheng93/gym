@@ -74,18 +74,22 @@ describe('useFetch', () => {
       )
     })
 
-    it('應該設置正確的 headers', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ success: true })
-      })
+    it('應該在 GET 請求省略 Content-Type 以避免多餘 CORS preflight，於有 body 的請求才附帶', async () => {
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) })
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) })
 
       const { apiFetch } = useFetch()
       await apiFetch('/test')
+      await apiFetch('/test', { method: 'POST', body: { ok: true } })
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.any(String),
+      expect(mockFetch.mock.calls[0]![1]).toEqual(
+        expect.objectContaining({ method: 'GET', credentials: 'include' })
+      )
+      expect(mockFetch.mock.calls[0]![1].headers).toBeUndefined()
+      expect(mockFetch.mock.calls[1]![1]).toEqual(
         expect.objectContaining({
+          method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include'
         })

@@ -84,6 +84,8 @@ export const useStudents = () => {
   const detailError = ref('')
   const total = ref(0)
 
+  let fetchStudentsSeq = 0
+
   /**
    * Fetch assigned students
    */
@@ -94,6 +96,7 @@ export const useStudents = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
+    const seq = ++fetchStudentsSeq
     listError.value = ''
     loading.value = true
     const dedupKey = `coach:students:${JSON.stringify(params || {})}`
@@ -105,15 +108,20 @@ export const useStudents = () => {
         })
       )
 
+      if (seq !== fetchStudentsSeq) return
+
       if (response.success) {
-        students.value = response.data
+        students.value = params?.offset && params.offset > 0
+          ? [...students.value, ...response.data]
+          : response.data
         total.value = response.meta.total
       }
     } catch (error) {
+      if (seq !== fetchStudentsSeq) return
       console.error('Failed to fetch students:', error)
       listError.value = loadErrorMessage(error)
     } finally {
-      loading.value = false
+      if (seq === fetchStudentsSeq) loading.value = false
     }
   }
 

@@ -51,6 +51,7 @@ interface HistoryResponse {
 }
 
 const PAGE_SIZE = 20
+let checkInsLoadSeq = 0
 
 export const useCheckIns = () => {
   const sessionFetch = useSessionFetch()
@@ -66,6 +67,7 @@ export const useCheckIns = () => {
   const load = async (nextPage: number, append: boolean) => {
     if (!member.value) return false
 
+    const seq = ++checkInsLoadSeq
     const memberId = member.value.id
     isLoading.value = true
     try {
@@ -74,8 +76,8 @@ export const useCheckIns = () => {
         query: { page: nextPage, limit: PAGE_SIZE }
       })
       if (!response.success) return false
-      // Logged out / switched account while in flight: never cache another member's history
-      if (member.value?.id !== memberId) return false
+      // Logged out / switched account or superseded by a newer request while in flight
+      if (seq !== checkInsLoadSeq || member.value?.id !== memberId) return false
 
       const { checkIns: rows, pagination } = response.data
       checkIns.value = append ? [...checkIns.value, ...rows] : rows
@@ -83,7 +85,7 @@ export const useCheckIns = () => {
       hasMore.value = pagination.page < pagination.totalPages
       return true
     } finally {
-      isLoading.value = false
+      if (seq === checkInsLoadSeq) isLoading.value = false
     }
   }
 

@@ -252,7 +252,7 @@ const checkinBranchId = (member: { branchId?: string | null } | null) =>
   currentEmployee.value?.branch_id || member?.branchId || ''
 
 const performMemberCheckin = async () => {
-  if (!selectedMember.value) return
+  if (isProcessing.value || !selectedMember.value) return
 
   isProcessing.value = true
   errorMessage.value = ''
@@ -317,11 +317,12 @@ const selectEmployee = async (employee: any) => {
 
   // Check today's attendance
   const attendance = await getTodayAttendance(employee.id)
+  if (selectedEmployee.value?.id !== employee.id) return
   todayAttendance.value = attendance
 }
 
 const performStaffCheckIn = async () => {
-  if (!selectedEmployee.value) return
+  if (isProcessing.value || !selectedEmployee.value) return
 
   isProcessing.value = true
   attendanceErrorMessage.value = ''
@@ -397,17 +398,20 @@ const startScanner = async () => {
     isScannerActive.value = true
 
     // Start scanning
+    let isDetecting = false
     scanInterval = setInterval(async () => {
-      if (videoRef.value && barcodeDetector) {
-        try {
-          const barcodes = await barcodeDetector.detect(videoRef.value)
-          if (barcodes.length > 0) {
-            const code = barcodes[0].rawValue
-            handleScannedCode(code)
-          }
-        } catch {
-          // Ignore detection errors
+      if (isDetecting || !videoRef.value || !barcodeDetector) return
+      isDetecting = true
+      try {
+        const barcodes = await barcodeDetector.detect(videoRef.value)
+        if (barcodes.length > 0) {
+          const code = barcodes[0].rawValue
+          handleScannedCode(code)
         }
+      } catch {
+        // Ignore detection errors
+      } finally {
+        isDetecting = false
       }
     }, 200)
   } catch (error) {

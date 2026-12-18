@@ -8,8 +8,7 @@ import { MESSAGES, PAGES } from '~/constants'
 import { useReports } from '~/composables/useReports'
 import type { RevenueReport, MemberGrowthReport, ExpiringContract, MemberActivityReport, RevenueTrendPoint, ExportableReport, ExportFormat } from '~/composables/useReports'
 import { toLocalDateString } from '~/utils/date'
-import { Chart, BarController } from 'chart.js'
-import '~/composables/useCharts' // registers chart.js parts
+import type { Chart as ChartInstance } from 'chart.js'
 import { withAlpha, chartColors, softChartOptions, roundedBar, valueLabels, onThemeChange } from '~/utils/chartTheme'
 
 definePageMeta({
@@ -179,19 +178,38 @@ const deltaText = (v: number) => `${v >= 0 ? '↑' : '↓'} ${Math.abs(v).toFixe
 
 // 營收趨勢 chart sits on the ink card: light labels, last month in accent gradient, others faded
 const trendCanvas = ref<HTMLCanvasElement | null>(null)
-Chart.register(BarController) // useCharts registers elements/scales only
-let trendChart: Chart | null = null
+let chartLoader: Promise<typeof ChartInstance> | null = null
+const getChart = () => {
+  if (!chartLoader) {
+    chartLoader = import('chart.js').then(({ Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip }) => {
+      Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
+      return Chart
+    })
+  }
+  return chartLoader
+}
+let trendChart: ChartInstance | null = null
+let isUnmounted = false
+let renderSeq = 0
 const INK_TEXT = 'rgba(245, 245, 247, 0.62)'
 const wan = (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}萬` : formatNumber(v))
 
-const renderTrend = () => {
+const renderTrend = async () => {
+  const seq = ++renderSeq
+  if (!trendCanvas.value || revenueByMonth.value.length === 0) {
+    trendChart?.destroy()
+    trendChart = null
+    return
+  }
+  const ChartCtor = await getChart()
+  if (isUnmounted || seq !== renderSeq) return
   trendChart?.destroy()
   trendChart = null
   const ctx = trendCanvas.value?.getContext('2d')
   if (!ctx || revenueByMonth.value.length === 0) return
   const c = chartColors()
   const last = revenueByMonth.value.length - 1
-  trendChart = new Chart(ctx, {
+  trendChart = new ChartCtor(ctx, {
     type: 'bar',
     data: {
       labels: revenueByMonth.value.map(m => m.month),
@@ -215,7 +233,10 @@ const renderTrend = () => {
 }
 watch(revenueByMonth, () => nextTick(renderTrend))
 onThemeChange(() => renderTrend())
-onUnmounted(() => trendChart?.destroy())
+onUnmounted(() => {
+  isUnmounted = true
+  trendChart?.destroy()
+})
 
 watch([selectedBranch, selectedPeriod], () => {
   loadReports()

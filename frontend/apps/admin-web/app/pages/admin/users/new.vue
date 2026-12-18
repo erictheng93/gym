@@ -67,6 +67,7 @@ const validate = () => {
 
 // Submit
 const handleSubmit = async () => {
+  if (isLoading.value) return
   if (!validate()) return
 
   const result = await createUser({
@@ -84,11 +85,14 @@ const handleSubmit = async () => {
 // Load available employees
 const loadAvailableEmployees = async () => {
   isLoadingEmployees.value = true
-  const result = await fetchAvailableEmployees()
-  if (result.success && result.data) {
-    availableEmployees.value = result.data
+  try {
+    const result = await fetchAvailableEmployees()
+    if (result.success && result.data) {
+      availableEmployees.value = result.data
+    }
+  } finally {
+    isLoadingEmployees.value = false
   }
-  isLoadingEmployees.value = false
 }
 
 // Auto-fill email from selected employee

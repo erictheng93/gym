@@ -54,6 +54,20 @@ describe('usePlans', () => {
   })
 
   describe('fetchPlans', () => {
+    it('protects the cached selection from an outstanding unfiltered response', async () => {
+      mockFetchInstance.apiFetch
+        .mockResolvedValueOnce({ data: [timePlan] })
+        .mockResolvedValueOnce({ data: [] })
+      const list = usePlans()
+      await list.fetchPlans({ activeOnly: true })
+      const pending = list.fetchPlans({}, true)
+      await list.fetchPlans({ activeOnly: true })
+      await pending
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(2)
+      expect(list.plans.value).toHaveLength(1)
+      expect(list.isLoading.value).toBe(false)
+    })
+
     it('GET /membership-plans and keeps camelCase rows with the price as a number', async () => {
       mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: [timePlan, countPlan] })
       const { fetchPlans, plans, isLoading } = usePlans()

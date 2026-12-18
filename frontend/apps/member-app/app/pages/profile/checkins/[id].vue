@@ -55,14 +55,17 @@ const loadCheckin = async () => {
   isLoading.value = true
   error.value = null
 
-  // The backend only returns the member's own records (404 otherwise).
-  const result = await fetchCheckIn(route.params.id as string)
-  if (!result) {
-    error.value = '無法載入入場記錄'
-  } else {
-    checkin.value = result
+  try {
+    // The backend only returns the member's own records (404 otherwise).
+    const result = await fetchCheckIn(route.params.id as string)
+    if (!result) {
+      error.value = '無法載入入場記錄'
+    } else {
+      checkin.value = result
+    }
+  } finally {
+    isLoading.value = false
   }
-  isLoading.value = false
 }
 
 onMounted(() => {

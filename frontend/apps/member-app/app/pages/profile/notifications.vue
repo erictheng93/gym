@@ -168,86 +168,101 @@ const handlePushUnsubscribe = async () => {
 
 // Handle channel toggle
 const handleChannelToggle = async (channel: 'email' | 'sms') => {
-  if (!preferences.value) return
+  if (!preferences.value || isSaving.value) return
 
   const key = `enable_${channel}` as keyof typeof preferences.value
   const newValue = !preferences.value[key]
 
   isSaving.value = true
-  const success = await togglePreference(key, newValue)
-  isSaving.value = false
+  try {
+    const success = await togglePreference(key, newValue)
 
-  if (success) {
-    addToast({
-      message: `${getChannelLabel(channel)} 通知已${newValue ? '開啟' : '關閉'}`,
-      type: 'success'
-    })
-  } else {
-    addToast({ message: '更新失敗，請稍後再試', type: 'error' })
+    if (success) {
+      addToast({
+        message: `${getChannelLabel(channel)} 通知已${newValue ? '開啟' : '關閉'}`,
+        type: 'success'
+      })
+    } else {
+      addToast({ message: '更新失敗，請稍後再試', type: 'error' })
+    }
+  } finally {
+    isSaving.value = false
   }
 }
 
 // Handle notification type toggle
 const handleTypeToggle = async (key: NotificationTypeKey) => {
-  if (!preferences.value) return
+  if (!preferences.value || isSaving.value) return
 
   const newValue = !preferences.value[key]
 
   isSaving.value = true
-  const toggleSuccess = await togglePreference(key, newValue)
-  isSaving.value = false
+  try {
+    const toggleSuccess = await togglePreference(key, newValue)
 
-  if (toggleSuccess) {
-    addToast({ message: '設定已儲存', type: 'success' })
-  } else {
-    addToast({ message: '更新失敗，請稍後再試', type: 'error' })
+    if (toggleSuccess) {
+      addToast({ message: '設定已儲存', type: 'success' })
+    } else {
+      addToast({ message: '更新失敗，請稍後再試', type: 'error' })
+    }
+  } finally {
+    isSaving.value = false
   }
 }
 
 // Handle quiet hours toggle
 const handleQuietHoursToggle = async () => {
-  if (!preferences.value) return
+  if (!preferences.value || isSaving.value) return
 
   const newValue = !preferences.value.quiet_hours_enabled
 
   isSaving.value = true
-  const success = await togglePreference('quiet_hours_enabled', newValue)
-  isSaving.value = false
+  try {
+    const success = await togglePreference('quiet_hours_enabled', newValue)
 
-  if (success) {
-    addToast({
-      message: `勿擾時段已${newValue ? '開啟' : '關閉'}`,
-      type: 'success'
-    })
+    if (success) {
+      addToast({
+        message: `勿擾時段已${newValue ? '開啟' : '關閉'}`,
+        type: 'success'
+      })
+    }
+  } finally {
+    isSaving.value = false
   }
 }
 
 // Handle quiet hours time update
 const handleQuietHoursUpdate = async () => {
-  if (!preferences.value) return
+  if (!preferences.value || isSaving.value) return
 
   isSaving.value = true
-  const success = await updatePreferences({
-    quiet_hours_start: preferences.value.quiet_hours_start,
-    quiet_hours_end: preferences.value.quiet_hours_end,
-  })
-  isSaving.value = false
+  try {
+    const success = await updatePreferences({
+      quiet_hours_start: preferences.value.quiet_hours_start,
+      quiet_hours_end: preferences.value.quiet_hours_end,
+    })
 
-  if (success) {
-    addToast({ message: '勿擾時段已更新', type: 'success' })
+    if (success) {
+      addToast({ message: '勿擾時段已更新', type: 'success' })
+    }
+  } finally {
+    isSaving.value = false
   }
 }
 
 // Handle SMS fallback toggle
 const handleSmsFallbackToggle = async () => {
-  if (!preferences.value) return
+  if (!preferences.value || isSaving.value) return
 
   isSaving.value = true
-  const success = await togglePreference('sms_fallback_enabled', !preferences.value.sms_fallback_enabled)
-  isSaving.value = false
+  try {
+    const success = await togglePreference('sms_fallback_enabled', !preferences.value.sms_fallback_enabled)
 
-  if (success) {
-    addToast({ message: '備用簡訊設定已更新', type: 'success' })
+    if (success) {
+      addToast({ message: '備用簡訊設定已更新', type: 'success' })
+    }
+  } finally {
+    isSaving.value = false
   }
 }
 

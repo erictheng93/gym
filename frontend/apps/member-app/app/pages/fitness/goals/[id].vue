@@ -48,7 +48,7 @@ const loadGoal = async () => {
 
 // Update progress
 const handleUpdateProgress = async () => {
-  if (!goal.value) return
+  if (!goal.value || isUpdating.value) return
 
   isUpdating.value = true
   try {
@@ -67,7 +67,13 @@ const handleUpdateProgress = async () => {
 
     if (result.success) {
       toast.success('已更新進度')
-      await loadGoal()
+      if (result.data) {
+        goal.value = result.data
+        updateForm.current_value = (result.data.current_value?.value as number)?.toString() || ''
+        updateForm.notes = result.data.notes || ''
+      } else {
+        await loadGoal()
+      }
     } else {
       toast.error(result.message)
     }
@@ -78,7 +84,7 @@ const handleUpdateProgress = async () => {
 
 // Update status
 const handleStatusChange = async (status: GoalStatus) => {
-  if (!goal.value) return
+  if (!goal.value || isUpdating.value) return
 
   isUpdating.value = true
   try {
@@ -87,7 +93,11 @@ const handleStatusChange = async (status: GoalStatus) => {
     if (result.success) {
       const label = GOAL_STATUSES[status]
       toast.success(`目標已標記為「${label}」`)
-      await loadGoal()
+      if (result.data) {
+        goal.value = result.data
+      } else {
+        await loadGoal()
+      }
     } else {
       toast.error(result.message)
     }
@@ -98,7 +108,7 @@ const handleStatusChange = async (status: GoalStatus) => {
 
 // Delete goal
 const handleDelete = async () => {
-  if (!goal.value) return
+  if (!goal.value || isUpdating.value) return
 
   isUpdating.value = true
   try {

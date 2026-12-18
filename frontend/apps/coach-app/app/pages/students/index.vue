@@ -80,7 +80,7 @@
       </div>
     </div>
 
-    <button v-if="students.length > 0 && students.length < total" class="loadmore rise" style="--i: 4" @click="loadMore">
+    <button v-if="students.length > 0 && students.length < total" class="loadmore rise" style="--i: 4" :disabled="loading" @click="loadMore">
       載入更多
       <span>{{ students.length }} / {{ total }}</span>
     </button>
@@ -144,6 +144,7 @@ const loadStudents = async () => {
 }
 
 const loadMore = async () => {
+  if (loading.value) return
   offset.value += limit
   await fetchStudents({
     search: searchQuery.value || undefined,

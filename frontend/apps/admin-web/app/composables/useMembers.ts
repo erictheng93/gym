@@ -76,19 +76,8 @@ export interface MemberListFilters {
 
 type ListResponse = { data?: ApiMember[]; pagination?: { total?: number } }
 
-/** Backend error text when it is a readable message, otherwise the fallback */
-const errorMessage = (error: unknown, fallback: string) => {
-  const message = error instanceof Error ? error.message : ''
-  return message && !message.startsWith('[object') && !message.startsWith('HTTP ') ? message : fallback
-}
-
-const buildQuery = (params: Record<string, string | number | undefined>) => {
-  const query: Record<string, string | number> = {}
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') query[key] = value
-  }
-  return query
-}
+import { apiErrorMessage } from '~/utils/api-error'
+import { compactQuery } from '~/utils/query'
 
 // Only the latest fetchMembers call may write the shared list (#17): typing fast
 // sends several searches, and a slower, older response must not overwrite a newer one.
@@ -117,7 +106,7 @@ export const useMembers = () => {
 
   const listMembers = async (filters: MemberListFilters) => {
     const response = await apiFetch<ApiMember[]>('/members', {
-      params: buildQuery({ ...filters, sortBy: 'dateCreated', sortOrder: 'desc' })
+      params: compactQuery({ ...filters, sortBy: 'dateCreated', sortOrder: 'desc' })
     }) as unknown as ListResponse
     return { rows: response.data || [], total: Number(response.pagination?.total) || 0 }
   }
@@ -201,7 +190,7 @@ export const useMembers = () => {
       } catch (error) {
         handleError(error, {
           context: 'useMembers.getMember',
-          customMessage: errorMessage(error, MESSAGES.ERRORS.MEMBER_FETCH_FAILED)
+          customMessage: apiErrorMessage(error, MESSAGES.ERRORS.MEMBER_FETCH_FAILED)
         })
         return null
       } finally {
@@ -224,7 +213,7 @@ export const useMembers = () => {
     } catch (error) {
       handleError(error, {
         context: 'useMembers.createMember',
-        customMessage: errorMessage(error, MESSAGES.ERRORS.MEMBER_CREATE_FAILED)
+        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.MEMBER_CREATE_FAILED)
       })
       return null
     }
@@ -245,7 +234,7 @@ export const useMembers = () => {
     } catch (error) {
       handleError(error, {
         context: 'useMembers.updateMember',
-        customMessage: errorMessage(error, MESSAGES.ERRORS.MEMBER_UPDATE_FAILED),
+        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.MEMBER_UPDATE_FAILED),
         showToast: options.showToast ?? true
       })
       return null
@@ -272,7 +261,7 @@ export const useMembers = () => {
     } catch (error) {
       handleError(error, {
         context: 'useMembers.deleteMember',
-        customMessage: errorMessage(error, MESSAGES.ERRORS.MEMBER_DELETE_FAILED),
+        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.MEMBER_DELETE_FAILED),
         showToast: options.showToast ?? true
       })
       return false
@@ -284,7 +273,7 @@ export const useMembers = () => {
       const { data } = await apiFetch<ApiCoachAssignment[]>(`/members/${memberId}/coaches`)
       return data || []
     } catch (error) {
-      handleError(error, { context: 'useMembers.fetchMemberCoaches', customMessage: errorMessage(error, '無法載入指派教練') })
+      handleError(error, { context: 'useMembers.fetchMemberCoaches', customMessage: apiErrorMessage(error, '無法載入指派教練') })
       return []
     }
   }
@@ -295,7 +284,7 @@ export const useMembers = () => {
       await apiFetch(`/members/${memberId}/coaches`, { method: 'POST', body: input })
       return true
     } catch (error) {
-      handleError(error, { context: 'useMembers.assignCoach', customMessage: errorMessage(error, '指派教練失敗') })
+      handleError(error, { context: 'useMembers.assignCoach', customMessage: apiErrorMessage(error, '指派教練失敗') })
       return false
     }
   }
@@ -305,7 +294,7 @@ export const useMembers = () => {
       await apiFetch(`/members/${memberId}/coaches/${assignmentId}`, { method: 'DELETE' })
       return true
     } catch (error) {
-      handleError(error, { context: 'useMembers.unassignCoach', customMessage: errorMessage(error, '解除指派失敗') })
+      handleError(error, { context: 'useMembers.unassignCoach', customMessage: apiErrorMessage(error, '解除指派失敗') })
       return false
     }
   }

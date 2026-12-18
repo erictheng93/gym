@@ -49,6 +49,7 @@ const unitSuggestions = computed(() => {
 
 // Submit handler
 const handleSubmit = async () => {
+  if (isSubmitting.value) return
   // Clear errors
   Object.keys(errors).forEach(key => delete errors[key])
 

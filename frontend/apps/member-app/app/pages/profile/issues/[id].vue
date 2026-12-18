@@ -55,7 +55,7 @@ const cancelEdit = () => {
 
 // Save edit
 const saveEdit = async () => {
-  if (!issue.value) return
+  if (!issue.value || isSaving.value) return
 
   if (!editForm.title.trim()) {
     toast.error('請輸入標題')
@@ -77,7 +77,11 @@ const saveEdit = async () => {
     if (result.success) {
       toast.success('已更新')
       isEditing.value = false
-      await loadIssue()
+      if (result.data) {
+        issue.value = { ...issue.value, ...result.data }
+      } else {
+        await loadIssue()
+      }
     } else {
       toast.error(result.message)
     }

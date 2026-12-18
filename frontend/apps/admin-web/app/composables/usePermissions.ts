@@ -33,6 +33,8 @@ const state = reactive<PermissionState>({
 let inFlightPermissionsPromise: Promise<void> | null = null
 // Bumped per fetch; a response from an older (superseded) fetch must not write state
 let permissionsRequestSeq = 0
+// Tracks which user ID the current/last fetch belongs to so N mounted watchers don't fire N forced fetches
+let lastRequestedUserId: string | null = null
 
 export const usePermissions = () => {
   const config = useRuntimeConfig()
@@ -50,10 +52,12 @@ export const usePermissions = () => {
       return
     }
 
-    if (!force && inFlightPermissionsPromise) {
+    const currentUserId = user.value.id
+    if (!force && inFlightPermissionsPromise && lastRequestedUserId === currentUserId) {
       return inFlightPermissionsPromise
     }
 
+    lastRequestedUserId = currentUserId
     const seq = ++permissionsRequestSeq
     inFlightPermissionsPromise = (async () => {
       state.isLoading = true
@@ -64,9 +68,6 @@ export const usePermissions = () => {
         const response = await fetch(`${apiBaseUrl}/api/auth/me/permissions`, {
           method: 'GET',
           credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-          },
         })
 
         if (!response.ok) {
@@ -160,6 +161,7 @@ export const usePermissions = () => {
     state.permissions = null
     state.error = null
     state.employeeStatus = 'unknown'
+    lastRequestedUserId = null
   }
 
   // 自動載入權限（如果還沒載入且有使用者登入）
@@ -169,11 +171,10 @@ export const usePermissions = () => {
     }
   })
 
-  // 監聽使用者變更
+  // 監聽使用者變更（多處掛載時僅對新的 userId 強制刷新，避免重複請求）
   watch(() => user.value?.id, (newUserId) => {
     if (newUserId) {
-      // force: never reuse an in-flight fetch started for the previous user
-      fetchPermissions(true)
+      fetchPermissions(newUserId !== lastRequestedUserId)
     } else {
       clearPermissions()
     }

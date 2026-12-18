@@ -20,8 +20,9 @@
  * console.log(member.value?.full_name)
  */
 
+let checkAuthPromise: Promise<boolean> | null = null
+
 export const useMemberAuth = () => {
-  let checkAuthPromise: Promise<boolean> | null = null
   // Get instances of specialized composables
   const tokens = useAuthTokens()
   const session = useAuthSession()
@@ -56,9 +57,10 @@ export const useMemberAuth = () => {
       } finally {
         // Always clear auth checking state when done
         session.setAuthChecking(false)
-        checkAuthPromise = null
       }
-    })()
+    })().finally(() => {
+      checkAuthPromise = null
+    })
 
     return checkAuthPromise
   }

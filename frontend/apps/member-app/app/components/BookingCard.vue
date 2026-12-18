@@ -1,3 +1,7 @@
+<script lang="ts">
+const bookingWeekdayFormatter = new Intl.DateTimeFormat('zh-TW', { weekday: 'short', timeZone: 'Asia/Taipei' })
+</script>
+
 <script setup lang="ts">
 import type { Booking } from '~/composables/useBookings'
 
@@ -84,7 +88,7 @@ const dateParts = computed(() => {
   return {
     month: `${Number(sessionDate.value.slice(5, 7))}月`,
     day: Number(sessionDate.value.slice(8, 10)),
-    weekday: new Intl.DateTimeFormat('zh-TW', { weekday: 'short', timeZone: 'Asia/Taipei' }).format(d)
+    weekday: bookingWeekdayFormatter.format(d)
   }
 })
 

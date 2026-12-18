@@ -1,3 +1,4 @@
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * useCoupons - 優惠券管理 composable
@@ -97,7 +98,7 @@ interface CouponListResponse {
   pagination?: { total: number; page: number; limit: number; totalPages: number }
 }
 
-const inFlightCouponsMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightSingleCouponMap = new Map<string, Promise<ApiCoupon | null>>()
 // Bumped by every successful coupon write: a list read started before it must not write its result
 let couponsGeneration = 0
@@ -128,7 +129,7 @@ export const useCoupons = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateCouponReads = () => {
     couponsGeneration++
-    inFlightCouponsMap.clear()
+    listRequests.clear()
     inFlightSingleCouponMap.clear()
     isLoading.value = false
   }
@@ -143,25 +144,20 @@ export const useCoupons = () => {
     limit?: number
   }, force = false) => {
     const key = JSON.stringify(options || {})
-    if (!force && inFlightCouponsMap.has(key)) {
-      return inFlightCouponsMap.get(key)
-    }
-
-    const generation = couponsGeneration
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(key, force, async (isCurrent) => {
       const { activeOnly, branchId, page = 1, limit = 20 } = options || {}
 
       try {
         const response = await apiFetch<ApiCoupon[]>('/coupons', {
           params: { activeOnly: activeOnly ? true : undefined, branchId, page, limit }
         }) as unknown as CouponListResponse
-        if (generation !== couponsGeneration) return // started before a write: stale
+        if (!isCurrent()) return // stale
 
         coupons.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? coupons.value.length)
       } catch (error) {
-        if (generation !== couponsGeneration) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'useCoupons.fetchCoupons',
           customMessage: apiErrorMessage(error, '取得優惠券列表失敗')
@@ -169,15 +165,9 @@ export const useCoupons = () => {
         coupons.value = []
         totalCount.value = 0
       } finally {
-        if (generation === couponsGeneration) {
-          isLoading.value = false
-          inFlightCouponsMap.delete(key)
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightCouponsMap.set(key, promise)
-    return promise
+    })
   }
 
   /**

@@ -91,14 +91,17 @@ export function tokenMemberId(token: string | null | undefined): string | null {
   return typeof sub === 'string' ? sub : null
 }
 
-function profileCacheKey(token: string | null | undefined) {
+export function profileCacheKey(token: string | null | undefined) {
   const claims = tokenClaims(token)
   if (typeof claims?.sub !== 'string' || !(claims.exp > Date.now() / 1000)) return null
   return `member:profile:${claims.sub}:${claims.tokenVersion ?? 0}`
 }
 
+export const PROFILE_CACHE_TTL = 24 * 60 * 60 * 1000
+
+let inFlightFetchMemberPromise: Promise<boolean> | null = null
+
 export const useAuthSession = () => {
-  let inFlightFetchMemberPromise: Promise<boolean> | null = null
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const sessionFetch = useSessionFetch()
@@ -152,7 +155,7 @@ export const useAuthSession = () => {
         if (response.success && response.data?.member) {
           const profile = toCurrentMember(response.data)
           member.value = profile
-          if (cacheKey) await setCache(cacheKey, profile, 24 * 60 * 60 * 1000)
+          if (cacheKey) await setCache(cacheKey, profile, PROFILE_CACHE_TTL)
           return true
         } else {
           member.value = null

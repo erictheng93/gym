@@ -48,10 +48,13 @@ const load = async () => {
 }
 
 onMounted(async () => {
-  await load()
+  const [, allEmployees] = await Promise.all([
+    load(),
+    isStoreManager.value ? fetchAllEmployees() : Promise.resolve([])
+  ])
   isLoading.value = false
   if (isStoreManager.value) {
-    coaches.value = (await fetchAllEmployees()).filter(e => e.branchId === classItem.value?.branchId && ['COACH', 'SRCOACH'].includes(e.jobTitle?.code ?? ''))
+    coaches.value = allEmployees.filter(e => e.branchId === classItem.value?.branchId && ['COACH', 'SRCOACH'].includes(e.jobTitle?.code ?? ''))
   }
 })
 
@@ -63,8 +66,7 @@ const editingSlot = ref('')
 const scheduleChanges = ref<ScheduleChanges | null>(null)
 const afterScheduleSave = async (changes: ScheduleChanges) => {
   scheduleChanges.value = changes.kept.length || changes.skipped.length || changes.cancelled.length ? changes : null
-  classItem.value = await getClass(classId.value)
-  sessions.value = await fetchSessions(classId.value, today, endDate.value)
+  await load()
 }
 const emptySlot = () => ({ dayOfWeek: 1, startTime: '09:00', endTime: '10:00', room: '', instructorId: '',
   maxCapacity: null as number | null, validFrom: '', validUntil: '' })

@@ -98,8 +98,8 @@ const loadReviews = async () => {
 
 // Watch filters
 watch([activeTab, selectedType, selectedStatus], () => {
-  currentPage.value = 1
-  loadReviews()
+  if (currentPage.value === 1) loadReviews()
+  else currentPage.value = 1
 })
 
 watch(currentPage, loadReviews)

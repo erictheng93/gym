@@ -72,7 +72,7 @@
       </a>
     </div>
 
-    <button v-if="materials.length > 0 && materials.length < total" class="loadmore" @click="loadMore">
+    <button v-if="materials.length > 0 && materials.length < total" class="loadmore" :disabled="loading" @click="loadMore">
       載入更多<span>{{ materials.length }} / {{ total }}</span>
     </button>
   </main>
@@ -130,7 +130,6 @@ const {
   loading, listError,
   total,
   fetchMaterials,
-  fetchCategories,
   fetchMuscleGroups,
 } = useTeachingMaterials()
 
@@ -182,6 +181,7 @@ const loadMaterials = async () => {
 }
 
 const loadMore = async () => {
+  if (loading.value) return
   offset.value += limit
   await fetchMaterials({
     search: searchQuery.value || undefined,
@@ -210,7 +210,6 @@ onBeforeUnmount(() => {
 onMounted(async () => {
   await Promise.all([
     loadMaterials(),
-    fetchCategories(),
     fetchMuscleGroups(),
   ])
 })

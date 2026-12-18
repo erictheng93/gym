@@ -32,15 +32,50 @@ import { toLocalDateString } from '@gym-nexus/shared/utils'
  * 會員分析頁面 - 使用新的 /api/admin/analytics/* API
  */
 
-import { Chart, registerables } from 'chart.js'
+import type { Chart as ChartInstance } from 'chart.js'
 import { areaFill, chartColors, roundedBar, softChartOptions, valueLabels, withAlpha, onThemeChange } from '~/utils/chartTheme'
 
 definePageMeta({
   middleware: 'auth'
 })
 
-// Register Chart.js components
-Chart.register(...registerables)
+let chartLoader: Promise<typeof ChartInstance> | null = null
+const getChart = () => {
+  if (!chartLoader) {
+    chartLoader = import('chart.js').then(({
+      Chart,
+      LineController,
+      LineElement,
+      PointElement,
+      BarController,
+      BarElement,
+      DoughnutController,
+      ArcElement,
+      CategoryScale,
+      LinearScale,
+      Tooltip,
+      Legend,
+      Filler
+    }) => {
+      Chart.register(
+        LineController,
+        LineElement,
+        PointElement,
+        BarController,
+        BarElement,
+        DoughnutController,
+        ArcElement,
+        CategoryScale,
+        LinearScale,
+        Tooltip,
+        Legend,
+        Filler
+      )
+      return Chart
+    })
+  }
+  return chartLoader
+}
 
 const config = useRuntimeConfig()
 const { formatNumber, formatCurrency } = useCharts()
@@ -76,7 +111,7 @@ const revenueTrendChartRef = ref<HTMLCanvasElement | null>(null)
 const ageDistributionChartRef = ref<HTMLCanvasElement | null>(null)
 
 // Chart instances
-const charts: Record<string, Chart | null> = {}
+const charts: Record<string, ChartInstance | null> = {}
 
 const timeRanges = [
   { value: '7d', label: '7 天' },
@@ -114,7 +149,9 @@ const apiCall = async (endpoint: string) => {
   return response.json()
 }
 
+let analyticsSeq = 0
 const loadAnalytics = async () => {
+  const seq = ++analyticsSeq
   loading.value = true
   error.value = null
   const days = getDays()
@@ -132,6 +169,8 @@ const loadAnalytics = async () => {
       apiCall(`/api/admin/analytics/revenue-breakdown?days=${days}`),
       apiCall(`/api/admin/reports/member-growth?days=${days}`),
     ])
+
+    if (seq !== analyticsSeq) return
 
     if (demographicsResponse.success) {
       const data = demographicsResponse.data
@@ -199,14 +238,17 @@ const loadAnalytics = async () => {
     }
 
   } catch (err: any) {
+    if (seq !== analyticsSeq) return
     error.value = err.message || '載入失敗'
     console.error('Failed to load analytics:', err)
   } finally {
-    loading.value = false
+    if (seq === analyticsSeq) loading.value = false
   }
+  if (seq !== analyticsSeq) return
   // canvases only exist once the loading state is gone (v-else), so draw after the DOM updates
   await nextTick()
-  renderCharts()
+  if (seq !== analyticsSeq) return
+  await renderCharts()
 }
 
 const INK_TEXT = 'rgba(245, 245, 247, 0.62)'
@@ -221,6 +263,7 @@ const paddedRange = (values: number[]) => {
 }
 
 const lineChart = (
+  ChartCtor: typeof ChartInstance,
   canvas: HTMLCanvasElement,
   labels: string[],
   values: number[],
@@ -232,7 +275,7 @@ const lineChart = (
   const range = paddedRange(values)
   const c = chartColors()
   const tick = ink ? INK_TEXT : c.text
-  return new Chart(canvas, {
+  return new ChartCtor(canvas, {
     type: 'line',
     data: {
       labels,
@@ -260,13 +303,20 @@ const lineChart = (
   } as any)
 }
 
-const renderCharts = () => {
+let isUnmounted = false
+let renderSeq = 0
+const renderCharts = async () => {
+  const seq = ++renderSeq
+  const ChartCtor = await getChart()
+  if (isUnmounted || seq !== renderSeq) return
+
   // Destroy existing charts
   Object.values(charts).forEach(chart => chart?.destroy())
   const c = chartColors()
 
   if (memberGrowthChartRef.value && memberGrowthData.value.length > 0) {
     charts.memberGrowth = lineChart(
+      ChartCtor,
       memberGrowthChartRef.value,
       memberGrowthData.value.map(d => formatDate(d.date)),
       memberGrowthData.value.map(d => Number(d.total) || 0),
@@ -278,7 +328,7 @@ const renderCharts = () => {
   }
 
   if (memberStatusChartRef.value && memberStatusList.value.length > 0) {
-    charts.memberStatus = new Chart(memberStatusChartRef.value, {
+    charts.memberStatus = new ChartCtor(memberStatusChartRef.value, {
       type: 'doughnut',
       data: {
         labels: memberStatusList.value.map(d => d.name),
@@ -301,6 +351,7 @@ const renderCharts = () => {
 
   if (revenueTrendChartRef.value && revenueTrendData.value.length > 0) {
     charts.revenueTrend = lineChart(
+      ChartCtor,
       revenueTrendChartRef.value,
       revenueTrendData.value.map(d => d.date),
       revenueTrendData.value.map(d => d.amount),
@@ -313,7 +364,7 @@ const renderCharts = () => {
   if (ageDistributionChartRef.value && ageDistributionData.value.length > 0) {
     const counts = ageDistributionData.value.map(d => parseInt(d.count) || 0)
     const maxIdx = counts.indexOf(Math.max(...counts))
-    charts.ageDistribution = new Chart(ageDistributionChartRef.value, {
+    charts.ageDistribution = new ChartCtor(ageDistributionChartRef.value, {
       type: 'bar',
       data: {
         labels: ageDistributionData.value.map(d => (d.age_group === 'UNKNOWN' ? '未填寫' : d.age_group)),
@@ -415,6 +466,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  isUnmounted = true
   // Cleanup charts
   Object.values(charts).forEach(chart => chart?.destroy())
 })

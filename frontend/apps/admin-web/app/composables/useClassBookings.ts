@@ -53,12 +53,11 @@ export interface BookingStats {
   cancelled: number
 }
 
+import { apiErrorMessage } from '~/utils/api-error'
+
 type ListBody = { data?: ApiBooking[]; meta?: { total?: number } }
 
-const errorMessage = (error: unknown, fallback: string) => {
-  const message = error instanceof Error ? error.message : ''
-  return message && !message.startsWith('[object') && !message.startsWith('HTTP ') ? message : fallback
-}
+let latestListRequest = 0
 
 /** Backend answer when a member has no ACTIVE, in-date contract (offer the manager override) */
 export const NO_VALID_CONTRACT = 'NO_VALID_CONTRACT'
@@ -74,7 +73,6 @@ export const useClassBookings = () => {
   const bookings = useState<ApiBooking[]>('class_bookings', () => [])
   const isLoading = useState('class_bookings_loading', () => false)
   const totalCount = useState('class_bookings_total', () => 0)
-  let latestListRequest = 0
 
   const fetchBookings = async (filters: BookingListFilters = {}) => {
     const request = ++latestListRequest
@@ -119,7 +117,7 @@ export const useClassBookings = () => {
       return { ok: true, data: { message: response.message ?? '預約成功' } }
     } catch (error) {
       const code = (error as { code?: string } | null)?.code
-      return { ok: false, error: errorMessage(error, '預約失敗'), code }
+      return { ok: false, error: apiErrorMessage(error, '預約失敗'), code }
     }
   }
 
@@ -131,7 +129,7 @@ export const useClassBookings = () => {
       await apiFetch(`/bookings/${bookingId}/cancel`, { method: 'POST', body: reason ? { reason } : {} })
       return { ok: true, data: undefined }
     } catch (error) {
-      return { ok: false, error: errorMessage(error, '取消預約失敗') }
+      return { ok: false, error: apiErrorMessage(error, '取消預約失敗') }
     }
   }
 
@@ -141,7 +139,7 @@ export const useClassBookings = () => {
       const response = await apiFetch<{ remainingCounts: number | null }>(`/bookings/${bookingId}/attend`, { method: 'POST', body: { attended } })
       return { ok: true, data: { remainingCounts: response.data?.remainingCounts ?? null } }
     } catch (error) {
-      return { ok: false, error: errorMessage(error, '點名失敗') }
+      return { ok: false, error: apiErrorMessage(error, '點名失敗') }
     }
   }
 

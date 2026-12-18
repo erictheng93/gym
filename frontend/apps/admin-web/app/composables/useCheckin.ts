@@ -106,11 +106,7 @@ export type QrCheckinResult =
   | ({ success: true; member: CheckinMember } & CheckinResult)
   | { success: false; message: string }
 
-/** Backend error text when it is a readable message, otherwise the fallback */
-const errorMessage = (error: unknown, fallback: string) => {
-  const message = error instanceof Error ? error.message : ''
-  return message && !message.startsWith('[object') && !message.startsWith('HTTP ') ? message : fallback
-}
+import { apiErrorMessage } from '~/utils/api-error'
 
 /** YYYY-MM-DD of the local day */
 const localDate = (d = new Date()) =>
@@ -278,7 +274,7 @@ export const useCheckin = () => {
     } catch (error) {
       handleError(error, {
         context: 'useCheckin.performCheckin',
-        customMessage: errorMessage(error, MESSAGES.ERRORS.CHECKIN)
+        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.CHECKIN)
       })
       return null
     }
@@ -381,7 +377,7 @@ export const useCheckin = () => {
     } catch (error) {
       // The page shows the reason next to the scanner (過期 / 無效 / 他館 / 已使用 ...)
       handleError(error, { context: 'useCheckin.verifyQrCheckin', showToast: false })
-      return { success: false, message: errorMessage(error, MESSAGES.ERRORS.CHECKIN) }
+      return { success: false, message: apiErrorMessage(error, MESSAGES.ERRORS.CHECKIN) }
     }
   }
 

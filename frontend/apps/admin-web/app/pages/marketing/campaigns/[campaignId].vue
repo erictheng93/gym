@@ -102,9 +102,10 @@ const cancelEdit = () => {
 
 // Load data
 onMounted(async () => {
-  await fetchCampaign(campaignId.value)
-  resetEditForm()
-  await loadResults()
+  await Promise.all([
+    fetchCampaign(campaignId.value).then(() => resetEditForm()),
+    loadResults()
+  ])
 })
 
 // Save edits
@@ -122,9 +123,10 @@ const saveEdits = async () => {
     if (!result) return
     toast.success('活動更新成功')
     isEditing.value = false
-    await fetchCampaign(campaignId.value)
-    resetEditForm()
-    await loadResults()
+    await Promise.all([
+      fetchCampaign(campaignId.value).then(() => resetEditForm()),
+      loadResults()
+    ])
   } finally {
     isSaving.value = false
   }

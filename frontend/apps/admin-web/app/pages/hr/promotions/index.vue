@@ -82,8 +82,8 @@ const loadPromotions = async () => {
 }
 
 watch([selectedType], () => {
-  currentPage.value = 1
-  loadPromotions()
+  if (currentPage.value === 1) loadPromotions()
+  else currentPage.value = 1
 })
 
 watch(currentPage, loadPromotions)

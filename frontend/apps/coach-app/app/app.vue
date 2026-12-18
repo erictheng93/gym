@@ -8,22 +8,20 @@ const { initTheme } = useCoachTheme()
 // Launch screen state - starts visible, fades out when app is ready
 const isAppReady = ref(false)
 
+let rafId: number | null = null
+
 onMounted(() => {
   // Initialize theme (light by default; dark only when chosen)
   initTheme()
 
-  // Hide launch screen after minimum display time
-  const minDisplayTime = 400
+  rafId = requestAnimationFrame(() => {
+    isAppReady.value = true
+    rafId = null
+  })
+})
 
-  setTimeout(() => {
-    if ('requestIdleCallback' in window) {
-      requestIdleCallback(() => {
-        isAppReady.value = true
-      }, { timeout: 200 })
-    } else {
-      isAppReady.value = true
-    }
-  }, minDisplayTime)
+onUnmounted(() => {
+  if (rafId !== null) window.cancelAnimationFrame(rafId)
 })
 </script>
 

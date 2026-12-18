@@ -67,19 +67,21 @@ watch(() => form.plan_id, () => {
 
 onMounted(async () => {
   isLoading.value = true
-  await Promise.all([
-    loadOptions(),
-    fetchPlans({ activeOnly: true }),
-    fetchBranches(),
-    fetchAllEmployees().then(rows => { salesPeople.value = rows })
-  ])
+  try {
+    await Promise.all([
+      loadOptions(),
+      fetchPlans({ activeOnly: true }),
+      fetchBranches(),
+      fetchAllEmployees().then(rows => { salesPeople.value = rows })
+    ])
 
-  // 預設選擇第一個分店
-  if (branches.value.length > 0 && !form.branch_id) {
-    form.branch_id = branches.value[0]!.id
+    // 預設選擇第一個分店
+    if (branches.value.length > 0 && !form.branch_id) {
+      form.branch_id = branches.value[0]!.id
+    }
+  } finally {
+    isLoading.value = false
   }
-
-  isLoading.value = false
 })
 
 const validateStep = (step: number) => {

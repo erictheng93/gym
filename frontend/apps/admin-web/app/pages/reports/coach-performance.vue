@@ -33,15 +33,20 @@ const report = ref<CoachPerformanceReport | null>(null)
 const selectedCoach = ref<CoachPerformanceData | null>(null)
 const showDetail = ref(false)
 
+let reportSeq = 0
 const loadReport = async () => {
+  const seq = ++reportSeq
   try {
     loading.value = true
     const branchId = selectedBranch.value || undefined
-    report.value = await getCoachPerformanceReport(selectedPeriod.value, undefined, branchId)
+    const result = await getCoachPerformanceReport(selectedPeriod.value, undefined, branchId)
+    if (seq !== reportSeq) return
+    report.value = result
   } catch (error) {
+    if (seq !== reportSeq) return
     console.error('Failed to load coach performance report:', error)
   } finally {
-    loading.value = false
+    if (seq === reportSeq) loading.value = false
   }
 }
 

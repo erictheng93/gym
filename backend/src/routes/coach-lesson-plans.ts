@@ -204,15 +204,16 @@ app.get('/templates', async (c) => {
     conditions.push(eq(lessonPlans.difficulty, difficulty));
   }
 
-  // Get templates and unique categories in parallel
-  const [templatesData, categoriesResult] = await Promise.all([
+  // Use the same visibility and filter conditions for the page and its total.
+  const [templatesData, [countResult], categoriesResult] = await Promise.all([
     db
       .select(TEMPLATE_LIST_SELECT)
       .from(lessonPlans)
       .where(and(...conditions))
-      .orderBy(lessonPlans.templateCategory, lessonPlans.title)
+      .orderBy(lessonPlans.templateCategory, lessonPlans.title, lessonPlans.id)
       .limit(limitNum)
       .offset(offsetNum),
+    db.select(COUNT_SELECT).from(lessonPlans).where(and(...conditions)),
     db
       .selectDistinct(TEMPLATE_CATEGORY_SELECT)
       .from(lessonPlans)
@@ -249,6 +250,7 @@ app.get('/templates', async (c) => {
       created_at: p.createdAt,
     })),
     categories,
+    meta: { total: Number(countResult?.count || 0), limit: limitNum, offset: offsetNum },
   });
 });
 

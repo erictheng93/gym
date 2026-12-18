@@ -18,6 +18,7 @@ export interface FetchOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   body?: unknown
   params?: Record<string, string | number | boolean | undefined>
+  signal?: AbortSignal
 }
 
 /** Thrown by apiFetch for a non-2xx response; `message` is the backend's `error` text */
@@ -42,7 +43,7 @@ export function useFetch(onUnauthorized?: () => void | Promise<void>) {
     endpoint: string,
     options: FetchOptions = {}
   ): Promise<ApiResponse<T>> => {
-    const { method = 'GET', body, params } = options
+    const { method = 'GET', body, params, signal } = options
 
     let url = `${baseUrl}/api${endpoint}`
 
@@ -60,16 +61,17 @@ export function useFetch(onUnauthorized?: () => void | Promise<void>) {
       }
     }
 
+    const hasBody = body !== undefined && method !== 'GET'
     const fetchOptions: RequestInit = {
       method,
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    }
-
-    if (body && method !== 'GET') {
-      fetchOptions.body = JSON.stringify(body)
+      ...(signal ? { signal } : {}),
+      ...(hasBody
+        ? {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+        : {}),
     }
 
     const response = await fetch(url, fetchOptions)

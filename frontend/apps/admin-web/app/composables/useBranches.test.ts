@@ -72,6 +72,20 @@ describe('useBranches', () => {
   })
 
   describe('fetchBranches', () => {
+    it('protects the cached selection from an outstanding unfiltered response', async () => {
+      mockFetchInstance.apiFetch
+        .mockResolvedValueOnce({ data: [makeBranch()] })
+        .mockResolvedValueOnce({ data: [] })
+      const list = useBranches()
+      await list.fetchBranches(false)
+      const pending = list.fetchBranches(true, true)
+      await list.fetchBranches(false)
+      await pending
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(2)
+      expect(list.branches.value).toHaveLength(1)
+      expect(list.isLoading.value).toBe(false)
+    })
+
     const response = { success: true, data: [makeBranch(), archivedBranch] }
 
     it('預設只保留營運中的分店（後端沒有 status 篩選，在前端過濾 archived）', async () => {

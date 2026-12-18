@@ -20,6 +20,7 @@ const success = ref(false)
 const devResetUrl = ref('')
 
 const handleSubmit = async () => {
+  if (isLoading.value) return
   if (!email.value || !email.value.includes('@')) {
     error.value = '請輸入有效的電子郵件地址'
     return
@@ -28,17 +29,19 @@ const handleSubmit = async () => {
   error.value = ''
   isLoading.value = true
 
-  const result = await forgotPassword(email.value)
+  try {
+    const result = await forgotPassword(email.value)
 
-  isLoading.value = false
-
-  if (result.success) {
-    success.value = true
-    if (result.resetUrl) {
-      devResetUrl.value = result.resetUrl
+    if (result.success) {
+      success.value = true
+      if (result.resetUrl) {
+        devResetUrl.value = result.resetUrl
+      }
+    } else {
+      error.value = result.message || '發送失敗，請稍後再試'
     }
-  } else {
-    error.value = result.message || '發送失敗，請稍後再試'
+  } finally {
+    isLoading.value = false
   }
 }
 </script>

@@ -22,6 +22,11 @@ interface TemplatesResponse {
   success: boolean
   data: LessonPlan[]
   categories: string[]
+  meta?: {
+    total: number
+    limit: number
+    offset: number
+  }
 }
 
 interface LessonPlanResponse {
@@ -39,9 +44,15 @@ export const useLessonPlans = () => {
   const templates = ref<LessonPlan[]>([])
   const categories = ref<string[]>([])
   const loading = ref(false)
+  const templatesLoading = ref(false)
   const listError = ref('')
+  const templatesError = ref('')
   const detailError = ref('')
   const total = ref(0)
+  const templatesTotal = ref(0)
+
+  let fetchPlansSeq = 0
+  let fetchTemplatesSeq = 0
 
   /**
    * Fetch lesson plans
@@ -54,26 +65,32 @@ export const useLessonPlans = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
+    const seq = ++fetchPlansSeq
     listError.value = ''
     loading.value = true
     const dedupKey = `coach:lesson-plans:${JSON.stringify(params || {})}`
     try {
-      await deduplicateRequest(dedupKey, async () => {
-        const response = await sessionFetch<LessonPlansResponse>(`${apiUrl}/api/coach/lesson-plans`, {
+      const response = await deduplicateRequest(dedupKey, () =>
+        sessionFetch<LessonPlansResponse>(`${apiUrl}/api/coach/lesson-plans`, {
           headers: getAuthHeader(),
           query: params,
         })
+      )
 
-        if (response.success) {
-          plans.value = response.data
-          total.value = response.meta.total
-        }
-      })
+      if (seq !== fetchPlansSeq) return
+
+      if (response.success) {
+        plans.value = params?.offset && params.offset > 0
+          ? [...plans.value, ...response.data]
+          : response.data
+        total.value = response.meta.total
+      }
     } catch (error) {
+      if (seq !== fetchPlansSeq) return
       console.error('Failed to fetch lesson plans:', error)
       listError.value = loadErrorMessage(error)
     } finally {
-      loading.value = false
+      if (seq === fetchPlansSeq) loading.value = false
     }
   }
 
@@ -86,26 +103,33 @@ export const useLessonPlans = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
-    listError.value = ''
-    loading.value = true
+    const seq = ++fetchTemplatesSeq
+    templatesError.value = ''
+    templatesLoading.value = true
     const dedupKey = `coach:lesson-plan-templates:${JSON.stringify(params || {})}`
     try {
-      await deduplicateRequest(dedupKey, async () => {
-        const response = await sessionFetch<TemplatesResponse>(`${apiUrl}/api/coach/lesson-plans/templates`, {
+      const response = await deduplicateRequest(dedupKey, () =>
+        sessionFetch<TemplatesResponse>(`${apiUrl}/api/coach/lesson-plans/templates`, {
           headers: getAuthHeader(),
           query: params,
         })
+      )
 
-        if (response.success) {
-          templates.value = response.data
-          categories.value = response.categories || []
-        }
-      })
+      if (seq !== fetchTemplatesSeq) return
+
+      if (response.success) {
+        templates.value = params?.offset && params.offset > 0
+          ? [...templates.value, ...response.data]
+          : response.data
+        categories.value = response.categories || []
+        templatesTotal.value = response.meta?.total ?? templates.value.length
+      }
     } catch (error) {
+      if (seq !== fetchTemplatesSeq) return
       console.error('Failed to fetch templates:', error)
-      listError.value = loadErrorMessage(error)
+      templatesError.value = loadErrorMessage(error)
     } finally {
-      loading.value = false
+      if (seq === fetchTemplatesSeq) templatesLoading.value = false
     }
   }
 
@@ -256,9 +280,12 @@ export const useLessonPlans = () => {
     templates,
     categories,
     loading,
+    templatesLoading,
     listError,
+    templatesError,
     detailError,
     total,
+    templatesTotal,
 
     // Actions
     fetchPlans,

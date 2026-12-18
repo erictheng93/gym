@@ -147,6 +147,8 @@ const DIFFICULTY_LABELS: Record<string, string> = {
   'ALL_LEVELS': '不限程度',
 }
 
+let fetchSessionsSeq = 0
+
 export const useClasses = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -169,6 +171,7 @@ export const useClasses = () => {
   }) => {
     const dedupKey = `member:upcomingSessions:${JSON.stringify(options || {})}`
     return deduplicateRequest(dedupKey, async () => {
+      const seq = ++fetchSessionsSeq
       isLoading.value = true
       isOfflineData.value = false
 
@@ -179,8 +182,10 @@ export const useClasses = () => {
         if (!isOnline.value) {
           const cached = await getCache<ClassSession[]>(cacheKey)
           if (cached) {
-            upcomingSessions.value = cached
-            isOfflineData.value = true
+            if (seq === fetchSessionsSeq) {
+              upcomingSessions.value = cached
+              isOfflineData.value = true
+            }
             return cached
           }
           return []
@@ -198,7 +203,9 @@ export const useClasses = () => {
 
         if (!response.success) return []
         const sessions = response.data.sessions.map(toClassSession)
-        upcomingSessions.value = sessions
+        if (seq === fetchSessionsSeq) {
+          upcomingSessions.value = sessions
+        }
         await setCache(cacheKey, sessions, CACHE_TTL)
         return sessions
       } catch (error) {
@@ -206,13 +213,15 @@ export const useClasses = () => {
         // Network error fallback to cache
         const cached = await getCache<ClassSession[]>(cacheKey)
         if (cached) {
-          upcomingSessions.value = cached
-          isOfflineData.value = true
+          if (seq === fetchSessionsSeq) {
+            upcomingSessions.value = cached
+            isOfflineData.value = true
+          }
           return cached
         }
         return []
       } finally {
-        isLoading.value = false
+        if (seq === fetchSessionsSeq) isLoading.value = false
       }
     })
   }

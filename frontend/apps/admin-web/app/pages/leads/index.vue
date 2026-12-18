@@ -124,15 +124,15 @@ let searchTimeout: ReturnType<typeof setTimeout>
 const handleSearch = () => {
   clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
-    currentPage.value = 1
-    loadLeads()
+    if (currentPage.value === 1) loadLeads()
+    else currentPage.value = 1
   }, TIMING.DEBOUNCE)
 }
 
 // Watch filters
 watch([selectedBranch, selectedStatus, selectedAssignee], () => {
-  currentPage.value = 1
-  loadLeads()
+  if (currentPage.value === 1) loadLeads()
+  else currentPage.value = 1
 })
 
 watch(currentPage, () => {

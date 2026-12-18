@@ -55,15 +55,15 @@ let searchTimeout: ReturnType<typeof setTimeout>
 const handleSearch = () => {
   clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
-    currentPage.value = 1
-    loadEmployees()
+    if (currentPage.value === 1) loadEmployees()
+    else currentPage.value = 1
   }, TIMING.DEBOUNCE)
 }
 
 // Watch filters
 watch([selectedBranch, selectedStatus, selectedJobTitle], () => {
-  currentPage.value = 1
-  loadEmployees()
+  if (currentPage.value === 1) loadEmployees()
+  else currentPage.value = 1
 })
 
 watch(currentPage, () => {

@@ -48,7 +48,7 @@
         <p class="sub">目標肌群</p>
         <div class="tg">
           <span v-for="(item, idx) in form.muscle_groups" :key="idx">
-            <input v-model="form.muscle_groups[idx]" type="text" placeholder="例如：股四頭肌" aria-label="目標肌群 {{ idx + 1 }}" />
+            <input v-model="form.muscle_groups[idx]" type="text" placeholder="例如：股四頭肌" :aria-label="`目標肌群 ${idx + 1}`" />
             <button type="button" :aria-label="`刪除目標肌群`" @click="form.muscle_groups.splice(idx, 1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12" /></svg></button>
           </span>
           <button type="button" class="addp" @click="form.muscle_groups.push('')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>新增肌群</button>
@@ -56,7 +56,7 @@
         <p class="sub">所需器材</p>
         <div class="tg">
           <span v-for="(item, idx) in form.equipment" :key="idx">
-            <input v-model="form.equipment[idx]" type="text" placeholder="例如：槓鈴" aria-label="所需器材 {{ idx + 1 }}" />
+            <input v-model="form.equipment[idx]" type="text" placeholder="例如：槓鈴" :aria-label="`所需器材 ${idx + 1}`" />
             <button type="button" :aria-label="`刪除所需器材`" @click="form.equipment.splice(idx, 1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12" /></svg></button>
           </span>
           <button type="button" class="addp" @click="form.equipment.push('')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>新增器材</button>
@@ -148,33 +148,36 @@ const form = ref({
 })
 
 const handleSubmit = async () => {
+  if (submitting.value) return
   submitting.value = true
 
-  const data = {
-    name: form.value.name,
-    type: form.value.type,
-    category: form.value.category || undefined,
-    difficulty: form.value.difficulty || undefined,
-    muscle_groups: form.value.muscle_groups.filter(m => m.trim()),
-    equipment: form.value.equipment.filter(e => e.trim()),
-    description: form.value.description || undefined,
-    instructions: form.value.instructions.filter(i => i.trim()),
-    tips: form.value.tips.filter(t => t.trim()),
-    common_mistakes: form.value.common_mistakes.filter(m => m.trim()),
-    video_url: form.value.video_url || undefined,
-    thumbnail_url: form.value.thumbnail_url || undefined,
+  try {
+    const data = {
+      name: form.value.name,
+      type: form.value.type,
+      category: form.value.category || undefined,
+      difficulty: form.value.difficulty || undefined,
+      muscle_groups: form.value.muscle_groups.filter(m => m.trim()),
+      equipment: form.value.equipment.filter(e => e.trim()),
+      description: form.value.description || undefined,
+      instructions: form.value.instructions.filter(i => i.trim()),
+      tips: form.value.tips.filter(t => t.trim()),
+      common_mistakes: form.value.common_mistakes.filter(m => m.trim()),
+      video_url: form.value.video_url || undefined,
+      thumbnail_url: form.value.thumbnail_url || undefined,
+    }
+
+    const result = await createMaterial(data)
+
+    if (result.success) {
+      success('教學資源已建立')
+      router.push('/library')
+    } else {
+      showError(result.message || '建立失敗')
+    }
+  } finally {
+    submitting.value = false
   }
-
-  const result = await createMaterial(data)
-
-  if (result.success) {
-    success('教學資源已建立')
-    router.push('/library')
-  } else {
-    showError(result.message || '建立失敗')
-  }
-
-  submitting.value = false
 }
 </script>
 

@@ -66,6 +66,11 @@ const pageSize = PAGINATION.DEFAULT_PAGE_SIZE
 
 // Batch selection state
 const selectedIds = ref<string[]>([])
+const hasInactiveSelected = computed(() => {
+  if (selectedIds.value.length === 0) return false
+  const selectedSet = new Set(selectedIds.value)
+  return members.value.some(m => selectedSet.has(m.id) && m.status !== 'ACTIVE')
+})
 
 
 // Modal state
@@ -90,15 +95,15 @@ let searchTimeout: ReturnType<typeof setTimeout>
 const handleSearch = () => {
   clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
-    currentPage.value = 1
-    loadMembers()
+    if (currentPage.value === 1) loadMembers()
+    else currentPage.value = 1
   }, TIMING.DEBOUNCE)
 }
 
 // Watch filters
 watch([selectedBranch, selectedStatus], () => {
-  currentPage.value = 1
-  loadMembers()
+  if (currentPage.value === 1) loadMembers()
+  else currentPage.value = 1
 })
 
 watch(currentPage, () => {
@@ -269,7 +274,7 @@ const getBranchName = (branchId: string | null | undefined) => {
         </span>
         <span class="grp">
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleExport(true)">匯出</button>
-          <button v-if="isStoreManager && members.some(m => selectedIds.includes(m.id) && m.status !== 'ACTIVE')" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
+          <button v-if="isStoreManager && hasInactiveSelected" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('ACTIVE')">設為有效</button>
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('SUSPENDED')">設為停權</button>
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-tinted-gray" @click="handleBatchStatusUpdate('BANNED')">設為封鎖</button>
           <button v-if="isStoreManager" type="button" class="btn btn-small btn-danger" @click="handleBatchDelete">封存</button>

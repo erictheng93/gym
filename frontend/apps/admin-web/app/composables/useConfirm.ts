@@ -26,6 +26,9 @@ const state = ref<ConfirmState>({
 
 export const useConfirm = () => {
   const confirm = (options: ConfirmOptions): Promise<boolean> => {
+    if (state.value.resolve) {
+      state.value.resolve(false)
+    }
     return new Promise((resolve) => {
       state.value = {
         isOpen: true,

@@ -4,7 +4,7 @@
  * (There is no /api/member/profile route; the backend profile routes live at /me.)
  */
 
-import { tokenMemberId, type MemberMeResponse } from './useAuthSession'
+import { PROFILE_CACHE_TTL, profileCacheKey, toCurrentMember, tokenMemberId, type MemberMeResponse } from './useAuthSession'
 
 export interface MemberProfile {
   id: string
@@ -69,9 +69,11 @@ export function toProfileUpdateBody(updates: MemberProfileUpdate): Record<string
 
 export const useMemberProfile = () => {
   const sessionFetch = useSessionFetch()
+  const { setCache } = useOfflineSync()
+  const { accessToken, refreshToken } = useAuthTokens()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
-  const { getAuthHeader } = useMemberAuth()
+  const { getAuthHeader, member: sessionMember } = useMemberAuth()
 
   const profile = useState<MemberProfile | null>('member_profile', () => null)
   const isLoading = useState('member_profile_loading', () => false)
@@ -84,10 +86,16 @@ export const useMemberProfile = () => {
         headers: getAuthHeader(),
       })
       // Logged out or switched account while this was pending: don't show that member's data
-      const { accessToken, refreshToken } = useAuthTokens()
-      const owner = tokenMemberId(refreshToken?.value || accessToken.value)
+      const token = refreshToken?.value || accessToken.value
+      const owner = tokenMemberId(token)
       if (response.success && response.data?.member && response.data.member.id !== owner) return null
       profile.value = response.success && response.data?.member ? toMemberProfile(response.data) : null
+      if (sessionMember && response.success && response.data?.member) {
+        const current = toCurrentMember(response.data)
+        sessionMember.value = current
+        const cacheKey = profileCacheKey(token)
+        if (cacheKey) await setCache(cacheKey, current, PROFILE_CACHE_TTL)
+      }
       return profile.value
     } finally {
       isLoading.value = false

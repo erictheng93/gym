@@ -181,12 +181,15 @@ export function useApi() {
     const requestPromise = executeWithRetry(0)
 
     // 註冊進行中的請求
+    let dedupeTimer: ReturnType<typeof setTimeout> | null = null
     if (dedupe) {
       pendingRequests.set(requestKey, requestPromise)
 
-      // 設定超時清理
-      setTimeout(() => {
-        pendingRequests.delete(requestKey)
+      // 設定超時清理（只清理同一個 promise，避免誤刪後續請求）
+      dedupeTimer = setTimeout(() => {
+        if (pendingRequests.get(requestKey) === requestPromise) {
+          pendingRequests.delete(requestKey)
+        }
       }, dedupeTimeout)
     }
 
@@ -197,7 +200,10 @@ export function useApi() {
       const appError = handleError(error, { context, showToast: showErrorToast, customMessage: errorMessage })
       return { data: null, error: appError, fromCache: false }
     } finally {
-      pendingRequests.delete(requestKey)
+      if (dedupeTimer) clearTimeout(dedupeTimer)
+      if (pendingRequests.get(requestKey) === requestPromise) {
+        pendingRequests.delete(requestKey)
+      }
     }
   }
 
@@ -227,7 +233,7 @@ export function useApi() {
     wait: number = 300
   ) => {
     let timeoutId: ReturnType<typeof setTimeout> | null = null
-    let pendingResolve: ((result: ApiResult<T>) => void) | null = null
+    let pendingResolvers: Array<(result: ApiResult<T>) => void> = []
 
     return (...args: Args): Promise<ApiResult<T>> => {
       return new Promise((resolve) => {
@@ -236,16 +242,19 @@ export function useApi() {
           clearTimeout(timeoutId)
         }
 
-        // 保存 resolve 函數
-        pendingResolve = resolve
+        // 收集所有等待中的 resolver，避免被取代的 Promise 永遠懸空
+        pendingResolvers.push(resolve)
 
         // 設置新的計時器
         timeoutId = setTimeout(async () => {
+          const resolvers = pendingResolvers
+          pendingResolvers = []
+          timeoutId = null
           const result = await request(() => fn(...args), {
             dedupe: false // 防抖請求不需要額外的去重
           })
-          if (pendingResolve === resolve) {
-            resolve(result)
+          for (const res of resolvers) {
+            res(result)
           }
         }, wait)
       })

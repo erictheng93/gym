@@ -44,6 +44,7 @@ const passwordStrength = computed(() => {
 const mismatch = computed(() => !!confirmPassword.value && password.value !== confirmPassword.value)
 
 const handleSubmit = async () => {
+  if (isLoading.value) return
   error.value = ''
 
   // 驗證 token
@@ -80,14 +81,16 @@ const handleSubmit = async () => {
 
   isLoading.value = true
 
-  const result = await resetPassword(token.value, password.value, confirmPassword.value)
+  try {
+    const result = await resetPassword(token.value, password.value, confirmPassword.value)
 
-  isLoading.value = false
-
-  if (result.success) {
-    success.value = true
-  } else {
-    error.value = result.message || '重置失敗，請稍後再試'
+    if (result.success) {
+      success.value = true
+    } else {
+      error.value = result.message || '重置失敗，請稍後再試'
+    }
+  } finally {
+    isLoading.value = false
   }
 }
 </script>

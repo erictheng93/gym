@@ -63,20 +63,23 @@ const passwordErrors = ref<Record<string, string>>({})
 // Load user data
 const loadUser = async () => {
   isLoadingUser.value = true
-  const result = await fetchUser(userId.value)
-  if (result.success && result.data) {
-    user.value = result.data
-    formData.value = {
-      email: result.data.email,
-      role: result.data.role as StaffRole,
-      isActive: result.data.isActive,
-      employeeId: result.data.employeeId
+  try {
+    const result = await fetchUser(userId.value)
+    if (result.success && result.data) {
+      user.value = result.data
+      formData.value = {
+        email: result.data.email,
+        role: result.data.role as StaffRole,
+        isActive: result.data.isActive,
+        employeeId: result.data.employeeId
+      }
+    } else {
+      toast.error('找不到此使用者')
+      router.push('/admin/users')
     }
-  } else {
-    toast.error('找不到此使用者')
-    router.push('/admin/users')
+  } finally {
+    isLoadingUser.value = false
   }
-  isLoadingUser.value = false
 }
 
 // Load available employees
@@ -115,6 +118,7 @@ const validate = () => {
 
 // Submit
 const handleSubmit = async () => {
+  if (isLoading.value) return
   if (!validate()) return
 
   const result = await updateUser(userId.value, {
@@ -167,6 +171,7 @@ const validatePassword = () => {
 }
 
 const handleResetPassword = async () => {
+  if (isLoading.value) return
   if (!validatePassword()) return
 
   const result = await resetPassword(userId.value, newPassword.value)

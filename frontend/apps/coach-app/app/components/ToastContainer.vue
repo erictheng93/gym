@@ -32,17 +32,7 @@
 </template>
 
 <script setup lang="ts">
-interface Toast {
-  id: number
-  type: 'success' | 'error' | 'warning' | 'info'
-  message: string
-}
-
-const toasts = useState<Toast[]>('toasts', () => [])
-
-const removeToast = (id: number) => {
-  toasts.value = toasts.value.filter(t => t.id !== id)
-}
+const { toasts, removeToast } = useToast()
 </script>
 
 <style scoped>

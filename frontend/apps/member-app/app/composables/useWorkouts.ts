@@ -117,6 +117,9 @@ export function toWorkoutStats(s: ApiWorkoutStats): WorkoutStats {
   }
 }
 
+let fetchWorkoutsSeq = 0
+let fetchWorkoutStatsSeq = 0
+
 export const useWorkouts = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -144,6 +147,7 @@ export const useWorkouts = () => {
 
     const dedupKey = `workouts:${member.value.id}:${JSON.stringify(options || {})}`
     return deduplicateRequest(dedupKey, async () => {
+      const seq = ++fetchWorkoutsSeq
       isLoading.value = true
       isOfflineData.value = false
 
@@ -163,15 +167,18 @@ export const useWorkouts = () => {
             else if (rows.has(request.optimisticId)) Object.assign(rows.get(request.optimisticId)!, body)
           }
         }
-        workouts.value = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
-        totalWorkouts.value = total + rows.size - list.length
-        return workouts.value
+        const sorted = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
+        if (seq === fetchWorkoutsSeq) {
+          workouts.value = sorted
+          totalWorkouts.value = total + rows.size - list.length
+        }
+        return sorted
       }
       try {
         // If offline, try cached data
         if (!isOnline.value) {
           const cached = await getCache<Workout[]>(cacheKey)
-          isOfflineData.value = !!cached
+          if (seq === fetchWorkoutsSeq) isOfflineData.value = !!cached
           return showWorkouts(cached ?? [])
         }
 
@@ -194,10 +201,10 @@ export const useWorkouts = () => {
         if (!isRetryableError(error)) return []
         // Try cached data on network error
         const cached = await getCache<Workout[]>(cacheKey)
-        isOfflineData.value = !!cached
+        if (seq === fetchWorkoutsSeq) isOfflineData.value = !!cached
         return showWorkouts(cached ?? [])
       } finally {
-        isLoading.value = false
+        if (seq === fetchWorkoutsSeq) isLoading.value = false
       }
     })
   }
@@ -234,6 +241,7 @@ export const useWorkouts = () => {
 
     const dedupKey = `workout-stats:${member.value.id}:${period}`
     return deduplicateRequest(dedupKey, async () => {
+      const seq = ++fetchWorkoutStatsSeq
       try {
         const response = await sessionFetch<StatsResponse>(
           `${apiUrl}/api/member/workouts/stats?period=${period}`,
@@ -241,9 +249,12 @@ export const useWorkouts = () => {
         )
 
         if (!response.success) return null
-        stats.value = toWorkoutStats(response.data.stats)
-        dailyData.value = response.data.daily
-        return stats.value
+        const mapped = toWorkoutStats(response.data.stats)
+        if (seq === fetchWorkoutStatsSeq) {
+          stats.value = mapped
+          dailyData.value = response.data.daily
+        }
+        return mapped
       } catch {
         return null
       }

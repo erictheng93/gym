@@ -33,9 +33,26 @@ export const useTheme = () => {
     }
   }
 
+  let mediaQuery: MediaQueryList | undefined
+  let onMediaChange: (() => void) | undefined
+  let stopThemeWatch: (() => void) | undefined
+
+  const applyTheme = () => {
+    if (import.meta.server || typeof document === 'undefined') return
+    try {
+      globalThis.localStorage?.setItem(STORAGE_KEYS.THEME, userTheme.value)
+    } catch {
+      // Still apply theme to document even when storage write is blocked
+    }
+    const dark = userTheme.value === 'system'
+      ? systemPrefersDark.value
+      : userTheme.value === 'dark'
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
+  }
+
   // Apply theme to document (client-side only)
   onMounted(() => {
-    const mediaQuery = window.matchMedia?.('(prefers-color-scheme: dark)')
+    mediaQuery = window.matchMedia?.('(prefers-color-scheme: dark)')
     systemPrefersDark.value = mediaQuery?.matches ?? false
 
     if (!restored.value) {
@@ -48,26 +65,13 @@ export const useTheme = () => {
       }
     }
 
-    const applyTheme = () => {
-      try {
-        globalThis.localStorage?.setItem(STORAGE_KEYS.THEME, userTheme.value)
-      } catch {
-        // Still apply theme to document even when storage write is blocked
-      }
-      const dark = userTheme.value === 'system'
-        ? systemPrefersDark.value
-        : userTheme.value === 'dark'
-      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
-    }
-
-    const onMediaChange = () => {
+    onMediaChange = () => {
       systemPrefersDark.value = mediaQuery?.matches ?? false
       applyTheme()
     }
 
     applyTheme()
-
-    watch(userTheme, applyTheme)
+    stopThemeWatch = watch(userTheme, applyTheme)
 
     // Listen for system theme changes (support legacy MediaQueryList.addListener fallback)
     if (typeof mediaQuery?.addEventListener === 'function') {
@@ -75,14 +79,16 @@ export const useTheme = () => {
     } else if (typeof mediaQuery?.addListener === 'function') {
       mediaQuery.addListener(onMediaChange)
     }
+  })
 
-    onUnmounted(() => {
-      if (typeof mediaQuery?.removeEventListener === 'function') {
-        mediaQuery.removeEventListener('change', onMediaChange)
-      } else if (typeof mediaQuery?.removeListener === 'function') {
-        mediaQuery.removeListener(onMediaChange)
-      }
-    })
+  onUnmounted(() => {
+    stopThemeWatch?.()
+    if (!mediaQuery || !onMediaChange) return
+    if (typeof mediaQuery.removeEventListener === 'function') {
+      mediaQuery.removeEventListener('change', onMediaChange)
+    } else if (typeof mediaQuery.removeListener === 'function') {
+      mediaQuery.removeListener(onMediaChange)
+    }
   })
 
   return {

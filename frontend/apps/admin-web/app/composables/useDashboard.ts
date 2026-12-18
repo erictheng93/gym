@@ -194,13 +194,15 @@ export const useDashboard = () => {
    * 帶認證的 fetch 請求 (使用 session cookies)
    */
   const authFetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
+    const { headers: optionHeaders, ...rest } = options
+    const headers: HeadersInit = {
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...optionHeaders
+    }
     return fetch(url, {
-      ...options,
+      ...rest,
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-      }
+      ...(Object.keys(headers).length > 0 ? { headers } : {})
     })
   }
 

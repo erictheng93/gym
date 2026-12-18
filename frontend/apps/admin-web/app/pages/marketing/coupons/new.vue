@@ -59,8 +59,9 @@ const generateCode = () => {
   form.code = code
 }
 
+const planNameById = computed(() => new Map(plans.value.map(p => [p.id, p.name])))
 const selectedPlanNames = computed(() =>
-  (form.applicablePlans || []).map(id => plans.value.find(p => p.id === id)?.name).filter(Boolean).join('、') || '所有方案'
+  (form.applicablePlans || []).map(id => planNameById.value.get(id)).filter(Boolean).join('、') || '所有方案'
 )
 const togglePlan = (id: string, checked: boolean) => {
   form.applicablePlans = checked

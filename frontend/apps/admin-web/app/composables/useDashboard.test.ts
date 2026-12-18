@@ -241,20 +241,14 @@ describe('useDashboard', () => {
       expect(callArgs.credentials).toBe('include')
     })
 
-    it('應該包含 Content-Type header', async () => {
+    it('GET 請求不應附帶 Content-Type header 以避免多餘 CORS preflight', async () => {
       mockFetch.mockResolvedValueOnce(createMockResponse(mockKPIsResponse))
 
       const { fetchKPIs } = useDashboard()
       await fetchKPIs()
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          headers: expect.objectContaining({
-            'Content-Type': 'application/json'
-          })
-        })
-      )
+      const callArgs = mockFetch.mock.calls[0]![1]
+      expect(callArgs.headers?.['Content-Type']).toBeUndefined()
     })
   })
 

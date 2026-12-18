@@ -108,6 +108,8 @@ interface IssuesResponse {
   data: Issue[] | { issues: Issue[] }
 }
 
+let fetchIssuesSeq = 0
+
 export const useIssues = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -133,6 +135,7 @@ export const useIssues = () => {
     const cacheKey = `${CACHE_KEY_ISSUES}:${member.value.id}:${JSON.stringify(options || {})}`
 
     return deduplicateRequest(cacheKey, async () => {
+      const seq = ++fetchIssuesSeq
       isLoading.value = true
       isOfflineData.value = false
 
@@ -141,8 +144,10 @@ export const useIssues = () => {
         if (!isOnline.value) {
           const cached = await getCache<Issue[]>(cacheKey)
           if (cached) {
-            issues.value = cached
-            isOfflineData.value = true
+            if (seq === fetchIssuesSeq) {
+              issues.value = cached
+              isOfflineData.value = true
+            }
             return cached
           }
           return []
@@ -160,7 +165,9 @@ export const useIssues = () => {
 
         const list = response.success ? unwrapIssues(response.data) : []
         if (response.success) {
-          issues.value = list
+          if (seq === fetchIssuesSeq) {
+            issues.value = list
+          }
           await setCache(cacheKey, list, CACHE_TTL)
         }
         return list
@@ -169,13 +176,15 @@ export const useIssues = () => {
         // Try cached data on network error
         const cached = await getCache<Issue[]>(cacheKey)
         if (cached) {
-          issues.value = cached
-          isOfflineData.value = true
+          if (seq === fetchIssuesSeq) {
+            issues.value = cached
+            isOfflineData.value = true
+          }
           return cached
         }
         return []
       } finally {
-        isLoading.value = false
+        if (seq === fetchIssuesSeq) isLoading.value = false
       }
     })
   }
@@ -194,15 +203,7 @@ export const useIssues = () => {
         )
 
         if (!response.success) return null
-        // Contract §4 wraps detail as data.issue in camelCase; older shape is a flat snake_case Issue
-        const raw = ((response.data as unknown as { issue?: Record<string, unknown> }).issue ?? response.data) as Record<string, any>
-        return {
-          ...raw,
-          created_at: raw.created_at ?? raw.createdAt,
-          updated_at: raw.updated_at ?? raw.updatedAt,
-          resolved_at: raw.resolved_at ?? raw.resolvedAt ?? null,
-          assigned_to_name: raw.assigned_to_name ?? raw.assignedTo?.name,
-        } as Issue
+        return unwrapIssue(response.data) ?? null
       } catch {
         return null
       }

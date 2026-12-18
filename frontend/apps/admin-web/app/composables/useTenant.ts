@@ -46,7 +46,9 @@ export const useTenant = () => {
 
   const tenantInfo = useState<TenantInfo | null>('tenant_info', () => null)
   const tenantQuota = useState<TenantQuota | null>('tenant_quota', () => null)
-  const isLoading = useState('tenant_loading', () => false)
+  const isLoadingInfo = useState('tenant_loading_info', () => false)
+  const isLoadingQuota = useState('tenant_loading_quota', () => false)
+  const isLoading = computed(() => isLoadingInfo.value || isLoadingQuota.value)
   const error = useState<string | null>('tenant_error', () => null)
 
   /**
@@ -57,17 +59,14 @@ export const useTenant = () => {
       return inFlightTenantInfoPromise
     }
 
-    inFlightTenantInfoPromise = (async () => {
-      isLoading.value = true
+    const promise = (async () => {
+      isLoadingInfo.value = true
       error.value = null
 
       try {
         const response = await $fetch<{ success: boolean; data: TenantInfo; error?: string }>(
           `${apiBaseUrl}/api/tenant`,
-          {
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-          }
+          { credentials: 'include' }
         )
 
         if (response.success && response.data) {
@@ -78,13 +77,16 @@ export const useTenant = () => {
       } catch (e: any) {
         console.error('[useTenant] Failed to fetch tenant info:', e)
         error.value = e.message || '無法載入租戶資訊'
-      } finally {
-        isLoading.value = false
-        inFlightTenantInfoPromise = null
       }
-    })()
+    })().finally(() => {
+      if (inFlightTenantInfoPromise === promise) {
+        inFlightTenantInfoPromise = null
+        isLoadingInfo.value = false
+      }
+    })
 
-    return inFlightTenantInfoPromise
+    inFlightTenantInfoPromise = promise
+    return promise
   }
 
   /**
@@ -95,17 +97,14 @@ export const useTenant = () => {
       return inFlightTenantQuotaPromise
     }
 
-    inFlightTenantQuotaPromise = (async () => {
-      isLoading.value = true
+    const promise = (async () => {
+      isLoadingQuota.value = true
       error.value = null
 
       try {
         const response = await $fetch<{ success: boolean; data: TenantQuota; error?: string }>(
           `${apiBaseUrl}/api/tenant/quota`,
-          {
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-          }
+          { credentials: 'include' }
         )
 
         if (response.success && response.data) {
@@ -116,13 +115,16 @@ export const useTenant = () => {
       } catch (e: any) {
         console.error('[useTenant] Failed to fetch tenant quota:', e)
         error.value = e.message || '無法載入配額資訊'
-      } finally {
-        isLoading.value = false
-        inFlightTenantQuotaPromise = null
       }
-    })()
+    })().finally(() => {
+      if (inFlightTenantQuotaPromise === promise) {
+        inFlightTenantQuotaPromise = null
+        isLoadingQuota.value = false
+      }
+    })
 
-    return inFlightTenantQuotaPromise
+    inFlightTenantQuotaPromise = promise
+    return promise
   }
 
   /**

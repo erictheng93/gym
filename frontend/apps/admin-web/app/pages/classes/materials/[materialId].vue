@@ -22,20 +22,27 @@ const isLoading = ref(true)
 const busy = ref(false)
 
 onMounted(async () => {
-  material.value = await getMaterial(materialId)
-  isLoading.value = false
+  try {
+    material.value = await getMaterial(materialId)
+  } finally {
+    isLoading.value = false
+  }
 })
 
 const handleSubmit = async ({ type: _type, ...input }: TeachingMaterialInput) => {
+  if (busy.value) return
   busy.value = true
-  // Empty fields are sent as cleared, so removing a value in the form removes it on the server
-  const saved = await updateMaterial(materialId, {
-    ...input, description: input.description ?? '', difficulty: input.difficulty ?? '', video_url: input.video_url ?? null
-  })
-  busy.value = false
-  if (!saved) return
-  toast.success('教材已更新')
-  await navigateTo('/classes/materials')
+  try {
+    // Empty fields are sent as cleared, so removing a value in the form removes it on the server
+    const saved = await updateMaterial(materialId, {
+      ...input, description: input.description ?? '', difficulty: input.difficulty ?? '', video_url: input.video_url ?? null
+    })
+    if (!saved) return
+    toast.success('教材已更新')
+    await navigateTo('/classes/materials')
+  } finally {
+    busy.value = false
+  }
 }
 
 const handleDelete = async () => {

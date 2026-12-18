@@ -214,6 +214,13 @@ describe('useMemberAuth', () => {
   })
 
   describe('checkAuth', () => {
+    it('rechecks after an anonymous visit when a token becomes available', async () => {
+      expect(await useMemberAuth().checkAuth()).toBe(false)
+      cookieStore.set('member_access_token', { value: 'valid-token' })
+      expect(await useMemberAuth().checkAuth()).toBe(true)
+      expect(mockSession.fetchMember).toHaveBeenCalledTimes(1)
+    })
+
     it('should return true if already authenticated', async () => {
       stateStore.set('member', { value: mockMember })
 

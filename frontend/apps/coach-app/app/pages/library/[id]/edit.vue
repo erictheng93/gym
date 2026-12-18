@@ -35,7 +35,7 @@
         <p class="sub">目標肌群</p>
         <div class="tg">
           <span v-for="(item, idx) in form.muscle_groups" :key="idx">
-            <input v-model="form.muscle_groups[idx]" type="text" placeholder="例如：股四頭肌" aria-label="目標肌群 {{ idx + 1 }}" />
+            <input v-model="form.muscle_groups[idx]" type="text" placeholder="例如：股四頭肌" :aria-label="`目標肌群 ${idx + 1}`" />
             <button type="button" :aria-label="`刪除目標肌群`" @click="form.muscle_groups.splice(idx, 1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12" /></svg></button>
           </span>
           <button type="button" class="addp" @click="form.muscle_groups.push('')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>新增肌群</button>
@@ -43,7 +43,7 @@
         <p class="sub">所需器材</p>
         <div class="tg">
           <span v-for="(item, idx) in form.equipment" :key="idx">
-            <input v-model="form.equipment[idx]" type="text" placeholder="例如：槓鈴" aria-label="所需器材 {{ idx + 1 }}" />
+            <input v-model="form.equipment[idx]" type="text" placeholder="例如：槓鈴" :aria-label="`所需器材 ${idx + 1}`" />
             <button type="button" :aria-label="`刪除所需器材`" @click="form.equipment.splice(idx, 1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12" /></svg></button>
           </span>
           <button type="button" class="addp" @click="form.equipment.push('')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>新增器材</button>
@@ -102,7 +102,7 @@
       <section class="danger">
         <h2 class="form-section__title danger__title">危險區</h2>
         <p>刪除後無法復原，其他教練也將無法再使用此資源。</p>
-        <button type="button" class="btn btn-danger btn-xl btn-block" @click="handleDelete">刪除資源</button>
+        <button type="button" class="btn btn-danger btn-xl btn-block" :disabled="submitting" @click="handleDelete">刪除資源</button>
       </section>
       <div class="form-actions">
         <button type="button" class="btn btn-tinted-gray btn-xl" @click="router.back()">取消</button>
@@ -146,9 +146,11 @@ const form = ref({
 })
 
 const handleSubmit = async () => {
+  if (submitting.value) return
   submitting.value = true
 
-  const data = {
+  try {
+    const data = {
     name: form.value.name,
     category: form.value.category || undefined,
     difficulty: form.value.difficulty || undefined,
@@ -170,44 +172,53 @@ const handleSubmit = async () => {
   } else {
     showError(result.message || '更新失敗')
   }
-
-  submitting.value = false
+  } finally {
+    submitting.value = false
+  }
 }
 
 const handleDelete = async () => {
+  if (submitting.value) return
   if (!confirm('確定要刪除此教學資源嗎？')) return
 
-  const result = await deleteMaterial(route.params.id as string)
+  submitting.value = true
+  try {
+    const result = await deleteMaterial(route.params.id as string)
 
-  if (result.success) {
-    success('教學資源已刪除')
-    router.push('/library')
-  } else {
-    showError(result.message || '刪除失敗')
+    if (result.success) {
+      success('教學資源已刪除')
+      router.push('/library')
+    } else {
+      showError(result.message || '刪除失敗')
+    }
+  } finally {
+    submitting.value = false
   }
 }
 
 onMounted(async () => {
   loading.value = true
-  material.value = await getMaterial(route.params.id as string)
+  try {
+    material.value = await getMaterial(route.params.id as string)
 
-  if (material.value) {
-    form.value = {
-      name: material.value.name,
-      category: material.value.category || '',
-      difficulty: material.value.difficulty || '',
-      muscle_groups: [...(material.value.muscle_groups || [])],
-      equipment: [...(material.value.equipment || [])],
-      description: material.value.description || '',
-      instructions: [...(material.value.instructions || [])],
-      tips: [...(material.value.tips || [])],
-      common_mistakes: [...(material.value.common_mistakes || [])],
-      video_url: material.value.video_url || '',
-      thumbnail_url: material.value.thumbnail_url || '',
+    if (material.value) {
+      form.value = {
+        name: material.value.name,
+        category: material.value.category || '',
+        difficulty: material.value.difficulty || '',
+        muscle_groups: [...(material.value.muscle_groups || [])],
+        equipment: [...(material.value.equipment || [])],
+        description: material.value.description || '',
+        instructions: [...(material.value.instructions || [])],
+        tips: [...(material.value.tips || [])],
+        common_mistakes: [...(material.value.common_mistakes || [])],
+        video_url: material.value.video_url || '',
+        thumbnail_url: material.value.thumbnail_url || '',
+      }
     }
+  } finally {
+    loading.value = false
   }
-
-  loading.value = false
 })
 </script>
 

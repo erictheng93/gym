@@ -33,6 +33,26 @@ const contract = {
 }
 
 describe('useMemberContracts', () => {
+  it('refreshes credits after attendance even when an older read finishes last', async () => {
+    const response = (remainingCounts: number) => ({
+      success: true,
+      data: { contracts: [{ ...contract, remainingCounts }], pagination: { totalPages: 1 } },
+    })
+    let finish!: (result: unknown) => void
+    mockFetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce(response(1))
+    const session = useMemberContracts()
+    const stale = session.fetchContracts()
+    const fresh = session.fetchContracts(true)
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+    await fresh
+    finish(response(2))
+    await stale
+    await session.fetchContracts()
+    expect(session.contracts.value[0]?.remainingCounts).toBe(1)
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     stateStore.clear()

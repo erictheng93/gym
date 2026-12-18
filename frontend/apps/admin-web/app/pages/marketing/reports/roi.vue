@@ -5,15 +5,24 @@
  * 資料來源：GET /api/campaigns/roi-report（BACKEND-CONTRACT §1）。
  * 呼叫失敗（尚未提供）或沒有活動時顯示「尚未開放」空狀態。
  */
-import {
-  Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend
-} from 'chart.js'
+import type { Chart as ChartInstance } from 'chart.js'
 import { useFetch } from '~/composables/core/useFetch'
 import { MESSAGES } from '~/constants'
 import { chartColors, withAlpha, roundedBar, softChartOptions, onThemeChange } from '~/utils/chartTheme'
 import { toLocalDateString, formatCurrency } from '@gym-nexus/shared/utils'
 
-Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
+let chartLoader: Promise<typeof ChartInstance> | null = null
+const getChart = () => {
+  if (!chartLoader) {
+    chartLoader = import('chart.js').then(({
+      Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend
+    }) => {
+      Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend)
+      return Chart
+    })
+  }
+  return chartLoader
+}
 
 definePageMeta({
   middleware: 'auth'
@@ -49,7 +58,9 @@ const branchId = ref('')
 const campaigns = computed(() => report.value?.campaigns ?? [])
 const summary = computed(() => report.value?.summary ?? {})
 
+let loadSeq = 0
 const load = async () => {
+  const seq = ++loadSeq
   isLoading.value = true
   failed.value = false
   const from = range.value === 'all' ? undefined : toLocalDateString(new Date(Date.now() - Number(range.value) * 86400000))
@@ -57,12 +68,14 @@ const load = async () => {
     const res = await apiFetch<RoiReport>('/campaigns/roi-report', {
       params: { from, to: range.value === 'all' ? undefined : toLocalDateString(), branchId: branchId.value || undefined }
     })
+    if (seq !== loadSeq) return
     report.value = res.data ?? null
   } catch {
+    if (seq !== loadSeq) return
     report.value = null
     failed.value = true
   } finally {
-    isLoading.value = false
+    if (seq === loadSeq) isLoading.value = false
   }
 }
 
@@ -74,15 +87,24 @@ const pct = (r?: number | null, digits = 0) => r == null ? '—' : `${(r * 100).
 
 // Chart: cost vs revenue for the top campaigns
 const canvas = ref<HTMLCanvasElement | null>(null)
-let chart: Chart | null = null
+let chart: ChartInstance | null = null
+let isUnmounted = false
+let renderSeq = 0
 
-const renderChart = () => {
+const renderChart = async () => {
+  const seq = ++renderSeq
+  if (!canvas.value || !campaigns.value.length) {
+    chart?.destroy()
+    chart = null
+    return
+  }
+  const ChartCtor = await getChart()
+  if (isUnmounted || seq !== renderSeq || !canvas.value) return
   chart?.destroy()
   chart = null
-  if (!canvas.value || !campaigns.value.length) return
   const c = chartColors()
   const top = campaigns.value.slice(0, 8)
-  chart = new Chart(canvas.value, {
+  chart = new ChartCtor(canvas.value, {
     type: 'bar',
     data: {
       labels: top.map(x => x.name),
@@ -100,7 +122,10 @@ const renderChart = () => {
 
 watch(report, () => nextTick(renderChart))
 onThemeChange(() => renderChart())
-onBeforeUnmount(() => chart?.destroy())
+onBeforeUnmount(() => {
+  isUnmounted = true
+  chart?.destroy()
+})
 </script>
 
 <template>

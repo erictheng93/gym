@@ -44,7 +44,7 @@ definePageMeta({
   middleware: 'auth'
 })
 
-const { member, logout, fetchMember } = useMemberAuth()
+const { member, logout } = useMemberAuth()
 const toast = useToast()
 const { handleError } = useApiError()
 const profileForm = useFormValidation(updateProfileSchema)
@@ -134,8 +134,8 @@ const saveEdit = async () => {
     isEditing.value = false
     profileForm.clearErrors()
 
-    // 重新載入資料
-    await Promise.all([fetchMember(), loadMemberDetail()])
+    // 重新載入資料（單次 GET /api/member/me 同時同步 profile 與 session member）
+    await loadMemberDetail()
   } catch (error) {
     handleError(error, { fallbackMessage: '更新資料失敗' })
   } finally {
@@ -236,18 +236,20 @@ const handleTouchMove = (e: TouchEvent) => {
 const handleTouchEnd = async () => {
   if (!isPulling.value) return
 
-  if (pullDistance.value >= PULL_THRESHOLD) {
-    isRefreshing.value = true
-    await handleRefresh()
+  try {
+    if (pullDistance.value >= PULL_THRESHOLD) {
+      isRefreshing.value = true
+      await handleRefresh()
+    }
+  } finally {
+    isPulling.value = false
+    pullDistance.value = 0
+    isRefreshing.value = false
   }
-
-  isPulling.value = false
-  pullDistance.value = 0
-  isRefreshing.value = false
 }
 
 const handleRefresh = async () => {
-  await Promise.all([fetchMember(), loadMemberDetail()])
+  await loadMemberDetail()
   toast.success('資料已更新')
 }
 

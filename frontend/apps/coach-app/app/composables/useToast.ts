@@ -9,23 +9,31 @@ interface Toast {
 }
 
 let toastId = 0
+const toastTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
 export const useToast = () => {
   const toasts = useState<Toast[]>('toasts', () => [])
+
+  const removeToast = (id: number) => {
+    const timer = toastTimers.get(id)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      toastTimers.delete(id)
+    }
+    toasts.value = toasts.value.filter(t => t.id !== id)
+  }
 
   const addToast = (type: Toast['type'], message: string, duration = 3000) => {
     const id = ++toastId
     toasts.value.push({ id, type, message })
 
     if (duration > 0) {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        toastTimers.delete(id)
         removeToast(id)
       }, duration)
+      toastTimers.set(id, timer)
     }
-  }
-
-  const removeToast = (id: number) => {
-    toasts.value = toasts.value.filter(t => t.id !== id)
   }
 
   const success = (message: string, duration?: number) => addToast('success', message, duration)
