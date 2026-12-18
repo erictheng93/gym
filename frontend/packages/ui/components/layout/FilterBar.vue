@@ -87,6 +87,7 @@ withDefaults(defineProps<Props>(), {
 @media (max-width: 1024px) {
   .filter-bar {
     flex-direction: column;
+    flex-wrap: nowrap; /* a wrapping column sizes each child to its content, wider than a phone */
     align-items: stretch;
   }
 

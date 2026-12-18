@@ -368,7 +368,7 @@ const columns = [
 .stats { margin-bottom: var(--space-md); }
 .toolbar-card { padding: 16px 0 0; margin-bottom: var(--space-md); }
 .pnet { padding: 24px; }
-.pnet .display-number { font-size: 64px; }
+.pnet .display-number { font-size: clamp(36px, 11vw, 64px); } /* a seven-figure total must fit a phone card */
 .pnet .negative { color: var(--color-error); }
 .pnet__row { display: flex; gap: 36px; margin-top: 22px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
 .pnet__row div { display: flex; flex-direction: column; gap: 2px; }
@@ -379,8 +379,8 @@ const columns = [
 .search-wide { flex: 1; max-width: 340px; }
 .tb2 { display: flex; align-items: center; gap: 12px; padding: 0 20px 16px; flex-wrap: wrap; }
 .spacer { flex: 1; }
-.dates { display: flex; align-items: center; gap: 8px; }
-.dates .input { width: 150px; height: 40px; border-radius: 99px; padding: 0 14px; font-size: 14px; }
+.dates { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.dates .input { width: 150px; min-width: 0; flex-shrink: 1; height: 40px; border-radius: 99px; padding: 0 14px; font-size: 14px; }
 .sep { color: var(--color-text-tertiary); }
 .sm-sel { width: auto; height: 40px; border-radius: 99px; font-size: 14px; min-width: 128px; }
 .date-cell { color: var(--color-text-secondary); }

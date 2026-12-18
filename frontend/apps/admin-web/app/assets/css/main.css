@@ -228,6 +228,12 @@ h1, h2, h3, h4 { font-family: var(--font-display); margin: 0; color: var(--color
 .page-header__title { font-size: var(--fs-large-title); line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; }
 .page-header__subtitle { margin-top: 4px; font-size: var(--fs-body); color: var(--color-text-secondary); }
 .page-header__actions { display: flex; gap: var(--space-sm); flex-shrink: 0; }
+/* Phone: title above its actions, a row would squeeze the title to one character per line */
+@media (max-width: 767px) {
+  .page-header { flex-direction: column; align-items: stretch; }
+  .page-header__actions { flex-wrap: wrap; }
+  .table-toolbar { flex-wrap: wrap; }
+}
 .section-header { display: flex; align-items: baseline; justify-content: space-between; margin: var(--space-lg) 0 12px; }
 .section-header h2 { font-size: var(--fs-title-2); font-weight: 600; }
 .section-header a:not(.btn) { font-size: var(--fs-callout); color: var(--color-accent); text-decoration: none; font-weight: 500; }

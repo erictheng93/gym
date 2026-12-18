@@ -320,8 +320,8 @@ const handleExport = async (selected = false) => {
   color: var(--color-error-ink);
 }
 
-.contracts-filter { flex-wrap: wrap; }
-.contracts-filter :deep(.search-wrapper) { min-width: 260px; }
+@media (min-width: 1025px) { .contracts-filter { flex-wrap: wrap; } } /* below that FilterBar stacks its children */
+.contracts-filter :deep(.search-wrapper) { min-width: min(260px, 100%); }
 .status-chips {
   flex: 1 0 100%;
   order: 3;

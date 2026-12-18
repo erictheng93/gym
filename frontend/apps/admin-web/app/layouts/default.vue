@@ -323,6 +323,10 @@ onMounted(() => window.addEventListener('keydown', onGlobalKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
 watch(() => route.path, closeJump)
 
+// Phone: the sidebar is a drawer behind the menu button
+const navOpen = ref(false)
+watch(() => route.path, () => { navOpen.value = false })
+
 // Track if component is mounted (for SSR hydration safety)
 const isMounted = ref(false)
 onMounted(() => {
@@ -352,7 +356,8 @@ const userEmail = computed(() => {
 
 <template>
   <div class="app-layout">
-    <aside class="sb">
+    <div v-if="navOpen" class="scrim sb-scrim" @click="navOpen = false" />
+    <aside id="app-sidebar" class="sb" :class="{ 'is-open': navOpen }" @keydown.esc="navOpen = false">
       <div class="sb__brand">
         <svg width="36" height="36" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <rect width="48" height="48" rx="12" fill="url(#logo-gradient-sidebar)" />
@@ -443,6 +448,9 @@ const userEmail = computed(() => {
 
     <div class="main">
       <div class="top">
+        <button class="icon-btn nav-toggle" type="button" aria-label="主選單" aria-controls="app-sidebar" :aria-expanded="navOpen" @click="navOpen = !navOpen">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
         <nav class="crumb" aria-label="目前位置">
           <template v-for="(crumb, i) in breadcrumb" :key="crumb">
             <svg v-if="i > 0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -597,18 +605,32 @@ const userEmail = computed(() => {
 .jump-opt.is-sel { background: var(--color-accent-light); color: var(--color-accent-pressed); }
 .jump-empty { padding: 20px; text-align: center; color: var(--color-text-secondary); font-size: 14px; }
 
-/* Collapsed icon rail */
-@media (max-width: 1024px) {
+/* Tablet: collapsed icon rail */
+@media (min-width: 768px) and (max-width: 1024px) {
   .sb { width: 68px; padding: 12px 8px; }
   .sb__brand { justify-content: center; padding: 6px 0 14px; }
-  .sb__brand-text, .sb__label, .sb__group, .sb__chev, .sb__panel, .sb__user-text, .sb__logout { display: none; }
+  .sb__brand-text, .sb__label, .sb__group, .sb__chev, .sb__panel, .sb__user-text { display: none; }
   .sb__item { justify-content: center; padding: 0; }
   .sb__foot { padding: 8px; align-items: center; }
   .sb__user { justify-content: center; }
-  .sb__row { justify-content: center; }
+  .sb__row { flex-direction: column; align-items: center; }
+  .sb__logout { flex: none; width: 44px; height: 36px; padding: 0; font-size: 12px; } /* signing out must stay reachable on the rail */
   .main { margin-left: 92px; }
+}
+@media (max-width: 1024px) {
   .top { padding: 0 20px; }
   .jump { width: 44px; padding: 0; justify-content: center; }
   .jump__text, .jump kbd { display: none; }
+}
+
+/* Phone: the full sidebar slides in as a drawer, the page keeps the whole width */
+.nav-toggle, .sb-scrim { display: none; }
+@media (max-width: 767px) {
+  .nav-toggle { display: grid; flex: none; margin-left: -6px; }
+  .sb-scrim { display: block; z-index: 49; }
+  .sb { visibility: hidden; transform: translateX(calc(-100% - 16px)); transition: transform var(--duration-normal, 250ms) var(--ease-out, ease-out), visibility 0s linear var(--duration-normal, 250ms); }
+  .sb.is-open { visibility: visible; transform: none; transition-delay: 0s; }
+  .main { margin-left: 0; }
+  .top { padding: 0 16px; gap: 10px; }
 }
 </style>
