@@ -381,6 +381,28 @@ it('decision 94: claws back a refund at the rate paid even after a rate increase
   expect(await generate(last)).toMatchObject({ commission: '0.00', commissionCarry: '20.00' });
 });
 
+it('uses the posting slip cutoff for a receipt backdated into a closed month', async () => {
+  await configure(before + '-15');
+  await db.insert(salaryRecords).values({ ...oldSlip, period: before, status: 'PAID', commissionStartDate: before + '-15' });
+  await setStart(before + '-01');
+  await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(before + '-10') });
+  const slip = await generate(first);
+  expect(slip.commission).toBe('50.00');
+  expect((await approve(slip.id)).status).toBe(200);
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '400', paymentDate: at(last + '-02') });
+  expect((await generate(last)).commissionCarry).toBe('20.00');
+});
+
+it('claws back from the open slip that pays a receipt backdated into a closed month', async () => {
+  await configure(before + '-15');
+  await db.insert(salaryRecords).values({ ...oldSlip, period: before, status: 'PAID', commissionStartDate: before + '-15' });
+  await setStart(before + '-01');
+  await db.insert(payments).values({ ...payment, amount: '1000', paymentDate: at(before + '-10') });
+  expect((await generate(first)).commission).toBe('50.00');
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '400', paymentDate: at(first + '-20') });
+  expect((await generate(first)).commission).toBe('30.00');
+});
+
 it('decision 94: blocks later approval until the aged-out receipt is settled', async () => {
   await agedReceipt();
   const res = await approve((await generate(last)).id);

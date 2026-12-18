@@ -26,7 +26,7 @@ export async function applyDuePromotions(employeeId?: string) {
         .innerJoin(employees, eq(employees.id, promotionRecords.employeeId))
         .innerJoin(branches, eq(branches.id, employees.branchId))
         .where(and(eq(promotionRecords.id, id), due()))
-        .for('update', { of: promotionRecords });
+        .for('update', { of: [promotionRecords, employees] });
       if (!record) return;
       if (!record.sameTenant) console.warn('[Promotions] Record crosses tenants; marked applied without changes', id);
       else if (record.status !== 'RESIGNED') {

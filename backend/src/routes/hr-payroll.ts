@@ -389,12 +389,16 @@ function voidedFrom(tenantId: string) {
       and a.new_values->>'status'='VOIDED' order by a.created_at desc limit 1)`;
 }
 
-/** Claw-back cutoff: the start date of the closed slip that paid the receipt (own month first), else `startDate` */
+/**
+ * Claw-back cutoff: the start date of the closed slip that paid the receipt, else `startDate`.
+ * The paying slip is the posting month's; an open one has not frozen a date yet. The month the money came in only
+ * stands in when the posting month is unknown.
+ */
 function clawbackCutoff(tenantId: string, paidOn: SQL, rated: SQL, startDate: SQL) {
   const paidMonth = sql`to_char(${paidOn} at time zone 'Asia/Taipei','YYYY-MM')`;
   return sql`(coalesce((select s.commission_start_date from salary_records s where s.employee_id=employees.id
-    and s.tenant_id=${tenantId} and s.status in ('APPROVED','PAID') and s.period in (${paidMonth}, ${rated})
-    order by s.period=${paidMonth} desc limit 1), ${startDate})::timestamp at time zone 'Asia/Taipei')`;
+    and s.tenant_id=${tenantId} and s.status in ('APPROVED','PAID') and s.period=coalesce(${rated}, ${paidMonth})),
+    ${startDate})::timestamp at time zone 'Asia/Taipei')`;
 }
 
 /** Commission posted to `period` for the employee: a receipt (while the rate is set), a void or a claw-back */

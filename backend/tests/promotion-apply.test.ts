@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, auditLogs, branches, employees, jobTitles, promotionRecords } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { runAsSystem } from '../src/services/audit-context.js';
@@ -84,6 +84,24 @@ describe('future-dated promotions (decision 96)', () => {
     await db.update(employees).set({ status: 'RESIGNED' }).where(eq(employees.id, target));
     const [row] = await db.insert(promotionRecords).values({ ...base(), effectiveDate: today, newBaseSalary: '50000' }).returning();
     expect(await apply(target)).toBe(1);
+    expect((await read()).basicSalary).toBe('30000.00');
+    expect((await record(row.id)).appliedAt).not.toBeNull();
+  });
+
+  it('skips a resignation committed while the promotion waits for the employee', async () => {
+    const [row] = await db.insert(promotionRecords).values({ ...base(), effectiveDate: today, newBaseSalary: '50000' }).returning();
+    let applying!: Promise<number>;
+    await db.transaction(async tx => {
+      const [holder] = await tx.update(employees).set({ status: 'RESIGNED' }).where(eq(employees.id, target))
+        .returning({ pid: sql<number>`pg_backend_pid()` });
+      applying = apply(target);
+      await vi.waitFor(async () => {
+        const [waiter] = await db.execute(sql`select pid from pg_locks
+          where not granted and ${holder.pid}::int = any(pg_blocking_pids(pid))`);
+        expect(waiter).toBeDefined();
+      }, { timeout: 5000 });
+    });
+    expect(await applying).toBe(1);
     expect((await read()).basicSalary).toBe('30000.00');
     expect((await record(row.id)).appliedAt).not.toBeNull();
   });
