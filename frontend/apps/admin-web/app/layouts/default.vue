@@ -537,7 +537,8 @@ const userEmail = computed(() => {
 }
 .sb__brand { display: flex; align-items: center; gap: 12px; padding: 6px 10px 16px; }
 .sb__brand b { display: block; font-size: 17px; font-weight: 700; line-height: 1.2; }
-.sb__brand small { display: block; font-size: 12px; color: var(--color-text-secondary); line-height: 1.3; }
+/* the role reads as a tag, it is what tells the three apps apart */
+.sb__brand small { display: inline-block; align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: var(--radius-full); font-size: 11px; font-weight: 600; line-height: 1.5; background: var(--color-accent-light); color: var(--color-accent-ink); }
 .sb__nav { flex: 1; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; scrollbar-width: none; }
 .sb__nav::-webkit-scrollbar { display: none; }
 .sb__group { margin: 14px 12px 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--color-text-secondary); }

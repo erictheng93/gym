@@ -297,7 +297,8 @@ const isActive = (path: string, current: string) => path === '/' ? current === '
   }
   .sidebar-brand { display: flex; flex-direction: column; line-height: 1.25; }
   .sidebar-brand b { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
-  .sidebar-brand small { font-size: 12px; color: var(--color-text-secondary); }
+  /* the role reads as a tag, it is what tells the three apps apart */
+  .sidebar-brand small { display: inline-block; align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: var(--radius-full); font-size: 11px; font-weight: 600; line-height: 1.5; background: var(--color-accent-light); color: var(--color-accent-ink); }
 
   .sidebar-nav { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 

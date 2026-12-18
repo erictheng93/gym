@@ -8,7 +8,7 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "generate:icons": "node scripts/generate-pwa-icons.mjs",
+    "generate:icons": "node scripts/generate-pwa-icons.mjs && node scripts/generate-pwa-icons.mjs member-app && node scripts/generate-pwa-icons.mjs coach-app",
     "typecheck": "nuxi typecheck"
   },
   "dependencies": {
