@@ -76,7 +76,7 @@ Decision 95 (PR #231; a slip's base is the value in the system on the last day o
 
 Decision 96 (PR #231; promotion, transfer and raise records dated in the future are applied on their effective date; `promotion_records.applied_at`, `applyDuePromotions()` in services/promotions.ts, cron `promotions` daily at 00:05 Asia/Taipei; a resigned employee's record is marked applied without changing the employee).
 - Not covered by r16. Before this change a record with a future effective date was never applied at all.
-- Migration 0041 marks records already applied or due before 2026-12-15 as handled without changing any employee; older records that were never applied are not replayed (review SELECT in the file header). The system is not live yet, so no such records are expected.
+- Migration 0041 marks records due through the Taipei date when it adds `applied_at` as handled without editing employees. An existing column from the fixed-date migration, `db:push` or a rerun leaves pending records untouched. Review historical rows with HR before enabling the cron. CI exercises these paths in `backend/tests/promotion-migration.sql`.
 - Tests: promotion-apply.test.ts (pending until its date then applied once, applied at creation when due today, effective-date order, resigned employee, other tenant untouched).
 
 Other payroll changes in the same PRs that touch this report:

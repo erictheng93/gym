@@ -438,9 +438,14 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0039_commission
 # empty personal_leave_deduction counts as never charged, so recalculating it would charge the leave
 # a second time. The backfill reads what earlier payroll runs charged from the audit log. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0040_personal_leave_deduction.sql
-# Decision 96: adds promotion_records.applied_at and marks records already applied or due before
-# 2026-12-15 as handled without changing any employee. First run the review SELECT in the file's
-# header and hand the list to HR. Copy its NOTICE into the deployment record. Re-run safe.
+# Decision 96: pause promotion writes and the promotions cron. Run before db:push.
+# Give HR the migration header SELECT results. Record the NOTICE in the deployment log.
+# Only adding applied_at backfills records due through today (Taipei), without editing employees.
+# If applied_at exists, the migration skips all rows. Before resuming the cron, check pending
+# records (applied_at IS NULL) against the original rollout date and HR's change history.
+# For the old fixed-date migration, review the gap after 2026-12-15. If db:push created
+# the column first, review all due rows, including changes effective at creation.
+# Mark only individually confirmed historical records handled. Leave live schedules pending.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0041_promotion_applied_at.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still

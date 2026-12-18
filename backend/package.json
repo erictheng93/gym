@@ -16,6 +16,7 @@
     "db:backfill-tenant": "tsx src/db/backfill-tenant.ts",
     "migrate:users": "tsx scripts/migrate-users.ts",
     "test": "vitest",
+    "test:db": "tsx tests/prepare-database.ts",
     "test:coverage": "vitest --coverage",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
