@@ -88,6 +88,7 @@ jobs:
           INSERT INTO audit_logs(resource_type, action, resource_id, user_id, employee_id)
           SELECT 'performance_reviews', 'create', id, gen_random_uuid(), employee_id FROM review;
           SQL
+          psql "$bootstrap_url" -v ON_ERROR_STOP=1 -f tests/promotion-migration.sql
           for pass in 1 2; do
             for migration in ../drizzle/migrations/001[2-9]_*.sql ../drizzle/migrations/00[2-9]?_*.sql; do
               psql "$bootstrap_url" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
