@@ -214,7 +214,7 @@ app.get('/', async (c) => {
       .from(coachMemberAssignments)
       .innerJoin(members, eq(coachMemberAssignments.memberId, members.id))
       .where(and(...conditions))
-      .orderBy(members.fullName)
+      .orderBy(members.fullName, members.id)
       .limit(limitNum)
       .offset(offsetNum),
     countQuery,

@@ -8,6 +8,10 @@ describe('freeGaps', () => {
     expect(freeGaps([slot('09:00'), slot('12:30'), slot('13:30')])).toEqual([null, 150, null])
   })
 
+  it('uses the scheduled end even when the nominal class is shorter', () => {
+    expect(freeGaps([{ ...slot('09:00'), end: '10:30:00' }, slot('11:00')])).toEqual([null, 30])
+  })
+
   it('ignores breaks shorter than 30 minutes', () => {
     expect(freeGaps([slot('09:00', 45), slot('10:00'), slot('11:30')])).toEqual([null, null, 30])
   })

@@ -205,7 +205,7 @@ const punch = async () => {
   }
 }
 
-// Students whose pack or membership is about to run out (first page of the roster is enough for a home summary)
+// Students whose pack or membership is about to run out
 const { students, fetchStudents } = useStudents()
 const attention = computed(() => studentsNeedingAttention(students.value, toLocalDateString()).slice(0, 5))
 
@@ -271,7 +271,7 @@ const getStatusText = (status: string) => {
 onMounted(() => {
   fetchTodayClasses()
   attendance.load().catch(() => {})
-  fetchStudents({ limit: 50 }).catch(() => {})
+  fetchStudents({ limit: 100 }, true).catch(() => {})
 })
 </script>
 <style scoped>

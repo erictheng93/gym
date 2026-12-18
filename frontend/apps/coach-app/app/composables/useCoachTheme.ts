@@ -1,13 +1,19 @@
 const STORAGE_KEY = 'theme'
 
-function readStoredDark(): boolean {
+let unsubscribe: (() => void) | undefined
+
+function stopFollowingSystem() {
+  unsubscribe?.()
+  unsubscribe = undefined
+}
+
+function readStoredDark(): boolean | undefined {
   try {
     const stored = globalThis.localStorage?.getItem(STORAGE_KEY)
     if (stored === 'dark' || stored === 'light') return stored === 'dark'
   } catch {
     // fall through to the system preference
   }
-  return globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false
 }
 
 function writeStoredTheme(dark: boolean) {
@@ -23,27 +29,39 @@ export function useCoachTheme() {
   const initialized = useState<boolean>('coach-theme-initialized', () => false)
 
   const applyTheme = (dark: boolean) => {
+    isDark.value = dark
     if (typeof document === 'undefined') return
     document.documentElement.classList.toggle('dark', dark)
   }
 
   const initTheme = () => {
-    if (!initialized.value) {
-      initialized.value = true
-      isDark.value = readStoredDark()
-    }
-    applyTheme(isDark.value)
+    if (initialized.value) return
+    initialized.value = true
+    const stored = readStoredDark()
+    if (stored !== undefined) return applyTheme(stored)
+
+    const media = globalThis.matchMedia?.('(prefers-color-scheme: dark)')
+    applyTheme(media?.matches ?? false)
+    const onChange = (event: MediaQueryListEvent) => applyTheme(event.matches)
+    media?.addEventListener?.('change', onChange)
+    unsubscribe = () => media?.removeEventListener?.('change', onChange)
+  }
+
+  const disposeTheme = () => {
+    stopFollowingSystem()
+    initialized.value = false
   }
 
   const toggleDark = () => {
-    isDark.value = !isDark.value
-    applyTheme(isDark.value)
+    stopFollowingSystem()
+    applyTheme(!isDark.value)
     writeStoredTheme(isDark.value)
   }
 
   return {
     isDark: readonly(isDark),
     initTheme,
+    disposeTheme,
     toggleDark,
   }
 }

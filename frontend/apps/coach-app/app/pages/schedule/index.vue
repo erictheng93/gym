@@ -231,7 +231,7 @@ const classesByDay = computed(() => {
 })
 
 const gapsByDay = computed(() => new Map([...classesByDay.value].map(([date, list]) => [date, freeGaps(list.map(s => 'scheduled_at' in s
-  ? { start: s.scheduled_at.slice(11, 16), minutes: s.duration_minutes, cancelled: isCancelled(s.status) }
+  ? { start: s.scheduled_at.slice(11, 16), end: s.end_time, minutes: s.duration_minutes, cancelled: isCancelled(s.status) }
   : { start: s.startTime, minutes: 60, cancelled: isCancelled(s.status) }))])))
 
 function previousWeek() {

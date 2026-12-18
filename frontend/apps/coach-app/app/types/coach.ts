@@ -69,6 +69,7 @@ export interface CoachSession {
   id: string
   class_name: string
   scheduled_at: string
+  end_time?: string
   duration_minutes: number
   status: string
   room?: string
