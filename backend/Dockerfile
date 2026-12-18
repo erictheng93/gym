@@ -29,7 +29,7 @@ RUN bun install --frozen-lockfile --production
 # -----------------------------------------------------------------------------
 # Stage 2: Production
 # -----------------------------------------------------------------------------
-FROM node:22-alpine AS production
+FROM node:26-alpine AS production
 
 # Install necessary packages for puppeteer (PDF generation)
 RUN apk add --no-cache \
