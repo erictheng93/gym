@@ -66,7 +66,8 @@
             <span class="day__n">{{ getClassesForDay(day.date).length }} 堂課</span>
           </div>
 
-          <template v-for="session in getClassesForDay(day.date)" :key="session.id">
+          <template v-for="(session, i) in getClassesForDay(day.date)" :key="session.id">
+            <p v-if="gapsByDay.get(day.date)?.[i]" class="gap">{{ formatGap(gapsByDay.get(day.date)![i]!) }}</p>
             <a
               v-if="'scheduled_at' in session"
               class="blk"
@@ -163,6 +164,7 @@ import QRCode from 'qrcode'
 import { useCoachPt, type CoachPtSession } from '~/composables/useCoachPt'
 import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
 import type { CoachSession } from '~/types/coach'
+import { formatGap, freeGaps } from '~/utils/scheduleGaps'
 
 definePageMeta({
   middleware: 'auth',
@@ -228,6 +230,10 @@ const classesByDay = computed(() => {
   for (const list of map.values()) list.sort((a, b) => start(a).localeCompare(start(b)))
   return map
 })
+
+const gapsByDay = computed(() => new Map([...classesByDay.value].map(([date, list]) => [date, freeGaps(list.map(s => 'scheduled_at' in s
+  ? { start: s.scheduled_at.slice(11, 16), minutes: s.duration_minutes, cancelled: isCancelled(s.status) }
+  : { start: s.startTime, minutes: 60, cancelled: isCancelled(s.status) }))])))
 
 function previousWeek() {
   const newDate = new Date(currentWeekStart.value)
@@ -453,6 +459,8 @@ onBeforeUnmount(closeQr)
 .dark .blk .badge { background: rgba(255, 255, 255, 0.14); }
 .dark .none { border-color: rgba(255, 255, 255, 0.24); }
 .blk--x .blk__m b { text-decoration: line-through; }
+.gap { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font-size: 12px; color: var(--color-text-secondary); }
+.gap::before, .gap::after { content: ''; flex: 1; border-top: 1px dashed var(--color-border-strong); }
 .none { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: var(--radius-xl); border: 1.5px dashed var(--color-border-strong); font-size: 14px; color: var(--color-text-secondary); }
 .top { display: block; }
 @media (min-width: 1024px) {
