@@ -245,6 +245,13 @@ describe('useCoachAuth', () => {
   })
 
   describe('checkAuth', () => {
+    it('rechecks after an anonymous visit when a token becomes available', async () => {
+      expect(await useCoachAuth().checkAuth()).toBe(false)
+      cookieStore.set('coach_access_token', { value: 'valid-token' })
+      expect(await useCoachAuth().checkAuth()).toBe(true)
+      expect(mockSession.fetchCoach).toHaveBeenCalledTimes(1)
+    })
+
     it('should return true if already authenticated', async () => {
       stateStore.set('coach', { value: mockCoach })
 

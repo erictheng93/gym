@@ -57,9 +57,10 @@ export const useMemberAuth = () => {
       } finally {
         // Always clear auth checking state when done
         session.setAuthChecking(false)
-        checkAuthPromise = null
       }
-    })()
+    })().finally(() => {
+      checkAuthPromise = null
+    })
 
     return checkAuthPromise
   }

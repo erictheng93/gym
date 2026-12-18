@@ -56,6 +56,7 @@ interface ContractsResponse {
 }
 
 const CONTRACTS_CACHE_TTL = 60_000
+let contractsRequestId = 0
 let inFlightContractsPromise: Promise<boolean> | null = null
 let inFlightContractsMemberId: string | null = null
 
@@ -84,10 +85,13 @@ export const useMemberContracts = () => {
       return true
     }
 
-    if (inFlightContractsPromise && inFlightContractsMemberId === memberId) {
+    if (!force && inFlightContractsPromise && inFlightContractsMemberId === memberId) {
       return inFlightContractsPromise
     }
 
+    if (force) lastFetchedAt.value = 0
+    const requestId = ++contractsRequestId
+    const isCurrent = () => requestId === contractsRequestId && member.value?.id === memberId
     const promise = (async () => {
       isLoading.value = true
       try {
@@ -98,7 +102,7 @@ export const useMemberContracts = () => {
         })
         if (!first.success) return false
         // Logged out / switched account while in flight: never cache another member's contracts
-        if (member.value?.id !== memberId) return false
+        if (!isCurrent()) return false
 
         const all: MemberContract[] = [...first.data.contracts]
         const totalPages = first.data.pagination.totalPages
@@ -111,7 +115,7 @@ export const useMemberContracts = () => {
               })
             )
           )
-          if (member.value?.id !== memberId) return false
+          if (!isCurrent()) return false
           for (const res of rest) {
             if (!res.success) return false
             all.push(...res.data.contracts)
@@ -123,8 +127,8 @@ export const useMemberContracts = () => {
         lastFetchedMemberId.value = memberId
         return true
       } finally {
-        isLoading.value = false
-        if (inFlightContractsPromise === promise) {
+        if (requestId === contractsRequestId) {
+          isLoading.value = false
           inFlightContractsPromise = null
           inFlightContractsMemberId = null
         }

@@ -161,12 +161,11 @@ export const useSocialAuth = () => {
         availableProviders.value = []
         return []
       }
-      finally {
-        if (inFlightProvidersPromise === promise) {
-          inFlightProvidersPromise = null
-        }
+    })().finally(() => {
+      if (inFlightProvidersPromise === promise) {
+        inFlightProvidersPromise = null
       }
-    })()
+    })
 
     inFlightProvidersPromise = promise
     return promise

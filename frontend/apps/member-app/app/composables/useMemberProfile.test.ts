@@ -11,10 +11,13 @@ vi.stubGlobal('useState', (key: string, init?: () => unknown) => {
   if (!stateStore.has(key)) stateStore.set(key, { value: init ? init() : undefined })
   return stateStore.get(key)!
 })
-vi.stubGlobal('useMemberAuth', () => ({ getAuthHeader: mockGetAuthHeader }))
+const setCache = vi.fn()
+const sessionMember = { value: null }
+vi.stubGlobal('useOfflineSync', () => ({ setCache }))
+vi.stubGlobal('useMemberAuth', () => ({ getAuthHeader: mockGetAuthHeader, member: sessionMember }))
 const mockFetch = vi.fn()
 vi.stubGlobal('$fetch', mockFetch)
-const jwtFor = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`
+const jwtFor = (sub: string) => `h.${btoa(JSON.stringify({ sub, exp: Math.floor(Date.now() / 1000) + 3600 }))}.s`
 const tokens = { accessToken: { value: null as string | null }, refreshToken: { value: jwtFor('member-1') as string | null } }
 vi.stubGlobal('useAuthTokens', () => tokens)
 
@@ -58,6 +61,10 @@ describe('useMemberProfile', () => {
     const { fetchProfile, profile, isLoading } = useMemberProfile()
 
     await fetchProfile()
+
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+    expect(setCache).toHaveBeenCalledWith('member:profile:member-1:0', sessionMember.value, 86400000)
+    expect(sessionMember.value).toMatchObject({ full_name: meResponse.data.member.fullName })
 
     expect(mockFetch).toHaveBeenCalledWith('http://localhost:8056/api/member/me', {
       headers: { 'X-Member-Token': 'test-token' },
