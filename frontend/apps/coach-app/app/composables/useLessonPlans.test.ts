@@ -141,6 +141,18 @@ describe('useLessonPlans', () => {
   })
 
   describe('fetchTemplates', () => {
+    it('keeps the server total and appends the next page of templates', async () => {
+      const second = { ...mockTemplates[0], id: 'second' }
+      mockFetch.mockResolvedValueOnce({ success: true, data: mockTemplates, meta: { total: 2 } })
+        .mockResolvedValueOnce({ success: true, data: [second], meta: { total: 2 } })
+      const { templates, templatesTotal, fetchTemplates } = useLessonPlans()
+      await fetchTemplates({ limit: 1, offset: 0 })
+      expect(templatesTotal.value).toBeGreaterThan(templates.value.length)
+      await fetchTemplates({ limit: 1, offset: 1 })
+      expect(templates.value).toEqual([...mockTemplates, second])
+      expect(templatesTotal.value).toBe(2)
+    })
+
     it('should fetch templates successfully', async () => {
       mockFetch.mockResolvedValueOnce({
         success: true,
