@@ -138,6 +138,8 @@ export function bookingEndTime(b: Booking) {
   return day ? Date.parse(day.slice(0, 10) + 'T' + end + '+08:00') : NaN
 }
 
+let fetchMyBookingsSeq = 0
+
 export const useBookings = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -186,15 +188,19 @@ export const useBookings = () => {
 
     const dedupKey = `bookings:${member.value.id}:${JSON.stringify(options || {})}`
     return deduplicateRequest(dedupKey, async () => {
+      const seq = ++fetchMyBookingsSeq
       isLoading.value = true
       isOfflineData.value = false
 
       const showBookings = async (list: Booking[]) => {
         const pending = await getPendingRequests().catch(() => [])
         const cancelled = new Set(pending.filter(r => r.type === 'booking' && r.method === 'DELETE').map(r => r.optimisticId))
-        myBookings.value = list.map(b => cancelled.has(b.id) ? { ...b, booking_status: 'CANCELLED' } : b)
-        splitBookings(myBookings.value)
-        return myBookings.value
+        const resolved = list.map(b => cancelled.has(b.id) ? { ...b, booking_status: 'CANCELLED' as const } : b)
+        if (seq === fetchMyBookingsSeq) {
+          myBookings.value = resolved
+          splitBookings(resolved)
+        }
+        return resolved
       }
 
       // Build cache key based on options
@@ -205,7 +211,7 @@ export const useBookings = () => {
         if (!isOnline.value) {
           const cached = await getCache<Booking[]>(cacheKey)
           if (cached) {
-            isOfflineData.value = true
+            if (seq === fetchMyBookingsSeq) isOfflineData.value = true
             return showBookings(cached)
           }
           // No cached data available
@@ -232,12 +238,12 @@ export const useBookings = () => {
         // On network error, try to use cached data
         const cached = await getCache<Booking[]>(cacheKey)
         if (cached) {
-          isOfflineData.value = true
+          if (seq === fetchMyBookingsSeq) isOfflineData.value = true
           return showBookings(cached)
         }
         return []
       } finally {
-        isLoading.value = false
+        if (seq === fetchMyBookingsSeq) isLoading.value = false
       }
     })
   }
@@ -341,13 +347,21 @@ export const useBookings = () => {
     }
   }
 
+  const activeBookedSessionIds = computed(() => {
+    const ids = new Set<string>()
+    for (const b of myBookings.value) {
+      if (ACTIVE_BOOKING_STATUSES.has(b.booking_status)) {
+        ids.add(b.session_id)
+      }
+    }
+    return ids
+  })
+
   /**
    * Check if member has booked a specific session
    */
   const hasBookedSession = (sessionId: string): boolean => {
-    return myBookings.value.some(
-      b => b.session_id === sessionId && ACTIVE_BOOKING_STATUSES.has(b.booking_status)
-    )
+    return activeBookedSessionIds.value.has(sessionId)
   }
 
   /**

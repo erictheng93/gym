@@ -49,6 +49,7 @@ const updateExercise = (index: number, value: Exercise) => {
 
 // Submit handler
 const handleSubmit = async () => {
+  if (isSubmitting.value) return
   // Validation
   if (!form.duration && !exercises.value.some(e => e.name.trim())) {
     toast.error('請輸入運動時長或至少一項運動項目')

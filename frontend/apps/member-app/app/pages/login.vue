@@ -110,6 +110,10 @@ const sendOtp = async () => {
       devOtp.value = sendResult.otp
     }
 
+    if (countdownTimer) {
+      clearInterval(countdownTimer)
+      countdownTimer = null
+    }
     countdown.value = 60
     countdownTimer = setInterval(() => {
       countdown.value--

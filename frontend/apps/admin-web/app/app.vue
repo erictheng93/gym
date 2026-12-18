@@ -10,20 +10,17 @@ const { fullBrandName } = useBranding('admin')
 // Launch screen state - starts visible, fades out when app is ready
 const isAppReady = ref(false)
 
-onMounted(() => {
-  // Minimum display time to prevent jarring flash on fast loads
-  const minDisplayTime = 400
+let rafId: number | null = null
 
-  setTimeout(() => {
-    // Use requestIdleCallback for optimal timing (when browser is idle)
-    if ('requestIdleCallback' in window) {
-      requestIdleCallback(() => {
-        isAppReady.value = true
-      }, { timeout: 200 })
-    } else {
-      isAppReady.value = true
-    }
-  }, minDisplayTime)
+onMounted(() => {
+  rafId = requestAnimationFrame(() => {
+    isAppReady.value = true
+    rafId = null
+  })
+})
+
+onUnmounted(() => {
+  if (rafId !== null) cancelAnimationFrame(rafId)
 })
 </script>
 

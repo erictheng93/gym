@@ -186,19 +186,8 @@ export const normalizeContractDetail = (detail: ApiContractDetail): ContractDeta
   logs: detail.logs ?? []
 })
 
-/** Backend error text when it is a readable message, otherwise the fallback */
-const errorMessage = (error: unknown, fallback: string) => {
-  const message = error instanceof Error ? error.message : ''
-  return message && !message.startsWith('[object') && !message.startsWith('HTTP ') ? message : fallback
-}
-
-const buildQuery = (params: Record<string, string | number | undefined>) => {
-  const query: Record<string, string | number> = {}
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') query[key] = value
-  }
-  return query
-}
+import { apiErrorMessage } from '~/utils/api-error'
+import { compactQuery } from '~/utils/query'
 
 type ListResponse = { data?: ApiContractListRow[]; pagination?: { total?: number }; meta?: { total?: number } }
 
@@ -207,6 +196,7 @@ const inFlightSingleContractMap = new Map<string, Promise<ContractDetail | null>
 const inFlightContractStatsMap = new Map<string, Promise<{ active: number; expired: number; draft: number }>>()
 // Bumped by every successful contract write: a list read started before it must not write its result
 let contractsGeneration = 0
+let latestContractsSeq = 0
 
 export const useContracts = () => {
   const { apiFetch } = useFetch()
@@ -219,6 +209,7 @@ export const useContracts = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateContractReads = () => {
     contractsGeneration++
+    latestContractsSeq++
     inFlightContractsMap.clear()
     inFlightSingleContractMap.clear()
     inFlightContractStatsMap.clear()
@@ -227,7 +218,7 @@ export const useContracts = () => {
 
   const listContracts = async (filters: ContractListFilters) => {
     const response = await apiFetch<ApiContractListRow[]>('/contracts', {
-      params: buildQuery({ ...filters })
+      params: compactQuery({ ...filters })
     }) as unknown as ListResponse
     return {
       rows: (response.data || []).map(normalizeContractRow),
@@ -242,17 +233,18 @@ export const useContracts = () => {
     }
 
     const generation = contractsGeneration
+    const seq = ++latestContractsSeq
     const promise = (async () => {
       isLoading.value = true
       const { page = 1, limit = 20, ...rest } = filters
 
       try {
         const { rows, total } = await listContracts({ page, limit, ...rest })
-        if (generation !== contractsGeneration) return // started before a write: stale
+        if (generation !== contractsGeneration || seq !== latestContractsSeq) return // stale
         contracts.value = rows
         totalCount.value = total
       } catch (error) {
-        if (generation !== contractsGeneration) return
+        if (generation !== contractsGeneration || seq !== latestContractsSeq) return
         handleError(error, {
           context: 'useContracts.fetchContracts',
           customMessage: MESSAGES.ERRORS.CONTRACT_FETCH_FAILED
@@ -260,9 +252,11 @@ export const useContracts = () => {
         contracts.value = []
         totalCount.value = 0
       } finally {
-        if (generation === contractsGeneration) {
-          isLoading.value = false
+        if (inFlightContractsMap.get(key) === promise) {
           inFlightContractsMap.delete(key)
+        }
+        if (generation === contractsGeneration && seq === latestContractsSeq) {
+          isLoading.value = false
         }
       }
     })()
@@ -284,7 +278,7 @@ export const useContracts = () => {
       } catch (error) {
         handleError(error, {
           context: 'useContracts.getContract',
-          customMessage: errorMessage(error, MESSAGES.ERRORS.CONTRACT_FETCH_FAILED)
+          customMessage: apiErrorMessage(error, MESSAGES.ERRORS.CONTRACT_FETCH_FAILED)
         })
         return null
       } finally {
@@ -311,7 +305,7 @@ export const useContracts = () => {
       invalidateContractReads()
       return data
     } catch (error) {
-      handleError(error, { context, customMessage: errorMessage(error, fallback) })
+      handleError(error, { context, customMessage: apiErrorMessage(error, fallback) })
       return null
     }
   }

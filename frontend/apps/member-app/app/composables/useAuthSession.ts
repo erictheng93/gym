@@ -97,8 +97,9 @@ function profileCacheKey(token: string | null | undefined) {
   return `member:profile:${claims.sub}:${claims.tokenVersion ?? 0}`
 }
 
+let inFlightFetchMemberPromise: Promise<boolean> | null = null
+
 export const useAuthSession = () => {
-  let inFlightFetchMemberPromise: Promise<boolean> | null = null
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
   const sessionFetch = useSessionFetch()

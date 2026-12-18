@@ -25,6 +25,7 @@ const isSubmitting = ref(false)
 
 // Submit handler
 const handleSubmit = async () => {
+  if (isSubmitting.value) return
   // Validation
   if (!form.weight && !form.body_fat && !form.muscle_mass && !form.bmi) {
     toast.error('請至少輸入一項數據')

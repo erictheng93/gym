@@ -55,6 +55,10 @@ interface ContractsResponse {
   }
 }
 
+const CONTRACTS_CACHE_TTL = 60_000
+let inFlightContractsPromise: Promise<boolean> | null = null
+let inFlightContractsMemberId: string | null = null
+
 export const useMemberContracts = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -63,32 +67,73 @@ export const useMemberContracts = () => {
 
   const contracts = useState<MemberContract[]>('member_contracts', () => [])
   const isLoading = useState('member_contracts_loading', () => false)
+  const lastFetchedAt = useState<number>('member_contracts_fetched_at', () => 0)
+  const lastFetchedMemberId = useState<string | null>('member_contracts_member_id', () => null)
 
   /** Load the member's contracts. Throws on network/API errors. */
-  const fetchContracts = async () => {
+  const fetchContracts = async (force = false) => {
     if (!member.value) return false
 
     const memberId = member.value.id
-    isLoading.value = true
-    try {
-      // The backend caps a page at 50; keep going so older contracts are not silently dropped.
-      const all: MemberContract[] = []
-      for (let page = 1; ; page++) {
-        const response = await sessionFetch<ContractsResponse>(`${apiUrl}/api/member/contracts`, {
+    if (
+      !force
+      && lastFetchedMemberId.value === memberId
+      && lastFetchedAt.value > 0
+      && Date.now() - lastFetchedAt.value < CONTRACTS_CACHE_TTL
+    ) {
+      return true
+    }
+
+    if (inFlightContractsPromise && inFlightContractsMemberId === memberId) {
+      return inFlightContractsPromise
+    }
+
+    const promise = (async () => {
+      isLoading.value = true
+      try {
+        // The backend caps a page at 50; keep going so older contracts are not silently dropped.
+        const first = await sessionFetch<ContractsResponse>(`${apiUrl}/api/member/contracts`, {
           headers: getAuthHeader(),
-          query: { page, limit: 50 }
+          query: { page: 1, limit: 50 }
         })
-        if (!response.success) return false
+        if (!first.success) return false
         // Logged out / switched account while in flight: never cache another member's contracts
         if (member.value?.id !== memberId) return false
-        all.push(...response.data.contracts)
-        if (!response.data.contracts.length || page >= response.data.pagination.totalPages) break
+
+        const all: MemberContract[] = [...first.data.contracts]
+        const totalPages = first.data.pagination.totalPages
+        if (first.data.contracts.length > 0 && totalPages > 1) {
+          const rest = await Promise.all(
+            Array.from({ length: totalPages - 1 }, (_, i) =>
+              sessionFetch<ContractsResponse>(`${apiUrl}/api/member/contracts`, {
+                headers: getAuthHeader(),
+                query: { page: i + 2, limit: 50 }
+              })
+            )
+          )
+          if (member.value?.id !== memberId) return false
+          for (const res of rest) {
+            if (!res.success) return false
+            all.push(...res.data.contracts)
+          }
+        }
+
+        contracts.value = all
+        lastFetchedAt.value = Date.now()
+        lastFetchedMemberId.value = memberId
+        return true
+      } finally {
+        isLoading.value = false
+        if (inFlightContractsPromise === promise) {
+          inFlightContractsPromise = null
+          inFlightContractsMemberId = null
+        }
       }
-      contracts.value = all
-      return true
-    } finally {
-      isLoading.value = false
-    }
+    })()
+
+    inFlightContractsPromise = promise
+    inFlightContractsMemberId = memberId
+    return promise
   }
 
   const downloadSignedPdf = async (contract: MemberContract) => {

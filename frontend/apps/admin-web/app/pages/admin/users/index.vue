@@ -78,11 +78,36 @@ const loadUsers = async () => {
   })
 }
 
-// Watch for filter changes
-watch([searchQuery, filterRole, filterStatus], () => {
+// Watch for filter changes (debounced for search, immediate for role/status)
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+const resetAndLoadUsers = () => {
   pagination.value.page = 1
   loadUsers()
-}, { debounce: 300 } as any)
+}
+
+watch(searchQuery, () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchTimer = null
+    resetAndLoadUsers()
+  }, 300)
+})
+
+watch([filterRole, filterStatus], () => {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+  resetAndLoadUsers()
+})
+
+onUnmounted(() => {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+})
 
 // Handle page change
 const handlePageChange = (page: number) => {

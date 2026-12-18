@@ -96,6 +96,9 @@ function takeProof(provider: string, state: string) {
   return null
 }
 
+const PROVIDERS_CACHE_TTL = 5 * 60 * 1000
+let inFlightProvidersPromise: Promise<SocialProvider[]> | null = null
+
 export const useSocialAuth = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -112,39 +115,61 @@ export const useSocialAuth = () => {
 
   /**
    * 取得可用的社群登入提供者
-   * 從後端 API 獲取已啟用的提供者
+   * 從後端 API 獲取已啟用的提供者（5 分鐘快取 + 併發去重）
    */
-  const availableProviders = ref<SocialProvider[]>([])
+  const availableProviders = useState<SocialProvider[]>('social_available_providers', () => [])
+  const providersFetchedAt = useState<number>('social_providers_fetched_at', () => 0)
 
   /**
    * 從 API 獲取已啟用的提供者列表
    */
   const fetchEnabledProviders = async (): Promise<SocialProvider[]> => {
-    availableProviders.value = []
-    try {
-      const response = await fetch(`${apiBaseUrl}/api/member/oauth/providers`, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-        },
-      })
+    if (providersFetchedAt.value > 0 && Date.now() - providersFetchedAt.value < PROVIDERS_CACHE_TTL) {
+      return availableProviders.value
+    }
 
-      if (!response.ok) {
+    if (inFlightProvidersPromise) {
+      return inFlightProvidersPromise
+    }
+
+    const promise = (async (): Promise<SocialProvider[]> => {
+      try {
+        const response = await fetch(`${apiBaseUrl}/api/member/oauth/providers`, {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+          },
+        })
+
+        if (!response.ok) {
+          availableProviders.value = []
+          return []
+        }
+
+        const result = await response.json()
+        if (result.success && result.data?.providers) {
+          const enabledIds = result.data.providers.map((p: { provider: string }) => p.provider)
+          availableProviders.value = SOCIAL_PROVIDERS.filter(p => enabledIds.includes(p.id))
+          providersFetchedAt.value = Date.now()
+          return availableProviders.value
+        }
+
+        availableProviders.value = []
         return []
       }
-
-      const result = await response.json()
-      if (result.success && result.data?.providers) {
-        const enabledIds = result.data.providers.map((p: { provider: string }) => p.provider)
-        availableProviders.value = SOCIAL_PROVIDERS.filter(p => enabledIds.includes(p.id))
-        return availableProviders.value
+      catch {
+        availableProviders.value = []
+        return []
       }
+      finally {
+        if (inFlightProvidersPromise === promise) {
+          inFlightProvidersPromise = null
+        }
+      }
+    })()
 
-      return []
-    }
-    catch {
-      return []
-    }
+    inFlightProvidersPromise = promise
+    return promise
   }
 
   /**

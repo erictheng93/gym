@@ -94,6 +94,7 @@ const inFlightCampaignsMap = new Map<string, Promise<void>>()
 const inFlightSingleCampaignMap = new Map<string, Promise<ApiCampaign | null>>()
 // Bumped by every successful campaign write: a list read started before it must not write its result
 let campaignsGeneration = 0
+let latestCampaignsSeq = 0
 
 /** Same day boundary the backend uses for activeOnly (UTC date) */
 const todayIso = () => toLocalDateString()
@@ -121,6 +122,7 @@ export const useCampaigns = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateCampaignReads = () => {
     campaignsGeneration++
+    latestCampaignsSeq++
     inFlightCampaignsMap.clear()
     inFlightSingleCampaignMap.clear()
     isLoading.value = false
@@ -142,6 +144,7 @@ export const useCampaigns = () => {
     }
 
     const generation = campaignsGeneration
+    const seq = ++latestCampaignsSeq
     const promise = (async () => {
       isLoading.value = true
       const { campaignType, activeOnly, branchId, page = 1, limit = 20 } = options || {}
@@ -156,12 +159,12 @@ export const useCampaigns = () => {
             limit
           }
         }) as unknown as CampaignListResponse
-        if (generation !== campaignsGeneration) return // started before a write: stale
+        if (generation !== campaignsGeneration || seq !== latestCampaignsSeq) return // stale
 
         campaigns.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? campaigns.value.length)
       } catch (error) {
-        if (generation !== campaignsGeneration) return
+        if (generation !== campaignsGeneration || seq !== latestCampaignsSeq) return
         handleError(error, {
           context: 'useCampaigns.fetchCampaigns',
           customMessage: apiErrorMessage(error, '取得活動列表失敗')
@@ -169,9 +172,11 @@ export const useCampaigns = () => {
         campaigns.value = []
         totalCount.value = 0
       } finally {
-        if (generation === campaignsGeneration) {
-          isLoading.value = false
+        if (inFlightCampaignsMap.get(key) === promise) {
           inFlightCampaignsMap.delete(key)
+        }
+        if (generation === campaignsGeneration && seq === latestCampaignsSeq) {
+          isLoading.value = false
         }
       }
     })()

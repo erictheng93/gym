@@ -68,38 +68,49 @@ const toNumber = (value: unknown) => {
 
 export const normalizeApiPlan = (row: ApiPlan): Plan => ({ ...row, price: toNumber(row.price) })
 
-/** Backend error text when it is a readable message, otherwise the fallback */
-const errorMessage = (error: unknown, fallback: string) => {
-  const message = error instanceof Error ? error.message : ''
-  return message && !message.startsWith('[object') && !message.startsWith('HTTP ') ? message : fallback
-}
+import { apiErrorMessage } from '~/utils/api-error'
 
+const MASTER_CACHE_TTL_MS = 60_000
 const inFlightPlansMap = new Map<string, Promise<void>>()
 const inFlightSinglePlanMap = new Map<string, Promise<Plan | null>>()
 // Bumped by every successful plan write: a list read started before it must not write its result
 let plansGeneration = 0
+let latestPlansSeq = 0
 
 export const usePlans = () => {
   const { apiFetch } = useFetch()
   const { handleError } = useErrorHandler()
   const plans = useState<Plan[]>('plans', () => [])
   const isLoading = useState('plans_loading', () => false)
+  const cacheMeta = useState<{ key: string; fetchedAt: number } | null>('plans_cache_meta', () => null)
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidatePlanReads = () => {
     plansGeneration++
+    latestPlansSeq++
     inFlightPlansMap.clear()
     inFlightSinglePlanMap.clear()
+    cacheMeta.value = null
     isLoading.value = false
   }
 
   const fetchPlans = async (filters: PlanListFilters = {}, force = false) => {
     const key = JSON.stringify(filters)
+    if (
+      !force &&
+      cacheMeta.value &&
+      cacheMeta.value.key === key &&
+      Date.now() - cacheMeta.value.fetchedAt < MASTER_CACHE_TTL_MS
+    ) {
+      return
+    }
+
     if (!force && inFlightPlansMap.has(key)) {
       return inFlightPlansMap.get(key)!
     }
 
     const generation = plansGeneration
+    const seq = ++latestPlansSeq
     const promise = (async () => {
       isLoading.value = true
       const { planType, branchId, activeOnly } = filters
@@ -111,19 +122,23 @@ export const usePlans = () => {
         if (activeOnly) params.activeOnly = 'true'
 
         const { data } = await apiFetch<ApiPlan[]>('/membership-plans', { params })
-        if (generation !== plansGeneration) return // started before a write: stale
+        if (generation !== plansGeneration || seq !== latestPlansSeq) return // stale
         plans.value = (data || []).map(normalizeApiPlan)
+        cacheMeta.value = { key, fetchedAt: Date.now() }
       } catch (error) {
-        if (generation !== plansGeneration) return
+        if (generation !== plansGeneration || seq !== latestPlansSeq) return
         handleError(error, {
           context: 'usePlans.fetchPlans',
           customMessage: MESSAGES.ERRORS.PLAN_FETCH_FAILED
         })
         plans.value = []
+        cacheMeta.value = null
       } finally {
-        if (generation === plansGeneration) {
-          isLoading.value = false
+        if (inFlightPlansMap.get(key) === promise) {
           inFlightPlansMap.delete(key)
+        }
+        if (generation === plansGeneration && seq === latestPlansSeq) {
+          isLoading.value = false
         }
       }
     })()
@@ -144,7 +159,7 @@ export const usePlans = () => {
       } catch (error) {
         handleError(error, {
           context: 'usePlans.getPlan',
-          customMessage: errorMessage(error, MESSAGES.ERRORS.PLAN_FETCH_FAILED)
+          customMessage: apiErrorMessage(error, MESSAGES.ERRORS.PLAN_FETCH_FAILED)
         })
         return null
       } finally {
@@ -166,7 +181,7 @@ export const usePlans = () => {
     } catch (error) {
       handleError(error, {
         context: 'usePlans.createPlan',
-        customMessage: errorMessage(error, MESSAGES.ERRORS.PLAN_CREATE_FAILED)
+        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.PLAN_CREATE_FAILED)
       })
       return null
     }
@@ -182,7 +197,7 @@ export const usePlans = () => {
     } catch (error) {
       handleError(error, {
         context: 'usePlans.updatePlan',
-        customMessage: errorMessage(error, MESSAGES.ERRORS.PLAN_UPDATE_FAILED)
+        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.PLAN_UPDATE_FAILED)
       })
       return null
     }
@@ -197,7 +212,7 @@ export const usePlans = () => {
     } catch (error) {
       handleError(error, {
         context: 'usePlans.deletePlan',
-        customMessage: errorMessage(error, MESSAGES.ERRORS.PLAN_DELETE_FAILED)
+        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.PLAN_DELETE_FAILED)
       })
       return false
     }

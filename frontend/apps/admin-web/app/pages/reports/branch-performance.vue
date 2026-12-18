@@ -9,13 +9,22 @@ import { MESSAGES } from '~/constants'
 import { useReports } from '~/composables/useReports'
 import type { BranchPerformanceReport } from '~/composables/useReports'
 import { chartColors, withAlpha, roundedBar, softChartOptions, valueLabels, onThemeChange } from '~/utils/chartTheme'
-import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip } from 'chart.js'
+import type { Chart as ChartInstance } from 'chart.js'
 
 definePageMeta({
   middleware: 'auth'
 })
 
-Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
+let chartLoader: Promise<typeof ChartInstance> | null = null
+const getChart = () => {
+  if (!chartLoader) {
+    chartLoader = import('chart.js').then(({ Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip }) => {
+      Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
+      return Chart
+    })
+  }
+  return chartLoader
+}
 
 const { branches, fetchBranches } = useBranches()
 const { getBranchPerformanceReport } = useReports()
@@ -26,15 +35,24 @@ const loading = ref(true)
 const report = ref<BranchPerformanceReport | null>(null)
 
 const chartCanvas = ref<HTMLCanvasElement | null>(null)
-let chart: Chart | null = null
+let chart: ChartInstance | null = null
+let isUnmounted = false
+let renderSeq = 0
 
-const renderChart = () => {
+const renderChart = async () => {
+  const seq = ++renderSeq
+  const rows = report.value?.data ?? []
+  if (!chartCanvas.value || !rows.length) {
+    chart?.destroy()
+    chart = null
+    return
+  }
+  const ChartCtor = await getChart()
+  if (isUnmounted || seq !== renderSeq || !chartCanvas.value) return
   chart?.destroy()
   chart = null
-  const rows = report.value?.data ?? []
-  if (!chartCanvas.value || !rows.length) return
   const c = chartColors()
-  chart = new Chart(chartCanvas.value, {
+  chart = new ChartCtor(chartCanvas.value, {
     type: 'bar',
     data: {
       // two-line category label: name + growth vs previous period
@@ -59,18 +77,25 @@ const renderChart = () => {
   })
 }
 
+let reportSeq = 0
 const loadReport = async () => {
+  const seq = ++reportSeq
   try {
     loading.value = true
     const branchId = selectedBranch.value || undefined
-    report.value = await getBranchPerformanceReport(selectedPeriod.value, branchId)
+    const result = await getBranchPerformanceReport(selectedPeriod.value, branchId)
+    if (seq !== reportSeq) return
+    report.value = result
   } catch (error) {
+    if (seq !== reportSeq) return
     console.error('Failed to load branch performance report:', error)
   } finally {
-    loading.value = false
+    if (seq === reportSeq) loading.value = false
   }
+  if (seq !== reportSeq) return
   await nextTick()
-  renderChart()
+  if (seq !== reportSeq) return
+  await renderChart()
 }
 
 
@@ -109,7 +134,10 @@ watch([selectedBranch, selectedPeriod], () => {
 })
 
 onThemeChange(() => renderChart())
-onBeforeUnmount(() => chart?.destroy())
+onBeforeUnmount(() => {
+  isUnmounted = true
+  chart?.destroy()
+})
 
 onMounted(async () => {
   await Promise.all([

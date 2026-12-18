@@ -20,7 +20,7 @@ const loadPlans = async () => {
 
 const interest = async (planId: string) => {
   // Sent state stays enabled-looking (disabled buttons drop to 40% opacity) but does nothing
-  if (interested.value.includes(planId)) return
+  if (sending.value || interested.value.includes(planId)) return
   sending.value = planId
   try {
     await sendInterest(planId)

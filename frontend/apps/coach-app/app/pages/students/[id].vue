@@ -399,24 +399,31 @@ const getNoteTypeColor = (type: StudentNote['note_type']) => STUDENT_NOTE_TYPES[
 const getNoteTypeText = (type: StudentNote['note_type']) => STUDENT_NOTE_TYPES[type]?.label || type
 
 const handleCreateNote = async () => {
+  if (noteSubmitting.value) return
   noteSubmitting.value = true
-  const result = await createNote(route.params.id as string, noteForm.value)
+  try {
+    const result = await createNote(route.params.id as string, noteForm.value)
 
-  if (result.success) {
-    success('筆記已新增')
-    showNoteForm.value = false
-    noteForm.value = { note_type: 'PROGRESS', content: '' }
-    student.value = await getStudent(route.params.id as string)
-  } else {
-    showError(result.message || '新增筆記失敗')
+    if (result.success) {
+      success('筆記已新增')
+      showNoteForm.value = false
+      noteForm.value = { note_type: 'PROGRESS', content: '' }
+      student.value = await getStudent(route.params.id as string)
+    } else {
+      showError(result.message || '新增筆記失敗')
+    }
+  } finally {
+    noteSubmitting.value = false
   }
-  noteSubmitting.value = false
 }
 
 async function loadDetails() {
   loading.value = true
-  student.value = await getStudent(route.params.id as string)
-  loading.value = false
+  try {
+    student.value = await getStudent(route.params.id as string)
+  } finally {
+    loading.value = false
+  }
 }
 
 onMounted(loadDetails)

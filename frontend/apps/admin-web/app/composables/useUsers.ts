@@ -61,6 +61,7 @@ const inFlightSingleUserMap = new Map<string, Promise<{ success: boolean; data: 
 let inFlightAvailableEmployeesPromise: Promise<{ success: boolean; data: AvailableEmployee[] }> | null = null
 // Bumped by every successful user write: a list read started before it must not write its result
 let usersGeneration = 0
+let latestUsersSeq = 0
 
 export const useUsers = () => {
   const config = useRuntimeConfig()
@@ -81,6 +82,7 @@ export const useUsers = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateUserReads = () => {
     usersGeneration++
+    latestUsersSeq++
     inFlightUsersMap.clear()
     inFlightSingleUserMap.clear()
     inFlightAvailableEmployeesPromise = null // a user's linked employee may have changed
@@ -92,22 +94,23 @@ export const useUsers = () => {
     endpoint: string,
     options: RequestInit = {}
   ): Promise<ApiResponse<T>> => {
+    const { headers: optionHeaders, ...restOptions } = options
+    const headers: HeadersInit = {
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(optionHeaders || {}),
+    }
     const response = await fetch(`${apiBaseUrl}${endpoint}`, {
+      ...restOptions,
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
-      },
-      ...options,
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
     })
 
-    const data = await response.json()
-
     if (!response.ok) {
+      const data = await response.json().catch(() => ({}))
       throw new Error(data.error || `HTTP ${response.status}`)
     }
 
-    return data
+    return response.json()
   }
 
   const fetchUsers = async (options: {
@@ -123,6 +126,7 @@ export const useUsers = () => {
     }
 
     const generation = usersGeneration
+    const seq = ++latestUsersSeq
     const promise = (async () => {
       isLoading.value = true
       try {
@@ -138,8 +142,8 @@ export const useUsers = () => {
 
         const response = await apiRequest<User[]>(endpoint)
 
-        // started before a write: stale, leave the list to the post-write fetch
-        if (generation === usersGeneration && response.success && response.data) {
+        // started before a write or superseded by a newer read: stale
+        if (generation === usersGeneration && seq === latestUsersSeq && response.success && response.data) {
           users.value = response.data
           if (response.pagination) {
             pagination.value = response.pagination
@@ -148,16 +152,18 @@ export const useUsers = () => {
 
         return { success: true, data: users.value }
       } catch (error) {
-        if (generation !== usersGeneration) return { success: false }
+        if (generation !== usersGeneration || seq !== latestUsersSeq) return { success: false }
         handleError(error, {
           context: 'useUsers.fetchUsers',
           customMessage: '載入使用者列表失敗',
         })
         return { success: false }
       } finally {
-        if (generation === usersGeneration) {
-          isLoading.value = false
+        if (inFlightUsersMap.get(key) === promise) {
           inFlightUsersMap.delete(key)
+        }
+        if (generation === usersGeneration && seq === latestUsersSeq) {
+          isLoading.value = false
         }
       }
     })()

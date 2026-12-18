@@ -174,7 +174,6 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
-import QRCode from 'qrcode'
 import { CLASS_CATEGORY_LABELS, type ClassCategoryCode } from '@gym-nexus/shared/utils'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 
@@ -197,10 +196,12 @@ const readPending = async () => {
     pendingAttendance.value = new Set(rows.flatMap(row => row.type === 'attendance' && row.optimisticId ? [row.optimisticId] : []))
   }
 }
+let isMounted = true
 watch([pendingCount, isSyncing], async ([, syncing], [, wasSyncing]) => {
   await readPending()
   if (wasSyncing && !syncing) {
-    classData.value = await getClass(route.params.id as string)
+    const latest = await getClass(route.params.id as string)
+    if (isMounted && latest) classData.value = latest
   }
 })
 
@@ -223,6 +224,7 @@ async function refreshQr(version: number) {
   const id = String(route.params.id)
   try {
     const { data } = await classQr(id)
+    const QRCode = (await import('qrcode')).default
     const image = await QRCode.toDataURL(data.token, { width: 280, margin: 2 })
     if (version !== qrVersion) return
     qrImage.value = image
@@ -244,7 +246,10 @@ async function toggleQr() {
   showQr.value = true
   await refreshQr(++qrVersion)
 }
-onBeforeUnmount(closeQr)
+onBeforeUnmount(() => {
+  isMounted = false
+  closeQr()
+})
 watch(() => classData.value?.status, status => { if (status !== 'SCHEDULED') closeQr() })
 // class_category is in contract §14 but not yet typed in the composable
 const classCategory = computed(() => (classData.value as { class_category?: string | null } | null)?.class_category ?? '')
@@ -280,23 +285,27 @@ const openAttendance = (id: string, type: 'attended' | 'no_show') => {
 const handleAttendance = async () => {
   if (submitting.value || pendingAttendance.value.has(selectedBookingId.value)) return
   submitting.value = true
-  const result = await markAttendance(selectedBookingId.value, {
-    attended: attendanceType.value === 'attended',
-    notes: attendanceNotes.value || undefined,
-  })
+  try {
+    const result = await markAttendance(selectedBookingId.value, {
+      attended: attendanceType.value === 'attended',
+      notes: attendanceNotes.value || undefined,
+    })
 
-  if (result.success) {
-    success(result.message || '點名已儲存')
-    showAttendanceModal.value = false
-    if (result.queued) pendingAttendance.value.add(selectedBookingId.value)
-    else classData.value = await getClass(route.params.id as string)
-  } else {
-    showError(result.message || '操作失敗')
+    if (result.success) {
+      success(result.message || '點名已儲存')
+      showAttendanceModal.value = false
+      if (result.queued) pendingAttendance.value.add(selectedBookingId.value)
+      else classData.value = await getClass(route.params.id as string)
+    } else {
+      showError(result.message || '操作失敗')
+    }
+  } finally {
+    submitting.value = false
   }
-  submitting.value = false
 }
 
 const handleComplete = async () => {
+  if (submitting.value) return
   submitting.value = true
   try {
     const id = route.params.id as string
@@ -315,24 +324,31 @@ const handleComplete = async () => {
 }
 
 const handleCancel = async () => {
+  if (submitting.value) return
   submitting.value = true
-  const result = await cancelClass(route.params.id as string, cancelReason.value)
+  try {
+    const result = await cancelClass(route.params.id as string, cancelReason.value)
 
-  if (result.success) {
-    success(result.message || '課程已取消')
-    showCancelModal.value = false
-    classData.value = await getClass(route.params.id as string)
-  } else {
-    showError(result.message || '取消失敗')
+    if (result.success) {
+      success(result.message || '課程已取消')
+      showCancelModal.value = false
+      classData.value = await getClass(route.params.id as string)
+    } else {
+      showError(result.message || '取消失敗')
+    }
+  } finally {
+    submitting.value = false
   }
-  submitting.value = false
 }
 
 onMounted(async () => {
   loading.value = true
-  const [detail] = await Promise.all([getClass(route.params.id as string), readPending()])
-  classData.value = detail
-  loading.value = false
+  try {
+    const [detail] = await Promise.all([getClass(route.params.id as string), readPending()])
+    classData.value = detail
+  } finally {
+    loading.value = false
+  }
 })
 </script>
 

@@ -33,7 +33,8 @@ export interface CreateJobTitleInput {
 
 export type UpdateJobTitleInput = Partial<CreateJobTitleInput>
 
-let inFlightJobTitlesPromise: Promise<void> | null = null
+const MASTER_CACHE_TTL_MS = 60_000
+const inFlightJobTitlesMap = new Map<string, Promise<void>>()
 const inFlightSingleJobTitleMap = new Map<string, Promise<ApiJobTitle | null>>()
 // Bumped by every successful job title write: a list read started before it must not write its result
 let jobTitlesGeneration = 0
@@ -43,18 +44,25 @@ export const useJobTitles = () => {
   const { handleError } = useErrorHandler()
   const jobTitles = useState<ApiJobTitle[]>('job_titles', () => [])
   const isLoading = useState('job_titles_loading', () => false)
+  const fetchedAt = useState<number>('job_titles_fetched_at', () => 0)
 
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateJobTitleReads = () => {
     jobTitlesGeneration++
-    inFlightJobTitlesPromise = null
+    inFlightJobTitlesMap.clear()
     inFlightSingleJobTitleMap.clear()
+    fetchedAt.value = 0
     isLoading.value = false
   }
 
   const fetchJobTitles = async (force = false) => {
-    if (!force && inFlightJobTitlesPromise) {
-      return inFlightJobTitlesPromise
+    if (!force && fetchedAt.value > 0 && Date.now() - fetchedAt.value < MASTER_CACHE_TTL_MS) {
+      return
+    }
+
+    const existing = inFlightJobTitlesMap.get('all')
+    if (!force && existing) {
+      return existing
     }
 
     const generation = jobTitlesGeneration
@@ -64,6 +72,7 @@ export const useJobTitles = () => {
         const { data } = await apiFetch<ApiJobTitle[]>('/job-titles')
         if (generation !== jobTitlesGeneration) return // started before a write: stale
         jobTitles.value = data || []
+        fetchedAt.value = Date.now()
       } catch (error) {
         if (generation !== jobTitlesGeneration) return
         handleError(error, {
@@ -71,15 +80,18 @@ export const useJobTitles = () => {
           customMessage: MESSAGES.ERRORS.JOB_TITLE_FETCH_FAILED
         })
         jobTitles.value = []
+        fetchedAt.value = 0
       } finally {
+        if (inFlightJobTitlesMap.get('all') === promise) {
+          inFlightJobTitlesMap.delete('all')
+        }
         if (generation === jobTitlesGeneration) {
           isLoading.value = false
-          inFlightJobTitlesPromise = null
         }
       }
     })()
 
-    inFlightJobTitlesPromise = promise
+    inFlightJobTitlesMap.set('all', promise)
     return promise
   }
 

@@ -172,6 +172,7 @@ const punchState = computed(() => {
   return `今日工時 ${Number(record.workHours ?? 0)} 小時`
 })
 const punch = async () => {
+  if (punching.value) return
   punching.value = true
   try {
     await (isOpen.value ? attendance.clockOut() : attendance.clockIn())

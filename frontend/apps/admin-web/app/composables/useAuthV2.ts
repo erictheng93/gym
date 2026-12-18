@@ -36,6 +36,9 @@ interface ApiResponse<T> {
   error?: string
 }
 
+let inFlightCheckAuthPromise: Promise<boolean> | null = null
+let inFlightExpirePromise: Promise<void> | null = null
+
 export const useAuthV2 = () => {
   const config = useRuntimeConfig()
   const { handleError } = useErrorHandler()
@@ -53,13 +56,15 @@ export const useAuthV2 = () => {
     endpoint: string,
     options: RequestInit = {}
   ): Promise<ApiResponse<T>> => {
+    const { headers: optionHeaders, ...restOptions } = options
+    const headers: HeadersInit = {
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(optionHeaders || {}),
+    }
     const response = await fetch(`${apiBaseUrl}${endpoint}`, {
+      ...restOptions,
       credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
-      },
-      ...options,
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
     })
 
     if (!response.ok) {
@@ -132,11 +137,19 @@ export const useAuthV2 = () => {
   }
 
   const expireSession = async () => {
-    clearSession()
-    clearNuxtState()
-    user.value = null
-    currentEmployee.value = null
-    await navigateTo('/login')
+    if (inFlightExpirePromise) return inFlightExpirePromise
+    inFlightExpirePromise = (async () => {
+      try {
+        clearSession()
+        clearNuxtState()
+        user.value = null
+        currentEmployee.value = null
+        await navigateTo('/login')
+      } finally {
+        inFlightExpirePromise = null
+      }
+    })()
+    return inFlightExpirePromise
   }
 
   const logout = async () => {
@@ -220,29 +233,37 @@ export const useAuthV2 = () => {
   }
 
   const checkAuth = async () => {
-    let status = await fetchUser()
-    const cached = loadSession()
-    if (status === 'denied' && cached) {
+    if (inFlightCheckAuthPromise) return inFlightCheckAuthPromise
+    inFlightCheckAuthPromise = (async () => {
       try {
-        await apiRequest('/api/auth/refresh', { method: 'POST' })
-        status = await fetchUser()
-      } catch (error) {
-        if (getErrorStatus(error) !== 401) status = 'unavailable'
+        let status = await fetchUser()
+        const cached = loadSession()
+        if (status === 'denied' && cached) {
+          try {
+            await apiRequest('/api/auth/refresh', { method: 'POST' })
+            status = await fetchUser()
+          } catch (error) {
+            if (getErrorStatus(error) !== 401) status = 'unavailable'
+          }
+        }
+        if (status === 'ok' && user.value) {
+          saveSession(user.value, currentEmployee.value)
+          return true
+        }
+        if (status === 'unavailable' && user.value?.role !== 'coach' && cached?.user.role !== 'coach') {
+          if (!user.value && cached) {
+            user.value = cached.user
+            currentEmployee.value = cached.employee
+          }
+          return !!user.value
+        }
+        clearSession()
+        return false
+      } finally {
+        inFlightCheckAuthPromise = null
       }
-    }
-    if (status === 'ok' && user.value) {
-      saveSession(user.value, currentEmployee.value)
-      return true
-    }
-    if (status === 'unavailable' && user.value?.role !== 'coach' && cached?.user.role !== 'coach') {
-      if (!user.value && cached) {
-        user.value = cached.user
-        currentEmployee.value = cached.employee
-      }
-      return !!user.value
-    }
-    clearSession()
-    return false
+    })()
+    return inFlightCheckAuthPromise
   }
 
   const changePassword = async (currentPassword: string, newPassword: string) => {

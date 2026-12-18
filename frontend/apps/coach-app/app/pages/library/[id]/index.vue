@@ -168,8 +168,11 @@ const formatDate = (dateStr: string) => {
 
 async function loadDetails() {
   loading.value = true
-  material.value = await getMaterial(route.params.id as string)
-  loading.value = false
+  try {
+    material.value = await getMaterial(route.params.id as string)
+  } finally {
+    loading.value = false
+  }
 }
 
 onMounted(loadDetails)

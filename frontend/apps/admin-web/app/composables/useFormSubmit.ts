@@ -86,6 +86,8 @@ export function useFormSubmit(): FormSubmitReturn {
       showSuccessToast = true
     } = options
 
+    if (isSubmitting.value) return null
+
     // 清除之前的錯誤
     clearError()
 

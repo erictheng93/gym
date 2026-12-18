@@ -150,6 +150,9 @@ export function toMeasurementBody(data: {
   return body
 }
 
+let fetchMeasurementsSeq = 0
+let fetchMeasurementStatsSeq = 0
+
 export const useMeasurements = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -176,10 +179,12 @@ export const useMeasurements = () => {
 
     const dedupKey = `measurements:${member.value.id}:${JSON.stringify(options || {})}`
     return deduplicateRequest(dedupKey, async () => {
+      const seq = ++fetchMeasurementsSeq
       isLoading.value = true
       isOfflineData.value = false
 
-      const cacheKey = `${CACHE_KEY_MEASUREMENTS}:${member.value!.id}:${JSON.stringify(options || {})}`
+      const memberId = member.value!.id
+      const cacheKey = `${CACHE_KEY_MEASUREMENTS}:${memberId}:${JSON.stringify(options || {})}`
 
       const showPending = async (list: Measurement[]) => {
         const pending = await getPendingRequests().catch(() => [])
@@ -189,39 +194,53 @@ export const useMeasurements = () => {
           if (request.method === 'POST') {
             const body = request.body as Partial<ApiMeasurement> & { date: string }
             const measurement = toMeasurement({ weight: null, bodyFat: null, muscleMass: null, bmi: null,
-              ...body, source: body.source ?? 'MANUAL', id: 'pending-' + request.id }, member.value!.id)
+              ...body, source: body.source ?? 'MANUAL', id: 'pending-' + request.id }, memberId)
             if ((!options?.start_date || measurement.date >= options.start_date) && (!options?.end_date || measurement.date <= options.end_date)) {
               rows.set(measurement.id, measurement)
             }
           }
         }
-        measurements.value = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
-        return measurements.value
+        const sorted = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
+        if (seq === fetchMeasurementsSeq) {
+          measurements.value = sorted
+        }
+        return sorted
       }
       try {
         // If offline, try cached data
         if (!isOnline.value) {
           const cached = await getCache<Measurement[]>(cacheKey)
-          isOfflineData.value = !!cached
+          if (seq === fetchMeasurementsSeq) isOfflineData.value = !!cached
           return showPending(cached ?? [])
         }
 
         const fetchRange = !!options?.start_date && !!options.end_date && options.limit === undefined
         const limit = options?.limit ?? (fetchRange ? 100 : 20)
-        let page = Math.floor((options?.offset ?? 0) / limit) + 1
-        const params = new URLSearchParams({ limit: String(limit) })
-        if (options?.start_date) params.set('startDate', options.start_date)
-        if (options?.end_date) params.set('endDate', options.end_date)
-        const list: Measurement[] = []
-        while (true) {
-          params.set('page', String(page))
-          const response = await sessionFetch<MeasurementsResponse>(`${apiUrl}/api/member/measurements?${params}`, {
-            headers: getAuthHeader(),
-          })
-          if (!response.success) return []
-          list.push(...response.data.measurements.map(m => toMeasurement(m, member.value!.id)))
-          if (!fetchRange || page >= response.data.pagination.totalPages) break
-          page++
+        const startPage = Math.floor((options?.offset ?? 0) / limit) + 1
+        const buildParams = (pageNum: number) => {
+          const p = new URLSearchParams({ limit: String(limit), page: String(pageNum) })
+          if (options?.start_date) p.set('startDate', options.start_date)
+          if (options?.end_date) p.set('endDate', options.end_date)
+          return p
+        }
+        const first = await sessionFetch<MeasurementsResponse>(`${apiUrl}/api/member/measurements?${buildParams(startPage)}`, {
+          headers: getAuthHeader(),
+        })
+        if (!first.success) return []
+        const list: Measurement[] = first.data.measurements.map(m => toMeasurement(m, memberId))
+        const totalPages = first.data.pagination.totalPages
+        if (fetchRange && totalPages > startPage) {
+          const rest = await Promise.all(
+            Array.from({ length: totalPages - startPage }, (_, i) =>
+              sessionFetch<MeasurementsResponse>(`${apiUrl}/api/member/measurements?${buildParams(startPage + 1 + i)}`, {
+                headers: getAuthHeader(),
+              })
+            )
+          )
+          for (const res of rest) {
+            if (!res.success) return []
+            list.push(...res.data.measurements.map(m => toMeasurement(m, memberId)))
+          }
         }
         await setCache(cacheKey, list, CACHE_TTL)
         return showPending(list)
@@ -229,10 +248,10 @@ export const useMeasurements = () => {
         if (!isRetryableError(error)) return []
         // Try cached data on network error
         const cached = await getCache<Measurement[]>(cacheKey)
-        isOfflineData.value = !!cached
+        if (seq === fetchMeasurementsSeq) isOfflineData.value = !!cached
         return showPending(cached ?? [])
       } finally {
-        isLoading.value = false
+        if (seq === fetchMeasurementsSeq) isLoading.value = false
       }
     })
   }
@@ -269,6 +288,7 @@ export const useMeasurements = () => {
 
     const dedupKey = `measurement-stats:${member.value.id}:${period}`
     return deduplicateRequest(dedupKey, async () => {
+      const seq = ++fetchMeasurementStatsSeq
       try {
         const response = await sessionFetch<StatsResponse>(
           `${apiUrl}/api/member/measurements/stats?period=${period}`,
@@ -276,8 +296,11 @@ export const useMeasurements = () => {
         )
 
         if (!response.success) return null
-        stats.value = toMeasurementStats(response.data.stats)
-        return stats.value
+        const mapped = toMeasurementStats(response.data.stats)
+        if (seq === fetchMeasurementStatsSeq) {
+          stats.value = mapped
+        }
+        return mapped
       } catch {
         return null
       }

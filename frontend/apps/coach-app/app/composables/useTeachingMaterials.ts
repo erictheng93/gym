@@ -37,6 +37,8 @@ interface MaterialDetailResponse {
   }
 }
 
+const MASTER_DATA_TTL = 60_000
+
 export const useTeachingMaterials = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -48,9 +50,14 @@ export const useTeachingMaterials = () => {
   const listError = ref('')
   const detailError = ref('')
   const total = ref(0)
-  const categoriesByType = ref<Record<string, Array<{ category: string; count: number }>>>({})
-  const muscleGroups = ref<string[]>([])
-  const equipment = ref<string[]>([])
+  const categoriesByType = useState<Record<string, Array<{ category: string; count: number }>>>('coach:material-categories', () => ({}))
+  const categoriesFetchedAt = useState<number>('coach:material-categories:fetchedAt', () => 0)
+  const muscleGroups = useState<string[]>('coach:muscle-groups', () => [])
+  const muscleGroupsFetchedAt = useState<number>('coach:muscle-groups:fetchedAt', () => 0)
+  const equipment = useState<string[]>('coach:equipment-types', () => [])
+  const equipmentFetchedAt = useState<number>('coach:equipment-types:fetchedAt', () => 0)
+
+  let fetchMaterialsSeq = 0
 
   /**
    * Fetch teaching materials
@@ -65,26 +72,32 @@ export const useTeachingMaterials = () => {
     limit?: number
     offset?: number
   }): Promise<void> => {
+    const seq = ++fetchMaterialsSeq
     listError.value = ''
     loading.value = true
     const dedupKey = `coach:teaching-materials:${JSON.stringify(params || {})}`
     try {
-      await deduplicateRequest(dedupKey, async () => {
-        const response = await sessionFetch<MaterialsResponse>(`${apiUrl}/api/coach/teaching-materials`, {
+      const response = await deduplicateRequest(dedupKey, () =>
+        sessionFetch<MaterialsResponse>(`${apiUrl}/api/coach/teaching-materials`, {
           headers: getAuthHeader(),
           query: params,
         })
+      )
 
-        if (response.success) {
-          materials.value = response.data
-          total.value = response.meta.total
-        }
-      })
+      if (seq !== fetchMaterialsSeq) return
+
+      if (response.success) {
+        materials.value = params?.offset && params.offset > 0
+          ? [...materials.value, ...response.data]
+          : response.data
+        total.value = response.meta.total
+      }
     } catch (error) {
+      if (seq !== fetchMaterialsSeq) return
       console.error('Failed to fetch materials:', error)
       listError.value = loadErrorMessage(error)
     } finally {
-      loading.value = false
+      if (seq === fetchMaterialsSeq) loading.value = false
     }
   }
 
@@ -92,66 +105,78 @@ export const useTeachingMaterials = () => {
    * Fetch categories grouped by type
    */
   const fetchCategories = async (): Promise<void> => {
-    return deduplicateRequest('coach:material-categories', async () => {
-      try {
-        const response = await sessionFetch<CategoriesResponse>(
+    if (categoriesFetchedAt.value > 0 && Date.now() - categoriesFetchedAt.value < MASTER_DATA_TTL) {
+      return
+    }
+    try {
+      const response = await deduplicateRequest('coach:material-categories', () =>
+        sessionFetch<CategoriesResponse>(
           `${apiUrl}/api/coach/teaching-materials/categories`,
           {
             headers: getAuthHeader(),
           }
         )
+      )
 
-        if (response.success) {
-          categoriesByType.value = response.data
-        }
-      } catch (error) {
-        console.error('Failed to fetch categories:', error)
+      if (response.success) {
+        categoriesByType.value = response.data
+        categoriesFetchedAt.value = Date.now()
       }
-    })
+    } catch (error) {
+      console.error('Failed to fetch categories:', error)
+    }
   }
 
   /**
    * Fetch muscle groups
    */
   const fetchMuscleGroups = async (): Promise<void> => {
-    return deduplicateRequest('coach:muscle-groups', async () => {
-      try {
-        const response = await sessionFetch<{ success: boolean; data: string[] }>(
+    if (muscleGroupsFetchedAt.value > 0 && Date.now() - muscleGroupsFetchedAt.value < MASTER_DATA_TTL) {
+      return
+    }
+    try {
+      const response = await deduplicateRequest('coach:muscle-groups', () =>
+        sessionFetch<{ success: boolean; data: string[] }>(
           `${apiUrl}/api/coach/teaching-materials/muscle-groups`,
           {
             headers: getAuthHeader(),
           }
         )
+      )
 
-        if (response.success) {
-          muscleGroups.value = response.data
-        }
-      } catch (error) {
-        console.error('Failed to fetch muscle groups:', error)
+      if (response.success) {
+        muscleGroups.value = response.data
+        muscleGroupsFetchedAt.value = Date.now()
       }
-    })
+    } catch (error) {
+      console.error('Failed to fetch muscle groups:', error)
+    }
   }
 
   /**
    * Fetch equipment types
    */
   const fetchEquipment = async (): Promise<void> => {
-    return deduplicateRequest('coach:equipment-types', async () => {
-      try {
-        const response = await sessionFetch<{ success: boolean; data: string[] }>(
+    if (equipmentFetchedAt.value > 0 && Date.now() - equipmentFetchedAt.value < MASTER_DATA_TTL) {
+      return
+    }
+    try {
+      const response = await deduplicateRequest('coach:equipment-types', () =>
+        sessionFetch<{ success: boolean; data: string[] }>(
           `${apiUrl}/api/coach/teaching-materials/equipment`,
           {
             headers: getAuthHeader(),
           }
         )
+      )
 
-        if (response.success) {
-          equipment.value = response.data
-        }
-      } catch (error) {
-        console.error('Failed to fetch equipment:', error)
+      if (response.success) {
+        equipment.value = response.data
+        equipmentFetchedAt.value = Date.now()
       }
-    })
+    } catch (error) {
+      console.error('Failed to fetch equipment:', error)
+    }
   }
 
   /**

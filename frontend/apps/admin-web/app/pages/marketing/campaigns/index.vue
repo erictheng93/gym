@@ -106,8 +106,8 @@ const loadCampaigns = async () => {
 }
 
 watch([selectedType, selectedStatus], () => {
-  currentPage.value = 1
-  loadCampaigns()
+  if (currentPage.value === 1) loadCampaigns()
+  else currentPage.value = 1
 })
 
 watch(currentPage, loadCampaigns)

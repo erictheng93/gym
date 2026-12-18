@@ -14,13 +14,17 @@ const { createMaterial } = useTeachingMaterials()
 const busy = ref(false)
 
 const handleSubmit = async (input: TeachingMaterialInput) => {
+  if (busy.value) return
   busy.value = true
-  // createMaterial shows the backend's error itself and resolves null on failure
-  const created = await createMaterial(input)
-  busy.value = false
-  if (!created) return
-  toast.success('已發布公用教材')
-  await navigateTo('/classes/materials')
+  try {
+    // createMaterial shows the backend's error itself and resolves null on failure
+    const created = await createMaterial(input)
+    if (!created) return
+    toast.success('已發布公用教材')
+    await navigateTo('/classes/materials')
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 

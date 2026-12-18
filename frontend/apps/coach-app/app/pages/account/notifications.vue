@@ -27,20 +27,25 @@ const error = ref('')
 const reading = ref<string | null>(null)
 const dateFormatter = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Taipei' })
 
+let loadSeq = 0
+
 async function load(target = 1) {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
     const response = await sessionFetch<{ data: Notice[]; hasMore: boolean }>(url, {
       headers: getAuthHeader(), query: { page: target },
     })
+    if (seq !== loadSeq) return
     notices.value = response.data
     hasMore.value = response.hasMore
     page.value = target
   } catch {
+    if (seq !== loadSeq) return
     error.value = '無法載入通知，請稍後再試。'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

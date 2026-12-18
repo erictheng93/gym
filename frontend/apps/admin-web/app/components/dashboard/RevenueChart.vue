@@ -1,3 +1,7 @@
+<script lang="ts">
+let chartJsRegistered = false
+</script>
+
 <script setup lang="ts">
 /**
  * Revenue Chart Component
@@ -5,8 +9,7 @@
  */
 
 import { formatCurrency } from '@gym-nexus/shared/utils'
-import { Chart, BarController, LineController, type ChartConfiguration } from 'chart.js'
-import '~/composables/useCharts' // registers the chart.js parts
+import type { Chart, ChartConfiguration } from 'chart.js'
 import { chartColors, roundedBar, softChartOptions, valueLabels, withAlpha, onThemeChange } from '~/utils/chartTheme'
 import type { DashboardKPIs } from '~/composables/useDashboard'
 
@@ -25,8 +28,9 @@ const props = withDefaults(defineProps<Props>(), {
 const compact = (v: number) => (v <= 0 ? '' : v >= 10000 ? `${(v / 10000).toFixed(1)}萬` : v.toLocaleString('zh-TW'))
 
 const chartCanvas = ref<HTMLCanvasElement | null>(null)
-Chart.register(BarController, LineController) // useCharts registers elements/scales only
 let chart: Chart | null = null
+let isUnmounted = false
+let renderToken = 0
 
 // 生成營收分佈數據 (基於分店數據)
 const chartData = computed(() => {
@@ -44,13 +48,30 @@ const destroy = () => {
   chart = null
 }
 
-const renderChart = () => {
+const renderChart = async () => {
+  const token = ++renderToken
   destroy()
   const canvas = chartCanvas.value
   const ctx = canvas?.getContext('2d')
   if (!canvas || !ctx || props.loading) return
   const { labels, data } = chartData.value
   if (labels.length === 0) return
+
+  const [{ Chart, BarController, LineController }] = await Promise.all([
+    import('chart.js'),
+    import('~/composables/useCharts')
+  ])
+
+  if (isUnmounted || token !== renderToken) return
+
+  if (!chartJsRegistered) {
+    Chart.register(BarController, LineController)
+    chartJsRegistered = true
+  }
+
+  const currentCanvas = chartCanvas.value
+  const currentCtx = currentCanvas?.getContext('2d')
+  if (!currentCanvas || !currentCtx || props.loading) return
 
   const c = chartColors()
   const max = Math.max(...data)
@@ -79,7 +100,7 @@ const renderChart = () => {
         backgroundColor: data.map(v => (v === max ? c.primary : withAlpha(c.primary, 0.28)))
       }
 
-  chart = new Chart(ctx, {
+  chart = new Chart(currentCtx, {
     type: isLine ? 'line' : 'bar',
     data: { labels, datasets: [{ label: '營收', ...dataset }] },
     options: softChartOptions({
@@ -90,7 +111,7 @@ const renderChart = () => {
   } as ChartConfiguration)
 }
 
-watch(() => [props.kpis, props.chartType, props.loading], () => nextTick(renderChart), { deep: true })
+watch([chartData, () => props.chartType, () => props.loading], () => nextTick(renderChart))
 
 onThemeChange(() => renderChart())
 
@@ -98,7 +119,10 @@ onMounted(() => {
   nextTick(renderChart)
 })
 
-onUnmounted(destroy)
+onUnmounted(() => {
+  isUnmounted = true
+  destroy()
+})
 </script>
 
 <template>

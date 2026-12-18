@@ -250,41 +250,47 @@ const cancelEdit = () => {
 }
 
 const handleUpdate = async () => {
+  if (submitting.value) return
   submitting.value = true
 
-  const data = {
-    title: form.value.title,
-    is_template: form.value.is_template,
-    template_category: form.value.is_template ? form.value.template_category : undefined,
-    difficulty: (form.value.difficulty || undefined) as 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | undefined,
-    duration_minutes: form.value.duration_minutes,
-    objectives: form.value.objectives.filter(o => o.trim()),
-    warmup_exercises: form.value.warmup_exercises,
-    main_exercises: form.value.main_exercises,
-    cooldown_exercises: form.value.cooldown_exercises,
-    notes: form.value.notes || undefined,
+  try {
+    const data = {
+      title: form.value.title,
+      is_template: form.value.is_template,
+      template_category: form.value.is_template ? form.value.template_category : undefined,
+      difficulty: (form.value.difficulty || undefined) as 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | undefined,
+      duration_minutes: form.value.duration_minutes,
+      objectives: form.value.objectives.filter(o => o.trim()),
+      warmup_exercises: form.value.warmup_exercises,
+      main_exercises: form.value.main_exercises,
+      cooldown_exercises: form.value.cooldown_exercises,
+      notes: form.value.notes || undefined,
+    }
+
+    const result = await updatePlan(route.params.id as string, data)
+
+    if (result.success) {
+      success('教案已更新')
+      plan.value = { ...plan.value!, ...data }
+      isEditing.value = false
+    } else {
+      showError(result.message || '更新失敗')
+    }
+  } finally {
+    submitting.value = false
   }
-
-  const result = await updatePlan(route.params.id as string, data)
-
-  if (result.success) {
-    success('教案已更新')
-    plan.value = { ...plan.value!, ...data }
-    isEditing.value = false
-  } else {
-    showError(result.message || '更新失敗')
-  }
-
-  submitting.value = false
 }
 
 async function loadDetails() {
   loading.value = true
-  const result = await getPlan(route.params.id as string)
-  if (result) {
-    plan.value = result
+  try {
+    const result = await getPlan(route.params.id as string)
+    if (result) {
+      plan.value = result
+    }
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 }
 
 onMounted(loadDetails)

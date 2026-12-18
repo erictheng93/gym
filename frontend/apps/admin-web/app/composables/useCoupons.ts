@@ -101,6 +101,7 @@ const inFlightCouponsMap = new Map<string, Promise<void>>()
 const inFlightSingleCouponMap = new Map<string, Promise<ApiCoupon | null>>()
 // Bumped by every successful coupon write: a list read started before it must not write its result
 let couponsGeneration = 0
+let latestCouponsSeq = 0
 
 /** Same day boundary the backend uses (UTC date) */
 const todayIso = () => toLocalDateString()
@@ -128,6 +129,7 @@ export const useCoupons = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateCouponReads = () => {
     couponsGeneration++
+    latestCouponsSeq++
     inFlightCouponsMap.clear()
     inFlightSingleCouponMap.clear()
     isLoading.value = false
@@ -148,6 +150,7 @@ export const useCoupons = () => {
     }
 
     const generation = couponsGeneration
+    const seq = ++latestCouponsSeq
     const promise = (async () => {
       isLoading.value = true
       const { activeOnly, branchId, page = 1, limit = 20 } = options || {}
@@ -156,12 +159,12 @@ export const useCoupons = () => {
         const response = await apiFetch<ApiCoupon[]>('/coupons', {
           params: { activeOnly: activeOnly ? true : undefined, branchId, page, limit }
         }) as unknown as CouponListResponse
-        if (generation !== couponsGeneration) return // started before a write: stale
+        if (generation !== couponsGeneration || seq !== latestCouponsSeq) return // stale
 
         coupons.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? coupons.value.length)
       } catch (error) {
-        if (generation !== couponsGeneration) return
+        if (generation !== couponsGeneration || seq !== latestCouponsSeq) return
         handleError(error, {
           context: 'useCoupons.fetchCoupons',
           customMessage: apiErrorMessage(error, '取得優惠券列表失敗')
@@ -169,9 +172,11 @@ export const useCoupons = () => {
         coupons.value = []
         totalCount.value = 0
       } finally {
-        if (generation === couponsGeneration) {
-          isLoading.value = false
+        if (inFlightCouponsMap.get(key) === promise) {
           inFlightCouponsMap.delete(key)
+        }
+        if (generation === couponsGeneration && seq === latestCouponsSeq) {
+          isLoading.value = false
         }
       }
     })()

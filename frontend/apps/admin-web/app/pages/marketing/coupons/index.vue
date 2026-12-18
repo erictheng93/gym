@@ -59,8 +59,8 @@ const loadCoupons = async () => {
 
 // Watch filters
 watch([selectedStatus], () => {
-  currentPage.value = 1
-  loadCoupons()
+  if (currentPage.value === 1) loadCoupons()
+  else currentPage.value = 1
 })
 
 watch(currentPage, loadCoupons)

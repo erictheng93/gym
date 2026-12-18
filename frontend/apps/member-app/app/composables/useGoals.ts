@@ -57,6 +57,8 @@ interface GoalsResponse {
   data: Goal[] | { goals: Goal[] }
 }
 
+let fetchGoalsSeq = 0
+
 export const useGoals = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
@@ -80,6 +82,7 @@ export const useGoals = () => {
 
     const dedupKey = `goals:${member.value.id}:${JSON.stringify(options || {})}`
     return deduplicateRequest(dedupKey, async () => {
+      const seq = ++fetchGoalsSeq
       isLoading.value = true
       isOfflineData.value = false
 
@@ -90,8 +93,10 @@ export const useGoals = () => {
         if (!isOnline.value) {
           const cached = await getCache<Goal[]>(cacheKey)
           if (cached) {
-            goals.value = cached
-            isOfflineData.value = true
+            if (seq === fetchGoalsSeq) {
+              goals.value = cached
+              isOfflineData.value = true
+            }
             return cached
           }
           return []
@@ -108,7 +113,9 @@ export const useGoals = () => {
 
         const list = response.success ? unwrapGoals(response.data) : []
         if (response.success) {
-          goals.value = list
+          if (seq === fetchGoalsSeq) {
+            goals.value = list
+          }
           await setCache(cacheKey, list, CACHE_TTL)
         }
         return list
@@ -117,13 +124,15 @@ export const useGoals = () => {
         // Try cached data on network error
         const cached = await getCache<Goal[]>(cacheKey)
         if (cached) {
-          goals.value = cached
-          isOfflineData.value = true
+          if (seq === fetchGoalsSeq) {
+            goals.value = cached
+            isOfflineData.value = true
+          }
           return cached
         }
         return []
       } finally {
-        isLoading.value = false
+        if (seq === fetchGoalsSeq) isLoading.value = false
       }
     })
   }
@@ -278,6 +287,7 @@ export const useGoals = () => {
       const initial = goal.target_value?.initial as number | undefined
       if (initial !== undefined) {
         const totalLoss = initial - target
+        if (totalLoss === 0) return current <= target ? 100 : 0
         const currentLoss = initial - current
         return Math.min(100, Math.max(0, (currentLoss / totalLoss) * 100))
       }

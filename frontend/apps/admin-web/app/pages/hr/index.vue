@@ -31,9 +31,10 @@ const isLoading = ref(true)
 const selectedBranch = ref('')
 
 onMounted(async () => {
-  await checkAuth()
-  await fetchBranches()
-  await loadDashboardData()
+  await Promise.all([
+    fetchBranches(),
+    checkAuth().then(() => loadDashboardData())
+  ])
 })
 
 const loadDashboardData = async () => {

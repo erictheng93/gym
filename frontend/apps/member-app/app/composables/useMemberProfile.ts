@@ -4,7 +4,7 @@
  * (There is no /api/member/profile route; the backend profile routes live at /me.)
  */
 
-import { tokenMemberId, type MemberMeResponse } from './useAuthSession'
+import { toCurrentMember, tokenMemberId, type MemberMeResponse } from './useAuthSession'
 
 export interface MemberProfile {
   id: string
@@ -71,7 +71,7 @@ export const useMemberProfile = () => {
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
-  const { getAuthHeader } = useMemberAuth()
+  const { getAuthHeader, member: sessionMember } = useMemberAuth()
 
   const profile = useState<MemberProfile | null>('member_profile', () => null)
   const isLoading = useState('member_profile_loading', () => false)
@@ -88,6 +88,9 @@ export const useMemberProfile = () => {
       const owner = tokenMemberId(refreshToken?.value || accessToken.value)
       if (response.success && response.data?.member && response.data.member.id !== owner) return null
       profile.value = response.success && response.data?.member ? toMemberProfile(response.data) : null
+      if (sessionMember && response.success && response.data?.member) {
+        sessionMember.value = toCurrentMember(response.data)
+      }
       return profile.value
     } finally {
       isLoading.value = false

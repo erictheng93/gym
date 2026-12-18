@@ -302,8 +302,11 @@ export const useAttendance = () => {
     const now = new Date()
 
     try {
-      // Get the attendance record first
-      const attendance = await readItem<Attendance>('attendances', attendanceId)
+      // Fetch attendance record and GPS location in parallel (independent operations)
+      const [attendance, gps] = await Promise.all([
+        readItem<Attendance>('attendances', attendanceId),
+        punchLocation()
+      ])
 
       if (!attendance || !attendance.check_in) {
         throw new Error('找不到上班打卡記錄')
@@ -311,7 +314,6 @@ export const useAttendance = () => {
 
       const checkInTime = new Date(attendance.check_in)
       const workHours = calculateWorkHours(checkInTime, now)
-      const gps = await punchLocation()
 
       // PATCH answers with this very record (the backend computes work_hours).
       // Never look the record up again by list query: that once returned the

@@ -94,27 +94,30 @@ watch([() => form.contractId, () => form.paymentType], () => {
 
 onMounted(async () => {
   isLoading.value = true
-  await Promise.all([
-    loadOptions(),
-    fetchBranches(),
-    form.memberId ? loadMemberContracts(form.memberId) : Promise.resolve()
-  ])
+  try {
+    await Promise.all([
+      loadOptions(),
+      fetchBranches(),
+      form.memberId ? loadMemberContracts(form.memberId) : Promise.resolve()
+    ])
 
-  const contractBranch = selectedContract.value?.branchId
-  if (contractBranch && branches.value.some(b => b.id === contractBranch)) {
-    form.branchId = contractBranch
-  } else if (branches.value.length > 0 && !form.branchId) {
-    // 預設選擇第一個分店
-    form.branchId = branches.value[0]!.id
+    const contractBranch = selectedContract.value?.branchId
+    if (contractBranch && branches.value.some(b => b.id === contractBranch)) {
+      form.branchId = contractBranch
+    } else if (branches.value.length > 0 && !form.branchId) {
+      // 預設選擇第一個分店
+      form.branchId = branches.value[0]!.id
+    }
+    if (selectedContract.value && form.paymentType === 'INCOME' && !form.amount) {
+      form.amount = remainingAmount(selectedContract.value)
+    }
+  } finally {
+    isLoading.value = false
   }
-  if (selectedContract.value && form.paymentType === 'INCOME' && !form.amount) {
-    form.amount = remainingAmount(selectedContract.value)
-  }
-
-  isLoading.value = false
 })
 
 const handleSubmit = async () => {
+  if (isSubmitting.value) return
   clearErrors()
 
   const isValid = validate(form, {

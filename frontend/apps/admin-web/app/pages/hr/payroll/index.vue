@@ -82,8 +82,8 @@ const loadRecords = async () => {
 
 // Watch filters
 watch([selectedPeriod, selectedBranch, selectedStatus], () => {
-  currentPage.value = 1
-  loadRecords()
+  if (currentPage.value === 1) loadRecords()
+  else currentPage.value = 1
 })
 
 watch(currentPage, loadRecords)

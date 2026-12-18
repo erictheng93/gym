@@ -6,7 +6,18 @@ const pt = useCoachPt()
 const toast = useToast()
 const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
 const times = Array.from({ length: 49 }, (_, i) => String(Math.floor(i / 2)).padStart(2, '0') + (i % 2 ? ':30' : ':00'))
+const startTimes = times.slice(0, -1)
+const endTimes = times.slice(1)
 const weekly = ref<CoachWeeklyHours[]>([])
+const weeklyByDay = computed(() => {
+  const map = new Map<number, CoachWeeklyHours[]>()
+  for (const hour of weekly.value) {
+    const list = map.get(hour.dayOfWeek)
+    if (list) list.push(hour)
+    else map.set(hour.dayOfWeek, [hour])
+  }
+  return map
+})
 const timeOff = ref<string[]>([])
 const offDate = ref('')
 const ready = ref(false)
@@ -23,6 +34,7 @@ async function load() {
   } catch { message.value = '無法載入教練時段，請重試。' }
 }
 async function save(action: () => Promise<unknown>, done: () => void) {
+  if (busy.value) return
   busy.value = true
   message.value = ''
   try {
@@ -55,10 +67,10 @@ onMounted(load)
         <h2>每週固定時段</h2>
         <fieldset v-for="(day, dayOfWeek) in days" :key="day" :disabled="busy">
           <legend>{{ day }}</legend>
-          <div v-for="(hour, i) in weekly.filter(h => h.dayOfWeek === dayOfWeek)" :key="i" class="hours-row">
-            <select v-model="hour.startTime" :aria-label="day + '開始時間'"><option v-for="t in times.slice(0, -1)" :key="t">{{ t }}</option></select>
+          <div v-for="(hour, i) in weeklyByDay.get(dayOfWeek) || []" :key="i" class="hours-row">
+            <select v-model="hour.startTime" :aria-label="day + '開始時間'"><option v-for="t in startTimes" :key="t">{{ t }}</option></select>
             至
-            <select v-model="hour.endTime" :aria-label="day + '結束時間'"><option v-for="t in times.slice(1)" :key="t">{{ t }}</option></select>
+            <select v-model="hour.endTime" :aria-label="day + '結束時間'"><option v-for="t in endTimes" :key="t">{{ t }}</option></select>
             <button type="button" class="btn btn-secondary btn-small" @click="weekly.splice(weekly.indexOf(hour), 1)">移除</button>
           </div>
           <button type="button" class="btn btn-secondary btn-small" @click="weekly.push({ dayOfWeek, startTime: '09:00', endTime: '10:00' })">新增時段</button>

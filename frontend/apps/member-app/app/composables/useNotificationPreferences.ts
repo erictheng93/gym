@@ -322,6 +322,7 @@ export const useNotificationPreferences = () => {
    * Load more history items
    */
   const loadMoreHistory = async (): Promise<boolean> => {
+    if (isHistoryLoading.value) return false
     const nextOffset = historyPagination.value.offset + historyPagination.value.limit
     if (nextOffset >= historyPagination.value.total) return false
     return fetchHistory(historyPagination.value.limit, nextOffset)

@@ -244,11 +244,12 @@ const openAssignModal = async (schedule: ShiftSchedule) => {
   showAssignModal.value = true
 
   try {
-    // Fetch currently assigned employees
-    assignedEmployees.value = await fetchShiftEmployees(schedule.id)
-
-    // Fetch available employees from the branch
-    availableEmployees.value = await fetchBranchEmployees(schedule.branch_id)
+    const [assigned, available] = await Promise.all([
+      fetchShiftEmployees(schedule.id),
+      fetchBranchEmployees(schedule.branch_id)
+    ])
+    assignedEmployees.value = assigned
+    availableEmployees.value = available
   } catch (error) {
     console.error('Failed to load employees:', error)
     useToast().error(apiErrorMessage(error, '載入員工失敗，請稍後再試'))

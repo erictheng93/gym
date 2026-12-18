@@ -155,7 +155,6 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
-import QRCode from 'qrcode'
 import { useCoachPt, type CoachPtSession } from '~/composables/useCoachPt'
 import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
 import type { CoachSession } from '~/types/coach'
@@ -342,6 +341,7 @@ async function refreshQr() {
   if (!id) return
   try {
     const { token, expiresAt } = await pt.qrToken(id)
+    const QRCode = (await import('qrcode')).default
     const image = await QRCode.toDataURL(token, { width: 280, margin: 2 })
     if (qrSession.value?.id !== id) return
     qrImage.value = image

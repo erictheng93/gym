@@ -11,8 +11,8 @@
     </header>
 
     <div class="segmented seg-lg rise" style="--i: 1">
-      <button type="button" :aria-pressed="!showTemplates" @click="showTemplates = false; loadPlans()">我的教案</button>
-      <button type="button" :aria-pressed="showTemplates" @click="showTemplates = true; loadTemplates()">教案範本</button>
+      <button type="button" :aria-pressed="!showTemplates" @click="switchTab(false)">我的教案</button>
+      <button type="button" :aria-pressed="showTemplates" @click="switchTab(true)">教案範本</button>
     </div>
 
     <div class="search rise" style="--i: 2">
@@ -21,25 +21,25 @@
     </div>
 
     <div v-if="showTemplates && categories.length > 0" class="chips cat-chips">
-      <button type="button" class="chip" :aria-pressed="selectedCategory === ''" @click="selectedCategory = ''; loadTemplates()">全部</button>
+      <button type="button" class="chip" :aria-pressed="selectedCategory === ''" @click="selectCategory('')">全部</button>
       <button
         v-for="cat in categories"
         :key="cat"
         type="button"
         class="chip"
         :aria-pressed="selectedCategory === cat"
-        @click="selectedCategory = cat; loadTemplates()"
+        @click="selectCategory(cat)"
       >
         {{ cat }}
       </button>
     </div>
 
-    <div v-if="loading" class="list pl skeleton-list">
+    <div v-if="activeLoading" class="list pl skeleton-list">
       <div v-for="n in 3" :key="n" class="skeleton" style="height: 92px" />
     </div>
 
-    <div v-else-if="listError" class="empty-state" role="status">
-      <p>{{ listError }}</p>
+    <div v-else-if="activeError" class="empty-state" role="status">
+      <p>{{ activeError }}</p>
       <button type="button" class="btn" @click="showTemplates ? loadTemplates() : loadPlans()">重新載入</button>
     </div>
     <div v-else-if="displayPlans.length === 0" class="empty-state">
@@ -66,17 +66,17 @@
             <span v-if="plan.objectives?.length" class="o">{{ plan.objectives[0] }}</span>
           </span>
         </button>
-        <button v-if="showTemplates" type="button" class="icon-btn act act--copy" title="複製此範本" aria-label="複製此範本" @click.stop="handleCopy(plan.id)">
+        <button v-if="showTemplates" type="button" class="icon-btn act act--copy" title="複製此範本" aria-label="複製此範本" :disabled="actionBusy" @click.stop="handleCopy(plan.id)">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
         </button>
-        <button v-else type="button" class="icon-btn act" title="刪除" aria-label="刪除教案" @click.stop="handleDelete(plan.id)">
+        <button v-else type="button" class="icon-btn act" title="刪除" aria-label="刪除教案" :disabled="actionBusy" @click.stop="handleDelete(plan.id)">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /></svg>
         </button>
       </div>
     </div>
 
-    <button v-if="displayPlans.length > 0 && displayPlans.length < total" type="button" class="loadmore" @click="loadMore">
-      載入更多<span>{{ displayPlans.length }} / {{ total }}</span>
+    <button v-if="displayPlans.length > 0 && displayPlans.length < activeTotal" type="button" class="loadmore" :disabled="activeLoading" @click="loadMore">
+      載入更多<span>{{ displayPlans.length }} / {{ activeTotal }}</span>
     </button>
   </main>
 </template>
@@ -108,15 +108,35 @@ definePageMeta({
 
 const router = useRouter()
 const { success, error: showError } = useToast()
-const { plans, templates, categories, loading, listError, total, fetchPlans, fetchTemplates, deletePlan, copyPlan } = useLessonPlans()
+const { plans, templates, categories, loading, templatesLoading, listError, templatesError, total, templatesTotal, fetchPlans, fetchTemplates, deletePlan, copyPlan } = useLessonPlans()
 
 const showTemplates = ref(false)
 const searchQuery = ref('')
 const selectedCategory = ref('')
 const offset = ref(0)
 const limit = 20
+const actionBusy = ref(false)
 
 const displayPlans = computed(() => showTemplates.value ? templates.value : plans.value)
+const activeLoading = computed(() => showTemplates.value ? templatesLoading.value : loading.value)
+const activeError = computed(() => showTemplates.value ? templatesError.value : listError.value)
+const activeTotal = computed(() => showTemplates.value ? templatesTotal.value : total.value)
+
+const switchTab = (isTemplates: boolean) => {
+  showTemplates.value = isTemplates
+  offset.value = 0
+  if (isTemplates) {
+    loadTemplates()
+  } else {
+    loadPlans()
+  }
+}
+
+const selectCategory = (cat: string) => {
+  selectedCategory.value = cat
+  offset.value = 0
+  loadTemplates()
+}
 
 let searchTimeout: ReturnType<typeof setTimeout>
 const debouncedSearch = () => {
@@ -149,6 +169,7 @@ const loadTemplates = async () => {
 }
 
 const loadMore = async () => {
+  if (activeLoading.value) return
   offset.value += limit
   if (showTemplates.value) {
     await loadTemplates()
@@ -174,25 +195,39 @@ const getDifficultyText = (difficulty: string) => {
 }
 
 const handleCopy = async (id: string) => {
-  const result = await copyPlan(id)
-  if (result.success) {
-    success('教案已複製')
-    showTemplates.value = false
-    await loadPlans()
-  } else {
-    showError(result.message || '複製失敗')
+  if (actionBusy.value) return
+  actionBusy.value = true
+  try {
+    const result = await copyPlan(id)
+    if (result.success) {
+      success('教案已複製')
+      showTemplates.value = false
+      offset.value = 0
+      await loadPlans()
+    } else {
+      showError(result.message || '複製失敗')
+    }
+  } finally {
+    actionBusy.value = false
   }
 }
 
 const handleDelete = async (id: string) => {
+  if (actionBusy.value) return
   if (!confirm('確定要刪除此教案嗎？')) return
 
-  const result = await deletePlan(id)
-  if (result.success) {
-    success('教案已刪除')
-    await loadPlans()
-  } else {
-    showError(result.message || '刪除失敗')
+  actionBusy.value = true
+  try {
+    const result = await deletePlan(id)
+    if (result.success) {
+      success('教案已刪除')
+      offset.value = 0
+      await loadPlans()
+    } else {
+      showError(result.message || '刪除失敗')
+    }
+  } finally {
+    actionBusy.value = false
   }
 }
 

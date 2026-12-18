@@ -55,9 +55,17 @@ const sessionsForDate = computed(() => {
     })
 })
 
+const sessionCountByDate = computed(() => {
+  const counts = new Map<string, number>()
+  for (const s of props.sessions) {
+    counts.set(s.session_date, (counts.get(s.session_date) ?? 0) + 1)
+  }
+  return counts
+})
+
 // Get session count for a date
 const getSessionCount = (date: string): number => {
-  return props.sessions.filter(s => s.session_date === date).length
+  return sessionCountByDate.value.get(date) ?? 0
 }
 
 // Select a date

@@ -135,29 +135,31 @@ const handleSubmit = async () => {
   error.value = ''
   isLoading.value = true
 
-  const result = await changePassword(currentPassword.value, newPassword.value, confirmPassword.value)
+  try {
+    const result = await changePassword(currentPassword.value, newPassword.value, confirmPassword.value)
 
-  isLoading.value = false
+    if (result.success) {
+      success.value = true
+      addToast({ message: '密碼已成功變更', type: 'success' })
 
-  if (result.success) {
-    success.value = true
-    addToast({ message: '密碼已成功變更', type: 'success' })
+      // Reset form
+      currentPassword.value = ''
+      newPassword.value = ''
+      confirmPassword.value = ''
 
-    // Reset form
-    currentPassword.value = ''
-    newPassword.value = ''
-    confirmPassword.value = ''
-
-    // Redirect after short delay
-    if (redirectTimer) {
-      clearTimeout(redirectTimer)
+      // Redirect after short delay
+      if (redirectTimer) {
+        clearTimeout(redirectTimer)
+      }
+      redirectTimer = setTimeout(() => {
+        navigateTo('/profile')
+        redirectTimer = null
+      }, 2000)
+    } else {
+      error.value = result.message || '密碼變更失敗，請確認當前密碼是否正確'
     }
-    redirectTimer = setTimeout(() => {
-      navigateTo('/profile')
-      redirectTimer = null
-    }, 2000)
-  } else {
-    error.value = result.message || '密碼變更失敗，請確認當前密碼是否正確'
+  } finally {
+    isLoading.value = false
   }
 }
 </script>

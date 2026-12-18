@@ -1,3 +1,9 @@
+<script lang="ts">
+const todayDateFormatter = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' })
+const nextDayDateFormatter = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' })
+const endDateFormatter = new Intl.DateTimeFormat('zh-TW')
+</script>
+
 <script setup lang="ts">
 import QRCode from 'qrcode'
 import { useSessionFetch } from '../composables/useSessionFetch'
@@ -99,16 +105,20 @@ const handleTouchMove = (e: TouchEvent) => {
 const handleTouchEnd = async () => {
   if (!isPulling.value) return
 
-  if (pullDistance.value >= PULL_THRESHOLD) {
-    isRefreshing.value = true
-    await Promise.all([refreshQr(), loadNextBooking()])
-    if (!bookingError.value && qrStatus.value === 'ready') toast.success('已更新')
+  try {
+    if (pullDistance.value >= PULL_THRESHOLD) {
+      isRefreshing.value = true
+      await Promise.all([refreshQr(), loadNextBooking()])
+      if (!bookingError.value && qrStatus.value === 'ready') toast.success('已更新')
+    }
+  } finally {
+    isPulling.value = false
+    pullDistance.value = 0
+    isRefreshing.value = false
   }
-
-  isPulling.value = false
-  pullDistance.value = 0
-  isRefreshing.value = false
 }
+
+let timer: ReturnType<typeof setInterval> | undefined
 
 // 初始化
 onMounted(() => {
@@ -118,12 +128,12 @@ onMounted(() => {
   // 每秒更新倒數
   loadNextBooking()
   fetchContracts().catch(() => {})
-  const timer = setInterval(() => { now.value = Date.now() }, 1000)
+  timer = setInterval(() => { now.value = Date.now() }, 1000)
+})
 
-  onUnmounted(() => {
-    clearInterval(timer)
-    stopQr()
-  })
+onUnmounted(() => {
+  clearInterval(timer)
+  stopQr()
 })
 
 // 格式化時間顯示 (分:秒)
@@ -139,7 +149,7 @@ const formatTime = (seconds: number) => {
 const DAY_MS = 86_400_000
 const RING_LEN = 339.3
 
-const today = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
+const today = todayDateFormatter.format(new Date())
 
 const nextStart = computed(() => {
   const b = nextBooking.value
@@ -161,7 +171,7 @@ const nextDayLabel = computed(() => {
   const d = nextBooking.value?.session_date
   if (!d) return ''
   const t = new Date(`${d.slice(0, 10)}T00:00:00+08:00`)
-  return new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' }).format(t)
+  return nextDayDateFormatter.format(t)
 })
 
 const timeRange = computed(() => {
@@ -199,7 +209,7 @@ const statusBadge = computed(() => {
 
 const ringOffset = computed(() => RING_LEN * (1 - (membership.value?.ratio ?? 0)))
 const endDateText = computed(() => membership.value?.endDate
-  ? new Intl.DateTimeFormat('zh-TW').format(new Date(membership.value.endDate))
+  ? endDateFormatter.format(new Date(membership.value.endDate))
   : '-')
 </script>
 

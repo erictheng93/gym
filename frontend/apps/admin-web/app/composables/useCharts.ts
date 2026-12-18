@@ -461,26 +461,28 @@ export const useCharts = () => {
   /**
    * Debounced chart update to prevent rapid re-renders
    */
-  const debouncedUpdateChart = (() => {
-    let timeoutId: ReturnType<typeof setTimeout> | null = null
-    return (
-      chartId: string,
-      labels: string[],
-      datasets: Array<{ label: string; data: number[] }>,
-      delay: number = 150
-    ) => {
-      if (timeoutId) {
-        clearTimeout(timeoutId)
-      }
-      timeoutId = setTimeout(() => {
-        updateChartData(chartId, labels, datasets)
-        timeoutId = null
-      }, delay)
+  let debounceTimeoutId: ReturnType<typeof setTimeout> | null = null
+  const debouncedUpdateChart = (
+    chartId: string,
+    labels: string[],
+    datasets: Array<{ label: string; data: number[] }>,
+    delay: number = 150
+  ) => {
+    if (debounceTimeoutId) {
+      clearTimeout(debounceTimeoutId)
     }
-  })()
+    debounceTimeoutId = setTimeout(() => {
+      updateChartData(chartId, labels, datasets)
+      debounceTimeoutId = null
+    }, delay)
+  }
 
   // 清理
   onUnmounted(() => {
+    if (debounceTimeoutId) {
+      clearTimeout(debounceTimeoutId)
+      debounceTimeoutId = null
+    }
     destroyAllCharts()
   })
 

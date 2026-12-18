@@ -123,31 +123,34 @@ const form = ref({
 })
 
 const handleSubmit = async () => {
+  if (submitting.value) return
   submitting.value = true
 
-  const data = {
-    title: form.value.title,
-    is_template: form.value.is_template,
-    template_category: form.value.is_template ? form.value.template_category : undefined,
-    difficulty: form.value.difficulty || undefined,
-    duration_minutes: form.value.duration_minutes,
-    objectives: form.value.objectives.filter(o => o.trim()),
-    warmup_exercises: form.value.warmup_exercises,
-    main_exercises: form.value.main_exercises,
-    cooldown_exercises: form.value.cooldown_exercises,
-    notes: form.value.notes || undefined,
+  try {
+    const data = {
+      title: form.value.title,
+      is_template: form.value.is_template,
+      template_category: form.value.is_template ? form.value.template_category : undefined,
+      difficulty: form.value.difficulty || undefined,
+      duration_minutes: form.value.duration_minutes,
+      objectives: form.value.objectives.filter(o => o.trim()),
+      warmup_exercises: form.value.warmup_exercises,
+      main_exercises: form.value.main_exercises,
+      cooldown_exercises: form.value.cooldown_exercises,
+      notes: form.value.notes || undefined,
+    }
+
+    const result = await createPlan(data)
+
+    if (result.success) {
+      success('教案已建立')
+      router.push('/lessons')
+    } else {
+      showError(result.message || '建立教案失敗')
+    }
+  } finally {
+    submitting.value = false
   }
-
-  const result = await createPlan(data)
-
-  if (result.success) {
-    success('教案已建立')
-    router.push('/lessons')
-  } else {
-    showError(result.message || '建立教案失敗')
-  }
-
-  submitting.value = false
 }
 </script>
 

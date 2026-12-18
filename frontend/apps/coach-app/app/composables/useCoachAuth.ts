@@ -21,8 +21,9 @@ import { removePushOnLogout } from '@shared/composables/useWebPush'
  * console.log(coach.value?.full_name)
  */
 
+let checkAuthPromise: Promise<boolean> | null = null
+
 export const useCoachAuth = () => {
-  let checkAuthPromise: Promise<boolean> | null = null
   const sessionFetch = useSessionFetch()
   const config = useRuntimeConfig()
   const apiUrl = config.public.apiBaseUrl
@@ -87,8 +88,10 @@ export const useCoachAuth = () => {
     checkAuthPromise = null
     // Before clearTokens: pending requests still need this coach's token to flush
     await useOfflineSync().resetForLogout()
-    await removePushOnLogout(apiUrl, 'coach', sessionFetch, tokens.getAuthHeader()).catch(() => undefined)
-    await sessionFetch(`${apiUrl}/api/coach/auth/logout`, { method: 'POST', timeout: 5000, headers: tokens.getAuthHeader(), body: { refresh_token: tokens.refreshToken.value } }).catch(() => undefined)
+    await Promise.all([
+      removePushOnLogout(apiUrl, 'coach', sessionFetch, tokens.getAuthHeader()).catch(() => undefined),
+      sessionFetch(`${apiUrl}/api/coach/auth/logout`, { method: 'POST', timeout: 5000, headers: tokens.getAuthHeader(), body: { refresh_token: tokens.refreshToken.value } }).catch(() => undefined),
+    ])
     tokens.clearTokens()
     session.clearSession()
     clearNuxtState()

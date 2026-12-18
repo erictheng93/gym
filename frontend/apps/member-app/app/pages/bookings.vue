@@ -56,7 +56,7 @@ watch(lastSyncAt, () => fetchMyBookings())
 const activeTab = ref<'schedule' | 'my-bookings'>('my-bookings')
 const selectedSession = ref<ClassSession | null>(null)
 const selectedContract = ref('')
-const refreshCredits = () => fetchContracts().catch(() => { error.value = '無法更新可預約堂數，請重新整理。' })
+const refreshCredits = () => fetchContracts(true).catch(() => { error.value = '無法更新可預約堂數，請重新整理。' })
 const contractsReady = ref(false)
 const eligibleContracts = computed(() => {
   if (!contractsReady.value) return []
@@ -161,28 +161,30 @@ const handleSelectSession = async (session: ClassSession) => {
 
 // Book a session
 const handleBook = async () => {
-  if (!selectedSession.value) return
+  if (isProcessing.value || !selectedSession.value) return
 
   isProcessing.value = true
   error.value = ''
 
-  const result = await bookSession(selectedSession.value.id, selectedContract.value || undefined)
+  try {
+    const result = await bookSession(selectedSession.value.id, selectedContract.value || undefined)
 
-  if (result.success) {
-    showSessionModal.value = false
-    setSuccessMessage(
-      result.booking?.booking_status === 'WAITLISTED'
-        ? `已加入候補名單 (第 ${result.waitlist_position} 順位)`
-        : '預約成功！'
-    )
+    if (result.success) {
+      showSessionModal.value = false
+      setSuccessMessage(
+        result.booking?.booking_status === 'WAITLISTED'
+          ? `已加入候補名單 (第 ${result.waitlist_position} 順位)`
+          : '預約成功！'
+      )
 
-    // Refresh sessions to update counts
-    await Promise.all([loadGroupSchedule(), refreshCredits()])
-  } else {
-    error.value = result.message
+      // Refresh sessions to update counts
+      await Promise.all([loadGroupSchedule(), refreshCredits()])
+    } else {
+      error.value = result.message
+    }
+  } finally {
+    isProcessing.value = false
   }
-
-  isProcessing.value = false
 }
 
 // Start cancel flow
@@ -194,7 +196,7 @@ const startCancel = (booking: Booking) => {
 
 // Confirm cancel
 const confirmCancel = async () => {
-  if (!bookingToCancel.value) return
+  if (isProcessing.value || !bookingToCancel.value) return
 
   isProcessing.value = true
   error.value = ''
@@ -215,23 +217,25 @@ const confirmCancel = async () => {
     return
   }
 
-  const result = await cancelBooking(bookingToCancel.value.id)
+  try {
+    const result = await cancelBooking(bookingToCancel.value.id)
 
-  if (result.success) {
-    showCancelConfirm.value = false
-    bookingToCancel.value = null
-    setSuccessMessage(result.message || '預約已取消')
+    if (result.success) {
+      showCancelConfirm.value = false
+      bookingToCancel.value = null
+      setSuccessMessage(result.message || '預約已取消')
 
-    // Refresh data
-    await Promise.all([
-      loadGroupSchedule(),
-      fetchMyBookings(), refreshCredits()
-    ])
-  } else {
-    error.value = result.message
+      // Refresh data
+      await Promise.all([
+        loadGroupSchedule(),
+        fetchMyBookings(), refreshCredits()
+      ])
+    } else {
+      error.value = result.message
+    }
+  } finally {
+    isProcessing.value = false
   }
-
-  isProcessing.value = false
 }
 
 // Close modals
@@ -265,9 +269,12 @@ const formatDateLocal = formatDateWithDay
 const isLoading = computed(() => classesLoading.value || bookingsLoading.value)
 
 // Review handlers
+let reviewSeq = 0
 const handleReview = async (booking: Booking) => {
+  const seq = ++reviewSeq
   reviewBooking.value = booking
   const eligibility = await checkEligibility(booking.id)
+  if (seq !== reviewSeq) return
   reviewEligibility.value = eligibility
   showReviewModal.value = true
 }

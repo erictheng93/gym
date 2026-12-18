@@ -87,25 +87,15 @@ export const normalizePayment = (row: ApiPayment): Payment => ({
 /** Only a COMPLETED payment is money that was actually received (or paid back) */
 export const isReceived = (payment: Pick<Payment, 'status'>) => payment.status === 'COMPLETED'
 
-/** Backend error text when it is a readable message, otherwise the fallback */
-const errorMessage = (error: unknown, fallback: string) => {
-  const message = error instanceof Error ? error.message : ''
-  return message && !message.startsWith('[object') && !message.startsWith('HTTP ') ? message : fallback
-}
-
-const buildQuery = (params: Record<string, string | number | undefined>) => {
-  const query: Record<string, string | number> = {}
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') query[key] = value
-  }
-  return query
-}
+import { apiErrorMessage } from '~/utils/api-error'
+import { compactQuery as buildQuery } from '~/utils/query'
 
 const inFlightPaymentsMap = new Map<string, Promise<void>>()
 const inFlightSinglePaymentMap = new Map<string, Promise<Payment | null>>()
 const inFlightPaymentStatsMap = new Map<string, Promise<PaymentSummary>>()
 // Bumped by every successful payment write: a list read started before it must not write its result
 let paymentsGeneration = 0
+let latestPaymentsSeq = 0
 
 export const usePayments = () => {
   const { apiFetch } = useFetch()
@@ -118,6 +108,7 @@ export const usePayments = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidatePaymentReads = () => {
     paymentsGeneration++
+    latestPaymentsSeq++
     inFlightPaymentsMap.clear()
     inFlightSinglePaymentMap.clear()
     inFlightPaymentStatsMap.clear()
@@ -131,6 +122,7 @@ export const usePayments = () => {
     }
 
     const generation = paymentsGeneration
+    const seq = ++latestPaymentsSeq
     const promise = (async () => {
       isLoading.value = true
       const { page = 1, limit = 20, ...rest } = filters
@@ -139,12 +131,12 @@ export const usePayments = () => {
         const response = await apiFetch<ApiPayment[]>('/payments', {
           params: buildQuery({ page, limit, ...rest })
         }) as unknown as PaymentListResponse
-        if (generation !== paymentsGeneration) return // started before a write: stale
+        if (generation !== paymentsGeneration || seq !== latestPaymentsSeq) return // stale
 
         payments.value = (response.data || []).map(normalizePayment)
         totalCount.value = toNumber(response.meta?.total)
       } catch (error) {
-        if (generation !== paymentsGeneration) return
+        if (generation !== paymentsGeneration || seq !== latestPaymentsSeq) return
         handleError(error, {
           context: 'usePayments.fetchPayments',
           customMessage: MESSAGES.ERRORS.PAYMENT_FETCH_FAILED
@@ -152,9 +144,11 @@ export const usePayments = () => {
         payments.value = []
         totalCount.value = 0
       } finally {
-        if (generation === paymentsGeneration) {
-          isLoading.value = false
+        if (inFlightPaymentsMap.get(key) === promise) {
           inFlightPaymentsMap.delete(key)
+        }
+        if (generation === paymentsGeneration && seq === latestPaymentsSeq) {
+          isLoading.value = false
         }
       }
     })()
@@ -213,7 +207,7 @@ export const usePayments = () => {
     } catch (error) {
       handleError(error, {
         context: 'usePayments.createPayment',
-        customMessage: errorMessage(error, MESSAGES.ERRORS.PAYMENT_CREATE_FAILED)
+        customMessage: apiErrorMessage(error, MESSAGES.ERRORS.PAYMENT_CREATE_FAILED)
       })
       return null
     }
