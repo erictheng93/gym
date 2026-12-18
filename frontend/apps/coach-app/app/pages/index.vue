@@ -324,6 +324,9 @@ onMounted(() => {
 .attn .list-row { text-decoration: none; color: inherit; }
 .attn .list-row__main { display: flex; flex-direction: column; gap: 2px; }
 .attn .avatar { width: 40px; height: 40px; font-size: 16px; flex: none; }
+@media (min-width: 768px) {
+  .quick, .quick-h { display: none; } /* the sidebar already carries these links */
+}
 @media (min-width: 1024px) {
   .page--mobile.home { max-width: 1120px; }
   .lt { padding: 26px 0 20px; }
@@ -336,7 +339,6 @@ onMounted(() => {
   .today-col .sec { margin-bottom: 12px; }
   .today-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 300px; border-radius: var(--radius-2xl); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); }
   .tiles { margin-top: 0; gap: 16px; }
-  .quick, .quick-h { display: none; } /* the sidebar already carries these links */
   .attn .sec { margin-top: 8px; }
   .qa { min-height: 64px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; padding: 12px 16px; }
   .qa i { flex-shrink: 0; }

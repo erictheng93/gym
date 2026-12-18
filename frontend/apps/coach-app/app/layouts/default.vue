@@ -10,7 +10,7 @@
 
     <!-- App Content -->
     <template v-else>
-      <!-- Desktop sidebar (≥1024px): same floating panel as the admin and member apps -->
+      <!-- Sidebar: a rail on tablets (768–1023px), the full floating panel from 1024px -->
       <aside v-if="isAuthenticated" class="desktop-sidebar">
         <NuxtLink to="/" class="sidebar-header">
           <svg width="36" height="36" viewBox="0 0 48 48" fill="none" aria-hidden="true">
@@ -588,7 +588,7 @@ const tabItems = computed(() => [
 
 .desktop-sidebar { display: none; }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .glass-header, .tab-bar { display: none; }
 
   .desktop-sidebar {
@@ -632,5 +632,17 @@ const tabItems = computed(() => [
 
   .main-content, .auth-loading { margin-left: 268px; }
   .main-content.has-nav { padding-bottom: 40px; }
+}
+
+/* Tablet (768–1023px): the sidebar becomes a narrow rail, icon over a short label */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .desktop-sidebar { width: 76px; padding: 14px 8px 8px; border-radius: 24px; }
+  .sidebar-header { justify-content: center; padding: 0 0 14px; }
+  .sidebar-brand, .sidebar-user__text { display: none; }
+  .sidebar-item { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; }
+  .sidebar-label { font-size: 11px; white-space: nowrap; }
+  .sidebar-foot { flex-direction: column; padding: 6px; }
+  .sidebar-user { flex: none; }
+  .main-content, .auth-loading { margin-left: 104px; }
 }
 </style>

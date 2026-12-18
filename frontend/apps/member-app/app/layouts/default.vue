@@ -263,12 +263,12 @@ const isActive = (path: string, current: string) => path === '/' ? current === '
   font-weight: 600;
 }
 
-/* Desktop Sidebar - Hidden on mobile, visible on ≥1024px */
+/* Sidebar: hidden on phones, a rail on tablets (768–1023px), the full panel from 1024px */
 .desktop-sidebar {
   display: none;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .app-layout {
     display: flex;
     flex-direction: row;
@@ -341,6 +341,18 @@ const isActive = (path: string, current: string) => path === '/' ? current === '
     margin-left: 268px;
     width: calc(100% - 268px);
   }
+}
+
+/* Tablet (768–1023px): the sidebar becomes a narrow rail, icon over a short label */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .desktop-sidebar { width: 76px; padding: 14px 8px 8px; border-radius: 24px; }
+  .sidebar-header { justify-content: center; padding: 0 0 14px; }
+  .sidebar-brand, .sidebar-user__text { display: none; }
+  .sidebar-item { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; }
+  .sidebar-label { font-size: 11px; white-space: nowrap; }
+  .sidebar-foot { flex-direction: column; padding: 6px; }
+  .sidebar-user { flex: none; }
+  .main-content, .auth-loading { margin-left: 104px; width: calc(100% - 104px); }
 }
 
 /* Sidebar uses CSS variables which are controlled by theme classes */

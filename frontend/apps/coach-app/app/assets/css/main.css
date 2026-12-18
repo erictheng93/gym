@@ -415,6 +415,7 @@
 
 /* sticky form bars sit above the fixed tab bar */
 .form-actions { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+@media (min-width: 768px) { .form-actions { bottom: 0; } } /* no tab bar beside the sidebar */
 
 /* Desktop: pages keep a readable column, centred beside the sidebar; a page widens itself when it has a multi-column layout */
 @media (min-width: 1024px) {

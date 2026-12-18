@@ -500,10 +500,12 @@ const endDateText = computed(() => membership.value?.endDate
 .act__icon--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
 
 /* Desktop: two-column bento, entry pass on the left */
+@media (min-width: 768px) {
+  .hd__theme { display: none; } /* the sidebar carries the toggle */
+}
 @media (min-width: 1024px) {
   .page--mobile.home { max-width: 1120px; }
   .hd { padding: 26px 0 20px; }
-  .hd__theme { display: none; } /* the sidebar carries the toggle */
   .home-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); grid-template-rows: auto 1fr; align-items: start; }
   .pass { grid-row: span 2; }
   .pass__top { padding: 32px 32px 28px; }
