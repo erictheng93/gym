@@ -105,6 +105,15 @@ describe('useStudents', () => {
   })
 
   describe('fetchStudents', () => {
+    it('loads every roster page for the home ranking', async () => {
+      mockFetch.mockResolvedValueOnce({ success: true, data: [mockStudents[0]], meta: { total: 2 } })
+        .mockResolvedValueOnce({ success: true, data: [mockStudents[1]], meta: { total: 2 } })
+      const { students, fetchStudents } = useStudents()
+      await fetchStudents({ limit: 1 }, true)
+      expect(mockFetch.mock.calls[1]?.[1].query.offset).toBe(1)
+      expect(students.value).toEqual(mockStudents)
+    })
+
     it('should fetch students list successfully', async () => {
       mockFetch.mockResolvedValueOnce({
         success: true,

@@ -1,7 +1,7 @@
 /** Shorter breaks are just the walk between two sessions, not free time worth showing */
 export const MIN_GAP_MINUTES = 30
 
-export interface DaySlot { start: string, minutes: number, cancelled: boolean }
+export interface DaySlot { start: string, end?: string, minutes: number, cancelled: boolean }
 
 const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
 
@@ -16,7 +16,7 @@ export function freeGaps(slots: DaySlot[]): (number | null)[] {
     if (slot.cancelled) return null
     const start = toMinutes(slot.start)
     const gap = busyUntil === null ? null : start - busyUntil
-    busyUntil = Math.max(busyUntil ?? 0, start + slot.minutes)
+    busyUntil = Math.max(busyUntil ?? 0, slot.end ? toMinutes(slot.end) : start + slot.minutes)
     return gap !== null && gap >= MIN_GAP_MINUTES ? gap : null
   })
 }

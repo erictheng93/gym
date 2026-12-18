@@ -3,7 +3,8 @@ import { useCoachTheme } from '~/composables/useCoachTheme'
 
 // Get branding configuration
 const { fullBrandName } = useBranding('coach')
-const { initTheme } = useCoachTheme()
+const { initTheme, disposeTheme } = useCoachTheme()
+onUnmounted(disposeTheme)
 
 // Launch screen state - starts visible, fades out when app is ready
 const isAppReady = ref(false)
@@ -11,7 +12,6 @@ const isAppReady = ref(false)
 let rafId: number | null = null
 
 onMounted(() => {
-  // Initialize theme (light by default; dark only when chosen)
   initTheme()
 
   rafId = requestAnimationFrame(() => {

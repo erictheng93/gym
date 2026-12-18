@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { computed as vueComputed } from 'vue'
+import { computed as vueComputed, defineComponent, h } from 'vue'
 import FormInput from '../FormInput.vue'
 import FormField from '../FormField.vue'
 
@@ -127,5 +127,26 @@ describe('FormInput', () => {
     expect(wrapper.attributes('aria-label')).toBeUndefined()
     expect(wrapper.classes()).toContain('inline-input')
     expect(wrapper.find('input').classes()).not.toContain('inline-input')
+  })
+
+  it('父層變更或移除樣式與 aria 屬性時同步更新', async () => {
+    const parent = defineComponent({
+      props: { active: Boolean },
+      render() {
+        return h(FormInput, this.active
+          ? { class: 'active', style: { color: 'red' }, 'aria-label': '獎金' }
+          : { class: 'idle' })
+      }
+    })
+    const wrapper = mount(parent, { global: { components: { FormField } } })
+
+    await wrapper.setProps({ active: true })
+    expect(wrapper.classes()).toContain('active')
+    expect(wrapper.attributes('style')).toContain('red')
+    expect(wrapper.get('input').attributes('aria-label')).toBe('獎金')
+    await wrapper.setProps({ active: false })
+    expect(wrapper.classes()).not.toContain('active')
+    expect(wrapper.attributes('style') ?? '').not.toContain('red')
+    expect(wrapper.get('input').attributes('aria-label')).toBeUndefined()
   })
 })

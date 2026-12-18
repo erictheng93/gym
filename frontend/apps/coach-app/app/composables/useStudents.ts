@@ -95,26 +95,30 @@ export const useStudents = () => {
     status?: string
     limit?: number
     offset?: number
-  }): Promise<void> => {
+  }, allPages = false): Promise<void> => {
     const seq = ++fetchStudentsSeq
     listError.value = ''
     loading.value = true
-    const dedupKey = `coach:students:${JSON.stringify(params || {})}`
     try {
-      const response = await deduplicateRequest(dedupKey, () =>
-        sessionFetch<StudentsResponse>(`${apiUrl}/api/coach/students`, {
-          headers: getAuthHeader(),
-          query: params,
-        })
-      )
-
-      if (seq !== fetchStudentsSeq) return
-
-      if (response.success) {
-        students.value = params?.offset && params.offset > 0
-          ? [...students.value, ...response.data]
-          : response.data
-        total.value = response.meta.total
+      const rows: Student[] = []
+      let query = params
+      while (true) {
+        const dedupKey = `coach:students:${JSON.stringify(query || {})}`
+        const response = await deduplicateRequest(dedupKey, () =>
+          sessionFetch<StudentsResponse>(`${apiUrl}/api/coach/students`, {
+            headers: getAuthHeader(),
+            query,
+          })
+        )
+        if (seq !== fetchStudentsSeq || !response.success) return
+        rows.push(...response.data)
+        const offset = (params?.offset ?? 0) + rows.length
+        if (!allPages || !response.data.length || offset >= response.meta.total) {
+          students.value = params?.offset ? [...students.value, ...rows] : rows
+          total.value = response.meta.total
+          break
+        }
+        query = { ...params, offset }
       }
     } catch (error) {
       if (seq !== fetchStudentsSeq) return
