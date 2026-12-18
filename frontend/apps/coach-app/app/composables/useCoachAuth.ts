@@ -88,10 +88,14 @@ export const useCoachAuth = () => {
     checkAuthPromise = null
     // Before clearTokens: pending requests still need this coach's token to flush
     await useOfflineSync().resetForLogout()
-    await Promise.all([
-      removePushOnLogout(apiUrl, 'coach', sessionFetch, tokens.getAuthHeader()).catch(() => undefined),
-      sessionFetch(`${apiUrl}/api/coach/auth/logout`, { method: 'POST', timeout: 5000, headers: tokens.getAuthHeader(), body: { refresh_token: tokens.refreshToken.value } }).catch(() => undefined),
-    ])
+    // The unsubscribe endpoint authenticates the session that logout revokes.
+    await removePushOnLogout(apiUrl, 'coach', sessionFetch, tokens.getAuthHeader()).catch(() => undefined)
+    await sessionFetch(`${apiUrl}/api/coach/auth/logout`, {
+      method: 'POST',
+      timeout: 5000,
+      headers: tokens.getAuthHeader(),
+      body: { refresh_token: tokens.refreshToken.value },
+    }).catch(() => undefined)
     tokens.clearTokens()
     session.clearSession()
     clearNuxtState()

@@ -59,6 +59,9 @@ vi.stubGlobal('computed', (getter: () => unknown) => ({
   },
 }))
 
+const removePush = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+vi.mock('@shared/composables/useWebPush', () => ({ removePushOnLogout: removePush }))
+
 // Mock $fetch
 const mockFetch = vi.fn()
 vi.stubGlobal('$fetch', mockFetch)
@@ -219,6 +222,17 @@ describe('useCoachAuth', () => {
   })
 
   describe('logout', () => {
+    it('keeps the session valid until push unsubscription finishes', async () => {
+      let finish!: () => void
+      removePush.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+      const logout = useCoachAuth().logout()
+      await vi.waitFor(() => expect(removePush).toHaveBeenCalled())
+      expect(mockFetch).not.toHaveBeenCalled()
+      finish()
+      await logout
+      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/auth/logout'), expect.anything())
+    })
+
     it('should clear tokens and session', async () => {
       stateStore.set('coach', { value: mockCoach })
       cookieStore.set('coach_access_token', { value: 'some-token' })
