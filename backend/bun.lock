@@ -16,7 +16,7 @@
         "hono": "^5.0.0",
         "jose": "^6",
         "node-cron": "^4",
-        "nodemailer": "^10.6.5",
+        "nodemailer": "^10.6.7",
         "postgres": "^4",
         "puppeteer-core": "^26",
         "web-push": "^4",
