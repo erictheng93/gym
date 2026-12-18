@@ -147,7 +147,7 @@ export default defineNuxtConfig({
       short_name: 'GymNexus',
       description: '健身房會員入場、預約課程、合約管理',
       lang: 'zh-TW',
-      theme_color: '#10b981',
+      theme_color: '#0068d6',
       background_color: '#ffffff',
       display: 'standalone',
       orientation: 'portrait',

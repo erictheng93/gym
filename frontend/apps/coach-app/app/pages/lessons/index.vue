@@ -239,4 +239,9 @@ onBeforeUnmount(() => {
   .pl .list-row--interactive:hover { background: var(--color-bg-primary); box-shadow: var(--shadow-md); }
   .chips.cat-chips { margin: 12px 0 0; padding: 2px 0 6px; flex-wrap: wrap; }
 }
+/* desktop: the add button carries its label, an icon-only circle is a phone pattern */
+@media (min-width: 1024px) {
+  .fab { width: auto; height: 44px; padding: 0 18px 0 14px; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+  .fab::after { content: attr(aria-label); }
+}
 </style>

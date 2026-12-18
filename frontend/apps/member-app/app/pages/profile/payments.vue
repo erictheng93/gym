@@ -98,7 +98,7 @@ const groupedPayments = computed(() => {
     </div>
 
     <div v-else class="pay-grid">
-      <section class="card--ink hero" aria-label="累計支付">
+      <section class="card hero" aria-label="累計支付">
         <span class="eyebrow">累計支付</span>
         <span class="display-number">{{ formatAmount(summary.totalPaid, 'INCOME') }}</span>
         <div v-if="summary.totalRefunded > 0" class="hero__split">
@@ -169,10 +169,10 @@ const groupedPayments = computed(() => {
 .loading { display: flex; justify-content: center; padding: 48px; color: var(--color-text-secondary); }
 
 .hero { padding: 24px; margin-bottom: 6px; }
-.eyebrow { font-size: 14px; font-weight: 600; color: rgba(245, 245, 247, 0.78); }
+.eyebrow { font-size: 14px; font-weight: 600; color: var(--color-text-secondary); }
 .hero .display-number { display: block; font-size: 56px; margin: 14px 0 18px; }
-.hero__split { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.14); font-size: 14px; color: rgba(245, 245, 247, 0.78); }
-.hero__split b { font-size: 17px; font-weight: 600; color: #ff9a92; font-variant-numeric: tabular-nums; }
+.hero__split { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; border-top: 1px solid var(--color-border); font-size: 14px; color: var(--color-text-secondary); }
+.hero__split b { font-size: 17px; font-weight: 600; color: var(--color-error-ink); font-variant-numeric: tabular-nums; }
 
 .sec { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 0 12px; }
 .sec h2 { font-size: 22px; font-weight: 600; }

@@ -462,6 +462,7 @@ onBeforeUnmount(closeQr)
   .wk { margin-bottom: 20px; gap: 8px; }
   .wk__c { padding: 0 12px; }
   .sum { margin-bottom: 4px; }
+  .legend { justify-content: flex-start; gap: 48px; }
   .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; align-items: stretch; margin-top: 16px; }
   .day { margin-top: 0; display: flex; flex-direction: column; padding: 14px 10px; border-radius: var(--radius-2xl); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); min-height: 280px; }
   .day--today { background: var(--color-accent-light); }

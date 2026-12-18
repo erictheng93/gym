@@ -255,4 +255,9 @@ onMounted(async () => {
   .mc { transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out); }
   .mc:hover { box-shadow: var(--shadow-md); }
 }
+/* desktop: the add button carries its label, an icon-only circle is a phone pattern */
+@media (min-width: 1024px) {
+  .fab { width: auto; height: 44px; padding: 0 18px 0 14px; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+  .fab::after { content: attr(aria-label); }
+}
 </style>

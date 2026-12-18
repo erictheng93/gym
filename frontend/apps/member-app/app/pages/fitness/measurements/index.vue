@@ -201,4 +201,9 @@ const handleDelete = async () => {
   .mini-grid { grid-template-columns: 1fr; gap: 16px; }
   .sec { margin-top: 32px; }
 }
+/* desktop: the add button carries its label, an icon-only circle is a phone pattern */
+@media (min-width: 1024px) {
+  .nav-btn--accent { width: auto; height: 44px; padding: 0 18px 0 14px; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+  .nav-btn--accent::after { content: attr(aria-label); }
+}
 </style>
