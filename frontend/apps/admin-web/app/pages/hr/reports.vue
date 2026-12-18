@@ -652,7 +652,7 @@ const summaryStats = computed(() => {
 }
 
 .zero {
-  color: var(--color-text-quaternary);
+  color: var(--color-text-secondary);
   font-weight: 500;
 }
 
@@ -683,7 +683,6 @@ const summaryStats = computed(() => {
 
 .th-unit {
   font-weight: 500;
-  opacity: 0.8;
 }
 
 .detail {

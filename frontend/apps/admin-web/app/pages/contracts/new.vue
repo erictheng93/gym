@@ -573,7 +573,7 @@ const handleSubmit = async (saveDraft = false) => {
 }
 
 .step.active .step-number {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: white;
 }
 
@@ -607,7 +607,7 @@ const handleSubmit = async (saveDraft = false) => {
 
 .progress-fill {
   height: 100%;
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   transition: width var(--duration-normal) var(--ease-out);
 }
 
@@ -686,7 +686,7 @@ const handleSubmit = async (saveDraft = false) => {
   font-size: 12px;
   padding: 4px 10px;
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
   border-radius: var(--radius-full);
   font-weight: 500;
 }

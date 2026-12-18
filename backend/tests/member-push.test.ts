@@ -11,6 +11,9 @@ import {
   TEST_MEMBER_ID,
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
+  TEST_MEMBER_B_ID,
+  TEST_BRANCH_B_ID,
+  TEST_TENANT_B_ID,
 } from './helpers.js';
 
 vi.hoisted(() => {
@@ -265,7 +268,9 @@ describe('Member Push Routes', () => {
           endpoint, memberId: TEST_MEMBER_ID, p256dh: 'test', auth: 'test', isActive: true,
         })),
       );
-      const sendNotification = vi.mocked(webPush.sendNotification).mockResolvedValue({
+      const sendNotification = vi.mocked(webPush.sendNotification);
+      sendNotification.mockClear();
+      sendNotification.mockResolvedValue({
         statusCode: 201, body: '', headers: {},
       });
 
@@ -278,11 +283,20 @@ describe('Member Push Routes', () => {
     });
 
     it('is rate limited per member', async () => {
+      const isolatedToken = generateMemberTokens({
+        id: TEST_MEMBER_B_ID,
+        memberCode: 'OM0001',
+        branchId: TEST_BRANCH_B_ID,
+        tenantId: TEST_TENANT_B_ID,
+      }).accessToken;
       const spy = vi.spyOn(pushService, 'sendToMember').mockResolvedValue(0);
       try {
         let limited = 0;
         for (let i = 0; i < 105; i++) {
-          const res = await memberRequest('/api/member/push/test', { method: 'POST' });
+          const res = await app.request('/api/member/push/test', {
+            method: 'POST',
+            headers: { [MEMBER_TOKEN_HEADER]: isolatedToken },
+          });
           if (res.status === 429) limited++;
         }
         expect(limited).toBeGreaterThan(0);

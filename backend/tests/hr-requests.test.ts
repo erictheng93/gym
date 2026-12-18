@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { createStaffSession } from '../src/auth/staff-session.js';
@@ -26,6 +26,10 @@ beforeAll(async () => {
   await db.insert(users).values({ id: account, email: 'hr-request@example.test', passwordHash: 'unused', role: 'staff', tenantId: TEST_TENANT_ID, employeeId: employee });
   applicant = (await createStaffSession({ id: account, tenantId: null })).token;
   await db.insert(leaveBalances).values({ employeeId: employee, year: Number(day.slice(0,4)), leaveType: 'ANNUAL', totalDays: '1' });
+});
+
+afterEach(async () => {
+  await db.delete(attendances).where(eq(attendances.employeeId, employee));
 });
 
 afterAll(async () => {
@@ -256,35 +260,40 @@ it('uses published shifts and grace periods consistently in attendance details a
   const shiftDay = '2032-07-05'; // Monday in Taiwan
   const shift = { branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, endTime: '17:00',
     gracePeriodMinutes: 10, applicableDays: ['MONDAY' as const] };
-  await db.insert(shiftSchedules).values([
-    { ...shift, id: shiftIds[0], name: 'Branch morning', startTime: '08:00', isDefault: true },
-    { ...shift, id: shiftIds[1], name: 'Assigned evening', startTime: '16:00' },
-  ]);
-  const [punch] = await db.insert(attendances).values({
-    employeeId: employee, branchId: TEST_BRANCH_ID, checkIn: new Date(shiftDay + 'T16:10:59+08:00'),
-  }).returning({ id: attendances.id });
-  const detail = async () => (await (await send(reviewer, 'attendances/' + punch!.id)).json()).data;
-  const summary = async () => (await (await send(reviewer, 'hr/attendance-summary?date=' + shiftDay)).json()).data;
-  expect((await detail()).late_minutes).toBe(480);
-  expect((await summary()).late).toBe(1);
-  await db.insert(employeeShifts).values({ employeeId: employee, shiftScheduleId: shiftIds[1]!,
-    effectiveDate: shiftDay, endDate: shiftDay, tenantId: TEST_TENANT_ID });
-  expect((await detail()).late_minutes).toBe(0);
-  expect((await summary()).late).toBe(0);
-  await db.update(attendances).set({ checkIn: new Date(shiftDay + 'T16:11:00+08:00') }).where(eq(attendances.id, punch!.id));
-  await db.insert(shiftSchedules).values({ ...shift, id: shiftIds[2], name: 'Weekend', startTime: '08:00', applicableDays: ['SUNDAY'] });
-  await db.insert(employeeShifts).values({ employeeId: employee, shiftScheduleId: shiftIds[2]!, effectiveDate: shiftDay, tenantId: TEST_TENANT_ID });
-  await db.update(shiftSchedules).set({ overtimeStartAfter: '17:30' }).where(eq(shiftSchedules.id, shiftIds[1]!));
-  await db.update(attendances).set({ checkOut: new Date(shiftDay + 'T18:15:00+08:00') }).where(eq(attendances.id, punch!.id));
-  expect(await detail()).toMatchObject({ late_minutes: 1, overtime_hours: 0.75 });
-  expect((await summary()).late).toBe(1);
-  await db.update(attendances).set({ checkIn: new Date('2032-07-06T16:11:00+08:00') }).where(eq(attendances.id, punch!.id));
-  expect((await detail()).late_minutes).toBe(0);
-  await db.update(shiftSchedules).set({ startTime: '22:00', endTime: '06:00', overtimeStartAfter: '06:15' })
-    .where(eq(shiftSchedules.id, shiftIds[1]!));
-  await db.update(attendances).set({ checkIn: new Date('2032-07-06T00:30:00+08:00'), checkOut: new Date('2032-07-06T06:45:00+08:00') })
-    .where(eq(attendances.id, punch!.id));
-  expect(await detail()).toMatchObject({ late_minutes: 140, early_leave_minutes: 0, overtime_hours: 0.5 });
+  try {
+    await db.insert(shiftSchedules).values([
+      { ...shift, id: shiftIds[0], name: 'Branch morning', startTime: '08:00', isDefault: true },
+      { ...shift, id: shiftIds[1], name: 'Assigned evening', startTime: '16:00' },
+    ]);
+    const [punch] = await db.insert(attendances).values({
+      employeeId: employee, branchId: TEST_BRANCH_ID, checkIn: new Date(shiftDay + 'T16:10:59+08:00'),
+    }).returning({ id: attendances.id });
+    const detail = async () => (await (await send(reviewer, 'attendances/' + punch!.id)).json()).data;
+    const summary = async () => (await (await send(reviewer, 'hr/attendance-summary?date=' + shiftDay)).json()).data;
+    expect((await detail()).late_minutes).toBe(480);
+    expect((await summary()).late).toBe(1);
+    await db.insert(employeeShifts).values({ employeeId: employee, shiftScheduleId: shiftIds[1]!,
+      effectiveDate: shiftDay, endDate: shiftDay, tenantId: TEST_TENANT_ID });
+    expect((await detail()).late_minutes).toBe(0);
+    expect((await summary()).late).toBe(0);
+    await db.update(attendances).set({ checkIn: new Date(shiftDay + 'T16:11:00+08:00') }).where(eq(attendances.id, punch!.id));
+    await db.insert(shiftSchedules).values({ ...shift, id: shiftIds[2], name: 'Weekend', startTime: '08:00', applicableDays: ['SUNDAY'] });
+    await db.insert(employeeShifts).values({ employeeId: employee, shiftScheduleId: shiftIds[2]!, effectiveDate: shiftDay, tenantId: TEST_TENANT_ID });
+    await db.update(shiftSchedules).set({ overtimeStartAfter: '17:30' }).where(eq(shiftSchedules.id, shiftIds[1]!));
+    await db.update(attendances).set({ checkOut: new Date(shiftDay + 'T18:15:00+08:00') }).where(eq(attendances.id, punch!.id));
+    expect(await detail()).toMatchObject({ late_minutes: 1, overtime_hours: 0.75 });
+    expect((await summary()).late).toBe(1);
+    await db.update(attendances).set({ checkIn: new Date('2032-07-06T16:11:00+08:00') }).where(eq(attendances.id, punch!.id));
+    expect((await detail()).late_minutes).toBe(0);
+    await db.update(shiftSchedules).set({ startTime: '22:00', endTime: '06:00', overtimeStartAfter: '06:15' })
+      .where(eq(shiftSchedules.id, shiftIds[1]!));
+    await db.update(attendances).set({ checkIn: new Date('2032-07-06T00:30:00+08:00'), checkOut: new Date('2032-07-06T06:45:00+08:00') })
+      .where(eq(attendances.id, punch!.id));
+    expect(await detail()).toMatchObject({ late_minutes: 140, early_leave_minutes: 0, overtime_hours: 0.5 });
+  } finally {
+    await db.delete(employeeShifts).where(eq(employeeShifts.employeeId, employee));
+    await db.delete(shiftSchedules).where(inArray(shiftSchedules.id, shiftIds));
+  }
 });
 
 it('rejects invalid direct balance writes in PostgreSQL', async () => {

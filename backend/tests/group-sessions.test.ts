@@ -1,12 +1,28 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
-import { bookings, classSessions, contracts, db, members, notifications, coachTimeOff, ptSessions } from '../src/db/index.js';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { and, eq, ne } from 'drizzle-orm';
+import { bookings, classSchedules, classSessions, contracts, db, members, notifications, coachTimeOff, ptSessions } from '../src/db/index.js';
 import { localToday, addDays } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, coachRequest, getCoachToken, memberAuthRequest, getAuthToken,
-  TEST_CLASS_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_EMPLOYEE_ID, TEST_COUNT_PLAN_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_CLASS_ID, TEST_COACH_EMPLOYEE_ID, TEST_COACH_SESSION_ID, TEST_BOOKING_ID } from './helpers.js';
+  TEST_CLASS_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_EMPLOYEE_ID, TEST_PLAN_ID, TEST_COUNT_PLAN_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_CLASS_ID, TEST_COACH_EMPLOYEE_ID, TEST_COACH_SESSION_ID, TEST_BOOKING_ID } from './helpers.js';
 
 let token: string;
 beforeAll(async () => { await createCoachTestFixtures(); token = await getAuthToken(); });
+afterEach(async () => {
+  await db.delete(coachTimeOff).where(eq(coachTimeOff.coachId, TEST_COACH_EMPLOYEE_ID));
+  await db.delete(bookings).where(and(eq(bookings.memberId, TEST_MEMBER_ID), ne(bookings.id, TEST_BOOKING_ID)));
+  await db.delete(classSessions).where(and(eq(classSessions.classId, TEST_COACH_CLASS_ID), ne(classSessions.id, TEST_COACH_SESSION_ID)));
+  await db.delete(classSchedules).where(eq(classSchedules.classId, TEST_COACH_CLASS_ID));
+  await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+  await db.update(contracts).set({ planId: TEST_PLAN_ID, remainingCounts: null }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  await db.update(bookings).set({
+    bookingStatus: 'CONFIRMED', attendanceMethod: null, attendedAt: null,
+    countDeducted: false, deductedCounts: 0, cancelReason: null, cancelledAt: null,
+  }).where(eq(bookings.id, TEST_BOOKING_ID));
+  await db.update(classSessions).set({
+    sessionDate: localToday(), startTime: '10:00', endTime: '11:00',
+    sessionStatus: 'SCHEDULED', currentCount: 0, waitlistCount: 0, cancelledReason: null, cancelledAt: null,
+  }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+});
 afterAll(cleanupCoachTestFixtures);
 const sessions = '/api/classes/' + TEST_COACH_CLASS_ID + '/sessions';
 const write = (path: string, data: object, method = 'POST') => authRequest(path, { token, method, body: JSON.stringify(data) });

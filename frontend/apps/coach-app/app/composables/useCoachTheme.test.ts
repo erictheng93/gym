@@ -16,6 +16,16 @@ describe('useCoachTheme', () => {
     vi.unstubAllGlobals()
   })
 
+  it('follows a dark system preference when nothing is stored', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const { isDark, initTheme } = useCoachTheme()
+
+    initTheme()
+
+    expect(isDark.value).toBe(true)
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+  })
+
   it('initializes from stored theme and toggles cleanly across callers', () => {
     localStorage.setItem('theme', 'dark')
     const a = useCoachTheme()

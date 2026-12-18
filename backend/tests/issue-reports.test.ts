@@ -38,9 +38,14 @@ beforeAll(async () => {
   ]).returning({ id: issueReports.id });
   ownId = rows[0]!.id;
   otherId = rows[1]!.id;
+});
+beforeEach(async () => {
+  vi.restoreAllMocks();
+  await db.delete(notifications).where(eq(notifications.referenceId, ownId));
+  await db.delete(issueStatusLogs).where(eq(issueStatusLogs.issueId, ownId));
+  await db.update(issueReports).set({ status: 'SUBMITTED', assignedTo: null, resolvedAt: null }).where(eq(issueReports.id, ownId));
   await db.insert(issueStatusLogs).values({ issueId: ownId, fromStatus: null, toStatus: 'SUBMITTED', note: '問題已提交' });
 });
-beforeEach(() => { vi.restoreAllMocks(); });
 afterAll(async () => {
   await db.delete(notifications).where(inArray(notifications.referenceId, [ownId, otherId]));
   await db.delete(issueReports).where(inArray(issueReports.id, [ownId, otherId]));
@@ -93,6 +98,7 @@ it('records a status change in the history and notifies the member', async () =>
 
 it('writes a reply into the history the member reads, without changing the status', async () => {
   await setRole('manager');
+  await db.update(issueReports).set({ status: 'IN_PROGRESS' }).where(eq(issueReports.id, ownId));
   vi.spyOn(pushService, 'sendToMember').mockRejectedValue(new Error('push down'));
   const res = await api.patch(`${path}/${ownId}`, { reply: '已請廠商維修' });
   expect(res.status).toBe(200);
@@ -105,11 +111,13 @@ it('writes a reply into the history the member reads, without changing the statu
 
 it('uses the reply as the note of a status change sent with it', async () => {
   await setRole('manager');
+  await db.update(issueReports).set({ status: 'IN_PROGRESS' }).where(eq(issueReports.id, ownId));
+  await db.insert(issueStatusLogs).values({ issueId: ownId, fromStatus: 'SUBMITTED', toStatus: 'IN_PROGRESS', note: '處理中' });
   vi.spyOn(pushService, 'sendToMember').mockResolvedValue(1);
   expect((await api.patch(`${path}/${ownId}`, { status: 'RESOLVED', reply: '已修好' })).status).toBe(200);
   const history = (await (await api.get(`${path}/${ownId}`)).json()).data.statusHistory;
   expect(history.at(-1)).toMatchObject({ fromStatus: 'IN_PROGRESS', toStatus: 'RESOLVED', note: '已修好' });
-  expect(history).toHaveLength(4);
+  expect(history).toHaveLength(3);
 });
 
 it('does not notify the member when only the assignee changes', async () => {
@@ -143,6 +151,7 @@ it('assigns only an active, non-coach employee of the manager\'s branch', async 
 
 it('clears resolvedAt on reopen, keeps it when closing, and refuses to leave CLOSED', async () => {
   await setRole('manager');
+  await db.update(issueReports).set({ status: 'RESOLVED', resolvedAt: new Date() }).where(eq(issueReports.id, ownId));
   vi.spyOn(pushService, 'sendToMember').mockResolvedValue(1);
   const read = async () => (await db.select().from(issueReports).where(eq(issueReports.id, ownId)))[0]!;
   expect((await read()).resolvedAt).not.toBeNull();

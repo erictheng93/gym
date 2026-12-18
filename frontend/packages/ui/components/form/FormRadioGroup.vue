@@ -132,7 +132,7 @@ const selectOption = (value: string | number) => {
 }
 
 .variant-pill .radio-option.active {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: #fff;
 }
 

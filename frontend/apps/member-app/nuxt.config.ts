@@ -96,7 +96,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: 'Gym Nexus 會員',
+      title: '會員 · Gym Nexus',
       htmlAttrs: {
         lang: 'zh-TW'
       },
@@ -109,7 +109,7 @@ export default defineNuxtConfig({
           tagPosition: 'head'
         },
         {
-          innerHTML: `(function(){try{var t=localStorage.getItem('gym-nexus-theme');if(t!=='dark'&&t!=='system')t='light';var r=t==='system'?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;document.documentElement.classList.add('theme-'+r);document.documentElement.style.colorScheme=r;}catch(e){}})()`,
+          innerHTML: `(function(){try{var t=localStorage.getItem('gym-nexus-theme');if(t!=='dark'&&t!=='light')t='system';var r=t==='system'?(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):t;document.documentElement.classList.add('theme-'+r);document.documentElement.style.colorScheme=r;}catch(e){}})()`,
           tagPosition: 'head'
         }
       ],
@@ -147,7 +147,7 @@ export default defineNuxtConfig({
       short_name: 'GymNexus',
       description: '健身房會員入場、預約課程、合約管理',
       lang: 'zh-TW',
-      theme_color: '#10b981',
+      theme_color: '#0068d6',
       background_color: '#ffffff',
       display: 'standalone',
       orientation: 'portrait',

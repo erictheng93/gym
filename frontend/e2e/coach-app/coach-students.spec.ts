@@ -16,6 +16,12 @@ test.describe('Students List', () => {
     await expect(page.locator('h1')).toHaveText('學員管理')
   })
 
+  test('signed-in shell has a working light/dark toggle', async ({ page }) => {
+    const wasDark = await page.locator('html').evaluate(el => el.classList.contains('dark'))
+    await page.getByRole('button', { name: wasDark ? '切換淺色模式' : '切換深色模式' }).click()
+    await expect(page.locator('html')).toHaveClass(wasDark ? /^(?!.*\bdark\b)/ : /\bdark\b/)
+  })
+
   test('should display search bar', async ({ page }) => {
     await expect(page.getByPlaceholder('搜尋學員姓名、電話或會員編號')).toBeVisible()
   })

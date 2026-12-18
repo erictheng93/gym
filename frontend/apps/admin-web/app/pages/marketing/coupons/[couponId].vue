@@ -287,7 +287,7 @@ const usagePercentage = computed(() => {
 .stats .display-number { font-size: 80px; }
 .stats .lim { font-size: 28px; font-weight: 600; color: var(--color-text-secondary); padding-bottom: 6px; font-variant-numeric: tabular-nums; }
 .usage-progress { height: 8px; margin-top: 20px; }
-.usage-progress > span { background: var(--color-accent); }
+.usage-progress > span { background: var(--color-accent-fill); }
 .usage-caption { margin: 8px 0 0; }
 .saved { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); font-size: var(--fs-callout); }
 .saved b { font-size: var(--fs-title-2); font-variant-numeric: tabular-nums; }

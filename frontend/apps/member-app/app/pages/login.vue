@@ -176,6 +176,9 @@ onUnmounted(() => {
 
 <template>
   <main class="page--stage">
+    <ClientOnly>
+      <ThemeToggle class="theme-toggle" />
+    </ClientOnly>
     <!-- 品牌 hero -->
     <section class="card--ink brand rise">
       <svg class="rings" viewBox="0 0 320 320" aria-hidden="true">
@@ -183,6 +186,17 @@ onUnmounted(() => {
         <circle cx="160" cy="160" r="112" />
         <circle cx="160" cy="160" r="74" />
         <circle v-if="!inOtpStep" class="arc" cx="160" cy="160" r="112" />
+      </svg>
+      <!-- Desktop only: the same rings as the admin login -->
+      <svg class="rings-desk" viewBox="0 0 640 640" aria-hidden="true">
+        <defs>
+          <linearGradient id="login-arc" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#64d2ff" />
+            <stop offset="1" stop-color="#30d158" />
+          </linearGradient>
+        </defs>
+        <circle cx="320" cy="320" r="300" /><circle cx="320" cy="320" r="236" /><circle cx="320" cy="320" r="172" /><circle cx="320" cy="320" r="108" />
+        <circle class="arc" cx="320" cy="320" r="236" />
       </svg>
       <template v-if="!inOtpStep">
         <div class="mark">
@@ -192,6 +206,7 @@ onUnmounted(() => {
         </div>
         <h1 class="wordmark">Gym Nexus</h1>
         <p>會員登入</p>
+        <p class="brand__lead">入場、預約、合約與健身紀錄，一支手機完成。</p>
       </template>
       <template v-else>
         <button type="button" class="icon-btn back-icon" aria-label="返回" @click="goBackToPhone">
@@ -406,6 +421,7 @@ onUnmounted(() => {
 
 <style scoped>
 .page--stage {
+  position: relative;
   min-height: 100vh;
   min-height: 100dvh;
   padding-bottom: 28px;
@@ -460,6 +476,10 @@ onUnmounted(() => {
 .otp-title { position: relative; color: #fff; font-size: 30px; line-height: 1.2; margin: 18px 0 6px; }
 .brand p { position: relative; margin: 0; font-size: 17px; color: rgba(245, 245, 247, 0.72); }
 .phone-num { color: #fff; font-weight: 600; }
+.brand__lead { display: none; }
+/* Sits on the dark brand panel on phones, on the page background on desktop */
+.theme-toggle { position: absolute; z-index: 3; top: calc(16px + env(safe-area-inset-top)); right: 16px; width: 44px; height: 44px; background: rgba(255, 255, 255, 0.14); color: #fff; }
+.rings-desk { display: none; }
 .back-icon { position: relative; width: 44px; height: 44px; background: rgba(255, 255, 255, 0.14); color: #fff; }
 
 .sheet-card {
@@ -539,6 +559,23 @@ onUnmounted(() => {
 .fade-slide-enter-active, .fade-slide-leave-active { transition: opacity 0.25s ease-out, transform 0.25s ease-out; }
 .fade-slide-enter-from { opacity: 0; transform: translateX(12px); }
 .fade-slide-leave-to { opacity: 0; transform: translateX(-12px); }
+
+/* Desktop: same split layout as the admin login (ink panel left, form right) */
+@media (min-width: 900px) {
+  .page--stage { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); grid-template-rows: 1fr auto; padding: 14px; gap: 0 14px; }
+  .brand { grid-row: 1 / -1; display: flex; flex-direction: column; justify-content: center; padding: 44px 56px; border-radius: 36px;
+    background: radial-gradient(70% 60% at 100% 0%, rgba(10, 132, 255, 0.42) 0%, rgba(10, 132, 255, 0) 62%), radial-gradient(60% 55% at 0% 100%, rgba(48, 209, 88, 0.2) 0%, rgba(48, 209, 88, 0) 66%), radial-gradient(40% 40% at 60% 60%, rgba(175, 82, 222, 0.16), transparent 70%), #101012; }
+  .rings { display: none; }
+  .rings-desk { display: block; position: absolute; right: -90px; bottom: -110px; width: 640px; height: 640px; pointer-events: none; }
+  .rings-desk circle { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 1; }
+  .rings-desk .arc { stroke: url(#login-arc); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1200; stroke-dashoffset: 360; transform-origin: center; transform: rotate(-90deg); }
+  .brand > :not(svg) { z-index: 1; }
+  .wordmark { font-size: clamp(52px, 5.6vw, 84px); }
+  .brand .brand__lead { display: block; margin-top: 26px; max-width: 440px; font-size: 18px; line-height: 1.65; }
+  .sheet-card { grid-column: 2; align-self: center; justify-self: center; width: 100%; max-width: 420px; margin: 0; padding: 0; background: none; box-shadow: none; }
+  .foot { grid-column: 2; margin: 0 0 22px; }
+  .theme-toggle { top: 22px; right: 22px; background: var(--color-bg-tertiary); color: var(--color-text-primary); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .rings .arc, .loading-spinner { animation: none; }

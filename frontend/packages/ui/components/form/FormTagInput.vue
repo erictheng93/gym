@@ -183,7 +183,7 @@ const handleKeydown = (e: KeyboardEvent) => {
 
 .tag-primary {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 .tag-success {

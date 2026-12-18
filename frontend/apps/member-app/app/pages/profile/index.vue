@@ -274,215 +274,220 @@ onMounted(() => {
       <div class="spin" :class="{ 'is-idle': !isRefreshing }" />
     </div>
 
-    <header class="who rise">
-      <span class="avatar avatar--xl avatar--lavender">{{ member?.full_name?.charAt(0) || 'M' }}</span>
-      <h1>{{ member?.full_name }}</h1>
-      <p class="mono">{{ member?.member_code }}</p>
-      <span class="badge badge--dot" :class="getStatusInfo(member?.member_status || '').class">
-        {{ getStatusInfo(member?.member_status || '').label }}
-      </span>
-    </header>
+    <div class="profile-grid">
+      <div class="side">
+        <header class="who rise">
+          <span class="avatar avatar--xl avatar--lavender">{{ member?.full_name?.charAt(0) || 'M' }}</span>
+          <h1>{{ member?.full_name }}</h1>
+          <p class="mono">{{ member?.member_code }}</p>
+          <span class="badge badge--dot" :class="getStatusInfo(member?.member_status || '').class">
+            {{ getStatusInfo(member?.member_status || '').label }}
+          </span>
+        </header>
 
-    <section v-if="isLoadingDetail" class="card stats rise" style="--i: 1" aria-label="會員概況">
-      <div>
-        <SkeletonLoader width="60px" height="20px" radius="4px" />
-        <span>會員年資</span>
+        <section v-if="isLoadingDetail" class="card stats rise" style="--i: 1" aria-label="會員概況">
+          <div>
+            <SkeletonLoader width="60px" height="20px" radius="4px" />
+            <span>會員年資</span>
+          </div>
+          <div>
+            <SkeletonLoader width="40px" height="20px" radius="4px" />
+            <span>合約狀態</span>
+          </div>
+          <div>
+            <SkeletonLoader width="60px" height="20px" radius="4px" />
+            <span>所屬分店</span>
+          </div>
+        </section>
+        <section v-else-if="memberDetail" class="card stats rise" style="--i: 1" aria-label="會員概況">
+          <div>
+            <b>{{ membershipDuration || '-' }}</b>
+            <span>會員年資</span>
+          </div>
+          <div>
+            <b>{{ member?.activeContract ? '有效' : '無' }}</b>
+            <span>合約狀態</span>
+          </div>
+          <div>
+            <b>{{ member?.branch_name?.replace(/^Gym Nexus\s*/, '') || '-' }}</b>
+            <span>所屬分店</span>
+          </div>
+        </section>
       </div>
-      <div>
-        <SkeletonLoader width="40px" height="20px" radius="4px" />
-        <span>合約狀態</span>
-      </div>
-      <div>
-        <SkeletonLoader width="60px" height="20px" radius="4px" />
-        <span>所屬分店</span>
-      </div>
-    </section>
-    <section v-else-if="memberDetail" class="card stats rise" style="--i: 1" aria-label="會員概況">
-      <div>
-        <b>{{ membershipDuration || '-' }}</b>
-        <span>會員年資</span>
-      </div>
-      <div>
-        <b>{{ member?.activeContract ? '有效' : '無' }}</b>
-        <span>合約狀態</span>
-      </div>
-      <div>
-        <b>{{ member?.branch_name?.replace(/^Gym Nexus\s*/, '') || '-' }}</b>
-        <span>所屬分店</span>
-      </div>
-    </section>
-
-    <div class="sh rise" style="--i: 2">
-      <h2>個人資料</h2>
-      <button v-if="!isEditing && !isChangingPhone && !isChangingEmail" class="btn btn-secondary" type="button" @click="startEdit">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
-        編輯
-      </button>
-    </div>
-
-    <!-- Phone change (SMS verification) -->
-    <PhoneChangeCard
-      v-if="isChangingPhone"
-      :current-phone="memberDetail?.phone ?? null"
-      @changed="onPhoneChanged"
-      @cancel="isChangingPhone = false"
-    />
-
-    <!-- Email change (mailbox verification) -->
-    <EmailChangeCard
-      v-else-if="isChangingEmail"
-      :current-email="memberDetail?.email ?? null"
-      @changed="onEmailChanged"
-      @cancel="isChangingEmail = false"
-    />
-
-    <!-- View Mode -->
-    <div v-else-if="!isEditing" class="list kv rise" style="--i: 3">
-      <div class="list-row">
-        <span class="k">姓名</span>
-        <span class="v"><span class="t">{{ memberDetail?.full_name || '-' }}</span></span>
-      </div>
-      <div class="list-row">
-        <span class="k">手機</span>
-        <span class="v">
-          <span class="t">{{ memberDetail?.phone || '-' }}</span>
-          <button
-            v-if="memberDetail"
-            type="button"
-            class="btn btn-secondary btn-small hit"
-            aria-label="變更手機號碼"
-            @click="startPhoneChange"
-          >
-            變更
+      <div class="main">
+        <div class="sh rise" style="--i: 2">
+          <h2>個人資料</h2>
+          <button v-if="!isEditing && !isChangingPhone && !isChangingEmail" class="btn btn-secondary" type="button" @click="startEdit">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+            編輯
           </button>
-        </span>
-      </div>
-      <div class="list-row">
-        <span class="k">Email</span>
-        <span class="v">
-          <span class="t">{{ memberDetail?.email || '-' }}</span>
-          <button
-            v-if="memberDetail"
-            type="button"
-            class="btn btn-secondary btn-small hit"
-            aria-label="變更 Email"
-            @click="startEmailChange"
-          >
-            變更
+        </div>
+
+        <!-- Phone change (SMS verification) -->
+        <PhoneChangeCard
+          v-if="isChangingPhone"
+          :current-phone="memberDetail?.phone ?? null"
+          @changed="onPhoneChanged"
+          @cancel="isChangingPhone = false"
+        />
+
+        <!-- Email change (mailbox verification) -->
+        <EmailChangeCard
+          v-else-if="isChangingEmail"
+          :current-email="memberDetail?.email ?? null"
+          @changed="onEmailChanged"
+          @cancel="isChangingEmail = false"
+        />
+
+        <!-- View Mode -->
+        <div v-else-if="!isEditing" class="list kv rise" style="--i: 3">
+          <div class="list-row">
+            <span class="k">姓名</span>
+            <span class="v"><span class="t">{{ memberDetail?.full_name || '-' }}</span></span>
+          </div>
+          <div class="list-row">
+            <span class="k">手機</span>
+            <span class="v">
+              <span class="t">{{ memberDetail?.phone || '-' }}</span>
+              <button
+                v-if="memberDetail"
+                type="button"
+                class="btn btn-secondary btn-small hit"
+                aria-label="變更手機號碼"
+                @click="startPhoneChange"
+              >
+                變更
+              </button>
+            </span>
+          </div>
+          <div class="list-row">
+            <span class="k">Email</span>
+            <span class="v">
+              <span class="t">{{ memberDetail?.email || '-' }}</span>
+              <button
+                v-if="memberDetail"
+                type="button"
+                class="btn btn-secondary btn-small hit"
+                aria-label="變更 Email"
+                @click="startEmailChange"
+              >
+                變更
+              </button>
+            </span>
+          </div>
+          <div class="list-row">
+            <span class="k">性別</span>
+            <span class="v"><span class="t">{{ formatGender(memberDetail?.gender) }}</span></span>
+          </div>
+          <div class="list-row">
+            <span class="k">生日</span>
+            <span class="v"><span class="t">{{ formatDate(memberDetail?.birthday) }}</span></span>
+          </div>
+          <div class="list-row">
+            <span class="k">緊急聯絡人</span>
+            <span class="v"><span class="t">{{ memberDetail?.emergency_contact || '-' }}</span></span>
+          </div>
+          <div class="list-row">
+            <span class="k">緊急電話</span>
+            <span class="v"><span class="t">{{ memberDetail?.emergency_phone || '-' }}</span></span>
+          </div>
+          <div class="list-row">
+            <span class="k">加入日期</span>
+            <span class="v"><span class="t">{{ formatDate(memberDetail?.join_date) }}</span></span>
+          </div>
+        </div>
+
+        <!-- Edit Mode -->
+        <div v-else class="card form-section">
+          <h3 class="form-section__title">基本資料</h3>
+          <p class="form-section__desc">更新後會同步顯示在您的會員證與客服紀錄</p>
+          <div class="form-stack">
+            <div class="field">
+              <label class="field__label" for="edit-name">姓名</label>
+              <input id="edit-name" v-model="editForm.full_name" class="input" type="text" placeholder="請輸入姓名">
+            </div>
+            <div class="field">
+              <label class="field__label" for="edit-emergency-contact">緊急聯絡人</label>
+              <input id="edit-emergency-contact" v-model="editForm.emergency_contact" class="input" type="text" placeholder="聯絡人姓名">
+            </div>
+            <div class="field">
+              <label class="field__label" for="edit-emergency-phone">緊急電話</label>
+              <input
+                id="edit-emergency-phone"
+                v-model="editForm.emergency_phone"
+                class="input"
+                type="tel"
+                placeholder="0912 345 678"
+                inputmode="tel"
+              >
+            </div>
+          </div>
+
+          <div class="edit-actions">
+            <button class="btn btn-tinted-gray btn-large" :disabled="isSaving" @click="cancelEdit">
+              取消
+            </button>
+            <button class="btn btn-primary btn-large" :disabled="isSaving" @click="saveEdit">
+              <span v-if="!isSaving">儲存</span>
+              <span v-else class="spin" />
+            </button>
+          </div>
+
+          <p class="edit-hint">
+            手機號碼請於資料頁點「變更」以簡訊驗證；如需修改性別或生日，請至櫃台辦理
+          </p>
+        </div>
+
+        <div class="sh rise" style="--i: 4"><h2>外觀設定</h2></div>
+        <section class="card theme rise" style="--i: 5">
+          <div class="theme__top">
+            <span class="tile tile--lav"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5" /><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" /></svg></span>
+            <b>外觀主題</b>
+          </div>
+          <div class="segmented sb" role="radiogroup" aria-label="外觀主題">
+            <button
+              v-for="option in themeOptions"
+              :key="option.value"
+              type="button"
+              :aria-pressed="themeMode === option.value"
+              @click="handleThemeChange(option.value)"
+            >
+              <svg v-if="option.icon === 'sun'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5" /><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" /></svg>
+              <svg v-else-if="option.icon === 'moon'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
+              <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
+              {{ option.label }}
+            </button>
+          </div>
+        </section>
+
+        <div class="sh rise" style="--i: 6"><h2>功能選單</h2></div>
+        <nav class="list menu rise" style="--i: 7">
+          <NuxtLink v-for="item in menuItems" :key="item.path" :to="item.path" class="list-row list-row--interactive">
+            <span class="tile" :class="item.tile && `tile--${item.tile}`">
+              <svg v-if="item.icon === 'activity'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
+              <svg v-else-if="item.icon === 'history'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
+              <svg v-else-if="item.icon === 'payment'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" /><path d="M1 10h22" /></svg>
+              <svg v-else-if="item.icon === 'bell'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg>
+              <svg v-else-if="item.icon === 'alert'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+              <svg v-else-if="item.icon === 'help'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" /></svg>
+            </span>
+            <span class="list-row__main">
+              <span class="list-row__title">{{ item.label }}</span>
+              <span class="list-row__sub">{{ item.description }}</span>
+            </span>
+            <span class="list-row__chevron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></span>
+          </NuxtLink>
+        </nav>
+
+        <div class="list out rise" style="--i: 8">
+          <button class="list-row list-row--interactive logout-row" type="button" @click="handleLogout">
+            <span class="tile tile--red"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg></span>
+            <span class="list-row__main"><span class="list-row__title">登出</span></span>
           </button>
-        </span>
-      </div>
-      <div class="list-row">
-        <span class="k">性別</span>
-        <span class="v"><span class="t">{{ formatGender(memberDetail?.gender) }}</span></span>
-      </div>
-      <div class="list-row">
-        <span class="k">生日</span>
-        <span class="v"><span class="t">{{ formatDate(memberDetail?.birthday) }}</span></span>
-      </div>
-      <div class="list-row">
-        <span class="k">緊急聯絡人</span>
-        <span class="v"><span class="t">{{ memberDetail?.emergency_contact || '-' }}</span></span>
-      </div>
-      <div class="list-row">
-        <span class="k">緊急電話</span>
-        <span class="v"><span class="t">{{ memberDetail?.emergency_phone || '-' }}</span></span>
-      </div>
-      <div class="list-row">
-        <span class="k">加入日期</span>
-        <span class="v"><span class="t">{{ formatDate(memberDetail?.join_date) }}</span></span>
+        </div>
+        <p class="ver">Gym Nexus v1.0.0</p>
       </div>
     </div>
-
-    <!-- Edit Mode -->
-    <div v-else class="card form-section">
-      <h3 class="form-section__title">基本資料</h3>
-      <p class="form-section__desc">更新後會同步顯示在您的會員證與客服紀錄</p>
-      <div class="form-stack">
-        <div class="field">
-          <label class="field__label" for="edit-name">姓名</label>
-          <input id="edit-name" v-model="editForm.full_name" class="input" type="text" placeholder="請輸入姓名">
-        </div>
-        <div class="field">
-          <label class="field__label" for="edit-emergency-contact">緊急聯絡人</label>
-          <input id="edit-emergency-contact" v-model="editForm.emergency_contact" class="input" type="text" placeholder="聯絡人姓名">
-        </div>
-        <div class="field">
-          <label class="field__label" for="edit-emergency-phone">緊急電話</label>
-          <input
-            id="edit-emergency-phone"
-            v-model="editForm.emergency_phone"
-            class="input"
-            type="tel"
-            placeholder="0912 345 678"
-            inputmode="tel"
-          >
-        </div>
-      </div>
-
-      <div class="edit-actions">
-        <button class="btn btn-tinted-gray btn-large" :disabled="isSaving" @click="cancelEdit">
-          取消
-        </button>
-        <button class="btn btn-primary btn-large" :disabled="isSaving" @click="saveEdit">
-          <span v-if="!isSaving">儲存</span>
-          <span v-else class="spin" />
-        </button>
-      </div>
-
-      <p class="edit-hint">
-        手機號碼請於資料頁點「變更」以簡訊驗證；如需修改性別或生日，請至櫃台辦理
-      </p>
-    </div>
-
-    <div class="sh rise" style="--i: 4"><h2>外觀設定</h2></div>
-    <section class="card theme rise" style="--i: 5">
-      <div class="theme__top">
-        <span class="tile tile--lav"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5" /><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" /></svg></span>
-        <b>外觀主題</b>
-      </div>
-      <div class="segmented sb" role="radiogroup" aria-label="外觀主題">
-        <button
-          v-for="option in themeOptions"
-          :key="option.value"
-          type="button"
-          :aria-pressed="themeMode === option.value"
-          @click="handleThemeChange(option.value)"
-        >
-          <svg v-if="option.icon === 'sun'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5" /><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" /></svg>
-          <svg v-else-if="option.icon === 'moon'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
-          <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
-          {{ option.label }}
-        </button>
-      </div>
-    </section>
-
-    <div class="sh rise" style="--i: 6"><h2>功能選單</h2></div>
-    <nav class="list menu rise" style="--i: 7">
-      <NuxtLink v-for="item in menuItems" :key="item.path" :to="item.path" class="list-row list-row--interactive">
-        <span class="tile" :class="item.tile && `tile--${item.tile}`">
-          <svg v-if="item.icon === 'activity'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
-          <svg v-else-if="item.icon === 'history'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
-          <svg v-else-if="item.icon === 'payment'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" /><path d="M1 10h22" /></svg>
-          <svg v-else-if="item.icon === 'bell'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg>
-          <svg v-else-if="item.icon === 'alert'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
-          <svg v-else-if="item.icon === 'help'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" /></svg>
-        </span>
-        <span class="list-row__main">
-          <span class="list-row__title">{{ item.label }}</span>
-          <span class="list-row__sub">{{ item.description }}</span>
-        </span>
-        <span class="list-row__chevron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg></span>
-      </NuxtLink>
-    </nav>
-
-    <div class="list out rise" style="--i: 8">
-      <button class="list-row list-row--interactive logout-row" type="button" @click="handleLogout">
-        <span class="tile tile--red"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg></span>
-        <span class="list-row__main"><span class="list-row__title">登出</span></span>
-      </button>
-    </div>
-    <p class="ver">Gym Nexus v1.0.0</p>
   </div>
 </template>
 
@@ -718,5 +723,32 @@ onMounted(() => {
   text-align: center;
   font-size: 12px;
   color: var(--color-text-secondary);
+}
+
+@media (min-width: 1024px) {
+  .page--mobile.profile-page { max-width: 1040px; }
+  .profile-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    gap: 16px;
+    align-items: start;
+    padding-top: 24px;
+  }
+  .side { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .who {
+    padding: 32px 20px 28px;
+    border-radius: var(--radius-xl);
+    background: var(--color-bg-primary);
+    box-shadow: var(--shadow-sm);
+  }
+  .stats { grid-template-columns: 1fr; padding: 8px 20px; }
+  .stats > div {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    padding: 14px 0;
+  }
+  .stats > div + div { border-left: 0; border-top: 1px solid var(--color-divider); }
+  .main > .sh:first-child { margin-top: 0; }
+  .ver { display: none; }
 }
 </style>

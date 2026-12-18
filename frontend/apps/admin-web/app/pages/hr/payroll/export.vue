@@ -206,7 +206,7 @@ const handleExport = async () => {
 .step small { display: block; font-size: 12px; color: var(--color-text-secondary); }
 .step.is-done .step__dot { background: var(--color-success-light); color: var(--color-success-ink); }
 .step.is-done b, .step.is-current b { color: var(--color-text-primary); }
-.step.is-current .step__dot { background: var(--color-accent); color: #fff; box-shadow: var(--ring-focus); }
+.step.is-current .step__dot { background: var(--color-accent-fill); color: #fff; box-shadow: var(--ring-focus); }
 .step-line { flex: 1; height: 2px; border-radius: 2px; background: var(--color-bg-tertiary); min-width: 24px; }
 .step-line.is-done { background: var(--color-success); }
 .gen { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--card-gap); align-items: start; max-width: 1040px; margin: 0 auto; }

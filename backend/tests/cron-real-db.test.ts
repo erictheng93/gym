@@ -205,14 +205,19 @@ describe('cron jobs against the real database', () => {
   });
 
   it('RFM segmentation runs and rewrites changed tags via the batched UPDATE', async () => {
-    await db.update(members).set({ tags: ['stale-tag'] }).where(eq(members.id, TEST_MEMBER_ID));
+    const [original] = await db.select({ tags: members.tags }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+    try {
+      await db.update(members).set({ tags: ['stale-tag'] }).where(eq(members.id, TEST_MEMBER_ID));
 
-    await expect(runRFMSegmentation()).resolves.not.toThrow();
+      await expect(runRFMSegmentation()).resolves.not.toThrow();
 
-    const [member] = await db.select({ tags: members.tags }).from(members).where(eq(members.id, TEST_MEMBER_ID));
-    const tags = member?.tags as string[];
-    expect(tags).toContain('stale-tag'); // non-RFM tags are kept
-    expect(tags.some(t => t.startsWith('RFM:'))).toBe(true);
+      const [member] = await db.select({ tags: members.tags }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+      const tags = member?.tags as string[];
+      expect(tags).toContain('stale-tag'); // non-RFM tags are kept
+      expect(tags.some(t => t.startsWith('RFM:'))).toBe(true);
+    } finally {
+      await db.update(members).set({ tags: original.tags }).where(eq(members.id, TEST_MEMBER_ID));
+    }
   });
 
   it('rolls back only the owner whose booking cancellation fails', async () => {
@@ -221,10 +226,10 @@ describe('cron jobs against the real database', () => {
       status: 'ACTIVE', joinDate: localToday(), branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID }).returning();
     const endDate = addDays(localToday(), -1);
     const [other] = await db.insert(contracts).values({ ...original, id: crypto.randomUUID(), contractNo: 'CRON78',
-      memberId: owner.id, endDate }).returning();
+      memberId: owner.id, status: 'ACTIVE', endDate }).returning();
     const [booking] = await db.insert(bookings).values({ memberId: TEST_MEMBER_ID, sessionId: TEST_SESSION_ID,
       bookingStatus: 'CONFIRMED', contractId: TEST_CONTRACT_ID }).returning();
-    await db.update(contracts).set({ endDate }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    await db.update(contracts).set({ status: 'ACTIVE', endDate }).where(eq(contracts.id, TEST_CONTRACT_ID));
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await db.execute(sql`create function fail_one_expiry() returns trigger language plpgsql as
@@ -238,33 +243,49 @@ describe('cron jobs against the real database', () => {
     } finally {
       log.mockRestore();
       await db.execute(sql`drop function if exists fail_one_expiry() cascade`);
-      await db.update(contracts).set({ endDate: original.endDate }).where(eq(contracts.id, original.id));
+      await db.update(contracts).set({ status: original.status, endDate: original.endDate }).where(eq(contracts.id, original.id));
       await db.delete(bookings).where(eq(bookings.id, booking.id));
+      await db.delete(contractLogs).where(eq(contractLogs.contractId, other.id));
+      await db.delete(contracts).where(eq(contracts.id, other.id));
+      await db.delete(members).where(eq(members.id, owner.id));
     }
   });
 
   it('expires active contracts only after their last Taiwan calendar day', async () => {
+    const [originalContract] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const [originalMember] = await db.select({ status: members.status }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+    const [originalSession] = await db.select({ currentCount: classSessions.currentCount }).from(classSessions).where(eq(classSessions.id, TEST_SESSION_ID));
     const [booking] = await db.insert(bookings).values({ sessionId: TEST_SESSION_ID, memberId: TEST_MEMBER_ID,
       bookingStatus: 'CONFIRMED', overrideReason: '體驗' }).returning();
-    await db.update(classSessions).set({ currentCount: 1 }).where(eq(classSessions.id, TEST_SESSION_ID));
-    for (const [endDate, expected] of [[localToday(), 'ACTIVE'], [addDays(localToday(), -1), 'EXPIRED']]) {
-      await db.update(contracts).set({ status: 'ACTIVE', endDate }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    try {
+      await db.update(classSessions).set({ currentCount: 1 }).where(eq(classSessions.id, TEST_SESSION_ID));
+      for (const [endDate, expected] of [[localToday(), 'ACTIVE'], [addDays(localToday(), -1), 'EXPIRED']]) {
+        await db.update(contracts).set({ status: 'ACTIVE', endDate }).where(eq(contracts.id, TEST_CONTRACT_ID));
+        await runContractExpiryCheck();
+        const [row] = await db.select({ status: contracts.status }).from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+        expect(row.status).toBe(expected);
+        expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus)
+          .toBe(expected === 'EXPIRED' ? 'CANCELLED' : 'CONFIRMED');
+      }
       await runContractExpiryCheck();
-      const [row] = await db.select({ status: contracts.status }).from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
-      expect(row.status).toBe(expected);
-      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0].bookingStatus)
-        .toBe(expected === 'EXPIRED' ? 'CANCELLED' : 'CONFIRMED');
+      const logs = await db.select().from(contractLogs).where(and(eq(contractLogs.contractId, TEST_CONTRACT_ID), eq(contractLogs.logType, 'EXPIRE')));
+      expect(logs).toHaveLength(1);
+      expect(await db.select().from(notifications).where(eq(notifications.referenceId, booking.id))).toHaveLength(1);
+      const [member] = await db.select().from(members).where(eq(members.id, TEST_MEMBER_ID));
+      expect(member.status).toBe('EXPIRED');
+    } finally {
+      await db.delete(notifications).where(eq(notifications.referenceId, booking.id));
+      await db.delete(bookings).where(eq(bookings.id, booking.id));
+      await db.delete(contractLogs).where(and(eq(contractLogs.contractId, TEST_CONTRACT_ID), eq(contractLogs.logType, 'EXPIRE')));
+      await db.update(classSessions).set({ currentCount: originalSession.currentCount }).where(eq(classSessions.id, TEST_SESSION_ID));
+      await db.update(contracts).set({ status: originalContract.status, endDate: originalContract.endDate }).where(eq(contracts.id, TEST_CONTRACT_ID));
+      await db.update(members).set({ status: originalMember.status }).where(eq(members.id, TEST_MEMBER_ID));
     }
-    await runContractExpiryCheck();
-    const logs = await db.select().from(contractLogs).where(and(eq(contractLogs.contractId, TEST_CONTRACT_ID), eq(contractLogs.logType, 'EXPIRE')));
-    expect(logs).toHaveLength(1);
-    expect(await db.select().from(notifications).where(eq(notifications.referenceId, booking.id))).toHaveLength(1);
-    const [member] = await db.select().from(members).where(eq(members.id, TEST_MEMBER_ID));
-    expect(member.status).toBe('EXPIRED');
   });
 
   it.each(['ACTIVE', 'PAUSED'] as const)('preserves a second %s contract and never unbans a member', async status => {
     const [original] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const [originalMember] = await db.select({ status: members.status }).from(members).where(eq(members.id, TEST_MEMBER_ID));
     const otherId = crypto.randomUUID();
     const yesterday = addDays(localToday(), -1);
     try {
@@ -282,7 +303,10 @@ describe('cron jobs against the real database', () => {
       expect(member.status).toBe('BANNED');
     } finally {
       await db.delete(contractLogs).where(eq(contractLogs.contractId, otherId));
+      await db.delete(contractLogs).where(and(eq(contractLogs.contractId, TEST_CONTRACT_ID), eq(contractLogs.logType, 'EXPIRE')));
       await db.delete(contracts).where(eq(contracts.id, otherId));
+      await db.update(contracts).set({ status: original.status, endDate: original.endDate }).where(eq(contracts.id, TEST_CONTRACT_ID));
+      await db.update(members).set({ status: originalMember.status }).where(eq(members.id, TEST_MEMBER_ID));
     }
   });
 

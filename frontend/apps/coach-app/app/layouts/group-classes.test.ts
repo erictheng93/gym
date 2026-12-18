@@ -19,7 +19,7 @@ it.each([false, true])('shows the classes tab and menu according to the gym swit
   } } })
   await flushPromises()
   await wrapper.get('button[aria-label="開啟選單"]').trigger('click')
-  expect(wrapper.findAll('a[href="/classes"]')).toHaveLength(enabled ? 2 : 0)
+  expect(wrapper.findAll('a[href="/classes"]')).toHaveLength(enabled ? 3 : 0)
   expect(wrapper.find('a[href="/schedule"]').exists()).toBe(true)
   wrapper.unmount()
 })

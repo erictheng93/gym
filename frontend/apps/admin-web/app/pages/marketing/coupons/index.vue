@@ -207,7 +207,7 @@ const handleDeactivate = async (coupon: typeof coupons.value[0]) => {
 .use__row { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
 .use__row b { color: var(--color-text-primary); font-weight: 600; }
 .progress--thin { height: 5px; }
-.progress--thin > span { background: var(--color-accent); }
+.progress--thin > span { background: var(--color-accent-fill); }
 .progress--muted > span { background: var(--color-text-quaternary); }
 .ticket__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ticket__act { display: flex; gap: 6px; align-items: center; }

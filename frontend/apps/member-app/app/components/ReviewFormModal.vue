@@ -366,7 +366,7 @@ const setRating = (value: number) => {
 }
 
 .btn-primary {
-  background-color: var(--color-accent);
+  background-color: var(--color-accent-fill);
   color: white;
 }
 
@@ -376,7 +376,7 @@ const setRating = (value: number) => {
 }
 
 .btn-danger {
-  background-color: var(--color-error);
+  background-color: var(--color-error-fill);
   color: white;
 }
 

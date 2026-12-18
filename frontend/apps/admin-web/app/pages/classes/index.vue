@@ -244,7 +244,7 @@ const handleRowClick = (classItem: ApiClass) => {
   color: var(--color-text-secondary); cursor: pointer; text-decoration: none;
   transition: background-color var(--duration-fast), color var(--duration-fast);
 }
-.act:hover { background: var(--color-accent-light); color: var(--color-accent); }
+.act:hover { background: var(--color-accent-light); color: var(--color-accent-ink); }
 
 .toolbar { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; }
 .toolbar__row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

@@ -1,5 +1,5 @@
 <template>
-  <main class="page--mobile">
+  <main class="page--mobile library">
     <header class="lt rise">
       <div>
         <h1>教學資源庫</h1>
@@ -219,7 +219,7 @@ onMounted(async () => {
 .lt { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 0 18px; }
 .lt h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
 .lt p { margin-top: 4px; font-size: 15px; color: var(--color-text-secondary); }
-.fab { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #1a86ff, #007aff); box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.18); text-decoration: none; }
+.fab { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #0071e3, #0068d6); box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.18); text-decoration: none; }
 .seg-lg { display: flex; width: 100%; }
 .seg-lg button { flex: 1; height: 44px; font-size: 14px; }
 .search .input { height: 48px; font-size: 16px; }
@@ -243,4 +243,20 @@ onMounted(async () => {
 .mc__b b { font-size: 16px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--color-text-primary); }
 .mc__m { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; font-size: 13px; color: var(--color-text-secondary); }
 .mc__m .badge { height: 22px; }
+
+@media (min-width: 1024px) {
+  .page--mobile.library { max-width: 1040px; }
+  .lt { padding: 26px 0 20px; align-items: center; }
+  .seg-lg { width: 400px; }
+  .search { max-width: 480px; }
+  .chips { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; flex-wrap: wrap; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+  .mc { transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out); }
+  .mc:hover { box-shadow: var(--shadow-md); }
+}
+/* desktop: the add button carries its label, an icon-only circle is a phone pattern */
+@media (min-width: 1024px) {
+  .fab { width: auto; height: 44px; padding: 0 18px 0 14px; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+  .fab::after { content: attr(aria-label); }
+}
 </style>

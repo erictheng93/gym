@@ -1,7 +1,7 @@
 import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { localToday } from '../src/utils/report-dates.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { db, branches, tenants, checkIns, contracts, members, bookings, classSessions, users, employees } from '../src/db/index.js';
 import { eq, inArray } from 'drizzle-orm';
 import {
@@ -28,6 +28,10 @@ describe('Check-ins API', () => {
 
   afterAll(async () => {
     await cleanupTestFixtures();
+  });
+
+  beforeEach(async () => {
+    await db.delete(checkIns).where(eq(checkIns.memberId, TEST_MEMBER_ID));
   });
 
   it('counts recent and older check-ins in the member statistics', async () => {
@@ -117,6 +121,7 @@ describe('Check-ins API', () => {
 
     it.each(['staff', 'vice_manager'] as const)('hides visiting members on a manual %s check-in', async role => {
       const [branch] = await db.insert(branches).values({ tenantId: TEST_TENANT_ID, code: 'VISITOR', name: 'Other' }).returning();
+      const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
       await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
       await db.update(employees).set({ customPermissions: { checkin: { create: true } } }).where(eq(employees.id, TEST_EMPLOYEE_ID));
       await db.update(members).set({ branchId: branch.id }).where(eq(members.id, TEST_MEMBER_ID));
@@ -131,7 +136,7 @@ describe('Check-ins API', () => {
         await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, TEST_EMPLOYEE_ID));
         await db.update(members).set({ branchId: TEST_BRANCH_ID }).where(eq(members.id, TEST_MEMBER_ID));
         await db.delete(branches).where(eq(branches.id, branch.id));
-        await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true } } } }).where(eq(tenants.id, TEST_TENANT_ID));
+        await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, TEST_TENANT_ID));
         invalidateTenantBranchesCache(TEST_TENANT_ID);
       }
     });

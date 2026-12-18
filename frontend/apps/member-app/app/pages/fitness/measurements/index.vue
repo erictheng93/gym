@@ -55,21 +55,23 @@ const handleDelete = async () => {
 
 <template>
   <main class="page--mobile">
-    <div class="nav-row">
-      <NuxtLink to="/fitness" class="nav-btn" aria-label="返回">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </NuxtLink>
-      <button class="nav-btn nav-btn--accent" aria-label="記錄體態" @click="navigateToNew">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <line x1="12" y1="5" x2="12" y2="19" />
-          <line x1="5" y1="12" x2="19" y2="12" />
-        </svg>
-      </button>
-    </div>
-    <h1 class="large-title">體態記錄</h1>
-    <p class="lede">過去 {{ selectedPeriod }} 天的變化趨勢 · {{ measurements.length }} 筆記錄</p>
+    <header class="hd">
+      <div class="nav-row">
+        <NuxtLink to="/fitness" class="nav-btn" aria-label="返回">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </NuxtLink>
+        <button class="nav-btn nav-btn--accent" aria-label="記錄體態" @click="navigateToNew">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+      </div>
+      <h1 class="large-title">體態記錄</h1>
+      <p class="lede">過去 {{ selectedPeriod }} 天的變化趨勢 · {{ measurements.length }} 筆記錄</p>
+    </header>
 
     <div v-if="isLoading" class="empty-state">
       <div class="loading-spinner spin" aria-hidden="true" />
@@ -168,7 +170,7 @@ const handleDelete = async () => {
 <style scoped>
 .nav-row { display: flex; align-items: center; justify-content: space-between; height: 60px; }
 .nav-btn { width: 44px; height: 44px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm); text-decoration: none; cursor: pointer; }
-.nav-btn--accent { background: var(--color-accent); color: #fff; box-shadow: var(--shadow-accent); }
+.nav-btn--accent { background: var(--color-accent-fill); color: #fff; box-shadow: var(--shadow-accent); }
 .lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
 .seg-full { display: flex; width: 100%; margin-bottom: 20px; }
 .seg-full button { flex: 1; min-width: 0; height: 38px; }
@@ -185,4 +187,23 @@ const handleDelete = async () => {
 .hist-del { width: 44px; height: 44px; border: 0; background: transparent; border-radius: 50%; display: grid; place-items: center; color: var(--color-text-secondary); flex-shrink: 0; margin-top: -8px; cursor: pointer; }
 .loading-spinner { width: 32px; height: 32px; border: 3px solid var(--color-divider); border-top-color: var(--color-accent); border-radius: 50%; }
 .confirm-text { margin: 0; color: var(--color-text-primary); }
+/* Desktop: back button above, title left and primary action right on one row */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 1040px; }
+  .hd { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; padding-top: 26px; }
+  .hd .nav-row { display: contents; }
+  .hd .nav-btn:first-child { grid-row: 1; grid-column: 1; justify-self: start; margin-bottom: 12px; }
+  .hd .nav-btn--accent { grid-row: 2 / 4; grid-column: 2; align-self: center; }
+  .hd .large-title { grid-column: 1; }
+  .hd .lede { grid-column: 1; margin-bottom: 20px; }
+  .seg-full { width: 360px; }
+  .charts { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px; align-items: start; }
+  .mini-grid { grid-template-columns: 1fr; gap: 16px; }
+  .sec { margin-top: 32px; }
+}
+/* desktop: the add button carries its label, an icon-only circle is a phone pattern */
+@media (min-width: 1024px) {
+  .nav-btn--accent { width: auto; height: 44px; padding: 0 18px 0 14px; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+  .nav-btn--accent::after { content: attr(aria-label); }
+}
 </style>

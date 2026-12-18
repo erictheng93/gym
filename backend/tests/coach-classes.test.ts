@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { eq, inArray } from 'drizzle-orm';
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import {
@@ -139,6 +139,43 @@ describe('Coach Profile, Schedule & Classes API', () => {
     otherUserId = user.id;
     await db.update(jobTitles).set({ code: 'SRCOACH' }).where(eq(jobTitles.id, TEST_JOB_TITLE_B_ID));
     await db.update(employees).set({ userId: user.id }).where(eq(employees.id, TEST_EMPLOYEE_B_ID));
+  });
+
+  afterEach(async () => {
+    if (createdBookingIds.length > 0) {
+      await db.delete(classRecords).where(inArray(classRecords.bookingId, createdBookingIds));
+      await db.delete(notifications).where(inArray(notifications.referenceId, createdBookingIds));
+      await db.delete(bookings).where(inArray(bookings.id, createdBookingIds));
+      createdBookingIds.length = 0;
+    }
+    await db.delete(classRecords).where(eq(classRecords.bookingId, TEST_BOOKING_ID));
+    await db.delete(classSessions).where(
+      and(eq(classSessions.classId, TEST_COACH_CLASS_ID), ne(classSessions.id, TEST_COACH_SESSION_ID))
+    );
+    if (createdContractIds.length > 0) {
+      await db.delete(contractLogs).where(inArray(contractLogs.contractId, createdContractIds));
+      await db.delete(contracts).where(inArray(contracts.id, createdContractIds));
+      createdContractIds.length = 0;
+    }
+    await db.update(bookings).set({
+      bookingStatus: 'CONFIRMED',
+      attendedAt: null,
+      countDeducted: false,
+      deductedCounts: 0,
+      cancelReason: null,
+      cancelledAt: null,
+    }).where(eq(bookings.id, TEST_BOOKING_ID));
+    await db.update(classSessions).set({
+      sessionStatus: 'SCHEDULED',
+      currentCount: 0,
+      waitlistCount: 0,
+      cancelledReason: null,
+      cancelledAt: null,
+    }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+    await db.update(classes).set({
+      requiresCount: false,
+      countDeduction: 1,
+    }).where(eq(classes.id, TEST_COACH_CLASS_ID));
   });
 
   afterAll(async () => {
@@ -730,6 +767,9 @@ describe('Coach Profile, Schedule & Classes API', () => {
     });
 
     it('cancels confirmed and waiting bookings and clears both counters', async () => {
+      await db.update(bookings).set({ bookingStatus: 'ATTENDED', attendedAt: new Date() })
+        .where(eq(bookings.id, TEST_BOOKING_ID));
+
       const member = await createMember();
       const confirmed = await createBooking({
         sessionId: TEST_COACH_SESSION_ID,
@@ -780,7 +820,8 @@ describe('Coach Profile, Schedule & Classes API', () => {
     });
 
     it('for already cancelled session should return 400 ALREADY_CANCELLED', async () => {
-      // TEST_COACH_SESSION_ID was cancelled in the test above
+      await db.update(classSessions).set({ sessionStatus: 'CANCELLED' })
+        .where(eq(classSessions.id, TEST_COACH_SESSION_ID));
       const response = await makeCoachRequest(`/api/coach/classes/${TEST_COACH_SESSION_ID}/cancel`, {
         method: 'POST',
         body: JSON.stringify({ reason: 'Trying to cancel again' }),

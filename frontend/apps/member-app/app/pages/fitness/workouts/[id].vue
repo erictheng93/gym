@@ -68,28 +68,30 @@ onMounted(() => {
 
 <template>
   <div class="page--mobile">
-    <div class="nav-row">
-      <NuxtLink to="/fitness/workouts" class="nav-btn" aria-label="返回">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </NuxtLink>
-      <button v-if="workout" class="nav-btn nav-btn--danger" aria-label="刪除紀錄" @click="showDeleteConfirm = true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="3 6 5 6 21 6" />
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-        </svg>
-      </button>
-    </div>
-    <h1 class="large-title">運動詳情</h1>
-    <p v-if="workout" class="lede">訓練日誌 · {{ dateLabel }}</p>
+    <header class="hd">
+      <div class="nav-row">
+        <NuxtLink to="/fitness/workouts" class="nav-btn" aria-label="返回">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </NuxtLink>
+        <button v-if="workout" class="nav-btn nav-btn--danger" aria-label="刪除紀錄" @click="showDeleteConfirm = true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+          </svg>
+        </button>
+      </div>
+      <h1 class="large-title">運動詳情</h1>
+      <p v-if="workout" class="lede">訓練日誌 · {{ dateLabel }}</p>
+    </header>
 
     <div v-if="isLoading" class="loading-state">
       <div class="spin loading-spinner" />
       <p>載入中...</p>
     </div>
 
-    <template v-else-if="workout">
+    <div v-else-if="workout" class="wd-grid">
       <section class="card card--hero rise">
         <div class="wh">
           <div class="wh__date">
@@ -119,34 +121,36 @@ onMounted(() => {
         </div>
       </section>
 
-      <section v-if="workout.exercises && workout.exercises.length > 0" class="sec">
-        <div class="sec-head"><h2>運動項目</h2></div>
-        <div class="card card-pad rise" style="--i: 1">
-          <div class="jr">
-            <div v-for="(exercise, index) in workout.exercises" :key="index" class="jr__item">
-              <span class="jr__no">{{ index + 1 }}</span>
-              <div class="jr__body">
-                <div class="jr__name">{{ exercise.name }}</div>
-                <div class="jr__stats">
-                  <div v-if="exercise.sets"><b>{{ exercise.sets }}</b><span>組</span></div>
-                  <div v-if="exercise.reps"><b>{{ exercise.reps }}</b><span>次</span></div>
-                  <div v-if="exercise.weight"><b>{{ exercise.weight }}</b><span>kg</span></div>
-                  <div v-if="exercise.duration"><b>{{ exercise.duration }}</b><span>分鐘</span></div>
-                  <div v-if="exercise.distance"><b>{{ exercise.distance }}</b><span>km</span></div>
+      <div class="wd-side">
+        <section v-if="workout.exercises && workout.exercises.length > 0" class="sec">
+          <div class="sec-head"><h2>運動項目</h2></div>
+          <div class="card card-pad rise" style="--i: 1">
+            <div class="jr">
+              <div v-for="(exercise, index) in workout.exercises" :key="index" class="jr__item">
+                <span class="jr__no">{{ index + 1 }}</span>
+                <div class="jr__body">
+                  <div class="jr__name">{{ exercise.name }}</div>
+                  <div class="jr__stats">
+                    <div v-if="exercise.sets"><b>{{ exercise.sets }}</b><span>組</span></div>
+                    <div v-if="exercise.reps"><b>{{ exercise.reps }}</b><span>次</span></div>
+                    <div v-if="exercise.weight"><b>{{ exercise.weight }}</b><span>kg</span></div>
+                    <div v-if="exercise.duration"><b>{{ exercise.duration }}</b><span>分鐘</span></div>
+                    <div v-if="exercise.distance"><b>{{ exercise.distance }}</b><span>km</span></div>
+                  </div>
+                  <p v-if="exercise.notes" class="jr__note">{{ exercise.notes }}</p>
                 </div>
-                <p v-if="exercise.notes" class="jr__note">{{ exercise.notes }}</p>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section v-if="workout.notes" class="sec">
-        <div class="sec-head"><h2>備註</h2></div>
-        <div class="card card-pad rise" style="--i: 2">
-          <p class="quote">{{ workout.notes }}</p>
-        </div>
-      </section>
+        <section v-if="workout.notes" class="sec">
+          <div class="sec-head"><h2>備註</h2></div>
+          <div class="card card-pad rise" style="--i: 2">
+            <p class="quote">{{ workout.notes }}</p>
+          </div>
+        </section>
+      </div>
 
       <NuxtLink :to="`/fitness/workouts/new?edit=${workout.id}`" class="btn btn-secondary btn-large btn-block edit-btn">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -155,7 +159,7 @@ onMounted(() => {
         </svg>
         編輯紀錄
       </NuxtLink>
-    </template>
+    </div>
 
     <AccessibleModal
       :show="showDeleteConfirm"
@@ -222,4 +226,21 @@ onMounted(() => {
 .confirm-actions { display: flex; gap: 12px; }
 .confirm-actions .btn { flex: 1; min-height: 44px; }
 .sm-spinner { width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; border-radius: 50%; }
+
+/* Desktop: summary + edit left, exercises + notes right */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 1040px; }
+  .hd { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; padding-top: 26px; }
+  .hd .nav-row { display: contents; }
+  .hd .nav-btn:first-child { grid-row: 1; grid-column: 1; justify-self: start; margin-bottom: 12px; }
+  .hd .nav-btn--danger { grid-row: 2 / 4; grid-column: 2; align-self: center; }
+  .hd .large-title, .hd .lede { grid-column: 1; }
+  .hd .lede { margin-bottom: 20px; }
+  .wd-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-rows: auto 1fr; gap: 16px 24px; align-items: start; }
+  .wd-grid > .card--hero { grid-column: 1; grid-row: 1; }
+  .wd-grid > .edit-btn { grid-column: 1; grid-row: 2; margin-top: 0; }
+  .wd-side { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
+  .wd-side > .sec:first-child { margin-top: 0; }
+  .wh__nums { grid-template-columns: 1fr; }
+}
 </style>

@@ -339,12 +339,12 @@ const scopeSummary = computed(() =>
 .step small { display: block; font-size: 12px; color: var(--color-text-secondary); }
 .step.is-done .step__dot { background: var(--color-success-light); color: var(--color-success-ink); }
 .step.is-done b, .step.is-current b { color: var(--color-text-primary); }
-.step.is-current .step__dot { background: var(--color-accent); color: #fff; box-shadow: var(--ring-focus); }
+.step.is-current .step__dot { background: var(--color-accent-fill); color: #fff; box-shadow: var(--ring-focus); }
 .step-line { flex: 1; height: 2px; border-radius: 2px; background: var(--color-bg-tertiary); min-width: 24px; }
 .step-line.is-done { background: var(--color-success); }
 .gen { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--card-gap); align-items: start; }
 .sec-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
-.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent); flex-shrink: 0; margin-top: 1px; }
+.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent-ink); flex-shrink: 0; margin-top: 1px; }
 .sec-head .form-section__title { margin: 0; }
 .sec-head .form-section__desc { margin: 2px 0 0; }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -365,7 +365,7 @@ const scopeSummary = computed(() =>
 .emp-opt small { font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .emp-opt.is-on { background: var(--color-accent-light); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
 .emp-opt .tick { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--color-bg-tertiary); color: transparent; }
-.emp-opt.is-on .tick { background: var(--color-accent); color: #fff; }
+.emp-opt.is-on .tick { background: var(--color-accent-fill); color: #fff; }
 .submit-error { margin-top: 16px; }
 .summary { position: sticky; top: 20px; }
 .summary__title { margin-bottom: 6px; }

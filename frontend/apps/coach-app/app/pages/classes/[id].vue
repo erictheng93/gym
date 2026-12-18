@@ -375,7 +375,7 @@ onMounted(async () => {
 .stu__h .num { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 .stu__h .icon-btn { width: 44px; height: 44px; text-decoration: none; }
 .ph { color: var(--color-success-ink); background: var(--color-success-light); }
-.mail { color: var(--color-accent); background: var(--color-accent-light); }
+.mail { color: var(--color-accent-ink); background: var(--color-accent-light); }
 .note { padding: 12px 14px; border-radius: 14px; background: var(--color-bg-quaternary); font-size: var(--fs-callout); display: flex; flex-direction: column; gap: 8px; }
 .note small { display: block; font-size: var(--fs-caption); font-weight: 600; color: var(--color-text-secondary); margin-bottom: 1px; }
 .att { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

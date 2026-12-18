@@ -219,15 +219,15 @@ onMounted(() => {
 .dt:active { transform: scale(0.95); }
 .dt span { font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }
 .dt b { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
-.dt.on { background: var(--color-accent); box-shadow: var(--shadow-accent); }
+.dt.on { background: var(--color-accent-fill); box-shadow: var(--shadow-accent); }
 .dt.on span, .dt.on b { color: #fff; }
-.dt i { position: absolute; bottom: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--color-accent); }
+.dt i { position: absolute; bottom: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--color-accent-fill); }
 .dt.on i { background: #fff; }
 
 .chips { margin: 0 -20px; padding: 2px 20px 6px; gap: 6px; }
 .chip { height: 44px; padding: 0 15px; font-size: var(--fs-callout); }
 .chip i { width: 8px; height: 8px; border-radius: 50%; }
-.dot-accent { background: var(--color-accent); }
+.dot-accent { background: var(--color-accent-fill); }
 .dot-success { background: var(--color-success); }
 .dot-gray { background: var(--color-text-tertiary); }
 

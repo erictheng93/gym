@@ -170,154 +170,159 @@ onMounted(() => {
 
 <template>
   <main class="page--mobile">
-    <div class="nav-row">
-      <NuxtLink to="/fitness/goals" class="nav-btn" aria-label="返回">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </NuxtLink>
-      <button
-        v-if="goal"
-        class="nav-btn nav-btn--danger"
-        aria-label="刪除目標"
-        @click="showDeleteConfirm = true"
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="3 6 5 6 21 6" />
-          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-        </svg>
-      </button>
-      <span v-else class="nav-spacer" />
-    </div>
-    <h1 class="large-title">目標詳情</h1>
-    <p class="lede">{{ lede }}</p>
+    <header class="hd">
+      <div class="nav-row">
+        <NuxtLink to="/fitness/goals" class="nav-btn" aria-label="返回">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </NuxtLink>
+        <button
+          v-if="goal"
+          class="nav-btn nav-btn--danger"
+          aria-label="刪除目標"
+          @click="showDeleteConfirm = true"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+          </svg>
+        </button>
+        <span v-else class="nav-spacer" />
+      </div>
+      <h1 class="large-title">目標詳情</h1>
+      <p class="lede">{{ lede }}</p>
+    </header>
 
     <div v-if="isLoading" class="stack" role="status" aria-label="載入中">
       <div class="skeleton" style="height: 360px; border-radius: var(--radius-2xl)" />
       <div class="skeleton" style="height: 200px; border-radius: var(--radius-2xl)" />
     </div>
 
-    <template v-else-if="goal">
-      <section class="card card--ink rise">
-        <div class="gd">
-          <span class="badge badge--dot">{{ goalTypeLabel }} · {{ statusLabel }}</span>
-          <div class="gd__ring">
-            <svg class="ring" style="--size: 168px; --stroke: 14px" viewBox="0 0 168 168" aria-hidden="true">
-              <circle class="ring-track" style="stroke: rgba(255, 255, 255, 0.12)" cx="84" cy="84" r="77" />
-              <circle
-                class="ring-fill"
-                :style="{ stroke: '#0a84ff', '--len': CIRCUMFERENCE }"
-                cx="84"
-                cy="84"
-                r="77"
-                :stroke-dasharray="CIRCUMFERENCE"
-                :stroke-dashoffset="ringOffset"
-                transform="rotate(-90 84 84)"
+    <div v-else-if="goal" class="gd-grid">
+      <div class="gd-main">
+        <section class="card card--ink rise">
+          <div class="gd">
+            <span class="badge badge--dot">{{ goalTypeLabel }} · {{ statusLabel }}</span>
+            <div class="gd__ring">
+              <svg class="ring" style="--size: 168px; --stroke: 14px" viewBox="0 0 168 168" aria-hidden="true">
+                <circle class="ring-track" style="stroke: rgba(255, 255, 255, 0.12)" cx="84" cy="84" r="77" />
+                <circle
+                  class="ring-fill"
+                  :style="{ stroke: '#0a84ff', '--len': CIRCUMFERENCE }"
+                  cx="84"
+                  cy="84"
+                  r="77"
+                  :stroke-dasharray="CIRCUMFERENCE"
+                  :stroke-dashoffset="ringOffset"
+                  transform="rotate(-90 84 84)"
+                />
+              </svg>
+              <div class="display-number gd__num">{{ displayPercent }}<small>%</small></div>
+            </div>
+            <h2 class="gd__title">{{ targetDescription }}</h2>
+            <div v-if="targetValue || goal.target_date" class="gd__vals">
+              <div>
+                <b>{{ currentValue || '—' }}</b>
+                <span>目前</span>
+              </div>
+              <div>
+                <b>{{ targetValue || '—' }}</b>
+                <span>目標</span>
+              </div>
+              <div>
+                <b>{{ shortDate || '—' }}</b>
+                <span>目標日期</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="gd-side">
+        <!-- Update progress (only for IN_PROGRESS) -->
+        <section v-if="goal.status === 'IN_PROGRESS'" class="card card-pad rise" style="--i: 1">
+          <div class="card-title-row">
+            <span class="tile tile--blue">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10" />
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+              </svg>
+            </span>
+            <h2>更新進度</h2>
+          </div>
+          <div class="stack" style="gap: 14px">
+            <label class="field">
+              <span class="field__label">目前數值</span>
+              <div class="input-unit">
+                <input
+                  id="current_value"
+                  v-model="updateForm.current_value"
+                  type="number"
+                  class="input"
+                  inputmode="decimal"
+                  step="0.1"
+                  :placeholder="`目前: ${currentValue || '未記錄'}`"
+                >
+                <span v-if="unitLabel">{{ unitLabel }}</span>
+              </div>
+            </label>
+            <label class="field">
+              <span class="field__label">備註</span>
+              <textarea
+                id="notes"
+                v-model="updateForm.notes"
+                class="textarea"
+                style="min-height: 76px"
+                rows="2"
+                placeholder="記錄進展"
               />
-            </svg>
-            <div class="display-number gd__num">{{ displayPercent }}<small>%</small></div>
+            </label>
+            <button
+              class="btn btn-primary btn-large btn-block"
+              :disabled="isUpdating"
+              @click="handleUpdateProgress"
+            >
+              <span v-if="!isUpdating">更新進度</span>
+              <span v-else>更新中...</span>
+            </button>
           </div>
-          <h2 class="gd__title">{{ targetDescription }}</h2>
-          <div v-if="targetValue || goal.target_date" class="gd__vals">
-            <div>
-              <b>{{ currentValue || '—' }}</b>
-              <span>目前</span>
-            </div>
-            <div>
-              <b>{{ targetValue || '—' }}</b>
-              <span>目標</span>
-            </div>
-            <div>
-              <b>{{ shortDate || '—' }}</b>
-              <span>目標日期</span>
-            </div>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- Update progress (only for IN_PROGRESS) -->
-      <section v-if="goal.status === 'IN_PROGRESS'" class="card card-pad rise" style="--i: 1">
-        <div class="card-title-row">
-          <span class="tile tile--blue">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="23 4 23 10 17 10" />
-              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+        <section v-if="goal.notes" class="card card-pad rise" style="--i: 2">
+          <div class="card-title-row">
+            <span class="tile tile--peach">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+              </svg>
+            </span>
+            <h2>備註</h2>
+          </div>
+          <p class="quote">{{ goal.notes }}</p>
+        </section>
+
+        <div v-if="goal.status === 'IN_PROGRESS'" class="cta-row rise" style="--i: 3">
+          <button class="btn btn-large btn-achieve" :disabled="isUpdating" @click="handleStatusChange('ACHIEVED')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12" />
             </svg>
-          </span>
-          <h2>更新進度</h2>
-        </div>
-        <div class="stack" style="gap: 14px">
-          <label class="field">
-            <span class="field__label">目前數值</span>
-            <div class="input-unit">
-              <input
-                id="current_value"
-                v-model="updateForm.current_value"
-                type="number"
-                class="input"
-                inputmode="decimal"
-                step="0.1"
-                :placeholder="`目前: ${currentValue || '未記錄'}`"
-              >
-              <span v-if="unitLabel">{{ unitLabel }}</span>
-            </div>
-          </label>
-          <label class="field">
-            <span class="field__label">備註</span>
-            <textarea
-              id="notes"
-              v-model="updateForm.notes"
-              class="textarea"
-              style="min-height: 76px"
-              rows="2"
-              placeholder="記錄進展"
-            />
-          </label>
-          <button
-            class="btn btn-primary btn-large btn-block"
-            :disabled="isUpdating"
-            @click="handleUpdateProgress"
-          >
-            <span v-if="!isUpdating">更新進度</span>
-            <span v-else>更新中...</span>
+            標記為達成
+          </button>
+          <button class="btn btn-tinted-gray btn-large" :disabled="isUpdating" @click="handleStatusChange('ABANDONED')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+            放棄目標
           </button>
         </div>
-      </section>
-
-      <section v-if="goal.notes" class="card card-pad rise" style="--i: 2">
-        <div class="card-title-row">
-          <span class="tile tile--peach">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-            </svg>
-          </span>
-          <h2>備註</h2>
+        <div v-else class="cta-row rise" style="--i: 3">
+          <button class="btn btn-secondary btn-large" :disabled="isUpdating" @click="handleStatusChange('IN_PROGRESS')">
+            重新啟動目標
+          </button>
         </div>
-        <p class="quote">{{ goal.notes }}</p>
-      </section>
-
-      <div v-if="goal.status === 'IN_PROGRESS'" class="cta-row rise" style="--i: 3">
-        <button class="btn btn-large btn-achieve" :disabled="isUpdating" @click="handleStatusChange('ACHIEVED')">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-          標記為達成
-        </button>
-        <button class="btn btn-tinted-gray btn-large" :disabled="isUpdating" @click="handleStatusChange('ABANDONED')">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-          放棄目標
-        </button>
       </div>
-      <div v-else class="cta-row rise" style="--i: 3">
-        <button class="btn btn-secondary btn-large" :disabled="isUpdating" @click="handleStatusChange('IN_PROGRESS')">
-          重新啟動目標
-        </button>
-      </div>
-    </template>
+    </div>
 
     <AccessibleModal
       :show="showDeleteConfirm"
@@ -369,7 +374,7 @@ onMounted(() => {
 }
 
 .nav-btn--accent {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: #fff;
   box-shadow: var(--shadow-accent);
 }
@@ -397,6 +402,8 @@ onMounted(() => {
   flex-direction: column;
   gap: var(--card-gap);
 }
+
+.gd-side { margin-top: 16px; }
 
 .card + .card,
 .card + .cta-row {
@@ -539,5 +546,21 @@ onMounted(() => {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--fs-callout);
+}
+
+/* Desktop: ring summary left, update form + actions right */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 1040px; }
+  .hd { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; padding-top: 26px; }
+  .hd .nav-row { display: contents; }
+  .hd .nav-btn:first-child { grid-row: 1; grid-column: 1; justify-self: start; margin-bottom: 12px; }
+  .hd .nav-btn--danger { grid-row: 2 / 4; grid-column: 2; align-self: center; }
+  .hd .large-title, .hd .lede { grid-column: 1; }
+  .hd .lede { margin-bottom: 20px; }
+  .gd-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; align-items: start; }
+  .gd-main, .gd-side { min-width: 0; }
+  .gd-side { display: flex; flex-direction: column; gap: 16px; margin-top: 0; }
+  .gd-side > .card + .card, .gd-side > .card + .cta-row { margin-top: 0; }
+  .gd-main .card { padding: 32px 28px; }
 }
 </style>

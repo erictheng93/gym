@@ -46,6 +46,7 @@ const mockSetLoading = vi.fn((loading: boolean) => {
   stateStore.get('member_auth_loading')!.value = loading
 })
 const mockNavigateTo = vi.fn()
+const mockReloadNuxtApp = vi.fn()
 
 // Mock Nuxt composables
 const runtimePublic: { apiBaseUrl: string; tenantSlug: string } = {
@@ -62,6 +63,7 @@ vi.stubGlobal('useState', (key: string, init?: () => unknown) => {
 })
 
 vi.stubGlobal('navigateTo', mockNavigateTo)
+vi.stubGlobal('reloadNuxtApp', mockReloadNuxtApp)
 
 // Mock useAuthTokens
 vi.stubGlobal('useAuthTokens', () => ({
@@ -608,7 +610,7 @@ describe('useAuthMethods', () => {
   })
 
   describe('logout', () => {
-    it('should clear tokens, session, and navigate to login', async () => {
+    it('should clear tokens, session, and reload to login', async () => {
       const { logout } = useAuthMethods()
       await logout()
 
@@ -616,7 +618,8 @@ describe('useAuthMethods', () => {
       // offline data must be flushed/wiped while the member's token is still set
       expect(mockResetForLogout.mock.invocationCallOrder[0]).toBeLessThan(mockClearTokens.mock.invocationCallOrder[0]!)
       expect(mockClearSession).toHaveBeenCalled()
-      expect(mockNavigateTo).toHaveBeenCalledWith('/login')
+      expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
+      expect(mockClearTokens.mock.invocationCallOrder[0]).toBeLessThan(mockReloadNuxtApp.mock.invocationCallOrder[0]!)
     })
   })
 

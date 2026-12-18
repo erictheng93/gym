@@ -582,4 +582,7 @@ const handleSubmit = async () => {
 .form-actions .btn {
   flex: 1;
 }
+@media (min-width: 1024px) {
+  .form-actions { bottom: 0; } /* no tab bar on desktop */
+}
 </style>

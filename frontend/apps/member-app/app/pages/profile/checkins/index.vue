@@ -103,53 +103,55 @@ const badgeClass = (type: string) => (type === 'CLASS' ? 'badge-purple' : type =
     </div>
 
     <template v-else>
-      <template v-for="(group, gi) in groupedCheckins" :key="group.date">
-        <div class="gh">
-          <h2>{{ group.label }}</h2>
-          <span>{{ group.date }} {{ group.weekday }}</span>
-        </div>
-        <div class="list rise" :style="{ '--i': gi }">
-          <NuxtLink
-            v-for="checkin in group.items"
-            :key="checkin.id"
-            :to="`/profile/checkins/${checkin.id}`"
-            class="list-row list-row--interactive ci-row"
-            style="--divider-inset: 68px"
-          >
-            <span class="tile" :class="tileClass(checkin.checkInType)">
-              <svg v-if="checkin.checkInType === 'ENTRY'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                <polyline points="10 17 15 12 10 7" />
-                <line x1="15" y1="12" x2="3" y2="12" />
-              </svg>
-              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                <polyline points="16 17 21 12 16 7" />
-                <line x1="21" y1="12" x2="9" y2="12" />
-              </svg>
-            </span>
-            <span class="list-row__main">
-              <span class="ci__t">
-                {{ formatDateTime(checkin.checkInTime).time }}
-                <span class="badge" :class="badgeClass(checkin.checkInType)">{{ typeLabels[checkin.checkInType] || checkin.checkInType }}</span>
+      <div class="groups">
+        <div v-for="(group, gi) in groupedCheckins" :key="group.date">
+          <div class="gh">
+            <h2>{{ group.label }}</h2>
+            <span>{{ group.date }} {{ group.weekday }}</span>
+          </div>
+          <div class="list rise" :style="{ '--i': gi }">
+            <NuxtLink
+              v-for="checkin in group.items"
+              :key="checkin.id"
+              :to="`/profile/checkins/${checkin.id}`"
+              class="list-row list-row--interactive ci-row"
+              style="--divider-inset: 68px"
+            >
+              <span class="tile" :class="tileClass(checkin.checkInType)">
+                <svg v-if="checkin.checkInType === 'ENTRY'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                  <polyline points="10 17 15 12 10 7" />
+                  <line x1="15" y1="12" x2="3" y2="12" />
+                </svg>
+                <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
               </span>
-              <span class="list-row__sub ci__sub">
-                {{ checkin.branch.name || '未知分店' }}
-                <span v-if="checkin.isCrossBranch" class="badge badge-warning">跨店</span>
-                <template v-if="checkin.checkInMethod">
-                  <span aria-hidden="true">·</span>
-                  {{ verificationLabels[checkin.checkInMethod] || checkin.checkInMethod }}
-                </template>
+              <span class="list-row__main">
+                <span class="ci__t">
+                  {{ formatDateTime(checkin.checkInTime).time }}
+                  <span class="badge" :class="badgeClass(checkin.checkInType)">{{ typeLabels[checkin.checkInType] || checkin.checkInType }}</span>
+                </span>
+                <span class="list-row__sub ci__sub">
+                  {{ checkin.branch.name || '未知分店' }}
+                  <span v-if="checkin.isCrossBranch" class="badge badge-warning">跨店</span>
+                  <template v-if="checkin.checkInMethod">
+                    <span aria-hidden="true">·</span>
+                    {{ verificationLabels[checkin.checkInMethod] || checkin.checkInMethod }}
+                  </template>
+                </span>
               </span>
-            </span>
-            <span class="list-row__chevron">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </span>
-          </NuxtLink>
+              <span class="list-row__chevron">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </span>
+            </NuxtLink>
+          </div>
         </div>
-      </template>
+      </div>
 
       <button
         v-if="hasMore"
@@ -175,7 +177,6 @@ const badgeClass = (type: string) => (type === 'CLASS' ? 'badge-purple' : type =
 .lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
 .loading { display: flex; justify-content: center; padding: 48px; color: var(--color-text-secondary); }
 .gh { display: flex; align-items: baseline; gap: 8px; margin: 24px 4px 10px; }
-.gh:first-of-type { margin-top: 4px; }
 .gh h2 { font-size: var(--fs-title-3); font-weight: 600; }
 .gh span { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 .tile { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; flex-shrink: 0; }
@@ -189,4 +190,9 @@ const badgeClass = (type: string) => (type === 'CLASS' ? 'badge-purple' : type =
 }
 .ci__sub { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .load-more { margin-top: 20px; }
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 1040px; }
+  .groups > div:nth-child(-n + 2) .gh { margin-top: 4px; }
+  .groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
+}
 </style>

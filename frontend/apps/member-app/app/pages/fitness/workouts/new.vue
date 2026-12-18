@@ -205,4 +205,9 @@ const handleSubmit = async () => {
 .field__count { align-self: flex-end; font-size: var(--fs-caption); color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .form-actions .btn { flex: 1; }
 .submit-spinner { width: 20px; height: 20px; border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff; border-radius: 50%; }
+
+/* Desktop: forms stay a narrow column */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 640px; }
+}
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <div class="page--mobile">
+  <div class="page--mobile stu-page">
     <header class="lt rise">
       <div>
         <h1>學員管理</h1>
@@ -7,30 +7,32 @@
       </div>
     </header>
 
-    <div class="search rise" style="--i: 1">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" /></svg>
-      <input
-        v-model="searchQuery"
-        class="input"
-        type="search"
-        placeholder="搜尋學員姓名、電話或會員編號"
-        aria-label="搜尋學員"
-        @input="debouncedSearch"
-      >
-    </div>
+    <div class="tools">
+      <div class="search rise" style="--i: 1">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" /></svg>
+        <input
+          v-model="searchQuery"
+          class="input"
+          type="search"
+          placeholder="搜尋學員姓名、電話或會員編號"
+          aria-label="搜尋學員"
+          @input="debouncedSearch"
+        >
+      </div>
 
-    <div class="chips rise" style="--i: 2; margin-top: 12px">
-      <button class="chip" :aria-pressed="roleFilter === ''" @click="setRoleFilter('')">全部</button>
-      <button class="chip" :aria-pressed="roleFilter === 'PRIMARY'" @click="setRoleFilter('PRIMARY')">
-        <i style="color: var(--color-accent)" />主教練
-      </button>
-      <button class="chip" :aria-pressed="roleFilter === 'SECONDARY'" @click="setRoleFilter('SECONDARY')">
-        <i style="color: var(--color-purple)" />副教練
-      </button>
-      <span class="sep" />
-      <button class="chip" :aria-pressed="statusFilter === 'ACTIVE'" @click="setStatusFilter(statusFilter === 'ACTIVE' ? '' : 'ACTIVE')">
-        有效合約
-      </button>
+      <div class="chips rise" style="--i: 2">
+        <button class="chip" :aria-pressed="roleFilter === ''" @click="setRoleFilter('')">全部</button>
+        <button class="chip" :aria-pressed="roleFilter === 'PRIMARY'" @click="setRoleFilter('PRIMARY')">
+          <i style="color: var(--color-accent)" />主教練
+        </button>
+        <button class="chip" :aria-pressed="roleFilter === 'SECONDARY'" @click="setRoleFilter('SECONDARY')">
+          <i style="color: var(--color-purple)" />副教練
+        </button>
+        <span class="sep" />
+        <button class="chip" :aria-pressed="statusFilter === 'ACTIVE'" @click="setStatusFilter(statusFilter === 'ACTIVE' ? '' : 'ACTIVE')">
+          有效合約
+        </button>
+      </div>
     </div>
 
     <div v-if="loading" class="state-box">
@@ -198,6 +200,7 @@ onMounted(() => {
 .search .input { height: 48px; font-size: 16px; padding-left: 44px; }
 .search svg { left: 16px; }
 
+.tools .chips { margin-top: 12px; }
 .chips { margin: 0 -20px; padding: 2px 20px 6px; gap: 6px; }
 .chip { height: 44px; padding: 0 15px; font-size: var(--fs-callout); }
 .chip i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: 0.9; }
@@ -215,4 +218,16 @@ onMounted(() => {
 .meta b { font-weight: 600; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
 .stu .badge { height: 20px; padding: 0 8px; font-size: 11px; }
 
+
+@media (min-width: 1024px) {
+  .page--mobile.stu-page { max-width: 1040px; }
+  .lt { padding: 26px 0 20px; }
+  .tools { display: flex; align-items: center; gap: 16px; }
+  .tools .search { flex: 0 1 400px; min-width: 0; }
+  .tools .chips { margin: 0; padding: 2px 0; flex-wrap: wrap; overflow: visible; }
+  .stu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px !important; background: none; box-shadow: none; overflow: visible; }
+  .stu .list-row { background: var(--color-bg-primary); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm); }
+  .stu .list-row::before { display: none; }
+  .stu .list-row--interactive:hover { background: var(--color-bg-quaternary); }
+}
 </style>

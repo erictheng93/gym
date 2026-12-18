@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { createHmac } from 'crypto';
-import { eq } from 'drizzle-orm';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { createHash, createHmac } from 'crypto';
+import { eq, inArray } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import app from '../src/app.js';
 import { db, members, memberCredentials, loginFailures } from '../src/db/index.js';
+import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import { generateMemberTokens, generateRecoveryToken } from '../src/services/member-jwt.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import {
@@ -279,6 +280,23 @@ describe('Member Auth Routes', () => {
       await cleanupTestFixtures();
     });
 
+    const feedbackKey = (identifier: string, tenantSlug?: string, source = 'unknown') =>
+      createHash('sha256').update(JSON.stringify(['feedback', '/api/member/auth/login', tenantSlug, identifier.trim().toLowerCase(), source])).digest('hex');
+
+    beforeEach(async () => {
+      const creds = await db.select({ id: memberCredentials.id }).from(memberCredentials)
+        .where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+      await db.delete(loginFailures).where(inArray(loginFailures.sourceKey, [
+        feedbackKey('member@test.test'),
+        feedbackKey('member@test.test', 'test-gym'),
+        feedbackKey('0912345678'),
+        feedbackKey('nonexistent@test.test'),
+      ]));
+      if (creds.length > 0) {
+        await db.delete(loginFailures).where(inArray(loginFailures.memberCredentialId, creds.map(c => c.id)));
+      }
+    });
+
     it('POST /login should authenticate with correct credentials', async () => {
 
       const res = await app.request('/api/member/auth/login', {
@@ -451,6 +469,10 @@ describe('Member Auth Routes', () => {
           passwordResetExpiresAt: null,
         })
         .where(eq(memberCredentials.memberId, memberId));
+      await db.update(members)
+        .set({ tokenVersion: 0 })
+        .where(eq(members.id, memberId));
+      await invalidateAuthChecks();
     }
 
     async function createMemberWithoutPassword(memberCode: string, email: string, phone: string) {

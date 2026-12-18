@@ -1,4 +1,4 @@
-import { beforeAll, afterAll, expect, it } from 'vitest';
+import { beforeAll, beforeEach, afterAll, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, users, branches, members, employees, coachMemberAssignments, ptSessions } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
@@ -35,6 +35,10 @@ beforeAll(async () => {
   await getCoachToken();
 });
 
+beforeEach(async () => {
+  await db.delete(coachMemberAssignments).where(eq(coachMemberAssignments.memberId, TEST_MEMBER_ID));
+});
+
 afterAll(async () => {
   await setRole('admin');
   await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
@@ -55,6 +59,7 @@ it('assigns a coach, who then sees the student and may book personal training fo
 });
 
 it('refuses a duplicate assignment and a second primary coach', async () => {
+  expect((await assign(TEST_COACH_EMPLOYEE_ID)).status).toBe(201);
   const duplicate = await assign(TEST_COACH_EMPLOYEE_ID, 'SECONDARY');
   expect(duplicate.status).toBe(409);
   expect((await duplicate.json()).error).toBe('此教練已指派給這位會員');
@@ -65,6 +70,8 @@ it('refuses a duplicate assignment and a second primary coach', async () => {
 });
 
 it('unassigns without deleting the row and reassigns the same pair on that row', async () => {
+  expect((await assign(TEST_COACH_EMPLOYEE_ID)).status).toBe(201);
+  expect((await assign(SECOND_COACH_ID, 'SECONDARY')).status).toBe(201);
   const pair = () => db.select().from(coachMemberAssignments).where(and(
     eq(coachMemberAssignments.coachId, TEST_COACH_EMPLOYEE_ID), eq(coachMemberAssignments.memberId, TEST_MEMBER_ID)));
   const [row] = await pair();

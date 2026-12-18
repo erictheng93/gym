@@ -12,9 +12,20 @@
     </div>
 
     <header class="login__brand rise" style="--i: 1">
+      <!-- Desktop only: the same rings as the admin login -->
+      <svg class="rings-desk" viewBox="0 0 640 640" aria-hidden="true">
+        <defs>
+          <linearGradient id="login-arc" x1="0" y1="0" x2="1" y2="1">
+            <stop stop-color="#64d2ff" />
+            <stop offset="1" stop-color="#30d158" />
+          </linearGradient>
+        </defs>
+        <circle cx="320" cy="320" r="300" /><circle cx="320" cy="320" r="236" /><circle cx="320" cy="320" r="172" /><circle cx="320" cy="320" r="108" />
+        <circle class="arc" cx="320" cy="320" r="236" />
+      </svg>
       <span class="mark">
         <svg width="56" height="56" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M14 24h6v-8h8v8h6v4h-6v8h-8v-8h-6v-4z" fill="#fff" />
+          <path d="M16 15v18M32 15v18M11 19v10M37 19v10M16 24h16" stroke="#fff" stroke-width="3.6" stroke-linecap="round" />
         </svg>
       </span>
       <p class="eyebrow">教練端 COACH</p>
@@ -231,4 +242,24 @@ const handleLogin = async () => {
 }
 .login__foot a { color: var(--color-accent); font-weight: 500; text-decoration: none; }
 .login__foot small { display: block; margin-top: 10px; font-size: 12px; color: var(--color-text-secondary); }
+.rings-desk { display: none; }
+
+/* Desktop: same split layout as the admin login (ink panel left, form right) */
+@media (min-width: 900px) {
+  .login { position: relative; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); grid-template-rows: 1fr auto; padding: 14px; gap: 0 14px; background: var(--color-bg-secondary); }
+  .login__top { position: absolute; top: 22px; right: 22px; padding: 0; }
+  .login__brand { grid-row: 1 / -1; justify-content: center; margin: 0; padding: 44px 56px; border-radius: 36px; color: #f5f5f7;
+    background: radial-gradient(70% 60% at 100% 0%, rgba(10, 132, 255, 0.42) 0%, rgba(10, 132, 255, 0) 62%), radial-gradient(60% 55% at 0% 100%, rgba(48, 209, 88, 0.2) 0%, rgba(48, 209, 88, 0) 66%), radial-gradient(40% 40% at 60% 60%, rgba(175, 82, 222, 0.16), transparent 70%), #101012;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06), 0 24px 56px rgba(0, 0, 0, 0.1); }
+  .rings-desk { display: block; position: absolute; right: -90px; bottom: -110px; width: 640px; height: 640px; pointer-events: none; }
+  .rings-desk circle { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 1; }
+  .rings-desk .arc { stroke: url(#login-arc); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1200; stroke-dashoffset: 360; transform-origin: center; transform: rotate(-90deg); }
+  .login__brand { position: relative; overflow: hidden; }
+  .login__brand > :not(svg) { position: relative; z-index: 1; }
+  .login__brand .large-title { font-size: clamp(52px, 5.6vw, 84px); color: #fff; margin-top: 8px; }
+  .login__brand .eyebrow { color: rgba(245, 245, 247, 0.62); margin-top: 16px; }
+  .login__brand .text-secondary { font-size: 18px; color: rgba(245, 245, 247, 0.72); }
+  .login__form { grid-column: 2; grid-row: 1; align-self: center; justify-self: center; width: 100%; max-width: 392px; margin: 0; }
+  .login__foot { grid-column: 2; grid-row: 2; margin: 0; padding: 0 0 22px; }
+}
 </style>

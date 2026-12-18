@@ -235,7 +235,7 @@ onMounted(() => {
 .modal-icon { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--color-error-light); color: var(--color-error-ink); }
 .modal-title { font-size: 20px; font-weight: 600; margin: var(--space-lg) 0 var(--space-sm); }
 .modal-description { font-size: 15px; color: var(--color-text-secondary); margin: 0; }
-.btn-danger { background: var(--color-error); color: #fff; }
+.btn-danger { background: var(--color-error-fill); color: #fff; }
 @media (max-width: 1100px) { .pgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sumbar { flex-wrap: wrap; } .sumbar .f { border-left: 0; margin-left: 0; width: 100%; padding: 12px 22px; flex-wrap: wrap; } }
 @media (max-width: 640px) { .pgrid { grid-template-columns: 1fr; } }
 </style>

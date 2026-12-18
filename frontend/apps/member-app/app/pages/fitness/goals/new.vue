@@ -239,7 +239,7 @@ const handleSubmit = async () => {
 }
 
 .nav-btn--accent {
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: #fff;
   box-shadow: var(--shadow-accent);
 }
@@ -296,7 +296,7 @@ const handleSubmit = async () => {
 
 .type-btn[aria-pressed='true'] {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
   box-shadow: inset 0 0 0 1.5px var(--color-accent);
   font-weight: 600;
 }
@@ -306,5 +306,10 @@ const handleSubmit = async () => {
   font-size: var(--fs-caption);
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* Desktop: forms stay a narrow column */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 640px; }
 }
 </style>

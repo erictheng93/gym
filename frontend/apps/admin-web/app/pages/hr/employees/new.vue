@@ -214,7 +214,7 @@ const handleSubmit = async () => {
 <style scoped>
 .formwrap { max-width: 820px; margin: 0 auto; }
 .sec-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
-.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent); flex-shrink: 0; margin-top: 1px; }
+.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent-ink); flex-shrink: 0; margin-top: 1px; }
 .sec-head .form-section__title { margin: 0; }
 .sec-head .form-section__desc { margin: 2px 0 0; }
 .submit-error { margin: 0 var(--space-lg) var(--space-md); }

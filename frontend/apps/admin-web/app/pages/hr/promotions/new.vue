@@ -315,7 +315,7 @@ const handleSubmit = async () => {
 .sec-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
 .sec-head .form-section__title { margin: 0; }
 .sec-head .form-section__desc { margin: 2px 0 0; }
-.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent); flex-shrink: 0; margin-top: 1px; }
+.sec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent-ink); flex-shrink: 0; margin-top: 1px; }
 .kv-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; }
 .kv-grid > div { display: flex; flex-direction: column; gap: 3px; }
 .kv-grid dt { font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }

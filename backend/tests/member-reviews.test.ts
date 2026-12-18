@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { db, classSessions, bookings, classReviews } from '../src/db/index.js';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
@@ -29,6 +29,7 @@ function daysAgo(days: number) {
 describe('Member Reviews API', () => {
   let memberToken: string;
   let otherTenantMemberToken: string;
+  let attendedSessionId: string;
   let attendedBookingId: string;
   let confirmedBookingId: string;
   let otherMemberBookingId: string;
@@ -66,6 +67,21 @@ describe('Member Reviews API', () => {
     return memberAuthRequest(path, { ...init, token });
   }
 
+  async function seedOwnReview(overrides: Partial<typeof classReviews.$inferInsert> = {}) {
+    const [row] = await db.insert(classReviews).values({
+      memberId: TEST_MEMBER_ID,
+      classId: TEST_CLASS_ID,
+      sessionId: attendedSessionId,
+      bookingId: attendedBookingId,
+      rating: 4,
+      comment: 'Great class!',
+      isAnonymous: false,
+      tenantId: TEST_TENANT_ID,
+      ...overrides,
+    }).returning();
+    return row;
+  }
+
   beforeAll(async () => {
     await createTestFixtures();
     memberToken = getMemberAuthToken();
@@ -78,6 +94,7 @@ describe('Member Reviews API', () => {
 
     // Test member: one attended and one merely confirmed booking (separate sessions: unique (session, member))
     const attendedSession = await createSession(2, '10:00');
+    attendedSessionId = attendedSession.id;
     attendedBookingId = (await createBooking(attendedSession.id, TEST_MEMBER_ID, 'ATTENDED')).id;
 
     const confirmedSession = await createSession(3, '14:00');
@@ -98,6 +115,10 @@ describe('Member Reviews API', () => {
       tenantId: TEST_TENANT_B_ID,
     }).returning();
     otherMemberReviewId = otherReview.id;
+  });
+
+  afterEach(async () => {
+    await db.delete(classReviews).where(eq(classReviews.memberId, TEST_MEMBER_ID));
   });
 
   afterAll(async () => {
@@ -238,15 +259,17 @@ describe('Member Reviews API', () => {
     });
 
     it('should report the booking as already reviewed afterwards', async () => {
+      const existing = await seedOwnReview();
       const response = await review(`/api/member/reviews/eligibility/${attendedBookingId}`, memberToken);
 
       const data = await response.json();
       expect(data.data.eligible).toBe(false);
       expect(data.data.reason).toBe('已評價過此課程');
-      expect(typeof data.data.existingReviewId).toBe('string');
+      expect(data.data.existingReviewId).toBe(existing.id);
     });
 
     it('should reject duplicate review with ALREADY_REVIEWED', async () => {
+      await seedOwnReview();
       const response = await review('/api/member/reviews', memberToken, {
         method: 'POST',
         body: JSON.stringify({
@@ -329,15 +352,10 @@ describe('Member Reviews API', () => {
   // =========================================================================
 
   describe('PUT /api/member/reviews/:id', () => {
-    async function ownReviewId() {
-      const [row] = await db.select().from(classReviews).where(eq(classReviews.bookingId, attendedBookingId));
-      return row.id;
-    }
-
     it('should update the given fields within 24h and keep the others', async () => {
-      const reviewId = await ownReviewId();
+      const own = await seedOwnReview({ rating: 5, comment: 'Great class!' });
 
-      const response = await review(`/api/member/reviews/${reviewId}`, memberToken, {
+      const response = await review(`/api/member/reviews/${own.id}`, memberToken, {
         method: 'PUT',
         body: JSON.stringify({ rating: 4 }),
       });
@@ -349,13 +367,14 @@ describe('Member Reviews API', () => {
       expect(data.data.review.rating).toBe(4);
       expect(data.data.review.comment).toBe('Great class!');
 
-      const [row] = await db.select().from(classReviews).where(eq(classReviews.id, reviewId));
+      const [row] = await db.select().from(classReviews).where(eq(classReviews.id, own.id));
       expect(row.rating).toBe(4);
       expect(row.updatedAt).not.toBeNull();
     });
 
     it('should reject an out-of-range rating with 400', async () => {
-      const response = await review(`/api/member/reviews/${await ownReviewId()}`, memberToken, {
+      const own = await seedOwnReview();
+      const response = await review(`/api/member/reviews/${own.id}`, memberToken, {
         method: 'PUT',
         body: JSON.stringify({ rating: 9 }),
       });
@@ -364,6 +383,7 @@ describe('Member Reviews API', () => {
     });
 
     it("should not let a member edit another member's review (403, unchanged)", async () => {
+      const own = await seedOwnReview();
       const response = await review(`/api/member/reviews/${otherMemberReviewId}`, memberToken, {
         method: 'PUT',
         body: JSON.stringify({ rating: 5, comment: 'Hijacked' }),
@@ -377,7 +397,7 @@ describe('Member Reviews API', () => {
       expect(row.comment).toBe('Other member review');
 
       // ...and the other way round
-      const reverse = await review(`/api/member/reviews/${await ownReviewId()}`, otherTenantMemberToken, {
+      const reverse = await review(`/api/member/reviews/${own.id}`, otherTenantMemberToken, {
         method: 'PUT',
         body: JSON.stringify({ rating: 1 }),
       });
@@ -385,12 +405,12 @@ describe('Member Reviews API', () => {
     });
 
     it('should refuse edits after the 24h edit period with EDIT_PERIOD_EXPIRED', async () => {
-      const reviewId = await ownReviewId();
-      await db.update(classReviews)
-        .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
-        .where(eq(classReviews.id, reviewId));
+      const own = await seedOwnReview({
+        rating: 4,
+        createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+      });
 
-      const response = await review(`/api/member/reviews/${reviewId}`, memberToken, {
+      const response = await review(`/api/member/reviews/${own.id}`, memberToken, {
         method: 'PUT',
         body: JSON.stringify({ rating: 1 }),
       });
@@ -398,15 +418,12 @@ describe('Member Reviews API', () => {
       expect(response.status).toBe(400);
       expect((await response.json()).code).toBe('EDIT_PERIOD_EXPIRED');
 
-      const [row] = await db.select().from(classReviews).where(eq(classReviews.id, reviewId));
+      const [row] = await db.select().from(classReviews).where(eq(classReviews.id, own.id));
       expect(row.rating).toBe(4);
 
       // /my reports the same state
       const mine = await (await review('/api/member/reviews/my', memberToken)).json();
-      expect(mine.data.reviews.find((r: { id: string }) => r.id === reviewId).canEdit).toBe(false);
-
-      // restore for the following tests
-      await db.update(classReviews).set({ createdAt: new Date() }).where(eq(classReviews.id, reviewId));
+      expect(mine.data.reviews.find((r: { id: string }) => r.id === own.id).canEdit).toBe(false);
     });
 
     it('should return 404 for non-existent review', async () => {
@@ -425,6 +442,7 @@ describe('Member Reviews API', () => {
 
   describe('GET /api/member/reviews/class/:classId', () => {
     it('should return class reviews with stats, masking anonymous authors', async () => {
+      await seedOwnReview({ rating: 4 });
       const response = await review(`/api/member/reviews/class/${TEST_CLASS_ID}`, memberToken);
 
       expect(response.status).toBe(200);
@@ -432,7 +450,7 @@ describe('Member Reviews API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       expect(data.data.class.id).toBe(TEST_CLASS_ID);
-      // Ratings: 4 (test member, edited) and 2 (anonymous other member)
+      // Ratings: 4 (test member) and 2 (anonymous other member)
       expect(data.data.stats).toEqual({ averageRating: '3.0', totalReviews: 2 });
       expect(data.data.pagination).toEqual({ total: 2, page: 1, limit: 10, totalPages: 1 });
 
@@ -442,6 +460,7 @@ describe('Member Reviews API', () => {
     });
 
     it('should paginate the reviews', async () => {
+      await seedOwnReview({ rating: 4 });
       const response = await review(`/api/member/reviews/class/${TEST_CLASS_ID}?page=2&limit=1`, memberToken);
 
       const data = await response.json();
@@ -469,6 +488,7 @@ describe('Member Reviews API', () => {
 
   describe('GET /api/member/reviews/my', () => {
     it("should return only the member's own reviews", async () => {
+      await seedOwnReview({ rating: 4, comment: 'Great class!' });
       const response = await review('/api/member/reviews/my', memberToken);
 
       expect(response.status).toBe(200);
@@ -494,6 +514,7 @@ describe('Member Reviews API', () => {
     });
 
     it('should support pagination', async () => {
+      await seedOwnReview();
       const response = await review('/api/member/reviews/my?page=2&limit=1', memberToken);
 
       expect(response.status).toBe(200);
@@ -528,7 +549,7 @@ describe('Member Reviews API', () => {
     });
 
     it('should delete own review', async () => {
-      const [row] = await db.select().from(classReviews).where(eq(classReviews.bookingId, attendedBookingId));
+      const row = await seedOwnReview();
 
       const response = await review(`/api/member/reviews/${row.id}`, memberToken, { method: 'DELETE' });
 

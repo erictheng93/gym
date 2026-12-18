@@ -2,10 +2,12 @@ const STORAGE_KEY = 'theme'
 
 function readStoredDark(): boolean {
   try {
-    return globalThis.localStorage?.getItem(STORAGE_KEY) === 'dark'
+    const stored = globalThis.localStorage?.getItem(STORAGE_KEY)
+    if (stored === 'dark' || stored === 'light') return stored === 'dark'
   } catch {
-    return false
+    // fall through to the system preference
   }
+  return globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false
 }
 
 function writeStoredTheme(dark: boolean) {

@@ -359,8 +359,8 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
 .method { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; border-radius: var(--radius-lg); background: var(--color-bg-tertiary); font: 500 14px var(--font-body); color: var(--color-text-primary); cursor: pointer; min-height: 84px; transition: background-color var(--duration-fast), box-shadow var(--duration-normal) var(--ease-out); }
 .method:focus-within { box-shadow: var(--ring-focus); }
 .method .ic-tile { background: var(--color-bg-primary); color: var(--color-text-secondary); }
-.method[aria-checked='true'] { background: var(--color-accent-light); box-shadow: inset 0 0 0 2px var(--color-accent); color: var(--color-accent); font-weight: 600; }
-.method[aria-checked='true'] .ic-tile { background: var(--color-accent); color: #fff; }
+.method[aria-checked='true'] { background: var(--color-accent-light); box-shadow: inset 0 0 0 2px var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
+.method[aria-checked='true'] .ic-tile { background: var(--color-accent-fill); color: #fff; }
 .ic-tile { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0; }
 @media (max-width: 640px) {
   .methods { grid-template-columns: repeat(2, 1fr); }

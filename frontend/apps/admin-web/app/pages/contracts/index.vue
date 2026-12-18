@@ -249,7 +249,7 @@ const handleExport = async (selected = false) => {
           <AppAvatar :name="row.member?.fullName" size="md" variant="blue" />
           <div class="member-info">
             <span class="member-name">{{ row.member?.fullName || '—' }}</span>
-            <span class="member-code text-caption text-tertiary">{{ row.member?.memberCode }}</span>
+            <span class="member-code text-caption text-secondary">{{ row.member?.memberCode }}</span>
           </div>
         </div>
       </template>
@@ -258,7 +258,7 @@ const handleExport = async (selected = false) => {
       <template #period="{ row }">
         <div class="date-range">
           <span>{{ formatDate(row.startDate) }}</span>
-          <span class="date-separator">→</span>
+          <span class="date-separator" aria-hidden="true">→</span>
           <span>{{ formatDate(row.endDate) }}</span>
         </div>
       </template>
@@ -320,8 +320,8 @@ const handleExport = async (selected = false) => {
   color: var(--color-error-ink);
 }
 
-.contracts-filter { flex-wrap: wrap; }
-.contracts-filter :deep(.search-wrapper) { min-width: 260px; }
+@media (min-width: 1025px) { .contracts-filter { flex-wrap: wrap; } } /* below that FilterBar stacks its children */
+.contracts-filter :deep(.search-wrapper) { min-width: min(260px, 100%); }
 .status-chips {
   flex: 1 0 100%;
   order: 3;
@@ -395,7 +395,7 @@ const handleExport = async (selected = false) => {
 
 .action-btn:hover {
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 
 /* Batch Toolbar */

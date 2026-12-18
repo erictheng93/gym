@@ -15,6 +15,22 @@ test.describe('Member Entry (QR Code)', () => {
     await expect(page.getByLabel('會員編號')).toHaveText('MEM001')
   })
 
+  test('signed-in shell has a working light/dark toggle', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.getByRole('button', { name: '切換深色模式' }).click()
+    await expect(page.locator('html')).toHaveClass(/theme-dark/)
+    await page.getByRole('button', { name: '切換淺色模式' }).click()
+    await expect(page.locator('html')).toHaveClass(/theme-light/)
+  })
+
+  test('desktop sidebar links to fitness and keeps it highlighted on sub-pages', async ({ page }) => {
+    const fitness = page.getByRole('complementary').getByRole('link', { name: '健身' })
+    await fitness.click()
+    await expect(page).toHaveURL(/\/fitness$/)
+    await goto(page, '/fitness/goals')
+    await expect(fitness).toHaveClass(/active/)
+  })
+
   test('should display countdown timer', async ({ page }) => {
     await expect(page.getByRole('timer')).toHaveAccessibleName(/剩餘 \d+ 秒/)
   })

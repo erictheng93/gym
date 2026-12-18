@@ -94,139 +94,142 @@ const todayLabel = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numer
       <p>載入中...</p>
     </div>
 
-    <template v-else>
-      <!-- Weekly activity hero -->
-      <section class="card card--ink hero rise" style="--i: 0">
-        <div class="hero-top">
-          <svg class="ring" style="--size: 136px; --stroke: 12px" viewBox="0 0 136 136" role="img" aria-label="本週活動環">
-            <template v-for="(ring, i) in rings" :key="ring.r">
-              <circle class="ring-track" :style="{ stroke: ring.color, opacity: 0.22 }" cx="68" cy="68" :r="ring.r" />
-              <circle
-                class="ring-fill"
-                :style="{ stroke: ring.color, '--len': ring.len, animationDelay: `${200 + i * 150}ms` }"
-                cx="68"
-                cy="68"
-                :r="ring.r"
-                :stroke-dasharray="ring.len"
-                :stroke-dashoffset="ring.offset"
-                transform="rotate(-90 68 68)"
-              />
-            </template>
-          </svg>
-          <div class="hero-num">
-            <span class="eyebrow">本週運動</span>
-            <div class="display-number">{{ workoutStats?.total_workouts || 0 }}<small>次</small></div>
-            <span v-if="hasWorkoutToday" class="badge badge--dot hero-done">今日已完成</span>
-            <span v-else class="badge badge--dot hero-todo">今日未完成</span>
-          </div>
-        </div>
-        <div class="legend">
-          <div class="legend-item">
-            <span class="legend-k"><i style="background: var(--color-accent)" />運動天數</span>
-            <span class="legend-v">{{ actualDays }}<small>/ {{ targetDays }} 天</small></span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-k"><i style="background: var(--color-success)" />運動時間</span>
-            <span class="legend-v">{{ actualMinutes }}<small>/ {{ targetMinutes }} 分</small></span>
-          </div>
-          <div class="legend-item">
-            <span class="legend-k"><i style="background: var(--color-warning)" />消耗熱量</span>
-            <span class="legend-v">{{ formatNumber(workoutStats?.total_calories || 0) }}<small>大卡</small></span>
-          </div>
-        </div>
-        <NuxtLink to="/fitness/workouts" class="hero-link">
-          運動紀錄
-          <span>
-            查看全部
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="9 18 15 12 9 6" />
+    <div v-else class="fit-grid">
+      <div class="fit-main">
+        <!-- Weekly activity hero -->
+        <section class="card card--ink hero rise" style="--i: 0">
+          <div class="hero-top">
+            <svg class="ring" style="--size: 136px; --stroke: 12px" viewBox="0 0 136 136" role="img" aria-label="本週活動環">
+              <template v-for="(ring, i) in rings" :key="ring.r">
+                <circle class="ring-track" :style="{ stroke: ring.color, opacity: 0.22 }" cx="68" cy="68" :r="ring.r" />
+                <circle
+                  class="ring-fill"
+                  :style="{ stroke: ring.color, '--len': ring.len, animationDelay: `${200 + i * 150}ms` }"
+                  cx="68"
+                  cy="68"
+                  :r="ring.r"
+                  :stroke-dasharray="ring.len"
+                  :stroke-dashoffset="ring.offset"
+                  transform="rotate(-90 68 68)"
+                />
+              </template>
             </svg>
-          </span>
-        </NuxtLink>
-      </section>
+            <div class="hero-num">
+              <span class="eyebrow">本週運動</span>
+              <div class="display-number">{{ workoutStats?.total_workouts || 0 }}<small>次</small></div>
+              <span v-if="hasWorkoutToday" class="badge badge--dot hero-done">今日已完成</span>
+              <span v-else class="badge badge--dot hero-todo">今日未完成</span>
+            </div>
+          </div>
+          <div class="legend">
+            <div class="legend-item">
+              <span class="legend-k"><i style="background: var(--color-accent-fill)" />運動天數</span>
+              <span class="legend-v">{{ actualDays }}<small>/ {{ targetDays }} 天</small></span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-k"><i style="background: var(--color-success)" />運動時間</span>
+              <span class="legend-v">{{ actualMinutes }}<small>/ {{ targetMinutes }} 分</small></span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-k"><i style="background: var(--color-warning)" />消耗熱量</span>
+              <span class="legend-v">{{ formatNumber(workoutStats?.total_calories || 0) }}<small>大卡</small></span>
+            </div>
+          </div>
+          <NuxtLink to="/fitness/workouts" class="hero-link">
+            運動紀錄
+            <span>
+              查看全部
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </span>
+          </NuxtLink>
+        </section>
 
-      <div class="cta-row rise" style="--i: 1">
-        <NuxtLink to="/fitness/workouts/new" class="btn btn-primary">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="12" y1="5" x2="12" y2="19" />
-            <line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-          記錄運動
-        </NuxtLink>
-        <NuxtLink to="/fitness/measurements/new" class="btn btn-secondary">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="12" y1="5" x2="12" y2="19" />
-            <line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-          記錄體態
-        </NuxtLink>
+        <div class="cta-row rise" style="--i: 1">
+          <NuxtLink to="/fitness/workouts/new" class="btn btn-primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            記錄運動
+          </NuxtLink>
+          <NuxtLink to="/fitness/measurements/new" class="btn btn-secondary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            記錄體態
+          </NuxtLink>
+        </div>
       </div>
+      <div class="fit-side">
+        <!-- Goals -->
+        <section class="sec">
+          <div class="sec-head">
+            <h2>進行中的目標</h2>
+            <NuxtLink to="/fitness/goals" class="sec-link">
+              查看全部
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </NuxtLink>
+          </div>
+          <div v-if="activeGoals.length > 0" class="stack">
+            <GoalCard
+              v-for="goal in displayedActiveGoals"
+              :key="goal.id"
+              :goal="goal"
+              @click="router.push(`/fitness/goals/${goal.id}`)"
+            />
+          </div>
+          <div v-else class="card empty-section">
+            <p>還沒有設定目標</p>
+            <NuxtLink to="/fitness/goals/new" class="btn-link">設定第一個目標</NuxtLink>
+          </div>
+        </section>
 
-      <!-- Goals -->
-      <section class="sec">
-        <div class="sec-head">
-          <h2>進行中的目標</h2>
-          <NuxtLink to="/fitness/goals" class="sec-link">
-            查看全部
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </NuxtLink>
-        </div>
-        <div v-if="activeGoals.length > 0" class="stack">
-          <GoalCard
-            v-for="goal in displayedActiveGoals"
-            :key="goal.id"
-            :goal="goal"
-            @click="router.push(`/fitness/goals/${goal.id}`)"
-          />
-        </div>
-        <div v-else class="card empty-section">
-          <p>還沒有設定目標</p>
-          <NuxtLink to="/fitness/goals/new" class="btn-link">設定第一個目標</NuxtLink>
-        </div>
-      </section>
-
-      <!-- Measurements -->
-      <section class="sec">
-        <div class="sec-head">
-          <h2>體態數據</h2>
-          <NuxtLink to="/fitness/measurements" class="sec-link">
-            查看更多
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </NuxtLink>
-        </div>
-        <div v-if="latestMeasurement" class="m-grid">
-          <div v-if="latestMeasurement.weight" class="card m-tile rise" style="--i: 4">
-            <div class="caption">體重</div>
-            <div class="stat__value">{{ latestMeasurement.weight }}<small> kg</small></div>
-            <span v-if="stats?.weight?.change" class="delta" :class="stats.weight.change < 0 ? 'delta--up' : 'delta--down'">
-              {{ stats.weight.change > 0 ? '+' : '' }}{{ stats.weight.change }} kg
-            </span>
+        <!-- Measurements -->
+        <section class="sec">
+          <div class="sec-head">
+            <h2>體態數據</h2>
+            <NuxtLink to="/fitness/measurements" class="sec-link">
+              查看更多
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </NuxtLink>
           </div>
-          <div v-if="latestMeasurement.body_fat" class="card m-tile rise" style="--i: 5">
-            <div class="caption">體脂率</div>
-            <div class="stat__value">{{ latestMeasurement.body_fat }}<small>%</small></div>
-            <span v-if="stats?.body_fat?.change" class="delta" :class="stats.body_fat.change < 0 ? 'delta--up' : 'delta--down'">
-              {{ stats.body_fat.change > 0 ? '+' : '' }}{{ stats.body_fat.change }}%
-            </span>
+          <div v-if="latestMeasurement" class="m-grid">
+            <div v-if="latestMeasurement.weight" class="card m-tile rise" style="--i: 4">
+              <div class="caption">體重</div>
+              <div class="stat__value">{{ latestMeasurement.weight }}<small> kg</small></div>
+              <span v-if="stats?.weight?.change" class="delta" :class="stats.weight.change < 0 ? 'delta--up' : 'delta--down'">
+                {{ stats.weight.change > 0 ? '+' : '' }}{{ stats.weight.change }} kg
+              </span>
+            </div>
+            <div v-if="latestMeasurement.body_fat" class="card m-tile rise" style="--i: 5">
+              <div class="caption">體脂率</div>
+              <div class="stat__value">{{ latestMeasurement.body_fat }}<small>%</small></div>
+              <span v-if="stats?.body_fat?.change" class="delta" :class="stats.body_fat.change < 0 ? 'delta--up' : 'delta--down'">
+                {{ stats.body_fat.change > 0 ? '+' : '' }}{{ stats.body_fat.change }}%
+              </span>
+            </div>
+            <div v-if="latestMeasurement.muscle_mass" class="card m-tile rise" style="--i: 6">
+              <div class="caption">肌肉量</div>
+              <div class="stat__value">{{ latestMeasurement.muscle_mass }}<small> kg</small></div>
+              <span v-if="stats?.muscle_mass?.change" class="delta" :class="stats.muscle_mass.change > 0 ? 'delta--up' : 'delta--down'">
+                {{ stats.muscle_mass.change > 0 ? '+' : '' }}{{ stats.muscle_mass.change }} kg
+              </span>
+            </div>
           </div>
-          <div v-if="latestMeasurement.muscle_mass" class="card m-tile rise" style="--i: 6">
-            <div class="caption">肌肉量</div>
-            <div class="stat__value">{{ latestMeasurement.muscle_mass }}<small> kg</small></div>
-            <span v-if="stats?.muscle_mass?.change" class="delta" :class="stats.muscle_mass.change > 0 ? 'delta--up' : 'delta--down'">
-              {{ stats.muscle_mass.change > 0 ? '+' : '' }}{{ stats.muscle_mass.change }} kg
-            </span>
+          <div v-else class="card empty-section">
+            <p>還沒有體態記錄</p>
+            <NuxtLink to="/fitness/measurements/new" class="btn-link">記錄第一筆數據</NuxtLink>
           </div>
-        </div>
-        <div v-else class="card empty-section">
-          <p>還沒有體態記錄</p>
-          <NuxtLink to="/fitness/measurements/new" class="btn-link">記錄第一筆數據</NuxtLink>
-        </div>
-      </section>
-    </template>
+        </section>
+      </div>
+    </div>
   </main>
 </template>
 
@@ -464,5 +467,23 @@ const todayLabel = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numer
 
 .m-grid .delta {
   font-size: 12px;
+}
+
+/* Desktop: hero + actions left, goals + body data right */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 1120px; }
+  .nav-row { height: auto; justify-content: flex-start; padding: 26px 0 0; }
+  .lede { margin-bottom: 20px; }
+  .fit-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 24px; align-items: stretch; }
+  .fit-main { display: flex; flex-direction: column; min-width: 0; }
+  .fit-side { min-width: 0; }
+  .fit-side .sec:first-child { margin-top: 0; }
+  .hero { flex: 1; justify-content: space-between; padding: 32px; }
+  .hero-top { gap: 32px; }
+  .hero .ring { width: 188px; height: 188px; }
+  .hero-num .display-number { font-size: 88px; }
+  .legend-v { font-size: 28px; }
+  .cta-row .btn { height: 52px; }
+  .sec-head { margin-bottom: 8px; }
 }
 </style>

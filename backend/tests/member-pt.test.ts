@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { coachAvailability, contracts, db, employees, notifications, ptSessions, tenants } from '../src/db/index.js';
+import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { memberAuthRequest, createCoachTestFixtures, cleanupCoachTestFixtures, TEST_COACH_EMPLOYEE_ID,
   TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_EMPLOYEE_ID, TEST_TENANT_ID, TEST_MEMBER_B_ID, TEST_BRANCH_B_ID,
@@ -19,6 +20,13 @@ beforeAll(async () => {
     coachId: id, tenantId: id === TEST_EMPLOYEE_B_ID ? TEST_TENANT_B_ID : TEST_TENANT_ID,
     dayOfWeek: new Date(date).getUTCDay(), startTime: '09:00', endTime: '12:00',
   })));
+});
+afterEach(async () => {
+  await db.delete(notifications).where(eq(notifications.targetEmployeeId, coachId));
+  for (const id of [TEST_TENANT_ID, TEST_TENANT_B_ID]) await db.delete(ptSessions).where(eq(ptSessions.tenantId, id));
+  await db.update(contracts).set({ planId: TEST_COUNT_PLAN_ID, remainingCounts: 2 }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  await db.update(employees).set({ status: 'ACTIVE' }).where(eq(employees.id, coachId));
+  await db.update(tenants).set({ settings: {} }).where(eq(tenants.id, TEST_TENANT_ID));
 });
 afterAll(async () => {
   await db.delete(notifications).where(eq(notifications.targetEmployeeId, coachId));
@@ -57,7 +65,14 @@ it('reserves one credit, rejects a taken slot, enforces cancellation deadline an
 });
 
 it('limits booking attempts per member', async () => {
+  const isolatedToken = generateMemberTokens({
+    id: TEST_MEMBER_B_ID, memberCode: 'OM0001', branchId: TEST_BRANCH_B_ID, tenantId: TEST_TENANT_B_ID,
+  }).accessToken;
   let status = 0;
-  for (let i = 0; i < 11; i++) status = (await req('/sessions', 'POST', {})).status;
+  for (let i = 0; i < 11; i++) {
+    status = (await memberAuthRequest('/api/member/pt/sessions', {
+      method: 'POST', body: JSON.stringify({}), token: isolatedToken,
+    })).status;
+  }
   expect(status).toBe(429);
 });

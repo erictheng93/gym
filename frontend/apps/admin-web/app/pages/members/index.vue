@@ -496,7 +496,7 @@ const getBranchName = (branchId: string | null | undefined) => {
 .table tr.sel td { background: rgba(0, 122, 255, 0.045); }
 .col-check { width: 56px; }
 .cbx { width: 22px; height: 22px; border: 0; border-radius: 7px; background: var(--color-bg-tertiary); display: grid; place-items: center; color: #fff; cursor: pointer; padding: 0; }
-.cbx[aria-checked='true'] { background: var(--color-accent); box-shadow: var(--shadow-accent); }
+.cbx[aria-checked='true'] { background: var(--color-accent-fill); box-shadow: var(--shadow-accent); }
 .person { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .person b { display: block; font-weight: 600; line-height: 1.3; }
 .person small { display: block; font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }

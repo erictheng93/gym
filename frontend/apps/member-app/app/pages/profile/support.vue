@@ -408,4 +408,7 @@ const descriptionLength = computed(() => reportForm.description.length)
 .cnt { font-size: 13px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .cnt.warn { color: var(--color-warning-ink); }
 .form-actions .btn { flex: 1; }
+@media (min-width: 1024px) {
+  .form-actions { bottom: 0; } /* no tab bar on desktop */
+}
 </style>

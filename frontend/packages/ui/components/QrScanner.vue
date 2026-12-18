@@ -268,7 +268,7 @@ onUnmounted(() => {
 
 .btn-retry {
   padding: var(--space-sm) var(--space-lg);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: white;
   border: none;
   border-radius: var(--radius-md);

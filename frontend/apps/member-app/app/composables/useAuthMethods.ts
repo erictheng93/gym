@@ -501,7 +501,7 @@ export const useAuthMethods = () => {
     clearTokens()
     clearSession()
     clearNuxtState()
-    await navigateTo('/login')
+    reloadNuxtApp({ path: '/login', force: true })
   }
 
   return {

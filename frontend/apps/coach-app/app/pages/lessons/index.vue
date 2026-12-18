@@ -1,5 +1,5 @@
 <template>
-  <main class="page--mobile">
+  <main class="page--mobile lessons">
     <header class="lt rise">
       <div>
         <h1>教案管理</h1>
@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
 .lt { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 12px 0 18px; }
 .lt h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--color-text-primary); }
 .lt p { margin-top: 4px; font-size: 15px; color: var(--color-text-secondary); }
-.fab { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #1a86ff, #007aff); box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.18); text-decoration: none; }
+.fab { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #0071e3, #0068d6); box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.18); text-decoration: none; }
 .seg-lg { display: flex; width: 100%; margin-bottom: 12px; }
 .seg-lg button { flex: 1; height: 44px; font-size: 14px; }
 .search .input { height: 48px; font-size: 16px; }
@@ -261,5 +261,22 @@ onBeforeUnmount(() => {
 .m .badge { height: 20px; font-size: 11px; padding: 0 8px; }
 .o { display: block; margin-top: 4px; font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .act { width: 44px; height: 44px; flex-shrink: 0; background: var(--color-error-light); color: var(--color-error-ink); }
-.act--copy { background: var(--color-accent-light); color: var(--color-accent); }
+.act--copy { background: var(--color-accent-light); color: var(--color-accent-ink); }
+
+@media (min-width: 1024px) {
+  .page--mobile.lessons { max-width: 1040px; }
+  .lt { padding: 26px 0 20px; align-items: center; }
+  .seg-lg { width: 360px; }
+  .search { max-width: 480px; }
+  .pl { background: none; box-shadow: none; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+  .pl .list-row { min-height: 108px; background: var(--color-bg-primary); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm); }
+  .pl .list-row::before { display: none; }
+  .pl .list-row--interactive:hover { background: var(--color-bg-primary); box-shadow: var(--shadow-md); }
+  .chips.cat-chips { margin: 12px 0 0; padding: 2px 0 6px; flex-wrap: wrap; }
+}
+/* desktop: the add button carries its label, an icon-only circle is a phone pattern */
+@media (min-width: 1024px) {
+  .fab { width: auto; height: 44px; padding: 0 18px 0 14px; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+  .fab::after { content: attr(aria-label); }
+}
 </style>

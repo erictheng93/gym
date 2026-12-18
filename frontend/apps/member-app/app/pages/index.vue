@@ -215,7 +215,7 @@ const endDateText = computed(() => membership.value?.endDate
 
 <template>
   <div
-    class="page--mobile"
+    class="page--mobile home"
     @touchstart="handleTouchStart"
     @touchmove="handleTouchMove"
     @touchend="handleTouchEnd"
@@ -234,137 +234,144 @@ const endDateText = computed(() => membership.value?.endDate
         <p class="eyebrow">{{ today }} · {{ member?.branch_name || '健身房' }}</p>
         <h1 class="large-title">{{ member?.full_name || '會員' }}，您好</h1>
       </div>
-      <span class="avatar avatar--lavender" aria-hidden="true">{{ (member?.full_name || '會').slice(0, 1) }}</span>
+      <div class="hd__actions">
+        <ClientOnly><ThemeToggle class="hd__theme" /></ClientOnly>
+        <span class="avatar avatar--lavender" aria-hidden="true">{{ (member?.full_name || '會').slice(0, 1) }}</span>
+      </div>
     </header>
 
     <PushPermissionBanner />
 
-    <!-- 入場證：下一堂課 + QR Code -->
-    <section class="card--ink pass rise" style="--i:2" aria-labelledby="qr-section-title" aria-describedby="qr-section-desc">
-      <h2 id="qr-section-title" class="sr-only">入場 QR Code</h2>
-      <p id="qr-section-desc" class="sr-only">
-        掃描此 QR Code 進入健身房，每 30 秒自動更新，剩餘 {{ formatTime(timeRemaining) }}
-      </p>
+    <div class="home-grid">
+      <!-- 入場證：下一堂課 + QR Code -->
+      <section class="card--ink pass rise" style="--i:2" aria-labelledby="qr-section-title" aria-describedby="qr-section-desc">
+        <h2 id="qr-section-title" class="sr-only">入場 QR Code</h2>
+        <p id="qr-section-desc" class="sr-only">
+          掃描此 QR Code 進入健身房，每 30 秒自動更新，剩餘 {{ formatTime(timeRemaining) }}
+        </p>
 
-      <div class="pass__top">
-        <p v-if="bookingError" role="status">部分預約無法載入，請下拉重新整理。</p>
-        <template v-if="nextBooking">
-          <div class="pass__eyebrow">
-            <span class="live">下一堂 · {{ nextDayLabel }}</span>
-            <span v-if="startsIn" class="chip-in">{{ startsIn }}</span>
-          </div>
-          <p class="pass__title" data-testid="next-booking-name">{{ nextBooking.class_name || '課程' }}</p>
-          <div class="pass__time">{{ timeRange }}</div>
-          <div class="pass__meta">
-            <span v-if="nextBooking.instructor_name">{{ nextBooking.instructor_name }} 教練</span>
-            <span v-if="nextBooking.room">{{ nextBooking.room }}</span>
-          </div>
-        </template>
-        <template v-else>
-          <div class="pass__eyebrow"><span class="live">今天</span></div>
-          <p v-if="!bookingError" class="pass__title">今天沒有預約</p>
-          <NuxtLink to="/bookings" class="rf rf--inline">預約課程</NuxtLink>
-        </template>
-      </div>
-
-      <div class="tear" aria-hidden="true" />
-
-      <div class="pass__bottom">
-        <div class="qrbox">
-          <img
-            v-if="qrStatus === 'ready' && qrCodeDataUrl"
-            :src="qrCodeDataUrl"
-            :alt="`入場 QR Code，會員編號 ${member?.member_code ?? ''}`"
-            class="qr-image"
-          />
-          <div v-else class="qr-loading" role="status" aria-live="polite">
-            <p v-if="qrStatus === 'offline'" class="qr-unavailable">請連線後顯示入場碼</p>
-            <p v-else-if="qrStatus === 'expired'" class="qr-unavailable">入場碼已過期，請重新整理</p>
-            <p v-else-if="qrStatus === 'inactive'" class="qr-unavailable">會籍尚未啟用，請洽櫃檯</p>
-            <p v-else-if="qrStatus === 'error'" class="qr-unavailable">暫時無法取得入場碼，請稍後重試</p>
-            <div v-else class="qr-loading-spinner" />
-          </div>
+        <div class="pass__top">
+          <p v-if="bookingError" role="status">部分預約無法載入，請下拉重新整理。</p>
+          <template v-if="nextBooking">
+            <div class="pass__eyebrow">
+              <span class="live">下一堂 · {{ nextDayLabel }}</span>
+              <span v-if="startsIn" class="chip-in">{{ startsIn }}</span>
+            </div>
+            <p class="pass__title" data-testid="next-booking-name">{{ nextBooking.class_name || '課程' }}</p>
+            <div class="pass__time">{{ timeRange }}</div>
+            <div class="pass__meta">
+              <span v-if="nextBooking.instructor_name">{{ nextBooking.instructor_name }} 教練</span>
+              <span v-if="nextBooking.room">{{ nextBooking.room }}</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="pass__eyebrow"><span class="live">今天</span></div>
+            <p v-if="!bookingError" class="pass__title">今天沒有預約</p>
+            <NuxtLink to="/bookings" class="rf rf--inline">預約課程</NuxtLink>
+          </template>
         </div>
 
-        <div class="pass__side">
-          <div>
-            <div class="code-l">會員編號</div>
-            <div class="code-v" aria-label="會員編號">{{ member?.member_code }}</div>
+        <div class="tear" aria-hidden="true" />
+
+        <div class="pass__bottom">
+          <div class="qrbox">
+            <img
+              v-if="qrStatus === 'ready' && qrCodeDataUrl"
+              :src="qrCodeDataUrl"
+              :alt="`入場 QR Code，會員編號 ${member?.member_code ?? ''}`"
+              class="qr-image"
+            />
+            <div v-else class="qr-loading" role="status" aria-live="polite">
+              <p v-if="qrStatus === 'offline'" class="qr-unavailable">請連線後顯示入場碼</p>
+              <p v-else-if="qrStatus === 'expired'" class="qr-unavailable">入場碼已過期，請重新整理</p>
+              <p v-else-if="qrStatus === 'inactive'" class="qr-unavailable">會籍尚未啟用，請洽櫃檯</p>
+              <p v-else-if="qrStatus === 'error'" class="qr-unavailable">暫時無法取得入場碼，請稍後重試</p>
+              <div v-else class="qr-loading-spinner" />
+            </div>
           </div>
-          <div class="count" role="timer" :aria-label="`剩餘 ${timeRemaining} 秒`" aria-live="off">
-            <span class="cring">
-              <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-                <circle class="t" cx="22" cy="22" r="18" />
-                <circle class="f" cx="22" cy="22" r="18" :style="{ strokeDashoffset: 113.1 * (1 - Math.min(1, timeRemaining / 30)) }" />
+
+          <div class="pass__side">
+            <div>
+              <div class="code-l">會員編號</div>
+              <div class="code-v" aria-label="會員編號">{{ member?.member_code }}</div>
+            </div>
+            <div class="count" role="timer" :aria-label="`剩餘 ${timeRemaining} 秒`" aria-live="off">
+              <span class="cring">
+                <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+                  <circle class="t" cx="22" cy="22" r="18" />
+                  <circle class="f" cx="22" cy="22" r="18" :style="{ strokeDashoffset: 113.1 * (1 - Math.min(1, timeRemaining / 30)) }" />
+                </svg>
+                <b>{{ timeRemaining }}</b>
+              </span>
+              <small>每 30 秒<br>自動更新</small>
+            </div>
+            <button class="rf" type="button" aria-label="立即刷新 QR Code" @click="refreshQr">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 4v6h-6M1 20v-6h6" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
               </svg>
-              <b>{{ timeRemaining }}</b>
-            </span>
-            <small>每 30 秒<br>自動更新</small>
+              重新整理
+            </button>
           </div>
-          <button class="rf" type="button" aria-label="立即刷新 QR Code" @click="refreshQr">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M23 4v6h-6M1 20v-6h6" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+        </div>
+      </section>
+
+      <!-- 會籍狀態 -->
+      <NuxtLink to="/contracts" class="card card-pad mem card-interactive rise" style="--i:3" aria-labelledby="status-section-title">
+        <div class="mem__top">
+          <span id="status-section-title" class="eyebrow">會籍狀態</span>
+          <span class="mem__status">
+            <span
+              class="badge badge--dot"
+              :class="statusBadge.class"
+            >{{ statusBadge.label }}</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+          </span>
+        </div>
+        <div v-if="membership" class="mem__body">
+          <div class="big-ring">
+            <svg v-if="membership.ratio !== null" class="ring" viewBox="0 0 124 124" aria-hidden="true">
+              <circle class="ring-track" cx="62" cy="62" r="54" />
+              <circle class="ring-fill" cx="62" cy="62" r="54" :stroke-dasharray="RING_LEN" :stroke-dashoffset="ringOffset" :style="{ '--len': RING_LEN }" />
             </svg>
-            重新整理
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 會籍狀態 -->
-    <NuxtLink to="/contracts" class="card card-pad mem card-interactive rise" style="--i:3" aria-labelledby="status-section-title">
-      <div class="mem__top">
-        <span id="status-section-title" class="eyebrow">會籍狀態</span>
-        <span class="mem__status">
-          <span
-            class="badge badge--dot"
-            :class="statusBadge.class"
-          >{{ statusBadge.label }}</span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-        </span>
-      </div>
-      <div v-if="membership" class="mem__body">
-        <div class="big-ring">
-          <svg v-if="membership.ratio !== null" class="ring" viewBox="0 0 124 124" aria-hidden="true">
-            <circle class="ring-track" cx="62" cy="62" r="54" />
-            <circle class="ring-fill" cx="62" cy="62" r="54" :stroke-dasharray="RING_LEN" :stroke-dashoffset="ringOffset" :style="{ '--len': RING_LEN }" />
-          </svg>
-          <div class="c">
-            <span class="display-number">{{ membership.value ?? '-' }}</span>
-            <small>{{ membership.unit }}</small>
+            <div class="c">
+              <span class="display-number">{{ membership.value ?? '-' }}</span>
+              <small>{{ membership.unit }}</small>
+            </div>
           </div>
+          <dl class="mem__info">
+            <div><dt>合約資訊</dt><dd>{{ membership.planName }}</dd></div>
+            <div><dt>到期日</dt><dd class="num">{{ endDateText }}</dd></div>
+          </dl>
         </div>
-        <dl class="mem__info">
-          <div><dt>合約資訊</dt><dd>{{ membership.planName }}</dd></div>
-          <div><dt>到期日</dt><dd class="num">{{ endDateText }}</dd></div>
-        </dl>
-      </div>
-      <p v-else class="mem__empty">無有效合約</p>
-    </NuxtLink>
+        <p v-else class="mem__empty">無有效合約</p>
+      </NuxtLink>
 
-    <!-- 快速操作 -->
-    <h2 class="section-title">快速操作</h2>
-    <nav class="acts" aria-label="快速操作">
-      <NuxtLink to="/bookings" class="act card-interactive rise" style="--i:4">
-        <span class="act__icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
-        </span>
-        預約課程
-      </NuxtLink>
-      <NuxtLink to="/contracts" class="act card-interactive rise" style="--i:5">
-        <span class="act__icon act__icon--lav" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M16 13H8M16 17H8" /></svg>
-        </span>
-        我的合約
-      </NuxtLink>
-      <NuxtLink to="/fitness" class="act card-interactive rise" style="--i:6">
-        <span class="act__icon act__icon--mint" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
-        </span>
-        健身追蹤
-      </NuxtLink>
-    </nav>
+      <!-- 快速操作 -->
+      <section class="quick">
+        <h2 class="section-title">快速操作</h2>
+        <nav class="acts" aria-label="快速操作">
+          <NuxtLink to="/bookings" class="act card-interactive rise" style="--i:4">
+            <span class="act__icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+            </span>
+            預約課程
+          </NuxtLink>
+          <NuxtLink to="/contracts" class="act card-interactive rise" style="--i:5">
+            <span class="act__icon act__icon--lav" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M16 13H8M16 17H8" /></svg>
+            </span>
+            我的合約
+          </NuxtLink>
+          <NuxtLink to="/fitness" class="act card-interactive rise" style="--i:6">
+            <span class="act__icon act__icon--mint" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
+            </span>
+            健身追蹤
+          </NuxtLink>
+        </nav>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -406,6 +413,9 @@ const endDateText = computed(() => membership.value?.endDate
 .hd { display: flex; align-items: flex-end; justify-content: space-between; padding: 18px 0 16px; }
 .hd .large-title { margin-top: 4px; }
 .hd .avatar { width: 44px; height: 44px; font-size: 17px; }
+.hd__actions { display: flex; align-items: center; gap: 10px; }
+.hd__theme { width: 44px; height: 44px; background: var(--color-bg-primary); box-shadow: var(--shadow-sm); }
+.home-grid { display: grid; gap: var(--card-gap); }
 
 /* 入場證 */
 .pass { padding: 0; overflow: hidden; position: relative; border-radius: 28px; }
@@ -468,7 +478,7 @@ const endDateText = computed(() => membership.value?.endDate
 .rf--inline { margin-top: 14px; }
 
 /* 會籍環 */
-.mem { margin-top: 16px; display: block; color: inherit; text-decoration: none; }
+.mem { display: block; color: inherit; text-decoration: none; }
 .mem__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .mem__status { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-secondary); }
 .mem__body { display: flex; align-items: center; gap: 20px; }
@@ -483,18 +493,42 @@ const endDateText = computed(() => membership.value?.endDate
 .mem__info dt { font-size: 12px; color: var(--color-text-secondary); }
 .mem__info dd { margin: 2px 0 0; font-size: 16px; font-weight: 600; }
 
-/* 快速操作：圖示在標籤旁 */
-.section-title { font-size: 22px; font-weight: 600; margin: 24px 0 12px; }
-.acts { display: flex; flex-direction: column; gap: 12px; }
+/* 快速操作：三格 Bento 磚 */
+.section-title { font-size: 20px; font-weight: 600; margin: 8px 0 12px; }
+.acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .act {
-  display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 18px;
+  min-height: 108px; padding: 16px;
   border-radius: 20px; background: var(--color-bg-primary); box-shadow: var(--shadow-sm);
-  text-decoration: none; color: var(--color-text-primary); font-size: 16px; font-weight: 600;
+  text-decoration: none; color: var(--color-text-primary); font-size: 15px; font-weight: 600;
 }
 .act__icon {
-  width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; flex: none;
   background: var(--pastel-sky); color: var(--pastel-sky-ink);
 }
 .act__icon--lav { background: var(--pastel-lavender); color: var(--pastel-lavender-ink); }
 .act__icon--mint { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+
+/* Desktop: two-column bento, entry pass on the left */
+@media (min-width: 768px) {
+  .hd__theme { display: none; } /* the sidebar carries the toggle */
+}
+@media (min-width: 1024px) {
+  .page--mobile.home { max-width: 1120px; }
+  .hd { padding: 26px 0 20px; }
+  .home-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); grid-template-rows: auto 1fr; align-items: start; }
+  .pass { grid-row: span 2; }
+  .pass__top { padding: 32px 32px 28px; }
+  .pass__title { font-size: 38px; }
+  .tear { margin: 0 32px; }
+  .tear::before { left: -44px; }
+  .tear::after { right: -44px; }
+  .pass__bottom { gap: 28px; padding: 28px 32px 32px; }
+  .qrbox { width: 216px; height: 216px; }
+  .qr-image, .qr-loading { width: 200px; height: 200px; }
+  .pass__side { gap: 16px; }
+  .code-v { font-size: 22px; }
+  .rf { align-self: flex-start; }
+  .section-title { margin-top: 4px; }
+}
 </style>

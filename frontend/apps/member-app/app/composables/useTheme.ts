@@ -6,7 +6,7 @@
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 const STORAGE_KEY = 'gym-nexus-theme'
-const DEFAULT_THEME: ThemeMode = 'light'
+const DEFAULT_THEME: ThemeMode = 'system'
 
 function isValidThemeMode(value: unknown): value is ThemeMode {
   return value === 'light' || value === 'dark' || value === 'system'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { isAuthenticated, isAuthChecking, checkAuth } = useMemberAuth()
+const { member, isAuthenticated, isAuthChecking, checkAuth } = useMemberAuth()
 // Server never knows the session; match its loading screen until mounted to avoid a hydration mismatch
 const hydrated = ref(false)
 onMounted(() => {
@@ -13,6 +13,9 @@ const navItems = [
   { path: '/contracts', icon: 'document', label: '合約' },
   { path: '/profile', icon: 'user', label: '我的' }
 ]
+// Desktop has room for fitness; on the phone it stays a home shortcut so the tab bar keeps four items
+const sidebarItems = [...navItems.slice(0, 3), { path: '/fitness', icon: 'activity', label: '健身' }, navItems[3]!]
+const isActive = (path: string, current: string) => path === '/' ? current === '/' : current === path || current.startsWith(`${path}/`)
 </script>
 
 <template>
@@ -35,15 +38,20 @@ const navItems = [
       <!-- Desktop Sidebar Navigation -->
       <aside v-if="isAuthenticated" class="desktop-sidebar">
         <div class="sidebar-header">
-          <h1 class="sidebar-logo">Gym Nexus</h1>
+          <span class="sidebar-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11" />
+            </svg>
+          </span>
+          <span class="sidebar-brand"><b>Gym Nexus</b><small>會員</small></span>
         </div>
         <nav class="sidebar-nav">
           <NuxtLink
-            v-for="item in navItems"
+            v-for="item in sidebarItems"
             :key="item.path"
             :to="item.path"
             class="sidebar-item"
-            :class="{ active: $route.path === item.path }"
+            :class="{ active: isActive(item.path, $route.path) }"
           >
             <span class="sidebar-icon">
               <svg v-if="item.icon === 'qr'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -61,6 +69,9 @@ const navItems = [
                 <line x1="8" y1="2" x2="8" y2="6" />
                 <line x1="3" y1="10" x2="21" y2="10" />
               </svg>
+              <svg v-else-if="item.icon === 'activity'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+              </svg>
               <svg v-else-if="item.icon === 'document'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                 <polyline points="14 2 14 8 20 8" />
@@ -75,6 +86,13 @@ const navItems = [
             <span class="sidebar-label">{{ item.label }}</span>
           </NuxtLink>
         </nav>
+        <div class="sidebar-foot">
+          <NuxtLink to="/profile" class="sidebar-user">
+            <span class="avatar avatar--lavender" aria-hidden="true">{{ (member?.full_name || '會').slice(0, 1) }}</span>
+            <span class="sidebar-user__text"><b>{{ member?.full_name || '會員' }}</b><small class="num">{{ member?.member_code }}</small></span>
+          </NuxtLink>
+          <ThemeToggle />
+        </div>
       </aside>
 
       <!-- Main Content -->
@@ -92,7 +110,7 @@ const navItems = [
           :key="item.path"
           :to="item.path"
           class="nav-item"
-          :class="{ active: $route.path === item.path }"
+          :class="{ active: isActive(item.path, $route.path) }"
         >
           <span class="nav-icon">
             <svg v-if="item.icon === 'qr'" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -213,7 +231,7 @@ const navItems = [
 
 .nav-item.active {
   background: var(--color-accent-light);
-  color: var(--color-accent-pressed);
+  color: var(--color-accent-ink);
 }
 
 .nav-item:active {
@@ -245,89 +263,68 @@ const navItems = [
   font-weight: 600;
 }
 
-/* Desktop Sidebar - Hidden on mobile, visible on ≥1024px */
+/* Sidebar: hidden on phones, a rail on tablets (768–1023px), the full panel from 1024px */
 .desktop-sidebar {
   display: none;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 768px) {
   .app-layout {
     display: flex;
     flex-direction: row;
   }
 
+  /* Floating panel, same language as the admin sidebar */
   .desktop-sidebar {
     display: flex;
     flex-direction: column;
-    width: 240px;
-    min-height: 100vh;
-    background: var(--color-surface);
-    border-right: 0.5px solid var(--color-border);
     position: fixed;
-    left: 0;
-    top: 0;
-    bottom: 0;
+    left: 14px;
+    top: 14px;
+    bottom: 14px;
+    width: 240px;
+    padding: 18px 12px 12px;
+    border-radius: 28px;
+    background: var(--color-bg-primary);
+    box-shadow: var(--shadow-md);
     z-index: 100;
   }
 
-  .sidebar-header {
-    padding: 24px 20px;
-    border-bottom: 0.5px solid var(--color-border);
+  .sidebar-header { display: flex; align-items: center; gap: 12px; padding: 4px 10px 18px; }
+  .sidebar-mark {
+    width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: none; color: #fff;
+    background: linear-gradient(160deg, #2f93ff, #0062cc);
   }
+  .sidebar-brand { display: flex; flex-direction: column; line-height: 1.25; }
+  .sidebar-brand b { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  /* the role reads as a tag, it is what tells the three apps apart */
+  .sidebar-brand small { display: inline-block; align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: var(--radius-full); font-size: 11px; font-weight: 600; line-height: 1.5; background: var(--color-accent-light); color: var(--color-accent-ink); }
 
-  .sidebar-logo {
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--color-primary);
-    letter-spacing: -0.4px;
-  }
-
-  .sidebar-nav {
-    flex: 1;
-    padding: 12px 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
+  .sidebar-nav { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 
   .sidebar-item {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 12px 16px;
-    border-radius: 10px;
-    color: var(--color-text);
+    min-height: 46px;
+    padding: 0 12px;
+    border-radius: 14px;
+    color: var(--color-text-primary);
     text-decoration: none;
-    transition: all 0.15s ease;
-    -webkit-tap-highlight-color: transparent;
+    transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast);
   }
+  .sidebar-item:hover { background: var(--color-bg-tertiary); }
+  .sidebar-item.active { background: var(--color-accent-light); color: var(--color-accent-ink); }
+  .sidebar-item.active .sidebar-icon { color: var(--color-accent-ink); }
+  .sidebar-icon { display: grid; place-items: center; width: 28px; height: 28px; color: var(--color-text-secondary); }
+  .sidebar-label { font-size: 15px; font-weight: 600; }
 
-  .sidebar-item:hover {
-    background: var(--color-surface-secondary);
-  }
-
-  .sidebar-item.active {
-    background: var(--color-primary-light);
-    color: var(--color-primary);
-  }
-
-  .sidebar-item.active .sidebar-icon {
-    color: var(--color-primary);
-  }
-
-  .sidebar-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    color: var(--color-text-secondary);
-  }
-
-  .sidebar-label {
-    font-size: 15px;
-    font-weight: 500;
-  }
+  .sidebar-foot { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 20px; background: var(--color-bg-quaternary); }
+  .sidebar-user { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+  .sidebar-user .avatar { width: 36px; height: 36px; font-size: 15px; flex: none; }
+  .sidebar-user__text { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+  .sidebar-user__text b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sidebar-user__text small { font-size: 12px; color: var(--color-text-secondary); }
 
   /* Hide bottom nav on desktop */
   .bottom-nav {
@@ -336,16 +333,27 @@ const navItems = [
 
   /* Adjust main content for sidebar */
   .main-content {
-    margin-left: 240px;
-    width: calc(100% - 240px);
-    max-width: 800px;
+    margin-left: 268px;
+    width: calc(100% - 268px);
     padding-bottom: 40px;
   }
 
   .auth-loading {
-    margin-left: 240px;
-    width: calc(100% - 240px);
+    margin-left: 268px;
+    width: calc(100% - 268px);
   }
+}
+
+/* Tablet (768–1023px): the sidebar becomes a narrow rail, icon over a short label */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .desktop-sidebar { width: 76px; padding: 14px 8px 8px; border-radius: 24px; }
+  .sidebar-header { justify-content: center; padding: 0 0 14px; }
+  .sidebar-brand, .sidebar-user__text { display: none; }
+  .sidebar-item { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; }
+  .sidebar-label { font-size: 11px; white-space: nowrap; }
+  .sidebar-foot { flex-direction: column; padding: 6px; }
+  .sidebar-user { flex: none; }
+  .main-content, .auth-loading { margin-left: 104px; width: calc(100% - 104px); }
 }
 
 /* Sidebar uses CSS variables which are controlled by theme classes */

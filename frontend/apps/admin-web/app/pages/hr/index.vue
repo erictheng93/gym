@@ -400,7 +400,7 @@ const getLeaveTypeLabel = (type: string) => {
   height: 22px;
   padding: 0 7px;
   border-radius: 99px;
-  background: var(--color-error);
+  background: var(--color-error-fill);
   color: #fff;
   font-size: 12px;
   font-weight: 700;
@@ -426,7 +426,7 @@ const getLeaveTypeLabel = (type: string) => {
 
 .days {
   font: 600 13px/1 var(--font-body);
-  color: var(--color-accent);
+  color: var(--color-accent-ink);
   background: var(--color-accent-light);
   padding: 7px 12px;
   border-radius: 99px;
@@ -480,7 +480,7 @@ const getLeaveTypeLabel = (type: string) => {
 
 .mod:hover .mod__go {
   transform: translateX(2px);
-  background: var(--color-accent);
+  background: var(--color-accent-fill);
   color: #fff;
 }
 

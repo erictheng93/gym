@@ -10,6 +10,43 @@
 
     <!-- App Content -->
     <template v-else>
+      <!-- Sidebar: a rail on tablets (768–1023px), the full floating panel from 1024px -->
+      <aside v-if="isAuthenticated" class="desktop-sidebar">
+        <NuxtLink to="/" class="sidebar-header">
+          <svg width="36" height="36" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <rect width="48" height="48" rx="12" fill="url(#coach-logo-grad-side)" />
+            <path d="M16 15v18M32 15v18M11 19v10M37 19v10M16 24h16" stroke="#fff" stroke-width="3.6" stroke-linecap="round" />
+            <!-- own gradient: one defined inside the hidden mobile header would not paint -->
+            <defs><linearGradient id="coach-logo-grad-side" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#007aff" /><stop offset="1" stop-color="#00c7be" /></linearGradient></defs>
+          </svg>
+          <span class="sidebar-brand"><b>Gym Nexus</b><small>教練</small></span>
+        </NuxtLink>
+        <nav class="sidebar-nav" aria-label="主要導覽">
+          <NuxtLink
+            v-for="item in sidebarItems"
+            :key="item.path"
+            :to="item.path"
+            class="sidebar-item"
+            :class="{ active: isActiveRoute(item.path) }"
+          >
+            <span class="sidebar-icon" aria-hidden="true" v-html="item.icon" />
+            <span class="sidebar-label">{{ item.label }}</span>
+          </NuxtLink>
+        </nav>
+        <div class="sidebar-foot">
+          <NuxtLink to="/account" class="sidebar-user">
+            <span class="avatar avatar--lavender" aria-hidden="true">{{ getInitials(displayName) }}</span>
+            <span class="sidebar-user__text"><b>{{ displayName }}</b><small class="num">{{ coach?.employee_code }}</small></span>
+          </NuxtLink>
+          <ThemeToggle />
+          <button type="button" class="icon-btn" aria-label="登出" @click="handleLogout">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" />
+            </svg>
+          </button>
+        </div>
+      </aside>
+
       <!-- Glassmorphic Header -->
       <header v-if="isAuthenticated" class="glass-header">
         <div class="header-content">
@@ -17,7 +54,7 @@
             <NuxtLink to="/" class="brand-link">
               <svg class="brand-logo" width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true">
                 <rect width="48" height="48" rx="12" fill="url(#coach-logo-grad)" />
-                <path d="M14 24h6v-8h8v8h6v4h-6v8h-8v-8h-6v-4z" fill="white" />
+                <path d="M16 15v18M32 15v18M11 19v10M37 19v10M16 24h16" stroke="#fff" stroke-width="3.6" stroke-linecap="round" />
                 <defs><linearGradient id="coach-logo-grad" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#007aff" /><stop offset="1" stop-color="#00c7be" /></linearGradient></defs>
               </svg>
               <span class="brand-text">GymNexus</span>
@@ -28,6 +65,7 @@
           </div>
 
           <div class="header-right">
+            <ThemeToggle />
             <button class="icon-btn menu-button" aria-label="開啟選單" @click="toggleMenu">
               <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M4 6h16M4 12h16M4 18h16" />
@@ -119,7 +157,6 @@
 
 <script setup lang="ts">
 const route = useRoute()
-const router = useRouter()
 const { coach, isAuthenticated, isAuthChecking, displayName, branchName, logout } = useCoachAuth()
 // Server never knows the session; match its loading screen until mounted to avoid a hydration mismatch
 const hydrated = ref(false)
@@ -148,7 +185,6 @@ const handleLogout = async () => {
   if (warning && !confirm(warning)) return
   menuOpen.value = false
   await logout()
-  router.push('/login')
 }
 
 // Menu items
@@ -191,12 +227,20 @@ const menuItems = computed(() => [
   },
 ].filter(showMenuItem))
 
+// Desktop sidebar: the account entry lives in the footer card
+const sidebarItems = computed(() => menuItems.value.filter(item => item.path !== '/account'))
+
 // Tab bar items (bottom nav)
 const tabItems = computed(() => [
   {
     path: '/',
     label: '首頁',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>',
+  },
+  {
+    path: '/schedule',
+    label: '行事曆',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
   },
   {
     path: '/students',
@@ -212,11 +256,6 @@ const tabItems = computed(() => [
     path: '/lessons',
     label: '教案',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>',
-  },
-  {
-    path: '/library',
-    label: '資源',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>',
   },
 ].filter(showMenuItem))
 </script>
@@ -286,7 +325,19 @@ const tabItems = computed(() => [
   color: var(--color-text-primary);
 }
 
-.menu-button {
+/* the branch badge gives way first so the two header buttons never get pushed off a narrow phone */
+.header-left { flex: 1; min-width: 0; }
+.brand-link { flex: none; }
+.header-left .badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.header-right { flex: none; }
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-right .icon-btn {
   width: 44px;
   height: 44px;
 }
@@ -475,7 +526,8 @@ const tabItems = computed(() => [
   bottom: calc(14px + env(safe-area-inset-bottom));
   z-index: 100;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr; /* 4 tabs when group classes are off, 5 when on */
   gap: 2px;
   padding: 6px;
   border-radius: 32px;
@@ -532,5 +584,66 @@ const tabItems = computed(() => [
   .menu-sheet {
     width: 340px;
   }
+}
+
+.desktop-sidebar { display: none; }
+
+@media (min-width: 768px) {
+  .glass-header, .tab-bar { display: none; }
+
+  .desktop-sidebar {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    left: 14px;
+    top: 14px;
+    bottom: 14px;
+    width: 240px;
+    padding: 18px 12px 12px;
+    border-radius: 28px;
+    background: var(--color-bg-primary);
+    box-shadow: var(--shadow-md);
+    z-index: 100;
+  }
+  .sidebar-header { display: flex; align-items: center; gap: 12px; padding: 4px 10px 18px; color: inherit; text-decoration: none; }
+  .sidebar-header svg { border-radius: 11px; flex: none; }
+  .sidebar-brand { display: flex; flex-direction: column; line-height: 1.25; }
+  .sidebar-brand b { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  /* the role reads as a tag, it is what tells the three apps apart */
+  .sidebar-brand small { display: inline-block; align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: var(--radius-full); font-size: 11px; font-weight: 600; line-height: 1.5; background: var(--color-accent-light); color: var(--color-accent-ink); }
+  .sidebar-nav { flex: 1; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+  .sidebar-item {
+    display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px; border-radius: 14px;
+    color: var(--color-text-primary); text-decoration: none;
+    transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast);
+  }
+  .sidebar-item:hover { background: var(--color-bg-tertiary); }
+  .sidebar-item.active { background: var(--color-accent-light); color: var(--color-accent-ink); }
+  .sidebar-icon { display: grid; place-items: center; width: 22px; height: 22px; color: var(--color-text-secondary); flex: none; }
+  .sidebar-item.active .sidebar-icon { color: var(--color-accent-ink); }
+  .sidebar-icon :deep(svg) { width: 100%; height: 100%; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .sidebar-label { font-size: 15px; font-weight: 600; }
+  .sidebar-foot { display: flex; align-items: center; gap: 6px; padding: 8px; border-radius: 20px; background: var(--color-bg-quaternary); }
+  .sidebar-foot .icon-btn { width: 36px; height: 36px; flex: none; }
+  .sidebar-user { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+  .sidebar-user .avatar { width: 36px; height: 36px; font-size: 15px; flex: none; }
+  .sidebar-user__text { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+  .sidebar-user__text b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sidebar-user__text small { font-size: 12px; color: var(--color-text-secondary); }
+
+  .main-content, .auth-loading { margin-left: 268px; }
+  .main-content.has-nav { padding-bottom: 40px; }
+}
+
+/* Tablet (768–1023px): the sidebar becomes a narrow rail, icon over a short label */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .desktop-sidebar { width: 76px; padding: 14px 8px 8px; border-radius: 24px; }
+  .sidebar-header { justify-content: center; padding: 0 0 14px; }
+  .sidebar-brand, .sidebar-user__text { display: none; }
+  .sidebar-item { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 0; }
+  .sidebar-label { font-size: 11px; white-space: nowrap; }
+  .sidebar-foot { flex-direction: column; padding: 6px; }
+  .sidebar-user { flex: none; }
+  .main-content, .auth-loading { margin-left: 104px; }
 }
 </style>

@@ -138,17 +138,15 @@ export const useAuthV2 = () => {
 
   const expireSession = async () => {
     if (inFlightExpirePromise) return inFlightExpirePromise
-    inFlightExpirePromise = (async () => {
-      try {
-        clearSession()
-        clearNuxtState()
-        user.value = null
-        currentEmployee.value = null
-        await navigateTo('/login')
-      } finally {
-        inFlightExpirePromise = null
-      }
-    })()
+    inFlightExpirePromise = Promise.resolve().then(() => {
+      clearSession()
+      clearNuxtState()
+      user.value = null
+      currentEmployee.value = null
+      reloadNuxtApp({ path: '/login', force: true })
+    }).finally(() => {
+      inFlightExpirePromise = null
+    })
     return inFlightExpirePromise
   }
 

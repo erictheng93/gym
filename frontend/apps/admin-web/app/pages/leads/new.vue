@@ -227,7 +227,7 @@ const handleSubmit = async () => {
 .stage { display: inline-flex; align-items: center; gap: 10px; }
 .stage__dots { display: inline-flex; gap: 3px; }
 .stage__dots i { width: 12px; height: 5px; border-radius: 3px; background: var(--color-bg-tertiary); }
-.stage__dots i.on { background: var(--color-accent); }
+.stage__dots i.on { background: var(--color-accent-fill); }
 .tip { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 
 @media (max-width: 900px) {

@@ -139,4 +139,9 @@ const handleSubmit = async () => {
 .input-unit span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: var(--fs-footnote); color: var(--color-text-secondary); pointer-events: none; }
 .form-actions .btn { flex: 1; }
 .tip { margin-top: 16px; }
+
+/* Desktop: forms stay a narrow column */
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 640px; }
+}
 </style>

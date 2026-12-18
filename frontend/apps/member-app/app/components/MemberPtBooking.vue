@@ -77,8 +77,8 @@ async function confirmBooking() {
     <p v-if="loading" role="status">載入中...</p>
     <p v-if="error" class="alert alert--error" role="alert">{{ error }}</p>
     <template v-if="!loading">
-      <p v-if="!availableContracts.length && !error">需要有效的計次合約才能預約教練課</p>
-      <p v-else-if="availableContracts.length && !coaches.length && !error">本分店目前沒有可預約的教練</p>
+      <p v-if="!availableContracts.length && !error">需要有效的計次合約才能預約教練課 <NuxtLink to="/plans" class="pt-next">瀏覽方案</NuxtLink></p>
+      <p v-else-if="availableContracts.length && !coaches.length && !error">本分店目前沒有可預約的教練 <NuxtLink to="/profile/support" class="pt-next">聯絡客服</NuxtLink></p>
       <form v-else-if="availableContracts.length && coaches.length" @submit.prevent="confirmBooking">
         <fieldset :disabled="submitting">
           <label>教練
@@ -116,4 +116,5 @@ async function confirmBooking() {
 .pt-booking h2 { font-size: 21px; margin-bottom: 12px; }
 .pt-booking fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 14px; }
 .pt-booking label { display: grid; gap: 6px; }
+.pt-next { display: inline-flex; align-items: center; min-height: 44px; margin-left: 8px; color: var(--color-accent); font-weight: 600; text-decoration: none; }
 </style>

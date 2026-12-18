@@ -1,7 +1,7 @@
 import { STORAGE_KEYS } from '~/constants'
 
 export const useTheme = () => {
-  const userTheme = useState<'light' | 'dark' | 'system'>(STORAGE_KEYS.THEME, () => 'light')
+  const userTheme = useState<'light' | 'dark' | 'system'>(STORAGE_KEYS.THEME, () => 'system')
   // Restore the saved choice once per app, not on every component that calls useTheme()
   const restored = useState('theme-restored', () => false)
   const systemPrefersDark = useState<boolean>('theme-system-dark', () => {
@@ -11,7 +11,7 @@ export const useTheme = () => {
 
   const isDark = computed(() => {
     if (import.meta.server) {
-      return false // Light by default (the inline head script applies a saved choice before paint)
+      return false // SSR cannot see the system preference; the inline head script applies the real theme before paint
     }
     if (userTheme.value === 'system') {
       return systemPrefersDark.value

@@ -80,26 +80,33 @@ it('reinserts a deleted row through the trigger', async () => {
 });
 
 it('voids a manual income without refunding, cancelling the contract or changing bookings', async () => {
+  const [originalContract] = await db.select().from(contracts).where(eq(contracts.id, contractId));
   await db.update(contracts).set({ status: 'ACTIVE', paidAmount: '0', paymentStatus: 'UNPAID' }).where(eq(contracts.id, contractId));
   await db.insert(bookings).values({ sessionId: TEST_SESSION_ID, memberId, contractId });
-  const before = await db.select().from(bookings).where(eq(bookings.contractId, contractId));
-  const revenue = async () => [
-    (await (await authRequest('/api/reports/revenue?branchId=' + branchId, { token })).json()).data.total,
-    (await (await authRequest('/api/dashboard/overview?branchId=' + branchId, { token })).json()).data.revenue.thisMonth,
-  ];
-  const initial = await revenue();
-  const marker = randomUUID();
-  expect((await post('/api/payments', { contractId, memberId, branchId, amount: 125, paymentType: 'INCOME', paymentMethod: 'CASH' }, marker)).status).toBe(201);
-  expect(await revenue()).toEqual(initial.map(total => total + 125));
-  expect((await revert(await markedOperation(marker))).status).toBe(200);
-  expect(await revenue()).toEqual(initial);
-  expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toMatchObject([{ type: 'INCOME', status: 'VOIDED' }]);
-  expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0]).toMatchObject({ status: 'ACTIVE', paidAmount: '0.00', paymentStatus: 'UNPAID' });
-  expect(await db.select().from(bookings).where(eq(bookings.contractId, contractId))).toEqual(before);
-  const summary = await authRequest('/api/payments/summary?branchId=' + branchId, { token });
-  expect((await summary.json()).data).toMatchObject({ totalIncome: 0, totalRefund: 0, paymentCount: 0 });
-  const csv = await authRequest('/api/payments/export?branchId=' + branchId, { token });
-  expect((await csv.text()).trim().split('\n')).toHaveLength(1);
+  try {
+    const before = await db.select().from(bookings).where(eq(bookings.contractId, contractId));
+    const revenue = async () => [
+      (await (await authRequest('/api/reports/revenue?branchId=' + branchId, { token })).json()).data.total,
+      (await (await authRequest('/api/dashboard/overview?branchId=' + branchId, { token })).json()).data.revenue.thisMonth,
+    ];
+    const initial = await revenue();
+    const marker = randomUUID();
+    expect((await post('/api/payments', { contractId, memberId, branchId, amount: 125, paymentType: 'INCOME', paymentMethod: 'CASH' }, marker)).status).toBe(201);
+    expect(await revenue()).toEqual(initial.map(total => total + 125));
+    expect((await revert(await markedOperation(marker))).status).toBe(200);
+    expect(await revenue()).toEqual(initial);
+    expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toMatchObject([{ type: 'INCOME', status: 'VOIDED' }]);
+    expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0]).toMatchObject({ status: 'ACTIVE', paidAmount: '0.00', paymentStatus: 'UNPAID' });
+    expect(await db.select().from(bookings).where(eq(bookings.contractId, contractId))).toEqual(before);
+    const summary = await authRequest('/api/payments/summary?branchId=' + branchId, { token });
+    expect((await summary.json()).data).toMatchObject({ totalIncome: 0, totalRefund: 0, paymentCount: 0 });
+    const csv = await authRequest('/api/payments/export?branchId=' + branchId, { token });
+    expect((await csv.text()).trim().split('\n')).toHaveLength(1);
+  } finally {
+    await db.delete(bookings).where(eq(bookings.sessionId, TEST_SESSION_ID));
+    await db.delete(payments).where(eq(payments.contractId, contractId));
+    await db.update(contracts).set({ status: originalContract.status, paidAmount: originalContract.paidAmount, paymentStatus: originalContract.paymentStatus }).where(eq(contracts.id, contractId));
+  }
 });
 
 it('resumes only the current pause and restores its end date with the normal flow', async () => {
@@ -148,14 +155,18 @@ it('keeps a capacity change visible and directs corrections to class editing', a
   const [session] = await db.select().from(classSessions).where(eq(classSessions.id, TEST_SESSION_ID));
   const capacity = session.maxCapacity + 1;
   await db.update(classSessions).set({ maxCapacity: capacity }).where(eq(classSessions.id, session.id));
-  const id = await lastOperation(session.id, 'update');
-  const reason = '課堂請從編輯畫面修改，以便檢查預約與名額';
-  const detail = await (await authRequest(base + id, { token })).json();
-  expect(detail.changes).toMatchObject([{ oldValues: { max_capacity: session.maxCapacity }, newValues: { max_capacity: capacity } }]);
-  expect(detail.revert).toEqual({ revertible: false, mode: null, reason });
-  const response = await revert(id);
-  expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({ error: reason });
+  try {
+    const id = await lastOperation(session.id, 'update');
+    const reason = '課堂請從編輯畫面修改，以便檢查預約與名額';
+    const detail = await (await authRequest(base + id, { token })).json();
+    expect(detail.changes).toMatchObject([{ oldValues: { max_capacity: session.maxCapacity }, newValues: { max_capacity: capacity } }]);
+    expect(detail.revert).toEqual({ revertible: false, mode: null, reason });
+    const response = await revert(id);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: reason });
+  } finally {
+    await db.update(classSessions).set({ maxCapacity: session.maxCapacity }).where(eq(classSessions.id, session.id));
+  }
 });
 
 it('restores nothing when a deleted row references a parent that no longer exists', async () => {
@@ -171,11 +182,18 @@ it('restores nothing when a deleted row references a parent that no longer exist
 });
 
 it('refuses to revert a contract cancellation and gives the reason', async () => {
+  const [original] = await db.select().from(contracts).where(eq(contracts.id, contractId));
   const marker = randomUUID();
-  expect((await post('/api/contracts/' + contractId + '/cancel', { reason: '測試取消' }, marker)).status).toBe(200);
-  const id = await markedOperation(marker);
-  const response = await revert(id);
-  expect(response.status).toBe(400);
-  expect((await response.json()).error).toEqual(expect.stringMatching(/\S/));
-  expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0].status).toBe('CANCELLED');
+  try {
+    expect((await post('/api/contracts/' + contractId + '/cancel', { reason: '測試取消' }, marker)).status).toBe(200);
+    const id = await markedOperation(marker);
+    const response = await revert(id);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toEqual(expect.stringMatching(/\S/));
+    expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0].status).toBe('CANCELLED');
+  } finally {
+    await db.update(contracts).set({ status: original.status }).where(eq(contracts.id, contractId));
+    await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, memberId));
+    await db.delete(contractLogs).where(eq(contractLogs.contractId, contractId));
+  }
 });

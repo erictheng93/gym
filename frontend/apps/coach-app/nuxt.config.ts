@@ -86,7 +86,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      title: 'Gym Nexus 教練',
+      title: '教練 · Gym Nexus',
       htmlAttrs: {
         lang: 'zh-TW'
       },
@@ -99,7 +99,7 @@ export default defineNuxtConfig({
           tagPosition: 'head'
         },
         {
-          innerHTML: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'){document.documentElement.classList.add('dark');}}catch(e){}})()`,
+          innerHTML: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme:dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})()`,
           tagPosition: 'head'
         }
       ],
@@ -118,7 +118,7 @@ export default defineNuxtConfig({
         { name: 'msapplication-tap-highlight', content: 'no' },
         // Theme Color (blue for coach app)
         { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#ffffff' },
-        { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#1e3a5f' }
+        { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#000000' }
       ],
       link: [
         { rel: 'manifest', href: '/manifest.webmanifest' },
@@ -137,7 +137,7 @@ export default defineNuxtConfig({
       short_name: 'GymNexus Coach',
       description: '健身房教練端：學員管理、課程排程、教案系統',
       lang: 'zh-TW',
-      theme_color: '#3b82f6',
+      theme_color: '#0068d6',
       background_color: '#ffffff',
       display: 'standalone',
       orientation: 'portrait',

@@ -65,7 +65,7 @@ const paymentBadge = (c: MemberContract) =>
 </script>
 
 <template>
-  <div class="page--mobile">
+  <div class="page--mobile contracts">
     <header class="hd rise">
       <h1 class="large-title">我的合約</h1>
       <NuxtLink to="/plans" class="btn btn-secondary btn-small">瀏覽方案</NuxtLink>
@@ -80,7 +80,7 @@ const paymentBadge = (c: MemberContract) =>
       <p>目前沒有合約記錄</p>
     </div>
 
-    <template v-else>
+    <div v-else class="cgrid" :class="{ 'cgrid--hero': hero }">
       <section v-if="hero" class="card card--hero hero rise" style="--i:1">
         <div class="hero__top">
           <h2 class="hero__plan">{{ hero.planName || '方案' }}</h2>
@@ -107,32 +107,34 @@ const paymentBadge = (c: MemberContract) =>
         <p class="tip">如需暫停或恢復合約，請洽櫃檯協助。</p>
       </section>
 
-      <div v-if="others.length" class="sec rise" style="--i:2">
-        <h2>{{ hero ? '其他合約' : '合約' }}</h2><span class="footnote">{{ others.length }} 份</span>
+      <div v-if="others.length" class="others">
+        <div class="sec rise" style="--i:2">
+          <h2>{{ hero ? '其他合約' : '合約' }}</h2><span class="footnote">{{ others.length }} 份</span>
+        </div>
+        <div class="cs">
+          <article v-for="contract in others" :key="contract.id" class="card c2 rise">
+            <div class="c2__top">
+              <h3 class="c2__plan">{{ contract.planName || '方案' }}</h3>
+              <span class="badge badge--dot" :class="statusBadge(contract)">{{ statusLabels[contract.status] || contract.status }}</span>
+            </div>
+            <div v-if="contract.planType === 'COUNT_BASED' && isLive(contract)" class="mini" :class="{ 'mini--paused': contract.status === 'PAUSED' }">
+              <svg v-if="ratio(contract) !== null" class="ring" viewBox="0 0 56 56" aria-hidden="true">
+                <circle class="ring-track" cx="28" cy="28" r="24" />
+                <circle class="ring-fill" cx="28" cy="28" r="24" stroke-dasharray="150.8" :stroke-dashoffset="offset(contract, 150.8)" style="--len: 150.8" />
+              </svg>
+              <div><b>{{ contract.remainingCounts ?? 0 }} 次</b><span>剩餘次數</span></div>
+            </div>
+            <dl class="c2__grid">
+              <div class="w"><dt>有效期間</dt><dd>{{ fmtDate(contract.startDate) }} ~ {{ fmtDate(contract.endDate) }}</dd></div>
+              <div><dt>合約編號</dt><dd class="mono">{{ contract.contractNo }}</dd></div>
+              <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(contract)">{{ paymentLabels[contract.paymentStatus] || contract.paymentStatus }}</span></dd></div>
+            </dl>
+            <button v-if="contract.hasSignedPdf" type="button" class="btn btn-secondary" @click="download(contract)">下載簽署版 PDF</button>
+            <p v-if="isLive(contract)" class="tip">如需暫停或恢復合約，請洽櫃檯協助。</p>
+          </article>
+        </div>
       </div>
-      <div class="cs">
-        <article v-for="contract in others" :key="contract.id" class="card c2 rise">
-          <div class="c2__top">
-            <h3 class="c2__plan">{{ contract.planName || '方案' }}</h3>
-            <span class="badge badge--dot" :class="statusBadge(contract)">{{ statusLabels[contract.status] || contract.status }}</span>
-          </div>
-          <div v-if="contract.planType === 'COUNT_BASED' && isLive(contract)" class="mini" :class="{ 'mini--paused': contract.status === 'PAUSED' }">
-            <svg v-if="ratio(contract) !== null" class="ring" viewBox="0 0 56 56" aria-hidden="true">
-              <circle class="ring-track" cx="28" cy="28" r="24" />
-              <circle class="ring-fill" cx="28" cy="28" r="24" stroke-dasharray="150.8" :stroke-dashoffset="offset(contract, 150.8)" style="--len: 150.8" />
-            </svg>
-            <div><b>{{ contract.remainingCounts ?? 0 }} 次</b><span>剩餘次數</span></div>
-          </div>
-          <dl class="c2__grid">
-            <div class="w"><dt>有效期間</dt><dd>{{ fmtDate(contract.startDate) }} ~ {{ fmtDate(contract.endDate) }}</dd></div>
-            <div><dt>合約編號</dt><dd class="mono">{{ contract.contractNo }}</dd></div>
-            <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(contract)">{{ paymentLabels[contract.paymentStatus] || contract.paymentStatus }}</span></dd></div>
-          </dl>
-          <button v-if="contract.hasSignedPdf" type="button" class="btn btn-secondary" @click="download(contract)">下載簽署版 PDF</button>
-          <p v-if="isLive(contract)" class="tip">如需暫停或恢復合約，請洽櫃檯協助。</p>
-        </article>
-      </div>
-    </template>
+    </div>
   </div>
 </template>
 
@@ -179,4 +181,15 @@ const paymentBadge = (c: MemberContract) =>
 .mini span { font-size: 13px; color: var(--color-text-secondary); }
 .mini--paused { background: var(--color-warning-light); }
 .mini--paused .ring-fill { stroke: var(--color-warning); }
+
+@media (min-width: 1024px) {
+  .page--mobile.contracts { max-width: 1120px; }
+  .hd { padding: 26px 0 20px; }
+  .cgrid { display: grid; gap: 16px; align-items: start; }
+  .cgrid--hero { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .cgrid:not(.cgrid--hero) .cs { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .others .sec { margin-top: 4px; }
+  .hero { padding: 28px 28px 0; }
+  .hero .tip { margin: 16px -28px 0; padding: 12px 28px; }
+}
 </style>

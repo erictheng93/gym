@@ -75,11 +75,11 @@ const navigateToNew = () => {
 .nav-row { display: flex; align-items: center; justify-content: space-between; height: 60px; }
 .nav-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--color-bg-primary); color: var(--color-text-primary); box-shadow: var(--shadow-sm); text-decoration: none; cursor: pointer; transition: transform var(--duration-fast) var(--ease-out); }
 .nav-btn:active { transform: scale(0.92); }
-.nav-btn--accent { background: linear-gradient(180deg, #1a86ff, #007aff); color: #fff; box-shadow: var(--shadow-accent); }
+.nav-btn--accent { background: linear-gradient(180deg, #0071e3, #0068d6); color: #fff; box-shadow: var(--shadow-accent); }
 .page--mobile > .large-title { margin: 0; }
 .lede { margin: 4px 0 20px; color: var(--color-text-secondary); font-size: var(--fs-body); }
 .seg-full { display: flex; width: 100%; margin-bottom: 20px; }
 .seg-full button { flex: 1; min-width: 0; height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.seg-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; background: var(--color-accent); color: #fff; font-size: 11px; font-weight: 700; }
+.seg-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; background: var(--color-accent-fill); color: #fff; font-size: 11px; font-weight: 700; }
 .skel-row { height: 88px; margin-bottom: 1px; }
 </style>

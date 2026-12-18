@@ -8,6 +8,24 @@
         "value": "inter",
         "createdAt": "2026-12-03T02:35:21.881Z",
         "reason": "project design system (CLAUDE.md + docs/UIUX-DESIGN-SYSTEM.md §6.1) mandates SF Pro / Inter + Noto Sans TC as web fallback"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "docs/design-preview/proposal-color-review.html"
+        ],
+        "createdAt": "2026-12-17T11:04:29.708Z",
+        "reason": "agent: evidence table deliberately renders the proposal's failing colour pairs as samples"
+      },
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "docs/design-preview/proposal-color-review.html"
+        ],
+        "createdAt": "2026-12-17T11:04:55.379Z",
+        "reason": "agent: phone mock-up of the member app screen sits inside the proposal card on purpose"
       }
     ]
   }

@@ -162,11 +162,11 @@ const viewMember = (memberId: string | undefined) => {
           <span class="display-number">{{ stats.waitlist }}</span>
         </div>
         <div class="stat">
-          <span class="stat__label"><span class="dot" style="background: var(--color-accent)" />{{ PAGES.CLASS_BOOKINGS.ATTENDED_COUNT }}</span>
+          <span class="stat__label"><span class="dot" style="background: var(--color-accent-fill)" />{{ PAGES.CLASS_BOOKINGS.ATTENDED_COUNT }}</span>
           <span class="display-number">{{ stats.attended }}</span>
         </div>
         <div class="stat">
-          <span class="stat__label"><span class="dot" style="background: var(--color-error)" />{{ PAGES.CLASS_BOOKINGS.NO_SHOW_COUNT }}</span>
+          <span class="stat__label"><span class="dot" style="background: var(--color-error-fill)" />{{ PAGES.CLASS_BOOKINGS.NO_SHOW_COUNT }}</span>
           <span class="display-number">{{ stats.noShow }}</span>
         </div>
       </div>
@@ -346,7 +346,7 @@ const viewMember = (memberId: string | undefined) => {
   color: var(--color-text-secondary); cursor: pointer; text-decoration: none;
   transition: background-color var(--duration-fast), color var(--duration-fast);
 }
-.act:hover { background: var(--color-accent-light); color: var(--color-accent); }
+.act:hover { background: var(--color-accent-light); color: var(--color-accent-ink); }
 .act--ok:hover { background: var(--color-success-light); color: var(--color-success-ink); }
 .act--warn:hover { background: var(--color-warning-light); color: var(--color-warning-ink); }
 .act--bad:hover { background: var(--color-error-light); color: var(--color-error-ink); }

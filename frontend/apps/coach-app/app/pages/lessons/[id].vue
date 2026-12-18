@@ -301,7 +301,7 @@ onMounted(loadDetails)
 .skel { display: grid; gap: 16px; padding-top: 12px; }
 .lt { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 4px 0 12px; }
 .lt h1 { font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--color-text-primary); }
-.edit { width: 48px; height: 48px; flex-shrink: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--color-accent-light); color: var(--color-accent); cursor: pointer; }
+.edit { width: 48px; height: 48px; flex-shrink: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--color-accent-light); color: var(--color-accent-ink); cursor: pointer; }
 .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 4px; }
 .meta .badge { height: 26px; padding: 0 12px; font-size: 13px; }
 .goals { padding: 6px 20px; }
@@ -315,7 +315,7 @@ onMounted(loadDetails)
 .ph__h span { margin-left: auto; font-size: 13px; color: var(--color-text-secondary); }
 .xr { display: flex; gap: 14px; padding: 14px 20px; position: relative; }
 .xr + .xr::before { content: ''; position: absolute; top: 0; left: 56px; right: 20px; height: 1px; background: var(--color-divider); }
-.n { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; margin-top: 2px; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent); }
+.n { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; margin-top: 2px; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-accent-light); color: var(--color-accent-ink); }
 .m { flex: 1; min-width: 0; }
 .m b { display: block; font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--color-text-primary); }
 .chp { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -337,4 +337,8 @@ onMounted(loadDetails)
 .add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 48px; border: 1.5px dashed var(--color-border-strong); border-radius: var(--radius-full); background: transparent; font: 600 14px/1 var(--font-body); color: var(--color-accent); cursor: pointer; }
 .form-actions { border-radius: 0; justify-content: stretch; }
 .form-actions .btn { flex: 1; }
+
+@media (min-width: 1024px) {
+  .page--mobile { max-width: 720px; }
+}
 </style>

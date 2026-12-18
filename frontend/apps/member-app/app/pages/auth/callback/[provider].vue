@@ -248,12 +248,12 @@ const providerName = computed(() => {
 .logo .spin { transform-origin: 38px 38px; animation: spin 1.2s linear infinite; }
 .mark { width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: linear-gradient(160deg, #2f93ff, #0062cc); }
 
-.art.info { background: var(--color-accent-light); color: var(--color-accent); }
+.art.info { background: var(--color-accent-light); color: var(--color-accent-ink); }
 .pv-badge { margin-bottom: 6px; }
 .pv { display: inline-flex; align-items: center; gap: 6px; }
 .pv::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #06c755; }
 .steps2 { align-self: stretch; text-align: left; margin: 12px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .steps2 li { list-style: none; display: flex; gap: 12px; align-items: center; font-size: 14px; line-height: 1.5; color: var(--color-text-primary); background: var(--color-bg-quaternary); padding: 12px 14px; border-radius: 14px; }
-.steps2 b { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--color-accent-light); color: var(--color-accent); display: grid; place-items: center; font-size: 13px; }
+.steps2 b { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--color-accent-light); color: var(--color-accent-ink); display: grid; place-items: center; font-size: 13px; }
 .note { font-size: 13px !important; }
 </style>

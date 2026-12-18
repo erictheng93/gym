@@ -8,7 +8,10 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const iconsDir = join(__dirname, '../public/icons');
+// node scripts/generate-pwa-icons.mjs [app] — member-app and coach-app ship only the sizes their manifest lists
+const app = process.argv[2] ?? 'admin-web';
+const full = app === 'admin-web';
+const iconsDir = join(__dirname, '../..', app, 'public/icons');
 
 // 確保目錄存在
 if (!existsSync(iconsDir)) {
@@ -20,7 +23,7 @@ const iconSvg = readFileSync(join(iconsDir, 'icon.svg'));
 const maskableSvg = readFileSync(join(iconsDir, 'maskable-icon.svg'));
 
 // 需要生成的尺寸
-const sizes = [72, 96, 128, 144, 152, 192, 384, 512];
+const sizes = full ? [72, 96, 128, 144, 152, 192, 384, 512] : [192, 512];
 
 async function generateIcons() {
   console.log('🎨 開始生成 PWA 圖示...\n');
@@ -50,6 +53,8 @@ async function generateIcons() {
     .png()
     .toFile(appleTouchPath);
   console.log('✅ apple-touch-icon.png');
+
+  if (!full) return;
 
   const appleTouchPath180 = join(iconsDir, 'apple-touch-icon-180x180.png');
   await sharp(iconSvg)

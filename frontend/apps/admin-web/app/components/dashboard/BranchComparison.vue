@@ -251,7 +251,7 @@ const getAchievementClass = (achievement: string) => {
 .table td { white-space: normal; }
 .branch-name { font-weight: 600; }
 .revenue-value { font-weight: 600; font-variant-numeric: tabular-nums; }
-.revenue-value.total { color: var(--color-accent); }
+.revenue-value.total { color: var(--color-accent-ink); }
 .active-count, .target-empty { color: var(--color-text-secondary); font-size: var(--fs-footnote); }
 .target-btn { margin-left: 6px; }
 .total-row td { font-weight: 700; background: var(--color-bg-quaternary); height: 52px; }
@@ -260,7 +260,7 @@ const getAchievementClass = (achievement: string) => {
 .achievement-fill { animation: none; }
 .achievement-fill.achievement-success { background: var(--color-success); }
 .achievement-fill.achievement-warning { background: var(--color-warning); }
-.achievement-fill.achievement-low { background: var(--color-error); }
+.achievement-fill.achievement-low { background: var(--color-error-fill); }
 .achievement-text { min-width: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .achievement-text.achievement-success { color: var(--color-success-ink); }
 .achievement-text.achievement-warning { color: var(--color-warning-ink); }

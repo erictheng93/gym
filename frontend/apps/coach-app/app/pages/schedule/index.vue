@@ -1,23 +1,25 @@
 <template>
-  <main class="page--mobile">
-    <header class="lt rise">
-      <div>
-        <h1>週行事曆</h1>
-        <p>{{ formatWeekRange(currentWeekStart) }}</p>
-      </div>
-    </header>
+  <main class="page--mobile sched">
+    <div class="top">
+      <header class="lt rise">
+        <div>
+          <h1>週行事曆</h1>
+          <p>{{ formatWeekRange(currentWeekStart) }}</p>
+        </div>
+      </header>
 
-    <div class="wk rise" style="--i: 1">
-      <button class="icon-btn icon-btn--lg" aria-label="上一週" @click="previousWeek">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>
-      </button>
-      <div class="wk__c"><b>{{ formatWeekLabel(currentWeekStart) }}</b></div>
-      <button class="btn btn-secondary btn-small" @click="goToToday">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>今天
-      </button>
-      <button class="icon-btn icon-btn--lg" aria-label="下一週" @click="nextWeek">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
-      </button>
+      <div class="wk rise" style="--i: 1">
+        <button class="icon-btn icon-btn--lg" aria-label="上一週" @click="previousWeek">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19l-7-7 7-7" /></svg>
+        </button>
+        <div class="wk__c"><b>{{ formatWeekLabel(currentWeekStart) }}</b></div>
+        <button class="btn btn-secondary btn-small" @click="goToToday">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>今天
+        </button>
+        <button class="icon-btn icon-btn--lg" aria-label="下一週" @click="nextWeek">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+        </button>
+      </div>
     </div>
 
     <section v-if="schedule && !loading && !ptLoading && !ptError" class="card sum rise" style="--i: 2" aria-label="本週統計">
@@ -48,57 +50,60 @@
       <p v-if="!schedule" role="alert">團課載入失敗。<button class="btn btn-secondary" @click="loadSchedule">重試</button></p>
       <p v-if="ptError" role="alert">{{ ptError }} <button class="btn btn-secondary" @click="loadSchedule">重試</button></p>
       <p v-else-if="ptLoading" role="status">載入教練課中…</p>
-      <div
-        v-for="day in weekDays"
-        :key="day.date"
-        class="day rise"
-        :class="{ 'day--today': isToday(day.date) }"
-        role="group"
-        :aria-label="`${formatWeekday(day.date)}${isToday(day.date) ? ' · 今天' : ''}`"
-        :aria-current="isToday(day.date) ? 'date' : undefined"
-      >
-        <div class="day__h">
-          <span class="day__d">{{ Number(day.date.slice(8)) }}</span>
-          <div><b>{{ formatWeekday(day.date) }}{{ isToday(day.date) ? ' · 今天' : '' }}</b></div>
-          <span class="day__n">{{ getClassesForDay(day.date).length }} 堂課</span>
-        </div>
+      <div class="week">
+        <div
+          v-for="day in weekDays"
+          :key="day.date"
+          class="day rise"
+          :class="{ 'day--today': isToday(day.date) }"
+          role="group"
+          :aria-label="`${formatWeekday(day.date)}${isToday(day.date) ? ' · 今天' : ''}`"
+          :aria-current="isToday(day.date) ? 'date' : undefined"
+        >
+          <div class="day__h">
+            <span class="day__d">{{ Number(day.date.slice(8)) }}</span>
+            <div><b>{{ formatWeekday(day.date) }}{{ isToday(day.date) ? ' · 今天' : '' }}</b></div>
+            <span class="day__n">{{ getClassesForDay(day.date).length }} 堂課</span>
+          </div>
 
-        <template v-for="session in getClassesForDay(day.date)" :key="session.id">
-          <a
-            v-if="'scheduled_at' in session"
-            class="blk"
-            :class="[getTone(session.status), { 'blk--x': isCancelled(session.status) }]"
-            :style="{ '--d': session.duration_minutes }"
-            role="button"
-            tabindex="0"
-            @click="goToClass(session.id)"
-            @keydown.enter="goToClass(session.id)"
-          >
-            <span class="blk__t">{{ formatTime(session.scheduled_at) }}<small>{{ session.duration_minutes }} 分</small></span>
-            <span class="blk__m">
-              <b>{{ session.class_name }}</b>
-              <span>{{ session.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
-            </span>
-            <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
-          </a>
-          <details v-else :open="session.id === route.query.pt" class="card pt-detail">
-            <summary class="blk" :class="getTone(session.status)">
-              <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
-              <span class="blk__m"><b>教練課</b><span>{{ session.memberName }}</span></span>
-              <span v-if="session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
+          <template v-for="(session, i) in getClassesForDay(day.date)" :key="session.id">
+            <p v-if="gapsByDay.get(day.date)?.[i]" class="gap">{{ formatGap(gapsByDay.get(day.date)![i]!) }}</p>
+            <a
+              v-if="'scheduled_at' in session"
+              class="blk"
+              :class="[getTone(session.status), { 'blk--x': isCancelled(session.status) }]"
+              :style="{ '--d': session.duration_minutes }"
+              role="button"
+              tabindex="0"
+              @click="goToClass(session.id)"
+              @keydown.enter="goToClass(session.id)"
+            >
+              <span class="blk__t">{{ formatTime(session.scheduled_at) }}<small>{{ session.duration_minutes }} 分</small></span>
+              <span class="blk__m">
+                <b>{{ session.class_name }}</b>
+                <span>{{ session.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
+              </span>
               <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
-            </summary>
-            <div v-if="session.status !== 'CANCELLED'" class="pt-actions">
-              <button v-if="session.status === 'BOOKED'" class="btn btn-primary" :disabled="!isOnline" @click="openQr(session)">顯示簽到 QR</button>
-              <template v-if="!session.attendanceCorrectedAt">
-                <button v-if="session.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, true)">{{ session.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
-                <button v-if="session.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, false)">{{ session.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
-              </template>
-              <button v-if="session.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="updatePt(session.id, 'cancel')">取消預約</button>
-            </div>
-          </details>
-        </template>
-        <div v-if="schedule && !getClassesForDay(day.date).length && !ptLoading && !ptError" class="none">沒有排課</div>
+            </a>
+            <details v-else :open="session.id === route.query.pt" class="card pt-detail">
+              <summary class="blk" :class="getTone(session.status)">
+                <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
+                <span class="blk__m"><b>教練課</b><span>{{ session.memberName }}</span></span>
+                <span v-if="session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
+                <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
+              </summary>
+              <div v-if="session.status !== 'CANCELLED'" class="pt-actions">
+                <button v-if="session.status === 'BOOKED'" class="btn btn-primary" :disabled="!isOnline" @click="openQr(session)">顯示簽到 QR</button>
+                <template v-if="!session.attendanceCorrectedAt">
+                  <button v-if="session.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, true)">{{ session.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
+                  <button v-if="session.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, false)">{{ session.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
+                </template>
+                <button v-if="session.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="updatePt(session.id, 'cancel')">取消預約</button>
+              </div>
+            </details>
+          </template>
+          <div v-if="schedule && !getClassesForDay(day.date).length && !ptLoading && !ptError" class="none">沒有排課</div>
+        </div>
       </div>
     </template>
 
@@ -158,6 +163,7 @@ const STATUS_TEXTS: Record<string, string> = {
 import { useCoachPt, type CoachPtSession } from '~/composables/useCoachPt'
 import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
 import type { CoachSession } from '~/types/coach'
+import { formatGap, freeGaps } from '~/utils/scheduleGaps'
 
 definePageMeta({
   middleware: 'auth',
@@ -223,6 +229,10 @@ const classesByDay = computed(() => {
   for (const list of map.values()) list.sort((a, b) => start(a).localeCompare(start(b)))
   return map
 })
+
+const gapsByDay = computed(() => new Map([...classesByDay.value].map(([date, list]) => [date, freeGaps(list.map(s => 'scheduled_at' in s
+  ? { start: s.scheduled_at.slice(11, 16), minutes: s.duration_minutes, cancelled: isCancelled(s.status) }
+  : { start: s.startTime, minutes: 60, cancelled: isCancelled(s.status) }))])))
 
 function previousWeek() {
   const newDate = new Date(currentWeekStart.value)
@@ -436,7 +446,7 @@ onBeforeUnmount(closeQr)
 .day { margin-top: 26px; }
 .day__h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .day__d { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--color-bg-primary); box-shadow: var(--shadow-xs); }
-.day--today .day__d { background: var(--color-accent); color: #fff; box-shadow: var(--shadow-accent); }
+.day--today .day__d { background: var(--color-accent-fill); color: #fff; box-shadow: var(--shadow-accent); }
 .day__h b { font-size: 17px; font-weight: 700; display: block; line-height: 1.2; }
 .day__n { margin-left: auto; font-size: 13px; color: var(--color-text-secondary); }
 .blk { display: flex; align-items: flex-start; gap: 14px; padding: 14px 14px 14px 16px; margin-bottom: 8px; border-radius: var(--radius-xl); min-height: max(68px, calc(var(--d) * 1.15px)); text-decoration: none; box-shadow: var(--shadow-xs); cursor: pointer; }
@@ -449,5 +459,30 @@ onBeforeUnmount(closeQr)
 .dark .blk .badge { background: rgba(255, 255, 255, 0.14); }
 .dark .none { border-color: rgba(255, 255, 255, 0.24); }
 .blk--x .blk__m b { text-decoration: line-through; }
+.gap { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font-size: 12px; color: var(--color-text-secondary); }
+.gap::before, .gap::after { content: ''; flex: 1; border-top: 1px dashed var(--color-border-strong); }
 .none { display: flex; align-items: center; justify-content: center; height: 52px; border-radius: var(--radius-xl); border: 1.5px dashed var(--color-border-strong); font-size: 14px; color: var(--color-text-secondary); }
+.top { display: block; }
+@media (min-width: 1024px) {
+  .page--mobile.sched { max-width: 1120px; }
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+  .lt { padding: 26px 0 20px; }
+  .wk { margin-bottom: 20px; gap: 8px; }
+  .wk__c { padding: 0 12px; }
+  .sum { margin-bottom: 4px; }
+  .legend { justify-content: flex-start; gap: 48px; }
+  .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; align-items: stretch; margin-top: 16px; }
+  .day { margin-top: 0; display: flex; flex-direction: column; padding: 14px 10px; border-radius: var(--radius-2xl); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); min-height: 280px; }
+  .day--today { background: var(--color-accent-light); }
+  .day__h { flex-wrap: wrap; gap: 4px 10px; margin-bottom: 12px; }
+  .day__d { width: 36px; height: 36px; font-size: 16px; background: var(--color-bg-secondary); box-shadow: none; }
+  .day--today .day__d { background: var(--color-accent-fill); }
+  .day__h b { font-size: 15px; }
+  .day__n { margin-left: 0; width: 100%; }
+  .blk { flex-direction: column; gap: 6px; padding: 12px; min-height: 0; }
+  .blk__t { width: auto; font-size: 16px; }
+  .blk__t small { display: inline; margin-left: 6px; }
+  .blk .badge { align-self: flex-start; }
+  .none { flex: 1; height: auto; min-height: 96px; border: 0; } /* plain text: a tile here would be a card inside the day card */
+}
 </style>

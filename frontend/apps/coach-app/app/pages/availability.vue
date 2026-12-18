@@ -59,10 +59,10 @@ onMounted(load)
 
 <template>
   <main class="page--mobile pt-hours">
-    <h1>教練可預約時段</h1>
+    <h1 class="pt-title">教練可預約時段</h1>
     <p v-if="message" role="alert">{{ message }}</p>
     <button v-if="!ready && message" class="btn btn-secondary" @click="load">重新載入</button>
-    <template v-if="ready">
+    <div v-if="ready" class="pt-grid">
       <form class="card card-pad" @submit.prevent="save(() => pt.saveHours(weekly), () => toast.success('已儲存每週時段'))">
         <h2>每週固定時段</h2>
         <fieldset v-for="(day, dayOfWeek) in days" :key="day" :disabled="busy">
@@ -87,12 +87,21 @@ onMounted(load)
           <time>{{ date }}</time><button class="btn btn-secondary btn-small" :disabled="busy" @click="removeOff(date)">恢復開放</button>
         </div>
       </section>
-    </template>
+    </div>
   </main>
 </template>
 
 <style scoped>
+/* coaches use this on a phone: full-size touch targets for the per-row actions */
+.btn-small { min-height: 44px; }
 .pt-hours { display: grid; gap: 16px; }
+.pt-grid { display: grid; gap: 16px; }
+.pt-title { font-size: var(--fs-large-title); line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; padding-top: 12px; }
+@media (min-width: 1024px) {
+  .page--mobile.pt-hours { max-width: 1040px; }
+  .pt-title { padding-top: 26px; }
+  .pt-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+}
 fieldset { border: 0; margin: 16px 0; padding: 0; }
 legend { font-weight: 600; margin-bottom: 6px; }
 .hours-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
