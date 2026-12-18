@@ -1,3 +1,4 @@
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { useFetch } from '~/composables/core/useFetch'
 import { MESSAGES } from '~/constants'
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
@@ -44,12 +45,11 @@ export type UpdateBranchInput = Partial<CreateBranchInput>
 export const isBranchActive = (branch: Pick<ApiBranch, 'status'>) => branch.status !== 'archived'
 
 const MASTER_CACHE_TTL_MS = 60_000
-const inFlightBranchesMap = new Map<boolean, Promise<void>>()
+const listRequests = createLatestListRequest<boolean>()
 const inFlightSingleBranchMap = new Map<string, Promise<ApiBranch | null>>()
 const inFlightBranchEmployeesMap = new Map<string, Promise<ApiEmployee[]>>()
 // Bumped by every successful branch write: a list read started before it must not write its result
 let branchesGeneration = 0
-let latestBranchesSeq = 0
 
 export const useBranches = () => {
   const { apiFetch } = useFetch()
@@ -61,8 +61,7 @@ export const useBranches = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateBranchReads = () => {
     branchesGeneration++
-    latestBranchesSeq++
-    inFlightBranchesMap.clear()
+    listRequests.clear()
     inFlightSingleBranchMap.clear()
     cacheMeta.value = null
     isLoading.value = false
@@ -75,26 +74,22 @@ export const useBranches = () => {
       cacheMeta.value.includeArchived === includeArchived &&
       Date.now() - cacheMeta.value.fetchedAt < MASTER_CACHE_TTL_MS
     ) {
+      listRequests.clear()
+      isLoading.value = false
       return
     }
 
-    if (!force && inFlightBranchesMap.has(includeArchived)) {
-      return inFlightBranchesMap.get(includeArchived)!
-    }
-
-    const generation = branchesGeneration
-    const seq = ++latestBranchesSeq
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(includeArchived, force, async (isCurrent) => {
       try {
         // the endpoint has no status filter and returns every branch of the tenant
         const { data } = await apiFetch<ApiBranch[]>('/branches')
-        if (generation !== branchesGeneration || seq !== latestBranchesSeq) return // stale
+        if (!isCurrent()) return // stale
         const all = data || []
         branches.value = includeArchived ? all : all.filter(isBranchActive)
         cacheMeta.value = { fetchedAt: Date.now(), includeArchived }
       } catch (error) {
-        if (generation !== branchesGeneration || seq !== latestBranchesSeq) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'useBranches.fetchBranches',
           customMessage: MESSAGES.ERRORS.BRANCH_FETCH_FAILED
@@ -102,17 +97,9 @@ export const useBranches = () => {
         branches.value = []
         cacheMeta.value = null
       } finally {
-        if (inFlightBranchesMap.get(includeArchived) === promise) {
-          inFlightBranchesMap.delete(includeArchived)
-        }
-        if (generation === branchesGeneration && seq === latestBranchesSeq) {
-          isLoading.value = false
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightBranchesMap.set(includeArchived, promise)
-    return promise
+    })
   }
 
   const fetchBranch = async (id: string, force = false): Promise<ApiBranch | null> => {

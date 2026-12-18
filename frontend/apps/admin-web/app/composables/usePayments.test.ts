@@ -64,6 +64,17 @@ describe('usePayments', () => {
   })
 
   describe('fetchPayments', () => {
+    it('keeps the selected page when returning to a pending request', async () => {
+      mockFetchInstance.apiFetch
+        .mockResolvedValueOnce({ data: [completedIncome], meta: { total: 21 } })
+        .mockResolvedValueOnce({ data: [], meta: { total: 0 } })
+      const list = usePayments()
+      await Promise.all([1, 2, 1].map(page => list.fetchPayments({ page })))
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(2)
+      expect(list.payments.value).toHaveLength(1)
+      expect(list.isLoading.value).toBe(false)
+    })
+
     it('讀取後端 camelCase 欄位、巢狀 member/contract，總數取自 meta.total', async () => {
       mockFetchInstance.apiFetch.mockResolvedValueOnce(listResponse)
       const { fetchPayments, payments, totalCount, isLoading } = usePayments()

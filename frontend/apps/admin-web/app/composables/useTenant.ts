@@ -77,13 +77,13 @@ export const useTenant = () => {
       } catch (e: any) {
         console.error('[useTenant] Failed to fetch tenant info:', e)
         error.value = e.message || '無法載入租戶資訊'
-      } finally {
-        if (inFlightTenantInfoPromise === promise) {
-          inFlightTenantInfoPromise = null
-          isLoadingInfo.value = false
-        }
       }
-    })()
+    })().finally(() => {
+      if (inFlightTenantInfoPromise === promise) {
+        inFlightTenantInfoPromise = null
+        isLoadingInfo.value = false
+      }
+    })
 
     inFlightTenantInfoPromise = promise
     return promise
@@ -115,13 +115,13 @@ export const useTenant = () => {
       } catch (e: any) {
         console.error('[useTenant] Failed to fetch tenant quota:', e)
         error.value = e.message || '無法載入配額資訊'
-      } finally {
-        if (inFlightTenantQuotaPromise === promise) {
-          inFlightTenantQuotaPromise = null
-          isLoadingQuota.value = false
-        }
       }
-    })()
+    })().finally(() => {
+      if (inFlightTenantQuotaPromise === promise) {
+        inFlightTenantQuotaPromise = null
+        isLoadingQuota.value = false
+      }
+    })
 
     inFlightTenantQuotaPromise = promise
     return promise

@@ -124,6 +124,15 @@ describe('useAuth', () => {
   })
 
   describe('logout', () => {
+    it('reloads once per expiry burst and releases the guard afterwards', async () => {
+      const { expireSession } = useAuth()
+      await Promise.all([expireSession(), useAuth().expireSession()])
+      expect(mockReloadNuxtApp).toHaveBeenCalledTimes(1)
+      expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
+      await expireSession()
+      expect(mockReloadNuxtApp).toHaveBeenCalledTimes(2)
+    })
+
     it('應該呼叫登出 API、清除狀態與 session 並導向登入頁', async () => {
       mockGlobalFetch.mockResolvedValueOnce(mockFetchResponse({ success: true }))
 

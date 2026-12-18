@@ -1,3 +1,4 @@
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { useFetch } from '~/composables/core/useFetch'
 import { MESSAGES } from '~/constants'
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
@@ -80,12 +81,11 @@ interface EmployeeListResponse {
 }
 
 const MASTER_CACHE_TTL_MS = 60_000
-const inFlightEmployeesMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightSingleEmployeeMap = new Map<string, Promise<ApiEmployee | null>>()
 const inFlightAllEmployeesMap = new Map<boolean, Promise<ApiEmployee[]>>()
 // Bumped by every successful employee write: a list read started before it must not write its result
 let employeesGeneration = 0
-let latestEmployeesSeq = 0
 
 export const useEmployees = () => {
   const { apiFetch } = useFetch()
@@ -98,8 +98,7 @@ export const useEmployees = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateEmployeeReads = () => {
     employeesGeneration++
-    latestEmployeesSeq++
-    inFlightEmployeesMap.clear()
+    listRequests.clear()
     inFlightSingleEmployeeMap.clear()
     inFlightAllEmployeesMap.clear()
     allEmployeesCache.value = {}
@@ -115,26 +114,20 @@ export const useEmployees = () => {
     jobTitleId?: string
   }, force = false) => {
     const key = JSON.stringify(options || {})
-    if (!force && inFlightEmployeesMap.has(key)) {
-      return inFlightEmployeesMap.get(key)
-    }
-
-    const generation = employeesGeneration
-    const seq = ++latestEmployeesSeq
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(key, force, async (isCurrent) => {
       const { page = 1, limit = 20, search, branchId, status, jobTitleId } = options || {}
 
       try {
         const response = await apiFetch<ApiEmployee[]>('/employees', {
           params: { page, limit, search, branchId, status, jobTitleId }
         }) as unknown as EmployeeListResponse
-        if (generation !== employeesGeneration || seq !== latestEmployeesSeq) return // stale
+        if (!isCurrent()) return // stale
 
         employees.value = (response.data || []) as EmployeeListItem[]
         totalCount.value = Number(response.meta?.total ?? employees.value.length)
       } catch (error) {
-        if (generation !== employeesGeneration || seq !== latestEmployeesSeq) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'useEmployees.fetchEmployees',
           customMessage: MESSAGES.ERRORS.EMPLOYEE_FETCH_FAILED
@@ -142,17 +135,9 @@ export const useEmployees = () => {
         employees.value = []
         totalCount.value = 0
       } finally {
-        if (inFlightEmployeesMap.get(key) === promise) {
-          inFlightEmployeesMap.delete(key)
-        }
-        if (generation === employeesGeneration && seq === latestEmployeesSeq) {
-          isLoading.value = false
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightEmployeesMap.set(key, promise)
-    return promise
+    })
   }
 
   const getEmployee = async (id: string) => {
@@ -257,12 +242,12 @@ export const useEmployees = () => {
           showToast: false
         })
         return []
-      } finally {
-        if (inFlightAllEmployeesMap.get(includeResigned) === promise) {
-          inFlightAllEmployeesMap.delete(includeResigned)
-        }
       }
-    })()
+    })().finally(() => {
+      if (inFlightAllEmployeesMap.get(includeResigned) === promise) {
+        inFlightAllEmployeesMap.delete(includeResigned)
+      }
+    })
 
     inFlightAllEmployeesMap.set(includeResigned, promise)
     return promise

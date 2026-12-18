@@ -1,3 +1,4 @@
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { useFetch } from '~/composables/core/useFetch'
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
 import { MESSAGES } from '~/constants'
@@ -71,11 +72,10 @@ export const normalizeApiPlan = (row: ApiPlan): Plan => ({ ...row, price: toNumb
 import { apiErrorMessage } from '~/utils/api-error'
 
 const MASTER_CACHE_TTL_MS = 60_000
-const inFlightPlansMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightSinglePlanMap = new Map<string, Promise<Plan | null>>()
 // Bumped by every successful plan write: a list read started before it must not write its result
 let plansGeneration = 0
-let latestPlansSeq = 0
 
 export const usePlans = () => {
   const { apiFetch } = useFetch()
@@ -87,8 +87,7 @@ export const usePlans = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidatePlanReads = () => {
     plansGeneration++
-    latestPlansSeq++
-    inFlightPlansMap.clear()
+    listRequests.clear()
     inFlightSinglePlanMap.clear()
     cacheMeta.value = null
     isLoading.value = false
@@ -102,17 +101,13 @@ export const usePlans = () => {
       cacheMeta.value.key === key &&
       Date.now() - cacheMeta.value.fetchedAt < MASTER_CACHE_TTL_MS
     ) {
+      listRequests.clear()
+      isLoading.value = false
       return
     }
 
-    if (!force && inFlightPlansMap.has(key)) {
-      return inFlightPlansMap.get(key)!
-    }
-
-    const generation = plansGeneration
-    const seq = ++latestPlansSeq
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(key, force, async (isCurrent) => {
       const { planType, branchId, activeOnly } = filters
 
       try {
@@ -122,11 +117,11 @@ export const usePlans = () => {
         if (activeOnly) params.activeOnly = 'true'
 
         const { data } = await apiFetch<ApiPlan[]>('/membership-plans', { params })
-        if (generation !== plansGeneration || seq !== latestPlansSeq) return // stale
+        if (!isCurrent()) return // stale
         plans.value = (data || []).map(normalizeApiPlan)
         cacheMeta.value = { key, fetchedAt: Date.now() }
       } catch (error) {
-        if (generation !== plansGeneration || seq !== latestPlansSeq) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'usePlans.fetchPlans',
           customMessage: MESSAGES.ERRORS.PLAN_FETCH_FAILED
@@ -134,17 +129,9 @@ export const usePlans = () => {
         plans.value = []
         cacheMeta.value = null
       } finally {
-        if (inFlightPlansMap.get(key) === promise) {
-          inFlightPlansMap.delete(key)
-        }
-        if (generation === plansGeneration && seq === latestPlansSeq) {
-          isLoading.value = false
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightPlansMap.set(key, promise)
-    return promise
+    })
   }
 
   const getPlan = async (id: string) => {

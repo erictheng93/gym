@@ -1,3 +1,4 @@
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { useFetch } from '~/composables/core/useFetch'
 import type { PaymentMethod } from '~/types/schema'
 import { MESSAGES } from '~/constants'
@@ -191,12 +192,11 @@ import { compactQuery } from '~/utils/query'
 
 type ListResponse = { data?: ApiContractListRow[]; pagination?: { total?: number }; meta?: { total?: number } }
 
-const inFlightContractsMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightSingleContractMap = new Map<string, Promise<ContractDetail | null>>()
 const inFlightContractStatsMap = new Map<string, Promise<{ active: number; expired: number; draft: number }>>()
 // Bumped by every successful contract write: a list read started before it must not write its result
 let contractsGeneration = 0
-let latestContractsSeq = 0
 
 export const useContracts = () => {
   const { apiFetch } = useFetch()
@@ -209,8 +209,7 @@ export const useContracts = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateContractReads = () => {
     contractsGeneration++
-    latestContractsSeq++
-    inFlightContractsMap.clear()
+    listRequests.clear()
     inFlightSingleContractMap.clear()
     inFlightContractStatsMap.clear()
     isLoading.value = false
@@ -228,23 +227,17 @@ export const useContracts = () => {
 
   const fetchContracts = async (filters: ContractListFilters = {}, force = false) => {
     const key = JSON.stringify(filters)
-    if (!force && inFlightContractsMap.has(key)) {
-      return inFlightContractsMap.get(key)
-    }
-
-    const generation = contractsGeneration
-    const seq = ++latestContractsSeq
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(key, force, async (isCurrent) => {
       const { page = 1, limit = 20, ...rest } = filters
 
       try {
         const { rows, total } = await listContracts({ page, limit, ...rest })
-        if (generation !== contractsGeneration || seq !== latestContractsSeq) return // stale
+        if (!isCurrent()) return // stale
         contracts.value = rows
         totalCount.value = total
       } catch (error) {
-        if (generation !== contractsGeneration || seq !== latestContractsSeq) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'useContracts.fetchContracts',
           customMessage: MESSAGES.ERRORS.CONTRACT_FETCH_FAILED
@@ -252,17 +245,9 @@ export const useContracts = () => {
         contracts.value = []
         totalCount.value = 0
       } finally {
-        if (inFlightContractsMap.get(key) === promise) {
-          inFlightContractsMap.delete(key)
-        }
-        if (generation === contractsGeneration && seq === latestContractsSeq) {
-          isLoading.value = false
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightContractsMap.set(key, promise)
-    return promise
+    })
   }
 
   const getContract = async (id: string, force = false): Promise<ContractDetail | null> => {

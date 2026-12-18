@@ -6,6 +6,7 @@
  * `status` field; there are no activities / assign / analytics routes.
  */
 
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { useFetch } from '~/composables/core/useFetch'
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
 import { useApi, CACHE_KEYS } from '~/composables/core/useApi'
@@ -105,12 +106,11 @@ interface LeadListResponse {
   pagination?: { total: number; page: number; limit: number; totalPages: number }
 }
 
-const inFlightLeadsMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightSingleLeadMap = new Map<string, Promise<Lead | null>>()
 const inFlightStatsMap = new Map<string, Promise<LeadStats | null>>()
 // Bumped by every successful lead write: a list read started before it must not write its result
 let leadsGeneration = 0
-let latestLeadsSeq = 0
 
 export const useLeads = () => {
   const { apiFetch } = useFetch()
@@ -125,8 +125,7 @@ export const useLeads = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateLeadReads = () => {
     leadsGeneration++
-    latestLeadsSeq++
-    inFlightLeadsMap.clear()
+    listRequests.clear()
     inFlightSingleLeadMap.clear()
     inFlightStatsMap.clear()
     isLoading.value = false
@@ -144,26 +143,20 @@ export const useLeads = () => {
     limit?: number
   }, force = false) => {
     const key = JSON.stringify(options || {})
-    if (!force && inFlightLeadsMap.has(key)) {
-      return inFlightLeadsMap.get(key)
-    }
-
-    const generation = leadsGeneration
-    const seq = ++latestLeadsSeq
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(key, force, async (isCurrent) => {
       const { status, assignedToId, branchId, search, page = 1, limit = 20 } = options || {}
 
       try {
         const response = await apiFetch<Lead[]>('/leads', {
           params: { status, assignedToId, branchId, search, page, limit }
         }) as unknown as LeadListResponse
-        if (generation !== leadsGeneration || seq !== latestLeadsSeq) return // stale
+        if (!isCurrent()) return // stale
 
         leads.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? leads.value.length)
       } catch (error) {
-        if (generation !== leadsGeneration || seq !== latestLeadsSeq) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'useLeads.fetchLeads',
           customMessage: apiErrorMessage(error, '取得潛在客戶列表失敗')
@@ -171,17 +164,9 @@ export const useLeads = () => {
         leads.value = []
         totalCount.value = 0
       } finally {
-        if (inFlightLeadsMap.get(key) === promise) {
-          inFlightLeadsMap.delete(key)
-        }
-        if (generation === leadsGeneration && seq === latestLeadsSeq) {
-          isLoading.value = false
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightLeadsMap.set(key, promise)
-    return promise
+    })
   }
 
   /**

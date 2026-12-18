@@ -1,3 +1,4 @@
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
 /**
  * useCampaigns - 行銷活動管理 composable
@@ -90,11 +91,10 @@ interface CampaignListResponse {
   pagination?: { total: number; page: number; limit: number; totalPages: number }
 }
 
-const inFlightCampaignsMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightSingleCampaignMap = new Map<string, Promise<ApiCampaign | null>>()
 // Bumped by every successful campaign write: a list read started before it must not write its result
 let campaignsGeneration = 0
-let latestCampaignsSeq = 0
 
 /** Same day boundary the backend uses for activeOnly (UTC date) */
 const todayIso = () => toLocalDateString()
@@ -122,8 +122,7 @@ export const useCampaigns = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateCampaignReads = () => {
     campaignsGeneration++
-    latestCampaignsSeq++
-    inFlightCampaignsMap.clear()
+    listRequests.clear()
     inFlightSingleCampaignMap.clear()
     isLoading.value = false
   }
@@ -139,14 +138,8 @@ export const useCampaigns = () => {
     limit?: number
   }, force = false) => {
     const key = JSON.stringify(options || {})
-    if (!force && inFlightCampaignsMap.has(key)) {
-      return inFlightCampaignsMap.get(key)
-    }
-
-    const generation = campaignsGeneration
-    const seq = ++latestCampaignsSeq
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(key, force, async (isCurrent) => {
       const { campaignType, activeOnly, branchId, page = 1, limit = 20 } = options || {}
 
       try {
@@ -159,12 +152,12 @@ export const useCampaigns = () => {
             limit
           }
         }) as unknown as CampaignListResponse
-        if (generation !== campaignsGeneration || seq !== latestCampaignsSeq) return // stale
+        if (!isCurrent()) return // stale
 
         campaigns.value = response.data || []
         totalCount.value = Number(response.pagination?.total ?? campaigns.value.length)
       } catch (error) {
-        if (generation !== campaignsGeneration || seq !== latestCampaignsSeq) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'useCampaigns.fetchCampaigns',
           customMessage: apiErrorMessage(error, '取得活動列表失敗')
@@ -172,17 +165,9 @@ export const useCampaigns = () => {
         campaigns.value = []
         totalCount.value = 0
       } finally {
-        if (inFlightCampaignsMap.get(key) === promise) {
-          inFlightCampaignsMap.delete(key)
-        }
-        if (generation === campaignsGeneration && seq === latestCampaignsSeq) {
-          isLoading.value = false
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightCampaignsMap.set(key, promise)
-    return promise
+    })
   }
 
   /**

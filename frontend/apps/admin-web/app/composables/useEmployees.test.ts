@@ -46,6 +46,17 @@ describe('useEmployees', () => {
   })
 
   describe('fetchEmployees', () => {
+    it('keeps the selected page when returning to a pending request', async () => {
+      mockFetchInstance.apiFetch
+        .mockResolvedValueOnce({ data: [makeEmployee()], meta: { total: 21 } })
+        .mockResolvedValueOnce({ data: [], meta: { total: 0 } })
+      const list = useEmployees()
+      await Promise.all([1, 2, 1].map(page => list.fetchEmployees({ page })))
+      expect(mockFetchInstance.apiFetch).toHaveBeenCalledTimes(2)
+      expect(list.employees.value).toHaveLength(1)
+      expect(list.isLoading.value).toBe(false)
+    })
+
     it('應該讀取後端的 camelCase 員工列表與 meta.total', async () => {
       const rows = [makeEmployee(), makeEmployee({ id: 'e0000000-0000-4000-8000-000000000002', fullName: '李四' })]
       mockFetchInstance.apiFetch.mockResolvedValueOnce({

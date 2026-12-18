@@ -1,3 +1,4 @@
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { toLocalDateString } from '@gym-nexus/shared/utils'
 import { useFetch } from '~/composables/core/useFetch'
 import type { Payment, PaymentMethod, PaymentRecordStatus, PaymentType } from '~/types/schema'
@@ -90,12 +91,11 @@ export const isReceived = (payment: Pick<Payment, 'status'>) => payment.status =
 import { apiErrorMessage } from '~/utils/api-error'
 import { compactQuery as buildQuery } from '~/utils/query'
 
-const inFlightPaymentsMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightSinglePaymentMap = new Map<string, Promise<Payment | null>>()
 const inFlightPaymentStatsMap = new Map<string, Promise<PaymentSummary>>()
 // Bumped by every successful payment write: a list read started before it must not write its result
 let paymentsGeneration = 0
-let latestPaymentsSeq = 0
 
 export const usePayments = () => {
   const { apiFetch } = useFetch()
@@ -108,8 +108,7 @@ export const usePayments = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidatePaymentReads = () => {
     paymentsGeneration++
-    latestPaymentsSeq++
-    inFlightPaymentsMap.clear()
+    listRequests.clear()
     inFlightSinglePaymentMap.clear()
     inFlightPaymentStatsMap.clear()
     isLoading.value = false
@@ -117,26 +116,20 @@ export const usePayments = () => {
 
   const fetchPayments = async (filters: PaymentListFilters = {}, force = false) => {
     const key = JSON.stringify(filters)
-    if (!force && inFlightPaymentsMap.has(key)) {
-      return inFlightPaymentsMap.get(key)
-    }
-
-    const generation = paymentsGeneration
-    const seq = ++latestPaymentsSeq
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return listRequests.run(key, force, async (isCurrent) => {
       const { page = 1, limit = 20, ...rest } = filters
 
       try {
         const response = await apiFetch<ApiPayment[]>('/payments', {
           params: buildQuery({ page, limit, ...rest })
         }) as unknown as PaymentListResponse
-        if (generation !== paymentsGeneration || seq !== latestPaymentsSeq) return // stale
+        if (!isCurrent()) return // stale
 
         payments.value = (response.data || []).map(normalizePayment)
         totalCount.value = toNumber(response.meta?.total)
       } catch (error) {
-        if (generation !== paymentsGeneration || seq !== latestPaymentsSeq) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'usePayments.fetchPayments',
           customMessage: MESSAGES.ERRORS.PAYMENT_FETCH_FAILED
@@ -144,17 +137,9 @@ export const usePayments = () => {
         payments.value = []
         totalCount.value = 0
       } finally {
-        if (inFlightPaymentsMap.get(key) === promise) {
-          inFlightPaymentsMap.delete(key)
-        }
-        if (generation === paymentsGeneration && seq === latestPaymentsSeq) {
-          isLoading.value = false
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightPaymentsMap.set(key, promise)
-    return promise
+    })
   }
 
   const getPayment = async (id: string, force = false) => {
