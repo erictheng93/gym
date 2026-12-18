@@ -16,7 +16,7 @@
         "hono": "^5.0.0",
         "jose": "^6",
         "node-cron": "^4",
-        "nodemailer": "^10.6.5",
+        "nodemailer": "^10.6.7",
         "postgres": "^4",
         "puppeteer-core": "^26",
         "web-push": "^4",
@@ -55,7 +55,7 @@
     "glob": "14.0.6",
     "js-yaml": "^4.3.2",
     "nanoid": "^3.3.18",
-    "nodemailer": "^10.1.4",
+    "nodemailer": "^10.6.7",
     "postcss": "^8.5.23",
     "qs": "^6.16.1",
     "shell-quote": "^1.11.0",
@@ -696,7 +696,7 @@
 
     "node-int64": ["node-int64@0.4.0", "", {}, "sha512-O5lz91xSOeoXP6DulyHfllpq+Eg00MWitZIbtPfoSEvqIHdl5gfcY6hYzDWnj0qD5tz52PI08u9qUvSVeUBeHw=="],
 
-    "nodemailer": ["nodemailer@10.6.5", "", {}, "sha512-1ddDjFAIlMzUZv8U3Sfi8ajJetrJP1GBTDM2b6V6Kz9ootDcuuh/2hH5k59s3W27r6/egwAEU3i8ob9doNiE/g=="],
+    "nodemailer": ["nodemailer@10.6.7", "", {}, "sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ=="],
 
     "normalize-path": ["normalize-path@3.0.0", "", {}, "sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA=="],
 
