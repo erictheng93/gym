@@ -15,7 +15,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (rafId !== null) cancelAnimationFrame(rafId)
+  if (rafId !== null) window.cancelAnimationFrame(rafId)
 })
 </script>
 
