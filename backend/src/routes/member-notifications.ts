@@ -1,4 +1,4 @@
-import { preferencesSchema, memberPreferences, DEFAULT_PREFERENCES, type NotificationPreferences } from '../api-contracts/member-notifications.js';
+import { preferencesSchema, memberPreferences, type NotificationPreferences } from '../api-contracts/member-notifications.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -19,9 +19,9 @@ const app = new Hono<{ Variables: MemberVariables }>();
 // Hoisted Query Projections
 // -----------------------------------------------------------------------------
 
-const MEMBER_TAGS_SELECT = {
+const MEMBER_PREFERENCES_SELECT = {
   id: members.id,
-  tags: members.tags,
+  notificationPreferences: members.notificationPreferences,
 };
 
 const MEMBER_CONTACT_SELECT = {
@@ -97,14 +97,14 @@ const historyQuerySchema = z.object({
 app.get('/preferences', async (c) => {
   const memberInfo = c.get('member')!;
 
-  // Get member with preferences from tags/notes or dedicated column
+  // Get member with preferences from its dedicated column
   const [member] = await db
-    .select(MEMBER_TAGS_SELECT)
+    .select(MEMBER_PREFERENCES_SELECT)
     .from(members)
     .where(and(eq(members.id, memberInfo.id), eq(members.tenantId, memberInfo.tenantId)))
     .limit(1);
 
-  const preferences = memberPreferences(member?.tags);
+  const preferences = memberPreferences(member?.notificationPreferences);
 
   return c.json({
     success: true,
@@ -127,7 +127,7 @@ app.put(
 
     // Get current member data
     const [member] = await db
-      .select(MEMBER_TAGS_SELECT)
+      .select(MEMBER_PREFERENCES_SELECT)
       .from(members)
       .where(and(eq(members.id, memberInfo.id), eq(members.tenantId, memberInfo.tenantId)))
       .limit(1);
@@ -137,27 +137,19 @@ app.put(
     }
 
     // Merge with existing preferences
-    const currentTags = (member?.tags || {}) as { notificationPreferences?: NotificationPreferences };
-    const currentPreferences = currentTags.notificationPreferences || DEFAULT_PREFERENCES;
-
+    const current = memberPreferences(member.notificationPreferences);
     const newPreferences: NotificationPreferences = {
-      channels: { ...DEFAULT_PREFERENCES.channels, ...currentPreferences.channels, ...updates.channels },
-      types: { ...DEFAULT_PREFERENCES.types, ...currentPreferences.types, ...updates.types },
-      quietHours: { ...DEFAULT_PREFERENCES.quietHours, ...currentPreferences.quietHours, ...updates.quietHours },
-      smsFallback: updates.smsFallback ?? currentPreferences.smsFallback ?? DEFAULT_PREFERENCES.smsFallback,
-    };
-
-    // Update member tags with new preferences
-    const newTags = {
-      ...currentTags,
-      notificationPreferences: newPreferences,
+      channels: { ...current.channels, ...updates.channels },
+      types: { ...current.types, ...updates.types },
+      quietHours: { ...current.quietHours, ...updates.quietHours },
+      smsFallback: updates.smsFallback ?? current.smsFallback,
     };
 
     const updatePromises: Promise<unknown>[] = [
       db.transaction(async tx => tx
         .update(members)
         .set({
-          tags: newTags,
+          notificationPreferences: newPreferences,
           updatedAt: new Date(),
         })
         .where(and(eq(members.id, memberInfo.id), eq(members.tenantId, memberInfo.tenantId)))),

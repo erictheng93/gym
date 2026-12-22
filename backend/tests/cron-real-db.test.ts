@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { db, tenants, bookings, classSessions, cronJobSlots, contracts, contractLogs, members, payments, usageRecords, notifications } from '../src/db/index.js';
+import { db, tenants, bookings, classSessions, cronJobSlots, contracts, contractLogs, members, payments, usageRecords, notifications, ptSessions } from '../src/db/index.js';
 import { emailService } from '../src/services/email.js';
 import cron from 'node-cron';
 import * as billing from '../src/cron/billing.js';
@@ -61,7 +61,7 @@ describe('cron jobs against the real database', () => {
         await db.delete(notifications).where(eq(notifications.referenceId, contract.id));
         send.mockClear();
       }
-      await db.update(members).set({ tags: { notificationPreferences: { types: { contract_expiry: false } } } }).where(eq(members.id, member.id));
+      await db.update(members).set({ notificationPreferences: { types: { contract_expiry: false } } }).where(eq(members.id, member.id));
       await db.update(contracts).set({ endDate: addDays(localToday(), 14), salesPersonId: TEST_EMPLOYEE_ID }).where(eq(contracts.id, contract.id));
       await runMemberReminders();
       await runMemberReminders();
@@ -69,7 +69,7 @@ describe('cron jobs against the real database', () => {
       expect(await db.select().from(notifications).where(eq(notifications.referenceId, contract.id)))
         .toMatchObject([{ targetMemberId: null, targetEmployeeId: TEST_EMPLOYEE_ID, branchId: TEST_BRANCH_ID }]);
     } finally {
-      await db.update(members).set({ tags: member.tags }).where(eq(members.id, member.id));
+      await db.update(members).set({ notificationPreferences: null }).where(eq(members.id, member.id));
       await db.update(contracts).set({ salesPersonId: contract.salesPersonId }).where(eq(contracts.id, contract.id));
       send.mockRestore();
       await db.delete(notifications).where(eq(notifications.referenceId, contract.id));
@@ -90,10 +90,10 @@ describe('cron jobs against the real database', () => {
         const [booking] = await db.insert(bookings).values({ sessionId: session.id, memberId: member.id, bookedAt: new Date(Date.now() - 86400_000), bookingStatus: 'CONFIRMED' }).returning();
         try {
           const read = () => db.select().from(notifications).where(eq(notifications.referenceId, booking.id));
-          await db.update(members).set({ tags: { notificationPreferences: { types: { booking_reminder: false } } } }).where(eq(members.id, member.id));
+          await db.update(members).set({ notificationPreferences: { types: { booking_reminder: false } } }).where(eq(members.id, member.id));
           await runMemberReminders();
           expect(await read()).toHaveLength(0);
-          await db.update(members).set({ tags: {} }).where(eq(members.id, member.id));
+          await db.update(members).set({ notificationPreferences: null }).where(eq(members.id, member.id));
           send.mockClear().mockResolvedValueOnce(false);
           await runMemberReminders();
           expect(await read()).toMatchObject([{ notificationType: `booking_reminder_${hours}h`, status: 'pending' }]);
@@ -109,7 +109,7 @@ describe('cron jobs against the real database', () => {
       }
     } finally {
       send.mockRestore();
-      await db.update(members).set({ tags: member.tags }).where(eq(members.id, member.id));
+      await db.update(members).set({ notificationPreferences: null }).where(eq(members.id, member.id));
     }
   });
 
@@ -207,16 +207,18 @@ describe('cron jobs against the real database', () => {
   it('RFM segmentation runs and rewrites changed tags via the batched UPDATE', async () => {
     const [original] = await db.select({ tags: members.tags }).from(members).where(eq(members.id, TEST_MEMBER_ID));
     try {
-      await db.update(members).set({ tags: ['stale-tag'] }).where(eq(members.id, TEST_MEMBER_ID));
+      const preferences = { types: { booking_reminder: false } };
+      await db.update(members).set({ tags: ['stale-tag'], notificationPreferences: preferences }).where(eq(members.id, TEST_MEMBER_ID));
 
       await expect(runRFMSegmentation()).resolves.not.toThrow();
 
-      const [member] = await db.select({ tags: members.tags }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+      const [member] = await db.select({ tags: members.tags, preferences: members.notificationPreferences }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+      expect(member?.preferences).toEqual(preferences); // the member's own settings survive the weekly job
       const tags = member?.tags as string[];
       expect(tags).toContain('stale-tag'); // non-RFM tags are kept
       expect(tags.some(t => t.startsWith('RFM:'))).toBe(true);
     } finally {
-      await db.update(members).set({ tags: original.tags }).where(eq(members.id, TEST_MEMBER_ID));
+      await db.update(members).set({ tags: original.tags, notificationPreferences: null }).where(eq(members.id, TEST_MEMBER_ID));
     }
   });
 
@@ -338,6 +340,57 @@ describe('cron jobs against the real database', () => {
       expect(record).toMatchObject({ dailyRevenue: '1500.00', branchesCount: 1 });
     } finally {
       await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+    }
+  });
+
+  it('reminds booked PT sessions once, and drops the reminder when cancelled, moved or opted out', async () => {
+    const send = vi.spyOn(emailService, 'send').mockResolvedValue(true);
+    const starts = new Date(Date.now() + 2 * 3600_000 - 40 * 60_000);
+    const [session] = await db.insert(ptSessions).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
+      coachId: TEST_EMPLOYEE_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, bookedBy: 'MEMBER',
+      sessionDate: localToday(starts), startTime: starts.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }),
+      endTime: '23:59', createdAt: new Date(Date.now() - 86400_000) }).returning();
+    const read = () => db.select().from(notifications).where(eq(notifications.referenceId, session.id));
+    const setSession = (values: Partial<typeof ptSessions.$inferInsert>) => db.update(ptSessions).set(values).where(eq(ptSessions.id, session.id));
+    try {
+      await db.update(members).set({ notificationPreferences: { types: { booking_reminder: false } } }).where(eq(members.id, TEST_MEMBER_ID));
+      await runMemberReminders();
+      expect(await read()).toHaveLength(0);
+      await db.update(members).set({ notificationPreferences: null }).where(eq(members.id, TEST_MEMBER_ID));
+
+      send.mockResolvedValueOnce(false);
+      await runMemberReminders();
+      expect(await read()).toMatchObject([{ notificationType: 'booking_reminder_2h', referenceType: 'pt_session',
+        targetMemberId: TEST_MEMBER_ID, branchId: null, status: 'pending', expiresAt: expect.any(Date) }]);
+      await runMemberReminders();
+      await runMemberReminders();
+      expect(await read()).toMatchObject([{ status: 'active' }]);
+      expect(send).toHaveBeenCalledTimes(2);
+
+      // A pending reminder must not go out after the session is cancelled or moved
+      const moved = new Date(starts.getTime() + 10 * 60_000);
+      for (const change of [
+        { status: 'CANCELLED' as const },
+        { sessionDate: localToday(moved), startTime: moved.toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }) },
+      ]) {
+        await db.delete(notifications).where(eq(notifications.referenceId, session.id));
+        await setSession({ status: 'BOOKED', sessionDate: session.sessionDate, startTime: session.startTime });
+        send.mockClear().mockResolvedValueOnce(false);
+        await runMemberReminders();
+        const [pending] = await read();
+        expect(pending.status).toBe('pending');
+        await setSession(change);
+        send.mockClear().mockResolvedValue(true);
+        await runMemberReminders();
+        expect((await read()).find(row => row.id === pending.id)).toMatchObject({ status: 'suppressed' });
+        // Only a moved session gets a new reminder, for its new time
+        expect(send).toHaveBeenCalledTimes('status' in change ? 0 : 1);
+      }
+    } finally {
+      send.mockRestore();
+      await db.update(members).set({ notificationPreferences: null }).where(eq(members.id, TEST_MEMBER_ID));
+      await db.delete(notifications).where(eq(notifications.referenceId, session.id));
+      await db.delete(ptSessions).where(eq(ptSessions.id, session.id));
     }
   });
 });
