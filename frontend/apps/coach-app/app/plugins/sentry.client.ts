@@ -1,3 +1,5 @@
+import { scrubSentryUrls } from '@shared/utils/sentryScrub'
+
 /**
  * Sentry Error Monitoring Plugin
  * Client-side only error tracking and performance monitoring
@@ -41,6 +43,7 @@ export default defineNuxtPlugin((nuxtApp) => {
               Sentry.replayIntegration({
                 maskAllText: true,
                 blockAllMedia: true,
+                beforeAddRecordingEvent: scrubSentryUrls,
               }),
             ]
           : []),
@@ -62,28 +65,9 @@ export default defineNuxtPlugin((nuxtApp) => {
           delete event.request.headers['cookie']
         }
 
-        // Scrub sensitive data from breadcrumbs
-        if (event.breadcrumbs) {
-          event.breadcrumbs = event.breadcrumbs.map((breadcrumb) => {
-            if (breadcrumb.category === 'xhr' || breadcrumb.category === 'fetch') {
-              // Remove sensitive URL parameters
-              if (breadcrumb.data?.url) {
-                try {
-                  const url = new URL(breadcrumb.data.url)
-                  url.searchParams.delete('token')
-                  url.searchParams.delete('otp')
-                  breadcrumb.data.url = url.toString()
-                } catch {
-                  // Invalid URL, leave as-is
-                }
-              }
-            }
-            return breadcrumb
-          })
-        }
-
-        return event
+        return scrubSentryUrls(event)
       },
+      beforeSendTransaction: scrubSentryUrls,
 
       // Ignore common non-actionable errors
       ignoreErrors: [

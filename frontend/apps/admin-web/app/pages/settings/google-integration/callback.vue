@@ -62,6 +62,8 @@ onMounted(() => {
     // Parse the URL fragment (Google OAuth 2.0 uses fragment, not query params)
     const hash = window.location.hash.substring(1) // Remove the '#'
     const params = new URLSearchParams(hash)
+    // Session replay records the page address: drop the token before Sentry starts
+    window.history.replaceState(window.history.state, '', window.location.pathname)
 
     const accessToken = params.get('access_token')
     const tokenType = params.get('token_type')
