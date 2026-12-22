@@ -10,7 +10,7 @@ definePageMeta({
 })
 
 const router = useRouter()
-const { workouts, totalWorkouts, isLoading, fetchWorkouts, fetchStats, stats } = useWorkouts()
+const { workouts, totalWorkouts, isLoading, fetchWorkouts, fetchStats, stats, hasMoreWorkouts, isLoadingMore, loadMoreError, loadMoreWorkouts } = useWorkouts()
 
 // Period selection for stats
 const selectedPeriod = ref<'week' | 'month'>('week')
@@ -115,6 +115,10 @@ const navigateToNew = () => {
             @click="navigateToWorkout"
           />
         </div>
+        <p v-if="loadMoreError" class="more-error" role="alert">{{ loadMoreError }}</p>
+        <button v-if="hasMoreWorkouts" type="button" class="btn btn-tinted-gray btn-large btn-block more-btn" :disabled="isLoadingMore" @click="loadMoreWorkouts">
+          {{ isLoadingMore ? '載入中...' : '載入更多' }}
+        </button>
       </section>
     </template>
   </div>
@@ -145,6 +149,8 @@ const navigateToNew = () => {
 .sec-head { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 12px; }
 .sec-head h2 { font-size: var(--fs-title-2); font-weight: 600; }
 .workouts-list { display: flex; flex-direction: column; gap: 12px; }
+.more-error { margin: 12px 0 0; text-align: center; font-size: var(--fs-footnote); color: var(--color-error-ink); }
+.more-btn { margin-top: 12px; }
 /* Desktop: back button above, title left and primary action right on one row */
 @media (min-width: 1024px) {
   .page--mobile { max-width: 1040px; }

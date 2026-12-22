@@ -327,6 +327,34 @@ describe('Member Reviews API', () => {
       expect(response.status).toBe(404);
     });
 
+    it.each([
+      ['an unfinished session', 1, 'SCHEDULED' as const, 'SESSION_NOT_COMPLETED'],
+      ['a session older than 7 days', 9, 'COMPLETED' as const, 'REVIEW_PERIOD_EXPIRED'],
+    ])('should apply the eligibility rules to %s', async (_, daysBack, status, code) => {
+      const session = await createSession(daysBack, '06:15', status);
+      const booking = await createBooking(session.id, TEST_MEMBER_ID, 'ATTENDED');
+      try {
+        const response = await review('/api/member/reviews', memberToken, {
+          method: 'POST', body: JSON.stringify({ bookingId: booking.id, rating: 5 }),
+        });
+        expect(response.status).toBe(400);
+        expect((await response.json()).code).toBe(code);
+      } finally {
+        await db.delete(classReviews).where(eq(classReviews.bookingId, booking.id));
+        await db.delete(bookings).where(eq(bookings.id, booking.id));
+        await db.delete(classSessions).where(eq(classSessions.id, session.id));
+      }
+    });
+
+    it('should reject a fractional rating with 400', async () => {
+      for (const [path, method] of [['/api/member/reviews', 'POST'], [`/api/member/reviews/${MISSING_ID}`, 'PUT']]) {
+        const response = await review(path, memberToken, {
+          method, body: JSON.stringify({ bookingId: attendedBookingId, rating: 4.5 }),
+        });
+        expect(response.status).toBe(400);
+      }
+    });
+
     it('should validate rating range and required fields', async () => {
       const invalidBodies = [
         { bookingId: confirmedBookingId, rating: 0 },
