@@ -227,9 +227,10 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
 });
 
 // Delete membership plan
-app.delete('/:id', requireRole('admin'), async (c) => {
+app.delete('/:id', requireRole('admin', 'manager'), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
+  const scope = await managerBranchFilter(c, membershipPlans.branchId);
 
   // Soft delete atomically
   const [deleted] = await db.transaction(async tx => tx
@@ -238,7 +239,7 @@ app.delete('/:id', requireRole('admin'), async (c) => {
       isActive: false,
       updatedAt: new Date(),
     })
-    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId)))
+    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), scope))
     .returning(MEMBERSHIP_PLAN_ID_RETURNING));
 
   if (!deleted) {

@@ -53,9 +53,13 @@ const selectedPlan = computed(() => plans.value.find(p => p.id === form.plan_id)
 const calculatedEndDate = computed(() => {
   if (!form.start_date || !selectedPlan.value?.durationMonths) return ''
 
-  const start = new Date(form.start_date)
-  start.setUTCMonth(start.getUTCMonth() + selectedPlan.value.durationMonths)
-  return start.toISOString().slice(0, 10)
+  // Clamp to month end like the backend (01-31 + 1 month is 02-28/29, not 03-03)
+  const end = new Date(form.start_date)
+  const day = end.getUTCDate()
+  end.setUTCMonth(end.getUTCMonth() + selectedPlan.value.durationMonths, 1)
+  const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate()
+  end.setUTCDate(Math.min(day, lastDay))
+  return end.toISOString().slice(0, 10)
 })
 
 // 當選擇方案時自動更新金額
