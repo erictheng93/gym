@@ -11,6 +11,9 @@
     "./composables": "./composables/index.ts",
     "./utils": "./utils/index.ts"
   },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
   "peerDependencies": {
     "vue": "^3.5.0"
   }

@@ -2,7 +2,10 @@
   "name": "gym-nexus-frontend",
   "type": "module",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev": "nuxt dev",
     "dev:admin": "bun run --filter admin-web dev",
@@ -39,32 +42,32 @@
     "@eslint/js": "^10",
     "@lhci/cli": "^0.16.0",
     "@nuxt/eslint": "^1.12.1",
-    "@playwright/test": "^1.66.0",
-    "@types/node": "^26.6.11",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vite-pwa/nuxt": "^2.0.5",
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/ui": "^5.1.2",
-    "@vue/compiler-dom": "^3.5.47",
-    "@vue/server-renderer": "^3.5.47",
+    "@vue/compiler-dom": "^3.5.48",
+    "@vue/server-renderer": "^3.5.48",
     "@vue/test-utils": "^2.4.6",
     "dotenv": "^18.0.10",
     "eslint": "^10",
-    "eslint-plugin-vue": "^10.13.0",
+    "eslint-plugin-vue": "^10.14.0",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "husky": "^9.1.7",
-    "lint-staged": "^17.7.0",
+    "lint-staged": "^17.7.1",
     "nuxt": "^4.7.1",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.1",
     "sharp": "^0.35.6",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2",
     "vue-eslint-parser": "^10.5.1",
-    "vue-tsc": "^3.4.1",
-    "wrangler": "^4.172.1"
+    "vue-tsc": "^3.4.4",
+    "wrangler": "^4.177.0"
   },
   "lint-staged": {
     "**/*.{ts,tsx,vue}": [
@@ -72,7 +75,7 @@
     ]
   },
   "dependencies": {
-    "vue": "^3.5.47",
+    "vue": "^3.5.48",
     "zod": "^4.6.7"
   },
   "overrides": {
