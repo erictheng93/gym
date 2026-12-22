@@ -148,11 +148,17 @@ services:
       # Payment Gateways
       STRIPE_SECRET_KEY: "${STRIPE_SECRET_KEY:-}"
       STRIPE_WEBHOOK_SECRET: "${STRIPE_WEBHOOK_SECRET:-}"
+      STRIPE_PUBLISHABLE_KEY: "${STRIPE_PUBLISHABLE_KEY:-}"
       ECPAY_MERCHANT_ID: "${ECPAY_MERCHANT_ID:-}"
       ECPAY_HASH_KEY: "${ECPAY_HASH_KEY:-}"
       ECPAY_HASH_IV: "${ECPAY_HASH_IV:-}"
+      # Empty keeps the production gateway URLs built into services/payment.ts
+      ECPAY_API_URL: "${ECPAY_API_URL:-}"
       LINEPAY_CHANNEL_ID: "${LINEPAY_CHANNEL_ID:-}"
       LINEPAY_CHANNEL_SECRET: "${LINEPAY_CHANNEL_SECRET:-}"
+      LINEPAY_API_URL: "${LINEPAY_API_URL:-}"
+      # Origin the LINE Pay confirm redirect sends the browser back to
+      FRONTEND_URL: "${FRONTEND_URL:-}"
 
       # File Storage (Cloudflare R2) — names read by services/files.ts; legacy S3_* keys still accepted
       R2_ACCOUNT_ID: "${R2_ACCOUNT_ID:-}"
@@ -167,6 +173,9 @@ services:
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
       LINE_CHANNEL_ID: "${LINE_CHANNEL_ID:-}"
       LINE_CHANNEL_SECRET: "${LINE_CHANNEL_SECRET:-}"
+
+      # PDF rendering; empty keeps the default of 1
+      PDF_MAX_CONCURRENCY: "${PDF_MAX_CONCURRENCY:-}"
 
       # Cron Jobs
       ENABLE_CRON: "${ENABLE_CRON:-true}"

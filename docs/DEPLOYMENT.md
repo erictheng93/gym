@@ -131,10 +131,11 @@ curl https://api.example.com/health
    - **Project name:** `gym-admin`
    - **Production branch:** `main`
    - **Build command:** `cd frontend && bun install --frozen-lockfile && bun run build:admin`
-   - **Build output directory:** `frontend/apps/admin-web/.output/public`
+   - **Build output directory:** `frontend/apps/admin-web/dist`
 5. **Environment variables:**
    ```
    API_BASE_URL = https://api.example.com
+   TENANT_SLUG = <場館的 tenants.slug>
    NODE_ENV = production
    ```
 6. **Custom domain:** `admin.example.com`
@@ -144,7 +145,7 @@ curl https://api.example.com/health
 重複上述步驟，但設定：
 - **Project name:** `gym-member`
 - **Build command:** `cd frontend && bun install --frozen-lockfile && bun run build:member`
-- **Build output directory:** `frontend/apps/member-app/.output/public`
+- **Build output directory:** `frontend/apps/member-app/dist`
 - **Custom domain:** `app.example.com`
 
 #### Coach App
@@ -152,7 +153,7 @@ curl https://api.example.com/health
 重複上述步驟，但設定：
 - **Project name:** `gym-coach`
 - **Build command:** `cd frontend && bun install --frozen-lockfile && bun run build:coach`
-- **Build output directory:** `frontend/apps/coach-app/.output/public`
+- **Build output directory:** `frontend/apps/coach-app/dist`
 - **Custom domain:** `coach.example.com`
 
 ### 方法 B: 透過 CLI
@@ -169,19 +170,19 @@ cd frontend
 bun install --frozen-lockfile
 bun run build:admin
 cd apps/admin-web
-bunx wrangler pages deploy .output/public --project-name=gym-admin
+bunx wrangler pages deploy dist --project-name=gym-admin
 
 # 建構並部署 Member App
 cd ../..
 bun run build:member
 cd apps/member-app
-bunx wrangler pages deploy .output/public --project-name=gym-member
+bunx wrangler pages deploy dist --project-name=gym-member
 
 # 建構並部署 Coach App
 cd ../..
 bun run build:coach
 cd apps/coach-app
-bunx wrangler pages deploy .output/public --project-name=gym-coach
+bunx wrangler pages deploy dist --project-name=gym-coach
 ```
 
 ---
@@ -236,7 +237,15 @@ MEMBER_APP_URL=https://app.example.com
 | Variable | Value |
 |----------|-------|
 | `API_BASE_URL` | `https://api.example.com` |
+| `TENANT_SLUG` | 場館的 `tenants.slug`（三個 App 都要設定） |
 | `NODE_ENV` | `production` |
+
+`TENANT_SLUG` 在建構時讀入（用 CLI 部署時，建構前先 `export TENANT_SLUG=<gym-slug>`）。未設定時：
+
+- 三個 App 的品牌設定（名稱、配色）都改抓 slug 為 `gym-nexus` 的場館。
+- Coach App 以 `gym-nexus` 作為登入場館，其他場館的教練無法登入。
+- Admin Web 與 Member App 登入不限定場館：同一 Email／手機存在多個場館時，登入可能被要求指定場館或遭拒絕。
+- Member App 的社群登入（Google、LINE、Apple）不會帶場館代號。
 
 ---
 
@@ -267,8 +276,8 @@ docker compose exec database pg_dump -U gym_nexus gym_nexus > backup.sql
 # 手動重新部署 (Cloudflare Dashboard)
 # 或觸發 Git push 自動部署
 
-# CLI 部署
-bun run build:admin && cd apps/admin-web && bunx wrangler pages deploy .output/public
+# CLI 部署（在 frontend/ 執行）
+bun run build:admin && cd apps/admin-web && bunx wrangler pages deploy dist --project-name=gym-admin
 ```
 
 ---
