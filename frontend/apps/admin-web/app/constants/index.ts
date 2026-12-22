@@ -135,6 +135,7 @@ export const LABELS = {
     TRANSFER: '轉讓',
     CANCEL: '終止',
     RENEWAL: '續約',
+    REVERT: '還原操作',
     CLASS_USED: '扣堂',
   },
   // Transfer

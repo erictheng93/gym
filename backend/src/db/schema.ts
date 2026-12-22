@@ -41,7 +41,7 @@ export const PAYMENT_TYPE = ['INCOME', 'REFUND'] as const;
 export const PAYMENT_RECORD_STATUS = ['PENDING', 'COMPLETED', 'FAILED', 'VOIDED'] as const;
 export const LEAVE_TYPE = ['ANNUAL', 'SICK', 'PERSONAL', 'MATERNITY', 'BEREAVEMENT', 'OTHER'] as const;
 export const LEAVE_STATUS = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const;
-export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'CLASS_REFUND', 'EXPIRE', 'RENEWAL'] as const;
+export const LOG_TYPE = ['PAUSE', 'RESUME', 'EXTEND', 'TRANSFER', 'CANCEL', 'CLASS_USED', 'CLASS_REFUND', 'EXPIRE', 'RENEWAL', 'REVERT'] as const;
 export const TENANT_STATUS = ['trial', 'active', 'suspended', 'cancelled'] as const;
 export const TENANT_PLAN = ['starter', 'professional', 'enterprise', 'custom'] as const;
 export const BILLING_CYCLE = ['monthly', 'yearly'] as const;
@@ -311,7 +311,7 @@ export const payments = pgTable('payments', {
   commissionEmployeeId: uuid('commission_employee_id'),
   commissionPeriod: varchar('commission_period', { length: 7 }),
   // Completed refunds: who loses commission for the receipts refunded (decision 83), set by capture_commission
-  commissionClawback: jsonb('commission_clawback').$type<{ income_id: string; employee_id: string | null; period: string | null; amount: number; income_date: string }[]>(),
+  commissionClawback: jsonb('commission_clawback').$type<{ income_id: string; employee_id: string | null; period: string | null; amount: number; income_date: string; returned_period?: string; returned_at?: string }[]>(),
   paymentDate: timestamp('payment_date', { withTimezone: true }).defaultNow().notNull(),
   type: varchar('type', { length: 20 }).notNull().default('INCOME').$type<typeof PAYMENT_TYPE[number]>(),
   status: varchar('status', { length: 20 }).notNull().default('COMPLETED').$type<typeof PAYMENT_RECORD_STATUS[number]>(),

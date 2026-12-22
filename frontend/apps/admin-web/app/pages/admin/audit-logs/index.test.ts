@@ -3,32 +3,33 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import Page from './index.vue'
 
-const row = { operationId: 'first', at: '2026-12-10T02:00:00Z', actor: { type: 'staff', name: '小王' }, summary: '修改 會員', reverted: false }
+const row = { operationId: 'first', at: '2026-12-10T02:00:00Z', actor: { type: 'staff', name: '小王' }, counts: [{ type: 'members', action: 'update', count: 1 }], subject: '陳大華', reverted: false }
 const change = { id: 'c', resourceType: 'members', action: 'update', resourceId: 'm', oldValues: { phone: '0911' }, newValues: { phone: '0922' }, redacted: [] }
-const detail = { operation: row, changes: [change], revert: { mode: 'generic', revertible: true, reason: null } }
+const detail = { operation: row, changes: [change], revert: { mode: 'generic', revertible: true, reason: null, effects: [], conflicts: [] } }
 const fetcher = vi.fn()
 beforeEach(() => {
   fetcher.mockReset().mockResolvedValueOnce({ data: [structuredClone(row)], nextCursor: 'next' })
   vi.stubGlobal('definePageMeta', vi.fn())
   vi.stubGlobal('useRuntimeConfig', () => ({public: {apiBaseUrl: '/backend'}}))
   vi.stubGlobal('$fetch', fetcher)
-  vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
+  vi.stubGlobal('useBranches', () => ({ branches: ref([{ id: 'b1', name: '台北店' }]), fetchBranches: vi.fn() }))
+  vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: async () => [{ id: 'e1', fullName: '小王' }] }))
 })
 const modal = defineComponent({props:{modelValue:Boolean,title:String},template:'<section v-if="modelValue" role="dialog"><slot/><slot name="footer"/></section>'})
 async function page() {
-  const w = mount(Page, {global:{stubs:{AppModal: modal, PageContainer:{template:'<main><slot/></main>'}, PageHeader:true}}})
+  const w = mount(Page, {global:{stubs:{AppModal: modal, PageHeader:true}}})
   await flushPromises()
   return w
 }
 it('pages, previews the inverse, preserves conflicts and marks the successful operation', async () => {
   const w = await page()
   const button = (label: string) => w.findAll('button').find(b=>b.text().includes(label))!
-  fetcher.mockResolvedValueOnce({data:[{...row, operationId:'second',summary:'新增 名單'}],nextCursor:null})
+  fetcher.mockResolvedValueOnce({data:[{...row, operationId:'second',counts:[{type:'leads',action:'create',count:2}]}],nextCursor:null})
   await button('載入更多').trigger('click'); await flushPromises()
-  expect(w.text()).toContain('新增 名單')
+  expect(w.text()).toContain('新增名單 ×2')
   expect(fetcher.mock.calls[1]![1].query.cursor).toBe('next')
   fetcher.mockResolvedValueOnce(structuredClone(detail))
-  await button(row.summary).trigger('click'); await flushPromises()
+  await button(row.subject).trigger('click'); await flushPromises()
   await button('還原此操作').trigger('click')
   const preview = w.findAll('[role=dialog]').at(-1)!
   expect(preview.text()).toContain('還原會直接寫回原本的值，不會重新檢查業務規則。')
@@ -55,23 +56,25 @@ it('pages, previews the inverse, preserves conflicts and marks the successful op
 it('shows class changes and the reason in place of a revert button', async () => {
   const w = await page()
   const reason = '課堂請從編輯畫面修改，以便檢查預約與名額'
-  fetcher.mockResolvedValueOnce({...detail,revert:{mode:null,revertible:false,reason}})
-  await w.findAll('button').find(b=>b.text().includes(row.summary))!.trigger('click'); await flushPromises()
+  fetcher.mockResolvedValueOnce({...detail,revert:{mode:null,revertible:false,reason,effects:[],conflicts:[{resourceType:'bookings',resourceId:null,fields:[]},{resourceType:'members',resourceId:'m',fields:['phone']}]}})
+  await w.findAll('button').find(b=>b.text().includes(row.subject))!.trigger('click'); await flushPromises()
   expect(w.text()).toContain(reason)
+  expect(w.get('.refusal ul').text()).toMatch(/預約.*會員：電話/s)
   expect(w.text()).toContain('0922')
   expect(w.text()).not.toContain('還原此操作')
 })
 
 it.each([
-  ['void_payment', 'payments', 'create', { amount: '1250.00', payment_date: '2026-12-09' }, ['1250.00', '2026-12-09', '合約將回到未付／部分付款']],
-  ['resume_contract', 'contracts', 'update', {status: 'PAUSED'}, ['暫停中 → 啟用', '不是撤銷暫停', '確認提前恢復']],
-  ['generic', 'leads', 'delete', null, ['重新建立', '0911']]
-] as const)('previews %s for %s before sending', async (mode, resourceType, action, newValues, expected) => {
+  ['flow', 'contracts', 'update', { status: 'CANCELLED' }, ['合約恢復為啟用中', '1 筆預約不會自動恢復']],
+  ['generic', 'leads', 'delete', null, ['重新建立', '0911', '還原後的值']],
+  ['generic', 'leads', 'create', { phone: '0922' }, ['刪除', '0922', '目前的值']]
+] as const)('previews a %s revert of %s %s before sending', async (mode, resourceType, action, newValues, expected) => {
   const w = await page()
-  fetcher.mockResolvedValueOnce({...detail, changes:[{...change,resourceType,action,newValues}], revert:{mode,revertible:true,reason:null}})
+  const effects = mode === 'flow' ? [...expected] : []
+  fetcher.mockResolvedValueOnce({...detail, changes:[{...change,resourceType,action,newValues}], revert:{mode,revertible:true,reason:null,effects,conflicts:[]}})
   const click = (label: string) => w.findAll('button').find(b => b.text().includes(label))!.trigger('click')
-  await click(row.summary); await flushPromises()
-  await click(mode === 'resume_contract' ? '提前恢復合約' : '還原此操作')
+  await click(row.subject); await flushPromises()
+  await click('還原此操作')
   const preview = w.findAll('[role=dialog]').at(-1)!.text()
   for (const label of expected) expect(preview).toContain(label)
   expect(preview.includes('不會重新檢查業務規則')).toBe(mode === 'generic')
@@ -80,11 +83,13 @@ it.each([
 
 it('starts a new query without the old cursor when filters are applied', async () => {
   const w = await page()
-  await w.get('select').setValue('coach')
+  const selects = w.findAll('select')
+  await selects[0]!.setValue('e1')
+  await selects[1]!.setValue('coach')
   fetcher.mockResolvedValueOnce({data:[],nextCursor:null})
   await w.get('form').trigger('submit'); await flushPromises()
   const query = fetcher.mock.lastCall?.[1].query
-  expect(query).toMatchObject({actorType:'coach',from:expect.any(String),to:expect.any(String)})
+  expect(query).toMatchObject({actorType:'coach',employeeId:'e1',from:expect.any(String),to:expect.any(String)})
   expect(query).not.toHaveProperty('cursor')
   expect(w.text()).toContain('沒有符合條件的操作紀錄')
 })
@@ -92,7 +97,7 @@ it('starts a new query without the old cursor when filters are applied', async (
 it('previews successive changes to the same field in undo order', async () => {
   const w = await page()
   fetcher.mockResolvedValueOnce({...detail,changes:[change,{...change,id:'later',oldValues:{phone:'0922'},newValues:{phone:'0933'}}]})
-  await w.findAll('button').find(b=>b.text().includes(row.summary))!.trigger('click'); await flushPromises()
+  await w.findAll('button').find(b=>b.text().includes(row.subject))!.trigger('click'); await flushPromises()
   await w.findAll('button').find(b=>b.text().includes('還原此操作'))!.trigger('click')
   expect(w.findAll('[role=dialog]').at(-1)!.text()).toMatch(/0933.*0922.*0922.*0911/s)
 })
@@ -105,15 +110,35 @@ it('filters by the selected actor and resource without copying identifiers', asy
   fetcher.mockResolvedValueOnce(result)
   await w.get('button[aria-label^="篩選操作人"]').trigger('click')
   await flushPromises()
-  expect(fetcher.mock.lastCall?.[1].query).toMatchObject({ userId: 'staff-id', actorType: 'staff' })
+  expect(fetcher.mock.lastCall?.[1].query).toMatchObject({ userId: 'staff-id' })
   expect(w.find('[role=dialog]').exists()).toBe(false)
   fetcher.mockResolvedValueOnce(structuredClone(detail))
-  await w.findAll('button').find(b => b.text() === row.summary)!.trigger('click')
+  await w.findAll('button').find(b => b.text().includes(row.subject))!.trigger('click')
   await flushPromises()
   fetcher.mockResolvedValueOnce({ data: [], nextCursor: null })
-  await w.findAll('button').find(b => b.text().includes('篩選此筆資料'))!.trigger('click')
+  await w.findAll('button').find(b => b.text().includes('查看此筆資料的所有紀錄'))!.trigger('click')
   await flushPromises()
-  expect(fetcher.mock.lastCall?.[1].query).toMatchObject({ resourceType: 'members', resourceId: 'm', userId: 'staff-id' })
+  expect(fetcher.mock.lastCall?.[1].query).toMatchObject({ resourceType: 'members', resourceId: 'm' })
+  expect(fetcher.mock.lastCall?.[1].query).not.toHaveProperty('userId')
   expect(fetcher.mock.lastCall?.[1].query).not.toHaveProperty('cursor')
   expect(w.find('[role=dialog]').exists()).toBe(false)
+  const chip = w.findAll('button').find(b => b.text().includes('資料：會員 陳大華'))!
+  fetcher.mockResolvedValueOnce({ data: [], nextCursor: null })
+  await chip.trigger('click')
+  await flushPromises()
+  expect(fetcher.mock.lastCall?.[1].query).not.toHaveProperty('resourceId')
+})
+
+it('shows why an operation was reverted and moves between the two records', async () => {
+  const w = await page()
+  const undo = { ...row, operationId: 'undo', revertsOperationId: 'first', reason: '訂正電話' }
+  const branchChange = { ...change, oldValues: { branch_id: 'b1' }, newValues: { branch_id: 'gone' } }
+  fetcher.mockResolvedValueOnce({ operation: { ...row, reverted: true, revertedBy: 'undo' }, changes: [branchChange], revert: { mode: null, revertible: false, reason: '這次操作已被還原', effects: [], conflicts: [] } })
+  await w.findAll('button').find(b => b.text().includes(row.subject))!.trigger('click'); await flushPromises()
+  expect(w.get('[role=dialog]').text()).toMatch(/台北店.*gone/s)
+  fetcher.mockResolvedValueOnce({ operation: undo, changes: [change], revert: { mode: null, revertible: false, reason: '還原操作無法再次還原', effects: [], conflicts: [] } })
+  await w.findAll('button').find(b => b.text() === '查看還原紀錄')!.trigger('click'); await flushPromises()
+  expect(fetcher.mock.lastCall?.[0]).toBe('/operations/undo')
+  expect(w.get('[role=dialog]').text()).toContain('還原原因：訂正電話')
+  expect(w.findAll('button').some(b => b.text() === '查看被還原的操作')).toBe(true)
 })

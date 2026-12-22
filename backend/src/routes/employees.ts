@@ -3,6 +3,7 @@ import { lastManagerError, lockTenantAccounts, outranksActor } from '../services
 import { HR_READ_ROLES, payrollScope, salaryLevelCap } from '../services/salary-visibility.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
+import type { DbTransaction } from '../services/contract-payment.js';
 import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -50,15 +51,17 @@ function resignDateError(date: string | null | undefined, hireDate: string | nul
   return null;
 }
 
-async function getTenantTitle(id: string, tenantId: string) {
-  const [title] = await db.select({ level: jobTitles.level }).from(jobTitles)
+type Executor = typeof db | DbTransaction;
+
+async function getTenantTitle(id: string, tenantId: string, exec: Executor = db) {
+  const [title] = await exec.select({ level: jobTitles.level }).from(jobTitles)
     .where(and(eq(jobTitles.id, id), eq(jobTitles.tenantId, tenantId))).limit(1);
   return title;
 }
 
-async function getEmployeeLevel(employeeId: string | null, tenantId: string) {
+async function getEmployeeLevel(employeeId: string | null, tenantId: string, exec: Executor = db) {
   if (!employeeId) return null;
-  const [title] = await db.select({ level: jobTitles.level }).from(employees)
+  const [title] = await exec.select({ level: jobTitles.level }).from(employees)
     .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
     .where(and(eq(employees.id, employeeId), eq(jobTitles.tenantId, tenantId)));
   return title?.level;
@@ -154,6 +157,78 @@ const EMPLOYEE_RESIGNED_RETURNING = {
   userId: employees.userId,
   resignDate: employees.resignDate,
 };
+
+/** The rules of editing an employee: why `user` may not send `data`, or the row's current employment dates. */
+export async function employeeUpdateError(exec: Executor, { user, tenantId, branchIds }:
+  { user: NonNullable<AuthVariables['user']>; tenantId: string; branchIds: string[] }, id: string,
+  data: z.infer<typeof updateEmployeeSchema>) {
+  // Permission overrides grant UI capabilities: admins only. Managers may reassign titles (decision 43).
+  if ((data.customPermissions !== undefined && !PERMISSION_ADMIN_ROLES.includes(user.role))
+    || (data.jobTitleId !== undefined && ![...PERMISSION_ADMIN_ROLES, 'manager'].includes(user.role))) {
+    return { error: '權限不足', status: 403 as const };
+  }
+  if (data.basicSalary !== undefined && !['super_admin', 'admin', 'hr', 'manager'].includes(user.role)) return { error: '權限不足', status: 403 as const };
+  // Nobody raises their own salary, job title or permissions.
+  if (id === user.employeeId && data.status !== undefined && data.status !== 'ACTIVE') {
+    return { error: '不可變更自己的在職狀態', status: 403 as const };
+  }
+  if (id === user.employeeId && SELF_LOCKED_FIELDS.some((f) => data[f] !== undefined)) {
+    return { error: '不可修改自己的薪資、職稱或權限', status: 403 as const };
+  }
+
+  if (branchIds.length === 0) {
+    return { error: '無權限修改此員工', status: 403 as const };
+  }
+
+  if (data.branchId && !branchIds.includes(data.branchId)) {
+    return { invalidBranch: true as const };
+  }
+
+  if (data.jobTitleId) {
+    const title = await getTenantTitle(data.jobTitleId, tenantId, exec);
+    if (!title) return { error: '無效的職稱', status: 400 as const };
+    // Same rule as creating an employee: only a lower title that grants nothing the actor lacks.
+    if (!PERMISSION_ADMIN_ROLES.includes(user.role)) {
+      const actorLevel = await getEmployeeLevel(user.employeeId, tenantId, exec);
+      if (title.level == null || actorLevel == null || actorLevel <= title.level) {
+        return { error: '只能建立較低職級的員工', status: 403 as const };
+      }
+      if (await outranksActor(exec, user, tenantId, { jobTitleId: data.jobTitleId })) {
+        return { error: '不可指派權限高於自己的職稱', status: 403 as const };
+      }
+    }
+  }
+
+  if (!PERMISSION_ADMIN_ROLES.includes(user.role) && id !== user.employeeId) {
+    const protectedRoles: (typeof users.$inferSelect.role)[] = ['super_admin', 'admin', 'manager', 'hr'];
+    if (user.role !== 'manager') protectedRoles.push('vice_manager');
+    const [target] = await exec.select({ level: jobTitles.level, protectedUser: users.id }).from(employees)
+      .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+      .leftJoin(users, and(or(eq(users.id, employees.userId), eq(users.employeeId, employees.id)), inArray(users.role, protectedRoles)))
+      .where(and(eq(employees.id, id), inArray(employees.branchId, branchIds))).limit(1);
+    if (!target) return { error: '員工不存在', status: 404 as const };
+    const actorLevel = await getEmployeeLevel(user.employeeId, tenantId, exec);
+    if (actorLevel == null || target.level == null || target.level >= actorLevel || target.protectedUser) {
+      return { error: '只能修改較低職級的員工', status: 403 as const };
+    }
+  }
+
+  const [current] = await exec.select({ status: employees.status, hireDate: employees.hireDate, resignDate: employees.resignDate })
+    .from(employees).where(and(eq(employees.id, id), inArray(employees.branchId, branchIds))).limit(1);
+  if (!current) return { error: '員工不存在', status: 404 as const };
+  const status = data.status ?? current.status;
+  if (status === 'RESIGNED') {
+    // Resigning needs a date; an already-resigned employee keeps theirs unless corrected
+    const resignDate = data.resignDate ?? (current.status === 'RESIGNED' ? current.resignDate : null);
+    if (data.status !== undefined || data.resignDate !== undefined || data.hireDate) {
+      const error = resignDateError(resignDate, data.hireDate || current.hireDate);
+      if (error) return { error, status: 400 as const };
+    }
+  } else if (data.resignDate) {
+    return { error: '只有離職員工可填寫離職日', status: 400 as const };
+  }
+  return { current, employeeStatus: status };
+}
 
 app.get('/', async (c) => {
   const branchId = c.req.query('branchId');
@@ -335,73 +410,11 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_man
     return c.json({ success: false, error: '員工不存在' }, 404);
   }
 
-  // Permission overrides grant UI capabilities: admins only. Managers may reassign titles (decision 43).
-  if ((data.customPermissions !== undefined && !PERMISSION_ADMIN_ROLES.includes(user.role))
-    || (data.jobTitleId !== undefined && ![...PERMISSION_ADMIN_ROLES, 'manager'].includes(user.role))) {
-    return c.json({ success: false, error: '權限不足' }, 403);
-  }
-  if (data.basicSalary !== undefined && !['super_admin', 'admin', 'hr', 'manager'].includes(user.role)) return c.json({ success: false, error: '權限不足' }, 403);
-  // Nobody raises their own salary, job title or permissions.
-  if (id === user.employeeId && data.status !== undefined && data.status !== 'ACTIVE') {
-    return c.json({ success: false, error: '不可變更自己的在職狀態' }, 403);
-  }
-  if (id === user.employeeId && SELF_LOCKED_FIELDS.some((f) => data[f] !== undefined)) {
-    return c.json({ success: false, error: '不可修改自己的薪資、職稱或權限' }, 403);
-  }
-
   const branchIds = await getStaffBranchIds(c);
-  if (branchIds.length === 0) {
-    return c.json({ success: false, error: '無權限修改此員工' }, 403);
-  }
-
-  if (data.branchId && !branchIds.includes(data.branchId)) {
-    return invalidStaffBranch(c);
-  }
-
-  if (data.jobTitleId) {
-    const tenantId = c.get('tenantId')!;
-    const title = await getTenantTitle(data.jobTitleId, tenantId);
-    if (!title) return c.json({ success: false, error: '無效的職稱' }, 400);
-    // Same rule as creating an employee: only a lower title that grants nothing the actor lacks.
-    if (!PERMISSION_ADMIN_ROLES.includes(user.role)) {
-      const actorLevel = await getEmployeeLevel(user.employeeId, tenantId);
-      if (title.level == null || actorLevel == null || actorLevel <= title.level) {
-        return c.json({ success: false, error: '只能建立較低職級的員工' }, 403);
-      }
-      if (await outranksActor(db, user, tenantId, { jobTitleId: data.jobTitleId })) {
-        return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
-      }
-    }
-  }
-
-  if (!PERMISSION_ADMIN_ROLES.includes(user.role) && id !== user.employeeId) {
-    const protectedRoles: (typeof users.$inferSelect.role)[] = ['super_admin', 'admin', 'manager', 'hr'];
-    if (user.role !== 'manager') protectedRoles.push('vice_manager');
-    const [target] = await db.select({ level: jobTitles.level, protectedUser: users.id }).from(employees)
-      .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
-      .leftJoin(users, and(or(eq(users.id, employees.userId), eq(users.employeeId, employees.id)), inArray(users.role, protectedRoles)))
-      .where(and(eq(employees.id, id), inArray(employees.branchId, branchIds))).limit(1);
-    if (!target) return c.json({ success: false, error: '員工不存在' }, 404);
-    const actorLevel = await getEmployeeLevel(user.employeeId, c.get('tenantId')!);
-    if (actorLevel == null || target.level == null || target.level >= actorLevel || target.protectedUser) {
-      return c.json({ success: false, error: '只能修改較低職級的員工' }, 403);
-    }
-  }
-
-  const [current] = await db.select({ status: employees.status, hireDate: employees.hireDate, resignDate: employees.resignDate })
-    .from(employees).where(and(eq(employees.id, id), inArray(employees.branchId, branchIds))).limit(1);
-  if (!current) return c.json({ success: false, error: '員工不存在' }, 404);
-  const status = data.status ?? current.status;
-  if (status === 'RESIGNED') {
-    // Resigning needs a date; an already-resigned employee keeps theirs unless corrected
-    const resignDate = data.resignDate ?? (current.status === 'RESIGNED' ? current.resignDate : null);
-    if (data.status !== undefined || data.resignDate !== undefined || data.hireDate) {
-      const error = resignDateError(resignDate, data.hireDate || current.hireDate);
-      if (error) return c.json({ success: false, error }, 400);
-    }
-  } else if (data.resignDate) {
-    return c.json({ success: false, error: '只有離職員工可填寫離職日' }, 400);
-  }
+  const checked = await employeeUpdateError(db, { user, tenantId: c.get('tenantId')!, branchIds }, id, data);
+  if ('invalidBranch' in checked) return invalidStaffBranch(c);
+  if (checked.error !== undefined) return c.json({ success: false, error: checked.error }, checked.status);
+  const { current, employeeStatus: status } = checked;
 
   // Build update data, excluding null values for non-nullable fields
   const updateData: Record<string, unknown> = {
