@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
-  db, attendances, auditLogs, contracts, employees, jobTitles, leaveApprovalLogs, leaveBalances, leaveRequests,
+  db, attendances, auditLogs, contractLogs, contracts, employees, jobTitles, leaveApprovalLogs, leaveBalances, leaveRequests,
   makeupApprovalLogs, makeupRequests, payments, performanceReviews, salaryRecords, sessions, users,
 } from '../src/db/index.js';
 import { createStaffSession } from '../src/auth/staff-session.js';
@@ -58,6 +58,7 @@ async function wipe() {
     await db.delete(table).where(inArray(table.employeeId, [staffId, bossId, TEST_EMPLOYEE_ID]));
   }
   await db.delete(payments).where(eq(payments.tenantId, TEST_TENANT_ID));
+  await db.delete(contractLogs).where(eq(contractLogs.contractId, TEST_CONTRACT_ID));
 }
 afterEach(async () => {
   await wipe();
@@ -437,6 +438,107 @@ it('keeps an approval once a voided refund gave its deduction back in a later mo
   const approved = await approve((await slips())[0]!.id);
   await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, refund!.id));
   await refuses(approved.operation, 409, /順延/);
+});
+
+/** Runs the requests at once in a fixed order: each queues behind the row `held` before the next starts. */
+async function queued(held: SQL, ...requests: (() => Promise<Response>)[]) {
+  const running: Promise<Response>[] = [];
+  await db.transaction(async tx => {
+    await tx.execute(held);
+    for (const request of requests) {
+      running.push(request());
+      await vi.waitFor(async () => {
+        const [row] = await db.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_stat_activity
+          where datname=current_database() and cardinality(pg_blocking_pids(pid)) > 0`);
+        expect(row!.waiting).toBe(running.length);
+      }, { timeout: 5000 });
+    }
+  });
+  return Promise.all((await Promise.all(running)).map(async response => [response.status, (await response.json()).error ?? null]));
+}
+const holdSlip = (id: string) => sql`select 1 from salary_records where id=${id} for update`;
+const approval = (id: string) => () => authRequest(`/api/payroll/salary-records/${id}/approve`, { token: admin, method: 'POST', body: '{}' });
+
+it('orders undoing a leave approval against a payroll approval', async () => {
+  const day = last + '-10';
+  for (const undoFirst of [false, true]) {
+    const [request] = await db.insert(leaveRequests).values({ employeeId: staffId, leaveType: 'PERSONAL', startDate: at(day, '00:00'),
+      endDate: at(day, '00:00'), daysRequested: '1', isHalfDay: false, leaveStatus: 'PENDING' }).returning();
+    const { operation } = await act(boss, 'PATCH', '/api/leave_requests/' + request!.id, { action: 'APPROVE' });
+    await generate(last);
+    const [row] = await slips();
+    expect(Number(row!.deductions)).toBeGreaterThan(0);
+    const undo = () => revert(operation, boss);
+    const state = async () => [(await db.select().from(leaveRequests).where(eq(leaveRequests.id, request!.id)))[0]!.leaveStatus, (await slips())[0]!.status];
+    if (undoFirst) {
+      expect(await queued(holdSlip(row!.id), undo, approval(row!.id))).toEqual([[200, null], [409, expect.stringMatching(/事假扣款有變動/)]]);
+      expect(await state()).toEqual(['PENDING', 'PENDING']);
+    } else {
+      expect(await queued(holdSlip(row!.id), approval(row!.id), undo)).toEqual([[200, null], [409, expect.stringMatching(/薪資單已核准/)]]);
+      expect(await state()).toEqual(['APPROVED', 'APPROVED']);
+    }
+    await wipe();
+  }
+});
+
+it('blocks approval of a slip generated while a leave approval is being undone', async () => {
+  const [request] = await db.insert(leaveRequests).values({ employeeId: staffId, leaveType: 'PERSONAL', startDate: at(last + '-10', '00:00'),
+    endDate: at(last + '-10', '00:00'), daysRequested: '1', isHalfDay: false, leaveStatus: 'PENDING' }).returning();
+  const { operation } = await act(boss, 'PATCH', '/api/leave_requests/' + request!.id, { action: 'APPROVE' });
+  // The undo writes its log last, as `boss`: holding that row stops it after its payroll check, with no slip there yet.
+  const [undone, approved] = await queued(sql`select 1 from employees where id=${bossId} for update`, () => revert(operation, boss), async () => {
+    await generate(last);
+    return approval((await slips())[0]!.id)();
+  });
+  expect([undone, approved]).toEqual([[200, null], [409, expect.stringMatching(/事假扣款有變動/)]]);
+});
+
+it('orders undoing a refund against approving the payroll that deducts it', async () => {
+  for (const undoFirst of [false, true]) {
+    await commission();
+    await receipt(last + '-05');
+    await generate(last);
+    expect((await approval((await slips())[0]!.id)()).status).toBe(200);
+    const { operation } = await act(boss, 'POST', '/api/payments', { contractId: TEST_CONTRACT_ID, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID,
+      amount: 1000, paymentType: 'REFUND', paymentMethod: 'CASH' });
+    await generate(month);
+    const current = async () => (await slips()).find(row => row.period === month)!;
+    const { id, commissionCarry } = await current();
+    expect(commissionCarry).toBe('25.00');
+    const undo = () => revert(operation, boss);
+    const refund = async () => (await db.select().from(payments).where(and(eq(payments.tenantId, TEST_TENANT_ID), eq(payments.type, 'REFUND'))))[0]!;
+    if (undoFirst) {
+      // The undo has voided the refund and waits to write its contract log.
+      const [undone, approved] = await queued(sql`select 1 from employees where id=${bossId} for update`, undo, approval(id));
+      expect([undone, approved]).toEqual([[200, null], [409, expect.any(String)]]);
+      expect(await refund()).toMatchObject({ status: 'VOIDED', commissionClawback: [] });
+      await generate(month);
+      expect(await current()).toMatchObject({ status: 'PENDING', commissionCarry: '0.00' });
+    } else {
+      expect(await queued(holdSlip(id), approval(id), undo)).toEqual([[200, null], [200, null]]);
+      // The approved slip keeps its deduction, so the next month gives it back.
+      const next = addMonths(month + '-01', 1).slice(0, 7);
+      expect(await refund()).toMatchObject({ status: 'VOIDED', commissionClawback: [expect.objectContaining({ period: month, returned_period: next })] });
+      expect(await current()).toMatchObject({ status: 'APPROVED', commissionCarry: '25.00' });
+    }
+    await wipe();
+  }
+});
+
+it('orders undoing a payroll approval against marking it paid', async () => {
+  for (const undoFirst of [false, true]) {
+    await generate(last);
+    const [row] = await slips();
+    const { operation } = await approve(row!.id);
+    const undo = () => revert(operation, boss);
+    const pay = () => authRequest(`/api/payroll/salary-records/${row!.id}/pay`, { token: admin, method: 'POST', body: '{}' });
+    const outcomes = await queued(holdSlip(row!.id), ...undoFirst ? [undo, pay] : [pay, undo]);
+    expect(outcomes[0]).toEqual([200, null]);
+    expect(outcomes[1]![0]).toBeGreaterThanOrEqual(400);
+    expect(outcomes[1]![0]).toBeLessThan(500);
+    expect((await slips())[0]!.status).toBe(undoFirst ? 'PENDING' : 'PAID');
+    await wipe();
+  }
 });
 
 // ---------------------------------------------------------------------------

@@ -3,14 +3,18 @@ import { db, employees, salaryRecords } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
 import { addMonths } from '../utils/report-dates.js';
 
-/** First month from `start` to `end` (dates) whose slip is already approved or paid. Locks the slips, so approval waits. */
+/** First month from `start` to `end` (dates) whose slip is already approved or paid. Approval waits until this transaction ends. */
 export async function closedPayrollMonth(tx: DbTransaction, employeeId: string, start: string, end = start) {
   const periods: string[] = [];
   for (let month = start.slice(0, 7); month <= end.slice(0, 7); month = addMonths(month + '-01', 1).slice(0, 7)) periods.push(month);
+  // The lock approval takes, before the slips as it does: a slip generated from now on cannot be approved either.
+  for (const period of periods) await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('payroll'), hashtext(${employeeId} || ${period}))`);
   const slips = await tx.select({ period: salaryRecords.period, status: salaryRecords.status }).from(salaryRecords)
     .where(and(eq(salaryRecords.employeeId, employeeId), inArray(salaryRecords.period, periods))).orderBy(salaryRecords.period).for('update');
   return slips.find(slip => slip.status !== 'PENDING')?.period;
 }
+
+export const closedPayrollError = (period: string) => `${period} 的薪資單已核准或發放，請先還原該月的薪資核准再處理`;
 
 // resign_date when HR filled it in, otherwise the day the status became RESIGNED
 export const resignedOn = sql`coalesce(employees.resign_date, (select (a.created_at at time zone 'Asia/Taipei')::date from audit_logs a

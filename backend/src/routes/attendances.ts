@@ -1,5 +1,7 @@
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
+import { closedPayrollError, closedPayrollMonth } from '../services/payroll-base.js';
+import type { DbTransaction } from '../services/contract-payment.js';
 import { clockIn, clockOut } from '../services/attendance-clock.js';
 import { addDays, addMonths, localToday, timestampInDays } from '../utils/report-dates.js';
 import { Hono } from 'hono';
@@ -127,6 +129,12 @@ async function findTenantAttendance(id: string, branchIds: string[], user?: NonN
     .where(and(eq(attendances.id, id), inArray(employees.branchId, branchIds), user && visibleAttendance(user)))
     .limit(1);
   return record;
+}
+
+/** The approved or paid payroll month a punch belongs to, by the day it started. */
+async function closedMonthOf(tx: DbTransaction, punch: { employeeId: string; checkIn: Date | null; checkOut: Date | null }) {
+  const start = punch.checkIn ?? punch.checkOut;
+  return start ? closedPayrollMonth(tx, punch.employeeId, localToday(start)) : undefined;
 }
 
 app.use('*', authMiddleware, requireAuth, requireTenant);
@@ -364,9 +372,15 @@ app.patch('/:id', zValidator('json', updateSchema), async (c) => {
       : new Date(checkIn.getTime() + data.work_hours! * 3_600_000);
     const duration = (end.getTime() - checkIn.getTime()) / 3_600_000;
     if (duration < 0 || duration > 24) return c.json({ success: false, error: '工時必須介於 0 至 24 小時' }, 400);
-    const [changed] = await db.transaction(async tx => tx.update(attendances).set({ checkOut: end, workHours: duration.toFixed(2) })
-      .where(and(eq(attendances.id, id), sql`date_trunc('milliseconds', ${attendances.checkIn}) = ${checkIn.toISOString()}::timestamptz`,
-        sql`date_trunc('milliseconds', ${attendances.checkOut}) = ${checkOut.toISOString()}::timestamptz`)).returning(ATTENDANCE_ID_SELECT));
+    const { closed, changed } = await db.transaction(async tx => {
+      const closed = await closedMonthOf(tx, existing);
+      if (closed) return { closed };
+      const [changed] = await tx.update(attendances).set({ checkOut: end, workHours: duration.toFixed(2) })
+        .where(and(eq(attendances.id, id), sql`date_trunc('milliseconds', ${attendances.checkIn}) = ${checkIn.toISOString()}::timestamptz`,
+          sql`date_trunc('milliseconds', ${attendances.checkOut}) = ${checkOut.toISOString()}::timestamptz`)).returning(ATTENDANCE_ID_SELECT);
+      return { changed };
+    });
+    if (closed) return c.json({ success: false, error: closedPayrollError(closed) }, 409);
     if (!changed) return c.json({ success: false, error: '考勤記錄已變更' }, 409);
     return c.json({ success: true, data: formatAttendance((await findTenantAttendance(id, branchIds))!) });
   }
@@ -417,7 +431,12 @@ app.delete('/:id', requireRole(...MANAGER_ROLES), async (c) => {
   if (existing.employeeId === c.get('user')!.employeeId) {
     return c.json({ success: false, error: '不可刪除自己的考勤記錄' }, 403);
   }
-  await db.transaction(async tx => tx.delete(attendances).where(eq(attendances.id, id)));
+  const closed = await db.transaction(async tx => {
+    const closed = await closedMonthOf(tx, existing);
+    if (!closed) await tx.delete(attendances).where(eq(attendances.id, id));
+    return closed;
+  });
+  if (closed) return c.json({ success: false, error: closedPayrollError(closed) }, 409);
 
   return c.json({ success: true, message: '考勤記錄已刪除' });
 });

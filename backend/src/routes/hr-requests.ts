@@ -6,7 +6,7 @@ import type { User } from '../auth/staff-session.js';
 import { z } from 'zod';
 import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables, requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
-import { closedPayrollMonth } from '../services/payroll-base.js';
+import { closedPayrollError, closedPayrollMonth } from '../services/payroll-base.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { localToday } from '../utils/report-dates.js';
 
@@ -229,7 +229,7 @@ for (const kind of ['leave', 'makeup'] as const) {
         if (request.state !== 'PENDING' && !cancelApproved) reject(409, '申請已處理');
         if (action === 'APPROVE' || cancelApproved) {
           const closed = await closedPayrollMonth(tx, request.employee_id, request.start_day, request.end_day);
-          if (closed) reject(409, `${closed} 的薪資單已核准或發放，請先還原該月的薪資核准再處理`);
+          if (closed) reject(409, closedPayrollError(closed));
         }
         const next = action === 'APPROVE' ? 'APPROVED' : action === 'CANCEL' ? 'CANCELLED' : 'REJECTED';
         if (kind === 'leave') {
