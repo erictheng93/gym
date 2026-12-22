@@ -1,12 +1,32 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import { fieldLabels } from './audit-labels'
+import { auditValue, fieldLabels, resourceLabels } from './audit-labels'
 
-// Columns of members, contracts and payments in backend/src/db/schema.ts
-const columns = {
-  members: 'id member_code full_name phone normalized_phone email gender birthday id_number address emergency_contact emergency_phone branch_id sales_person_id status join_date tags notes avatar height created_at updated_at tenant_id token_version',
-  contracts: 'id contract_no member_id plan_id branch_id sales_person_id status sign_date start_date original_end_date end_date remaining_counts total_amount paid_amount payment_status digital_signature contract_pdf transferred_from_contract_id terms_accepted notes created_by created_at updated_at tenant_id',
-  payments: 'id contract_id member_id branch_id amount payment_method payment_date type status receipt_no notes created_by created_at tenant_id'
-}
-it.each(Object.entries(columns))('labels every %s field', (_table, keys) => {
-  for (const k of keys.split(' ')) expect(fieldLabels[k]?.trim(), k).toBeTruthy()
+// init.sql is generated from backend/src/db/schema.ts and CI keeps the two equal.
+const root = resolve(__dirname, '../../../../..')
+const sql = readFileSync(resolve(root, 'drizzle/schema/init.sql'), 'utf8')
+const policy = readFileSync(resolve(root, 'backend/src/db/audit-tables.ts'), 'utf8')
+const audited = [...policy.split('AUDITED_TABLES')[1]!.split('\n};')[0]!.matchAll(/^ {2}(\w+):/gm)].map(m => m[1]!)
+
+it('names every audited table and each of its columns', () => {
+  expect(audited.length).toBeGreaterThan(50)
+  for (const table of audited) {
+    expect(resourceLabels[table], table).toBeTruthy()
+    const body = sql.match(new RegExp(`CREATE TABLE "${table}" \\(([\\s\\S]*?)\\n\\);`))![1]!
+    const columns = [...body.matchAll(/^\s+"(\w+)" /gm)].map(m => m[1]!)
+    expect(columns).toContain('id')
+    for (const column of columns) expect(fieldLabels[column], `${table}.${column}`).toBeTruthy()
+  }
+})
+
+it.each([
+  ['members', 'status', 'SUSPENDED', '停權'], ['contracts', 'status', 'PAUSED', '暫停'], ['payments', 'type', 'INCOME', '收款'],
+  ['leads', 'type', 'INCOME', 'INCOME'], ['classes', 'is_active', false, '否'], ['members', 'notes', null, '—'], ['members', 'height', 0, '0'],
+  ['coupons', 'applicable_plans', ['a'], '["a"]'], ['members', 'birthday', '1990-01-01', '1990-01-01']
+])('shows %s.%s %j as %s', (table, field, value, expected) => {
+  expect(auditValue(table, field, value)).toBe(expected)
+})
+it('shows timestamps in Taipei time', () => {
+  expect(auditValue('members', 'created_at', '2026-12-10T18:00:00+00:00')).toContain('2026/12/11')
 })

@@ -134,6 +134,19 @@ BEGIN
       WHERE id=NEW.contract_id AND tenant_id=NEW.tenant_id;
     NEW.commission_period := CASE WHEN NEW.commission_employee_id IS NULL THEN month
       ELSE public.open_commission_period(NEW.commission_employee_id, NEW.tenant_id, greatest(month, window_first)) END;
+  ELSIF TG_OP='UPDATE' AND OLD.status='COMPLETED' AND NEW.status <> 'COMPLETED' AND OLD.type='REFUND' THEN
+    -- A voided refund never happened. Parts already deducted in an approved payroll are given back in the
+    -- next open month (returned_period); the others simply drop out of the open payroll.
+    NEW.commission_clawback := '[]';
+    FOR part IN
+      SELECT x, x->>'period' AS period, CASE WHEN x->>'employee_id' IS NOT NULL
+        THEN public.open_commission_period((x->>'employee_id')::uuid, NEW.tenant_id, x->>'period') END AS open_period
+      FROM jsonb_array_elements(OLD.commission_clawback) x ORDER BY x->>'employee_id', x->>'period'
+    LOOP
+      IF part.open_period <> part.period THEN
+        NEW.commission_clawback := NEW.commission_clawback || (part.x || jsonb_build_object('returned_period', part.open_period, 'returned_at', clock_timestamp()));
+      END IF;
+    END LOOP;
   ELSIF TG_OP='UPDATE' AND OLD.status='COMPLETED' AND NEW.status <> 'COMPLETED' AND OLD.type='INCOME' THEN
     -- Decision 83: a voided receipt already in an approved payroll is clawed back in the next open
     -- month (the row keeps that month); otherwise it simply drops out of the open payroll.

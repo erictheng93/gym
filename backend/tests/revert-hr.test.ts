@@ -1,0 +1,483 @@
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import {
+  db, attendances, auditLogs, contracts, employees, jobTitles, leaveApprovalLogs, leaveBalances, leaveRequests,
+  makeupApprovalLogs, makeupRequests, payments, performanceReviews, salaryRecords, sessions, users,
+} from '../src/db/index.js';
+import { createStaffSession } from '../src/auth/staff-session.js';
+import { generateCoachTokens } from '../src/services/coach-jwt.js';
+import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
+import {
+  authRequest, coachAuthRequest, cleanupTestFixtures, createTestFixtures, getAuthToken,
+  TEST_BRANCH_ID, TEST_CONTRACT_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID,
+} from './helpers.js';
+
+const [staffId, staffUser, bossId, bossUser, managerUser, coachTitle] = Array.from({ length: 6 }, () => randomUUID());
+const today = localToday();
+const month = today.slice(0, 7);
+const last = addMonths(month + '-01', -1).slice(0, 7);
+const first = addMonths(last + '-01', -1).slice(0, 7);
+const before = addMonths(first + '-01', -1).slice(0, 7);
+const at = (day: string, time = '12:00') => new Date(`${day}T${time}:00+08:00`);
+const past = addDays(today, -1);
+const future = addDays(today, 7);
+
+let admin: string; // linked to TEST_EMPLOYEE_ID
+let boss: string; // a second admin
+let manager: string; // store manager, linked to the same employee as `boss`
+let staff: string;
+let coach: string;
+
+beforeAll(async () => {
+  await createTestFixtures();
+  admin = await getAuthToken();
+  await db.insert(jobTitles).values({ id: coachTitle, name: '教練', code: 'COACH', permissionsConfig: {}, tenantId: TEST_TENANT_ID });
+  const person = (id: string, fullName: string, jobTitleId: string) => ({ id, fullName, employeeCode: fullName, branchId: TEST_BRANCH_ID,
+    tenantId: TEST_TENANT_ID, jobTitleId, employmentType: 'FULL_TIME' as const, hireDate: '2020-01-01', basicSalary: '30000' });
+  await db.insert(employees).values([person(staffId, '王小明', TEST_JOB_TITLE_ID), person(bossId, '林主管', TEST_JOB_TITLE_ID)]);
+  await db.insert(users).values([
+    { id: staffUser, email: 'revert-hr-staff@example.test', role: 'staff', tenantId: TEST_TENANT_ID, employeeId: staffId },
+    { id: bossUser, email: 'revert-hr-admin@example.test', role: 'admin', tenantId: TEST_TENANT_ID, employeeId: bossId },
+    { id: managerUser, email: 'revert-hr-manager@example.test', role: 'manager', tenantId: TEST_TENANT_ID, employeeId: bossId },
+  ]);
+  await db.update(employees).set({ userId: staffUser }).where(eq(employees.id, staffId));
+  const login = async (id: string) => (await createStaffSession({ id, tenantId: null })).token;
+  [staff, boss, manager] = await Promise.all([login(staffUser), login(bossUser), login(managerUser)]);
+  coach = generateCoachTokens({ id: staffId, employeeCode: '王小明', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, jobTitle: '教練' }).accessToken;
+});
+
+beforeEach(async () => {
+  await db.insert(leaveBalances).values([past, future].map(day => Number(day.slice(0, 4))).filter((y, i, all) => all.indexOf(y) === i)
+    .map(year => ({ employeeId: staffId, year, leaveType: 'ANNUAL', totalDays: '10' })));
+});
+
+async function wipe() {
+  for (const table of [leaveApprovalLogs, makeupApprovalLogs]) await db.delete(table).where(inArray(table.actionBy, [staffId, bossId, TEST_EMPLOYEE_ID]));
+  for (const table of [leaveRequests, makeupRequests, leaveBalances, attendances, salaryRecords, performanceReviews]) {
+    await db.delete(table).where(inArray(table.employeeId, [staffId, bossId, TEST_EMPLOYEE_ID]));
+  }
+  await db.delete(payments).where(eq(payments.tenantId, TEST_TENANT_ID));
+}
+afterEach(async () => {
+  await wipe();
+  await db.update(contracts).set({ salesPersonId: null }).where(eq(contracts.id, TEST_CONTRACT_ID));
+});
+afterAll(async () => {
+  await db.delete(sessions).where(inArray(sessions.userId, [staffUser, bossUser, managerUser]));
+  await db.update(employees).set({ userId: null }).where(eq(employees.id, staffId));
+  await db.delete(users).where(inArray(users.id, [staffUser, bossUser, managerUser]));
+  await db.delete(employees).where(inArray(employees.id, [staffId, bossId]));
+  await db.delete(jobTitles).where(eq(jobTitles.id, coachTitle));
+  await cleanupTestFixtures();
+});
+
+/** Performs a request and returns the audit operation it produced. */
+async function act(token: string, method: string, path: string, body?: unknown) {
+  const marker = randomUUID();
+  const init = { method, headers: { 'User-Agent': marker }, body: body === undefined ? undefined : JSON.stringify(body) };
+  // A coach title would shut the same employee out of the staff app, so it is worn for the coach request only.
+  const title = (jobTitleId: string) => db.update(employees).set({ jobTitleId }).where(eq(employees.id, staffId));
+  if (token === coach) await title(coachTitle);
+  const response = token === coach ? await coachAuthRequest(path, { ...init, token }) : await authRequest(path, { ...init, token });
+  if (token === coach) await title(TEST_JOB_TITLE_ID);
+  const json = await response.json();
+  expect(response.status, JSON.stringify(json)).toBeLessThan(300);
+  const [log] = await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker)).limit(1);
+  return { operation: log!.operationId!, data: json.data };
+}
+
+const base = '/api/audit-logs/operations/';
+const snapshot = async () => JSON.stringify(await Promise.all([attendances, leaveRequests, leaveBalances, makeupRequests, salaryRecords, performanceReviews]
+  .map(table => db.select().from(table).where(inArray(table.employeeId, [staffId, TEST_EMPLOYEE_ID])).orderBy(asc(table.id)))
+  .concat(db.select().from(payments).where(eq(payments.tenantId, TEST_TENANT_ID)).orderBy(asc(payments.id)) as never)));
+const revert = (operation: string, token: string) =>
+  authRequest(base + operation + '/revert', { token, method: 'POST', body: JSON.stringify({ reason: '誤按' }) });
+async function preview(operation: string, token: string) {
+  const unchanged = await snapshot();
+  const response = await authRequest(base + operation, { token });
+  expect(response.status).toBe(200);
+  expect(await snapshot()).toBe(unchanged);
+  return (await response.json()).revert;
+}
+async function succeeds(operation: string, token = admin) {
+  const detail = await preview(operation, token);
+  expect(detail).toMatchObject({ revertible: true, mode: 'flow', reason: null });
+  expect(detail.effects.length).toBeGreaterThan(0);
+  const response = await revert(operation, token);
+  expect(response.status, await response.clone().text()).toBe(200);
+}
+async function refuses(operation: string, status: number, reason: RegExp, token = admin) {
+  expect(await preview(operation, token)).toMatchObject({ revertible: false, reason: expect.stringMatching(reason) });
+  const unchanged = await snapshot();
+  const response = await revert(operation, token);
+  expect((await response.json()).error).toMatch(reason);
+  expect(response.status).toBe(status);
+  expect(await snapshot()).toBe(unchanged);
+}
+const slip = (period: string, status: 'PENDING' | 'APPROVED' | 'PAID' = 'APPROVED', employeeId = staffId) => db.insert(salaryRecords)
+  .values({ employeeId, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, period, status, baseSalary: '30000', netSalary: '30000' }).returning();
+const unslip = () => db.delete(salaryRecords).where(eq(salaryRecords.employeeId, staffId));
+const punches = () => db.select().from(attendances).where(eq(attendances.employeeId, staffId)).orderBy(asc(attendances.checkIn));
+const punch = (day = past, from = '09:00', to: string | null = '18:00') => db.insert(attendances).values({
+  employeeId: staffId, branchId: TEST_BRANCH_ID, checkIn: at(day, from), checkOut: to ? at(day, to) : null, workHours: to ? '9.00' : null,
+}).returning();
+
+// ---------------------------------------------------------------------------
+// Attendance
+// ---------------------------------------------------------------------------
+
+it('undoes staff and coach clock-in and clock-out', async () => {
+  for (const [token, clockIn, clockOut] of [
+    [staff, (): Promise<{ operation: string }> => act(staff, 'POST', '/api/attendances', { employee_id: staffId }),
+      (id: string) => act(staff, 'PATCH', '/api/attendances/' + id, { check_out: 'now' })],
+    [coach, () => act(coach, 'POST', '/api/coach/attendance/clock-in', {}), () => act(coach, 'POST', '/api/coach/attendance/clock-out', {})],
+  ] as const) {
+    expect(token).toBeTruthy();
+    const entered = await clockIn();
+    const [row] = await punches();
+    const left = await clockOut(row!.id);
+    await refuses(entered.operation, 409, /請先還原下班打卡/);
+    await succeeds(left.operation);
+    expect((await punches())[0]).toMatchObject({ checkOut: null, workHours: null, checkoutIp: null });
+    await succeeds(entered.operation);
+    expect(await punches()).toEqual([]);
+  }
+});
+
+it('refuses to reopen a punch followed by a later one, and to undo in an approved month', async () => {
+  const entered = await act(staff, 'POST', '/api/attendances', { employee_id: staffId });
+  const [row] = await punches();
+  const left = await act(staff, 'PATCH', '/api/attendances/' + row!.id, { check_out: 'now' });
+  const again = await act(staff, 'POST', '/api/attendances', { employee_id: staffId });
+  await refuses(left.operation, 409, /又有新的打卡/);
+  await slip(month);
+  await refuses(again.operation, 409, /薪資單已核准/);
+  await unslip();
+  await slip(month, 'PAID');
+  await refuses(entered.operation, 409, /薪資單已核准|下班打卡/);
+});
+
+it('restores a corrected and a deleted record, with their refusals', async () => {
+  const [row] = await punch();
+  const corrected = await act(admin, 'PATCH', '/api/attendances/' + row!.id, { work_hours: 8 });
+  await db.update(attendances).set({ workHours: '7.00' }).where(eq(attendances.id, row!.id));
+  await refuses(corrected.operation, 409, /變更/);
+  await db.update(attendances).set({ workHours: '8.00' }).where(eq(attendances.id, row!.id));
+  await slip(past.slice(0, 7));
+  await refuses(corrected.operation, 409, /薪資單已核准/);
+  await unslip();
+  await succeeds(corrected.operation, manager);
+  expect((await punches())[0]).toMatchObject({ checkOut: at(past, '18:00'), workHours: '9.00' });
+
+  const removed = await act(admin, 'DELETE', '/api/attendances/' + row!.id);
+  const [other] = await punch(past, '10:00', '11:00');
+  await refuses(removed.operation, 409, /同一時段/);
+  await db.delete(attendances).where(eq(attendances.id, other!.id));
+  await slip(past.slice(0, 7));
+  await refuses(removed.operation, 409, /薪資單已核准/);
+  await unslip();
+  await succeeds(removed.operation);
+  expect(await punches()).toMatchObject([{ id: row!.id, checkIn: at(past, '09:00'), workHours: '9.00' }]);
+});
+
+it('never lets someone undo a change to their own attendance', async () => {
+  const [row] = await punch();
+  const corrected = await act(admin, 'PATCH', '/api/attendances/' + row!.id, { work_hours: 8 });
+  const removed = await act(admin, 'DELETE', '/api/attendances/' + row!.id);
+  await db.update(users).set({ employeeId: staffId }).where(eq(users.id, bossUser));
+  try {
+    await refuses(removed.operation, 403, /自己的考勤/, boss);
+    await refuses(corrected.operation, 409, /已被刪除/, boss);
+  } finally {
+    await db.update(users).set({ employeeId: bossId }).where(eq(users.id, bossUser));
+  }
+  expect((await revert(removed.operation, staff)).status).toBe(403);
+});
+
+// ---------------------------------------------------------------------------
+// Leave
+// ---------------------------------------------------------------------------
+
+const balance = async (day = future) => (await db.select().from(leaveBalances)
+  .where(and(eq(leaveBalances.employeeId, staffId), eq(leaveBalances.year, Number(day.slice(0, 4))))))[0]!;
+const applyLeave = (start = future, end = start) => act(staff, 'POST', '/api/leave_requests',
+  { employee_id: staffId, leave_type: 'ANNUAL', start_date: start, end_date: end });
+const decide = (kind: 'leave' | 'makeup', id: string, action: string, token = admin) =>
+  act(token, 'PATCH', `/api/${kind}_requests/${id}`, { action });
+const leave = async (id: string) => (await db.select().from(leaveRequests).where(eq(leaveRequests.id, id)))[0]!;
+const logs = async (id: string) => (await db.select().from(leaveApprovalLogs).where(eq(leaveApprovalLogs.requestId, id))
+  .orderBy(asc(leaveApprovalLogs.createdAt))).map(row => row.action);
+
+it('withdraws a leave application as cancelled and keeps its history', async () => {
+  const applied = await applyLeave();
+  const id = applied.data.id as string;
+  const approved = await decide('leave', id, 'APPROVE');
+  await refuses(applied.operation, 409, /之後又有異動/);
+  await succeeds(approved.operation);
+  expect(await leave(id)).toMatchObject({ leaveStatus: 'PENDING', approverId: null, approvedAt: null, approvalNotes: null });
+  expect(await balance()).toMatchObject({ pendingDays: '1', usedDays: '0' });
+  await succeeds(applied.operation, manager);
+  expect((await leave(id)).leaveStatus).toBe('CANCELLED');
+  expect(await balance()).toMatchObject({ pendingDays: '0', usedDays: '0' });
+  expect(await logs(id)).toEqual(['SUBMIT', 'APPROVE', 'REVOKE', 'REVOKE']);
+});
+
+it('undoes a rejection and both kinds of cancellation, refusing overlaps and short balances', async () => {
+  const id = (await applyLeave()).data.id as string;
+  const rejected = await decide('leave', id, 'REJECT');
+  const replacement = (await applyLeave()).data.id as string;
+  await refuses(rejected.operation, 409, /其他請假申請/);
+  await decide('leave', replacement, 'CANCEL', staff);
+  await db.update(leaveBalances).set({ totalDays: '0' }).where(eq(leaveBalances.employeeId, staffId));
+  await refuses(rejected.operation, 409, /餘額/);
+  await db.update(leaveBalances).set({ totalDays: '10' }).where(eq(leaveBalances.employeeId, staffId));
+  await succeeds(rejected.operation);
+  expect(await balance()).toMatchObject({ pendingDays: '1', usedDays: '0' });
+
+  const withdrawn = await decide('leave', id, 'CANCEL', staff);
+  await succeeds(withdrawn.operation);
+  expect((await leave(id)).leaveStatus).toBe('PENDING');
+
+  await decide('leave', id, 'APPROVE');
+  const approval = await leave(id);
+  const cancelled = await decide('leave', id, 'CANCEL', staff);
+  await slip(future.slice(0, 7));
+  await refuses(cancelled.operation, 409, /薪資單已核准/);
+  await unslip();
+  await succeeds(cancelled.operation);
+  expect(await leave(id)).toMatchObject({ leaveStatus: 'APPROVED', approverId: approval.approverId, approvedAt: approval.approvedAt });
+  expect(await balance()).toMatchObject({ pendingDays: '0', usedDays: '1' });
+});
+
+it('moves every year of a leave that spans two years and checks each month', async () => {
+  const year = Number(today.slice(0, 4)) + 1;
+  await db.insert(leaveBalances).values([year, year + 1].map(y => ({ employeeId: staffId, year: y, leaveType: 'ANNUAL', totalDays: '10' })))
+    .onConflictDoNothing();
+  const id = (await applyLeave(`${year}-12-31`, `${year + 1}-01-01`)).data.id as string;
+  const approved = await decide('leave', id, 'APPROVE');
+  await slip(`${year + 1}-01`);
+  await refuses(approved.operation, 409, /薪資單已核准/);
+  await unslip();
+  await succeeds(approved.operation);
+  for (const y of [year, year + 1]) expect(await balance(`${y}-01-01`)).toMatchObject({ pendingDays: '1', usedDays: '0' });
+});
+
+it('lets only someone who may review the request undo its review', async () => {
+  const id = (await applyLeave()).data.id as string;
+  const approved = await decide('leave', id, 'APPROVE');
+  // The applicant cannot reach the audit log; a manager of another employee without the branch cannot review.
+  expect((await revert(approved.operation, staff)).status).toBe(403);
+  await db.update(users).set({ employeeId: staffId }).where(eq(users.id, bossUser));
+  try {
+    await refuses(approved.operation, 403, /權限不足/, boss);
+  } finally {
+    await db.update(users).set({ employeeId: bossId }).where(eq(users.id, bossUser));
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Make-up punches
+// ---------------------------------------------------------------------------
+
+const makeupBody = { employee_id: staffId, branch_id: TEST_BRANCH_ID, target_date: past, makeup_type: 'BOTH',
+  requested_check_in: '09:00', requested_check_out: '17:00', reason: '忘記打卡' };
+const makeup = async (id: string) => (await db.select().from(makeupRequests).where(eq(makeupRequests.id, id)))[0]!;
+
+it('withdraws make-up requests from staff and coach, and undoes reject and cancel', async () => {
+  const first_ = await act(staff, 'POST', '/api/makeup_requests', makeupBody);
+  await succeeds(first_.operation);
+  expect((await makeup(first_.data.id)).requestStatus).toBe('CANCELLED');
+
+  const sent = await act(coach, 'POST', '/api/coach/me/makeup_requests', makeupBody);
+  const id = sent.data.id as string;
+  const rejected = await decide('makeup', id, 'REJECT');
+  await refuses(sent.operation, 409, /之後又有異動/);
+  await succeeds(rejected.operation);
+  expect(await makeup(id)).toMatchObject({ requestStatus: 'PENDING', approverId: null, approvedAt: null });
+  const cancelled = await decide('makeup', id, 'CANCEL', staff);
+  await succeeds(cancelled.operation);
+  expect((await makeup(id)).requestStatus).toBe('PENDING');
+  await succeeds(sent.operation);
+  expect((await makeup(id)).requestStatus).toBe('CANCELLED');
+});
+
+it('takes back the attendance an approved make-up created or changed, unless it was edited since', async () => {
+  for (const existing of [false, true]) {
+    await db.delete(attendances).where(eq(attendances.employeeId, staffId));
+    if (existing) await punch(past, '09:00', null);
+    const id = (await act(staff, 'POST', '/api/makeup_requests', makeupBody)).data.id as string;
+    const approved = await decide('makeup', id, 'APPROVE');
+    const [row] = await punches();
+    await db.update(attendances).set({ workHours: '3.00' }).where(eq(attendances.id, row!.id));
+    await refuses(approved.operation, 409, /又被修改/);
+    await db.update(attendances).set({ workHours: '8.00' }).where(eq(attendances.id, row!.id));
+    await slip(past.slice(0, 7));
+    await refuses(approved.operation, 409, /薪資單已核准/);
+    await unslip();
+    await succeeds(approved.operation);
+    expect((await makeup(id)).requestStatus).toBe('PENDING');
+    expect(await punches()).toMatchObject(existing ? [{ checkOut: null, workHours: null }] : []);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Payroll
+// ---------------------------------------------------------------------------
+
+async function commission() {
+  const response = await authRequest('/api/tenant/settings', { token: admin, method: 'PATCH', body: JSON.stringify({ system: { payrollSettings: {
+    commissionPercent: 2.5, commissionStartDate: before + '-01', coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0,
+  } } }) });
+  expect(response.status).toBe(200);
+  await db.update(contracts).set({ salesPersonId: staffId }).where(eq(contracts.id, TEST_CONTRACT_ID));
+}
+const receipt = (day: string, amount = '4000', type: 'INCOME' | 'REFUND' = 'INCOME') => db.insert(payments).values({
+  tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID,
+  paymentMethod: 'CASH', type, amount, paymentDate: at(day),
+}).returning();
+const slips = () => db.select().from(salaryRecords).where(eq(salaryRecords.employeeId, staffId)).orderBy(asc(salaryRecords.period));
+const generate = (period: string) => act(admin, 'POST', '/api/payroll/generate', { period, employee_ids: [staffId] });
+const approve = (id: string) => act(admin, 'POST', `/api/payroll/salary-records/${id}/approve`, {});
+
+it('undoes a generation: removes new slips and restores recalculated ones', async () => {
+  await commission();
+  const created = await generate(last);
+  await receipt(last + '-05');
+  const recalculated = await generate(last);
+  expect((await slips())[0]!.commission).toBe('100.00');
+  await refuses(created.operation, 409, /變更/);
+  await succeeds(recalculated.operation);
+  expect((await slips())[0]!.commission).toBe('0.00');
+
+  const [row] = await slips();
+  await db.update(salaryRecords).set({ status: 'APPROVED' }).where(eq(salaryRecords.id, row!.id));
+  await refuses(created.operation, 409, /整批無法還原/);
+  await db.update(salaryRecords).set({ status: 'PENDING' }).where(eq(salaryRecords.id, row!.id));
+  await succeeds(created.operation);
+  expect(await slips()).toEqual([]);
+});
+
+it('restores a manual edit of a pending slip', async () => {
+  const [row] = await slip(last, 'PENDING');
+  const edited = await act(admin, 'PATCH', '/api/payroll/salary-records/' + row!.id, { bonus: 500, notes: '獎金' });
+  // Salary operations are admin-only: a store manager does not even see them.
+  expect((await revert(edited.operation, manager)).status).toBe(404);
+  await db.update(users).set({ employeeId: staffId }).where(eq(users.id, bossUser));
+  try {
+    await refuses(edited.operation, 403, /自己的薪資/, boss);
+  } finally {
+    await db.update(users).set({ employeeId: bossId }).where(eq(users.id, bossUser));
+  }
+  await db.update(salaryRecords).set({ status: 'APPROVED' }).where(eq(salaryRecords.id, row!.id));
+  await refuses(edited.operation, 409, /已核准/);
+  await db.update(salaryRecords).set({ status: 'PENDING' }).where(eq(salaryRecords.id, row!.id));
+  await succeeds(edited.operation);
+  expect((await slips())[0]).toMatchObject({ bonus: '0.00', netSalary: '30000.00', notes: null, manualFields: null });
+});
+
+it('takes back an approval and the late receipts it pulled in, then a payment mark', async () => {
+  await commission();
+  const [late] = await receipt(before + '-05');
+  await db.update(payments).set({ commissionPeriod: before }).where(eq(payments.id, late!.id));
+  await generate(first);
+  const [row] = await slips();
+  const approved = await approve(row!.id);
+  const period = async () => (await db.select().from(payments).where(eq(payments.id, late!.id)))[0]!.commissionPeriod;
+  expect(await period()).toBe(first);
+  await db.update(users).set({ employeeId: staffId }).where(eq(users.id, bossUser));
+  try {
+    await refuses(approved.operation, 403, /自己的薪資/, boss);
+  } finally {
+    await db.update(users).set({ employeeId: bossId }).where(eq(users.id, bossUser));
+  }
+  const paid = await act(admin, 'POST', `/api/payroll/salary-records/${row!.id}/pay`, {});
+  await refuses(approved.operation, 409, /已發放/);
+  await succeeds(paid.operation);
+  expect((await slips())[0]).toMatchObject({ status: 'APPROVED', paidAt: null, paidBy: null, paidByUserId: null });
+  expect((await revert(paid.operation, admin)).status).toBe(409);
+  await succeeds(approved.operation);
+  expect((await slips())[0]).toMatchObject({ status: 'PENDING', approvedAt: null, approvedBy: null, approvedByUserId: null });
+  expect(await period()).toBe(before);
+});
+
+it('takes back a batch approval entirely or not at all, never before a later approved month', async () => {
+  await generate(first);
+  await generate(last);
+  const [a, b] = await slips();
+  const batch = await act(admin, 'POST', '/api/payroll/batch-approve', { ids: [a!.id, b!.id] });
+  const [later] = await slip(month);
+  await refuses(batch.operation, 409, /較晚/);
+  await db.delete(salaryRecords).where(eq(salaryRecords.id, later!.id));
+  await db.update(salaryRecords).set({ status: 'PAID' }).where(eq(salaryRecords.id, b!.id));
+  await refuses(batch.operation, 409, /已發放/);
+  await db.update(salaryRecords).set({ status: 'APPROVED' }).where(eq(salaryRecords.id, b!.id));
+  await succeeds(batch.operation);
+  expect((await slips()).map(row => row.status)).toEqual(['PENDING', 'PENDING']);
+});
+
+it.each([
+  ['a later receipt is posted past the closed month', async () => { await receipt(last + '-20', '2000'); }],
+  ['a receipt of the month is voided', async (id: string) => { await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, id)); }],
+  ['a refund is clawed back past the closed month', async () => { await receipt(last + '-20', '1000', 'REFUND'); }],
+])('keeps an approval once %s', async (_, move) => {
+  await commission();
+  const [income] = await receipt(last + '-05');
+  await generate(last);
+  const approved = await approve((await slips())[0]!.id);
+  await move(income!.id);
+  await refuses(approved.operation, 409, /順延/);
+});
+
+it('keeps an approval once a voided refund gave its deduction back in a later month', async () => {
+  await commission();
+  await receipt(last + '-05');
+  const [refund] = await receipt(last + '-20', '1000', 'REFUND');
+  await generate(last);
+  const approved = await approve((await slips())[0]!.id);
+  await db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, refund!.id));
+  await refuses(approved.operation, 409, /順延/);
+});
+
+// ---------------------------------------------------------------------------
+// Performance reviews
+// ---------------------------------------------------------------------------
+
+const review = async () => (await db.select().from(performanceReviews).where(eq(performanceReviews.employeeId, staffId)))[0];
+const reviews = '/api/performance/reviews';
+
+it('walks a review back step by step', async () => {
+  const created = await act(boss, 'POST', reviews, { employee_id: staffId, review_period: '2026-Q4', review_type: 'QUARTERLY', score: 80 });
+  const id = created.data.id as string;
+  const edited = await act(boss, 'PATCH', `${reviews}/${id}`, { score: 90 });
+  const submitted = await act(boss, 'POST', `${reviews}/${id}/submit`);
+  await refuses(edited.operation, 409, /已送出/);
+  // Decision 63: the writer neither decides nor takes a decision step back.
+  await refuses(submitted.operation, 403, /自己撰寫/, boss);
+  expect((await revert(submitted.operation, manager)).status).toBe(404);
+
+  const rejected = await act(admin, 'POST', `${reviews}/${id}/reject`, { reason: '補充' });
+  const reedited = await act(boss, 'PATCH', `${reviews}/${id}`, { improvement_plan: '加強' });
+  await refuses(rejected.operation, 409, /又有修改/);
+  await succeeds(reedited.operation);
+  await succeeds(rejected.operation);
+  expect(await review()).toMatchObject({ status: 'SUBMITTED', reviewerComments: null });
+
+  const approved = await act(admin, 'POST', `${reviews}/${id}/approve`);
+  await refuses(submitted.operation, 409, /變更/);
+  await refuses(approved.operation, 403, /自己撰寫/, boss);
+  await db.update(users).set({ employeeId: staffId }).where(eq(users.id, TEST_USER_ID));
+  try {
+    await refuses(approved.operation, 403, /自己的績效/);
+  } finally {
+    await db.update(users).set({ employeeId: TEST_EMPLOYEE_ID }).where(eq(users.id, TEST_USER_ID));
+  }
+  await succeeds(approved.operation);
+  expect(await review()).toMatchObject({ status: 'SUBMITTED', approvedAt: null, approvedBy: null, reviewedAt: null });
+  await succeeds(submitted.operation);
+  expect(await review()).toMatchObject({ status: 'DRAFT', submittedAt: null });
+  await succeeds(edited.operation);
+  expect((await review())!.overallScore).toBe('80.00');
+  await succeeds(created.operation);
+  expect(await review()).toBeUndefined();
+});

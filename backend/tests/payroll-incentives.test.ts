@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { db, classSessions, contracts, employees, jobTitles, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
+import { db, auditLogs, classSessions, contracts, employees, jobTitles, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, createAuthClient, getAuthToken,
   TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_SESSION_ID,
@@ -141,4 +141,17 @@ it('posts late income and refunds once to the next open payroll using the origin
   }
   expect(await generate(first)).toMatchObject({ status: 'PAID', commission: '0.00' });
   expect(await generate(last)).toMatchObject({ status: 'APPROVED', commission: '0.00' });
+});
+
+it('pays a lesson taught between a mistaken promotion and its undo at the real title', async () => {
+  expect((await api.patch('/api/tenant/settings', { system: { payrollSettings: { coachBonus: 300, seniorCoachBonus: 500, groupBonus: 0, commissionPercent: 0 } } })).status).toBe(200);
+  await db.insert(jobTitles).values({ id: senior, code: 'SRCOACH', name: 'Senior', tenantId: TEST_TENANT_ID });
+  await db.insert(ptSessions).values({ ...identity, status: 'COMPLETED', coachId: coach, bookedBy: 'MEMBER', sessionDate: last + '-10', startTime: '10:00', endTime: '11:00', countDeducted: true });
+  const promotion = crypto.randomUUID();
+  const change = { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, resourceType: 'employees', resourceId: coach, action: 'update' as const, actorType: 'staff' };
+  await db.insert(auditLogs).values([
+    { ...change, operationId: promotion, oldValues: { job_title_id: TEST_COACH_JOB_TITLE_ID }, newValues: { job_title_id: senior }, createdAt: new Date(last + '-05T12:00:00+08:00') },
+    { ...change, operationId: crypto.randomUUID(), revertsOperationId: promotion, oldValues: { job_title_id: senior }, newValues: { job_title_id: TEST_COACH_JOB_TITLE_ID }, createdAt: new Date(last + '-15T12:00:00+08:00') },
+  ]);
+  expect((await generate(last)).bonus).toBe('300.00');
 });

@@ -40,7 +40,7 @@ const kinds = {
 } as const;
 type Kind = keyof typeof kinds;
 
-function canReview(user: User, allowOwnLeave = false) {
+export function canReview(user: User, allowOwnLeave = false) {
   return sql`((${allowOwnLeave && user.role === 'manager'} OR e.id IS DISTINCT FROM ${user.employeeId}::uuid) AND
     (${['admin', 'super_admin'].includes(user.role)} OR EXISTS (
       SELECT 1 FROM employees reviewer
@@ -73,14 +73,14 @@ async function lockApplicant(tx: Tx, applicant: string, actorId: string | null, 
   return employee;
 }
 
-async function logAction(tx: Tx, kind: Kind, id: string, actor: string, action: string, status: string, notes?: string | null, previous: string | null = null) {
+export async function logAction(tx: Tx, kind: Kind, id: string, actor: string, action: string, status: string, notes?: string | null, previous: string | null = null) {
   const { log, fk } = kinds[kind];
   await tx.execute(sql`INSERT INTO ${sql.identifier(log)}
     (${sql.identifier(fk)}, action_by, action, previous_status, new_status, notes)
     VALUES (${id}, ${actor}, ${action}, ${previous}, ${status}, ${notes ?? null})`);
 }
 
-async function adjustBalance(tx: Tx, employee: string, type: string, year: number, pending: number, used: number, required = false) {
+export async function adjustBalance(tx: Tx, employee: string, type: string, year: number, pending: number, used: number, required = false) {
   const [balance] = await tx.execute(sql`SELECT id FROM leave_balances WHERE
     employee_id=${employee} AND leave_type=${type} AND year=${year} FOR UPDATE`);
   if (!balance) {

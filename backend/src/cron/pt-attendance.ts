@@ -1,5 +1,6 @@
 import { and, eq, lte, sql } from 'drizzle-orm';
 import { db, tenants, ptSessions } from '../db/index.js';
+import { runAsSystem } from '../services/audit-context.js';
 import { closeOverduePtSession } from '../services/personal-training.js';
 import { readSystemSettings } from '../services/system-settings.js';
 import { localToday } from '../utils/report-dates.js';
@@ -13,6 +14,7 @@ export async function closeOverduePtSessions(now = new Date()) {
         sql`((${ptSessions.sessionDate} + ${ptSessions.endTime}) AT TIME ZONE 'Asia/Taipei')
           + ${attendanceCloseHours} * interval '1 hour' <= ${now.toISOString()}::timestamptz`))
       .orderBy(ptSessions.sessionDate, ptSessions.endTime, ptSessions.id);
-    for (const row of due) await db.transaction(tx => closeOverduePtSession(tx, row.id, now));
+    // One operation per lesson, so each can be undone on its own.
+    for (const row of due) await runAsSystem('cron:pt-attendance', () => db.transaction(tx => closeOverduePtSession(tx, row.id, now)));
   }
 }

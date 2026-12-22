@@ -383,9 +383,9 @@ function postingMonth(col: SQL, tenantId: string, period: string) {
 }
 
 // Voiding moves commission_period to the deduction month. Recover the slip that paid it.
-function voidedFrom(tenantId: string) {
+function voidedFrom(tenantId: string, receipt: SQL = sql`p.id`) {
   return sql`(select a.old_values->>'commission_period' from audit_logs a
-    where a.tenant_id=${tenantId} and a.resource_type='payments' and a.resource_id=p.id
+    where a.tenant_id=${tenantId} and a.resource_type='payments' and a.resource_id=${receipt}
       and a.new_values->>'status'='VOIDED' order by a.created_at desc limit 1)`;
 }
 
@@ -401,6 +401,20 @@ function clawbackCutoff(tenantId: string, paidOn: SQL, rated: SQL, startDate: SQ
     ${startDate})::timestamp at time zone 'Asia/Taipei')`;
 }
 
+// Refund parts: what each deducts in its month, and what a voided refund gives back later. A returned part counts as a
+// negative refund after its own, so a receipt's cumulative refund, and a later real one, stay right.
+function clawbackParts(tenantId: string) {
+  return sql`(select x.income_id, x.employee_id, x.income_date, v.period, v.amount, v.at, p.created_at, p.id
+    from payments p, jsonb_to_recordset(p.commission_clawback) x(income_id uuid, employee_id uuid, period text, amount numeric,
+      income_date timestamptz, returned_period text, returned_at timestamptz)
+    cross join lateral (values (x.period, x.amount, p.payment_date), (x.returned_period, -x.amount, x.returned_at)) v(period, amount, at)
+    where p.tenant_id=${tenantId} and p.type='REFUND' and v.period is not null
+      and (p.status='COMPLETED' or p.status='VOIDED' and x.returned_period is not null))`;
+}
+
+// The month whose slip paid a receipt, also after the receipt itself was voided.
+const paidPeriod = (tenantId: string) => sql`coalesce(case when receipt.status='VOIDED' then ${voidedFrom(tenantId, sql`receipt.id`)} end, receipt.commission_period)`;
+
 /** Commission posted to `period` for the employee: a receipt (while the rate is set), a void or a claw-back */
 function commissionActivity(tenantId: string, period: string, rates: PayrollRates) {
   const startDate = commissionStartDate(tenantId, period, rates);
@@ -412,11 +426,10 @@ function commissionActivity(tenantId: string, period: string, rates: PayrollRate
         or p.status='COMPLETED' and ${rates.commissionPercent}::numeric>0 and p.payment_date >= ${cutoff})
   ) or exists (
     -- A claw-back is recorded on a slip (as carry), also for a resigned seller and at rate 0
-    select 1 from payments p, jsonb_to_recordset(p.commission_clawback) part(income_id uuid, employee_id uuid, period text, income_date timestamptz)
-      join payments receipt on receipt.id=part.income_id
-    where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and part.employee_id=employees.id
+    select 1 from ${clawbackParts(tenantId)} part join payments receipt on receipt.id=part.income_id
+    where part.employee_id=employees.id
       and ${postingMonth(sql`part.period`, tenantId, period)}=${period}
-      and part.income_date >= ${clawbackCutoff(tenantId, sql`part.income_date`, sql`receipt.commission_period`, startDate)}
+      and part.income_date >= ${clawbackCutoff(tenantId, sql`part.income_date`, paidPeriod(tenantId), startDate)}
   ))`;
 }
 
@@ -453,6 +466,8 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
           (select (a.old_values->>'job_title_id')::uuid from audit_logs a
             where a.resource_type='employees' and a.resource_id=p.coach_id and a.old_values ? 'job_title_id'
               and a.created_at >= ((p.session_date + 1)::timestamp at time zone 'Asia/Taipei')
+              -- An undone title change, and its undo, never counted
+              and a.reverts_operation_id is null and not exists (select 1 from audit_logs undo where undo.reverts_operation_id=a.operation_id)
             order by a.created_at limit 1), employees.job_title_id)
         where p.tenant_id=${tenantId}
         and p.coach_id=employees.id and p.session_date>=${start} and p.session_date<${end}
@@ -480,11 +495,10 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
             and p.type='INCOME' and p.status in ('COMPLETED','VOIDED')
           union all
           select ${postingMonth(sql`part.period`, tenantId, period)}, receipt.payment_date,
-            ${postingMonth(sql`receipt.commission_period`, tenantId, period)}, part.income_date, receipt.amount, part.amount,
-            sum(part.amount) over (partition by part.income_id order by p.payment_date, p.created_at, p.id)
-          from payments p, jsonb_to_recordset(p.commission_clawback) part(income_id uuid, employee_id uuid, period text, amount numeric, income_date timestamptz)
-            join payments receipt on receipt.id=part.income_id
-          where p.tenant_id=${tenantId} and p.type='REFUND' and p.status='COMPLETED' and part.employee_id=employees.id
+            ${postingMonth(paidPeriod(tenantId), tenantId, period)}, part.income_date, receipt.amount, part.amount,
+            sum(part.amount) over (partition by part.income_id order by part.at, part.created_at, part.id)
+          from ${clawbackParts(tenantId)} part join payments receipt on receipt.id=part.income_id
+          where part.employee_id=employees.id
         ), priced as (
           -- The rate the receipt was paid at: an approved or paid slip's stored percent (none stored = 0);
           -- otherwise what its still open slip will be calculated with.
