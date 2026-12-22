@@ -139,6 +139,7 @@ describe('branches/[branchId]/edit.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockFetchBranch.mockResolvedValue({ ...branch })
+    mockFetchBranchEmployees.mockResolvedValue([branchEmployee])
     mockUpdateBranch.mockResolvedValue(branch)
   })
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, notifications } from '../src/db/index.js';
 import { createTestFixtures, cleanupTestFixtures, getAuthToken, authRequest, TEST_TENANT_ID, TEST_BRANCH_ID, TEST_MEMBER_ID } from './helpers.js';
@@ -14,16 +14,20 @@ describe('Staff notification inbox', () => {
   beforeAll(async () => {
     await createTestFixtures();
     token = await getAuthToken();
+  });
+
+  beforeEach(async () => {
     const common = { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, notificationType: 'pt_booked', title: 't', message: 'm' };
     [memberNotice, staffNotice] = (await db.insert(notifications).values([
       { ...common, targetMemberId: TEST_MEMBER_ID }, common,
     ]).returning({ id: notifications.id })).map(row => row.id);
   });
 
-  afterAll(async () => {
+  afterEach(async () => {
     await db.delete(notifications).where(inArray(notifications.id, ids()));
-    await cleanupTestFixtures();
   });
+
+  afterAll(cleanupTestFixtures);
 
   it("leaves members' notices out of the list and unread count", async () => {
     const list = await (await request('?limit=100')).json();
