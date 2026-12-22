@@ -1,4 +1,4 @@
-import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
+import { auditLoginFailure, recordAuthentication, recordAuditEvent, type LoginAuditVariables } from '../services/audit-context.js';
 import { loginFeedback, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
 import { isCoachStaffAccount } from '../middleware/auth.js';
 import { accountLoginLimiter } from '../middleware/rate-limiter.js';
@@ -61,7 +61,7 @@ async function getEmployeeWithRelations(employeeId: string) {
   return result || null;
 }
 
-const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
+const app = new Hono<{ Variables: AuthVariables & TenantVariables & LoginAuditVariables }>();
 
 const loginSchema = z.object({
   tenantSlug: z.string().trim().min(1).max(100).optional(),

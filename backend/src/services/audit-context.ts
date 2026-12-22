@@ -116,11 +116,8 @@ export function recordAuditEvent(tx: DbTransaction, { actor, metadata, ...event 
 
 type LoginTarget = { id: string; tenantId: string | null; branchId?: string | null; employeeId?: string | null };
 type LoginResource = 'users' | 'members' | 'employees';
-declare module 'hono' {
-  interface ContextVariableMap {
-    auditLoginTarget?: LoginTarget;
-  }
-}
+/** Set by a login route so that auditLoginFailure can record whose sign-in failed. */
+export type LoginAuditVariables = { auditLoginTarget?: LoginTarget };
 
 async function writeAuthenticationEvent(event: AuditEvent) {
   try {
@@ -131,7 +128,7 @@ async function writeAuthenticationEvent(event: AuditEvent) {
   }
 }
 
-export function auditLoginFailure(resourceType: LoginResource): MiddlewareHandler {
+export function auditLoginFailure(resourceType: LoginResource): MiddlewareHandler<{ Variables: LoginAuditVariables }> {
   return async (c, next) => {
     await next();
     if (![401, 403, 423].includes(c.res.status)) return;

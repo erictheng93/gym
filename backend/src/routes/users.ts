@@ -340,7 +340,8 @@ app.patch('/:id', zValidator('json', updateUserSchema), async (c) => {
     }
 
     // Authorize the current owner even when the same edit also replaces the employee link.
-    if (data.email && existingUser.employeeId &&
+    // Re-linking counts too: otherwise the account could be moved to a junior and then reset.
+    if ((data.email || data.employeeId !== undefined) && existingUser.employeeId &&
         await outranksActor(tx, currentUser, tenantId, { employeeId: existingUser.employeeId })) {
       return c.json({ success: false, error: '不可指派權限高於自己的職稱' }, 403);
     }

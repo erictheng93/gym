@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { db, branches } from '../src/db/index.js';
+import { db, branches, users } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -8,6 +8,7 @@ import {
   getAuthToken,
   TEST_BRANCH_ID,
   TEST_BRANCH_B_ID,
+  TEST_USER_ID,
 } from './helpers.js';
 
 describe('Branches API', () => {
@@ -183,6 +184,25 @@ describe('Branches API', () => {
       });
 
       expect(response.status).toBe(404);
+    });
+  });
+
+  describe('PATCH status / type', () => {
+    it('lets only an admin change them, while a manager may resend unchanged values', async () => {
+      const patch = (body: object) => authRequest(`/api/branches/${TEST_BRANCH_ID}`, {
+        method: 'PATCH', token: authToken, body: JSON.stringify(body),
+      });
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        expect((await patch({ status: 'archived' })).status).toBe(403);
+        expect((await patch({ type: 'BRANCH' })).status).toBe(403);
+        expect((await patch({ phone: '0223456789', status: 'published', type: 'HEADQUARTER' })).status).toBe(200);
+        const [stored] = await db.select().from(branches).where(eq(branches.id, TEST_BRANCH_ID));
+        expect(stored).toMatchObject({ status: 'published', type: 'HEADQUARTER' });
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+        await db.update(branches).set({ status: 'published', type: 'HEADQUARTER' }).where(eq(branches.id, TEST_BRANCH_ID));
+      }
     });
   });
 

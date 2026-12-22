@@ -1,4 +1,4 @@
-import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
+import { auditLoginFailure, recordAuthentication, recordAuditEvent, type LoginAuditVariables } from '../services/audit-context.js';
 import { loginFeedback, newPasswordSchema, passwordLengthError, verifyLoginPassword, securitySettings } from '../services/login-policy.js';
 import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { contactPhoneSchema, normalizedPhoneColumn } from '../services/member-phone.js';
@@ -39,7 +39,7 @@ import { escapeHtml } from '../utils/html.js';
 /** More rows than this are never needed: any count above 1 is "ambiguous". */
 const LOGIN_LOOKUP_LIMIT = 10;
 
-const app = new Hono<{ Variables: MemberVariables }>();
+const app = new Hono<{ Variables: MemberVariables & LoginAuditVariables }>();
 
 // -----------------------------------------------------------------------------
 // Password Hashing Config (Argon2id)
@@ -311,7 +311,7 @@ app.get(
     const member = c.get('member')!;
 
     const [credentials] = await db
-      .select(MEMBER_CREDENTIALS_ID_SELECT)
+      .select(CREDENTIALS_HASH_SELECT)
       .from(memberCredentials)
       .where(eq(memberCredentials.memberId, member.id))
       .limit(1);
@@ -319,7 +319,8 @@ app.get(
     return c.json({
       success: true,
       data: {
-        hasPassword: !!credentials,
+        // forgot-password leaves an empty hash on accounts that never set one
+        hasPassword: !!credentials?.passwordHash,
       },
     });
   }
@@ -340,12 +341,12 @@ app.post(
 
     // Check if password already set
     const [existingCredentials] = await db
-      .select(MEMBER_CREDENTIALS_ID_SELECT)
+      .select(CREDENTIALS_HASH_SELECT)
       .from(memberCredentials)
       .where(eq(memberCredentials.memberId, member.id))
       .limit(1);
 
-    if (existingCredentials) {
+    if (existingCredentials?.passwordHash) {
       return c.json({
         success: false,
         error: '密碼已設定，請使用變更密碼功能',
@@ -364,6 +365,10 @@ app.post(
         memberId: member.id,
         passwordHash,
         lastPasswordChangeAt: new Date(),
+      }).onConflictDoUpdate({
+        target: memberCredentials.memberId,
+        set: { passwordHash, lastPasswordChangeAt: new Date(), updatedAt: new Date() },
+        setWhere: eq(memberCredentials.passwordHash, ''), // never over a password set meanwhile
       });
       await tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, member.id));
     });
@@ -396,7 +401,7 @@ app.post(
       .where(eq(memberCredentials.memberId, member.id))
       .limit(1);
 
-    if (!credentials) {
+    if (!credentials?.passwordHash) {
       return c.json({
         success: false,
         error: '尚未設定密碼',
