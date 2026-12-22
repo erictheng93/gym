@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { eq, or } from 'drizzle-orm';
+import { eq, inArray, or } from 'drizzle-orm';
+import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
 import app from '../src/app.js';
 import { db, payments, members, checkIns } from '../src/db/index.js';
 import {
@@ -722,6 +723,78 @@ describe('Reports API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Taiwan calendar days (07:00+08:00 is still the previous day in UTC)
+  // ---------------------------------------------------------------------------
+  describe('Taiwan calendar days', () => {
+    const today = localToday();
+    const at = (day: string, time: string) => new Date(`${day}T${time}:00+08:00`);
+    const payment = (paymentDate: Date, amount: string) => ({ paymentDate, amount, contractId: TEST_CONTRACT_ID,
+      memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+      paymentMethod: 'CASH' as const, type: 'INCOME' as const, status: 'COMPLETED' as const });
+    const get = async (path: string) => {
+      const response = await authRequest(path, { method: 'GET', token });
+      expect(response.status).toBe(200);
+      return response;
+    };
+
+    it.each([
+      ['month edge', `${today.slice(0, 7)}-01`],
+      ['day edge', addDays(today, -40)],
+    ])('buckets and filters 07:00 rows on the local day (%s)', async (_, day) => {
+      const range = `startDate=${day}&endDate=${day}`;
+      const month = day.slice(0, 7);
+      const growth = async () => (await (await get(`/api/reports/member-growth?${range}`)).json()).data;
+      const inMonth = (data: any) => data.byMonth.find((row: any) => row.month === month)?.count ?? 0;
+      const [original] = await db.select({ createdAt: members.createdAt }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+      await db.update(members).set({ createdAt: at(addDays(day, -60), '12:00') }).where(eq(members.id, TEST_MEMBER_ID));
+      const before = await growth();
+      const [paid] = await db.insert(payments).values(payment(at(day, '07:00'), '123.00')).returning({ id: payments.id });
+      const [entry] = await db.insert(checkIns).values({ memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, checkInTime: at(day, '07:00') }).returning({ id: checkIns.id });
+      try {
+        await db.update(members).set({ createdAt: at(day, '07:00') }).where(eq(members.id, TEST_MEMBER_ID));
+        expect((await (await get(`/api/reports/revenue?${range}`)).json()).data).toMatchObject({ total: 123, byDay: [{ date: day, total: 123 }] });
+        expect((await (await get(`/api/reports/member-activity?${range}`)).json()).data).toMatchObject({ totalCheckIns: 1, byDay: [{ date: day, count: 1 }] });
+        expect(await (await get(`/api/reports/revenue/export?${range}`)).text()).toContain(day);
+        expect(await (await get(`/api/reports/member-activity/export?${range}`)).text()).toContain(day);
+        const after = await growth();
+        expect(after.newMembers).toBe(before.newMembers + 1);
+        expect(inMonth(after)).toBe(inMonth(before) + 1);
+        expect(await (await get('/api/reports/member-growth/export')).text()).toContain(month);
+      } finally {
+        await db.delete(payments).where(eq(payments.id, paid.id));
+        await db.delete(checkIns).where(eq(checkIns.id, entry.id));
+        await db.update(members).set({ createdAt: original.createdAt }).where(eq(members.id, TEST_MEMBER_ID));
+      }
+    });
+
+    it('compares contiguous calendar-day windows in branch performance', async () => {
+      const startFor = (end: string, months: number) => addDays(addMonths(end, -months), 1);
+      for (const [period, months] of [['month', 1], ['year', 12]] as const) {
+        const start = startFor(today, months);
+        const previousEnd = addDays(start, -1);
+        const previousStart = startFor(previousEnd, months);
+        const read = async () => (await get(`/api/reports/branch-performance?period=${period}&branchId=${TEST_BRANCH_ID}`)).json();
+        const before = await read();
+        const rows = await db.insert(payments).values([
+          payment(at(previousStart, '00:30'), '1.00'), payment(at(previousEnd, '23:30'), '2.00'),
+          payment(at(start, '00:30'), '4.00'), payment(at(today, '23:59'), '8.00'),
+        ]).returning({ id: payments.id });
+        try {
+          const after = await read();
+          expect(after.period).toEqual({ current: { start, end: today }, previous: { start: previousStart, end: previousEnd } });
+          expect(after.data[0].current_period.revenue - before.data[0].current_period.revenue).toBe(12);
+          expect(after.data[0].previous_period.revenue - before.data[0].previous_period.revenue).toBe(3);
+        } finally {
+          await db.delete(payments).where(inArray(payments.id, rows.map(row => row.id)));
+        }
+      }
+      expect((await (await get('/api/reports/branch-performance?period=week')).json()).period).toEqual({
+        current: { start: addDays(today, -6), end: today }, previous: { start: addDays(today, -13), end: addDays(today, -7) },
+      });
     });
   });
 });

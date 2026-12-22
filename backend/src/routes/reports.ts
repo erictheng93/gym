@@ -1,5 +1,5 @@
 import { getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../middleware/staff-scope.js';
-import { isIsoDate, localToday } from '../utils/report-dates.js';
+import { addDays, addMonths, isIsoDate, localDay, localToday, rollingWindow, timestampInDays, type ReportWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { db, members, contracts, payments, branches, checkIns, classSessions, employees, jobTitles, bookings, classReviews, coachMemberAssignments, coachNotes, lessonPlans, classes } from '../db/index.js';
 import { eq, and, sql, gte, lte, count, inArray, avg, or, isNull, isNotNull } from 'drizzle-orm';
@@ -32,13 +32,22 @@ function paymentDayRange(startDate: string, endDate: string): SQL[] | null {
   return dayRange(payments.paymentDate, startDate, endDate);
 }
 
-/** Same half-open whole-day window on any timestamp column; null for a malformed date. */
+/** Same whole Taiwan-day window on any timestamp column; null for a malformed date. */
 function dayRange(column: Column, startDate: string, endDate: string): SQL[] | null {
   if (!isIsoDate(startDate) || !isIsoDate(endDate)) return null;
-  return [
-    sql`${column} >= ${startDate}::date`,
-    sql`${column} < ${endDate}::date + 1`,
-  ];
+  return [timestampInDays(column, startDate, endDate)];
+}
+
+/**
+ * Branch performance windows, in Taiwan days: the last 7 days / month / year ending today,
+ * and the same kind of period ending the day before that one starts.
+ */
+function branchWindow(period: string, today: string): ReportWindow {
+  if (period === 'week') return rollingWindow(7, today);
+  const startFor = (end: string) => addDays(addMonths(end, period === 'year' ? -12 : -1), 1);
+  const start = startFor(today);
+  const previousEnd = addDays(start, -1);
+  return { start, end: today, previousStart: startFor(previousEnd), previousEnd };
 }
 
 /**
@@ -99,7 +108,7 @@ const REPORT_REVENUE_BY_BRANCH_SELECT = {
 };
 
 const REPORT_REVENUE_BY_DAY_SELECT = {
-  date: sql<string>`DATE(${payments.paymentDate})`,
+  date: localDay(payments.paymentDate),
   total: sql<number>`COALESCE(SUM(${payments.amount}), 0)`,
 };
 
@@ -166,7 +175,7 @@ const REPORT_MEMBER_GROWTH_TOTAL_SELECT = {
 };
 
 const REPORT_MEMBER_GROWTH_BY_MONTH_SELECT = {
-  month: sql<string>`TO_CHAR(${members.createdAt}, 'YYYY-MM')`,
+  month: sql<string>`left(${localDay(members.createdAt)}, 7)`,
   count: count(),
 };
 
@@ -190,12 +199,12 @@ const REPORT_MEMBER_ACTIVITY_BY_BRANCH_SELECT = {
 };
 
 const REPORT_MEMBER_ACTIVITY_BY_DAY_SELECT = {
-  date: sql<string>`DATE(${checkIns.checkInTime})`,
+  date: localDay(checkIns.checkInTime),
   count: count(),
 };
 
 const REPORT_REVENUE_EXPORT_BY_DAY_SELECT = {
-  date: sql<string>`DATE(${payments.paymentDate})`,
+  date: localDay(payments.paymentDate),
   branchId: payments.branchId,
   branchName: branches.name,
   total: sql<number>`COALESCE(SUM(${payments.amount}), 0)`,
@@ -265,8 +274,8 @@ app.get('/revenue', async (c) => {
       .select(REPORT_REVENUE_BY_DAY_SELECT)
       .from(payments)
       .where(and(...conditions))
-      .groupBy(sql`DATE(${payments.paymentDate})`)
-      .orderBy(sql`DATE(${payments.paymentDate})`),
+      .groupBy(localDay(payments.paymentDate))
+      .orderBy(localDay(payments.paymentDate)),
   ]);
 
   let total = 0;
@@ -332,8 +341,8 @@ app.get('/member-growth', async (c) => {
       .select(REPORT_MEMBER_GROWTH_BY_MONTH_SELECT)
       .from(members)
       .where(and(...conditions, gte(members.createdAt, startDate)))
-      .groupBy(sql`TO_CHAR(${members.createdAt}, 'YYYY-MM')`)
-      .orderBy(sql`TO_CHAR(${members.createdAt}, 'YYYY-MM')`),
+      .groupBy(sql`left(${localDay(members.createdAt)}, 7)`)
+      .orderBy(sql`left(${localDay(members.createdAt)}, 7)`),
     newMembersRange
       ? db
         .select(REPORT_MEMBER_GROWTH_TOTAL_SELECT)
@@ -444,8 +453,8 @@ app.get('/member-activity', async (c) => {
       .select(REPORT_MEMBER_ACTIVITY_BY_DAY_SELECT)
       .from(checkIns)
       .where(and(...conditions))
-      .groupBy(sql`DATE(${checkIns.checkInTime})`)
-      .orderBy(sql`DATE(${checkIns.checkInTime})`),
+      .groupBy(localDay(checkIns.checkInTime))
+      .orderBy(localDay(checkIns.checkInTime)),
   ]);
 
   let totalCheckIns = 0;
@@ -522,8 +531,8 @@ app.get('/revenue/export', async (c) => {
     .from(payments)
     .innerJoin(branches, eq(payments.branchId, branches.id))
     .where(and(...conditions))
-    .groupBy(sql`DATE(${payments.paymentDate})`, payments.branchId, branches.name)
-    .orderBy(sql`DATE(${payments.paymentDate})`);
+    .groupBy(localDay(payments.paymentDate), payments.branchId, branches.name)
+    .orderBy(localDay(payments.paymentDate));
 
   const exportData = byDay.map(d => ({
     date: d.date,
@@ -592,8 +601,8 @@ app.get('/member-growth/export', async (c) => {
     .select(REPORT_MEMBER_GROWTH_BY_MONTH_SELECT)
     .from(members)
     .where(and(...conditions, gte(members.createdAt, startDate)))
-    .groupBy(sql`TO_CHAR(${members.createdAt}, 'YYYY-MM')`)
-    .orderBy(sql`TO_CHAR(${members.createdAt}, 'YYYY-MM')`);
+    .groupBy(sql`left(${localDay(members.createdAt)}, 7)`)
+    .orderBy(sql`left(${localDay(members.createdAt)}, 7)`);
 
   const exportData = byMonth.map(m => ({
     month: m.month,
@@ -759,8 +768,8 @@ app.get('/member-activity/export', async (c) => {
     .select(REPORT_MEMBER_ACTIVITY_BY_DAY_SELECT)
     .from(checkIns)
     .where(and(...conditions))
-    .groupBy(sql`DATE(${checkIns.checkInTime})`)
-    .orderBy(sql`DATE(${checkIns.checkInTime})`);
+    .groupBy(localDay(checkIns.checkInTime))
+    .orderBy(localDay(checkIns.checkInTime));
 
   const exportData = byDay.map(d => ({
     date: d.date,
@@ -804,42 +813,7 @@ app.get('/branch-performance', async (c) => {
   const compareWithPrevious = c.req.query('compareWithPrevious') !== 'false';
 
   // Calculate date ranges based on period
-  const today = new Date();
-  let currentStart: Date;
-  let currentEnd: Date;
-  let previousStart: Date;
-  let previousEnd: Date;
-
-  switch (period) {
-    case 'week':
-      currentEnd = new Date(today);
-      currentStart = new Date(today);
-      currentStart.setDate(currentStart.getDate() - 7);
-      previousEnd = new Date(currentStart);
-      previousEnd.setDate(previousEnd.getDate() - 1);
-      previousStart = new Date(previousEnd);
-      previousStart.setDate(previousStart.getDate() - 7);
-      break;
-    case 'year':
-      currentEnd = new Date(today);
-      currentStart = new Date(today);
-      currentStart.setFullYear(currentStart.getFullYear() - 1);
-      previousEnd = new Date(currentStart);
-      previousEnd.setDate(previousEnd.getDate() - 1);
-      previousStart = new Date(previousEnd);
-      previousStart.setFullYear(previousStart.getFullYear() - 1);
-      break;
-    case 'month':
-    default:
-      currentEnd = new Date(today);
-      currentStart = new Date(today);
-      currentStart.setMonth(currentStart.getMonth() - 1);
-      previousEnd = new Date(currentStart);
-      previousEnd.setDate(previousEnd.getDate() - 1);
-      previousStart = new Date(previousEnd);
-      previousStart.setMonth(previousStart.getMonth() - 1);
-      break;
-  }
+  const { start, end, previousStart, previousEnd } = branchWindow(period, localToday());
 
   // Get tenant branches
   const tenantBranches = await getStaffBranches(c);
@@ -853,8 +827,8 @@ app.get('/branch-performance', async (c) => {
     return c.json({
       success: true,
       period: {
-        current: { start: localToday(currentStart), end: localToday(currentEnd) },
-        previous: { start: localToday(previousStart), end: localToday(previousEnd) },
+        current: { start, end },
+        previous: { start: previousStart, end: previousEnd },
       },
       summary: {
         total_revenue: 0,
@@ -885,8 +859,7 @@ app.get('/branch-performance', async (c) => {
       buildBranchFilter(payments.branchId, branchIds),
       eq(payments.type, 'INCOME'),
       eq(payments.status, 'COMPLETED'),
-      gte(payments.paymentDate, currentStart),
-      lte(payments.paymentDate, currentEnd)
+      timestampInDays(payments.paymentDate, start, end)
     ))
     .groupBy(payments.branchId),
 
@@ -895,8 +868,7 @@ app.get('/branch-performance', async (c) => {
     .from(members)
     .where(and(
       buildBranchFilter(members.branchId, branchIds),
-      gte(members.createdAt, currentStart),
-      lte(members.createdAt, currentEnd)
+      timestampInDays(members.createdAt, start, end)
     ))
     .groupBy(members.branchId),
 
@@ -905,8 +877,7 @@ app.get('/branch-performance', async (c) => {
     .from(checkIns)
     .where(and(
       buildBranchFilter(checkIns.branchId, branchIds),
-      gte(checkIns.checkInTime, currentStart),
-      lte(checkIns.checkInTime, currentEnd)
+      timestampInDays(checkIns.checkInTime, start, end)
     ))
     .groupBy(checkIns.branchId),
 
@@ -927,8 +898,7 @@ app.get('/branch-performance', async (c) => {
           buildBranchFilter(payments.branchId, branchIds),
           eq(payments.type, 'INCOME'),
           eq(payments.status, 'COMPLETED'),
-          gte(payments.paymentDate, previousStart),
-          lte(payments.paymentDate, previousEnd)
+          timestampInDays(payments.paymentDate, previousStart, previousEnd)
         ))
         .groupBy(payments.branchId)
       : Promise.resolve([]),
@@ -939,8 +909,7 @@ app.get('/branch-performance', async (c) => {
         .from(members)
         .where(and(
           buildBranchFilter(members.branchId, branchIds),
-          gte(members.createdAt, previousStart),
-          lte(members.createdAt, previousEnd)
+          timestampInDays(members.createdAt, previousStart, previousEnd)
         ))
         .groupBy(members.branchId)
       : Promise.resolve([]),
@@ -951,8 +920,7 @@ app.get('/branch-performance', async (c) => {
         .from(checkIns)
         .where(and(
           buildBranchFilter(checkIns.branchId, branchIds),
-          gte(checkIns.checkInTime, previousStart),
-          lte(checkIns.checkInTime, previousEnd)
+          timestampInDays(checkIns.checkInTime, previousStart, previousEnd)
         ))
         .groupBy(checkIns.branchId)
       : Promise.resolve([]),
@@ -1078,8 +1046,8 @@ app.get('/branch-performance', async (c) => {
   return c.json({
     success: true,
     period: {
-      current: { start: localToday(currentStart), end: localToday(currentEnd) },
-      previous: { start: localToday(previousStart), end: localToday(previousEnd) },
+      current: { start, end },
+      previous: { start: previousStart, end: previousEnd },
     },
     summary: {
       total_revenue: totalRevenue,
@@ -1107,42 +1075,7 @@ app.get('/branch-performance/export', async (c) => {
   const format = c.req.query('format') || 'csv';
 
   // Reuse the same logic as branch-performance endpoint
-  const today = new Date();
-  let currentStart: Date;
-  let currentEnd: Date;
-  let previousStart: Date;
-  let previousEnd: Date;
-
-  switch (period) {
-    case 'week':
-      currentEnd = new Date(today);
-      currentStart = new Date(today);
-      currentStart.setDate(currentStart.getDate() - 7);
-      previousEnd = new Date(currentStart);
-      previousEnd.setDate(previousEnd.getDate() - 1);
-      previousStart = new Date(previousEnd);
-      previousStart.setDate(previousStart.getDate() - 7);
-      break;
-    case 'year':
-      currentEnd = new Date(today);
-      currentStart = new Date(today);
-      currentStart.setFullYear(currentStart.getFullYear() - 1);
-      previousEnd = new Date(currentStart);
-      previousEnd.setDate(previousEnd.getDate() - 1);
-      previousStart = new Date(previousEnd);
-      previousStart.setFullYear(previousStart.getFullYear() - 1);
-      break;
-    case 'month':
-    default:
-      currentEnd = new Date(today);
-      currentStart = new Date(today);
-      currentStart.setMonth(currentStart.getMonth() - 1);
-      previousEnd = new Date(currentStart);
-      previousEnd.setDate(previousEnd.getDate() - 1);
-      previousStart = new Date(previousEnd);
-      previousStart.setMonth(previousStart.getMonth() - 1);
-      break;
-  }
+  const { start, end, previousStart, previousEnd } = branchWindow(period, localToday());
 
   const tenantBranches = await getStaffBranches(c);
   let branchIds = tenantBranches.map(b => b.id);
@@ -1168,19 +1101,18 @@ app.get('/branch-performance/export', async (c) => {
       buildBranchFilter(payments.branchId, branchIds),
       eq(payments.type, 'INCOME'),
       eq(payments.status, 'COMPLETED'),
-      gte(payments.paymentDate, currentStart),
-      lte(payments.paymentDate, currentEnd)
+      timestampInDays(payments.paymentDate, start, end)
     ))
     .groupBy(payments.branchId),
 
     db.select(REPORT_BRANCH_MEMBERS_COUNT_SELECT)
     .from(members)
-    .where(and(buildBranchFilter(members.branchId, branchIds), gte(members.createdAt, currentStart), lte(members.createdAt, currentEnd)))
+    .where(and(buildBranchFilter(members.branchId, branchIds), timestampInDays(members.createdAt, start, end)))
     .groupBy(members.branchId),
 
     db.select(REPORT_BRANCH_CHECKINS_COUNT_SELECT)
     .from(checkIns)
-    .where(and(buildBranchFilter(checkIns.branchId, branchIds), gte(checkIns.checkInTime, currentStart), lte(checkIns.checkInTime, currentEnd)))
+    .where(and(buildBranchFilter(checkIns.branchId, branchIds), timestampInDays(checkIns.checkInTime, start, end)))
     .groupBy(checkIns.branchId),
 
     db.select(REPORT_BRANCH_CONTRACTS_COUNT_SELECT)
@@ -1194,8 +1126,7 @@ app.get('/branch-performance/export', async (c) => {
       buildBranchFilter(payments.branchId, branchIds),
       eq(payments.type, 'INCOME'),
       eq(payments.status, 'COMPLETED'),
-      gte(payments.paymentDate, previousStart),
-      lte(payments.paymentDate, previousEnd)
+      timestampInDays(payments.paymentDate, previousStart, previousEnd)
     ))
     .groupBy(payments.branchId),
   ]);

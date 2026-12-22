@@ -1,5 +1,5 @@
 import { getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
-import { localToday, addDays, addMonths } from '../utils/report-dates.js';
+import { localToday, localDay, timestampInDays, addDays, addMonths } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { db, members, contracts, payments, checkIns, branches, classSessions } from '../db/index.js';
 import { eq, and, sql, gte, count, sum, desc, inArray } from 'drizzle-orm';
@@ -32,12 +32,12 @@ const DASHBOARD_CLASS_SESSION_SELECT = {
   cancelledBy: classSessions.cancelledBy,
 };
 const DASHBOARD_MONTHLY_REVENUE_SELECT = {
-  month: sql<string>`to_char(${payments.paymentDate}, 'YYYY-MM')`,
+  month: sql<string>`left(${localDay(payments.paymentDate)}, 7)`,
   total: sum(payments.amount),
 };
 
 const DASHBOARD_DAILY_REVENUE_SELECT = {
-  date: sql<string>`${payments.paymentDate}::date`,
+  date: localDay(payments.paymentDate),
   total: sum(payments.amount),
 };
 
@@ -228,11 +228,11 @@ app.get('/revenue-trend', async (c) => {
           buildBranchFilter(payments.branchId, branchIds),
           eq(payments.type, 'INCOME'),
           eq(payments.status, 'COMPLETED'),
-          gte(payments.paymentDate, sql`current_date - interval '12 months'`)
+          timestampInDays(payments.paymentDate, addMonths(localToday(), -12), localToday())
         )
       )
-      .groupBy(sql`to_char(${payments.paymentDate}, 'YYYY-MM')`)
-      .orderBy(sql`to_char(${payments.paymentDate}, 'YYYY-MM')`);
+      .groupBy(sql`left(${localDay(payments.paymentDate)}, 7)`)
+      .orderBy(sql`left(${localDay(payments.paymentDate)}, 7)`);
 
     const data = new Array(result.length);
     for (let i = 0; i < result.length; i++) {
@@ -258,11 +258,11 @@ app.get('/revenue-trend', async (c) => {
         buildBranchFilter(payments.branchId, branchIds),
         eq(payments.type, 'INCOME'),
         eq(payments.status, 'COMPLETED'),
-        gte(payments.paymentDate, sql`current_date - interval '30 days'`)
+        timestampInDays(payments.paymentDate, addDays(localToday(), -30), localToday())
       )
     )
-    .groupBy(sql`${payments.paymentDate}::date`)
-    .orderBy(sql`${payments.paymentDate}::date`);
+    .groupBy(localDay(payments.paymentDate))
+    .orderBy(localDay(payments.paymentDate));
 
   const data = new Array(result.length);
   for (let i = 0; i < result.length; i++) {
