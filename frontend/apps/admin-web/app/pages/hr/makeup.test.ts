@@ -35,7 +35,7 @@ it.each([['APPROVE', '.btn-approve'], ['REJECT', '.btn-reject']])('keeps notes a
   actions.reviewMakeup.mockRejectedValueOnce(new Error('Conflict')).mockResolvedValueOnce(fixture)
   await wrapper.get('.modal-footer button:last-child').trigger('click')
   await flushPromises()
-  expect(toast.error).toHaveBeenCalledWith(MESSAGES.ERRORS.MAKEUP_REVIEW_FAILED)
+  expect(toast.error).toHaveBeenCalledWith('Conflict')
   expect(toast.success).not.toHaveBeenCalled()
   expect(wrapper.get('textarea').element.value).toBe('已確認')
   await wrapper.get('.modal-footer button:last-child').trigger('click')

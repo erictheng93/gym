@@ -303,7 +303,7 @@ const submitReview = async () => {
     await loadData()
   } catch (error) {
     console.error('Review failed:', error)
-    useToast().error(MESSAGES.ERRORS.MAKEUP_REVIEW_FAILED)
+    useToast().error(error instanceof Error ? error.message : MESSAGES.ERRORS.MAKEUP_REVIEW_FAILED)
   } finally {
     isReviewing.value = false
   }

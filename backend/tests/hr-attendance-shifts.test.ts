@@ -291,6 +291,33 @@ describe('HR attendance, shifts and payroll roles', () => {
       expect((await send(managerToken, `/api/attendances/${otherId}`, 'DELETE')).status).toBe(200);
     });
 
+    it('a manager cannot correct or delete a punch once payroll for its month is closed', async () => {
+      // 16:30 UTC on 31 January is already 1 February in Taipei: February is the month that counts.
+      const [punch] = await db.insert(attendances).values({ employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID,
+        checkIn: new Date('2025-01-31T16:30:00Z'), checkOut: new Date('2025-01-31T20:30:00Z'), workHours: '4.00' }).returning();
+      const path = `/api/attendances/${punch!.id}`;
+      const slip = (period: string, status: 'PENDING' | 'APPROVED') => ({ employeeId: OTHER_EMPLOYEE_ID, branchId: TEST_BRANCH_ID,
+        tenantId: TEST_TENANT_ID, period, status, baseSalary: '30000', netSalary: '30000' });
+      const requests = [['PATCH', { work_hours: 5 }], ['PATCH', { corrected_check_out: '2025-02-01T05:30:00+08:00' }], ['DELETE']] as const;
+      await db.insert(salaryRecords).values([slip('2025-01', 'APPROVED'), slip('2025-02', 'APPROVED')]);
+      try {
+        for (const status of ['APPROVED', 'PAID'] as const) {
+          await db.update(salaryRecords).set({ status }).where(eq(salaryRecords.employeeId, OTHER_EMPLOYEE_ID));
+          for (const [method, body] of requests) {
+            const response = await send(managerToken, path, method, body);
+            expect([response.status, (await response.json()).error]).toEqual([409, expect.stringContaining('2025-02 的薪資單已核准')]);
+          }
+        }
+        expect(await db.select().from(attendances).where(eq(attendances.id, punch!.id))).toEqual([punch]);
+        await db.update(salaryRecords).set({ status: 'PENDING' })
+          .where(and(eq(salaryRecords.employeeId, OTHER_EMPLOYEE_ID), eq(salaryRecords.period, '2025-02')));
+        for (const [method, body] of requests) expect((await send(managerToken, path, method, body)).status).toBe(200);
+      } finally {
+        await db.delete(salaryRecords).where(eq(salaryRecords.employeeId, OTHER_EMPLOYEE_ID));
+        await db.delete(attendances).where(eq(attendances.id, punch!.id));
+      }
+    });
+
     it('computes corrected hours from check-in and accepts zero through 24 hours', async () => {
       const checkIn = new Date('2025-01-01T08:00:00Z');
       const [record] = await db.insert(attendances).values({

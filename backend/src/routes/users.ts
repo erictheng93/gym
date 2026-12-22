@@ -117,6 +117,8 @@ app.use('*', async (c, next) => {
   return next();
 });
 
+const OUTRANKED = '不可管理職稱權限高於自己的帳號';
+
 export type AccountScope = { tenantId: string; managedBranchId?: string };
 type Actor = NonNullable<AuthVariables['user']>;
 
@@ -200,9 +202,8 @@ export async function updateAccount(tx: DbTransaction, scope: AccountScope, curr
   }
 
   // Authorize the current owner even when the same edit also replaces the employee link.
-  if (data.email && existingUser.employeeId &&
-      await outranksActor(tx, currentUser, tenantId, { employeeId: existingUser.employeeId })) {
-    return { error: '不可指派權限高於自己的職稱', status: 403 as const };
+  if (existingUser.employeeId && await outranksActor(tx, currentUser, tenantId, { employeeId: existingUser.employeeId })) {
+    return { error: OUTRANKED, status: 403 as const };
   }
 
   // Validate and lock a new link before checking its authority.
@@ -271,6 +272,9 @@ export async function deleteAccount(tx: DbTransaction, scope: AccountScope, curr
   const [existingUser] = await tx.select(USER_EXISTING_SELECT).from(users).where(target).for('update');
   if (!existingUser) return { error: '使用者不存在', status: 404 as const };
   if (existingUser.id === currentUser.id) return { error: '無法刪除自己的帳號', status: 400 as const };
+  if (existingUser.employeeId && await outranksActor(tx, currentUser, tenantId, { employeeId: existingUser.employeeId })) {
+    return { error: OUTRANKED, status: 403 as const };
+  }
   const error = await lastManagerError(tx, tenantId, existingUser, { isActive: false });
   if (error) return { error, status: 400 as const };
   await tx.update(employees).set({ userId: null, updatedAt: new Date() }).where(eq(employees.userId, id));
