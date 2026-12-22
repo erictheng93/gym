@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { createStaffSession } from '../src/auth/staff-session.js';
-import { db, branches, employees, users, sessions, leaveBalances, leaveApprovalLogs, leaveRequests, makeupRequests, makeupApprovalLogs, attendances, employeeShifts, shiftSchedules } from '../src/db/index.js';
+import { db, branches, employees, users, sessions, leaveBalances, leaveApprovalLogs, leaveRequests, makeupRequests, makeupApprovalLogs, attendances, employeeShifts, salaryRecords, shiftSchedules } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { authRequest, createTestFixtures, cleanupTestFixtures, TEST_TENANT_ID, TEST_JOB_TITLE_ID, TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_BRANCH_B_ID } from './helpers.js';
 
@@ -300,5 +300,46 @@ it('rejects invalid direct balance writes in PostgreSQL', async () => {
   for (const invalid of [{ totalDays: '-1' }, { usedDays: '-1' }, { carriedOverDays: '-1' }, { pendingDays: '999' }]) {
     await expect(db.update(leaveBalances).set(invalid).where(eq(leaveBalances.employeeId, employee)))
       .rejects.toMatchObject({ cause: { code: '23514' } });
+  }
+});
+
+it('refuses to approve or take back time in a month whose payroll is closed', async () => {
+  const start = addDays(localToday(), 40), end = addDays(start, 31), worked = addDays(localToday(), -2);
+  const submit = async (path: string, body: object) => {
+    const response = await send(applicant, path, 'POST', { employee_id: employee, ...body });
+    expect(response.status).toBe(201);
+    return `${path}/${(await response.json()).data.id}`;
+  };
+  const leave = await submit('leave_requests', { leave_type: 'PERSONAL', start_date: start, end_date: end });
+  const makeup = await submit('makeup_requests', { branch_id: TEST_BRANCH_ID, target_date: worked, makeup_type: 'CHECK_IN',
+    requested_check_in: '09:00', reason: '補登' });
+  const act = async (token: string, path: string, action: string) => {
+    const response = await send(token, path, 'PATCH', { action });
+    return [response.status, (await response.json()).error ?? null];
+  };
+  // The leave ends in a later month than it starts; either one being closed is enough.
+  const slip = (date: string) => ({ employeeId: employee, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+    period: date.slice(0, 7), baseSalary: '30000', netSalary: '30000' });
+  const setStatus = (status: 'PENDING' | 'APPROVED' | 'PAID') =>
+    db.update(salaryRecords).set({ status }).where(eq(salaryRecords.employeeId, employee));
+  await db.insert(salaryRecords).values([slip(end), slip(worked)]);
+  try {
+    for (const status of ['APPROVED', 'PAID'] as const) {
+      await setStatus(status);
+      expect(await act(reviewer, leave, 'APPROVE')).toEqual([409, expect.stringContaining(end.slice(0, 7) + ' 的薪資單已核准')]);
+      expect(await act(reviewer, makeup, 'APPROVE')).toEqual([409, expect.stringContaining(worked.slice(0, 7) + ' 的薪資單已核准')]);
+    }
+    expect(await db.select().from(attendances).where(eq(attendances.employeeId, employee))).toHaveLength(0);
+
+    await setStatus('PENDING');
+    expect(await act(reviewer, leave, 'APPROVE')).toEqual([200, null]);
+    await setStatus('APPROVED');
+    expect((await act(applicant, leave, 'CANCEL'))[0]).toBe(409);
+    // Rejecting changes nothing payroll reads.
+    expect(await act(reviewer, makeup, 'REJECT')).toEqual([200, null]);
+    await setStatus('PENDING');
+    expect(await act(applicant, leave, 'CANCEL')).toEqual([200, null]);
+  } finally {
+    await db.delete(salaryRecords).where(eq(salaryRecords.employeeId, employee));
   }
 });

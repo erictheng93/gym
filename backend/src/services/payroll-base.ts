@@ -1,6 +1,16 @@
 import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import { db, employees, salaryRecords } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
+import { addMonths } from '../utils/report-dates.js';
+
+/** First month from `start` to `end` (dates) whose slip is already approved or paid. Locks the slips, so approval waits. */
+export async function closedPayrollMonth(tx: DbTransaction, employeeId: string, start: string, end = start) {
+  const periods: string[] = [];
+  for (let month = start.slice(0, 7); month <= end.slice(0, 7); month = addMonths(month + '-01', 1).slice(0, 7)) periods.push(month);
+  const slips = await tx.select({ period: salaryRecords.period, status: salaryRecords.status }).from(salaryRecords)
+    .where(and(eq(salaryRecords.employeeId, employeeId), inArray(salaryRecords.period, periods))).orderBy(salaryRecords.period).for('update');
+  return slips.find(slip => slip.status !== 'PENDING')?.period;
+}
 
 // resign_date when HR filled it in, otherwise the day the status became RESIGNED
 export const resignedOn = sql`coalesce(employees.resign_date, (select (a.created_at at time zone 'Asia/Taipei')::date from audit_logs a

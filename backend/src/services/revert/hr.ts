@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { attendances, employees, leaveBalances, performanceReviews, salaryRecords } from '../../db/index.js';
 import { adjustBalance, canReview, logAction } from '../../routes/hr-requests.js';
 import { addMonths, localToday } from '../../utils/report-dates.js';
+import { closedPayrollMonth } from '../payroll-base.js';
 import { blocked, netChanges, RevertError, type Change, type RevertContext, type RevertFlow, type RevertFlows } from './core.js';
 import { restoreRows } from './rows.js';
 
@@ -19,11 +20,9 @@ async function employeeName(tx: Tx, id: string) {
 }
 
 /** Payroll already approved for a month is final: nothing that feeds it may move. */
-async function refuseClosedMonths(tx: Tx, employeeId: string, periods: string[]) {
-  const slips = await tx.select({ period: salaryRecords.period, status: salaryRecords.status }).from(salaryRecords)
-    .where(and(eq(salaryRecords.employeeId, employeeId), inArray(salaryRecords.period, periods))).for('update');
-  const closed = slips.find(slip => slip.status !== 'PENDING');
-  if (closed) blocked(`${closed.period} 的薪資單已核准或發放，無法還原；請改在之後的薪資單調整`);
+async function refuseClosedMonths(tx: Tx, employeeId: string, start: string, end: string) {
+  const closed = await closedPayrollMonth(tx, employeeId, start, end);
+  if (closed) blocked(`${closed} 的薪資單已核准或發放，無法還原；請改在之後的薪資單調整`);
 }
 
 // ---------------------------------------------------------------------------
@@ -38,7 +37,8 @@ async function restoreAttendance(ctx: RevertContext, changes: Change[]) {
   if (!live && !row!.deleted) blocked('補打卡寫入的出勤紀錄之後已被刪除，請改用出勤更正');
   const employeeId = live?.employeeId ?? row!.before.employee_id as string;
   const values = [live?.checkIn ?? live?.checkOut, row!.before.check_in ?? row!.before.check_out, row!.after.check_in ?? row!.after.check_out];
-  await refuseClosedMonths(tx, employeeId, [...new Set(values.filter(Boolean).map(monthOf))]);
+  const months = values.filter(Boolean).map(monthOf).sort();
+  await refuseClosedMonths(tx, employeeId, months[0]!, months.at(-1)!);
   await restoreRows(tx, changes);
   const [restored] = await tx.select().from(attendances).where(eq(attendances.id, row!.id));
   return { row: row!, employeeId, live, restored };
@@ -110,9 +110,7 @@ async function undoRequest(ctx: RevertContext, kind: keyof typeof requestKinds) 
   if (!request.reviewable && !ownAct) throw new RevertError(403, '權限不足：需由有權審核這筆申請的主管還原');
   if (request.state !== done) blocked('這筆申請之後又有異動，請先還原較新的操作');
 
-  const periods: string[] = [];
-  for (let month = request.start_day.slice(0, 7); month <= request.end_day.slice(0, 7); month = addMonths(month + '-01', 1).slice(0, 7)) periods.push(month);
-  await refuseClosedMonths(tx, request.employee_id, periods);
+  await refuseClosedMonths(tx, request.employee_id, request.start_day, request.end_day);
 
   if (kind === 'leave' && ['CANCELLED', 'REJECTED'].includes(done) && previous !== 'CANCELLED') {
     const [overlap] = await tx.execute(sql`SELECT 1 FROM leave_requests WHERE employee_id=${request.employee_id} AND id<>${change.resourceId}
