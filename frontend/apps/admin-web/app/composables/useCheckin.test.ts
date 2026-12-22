@@ -162,6 +162,15 @@ describe('useCheckin', () => {
       expect(pickActiveContract(rows as never, '2026-11-26')?.id).toBe('long')
     })
 
+    it('prefers a usable contract over a later-ending exhausted pack', () => {
+      const rows = [
+        memberContract({ id: 'empty-pack', endDate: '2027-12-31', remainingCounts: 0, plan: { id: 'p-2', name: '十堂課', planType: 'COUNT_BASED' } }),
+        memberContract({ id: 'yearly', endDate: '2026-12-31' }),
+        memberContract({ id: 'pack', endDate: '2027-01-31', remainingCounts: 2, plan: { id: 'p-2', name: '十堂課', planType: 'COUNT_BASED' } })
+      ]
+      expect(pickActiveContract(rows as never, '2026-11-26')).toMatchObject({ id: 'pack', exhausted: false })
+    })
+
     it('flags a COUNT_BASED contract with no sessions left', () => {
       const rows = [memberContract({ remainingCounts: 0, plan: { id: 'p-2', name: '十堂課', planType: 'COUNT_BASED' } })]
       expect(pickActiveContract(rows as never, '2026-11-26')).toMatchObject({ exhausted: true, remainingCounts: 0 })

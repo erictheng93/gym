@@ -388,6 +388,20 @@ describe('Check-ins API', () => {
       }
     });
 
+    it('prefers a usable contract over a later-ending used-up pack', async () => {
+      const { member, contract: empty } = await memberWithContract({ remainingCounts: 0 });
+      const [monthly] = await db.insert(contracts).values({ ...empty, id: crypto.randomUUID(),
+        contractNo: `M${empty.contractNo}`.slice(0, 30), planId: TEST_PLAN_ID, remainingCounts: null,
+        endDate: localToday(), originalEndDate: localToday() }).returning();
+
+      const lookup = await authRequest(`/api/check-ins/member-lookup?q=${encodeURIComponent(member.memberCode)}`, { token: authToken });
+      expect((await lookup.json()).data[0].contract).toMatchObject({ id: monthly.id });
+
+      const response = await checkIn(member.id);
+      expect(response.status).toBe(201);
+      expect((await response.json()).data.contract).toMatchObject({ id: monthly.id });
+    });
+
     it('rejects check-in when a COUNT_BASED contract has no sessions left', async () => {
       const { member, contract } = await memberWithContract({ remainingCounts: 0 });
 
