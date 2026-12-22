@@ -28,16 +28,16 @@ This document outlines procedures for recovering from various disaster scenarios
 
 ### Recovery Point Objective (RPO)
 
-**Nothing in this repository makes backups.** No backup job, WAL archiving or snapshot ships with it. Until the operator sets up the jobs under [Backup Strategy](#backup-strategy), a lost database or server cannot be recovered. The recovery points below apply only once those jobs run.
+The `backup` service in `docker-compose.prod.yml` makes these backups. They leave the host only once the `BACKUP_S3_*` variables are set ([setup](#setup)); until then its container is `unhealthy` and losing the server loses everything.
 
-| Data Type | RPO with the setup below | Backup Frequency |
-|-----------|--------------------------|------------------|
-| Database | up to 24 hours | Daily `pg_dump`, copied off the host |
-| Files in R2 | up to 24 hours | Daily copy to a second bucket |
+| Data Type | RPO | Backup Frequency |
+|-----------|-----|------------------|
+| Database | about 1 hour | Hourly `pg_dump` (`BACKUP_INTERVAL_MINUTES`), copied off the host |
+| Files in R2 | about 1 hour | Copied to the backup bucket with each dump |
 | Configuration | last commit (`.env` is not in Git) | Git; store `.env` separately |
 | Logs | not backed up | Docker log rotation (`docker-compose.prod.yml`) |
 
-A shorter database recovery point needs WAL archiving or more frequent dumps; neither is provided here.
+A shorter recovery point needs WAL archiving, which is not configured.
 
 ---
 
@@ -52,45 +52,36 @@ export COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
 
 The database service is `database`, the API service is `api`, and the database and its owner are both `gym_nexus` (change the commands if `.env` sets `DB_USER` / `DB_DATABASE` differently).
 
-### Database Backups
+### How it works
 
-Set this up on the host: save the script as `/opt/scripts/backup-database.sh`, make it executable, create `/backups/database`, and configure an `rclone` remote (here `r2:`) with a private bucket for backups.
+`backend/backup/backup.sh` runs in the `backup` container and, every hour:
 
-```bash
-#!/bin/bash
-# /opt/scripts/backup-database.sh
-set -euo pipefail
-umask 077
-cd /opt/gym-nexus/backend
-FILE=/backups/database/gym_nexus_$(date +%Y%m%d_%H%M%S).dump
+1. dumps the database, checks that the archive is readable and keeps two days of dumps in the `db_backups` volume;
+2. uploads it to `database/hourly/` (kept 3 days); the first dump of each day also goes to `database/daily/` (kept 90 days);
+3. copies new uploads from `R2_BUCKET` to `files/`. Existing copies are never overwritten or deleted, so files deleted in the app stay in the backup. Without R2, contract signatures and PDFs are inside PostgreSQL and the dump covers them.
 
-docker compose exec -T database pg_dump -U gym_nexus -d gym_nexus -Fc > "$FILE.part"
-docker compose exec -T database pg_restore -l < "$FILE.part" > /dev/null   # readable archive?
-mv "$FILE.part" "$FILE"
+Once a week it downloads the newest off-site dump, restores it into a scratch database (`<database>_restore_test`), compares it with the live one and drops it.
 
-rclone copy "$FILE" r2:gym-nexus-backups/database/                      # off the host
-find /backups/database -name '*.dump' -mtime +30 -delete                # local: 30 days
-rclone delete --min-age 90d r2:gym-nexus-backups/database/              # remote: 90 days
-```
+Old copies are deleted only after a new one has been stored.
 
-```bash
-# crontab -e (daily at 02:00)
-0 2 * * * /opt/scripts/backup-database.sh >> /var/log/gym-backup.log 2>&1
-```
+### Setup
 
-Cron does not report failures by itself: alert when the newest remote dump is older than a day. Run the [restore test](#backup-verification-checklist) monthly.
-
-### File Backups
-
-Where files live depends on the configuration (`backend/src/services/files.ts`):
-
-- **Object storage configured** (R2 credentials): files are in the `R2_BUCKET` bucket (default `gym-nexus-files`), not on the server. The database holds only their records, so back up both.
-- **Not configured:** only contract signatures and signed contract PDFs can be stored, inside PostgreSQL, so the database dump covers them. Other uploads are refused.
+1. Create a **private** bucket for backups, separate from the API's. A different Cloudflare account or another S3 provider also protects against losing the account itself.
+2. Create an access key that can read and write **only that bucket**. Do not give this key to the API.
+3. On R2, add a [bucket lock rule](https://developers.cloudflare.com/r2/buckets/bucket-locks/) for the prefix `database/daily/`, 30 days, so that a stolen key cannot delete the history. Keep it below 90 days or the clean-up fails.
+4. Fill in `.env` (`BACKUP_S3_ENDPOINT` for R2 is `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`; for other providers also set `BACKUP_S3_PROVIDER`, an rclone provider name or `Other`, and `BACKUP_S3_REGION`).
+5. For alerts, create a check at a service such as healthchecks.io (period 1 hour, grace 2 hours) and put its URL in `BACKUP_PING_URL`. It is pinged after each success and at `/fail` after a failure; silence means that the host is down. Without it, a failed backup is visible only as an `unhealthy` container.
+6. Start it and confirm:
 
 ```bash
-# Daily, after the database backup. `copy` keeps objects that were deleted from the source.
-rclone copy r2:gym-nexus-files r2:gym-nexus-files-backup
+docker compose up -d --build backup
+docker compose logs -f backup          # expect "stored off-site", then "restores"
+docker compose exec backup backup.sh check && echo healthy
 ```
+
+7. Keep a copy of `.env`, including the backup key, in a password manager. It is not in any backup, and without it the backup cannot be reached.
+
+Other commands: `docker compose exec backup backup.sh run` (back up now, for example before a migration) and `backup.sh verify` (test a restore now).
 
 ### Configuration Backups
 
@@ -183,21 +174,22 @@ docker compose logs api --tail 100
 
 ### Procedure 1: Database Recovery
 
-#### From Daily Backup
-
 Everything written after the dump was taken is lost.
 
 ```bash
-# 1. Stop application
-docker compose stop api
+# 1. Stop writes, and stop new backups while the database is incomplete
+docker compose stop api backup
 
-# 2. Drop and recreate database
-docker compose exec -T database dropdb -U gym_nexus --maintenance-db=postgres --force gym_nexus
-docker compose exec -T database createdb -U gym_nexus --maintenance-db=postgres -T template0 gym_nexus
+# 2. Choose a dump (database/daily/ goes back 90 days)
+docker compose run --rm backup sh -c 'rclone lsf "backup:$BACKUP_S3_BUCKET/database/hourly/"'
 
-# 3. Restore from backup (rclone copy it back from r2:gym-nexus-backups/database/ if needed)
-docker compose exec -T database pg_restore -U gym_nexus -d gym_nexus \
-  < /backups/database/gym_nexus_YYYYMMDD_HHMMSS.dump
+# 3. Download and check it, then replace the database. Stops at the first error.
+docker compose run --rm -e FILE=hourly/gym_nexus_YYYYMMDD_HHMMSS.dump backup sh -ec '
+  rclone copyto "backup:$BACKUP_S3_BUCKET/database/$FILE" /tmp/restore.dump
+  pg_restore -l /tmp/restore.dump > /dev/null
+  dropdb --force "$PGDATABASE"
+  createdb -T template0 "$PGDATABASE"
+  pg_restore --exit-on-error --no-acl -d "$PGDATABASE" /tmp/restore.dump'
 
 # 4. Run any pending migrations
 # Follow the Hono upgrade steps in deployment-runbook.md#database-migrations.
@@ -206,14 +198,14 @@ docker compose exec -T database pg_restore -U gym_nexus -d gym_nexus \
 docker compose exec -T database psql -U gym_nexus -d gym_nexus \
   -c "SELECT COUNT(*) FROM members;"
 
-# 6. Restart application (runs db-setup first: audit triggers and the API's role)
+# 6. Restart (runs db-setup first: audit triggers, the API's role and its grants)
 docker compose up -d
 
 # 7. Verify health
 curl https://api.example.com/health
 ```
 
-Point-in-time recovery is not available: this repository configures no WAL archiving.
+Dumps from the last two days are also on the host: replace the `rclone` line with `cp "/backups/${FILE#hourly/}" /tmp/restore.dump`.
 
 ### Procedure 2: Complete Server Recovery
 
@@ -230,30 +222,19 @@ git clone https://github.com/your-org/gym-nexus.git
 cd gym-nexus/backend
 
 # 4. Restore environment configuration
-# Copy .env from secure backup location
-scp backup-server:/secure/gym-nexus/.env .
+# Recreate .env from the copy in the password manager
 export COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
 
-# 5. Fetch the newest database dump
-rclone lsf r2:gym-nexus-backups/database/
-rclone copy r2:gym-nexus-backups/database/gym_nexus_YYYYMMDD_HHMMSS.dump .
+# 5. Start only the database
+docker compose up -d database
 
-# 6. Start services
-docker compose up -d
+# 6. Restore: steps 2 and 3 of Procedure 1
 
-# 7. Restore database
-docker compose stop api
-docker compose exec -T database pg_restore -U gym_nexus -d gym_nexus -c \
-  < gym_nexus_YYYYMMDD_HHMMSS.dump
-docker compose up -d   # db-setup runs again
-
-# The dump carries the audit triggers and the immutability trigger. pg_restore reports ignored
-# errors for objects that -c could not drop on a fresh schema, and for grants to the API's role
-# if that role does not exist yet; the db-setup service (run by `up -d`) recreates the role and grants.
-# Rehearsed 2026-12-11: row counts, 54 audit triggers and audit_logs immutability were intact after restore.
-
-# 8. Run migrations to ensure schema is current
+# 7. Run migrations to ensure schema is current
 # Follow deployment-runbook.md#database-migrations against the restored database.
+
+# 8. Start everything
+docker compose up -d --build
 
 # 9. Files: objects in R2 are unaffected by losing the server. If the bucket itself
 # was lost, see Procedure 4.
@@ -290,7 +271,8 @@ Applies to object storage. Files kept in PostgreSQL come back with Procedure 1.
 
 ```bash
 # Copy missing objects back from the backup bucket (does not delete or need an API stop)
-rclone copy r2:gym-nexus-files-backup r2:gym-nexus-files
+docker compose run --rm backup sh -c \
+  'rclone copy --ignore-existing "backup:$BACKUP_S3_BUCKET/files/" "files:$FILES_BUCKET"'
 
 # Verify: open an affected photo or contract in the admin app
 ```
@@ -369,7 +351,7 @@ Post-incident:
 
 | Test | Procedure | Success Criteria |
 |------|-----------|------------------|
-| Backup Verification | Restore to test environment | All data present |
+| Backup Verification | [Checklist](#backup-verification-checklist) | Healthy, recent restore test |
 | Health Check Monitoring | Verify alerts fire | Notifications received |
 | Recovery Drill | Full DR procedure | Meet RTO targets |
 
@@ -391,70 +373,15 @@ Post-incident:
 
 ## Backup Verification Checklist
 
-Run monthly to ensure backups are valid:
+The container tests a restore every week by itself. Monthly, check that this is still true:
 
-```bash
-#!/bin/bash
-# verify-backups.sh
-cd /opt/gym-nexus/backend
-export COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+- [ ] `docker compose ps backup` shows `healthy`
+- [ ] `docker compose logs backup | grep "restore test"` shows plausible row counts
+- [ ] The newest object under `database/hourly/` is less than two hours old
+- [ ] The monitoring service has sent a test alert to someone who reads it
+- [ ] The `.env` copy in the password manager is current
 
-echo "=== Backup Verification Report ==="
-echo "Date: $(date)"
-echo
-
-# 1. Check latest database backup exists
-LATEST_DB=$(ls -t /backups/database/*.dump | head -1)
-if [ -z "$LATEST_DB" ]; then
-  echo "ERROR: No database backup found!"
-  exit 1
-fi
-echo "Latest DB backup: $LATEST_DB"
-echo "Size: $(du -h $LATEST_DB | cut -f1)"
-echo "Age: $(stat -c %y $LATEST_DB)"
-
-# 2. Verify backup integrity
-echo
-echo "Verifying backup integrity..."
-docker compose exec -T database pg_restore -l < $LATEST_DB > /dev/null
-if [ $? -eq 0 ]; then
-  echo "Backup integrity: OK"
-else
-  echo "ERROR: Backup corrupted!"
-  exit 1
-fi
-
-# 3. Test restore to temporary database
-echo
-echo "Testing restore..."
-docker compose exec -T database dropdb -U gym_nexus --maintenance-db=postgres --if-exists gym_nexus_restore_test
-docker compose exec -T database createdb -U gym_nexus --maintenance-db=postgres -T template0 gym_nexus_restore_test
-
-docker compose exec -T database \
-  pg_restore -U gym_nexus -d gym_nexus_restore_test < $LATEST_DB 2>&1
-
-if [ $? -eq 0 ]; then
-  echo "Restore test: OK"
-else
-  echo "WARNING: Restore had errors (check manually)"
-fi
-
-# 4. Verify data counts
-echo
-echo "Data verification:"
-docker compose exec -T database psql -U gym_nexus -d gym_nexus_restore_test \
-  -c "SELECT 'members' as table_name, COUNT(*) as count FROM members
-      UNION ALL
-      SELECT 'contracts', COUNT(*) FROM contracts
-      UNION ALL
-      SELECT 'bookings', COUNT(*) FROM bookings;"
-
-# 5. Cleanup
-docker compose exec -T database dropdb -U gym_nexus --maintenance-db=postgres gym_nexus_restore_test
-
-echo
-echo "=== Verification Complete ==="
-```
+Quarterly, follow Procedure 2 on a spare machine.
 
 ---
 

@@ -56,6 +56,64 @@ services:
         max-file: "5"
 
   # ===========================================================================
+  # Backups (docs/disaster-recovery.md)
+  # ===========================================================================
+  # Unhealthy until an off-site copy exists and has been restored once. Without
+  # BACKUP_S3_* it still keeps two days of dumps on this host.
+  backup:
+    build: ./backup
+    image: gym-backup:1.0
+    restart: always
+    init: true
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Taipei
+      PGHOST: database
+      PGUSER: "${DB_USER:-gym_nexus}"
+      PGPASSWORD: "${DB_PASSWORD:-gym_nexus_dev}"
+      PGDATABASE: "${DB_DATABASE:-gym_nexus}"
+      BACKUP_INTERVAL_MINUTES: "${BACKUP_INTERVAL_MINUTES:-60}"
+      BACKUP_PING_URL: "${BACKUP_PING_URL:-}"
+      # Destination: a private bucket with its own key, never the API's bucket or key
+      BACKUP_S3_BUCKET: "${BACKUP_S3_BUCKET:-}"
+      RCLONE_CONFIG_BACKUP_TYPE: s3
+      RCLONE_CONFIG_BACKUP_PROVIDER: "${BACKUP_S3_PROVIDER:-Cloudflare}"
+      RCLONE_CONFIG_BACKUP_REGION: "${BACKUP_S3_REGION:-auto}"
+      RCLONE_CONFIG_BACKUP_ENDPOINT: "${BACKUP_S3_ENDPOINT:-}"
+      RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID: "${BACKUP_S3_ACCESS_KEY_ID:-}"
+      RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY: "${BACKUP_S3_SECRET_ACCESS_KEY:-}"
+      # A key limited to one bucket may not list or create buckets
+      RCLONE_CONFIG_BACKUP_NO_CHECK_BUCKET: "true"
+      # Source: uploaded files, with the API's own credentials (read only here)
+      FILES_BUCKET: "${R2_BUCKET:-${S3_BUCKET:-gym-nexus-files}}"
+      RCLONE_CONFIG_FILES_TYPE: s3
+      RCLONE_CONFIG_FILES_PROVIDER: Cloudflare
+      RCLONE_CONFIG_FILES_REGION: auto
+      RCLONE_CONFIG_FILES_ENDPOINT: "https://${R2_ACCOUNT_ID:-}.r2.cloudflarestorage.com"
+      RCLONE_CONFIG_FILES_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-${S3_ACCESS_KEY:-}}"
+      RCLONE_CONFIG_FILES_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-${S3_SECRET_KEY:-}}"
+    volumes:
+      - db_backups:/backups
+    healthcheck:
+      test: ["CMD", "backup.sh", "check"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 15m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # ===========================================================================
   # Cloudflare Tunnel (API Only)
   # ===========================================================================
   tunnel:
@@ -74,3 +132,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  db_backups:
+    name: ${DB_VOLUME_NAME:-gym_v2_db_data}_backups
