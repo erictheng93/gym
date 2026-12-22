@@ -228,13 +228,21 @@ async function refreshQr(version: number) {
     const image = await QRCode.toDataURL(data.token, { width: 280, margin: 2 })
     if (version !== qrVersion) return
     qrImage.value = image
-    qrTimer = setTimeout(() => refreshQr(version), Math.max(1000, Date.parse(data.expiresAt) - Date.now() - 5000))
+    // A hidden tab stops here; resumeQr picks the chain up again.
+    qrTimer = setTimeout(() => { if (!document.hidden) refreshQr(version) }, Math.max(1000, Date.parse(data.expiresAt) - Date.now() - 5000))
   } catch {
     if (version !== qrVersion) return
     closeQr()
     showError('無法產生簽到 QR，請確認連線及課程狀態')
   }
 }
+
+function resumeQr() {
+  if (document.hidden || !showQr.value) return
+  clearTimeout(qrTimer)
+  refreshQr(++qrVersion)
+}
+onMounted(() => document.addEventListener('visibilitychange', resumeQr))
 
 async function toggleQr() {
   if (showQr.value) {
@@ -248,6 +256,7 @@ async function toggleQr() {
 }
 onBeforeUnmount(() => {
   isMounted = false
+  document.removeEventListener('visibilitychange', resumeQr)
   closeQr()
 })
 watch(() => classData.value?.status, status => { if (status !== 'SCHEDULED') closeQr() })

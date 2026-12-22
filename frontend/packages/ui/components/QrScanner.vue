@@ -23,6 +23,7 @@ const selectedDeviceId = ref('')
 let mediaStream: MediaStream | null = null
 let frameId: number | undefined
 const SCAN_INTERVAL_MS = 100
+const MAX_FRAME_SIDE = 640
 
 // Start scanning
 const startScanning = async () => {
@@ -67,9 +68,12 @@ const startScanning = async () => {
       if (now < nextScan || !video.videoWidth || !video.videoHeight) return
       nextScan = now + SCAN_INTERVAL_MS
       try {
-        if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth
-        if (canvas.height !== video.videoHeight) canvas.height = video.videoHeight
-        ctx.drawImage(video, 0, 0)
+        const scale = Math.min(1, MAX_FRAME_SIDE / Math.max(video.videoWidth, video.videoHeight))
+        const frameWidth = Math.round(video.videoWidth * scale)
+        const frameHeight = Math.round(video.videoHeight * scale)
+        if (canvas.width !== frameWidth) canvas.width = frameWidth
+        if (canvas.height !== frameHeight) canvas.height = frameHeight
+        ctx.drawImage(video, 0, 0, frameWidth, frameHeight)
         const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height)
         const code = jsQR(data, width, height, { inversionAttempts: 'dontInvert' })
         if (code) {

@@ -25,14 +25,15 @@ it('reuses the canvas, limits decoding to 10 Hz and cancels the loop on success'
     getUserMedia: async () => stream,
     enumerateDevices: async () => []
   } })
+  const drawImage = vi.fn()
   const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-    drawImage: vi.fn(),
+    drawImage,
     getImageData: () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 })
   } as unknown as CanvasRenderingContext2D)
   const wrapper = mount(QrScanner)
   const video = wrapper.get('video').element
   Object.defineProperties(video, {
-    videoWidth: { value: 1 }, videoHeight: { value: 1 },
+    videoWidth: { value: 1280 }, videoHeight: { value: 720 },
     play: { value: async () => {} }, srcObject: { writable: true }
   })
   await wrapper.get('.btn-start').trigger('click')
@@ -47,6 +48,8 @@ it('reuses the canvas, limits decoding to 10 Hz and cancels the loop on success'
   tick(100)
   expect(decode).toHaveBeenCalledTimes(2)
   expect(getContext).toHaveBeenCalledTimes(1)
+  // Frames are downscaled to 640px on the long side before decoding
+  expect(drawImage).toHaveBeenLastCalledWith(video, 0, 0, 640, 360)
   expect(wrapper.emitted('scan')).toEqual([['ok']])
   expect(cancel).toHaveBeenCalledWith(42)
   expect(stop).toHaveBeenCalledTimes(1)

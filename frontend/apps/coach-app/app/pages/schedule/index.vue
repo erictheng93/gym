@@ -368,29 +368,42 @@ function tickQr() {
   qrSecondsLeft.value = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000))
 }
 
-// Polls the week so the session flips to 已完成 as soon as the member scans.
+// Polls the session's day so it flips to 已完成 as soon as the member scans.
 async function pollQrSession() {
-  const id = qrSession.value?.id
+  if (!qrSession.value) return
+  const { id, sessionDate } = qrSession.value
   const revision = latestWeek
-  const [from, to] = weekRange()
-  const rows = await pt.sessions(from, to).catch(() => null)
+  const rows = await pt.sessions(sessionDate, sessionDate).catch(() => null)
   if (!rows || revision !== latestWeek || qrSession.value?.id !== id) return
-  ptSessions.value = rows
   const current = rows.find(s => s.id === id)
-  if (current && current.status !== 'BOOKED') {
+  if (!current) return
+  ptSessions.value = ptSessions.value.map(s => s.id === id ? current : s)
+  if (current.status !== 'BOOKED') {
     closeQr()
     if (current.status === 'COMPLETED') toast.success(`${current.memberName} 已簽到`)
   }
 }
 
+// No requests while the tab is hidden; catch up once when it comes back.
+function whenVisible(task: () => void) {
+  return () => { if (!document.hidden) task() }
+}
+
+const resumeQr = whenVisible(() => {
+  refreshQr()
+  pollQrSession()
+})
+
 function openQr(session: CoachPtSession) {
   closeQr()
   qrSession.value = session
   refreshQr()
-  qrTimers = [setInterval(refreshQr, 20_000), setInterval(pollQrSession, 5_000), setInterval(tickQr, 1_000)]
+  qrTimers = [setInterval(whenVisible(refreshQr), 20_000), setInterval(whenVisible(pollQrSession), 5_000), setInterval(tickQr, 1_000)]
+  document.addEventListener('visibilitychange', resumeQr)
 }
 
 function closeQr() {
+  document.removeEventListener('visibilitychange', resumeQr)
   qrTimers.forEach(clearInterval)
   qrTimers = []
   qrSession.value = null

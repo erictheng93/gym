@@ -39,6 +39,13 @@ export default defineNuxtConfig({
   extends: ['../../packages/ui'],
 
   modules: ['@vite-pwa/nuxt'],
+  hooks: {
+    'build:manifest'(manifest) {
+      for (const chunk of Object.values(manifest)) {
+        if (chunk.file.includes('sentry-vendor.')) chunk.prefetch = false
+      }
+    }
+  },
 
   // Vite aliases for proper path resolution
   alias: {
@@ -106,7 +113,7 @@ export default defineNuxtConfig({
       // Note: Critical CSS is now injected dynamically via server/plugins/branding.ts
       meta: [
         { charset: 'utf-8' },
-        { name: 'viewport', content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' },
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'description', content: 'Gym Nexus 教練 App - 學員管理、課程排程、教案系統' },
         { name: 'format-detection', content: 'telephone=no' },
         // PWA Meta Tags
@@ -167,6 +174,7 @@ export default defineNuxtConfig({
     generateSW: {
       // Nuxt also globs for optional prerendered _payload.json files.
       globStrict: false,
+      globIgnores: ['**/sentry-vendor.*.js'],
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
       runtimeCaching: [
         {
@@ -260,7 +268,14 @@ export default defineNuxtConfig({
   // Vite configuration with chunk splitting
   vite: {
     $client: {
-      build: { rollupOptions: { output: { manualChunks } } },
+      build: {
+        rollupOptions: {
+          output: {
+            manualChunks,
+            chunkFileNames: chunk => chunk.name === 'sentry-vendor' ? '_nuxt/sentry-vendor.[hash].js' : '_nuxt/[hash].js',
+          },
+        },
+      },
     },
     server: {
       fs: {

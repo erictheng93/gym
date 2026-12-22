@@ -15,6 +15,25 @@ export async function removePushOnLogout(apiUrl: string, role: 'member' | 'coach
   ])
 }
 
+/**
+ * Session expiry: there is no token left to tell the server, so drop the browser subscription only,
+ * which stops this user's notifications on a shared device. Never rejects; the wait is bounded so
+ * the caller's redirect is not held up.
+ */
+export async function dropPushSubscription(timeoutMs = 1000) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const drop = async () => {
+    const registration = await navigator.serviceWorker?.getRegistration?.()
+    const device = await registration?.pushManager?.getSubscription()
+    await device?.unsubscribe()
+  }
+  await Promise.race([
+    drop().catch(() => undefined),
+    new Promise<void>(resolve => { timer = setTimeout(resolve, timeoutMs) }),
+  ])
+  clearTimeout(timer)
+}
+
 export function useWebPush(
   apiUrl: string,
   role: 'member' | 'coach',
