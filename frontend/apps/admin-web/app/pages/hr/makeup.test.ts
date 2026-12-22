@@ -35,7 +35,7 @@ it.each([['APPROVE', '.btn-approve'], ['REJECT', '.btn-reject']])('keeps notes a
   actions.reviewMakeup.mockRejectedValueOnce(new Error('Conflict')).mockResolvedValueOnce(fixture)
   await wrapper.get('.modal-footer button:last-child').trigger('click')
   await flushPromises()
-  expect(toast.error).toHaveBeenCalledWith(MESSAGES.ERRORS.MAKEUP_REVIEW_FAILED)
+  expect(toast.error).toHaveBeenCalledWith('Conflict') // the backend's own reason
   expect(toast.success).not.toHaveBeenCalled()
   expect(wrapper.get('textarea').element.value).toBe('已確認')
   await wrapper.get('.modal-footer button:last-child').trigger('click')
@@ -68,5 +68,20 @@ it('dismisses a review without submitting and lets the applicant decline, fail, 
   await flushPromises()
   expect(actions.cancelMakeup).toHaveBeenLastCalledWith('request', 'actor')
   expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.MAKEUP_CANCELLED)
+  wrapper.unmount()
+})
+
+it('returns to page 1 and fetches exactly once when the status filter changes', async () => {
+  const wrapper = mountPage()
+  await flushPromises()
+  const vm = wrapper.vm as any
+  vm.currentPage = 3
+  await flushPromises()
+  actions.fetchMakeupRequests.mockClear()
+  vm.selectedStatus = 'PENDING'
+  await flushPromises()
+  expect(vm.currentPage).toBe(1)
+  expect(actions.fetchMakeupRequests).toHaveBeenCalledTimes(1)
+  expect(actions.fetchMakeupRequests).toHaveBeenCalledWith(expect.objectContaining({ status: 'PENDING', page: 1 }))
   wrapper.unmount()
 })

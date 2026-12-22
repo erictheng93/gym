@@ -22,6 +22,8 @@ vi.stubGlobal('useRouter', () => ({ push: mockPush, back: vi.fn() }))
 vi.stubGlobal('useRoute', () => ({ params: { branchId: BRANCH_ID } }))
 vi.stubGlobal('definePageMeta', vi.fn())
 vi.stubGlobal('isBranchActive', isBranchActive)
+const actor = { value: { role: 'admin' } }
+vi.stubGlobal('useAuth', () => ({ user: actor }))
 
 // Backend GET /api/branches/:id row: camelCase `taxId`, status 'published' | 'archived'
 const branch = {
@@ -162,6 +164,20 @@ describe('branches/[branchId]/edit.vue', () => {
     })
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.BRANCH_UPDATED)
     expect(mockPush).toHaveBeenCalledWith(`/branches/${BRANCH_ID}`)
+  })
+
+  it('locks type and status for a manager and leaves them out of the PATCH; no archive / delete buttons', async () => {
+    actor.value = { role: 'manager' }
+    const edit = await mountPage(BranchEdit)
+    expect(edit.findAll('.segmented button').every(b => b.attributes('disabled') !== undefined)).toBe(true)
+    await submit(edit)
+    expect(mockUpdateBranch.mock.calls[0]![1]).not.toHaveProperty('status')
+    expect(mockUpdateBranch.mock.calls[0]![1]).not.toHaveProperty('type')
+
+    const detail = await mountPage(BranchDetail)
+    expect(detail.find('[data-testid="archive-btn"]').exists()).toBe(false)
+    expect(detail.find('[data-testid="delete-btn"]').exists()).toBe(false)
+    actor.value = { role: 'admin' }
   })
 
   it('shows no success toast and does not redirect when the update fails', async () => {

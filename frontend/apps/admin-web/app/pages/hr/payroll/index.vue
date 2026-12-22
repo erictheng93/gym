@@ -49,6 +49,12 @@ const pageSize = PAGINATION.DEFAULT_PAGE_SIZE
 
 const totalPages = computed(() => Math.ceil(totalCount.value / pageSize))
 
+// Batch approval selection; only ever covers rows currently listed
+const selectedIds = ref<string[]>([])
+watch([selectedPeriod, selectedBranch, selectedStatus, currentPage], () => {
+  selectedIds.value = []
+})
+
 // Get current period (YYYY-MM)
 function getCurrentPeriod() {
   const now = new Date()
@@ -99,8 +105,6 @@ const handleRowClick = (record: typeof salaryRecords.value[0]) => {
 }
 
 // Batch approval
-const selectedIds = ref<string[]>([])
-
 const handleBatchApprove = async () => {
   if (selectedIds.value.length === 0) {
     toast.warning('請先選擇要核准的薪資紀錄')

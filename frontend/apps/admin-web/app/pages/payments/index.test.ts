@@ -165,4 +165,23 @@ describe('payments/index.vue', () => {
 
     expect(mockExport).toHaveBeenCalledWith({ branchId: undefined, startDate: undefined, endDate: undefined })
   })
+
+  it('keeps the totals of the latest filter when an older response arrives last', async () => {
+    const wrapper = await mountPage()
+    const summary = (totalIncome: number) => ({ totalIncome, totalRefund: 0, netIncome: totalIncome, paymentCount: 1 })
+    let finishOld!: (value: ReturnType<typeof summary>) => void
+    mockGetPaymentStats
+      .mockReturnValueOnce(new Promise(resolve => { finishOld = resolve }))
+      .mockResolvedValueOnce(summary(222))
+    const vm = wrapper.vm as any
+
+    vm.startDate = '2026-11-01'
+    await flushPromises()
+    vm.startDate = '2026-12-01'
+    await flushPromises()
+    finishOld(summary(111))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="stat-income"]').text()).toBe('NT$222')
+  })
 })

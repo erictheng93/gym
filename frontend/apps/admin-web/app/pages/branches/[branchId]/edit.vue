@@ -17,6 +17,7 @@ const branchTypeOptions = [
 <script setup lang="ts">
 import { MESSAGES, PAGES } from '~/constants'
 import type { ApiBranch } from '~/composables/useBranches'
+import { HR_ADMIN_ROLES } from '~/composables/hr/useHrAccess'
 
 definePageMeta({
   middleware: 'auth',
@@ -29,6 +30,9 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { fetchBranch, updateBranch } = useBranches()
+const { user } = useAuth()
+// Type and status changes are admin only on the backend
+const isAdmin = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
 
 const branch = ref<ApiBranch | null>(null)
 const isLoading = ref(true)
@@ -92,11 +96,10 @@ const handleSubmit = async () => {
   try {
     const branchData = {
       name: form.name.trim(),
-      type: form.type,
+      ...(isAdmin.value ? { type: form.type, status: form.status } : {}),
       address: form.address.trim() || null,
       phone: form.phone.trim() || null,
-      taxId: form.tax_id.trim() || null,
-      status: form.status
+      taxId: form.tax_id.trim() || null
     }
 
     // updateBranch toasts the backend's reason and returns null on failure
@@ -170,6 +173,7 @@ const handleSubmit = async () => {
                   :key="opt.value"
                   type="button"
                   :aria-pressed="form.type === opt.value"
+                  :disabled="!isAdmin"
                   @click="form.type = opt.value as typeof form.type"
                 >
                   {{ opt.label }}
@@ -186,6 +190,7 @@ const handleSubmit = async () => {
                   :key="opt.value"
                   type="button"
                   :aria-pressed="form.status === opt.value"
+                  :disabled="!isAdmin"
                   @click="form.status = opt.value as typeof form.status"
                 >
                   {{ opt.label }}
@@ -244,6 +249,7 @@ const handleSubmit = async () => {
 </template>
 
 <style scoped>
+.segmented button:disabled { cursor: not-allowed; opacity: .5; }
 .page { max-width: 880px; }
 .crumb { margin-bottom: 8px; }
 .pill-link {

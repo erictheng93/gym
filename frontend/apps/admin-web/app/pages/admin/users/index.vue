@@ -207,13 +207,13 @@ onMounted(() => {
         <span class="stat__icon" style="background: var(--color-success-light); color: var(--color-success-ink)">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1" /><path d="m9 11 3 3L22 4" /></svg>
         </span>
-        <div class="stat"><span class="stat__label">啟用中</span><span class="stat__value">{{ userStats.activeCount }}</span></div>
+        <div class="stat"><span class="stat__label">啟用中（本頁）</span><span class="stat__value">{{ userStats.activeCount }}</span></div>
       </section>
       <section class="card ustat span-4 rise" style="--i: 3">
         <span class="stat__icon" style="background: var(--pastel-lavender); color: var(--pastel-lavender-ink)">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" /></svg>
         </span>
-        <div class="stat"><span class="stat__label">管理員</span><span class="stat__value">{{ userStats.adminCount }}</span></div>
+        <div class="stat"><span class="stat__label">管理員（本頁）</span><span class="stat__value">{{ userStats.adminCount }}</span></div>
       </section>
     </div>
 

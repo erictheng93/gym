@@ -12,6 +12,7 @@ const branchDateFormatter = new Intl.DateTimeFormat('zh-TW', {
 import { MESSAGES, PAGES, STATUS, LABELS } from '~/constants'
 import { isBranchActive, type ApiBranch } from '~/composables/useBranches'
 import type { ApiEmployee } from '~/composables/useEmployees'
+import { HR_ADMIN_ROLES } from '~/composables/hr/useHrAccess'
 
 definePageMeta({
   middleware: 'auth',
@@ -24,6 +25,9 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { fetchBranch, fetchBranchEmployees, updateBranch, deleteBranch } = useBranches()
+const { user } = useAuth()
+// Delete and status changes are admin only on the backend
+const isAdmin = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
 
 const branch = ref<ApiBranch | null>(null)
 const employees = ref<ApiEmployee[]>([])
@@ -132,7 +136,7 @@ const handleDelete = async () => {
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>
             {{ MESSAGES.FORM.EDIT }}
           </NuxtLink>
-          <div class="hero__row">
+          <div v-if="isAdmin" class="hero__row">
             <button type="button" data-testid="archive-btn" class="btn btn-small" :class="isBranchActive(branch) ? 'btn-warn' : 'btn-ok'" @click="showArchiveModal = true">
               <svg v-if="isBranchActive(branch)" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></svg>
               <svg v-else xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>

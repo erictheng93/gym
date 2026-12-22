@@ -6,6 +6,7 @@
  */
 import { MESSAGES, PAGES, LABELS, STATUS } from '~/constants'
 import { isBranchActive } from '~/composables/useBranches'
+import { HR_ADMIN_ROLES } from '~/composables/hr/useHrAccess'
 
 definePageMeta({
   middleware: 'auth'
@@ -13,6 +14,9 @@ definePageMeta({
 
 // Data fetching
 const { branches, isLoading, fetchBranches } = useBranches()
+const { user } = useAuth()
+// POST /api/branches is admin only
+const isAdmin = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
 
 // Computed stats
 const statsConfig = computed(() => {
@@ -50,7 +54,7 @@ const branchTypeLabel = (type: string) => {
         <p class="page-header__subtitle">{{ PAGES.BRANCHES.DESCRIPTION }}</p>
       </div>
       <div class="page-header__actions">
-        <NuxtLink to="/branches/new" class="btn btn-primary">
+        <NuxtLink v-if="isAdmin" to="/branches/new" class="btn btn-primary">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           {{ PAGES.BRANCHES.ADD_BRANCH }}
         </NuxtLink>
@@ -80,7 +84,7 @@ const branchTypeLabel = (type: string) => {
     <div v-else-if="branches.length === 0" class="card empty-state">
       <h2 class="empty-state__title">{{ PAGES.BRANCHES.NO_BRANCHES }}</h2>
       <p class="empty-state__desc">{{ PAGES.BRANCHES.NO_BRANCHES_HINT }}</p>
-      <NuxtLink to="/branches/new" class="btn btn-primary">{{ PAGES.BRANCHES.ADD_BRANCH }}</NuxtLink>
+      <NuxtLink v-if="isAdmin" to="/branches/new" class="btn btn-primary">{{ PAGES.BRANCHES.ADD_BRANCH }}</NuxtLink>
     </div>
 
     <div v-else class="bento">

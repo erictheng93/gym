@@ -11,6 +11,9 @@ definePageMeta({
 })
 
 const { plans, isLoading, fetchPlans, deletePlan } = usePlans()
+const { user } = useAuth()
+// Same roles as POST / PATCH / DELETE /api/membership-plans
+const canManagePlans = computed(() => ['admin', 'manager'].includes(user.value?.role ?? ''))
 
 // Filter state
 const statusFilter = ref<'all' | 'active' | 'archived'>('all')
@@ -82,7 +85,7 @@ onMounted(() => {
     <PageHeader
       :title="PAGES.PLANS.TITLE"
       :description="PAGES.PLANS.DESCRIPTION"
-      :action-label="PAGES.PLANS.ADD_PLAN"
+      :action-label="canManagePlans ? PAGES.PLANS.ADD_PLAN : undefined"
       action-to="/plans/new"
       action-icon="plus"
     />
@@ -126,7 +129,7 @@ onMounted(() => {
         :title="PAGES.PLANS.NO_PLANS"
         :description="PAGES.PLANS.NO_PLANS_HINT"
         icon="files"
-        :action-label="PAGES.PLANS.ADD_PLAN"
+        :action-label="canManagePlans ? PAGES.PLANS.ADD_PLAN : undefined"
         action-to="/plans/new"
       />
     </div>
@@ -163,7 +166,7 @@ onMounted(() => {
             </li>
           </ul>
           <p class="plan__desc">{{ plan.description }}</p>
-          <div class="plan__act">
+          <div v-if="canManagePlans" class="plan__act">
             <NuxtLink :to="`/plans/${plan.id}/edit`" class="btn btn-secondary">{{ PAGES.PLANS.EDIT }}</NuxtLink>
             <button type="button" class="btn-ic-danger" :aria-label="MESSAGES.CONFIRM.DELETE_TITLE" @click="confirmDelete(plan.id)">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
