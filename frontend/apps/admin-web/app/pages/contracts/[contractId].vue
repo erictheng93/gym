@@ -58,6 +58,7 @@ import type { ApiMember } from '~/composables/useMembers'
 import type { PaymentSummary } from '~/composables/usePayments'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
+import type { CouponValidation } from '~/composables/useCoupons'
 
 const { isStoreManager } = useStoreManager()
 
@@ -83,6 +84,7 @@ const { confirm } = useConfirm()
 const { user } = useAuth()
 const { searchMembers } = useMembers()
 const { fetchPayments, payments, getPaymentStats } = usePayments()
+const { validateCoupon, redeemCoupon } = useCoupons()
 
 const contract = ref<ContractDetail | null>(null)
 const isLoading = ref(true)
@@ -93,6 +95,7 @@ const showTerminateModal = ref(false)
 const showExtendModal = ref(false)
 const showTransferModal = ref(false)
 const showSignModal = ref(false)
+const showCouponModal = ref(false)
 const isProcessing = ref(false)
 
 const pauseForm = reactive({
@@ -217,7 +220,7 @@ const runAction = async (action: () => Promise<unknown>, successMessage: string,
 
 // 暫停合約（日期驗證、天數計算與延長到期日都由後端處理）
 const isPauseRangeValid = computed(() =>
-  !!pauseForm.startDate && !!pauseForm.endDate && pauseForm.endDate > pauseForm.startDate
+  !!pauseForm.startDate && pauseForm.startDate <= toLocalDateString() && pauseForm.endDate > pauseForm.startDate
 )
 
 const handlePause = async () => {
@@ -286,6 +289,43 @@ const canResume = computed(() => status.value === 'PAUSED')
 const canTransfer = computed(() =>
   status.value === 'ACTIVE' && !!contract.value?.plan?.allowTransfer && isManager.value
 )
+
+// 後端會拒絕未付清的合約：受讓人的新合約金額為 0，餘款轉讓後無法再收
+const isFullyPaid = computed(() => (contract.value?.paidAmount ?? 0) >= (contract.value?.totalAmount ?? 0))
+
+// 優惠券：限未簽名、未收款且尚未用過券的草稿（docs/product-decisions.md #105）
+const canUseCoupon = computed(() => status.value === 'DRAFT' && !contract.value?.coupon
+  && !contract.value?.digitalSignature && !isSigned.value && !contract.value?.paidAmount)
+
+const couponCode = ref('')
+const couponCheck = ref<CouponValidation | null>(null)
+
+const openCouponModal = () => {
+  couponCode.value = ''
+  couponCheck.value = null
+  showCouponModal.value = true
+}
+
+const checkCoupon = async () => {
+  const code = couponCode.value.trim()
+  if (!contract.value || !code) return
+  isProcessing.value = true
+  try {
+    const result = await validateCoupon(code, contract.value.totalAmount, contract.value.memberId)
+    if (code === couponCode.value.trim()) couponCheck.value = result
+  } finally {
+    isProcessing.value = false
+  }
+}
+
+const handleRedeemCoupon = async () => {
+  const coupon = couponCheck.value?.coupon
+  if (!contract.value || !coupon) return
+  const { id, memberId } = contract.value
+  await runAction(() => redeemCoupon(coupon.id, { memberId, contractId: id }), MESSAGES.SUCCESS.COUPON_APPLIED, () => {
+    showCouponModal.value = false
+  })
+}
 
 // 檢查是否可以終止（POST /contracts/:id/cancel 接受 DRAFT / ACTIVE / PAUSED）
 const canTerminate = computed(() => status.value === 'DRAFT' || status.value === 'ACTIVE' || status.value === 'PAUSED')
@@ -488,6 +528,12 @@ const openTerminateModal = () => {
             </svg>
             {{ PAGES.CONTRACTS.ACTIVATE_CONTRACT }}
           </button>
+          <button v-if="canUseCoupon" class="btn btn-secondary" :disabled="isProcessing" @click="openCouponModal">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" /><path d="M13 5v2" /><path d="M13 17v2" /><path d="M13 11v2" />
+            </svg>
+            {{ PAGES.CONTRACTS.APPLY_COUPON }}
+          </button>
           <button v-if="canPause" class="btn btn-secondary" @click="showPauseModal = true">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="14" y="4" width="4" height="16" rx="1" /><rect x="6" y="4" width="4" height="16" rx="1" />
@@ -506,7 +552,13 @@ const openTerminateModal = () => {
             </svg>
             {{ PAGES.CONTRACTS.EXTEND_CONTRACT }}
           </button>
-          <button v-if="canTransfer" class="btn btn-tinted-gray" :disabled="isProcessing" @click="openTransferModal">
+          <button
+            v-if="canTransfer"
+            class="btn btn-tinted-gray"
+            :disabled="isProcessing || !isFullyPaid"
+            :title="isFullyPaid ? undefined : PAGES.CONTRACTS.PAY_BEFORE_TRANSFER"
+            @click="openTransferModal"
+          >
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M16 3h5v5" /><path d="M8 3H3v5" /><path d="M21 3l-7 7" /><path d="M3 21l7-7" /><path d="M16 21h5v-5" /><path d="M8 21H3v-5" />
             </svg>
@@ -706,6 +758,10 @@ const openTerminateModal = () => {
               <dd>{{ contract.salesPerson?.fullName || '—' }}</dd>
             </div>
           </dl>
+          <div v-if="contract.coupon" class="notes-section" data-testid="contract-coupon">
+            <label>{{ PAGES.CONTRACTS.COUPON }}</label>
+            <p>{{ contract.coupon.name }}（{{ contract.coupon.code }}）{{ PAGES.CONTRACTS.COUPON_DISCOUNT }} {{ formatCurrency(contract.coupon.discountAmount) }}</p>
+          </div>
           <div v-if="contract.notes" class="notes-section">
             <label>{{ MESSAGES.FORM.NOTES }}</label>
             <p>{{ contract.notes }}</p>
@@ -729,7 +785,7 @@ const openTerminateModal = () => {
           <div class="modal-form">
             <div class="input-group">
               <label class="input-label">{{ PAGES.CONTRACTS.PAUSE_START }}</label>
-              <input v-model="pauseForm.startDate" type="date" class="input" />
+              <input v-model="pauseForm.startDate" type="date" class="input" :max="toLocalDateString()" data-testid="pause-start" />
             </div>
             <div class="input-group">
               <label class="input-label">{{ PAGES.CONTRACTS.PAUSE_END }}</label>
@@ -745,6 +801,51 @@ const openTerminateModal = () => {
             <button class="btn btn-secondary" @click="showPauseModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
             <button class="btn btn-warning" :disabled="isProcessing || !isPauseRangeValid" @click="handlePause">
               {{ isProcessing ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.CONFIRM_PAUSE }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Coupon Modal -->
+    <Teleport to="body">
+      <div v-if="showCouponModal" class="modal-overlay" @click.self="showCouponModal = false">
+        <div class="modal-content glass-card">
+          <h3 class="modal-title">{{ PAGES.CONTRACTS.APPLY_COUPON }}</h3>
+          <p class="modal-desc text-secondary">{{ PAGES.CONTRACTS.COUPON_HINT }}</p>
+          <div class="modal-form">
+            <div class="input-group">
+              <label class="input-label" for="coupon-code">{{ PAGES.CONTRACTS.COUPON_CODE }}</label>
+              <div class="transfer-search">
+                <input
+                  id="coupon-code"
+                  v-model="couponCode"
+                  class="input"
+                  maxlength="20"
+                  autocomplete="off"
+                  @input="couponCheck = null"
+                  @keydown.enter.prevent="checkCoupon"
+                />
+                <button class="btn btn-secondary" data-testid="check-coupon" :disabled="isProcessing || !couponCode.trim()" @click="checkCoupon">{{ PAGES.CONTRACTS.CHECK_COUPON }}</button>
+              </div>
+              <span v-if="couponCheck && !couponCheck.valid" class="input-hint text-error" role="alert">{{ couponCheck.reason }}</span>
+            </div>
+            <div v-if="couponCheck?.valid" class="extend-preview" data-testid="coupon-preview">
+              <div class="preview-row">
+                <span class="preview-label">{{ PAGES.CONTRACTS.COUPON_DISCOUNT }}</span>
+                <span class="preview-value">{{ formatCurrency(couponCheck.discountAmount ?? 0) }}</span>
+              </div>
+              <div class="preview-arrow">→</div>
+              <div class="preview-row">
+                <span class="preview-label">{{ PAGES.CONTRACTS.AMOUNT_AFTER_COUPON }}</span>
+                <span class="preview-value highlight">{{ formatCurrency(couponCheck.finalAmount ?? 0) }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button class="btn btn-secondary" @click="showCouponModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
+            <button class="btn btn-primary" data-testid="redeem-coupon" :disabled="isProcessing || !couponCheck?.valid" @click="handleRedeemCoupon">
+              {{ isProcessing ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.APPLY_COUPON }}
             </button>
           </div>
         </div>

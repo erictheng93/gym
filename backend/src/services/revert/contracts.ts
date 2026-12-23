@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
-import { bookings, checkIns, classSessions, contractLogs, contracts, employees, members, payments, ptSessions } from '../../db/index.js';
+import { bookings, checkIns, classSessions, contractLogs, contracts, couponUsages, employees, members, payments, ptSessions } from '../../db/index.js';
 import { addDays, localToday } from '../../utils/report-dates.js';
 import { cancelContractBookings, prepareContractBookings } from '../booking.js';
 import { recalculateContractPayment } from '../contract-payment.js';
@@ -121,6 +121,19 @@ async function usage({ tx }: RevertContext, contractId: string, exceptPayment?: 
 export const contractFlows: RevertFlows = {
   'POST /api/contracts': { run: undoDraft },
   'POST /api/contracts/:id/renew': { run: undoDraft },
+
+  'POST /api/coupons/:id/use': { async run(ctx) {
+    const usage = netChanges(ctx.changes, 'coupon_usages').find(row => row.created);
+    const total = netChanges(ctx.changes, 'contracts')[0]?.before.total_amount;
+    if (!usage || total === undefined) blocked('這筆優惠券紀錄沒有折抵合約金額，無法還原');
+    const contract = await lock(ctx, usage.after.contract_id as string);
+    if (contract.status !== 'DRAFT' || contract.digitalSignature || contract.contractPdf) blocked('合約已簽名或已啟用，金額不可再變更');
+    await assertUnchanged(ctx, 'contracts');
+    await ctx.tx.delete(couponUsages).where(eq(couponUsages.id, usage.id));
+    await ctx.tx.update(contracts).set({ totalAmount: String(total), updatedAt: new Date() }).where(eq(contracts.id, contract.id));
+    await recalculateContractPayment(ctx.tx, contract.id, ctx.tenantId);
+    return { effects: [`合約 ${contract.contractNo} 的金額改回 ${money(total)}`, '優惠券的使用次數退回'] };
+  } },
 
   'PATCH /api/contracts/:id': { async run(ctx) {
     const seller = netChanges(ctx.changes, 'contracts')[0]?.before.sales_person_id as string | null | undefined;

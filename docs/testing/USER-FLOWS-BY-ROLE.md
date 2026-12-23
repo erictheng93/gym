@@ -66,7 +66,7 @@ QA 資料庫為獨立的 `gym_nexus_qa`（已 `db:push` + `db:seed`），不影�
 | `/hr/performance` | ⛔ | ✅ | ✅（可核准本店，決策 62） | ⛔ |
 | `/leads` 潛在客戶 | ⛔ | ✅ | ✅ | ✅（不可刪除） |
 | `/marketing/campaigns`、`/marketing/reports` | ⛔ | ✅ | ✅ | ⛔ |
-| `/marketing/coupons` | ⛔ | ✅ | ✅ | ✅（不可建立、刪除） |
+| `/marketing/coupons` | ⛔ | ✅ | ✅ | ✅（不可建立、刪除；可在合約頁核銷，決策 105） |
 | `/reports` 營運報表 | ⛔ | ✅ | ✅ | ⛔ |
 | `/admin/*`（使用者、角色、稽核、品牌、設定、分析） | ⛔ | ✅ | ✅ | ⛔ |
 | `/settings/google-integration` | ⛔ | ✅ | ✅ | ⛔ |

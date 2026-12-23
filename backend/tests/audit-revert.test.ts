@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { db, auditLogs, branches, contracts, contractLogs, classSessions, members, leads, leadActivities, payments, bookings } from '../src/db/index.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 import {
   authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken,
   TEST_SESSION_ID, TEST_CONTRACT_ID as contractId, TEST_MEMBER_ID as memberId, TEST_BRANCH_ID as branchId, TEST_TENANT_ID, TEST_USER_ID
@@ -116,7 +117,7 @@ it('resumes only the current pause and restores its end date with the normal flo
   const [original] = await db.select().from(contracts).where(eq(contracts.id, contractId));
   const pause = async () => {
     const marker = randomUUID();
-    expect((await post('/api/contracts/' + contractId + '/pause', { startDate: '2090-01-01', endDate: '2090-01-04' }, marker)).status).toBe(200);
+    expect((await post('/api/contracts/' + contractId + '/pause', { startDate: localToday(), endDate: addDays(localToday(), 3) }, marker)).status).toBe(200);
     return markedOperation(marker);
   };
   const first = await pause();

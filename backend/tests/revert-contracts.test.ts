@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { db, auditLogs, bookings, checkIns, contractLogs, contracts, employees, leadActivities, leads, members, membershipPlans, notifications, payments, users } from '../src/db/index.js';
+import { db, auditLogs, bookings, checkIns, contractLogs, contracts, coupons, couponUsages, employees, leadActivities, leads, members, membershipPlans, notifications, payments, users } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { createTestFixtures, cleanupTestFixtures, getAuthToken, authRequest, TEST_BRANCH_ID, TEST_JOB_TITLE_ID, TEST_PLAN_ID, TEST_SESSION_ID, TEST_TENANT_ID } from './helpers.js';
 
@@ -164,7 +164,8 @@ it('returns a resumed contract to its pause and end date, until the member came 
   const extended = (await one(id)).endDate;
   const { op } = await act('POST', `/api/contracts/${id}/resume`);
   expect((await one(id)).endDate).toBe(addDays(today, 60));
-  const [visit] = await db.insert(checkIns).values({ memberId: owner, branchId: TEST_BRANCH_ID, contractId: id, checkInTime: new Date() }).returning();
+  // Ahead of now: the operation is stamped by the database clock, which may run a little ahead of this one.
+  const [visit] = await db.insert(checkIns).values({ memberId: owner, branchId: TEST_BRANCH_ID, contractId: id, checkInTime: new Date(Date.now() + 60_000) }).returning();
   await refuses(op, '已入場或上課');
   await db.delete(checkIns).where(eq(checkIns.id, visit!.id));
   await reverts(op);
@@ -194,7 +195,7 @@ it('takes back exactly one extension and refuses while bookings lie beyond the n
 
 it('undoes a transfer with its fee and both members, unless the recipient used it', async () => {
   const [giver, taker] = [await person(), await person('INACTIVE')];
-  const id = await contract(giver);
+  const id = await contract(giver, { paidAmount: '3000', paymentStatus: 'PAID' });
   const { op, data } = await act('POST', `/api/contracts/${id}/transfer`, { toMemberId: taker, fee: 200, paymentMethod: 'CASH' });
   expect([await memberStatus(giver), await memberStatus(taker)]).toEqual(['EXPIRED', 'ACTIVE']);
   const [seat] = await db.insert(bookings).values({ sessionId: TEST_SESSION_ID, memberId: taker, contractId: data.contract.id, bookingStatus: 'CONFIRMED' }).returning();
@@ -204,6 +205,25 @@ it('undoes a transfer with its fee and both members, unless the recipient used i
   expect([(await one(id)).status, (await one(data.contract.id)).status]).toEqual(['ACTIVE', 'CANCELLED']);
   expect([await memberStatus(giver), await memberStatus(taker)]).toEqual(['ACTIVE', 'INACTIVE']);
   expect((await paid(data.contract.id)).map(p => p.status)).toEqual(['VOIDED']);
+});
+
+it('takes a coupon off an unsigned draft again, and never off a signed one', async () => {
+  const owner = await person();
+  const id = await contract(owner, { status: 'DRAFT' });
+  const [coupon] = await db.insert(coupons).values({ tenantId: TEST_TENANT_ID, code: 'RV' + id.slice(0, 8).toUpperCase(), name: '還原券', discountType: 'FIXED',
+    discountValue: '500', validFrom: today, validUntil: today }).returning();
+  try {
+    const { op } = await act('POST', `/api/coupons/${coupon!.id}/use`, { memberId: owner, contractId: id });
+    expect((await one(id)).totalAmount).toBe('2500.00');
+    await db.update(contracts).set({ contractPdf: randomUUID() }).where(eq(contracts.id, id));
+    await refuses(op, '已簽名');
+    await db.update(contracts).set({ contractPdf: null }).where(eq(contracts.id, id));
+    expect(await reverts(op)).toContain('NT$ 3,000');
+    expect((await one(id)).totalAmount).toBe('3000.00');
+    expect(await db.select().from(couponUsages).where(eq(couponUsages.contractId, id))).toEqual([]);
+  } finally {
+    await db.delete(coupons).where(eq(coupons.id, coupon!.id));
+  }
 });
 
 it('cancels a renewal draft, restores edits and keeps signatures', async () => {

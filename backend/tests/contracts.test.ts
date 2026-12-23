@@ -21,7 +21,7 @@ import {
   TEST_TENANT_B_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // Activation requires a stored signature (POST /:id/signature); these tests are not
 // about signing, so they point digital_signature at a placeholder file id.
@@ -396,7 +396,7 @@ describe('Contracts API', () => {
         originalEndDate: '2027-12-31', endDate: '2027-12-31', status: 'ACTIVE', totalAmount: '2000',
       });
       const response = await authRequest(`/api/contracts/${id}/pause`, {
-        method: 'POST', token: authToken, body: JSON.stringify({ startDate: '2027-02-01', endDate: '2027-02-08' }),
+        method: 'POST', token: authToken, body: JSON.stringify({ startDate: '2026-02-01', endDate: '2026-02-08' }),
       });
       expect(response.status).toBe(400);
       expect((await response.json()).error).toBe('此方案不允許暫停');
@@ -495,6 +495,7 @@ describe('Contracts API', () => {
       ['endDate equal to startDate', '2026-12-01', '2026-12-01'],
       ['non-date strings', 'abc', 'xyz'],
       ['impossible calendar date', '2026-02-30', '2026-03-05'],
+      ['a start date after today', addDays(localToday(), 1), addDays(localToday(), 8)],
     ])('should reject a pause with %s (400) and leave the contract unchanged', async (_case, startDate, endDate) => {
       const contract = await createActiveContract();
 

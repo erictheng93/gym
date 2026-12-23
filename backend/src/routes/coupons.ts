@@ -3,8 +3,9 @@ import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, coupons, couponUsages, branches, campaigns, contracts, members } from '../db/index.js';
-import { eq, and, sql, desc, gte, lte, type SQL } from 'drizzle-orm';
+import { db, coupons, couponUsages, branches, campaigns, contracts, members, payments } from '../db/index.js';
+import { eq, and, gt, inArray, isNull, ne, or, sql, desc, gte, lte, type SQL } from 'drizzle-orm';
+import { recalculateContractPayment, type DbTransaction } from '../services/contract-payment.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -79,6 +80,15 @@ export function computeCouponDiscount(coupon: CouponDiscountFields, amount: numb
 
 const COUNT_SELECT = { count: sql<number>`count(*)` };
 
+/** Redemptions that count towards the limits: a contract cancelled before any payment gives its use back. */
+async function countUsages(tx: typeof db | DbTransaction, couponId: string, memberId?: string) {
+  const [row] = await tx.select(COUNT_SELECT).from(couponUsages)
+    .leftJoin(contracts, eq(contracts.id, couponUsages.contractId))
+    .where(and(eq(couponUsages.couponId, couponId), memberId ? eq(couponUsages.memberId, memberId) : undefined,
+      or(isNull(contracts.id), ne(contracts.status, 'CANCELLED'), gt(contracts.paidAmount, '0'))));
+  return Number(row?.count || 0);
+}
+
 const COUPON_SELECT = {
   id: coupons.id,
   status: coupons.status,
@@ -146,6 +156,9 @@ const CONTRACT_FOR_COUPON_SELECT = {
   planId: contracts.planId,
   branchId: contracts.branchId,
   totalAmount: contracts.totalAmount,
+  status: contracts.status,
+  digitalSignature: contracts.digitalSignature,
+  contractPdf: contracts.contractPdf,
 };
 
 // List coupons
@@ -253,31 +266,20 @@ app.post('/validate', zValidator('json', validateCouponSchema), async (c) => {
   const needMemberLimit = Boolean(memberId && coupon.usageLimitPerMember);
 
   if (needUsageLimit || needMemberLimit) {
-    const [usageCountResult, memberUsageCountResult] = await Promise.all([
+    const [usageCount, memberUsageCount] = await Promise.all([
       needUsageLimit
-        ? db
-            .select(COUNT_SELECT)
-            .from(couponUsages)
-            .where(eq(couponUsages.couponId, coupon.id))
+        ? countUsages(db, coupon.id)
         : Promise.resolve(null),
       needMemberLimit
-        ? db
-            .select(COUNT_SELECT)
-            .from(couponUsages)
-            .where(
-              and(
-                eq(couponUsages.couponId, coupon.id),
-                eq(couponUsages.memberId, memberId!)
-              )
-            )
+        ? countUsages(db, coupon.id, memberId)
         : Promise.resolve(null),
     ]);
 
-    if (usageCountResult && Number(usageCountResult[0]?.count || 0) >= coupon.usageLimit!) {
+    if (usageCount !== null && usageCount >= coupon.usageLimit!) {
       return c.json({ success: false, error: '優惠碼已達使用上限' }, 400);
     }
 
-    if (memberUsageCountResult && Number(memberUsageCountResult[0]?.count || 0) >= coupon.usageLimitPerMember!) {
+    if (memberUsageCount !== null && memberUsageCount >= coupon.usageLimitPerMember!) {
       return c.json({ success: false, error: '您已達此優惠碼使用次數上限' }, 400);
     }
   }
@@ -347,7 +349,9 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createCouponSc
   }, 201);
 });
 
-// Record coupon usage
+// Redeem a coupon: records the usage and takes the discount off the contract's total.
+// Only an unsigned DRAFT without payments, so the signed document and the ledger always
+// show the amount the member agreed to. One coupon per contract.
 // The discount is computed here from the coupon and the contract amount; any
 // client-sent discountAmount is ignored (stripped by the schema).
 app.post('/:id/use', zValidator('json', useCouponSchema), async (c) => {
@@ -384,11 +388,29 @@ app.post('/:id/use', zValidator('json', useCouponSchema), async (c) => {
       .select(CONTRACT_FOR_COUPON_SELECT)
       .from(contracts)
       .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId), contractScope))
-      .limit(1);
+      .limit(1)
+      .for('update');
 
     // Another tenant's contract, or one that is not this member's, looks the same as a missing one
     if (!contract || contract.memberId !== memberId) {
       return { ok: false, status: 404, error: '合約不存在' };
+    }
+
+    const [used] = await tx.select({ id: couponUsages.id }).from(couponUsages)
+      .where(eq(couponUsages.contractId, contractId)).limit(1);
+    if (used) {
+      return { ok: false, status: 409, error: '此合約已使用過優惠券' };
+    }
+    if (contract.status !== 'DRAFT') {
+      return { ok: false, status: 400, error: '只有草稿合約可以套用優惠券' };
+    }
+    if (contract.digitalSignature || contract.contractPdf) {
+      return { ok: false, status: 400, error: '合約已簽名，無法再變更金額' };
+    }
+    const [paid] = await tx.select({ id: payments.id }).from(payments)
+      .where(and(eq(payments.contractId, contractId), inArray(payments.status, ['PENDING', 'COMPLETED']))).limit(1);
+    if (paid) {
+      return { ok: false, status: 400, error: '合約已有收款或付款進行中，無法套用優惠券' };
     }
 
     if (coupon.branchId && contract.branchId !== coupon.branchId) {
@@ -405,21 +427,11 @@ app.post('/:id/use', zValidator('json', useCouponSchema), async (c) => {
       return { ok: false, status: 400, error: `消費金額需滿 ${coupon.minPurchase} 元` };
     }
 
-    const [[total], [perMember], [perContract]] = await Promise.all([
-      tx.select(COUNT_SELECT).from(couponUsages).where(eq(couponUsages.couponId, id)),
-      tx.select(COUNT_SELECT).from(couponUsages)
-        .where(and(eq(couponUsages.couponId, id), eq(couponUsages.memberId, memberId))),
-      tx.select(COUNT_SELECT).from(couponUsages)
-        .where(and(eq(couponUsages.couponId, id), eq(couponUsages.contractId, contractId))),
-    ]);
-
-    if (Number(perContract?.count || 0) > 0) {
-      return { ok: false, status: 409, error: '此合約已使用過此優惠碼' };
-    }
-    if (coupon.usageLimit !== null && Number(total?.count || 0) >= coupon.usageLimit) {
+    const [total, perMember] = [await countUsages(tx, id), await countUsages(tx, id, memberId)];
+    if (coupon.usageLimit !== null && total >= coupon.usageLimit) {
       return { ok: false, status: 400, error: '優惠碼已達使用上限' };
     }
-    if (coupon.usageLimitPerMember !== null && Number(perMember?.count || 0) >= coupon.usageLimitPerMember) {
+    if (coupon.usageLimitPerMember !== null && perMember >= coupon.usageLimitPerMember) {
       return { ok: false, status: 400, error: '該會員已達此優惠碼使用次數上限' };
     }
 
@@ -432,6 +444,9 @@ app.post('/:id/use', zValidator('json', useCouponSchema), async (c) => {
       discountAmount: String(discountAmount),
       usedAt: new Date(),
     }).returning(COUPON_USAGE_RETURNING);
+    await tx.update(contracts).set({ totalAmount: (amount - discountAmount).toFixed(2), updatedAt: new Date() })
+      .where(eq(contracts.id, contractId));
+    await recalculateContractPayment(tx, contractId, tenantId); // a full discount leaves nothing to pay
 
     return { ok: true, usage, originalAmount: amount };
   });

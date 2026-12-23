@@ -81,6 +81,8 @@ export interface ApiContractLog {
   createdByName?: string | null
 }
 
+export interface ContractCoupon { code: string; name: string; discountAmount: string }
+
 /** GET /api/contracts/:id */
 export interface ApiContractDetail extends ApiContractListRow {
   branch: { id: string; name: string } | null
@@ -88,6 +90,7 @@ export interface ApiContractDetail extends ApiContractListRow {
   /** Short-lived URL of the signature image; null when unsigned or storage is not configured */
   requireContractSignature?: boolean
   signatureUrl?: string | null
+  coupon?: ContractCoupon | null
   logs: ApiContractLog[]
 }
 
@@ -104,6 +107,7 @@ export interface ContractDetail extends ContractView {
   salesPerson: { id: string; fullName: string } | null
   requireContractSignature?: boolean
   signatureUrl: string | null
+  coupon: ContractCoupon | null
   logs: ApiContractLog[]
 }
 
@@ -184,6 +188,7 @@ export const normalizeContractDetail = (detail: ApiContractDetail): ContractDeta
   salesPerson: detail.salesPerson ?? null,
   signatureUrl: detail.signatureUrl ?? null,
   requireContractSignature: detail.requireContractSignature ?? true,
+  coupon: detail.coupon ?? null,
   logs: detail.logs ?? []
 })
 

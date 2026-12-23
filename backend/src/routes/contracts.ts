@@ -8,14 +8,14 @@ import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { createContractSchema, paymentAmountSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
-import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, ptSessions, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
+import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, ptSessions, coupons, couponUsages, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
 import { eq, and, or, desc, asc, sql, inArray, notInArray, ilike, gte, isNull } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { activateMemberForContract, expireMemberIfNoContract } from '../services/member-status.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
-import { recalculateContractPayment, refundAmountError } from '../services/contract-payment.js';
+import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { cancelBooking, prepareContractBookings, cancelContractBookings } from '../services/booking.js';
@@ -157,6 +157,10 @@ const pauseContractSchema = z.object({
 }).refine((d) => d.endDate > d.startDate, {
   message: '暫停結束日必須晚於開始日',
   path: ['endDate'],
+}).refine((d) => d.startDate <= localToday(), {
+  // A pause blocks entry as soon as it is saved, so it cannot be registered ahead of time.
+  message: '暫停會立即生效，開始日不可晚於今天',
+  path: ['startDate'],
 });
 
 type PlanTerm = { planType: string; durationMonths: number | null; classCounts: number | null };
@@ -364,7 +368,7 @@ app.get('/:id', async (c) => {
   const tenantId = c.get('tenantId')!;
 
   const branchIds = await getStaffBranchIds(c);
-  const [[contract], logs, contractPayments] = await Promise.all([
+  const [[contract], logs, contractPayments, [coupon]] = await Promise.all([
     db
       .select(CONTRACT_DETAIL_JOIN_SELECT)
       .from(contracts)
@@ -385,6 +389,12 @@ app.get('/:id', async (c) => {
       .from(payments)
       .where(and(eq(payments.contractId, id), inArray(payments.branchId, branchIds)))
       .orderBy(desc(payments.createdAt)),
+    db
+      .select({ code: coupons.code, name: coupons.name, discountAmount: couponUsages.discountAmount })
+      .from(couponUsages)
+      .innerJoin(coupons, eq(coupons.id, couponUsages.couponId))
+      .where(eq(couponUsages.contractId, id))
+      .limit(1),
   ]);
 
   if (!contract || !branchIds.includes(contract.contract.branchId!)) {
@@ -404,6 +414,7 @@ app.get('/:id', async (c) => {
       requireContractSignature: (await getSystemSettings(tenantId)).businessSettings.requireContractSignature,
       logs,
       payments: contractPayments,
+      coupon: coupon ?? null,
     },
   });
 });
@@ -852,7 +863,7 @@ app.post('/:id/extend', zValidator('json', extendContractSchema), async (c) => {
 // -----------------------------------------------------------------------------
 // Product decision 2 / PRD FR-CON-003 (轉讓: end_date 不變). Manager and above.
 // In ONE transaction, booking rows locked before the contract (same lock order as cancel):
-//   1. ACTIVE only, plan.allowTransfer, not past its end date;
+//   1. ACTIVE only, plan.allowTransfer, fully paid, not past its end date;
 //   2. recipient in this tenant, not the same member, not BANNED / SUSPENDED;
 //   3. original -> TRANSFERRED;
 //   4. recipient gets a new ACTIVE contract: same plan and branch, starts today,
@@ -939,6 +950,11 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     }
     if (original.endDate < today) {
       return { ok: false, status: 400, error: '合約已過到期日，無法轉讓' } satisfies TxFailure;
+    }
+    // The recipient's contract is created at 0, so a balance left here could never be collected.
+    const owedCents = toCents(original.totalAmount) - toCents(original.paidAmount);
+    if (owedCents > 0) {
+      return { ok: false, status: 400, error: `合約尚有 NT$ ${(owedCents / 100).toLocaleString('en-US')} 未付清，請先收款再轉讓` } satisfies TxFailure;
     }
     // Started sessions are left alone below, but attendance can only deduct from an ACTIVE
     // contract: transferring now would strand that check-in and hand its class to the recipient.

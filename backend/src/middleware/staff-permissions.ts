@@ -20,7 +20,10 @@ const scopedModules: Record<string, string[]> = {
 };
 
 export async function staffMayAccess(user: User | null, method: string, path: string): Promise<boolean> {
-  const [, api, resource, id, operation] = path.split('/');
+  const [, api, segment, id, operation] = path.split('/');
+  // Redeeming a coupon changes a contract's amount: it belongs to issuing contracts, not to managing coupons.
+  const redeeming = segment === 'coupons' && method === 'POST' && (id === 'validate' || operation === 'use');
+  const resource = redeeming ? 'contracts' : segment;
   if (!user || api !== 'api' || !resource || ['auth', 'coach', 'member', 'public'].includes(resource)
       || (resource === 'payments' && id === 'webhook')) return true;
   if (user.role === 'super_admin') return resource === 'admin' && id === 'tenants' ? true : false;
@@ -64,7 +67,7 @@ export async function staffMayAccess(user: User | null, method: string, path: st
   if (tenantSummary) return false;
   const configured = rules?.[action];
   const issuingContract = method === 'POST' && resource === 'contracts'
-    && (operation === 'signature' || operation === 'activate') && rules?.create === true;
+    && (operation === 'signature' || operation === 'activate' || redeeming) && rules?.create === true;
   // Unlinked accounts can read an empty branch directory during onboarding.
   const directory = !user.employeeId && read && ['branches', 'employees', 'job-titles'].includes(resource);
   if (configured !== true && !issuingContract && !directory) return false;

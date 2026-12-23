@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { db, coupons, couponUsages, contracts } from '../src/db/index.js';
+import { randomUUID } from 'node:crypto';
+import { db, coupons, couponUsages, contracts, employees, payments, users } from '../src/db/index.js';
+import { createStaffSession } from '../src/auth/staff-session.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -8,10 +10,10 @@ import {
   getAuthToken,
   TEST_TENANT_ID,
   TEST_BRANCH_ID,
+  TEST_JOB_TITLE_ID,
   TEST_MEMBER_ID,
   TEST_PLAN_ID,
   TEST_COUNT_PLAN_ID,
-  TEST_CONTRACT_ID,
   TEST_TENANT_B_ID,
   TEST_MEMBER_B_ID,
   TEST_CONTRACT_B_ID,
@@ -22,6 +24,7 @@ const COUPON_ID = '00000000-0000-4000-8000-0000000000e1';
 const COUPON_B_ID = '00000000-0000-4000-8000-0000000000e2';
 // Extra tenant-A contracts of TEST_MEMBER_ID (total 1000 each)
 const EXTRA_CONTRACT_IDS = [1, 2, 3, 4, 5].map(n => `00000000-0000-4000-8000-0000000000f${n}`);
+const DRAFT_ID = EXTRA_CONTRACT_IDS[0]!;
 
 const day = (offset: number) => {
   const d = new Date();
@@ -59,6 +62,7 @@ describe('Coupons API', () => {
     token,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  const stored = async (id: string) => (await db.select().from(contracts).where(eq(contracts.id, id)))[0]!;
   const use = (body: Record<string, unknown>, couponId = COUPON_ID) => send(`/api/coupons/${couponId}/use`, 'POST', body);
 
   beforeAll(async () => {
@@ -73,7 +77,7 @@ describe('Coupons API', () => {
       startDate: today,
       originalEndDate: day(30),
       endDate: day(30),
-      status: 'ACTIVE' as const,
+      status: 'DRAFT' as const,
       totalAmount: '1000',
       paidAmount: '0',
       paymentStatus: 'UNPAID' as const,
@@ -101,11 +105,13 @@ describe('Coupons API', () => {
 
   beforeEach(async () => {
     await resetCoupon();
+    await db.update(contracts).set({ status: 'DRAFT', totalAmount: '1000', paidAmount: '0', paymentStatus: 'UNPAID', digitalSignature: null, contractPdf: null })
+      .where(inArray(contracts.id, EXTRA_CONTRACT_IDS));
   });
 
   describe('POST /api/coupons/:id/use', () => {
     it('computes the discount server-side and ignores a client discountAmount', async () => {
-      const res = await use({ memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, discountAmount: 999999 });
+      const res = await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID, discountAmount: 999999 });
       expect(res.status).toBe(200);
       const body = await res.json();
       // 20% of 1000 = 200, capped by maxDiscount 150
@@ -115,13 +121,67 @@ describe('Coupons API', () => {
       const rows = await db.select().from(couponUsages).where(eq(couponUsages.couponId, COUPON_ID));
       expect(rows).toHaveLength(1);
       expect(Number(rows[0].discountAmount)).toBe(150);
+      expect(await stored(DRAFT_ID)).toMatchObject({ totalAmount: '850.00', paymentStatus: 'UNPAID' });
+
+      const detail = await (await send(`/api/contracts/${DRAFT_ID}`, 'GET')).json();
+      expect(detail.data.coupon).toEqual({ code: 'SAVE20', name: 'Save 20%', discountAmount: '150.00' });
+    });
+
+    it.each([
+      ['active', { status: 'ACTIVE' as const }],
+      ['signed', { digitalSignature: randomUUID() }],
+    ])('does not change the amount of a contract that is already %s', async (_label, values) => {
+      await db.update(contracts).set(values).where(eq(contracts.id, DRAFT_ID));
+      expect((await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(400);
+      expect((await stored(DRAFT_ID)).totalAmount).toBe('1000.00');
+    });
+
+    it('does not change the amount once a payment is under way', async () => {
+      const [payment] = await db.insert(payments).values({
+        contractId: DRAFT_ID, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+        amount: '1000', paymentMethod: 'CREDIT_CARD', type: 'INCOME', status: 'PENDING',
+      }).returning();
+      try {
+        expect((await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(400);
+        expect((await stored(DRAFT_ID)).totalAmount).toBe('1000.00');
+      } finally {
+        await db.delete(payments).where(eq(payments.id, payment!.id));
+      }
+    });
+
+    it('gives the use back when the contract is cancelled before any payment', async () => {
+      await resetCoupon({ usageLimit: 1, usageLimitPerMember: 1 });
+      expect((await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(200);
+      await db.update(contracts).set({ status: 'CANCELLED' }).where(eq(contracts.id, DRAFT_ID));
+      expect((await use({ memberId: TEST_MEMBER_ID, contractId: EXTRA_CONTRACT_IDS[1] })).status).toBe(200);
+    });
+
+    it('lets the front desk redeem but not manage coupons', async () => {
+      const [desk] = await db.insert(employees).values({
+        employeeCode: 'CPNDESK', fullName: 'Desk', phone: '0900000999', tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME',
+        hireDate: '2026-01-01', status: 'ACTIVE', customPermissions: { contracts: { read: true, create: true } },
+      }).returning();
+      const [user] = await db.insert(users).values({ email: `${randomUUID()}@test.test`, role: 'staff', tenantId: TEST_TENANT_ID, employeeId: desk!.id }).returning();
+      try {
+        const as = (await createStaffSession(user!)).token;
+        const post = (path: string, body: object) => authRequest(path, { method: 'POST', token: as, body: JSON.stringify(body) });
+        expect((await post('/api/coupons/validate', { code: 'SAVE20', amount: 1000, memberId: TEST_MEMBER_ID })).status).toBe(200);
+        expect((await post(`/api/coupons/${COUPON_ID}/use`, { memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(200);
+        expect((await post('/api/coupons', {})).status).toBe(403);
+        await db.update(employees).set({ customPermissions: { contracts: { read: true } } }).where(eq(employees.id, desk!.id));
+        expect((await post(`/api/coupons/${COUPON_ID}/use`, { memberId: TEST_MEMBER_ID, contractId: EXTRA_CONTRACT_IDS[1] })).status).toBe(403);
+      } finally {
+        await db.delete(users).where(eq(users.id, user!.id));
+        await db.delete(employees).where(eq(employees.id, desk!.id));
+      }
     });
 
     it('caps a fixed discount at the contract amount', async () => {
       await resetCoupon({ discountType: 'FIXED', discountValue: '5000', maxDiscount: null });
-      const res = await use({ memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID });
+      const res = await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID });
       expect(res.status).toBe(200);
       expect(Number((await res.json()).data.discountAmount)).toBe(1000);
+      expect(await stored(DRAFT_ID)).toMatchObject({ totalAmount: '0.00', paymentStatus: 'PAID' });
     });
 
     it.each([
@@ -132,7 +192,7 @@ describe('Coupons API', () => {
       ['not applicable to the contract plan', { applicablePlans: [TEST_COUNT_PLAN_ID] }],
     ])('rejects a coupon that is %s', async (_label, overrides) => {
       await resetCoupon(overrides as CouponOverrides);
-      const res = await use({ memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID });
+      const res = await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID });
       expect(res.status).toBe(400);
       const rows = await db.select().from(couponUsages).where(eq(couponUsages.couponId, COUPON_ID));
       expect(rows).toHaveLength(0);
@@ -151,8 +211,8 @@ describe('Coupons API', () => {
     });
 
     it('refuses to apply the same coupon to a contract twice', async () => {
-      expect((await use({ memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID })).status).toBe(200);
-      expect((await use({ memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID })).status).toBe(409);
+      expect((await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(200);
+      expect((await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(409);
     });
 
     it('does not allow the usage limit to be raced past', async () => {
@@ -169,12 +229,12 @@ describe('Coupons API', () => {
     });
 
     it('treats a contract of a different member as missing', async () => {
-      const res = await use({ memberId: TEST_MEMBER_B_ID, contractId: TEST_CONTRACT_ID });
+      const res = await use({ memberId: TEST_MEMBER_B_ID, contractId: DRAFT_ID });
       expect(res.status).toBe(404);
     });
 
     it('treats another tenant coupon as missing', async () => {
-      const res = await use({ memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID }, COUPON_B_ID);
+      const res = await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID }, COUPON_B_ID);
       expect(res.status).toBe(404);
       const rows = await db.select().from(couponUsages).where(eq(couponUsages.couponId, COUPON_B_ID));
       expect(rows).toHaveLength(0);

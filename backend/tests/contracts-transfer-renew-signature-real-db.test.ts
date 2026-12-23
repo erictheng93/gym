@@ -488,6 +488,16 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect(await logsOf(id)).toHaveLength(0);
     });
 
+    it('refuses a contract that still has money owing', async () => {
+      const id = await createContract();
+      await db.update(contracts).set({ paidAmount: '1800', paymentStatus: 'PARTIAL' }).where(eq(contracts.id, id));
+      const res = await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain('NT$ 1,200');
+      expect((await getContract(id)).status).toBe('ACTIVE');
+      expect(await transferredFrom(id)).toHaveLength(0);
+    });
+
     it('requires a payment method when a fee is given', async () => {
       const id = await createContract();
       const res = await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID, fee: 100 });
@@ -650,9 +660,10 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect((await getContract(id)).endDate).toBe(addDays(E, 3 + 5));
     });
 
-    it('restores the pre-pause end date when resumed before the pause started', async () => {
-      const id = await createContract({ endDate: E });
-      await pause(id, 5, 10);
+    it('restores the pre-pause end date of an older pause registered ahead of time', async () => {
+      const id = await createContract({ endDate: addDays(E, 5), status: 'PAUSED' });
+      await db.insert(contractLogs).values({ contractId: id, logType: 'PAUSE', startDate: addDays(today(), 5), endDate: addDays(today(), 10),
+        daysAffected: 5, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID });
       await post(`/api/contracts/${id}/resume`);
       expect((await getContract(id)).endDate).toBe(E);
       expect((await logsOf(id)).find(l => l.logType === 'RESUME')).toMatchObject({ daysAffected: 0 });

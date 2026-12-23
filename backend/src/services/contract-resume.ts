@@ -41,6 +41,8 @@ const CONTRACT_LOCK_SELECT = {
   status: contracts.status,
   endDate: contracts.endDate,
   remainingCounts: contracts.remainingCounts,
+  totalAmount: contracts.totalAmount,
+  paidAmount: contracts.paidAmount,
   digitalSignature: contracts.digitalSignature,
   contractPdf: contracts.contractPdf,
 };
