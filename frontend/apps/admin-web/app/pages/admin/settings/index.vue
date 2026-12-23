@@ -17,7 +17,9 @@ const isSaving = ref(false)
 const { apiFetch } = useFetch()
 const { fetchTenantInfo } = useTenant()
 const { user } = useAuthV2()
-const canSave = computed(() => ['admin', 'super_admin', 'manager'].includes(user.value?.role ?? ''))
+const canSave = computed(() => ['admin', 'super_admin', 'manager', 'staff'].includes(user.value?.role ?? ''))
+// 決策 106：行政／櫃檯只能修改佣金比例
+const commissionOnly = computed(() => user.value?.role === 'staff')
 const settingsLoaded = ref(false)
 
 const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sessionTimeout: 480, passwordMinLength: 8 })
@@ -33,6 +35,13 @@ const reminders = reactive({ contractExpiryDays: '', classReminderHours: '' })
 
 onMounted(async () => {
   try {
+    if (commissionOnly.value) {
+      const { data } = await apiFetch<{ commissionPercent: number }>('/tenant/commission')
+      if (!data) throw new Error('無法載入佣金比例')
+      payrollSettings.commissionPercent = data.commissionPercent
+      settingsLoaded.value = true
+      return
+    }
     const { data } = await apiFetch<{ settings: { system: typeof system } }>('/tenant')
     if (!data?.settings?.system) throw new Error('無法載入租戶設定')
     for (const key of Object.keys(system) as Array<keyof typeof system>) {
@@ -51,6 +60,11 @@ const handleSave = async () => {
   if (!canSave.value || !settingsLoaded.value || isSaving.value) return
   isSaving.value = true
   try {
+    if (commissionOnly.value) {
+      await apiFetch('/tenant/commission', { method: 'PATCH', body: { commissionPercent: payrollSettings.commissionPercent } })
+      toast.success('設定已儲存')
+      return
+    }
     const { data } = await apiFetch<{ settings: { system: typeof system } }>('/tenant/settings', {
       method: 'PATCH',
       body: { system: { ...system, notificationSettings: { ...notificationSettings,
@@ -117,6 +131,10 @@ const groups = [
     sw('啟用簡訊', notificationSettings, 'smsEnabled')
   ] as Row[] }
 ]
+const visibleGroups = computed(() => commissionOnly.value
+  ? groups.filter(g => g.id === 'payroll').map(g => ({ ...g, title: '銷售佣金', desc: '全場館共用。設定為 0 時不自動計算佣金。',
+      rows: g.rows.filter(row => row.key === 'commissionPercent') }))
+  : groups)
 const activeGroup = ref('security')
 </script>
 
@@ -134,8 +152,8 @@ const activeGroup = ref('security')
       </div>
     </header>
 
-    <div v-if="settingsLoaded" class="set-layout">
-      <nav class="rail rise" style="--i: 1" aria-label="設定分類">
+    <div v-if="settingsLoaded" class="set-layout" :class="{ 'set-layout--single': commissionOnly }">
+      <nav v-if="!commissionOnly" class="rail rise" style="--i: 1" aria-label="設定分類">
         <div class="list">
           <a
             v-for="g in groups"
@@ -158,7 +176,7 @@ const activeGroup = ref('security')
       </nav>
 
       <div>
-        <section v-for="g in groups" :id="g.id" :key="g.id" class="group rise">
+        <section v-for="g in visibleGroups" :id="g.id" :key="g.id" class="group rise">
           <header class="group__head">
             <span class="tile" :class="`tile--${g.tile}`">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="ICONS[g.id as keyof typeof ICONS]" />
@@ -189,7 +207,7 @@ const activeGroup = ref('security')
                 @click="row.model[row.key] = !row.model[row.key]"
               />
             </label>
-            <label v-if="g.id === 'payroll'" class="list-row">
+            <label v-if="g.id === 'payroll' && !commissionOnly" class="list-row">
               <span class="list-row__main">
                 <span class="list-row__title">佣金起算日</span>
                 <span class="list-row__sub">預設為首次啟用佣金的當月 1 日。之前的收款與退款不計。</span>
@@ -208,6 +226,7 @@ const activeGroup = ref('security')
 
 <style scoped>
 .set-layout { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 32px; align-items: start; }
+.set-layout--single { grid-template-columns: minmax(0, 720px); }
 .rail { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 16px; }
 .rail .list-row { --divider-inset: 64px; min-height: 64px; text-decoration: none; color: inherit; }
 .rail__sum { display: block; }
@@ -231,7 +250,7 @@ select.ctl, .input.ctl--text { width: 210px; }
 .unit { font-size: 13px; color: var(--color-text-secondary); min-width: 28px; }
 
 @media (max-width: 900px) {
-  .set-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .set-layout, .set-layout--single { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .rail { position: static; }
 }
 </style>

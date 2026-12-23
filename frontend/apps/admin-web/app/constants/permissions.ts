@@ -139,7 +139,7 @@ export const PERMISSION_MODULES: PermissionModule[] = [
   {
     key: 'settings',
     label: '系統設定',
-    description: '管理系統設定與權限',
+    description: '行政／櫃檯勾選「編輯設定」後，只能修改銷售佣金比例',
     actions: [
       { key: 'read', label: '檢視設定' },
       { key: 'update', label: '編輯設定' }
