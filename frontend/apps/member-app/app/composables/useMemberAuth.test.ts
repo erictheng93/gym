@@ -56,6 +56,9 @@ vi.stubGlobal('computed', (getter: () => unknown) => ({
 const mockFetch = vi.fn()
 vi.stubGlobal('$fetch', mockFetch)
 
+const dropPush = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+vi.mock('@shared/composables/useWebPush', () => ({ dropPushSubscription: dropPush }))
+
 // Mock navigateTo
 const mockNavigateTo = vi.fn()
 vi.stubGlobal('navigateTo', mockNavigateTo)
@@ -219,6 +222,15 @@ describe('useMemberAuth', () => {
       cookieStore.set('member_access_token', { value: 'valid-token' })
       expect(await useMemberAuth().checkAuth()).toBe(true)
       expect(mockSession.fetchMember).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops push on a shared device when no session is left, and not while one may be', async () => {
+      await useMemberAuth().checkAuth()
+      expect(dropPush).toHaveBeenCalledOnce()
+      cookieStore.set('member_refresh_token', { value: 'maybe-valid' })
+      mockSession.fetchMember.mockResolvedValueOnce(false)
+      expect(await useMemberAuth().checkAuth()).toBe(false)
+      expect(dropPush).toHaveBeenCalledOnce()
     })
 
     it('should return true if already authenticated', async () => {

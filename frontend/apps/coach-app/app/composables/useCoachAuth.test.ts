@@ -60,7 +60,8 @@ vi.stubGlobal('computed', (getter: () => unknown) => ({
 }))
 
 const removePush = vi.hoisted(() => vi.fn(() => Promise.resolve()))
-vi.mock('@shared/composables/useWebPush', () => ({ removePushOnLogout: removePush }))
+const dropPush = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+vi.mock('@shared/composables/useWebPush', () => ({ removePushOnLogout: removePush, dropPushSubscription: dropPush }))
 
 // Mock $fetch
 const mockFetch = vi.fn()
@@ -296,6 +297,20 @@ describe('useCoachAuth', () => {
 
       expect(result).toBe(true)
       expect(mockTokens.refreshAccessToken).toHaveBeenCalled()
+    })
+
+    it.each([
+      ['no session is left', undefined, undefined, 1],
+      ['the refresh token is rejected', 'expired', () => Promise.resolve(false), 1],
+      ['the device is offline', 'maybe-valid', () => Promise.reject(new TypeError('offline')), 0],
+      ['the session is restored', 'valid', () => Promise.resolve(true), 0],
+    ])('stops push on a shared device only once the session is over: %s', async (_label, token, refresh, drops) => {
+      if (token) cookieStore.set('coach_refresh_token', { value: token })
+      if (refresh) mockTokens.refreshAccessToken.mockImplementationOnce(refresh)
+      mockSession.fetchCoach.mockResolvedValueOnce(true)
+      await useCoachAuth().checkAuth()
+      expect(dropPush).toHaveBeenCalledTimes(drops)
+      mockSession.fetchCoach.mockReset().mockResolvedValue(true)
     })
 
     it('should return false if all auth methods fail', async () => {

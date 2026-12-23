@@ -311,6 +311,28 @@ it('removes a newly created record only while nothing uses it', async () => {
   expect(await memberStatus(data.id)).toBeUndefined();
 });
 
+it('deletes the member of an undone conversion only for a manager who may delete members', async () => {
+  const [lead] = await db.insert(leads).values({ branchId: TEST_BRANCH_ID, fullName: '名單', phone: '0987000333', status: 'NEW' }).returning();
+  const { op, data } = await act('POST', `/api/leads/${lead!.id}/convert`);
+  const id = data.member.id as string;
+  people.push(id);
+  const [user] = await db.select().from(users).where(eq(users.email, 'test@gym-nexus.test'));
+  const [employee] = await db.select().from(employees).where(eq(employees.id, user!.employeeId!));
+  const allow = { read: true, create: true, update: true };
+  await db.update(users).set({ role: 'manager' }).where(eq(users.id, user!.id));
+  try {
+    await db.update(employees).set({ customPermissions: { members: { ...allow, delete: false } } }).where(eq(employees.id, employee!.id));
+    expect((await revert(op)).status).toBe(403);
+    expect(await memberStatus(id)).toBeDefined();
+    await db.update(employees).set({ customPermissions: { members: { ...allow, delete: true } } }).where(eq(employees.id, employee!.id));
+    expect((await revert(op)).status).toBe(200);
+    expect(await memberStatus(id)).toBeUndefined();
+  } finally {
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, user!.id));
+    await db.update(employees).set({ customPermissions: employee!.customPermissions }).where(eq(employees.id, employee!.id));
+  }
+});
+
 it('gives a manager the rights of their own module permissions, no more', async () => {
   const owner = await person();
   const id = await contract(owner);

@@ -22,3 +22,17 @@ it('removes URL values from every part of an event and keeps the rest', () => {
   expect(event.breadcrumbs[1]!.data).toEqual({ url: '/api/members', status_code: 500 })
   expect(sdkProcessingMetadata).toBe(metadata)
 })
+
+it('removes the search terms that streamed spans carry as bare attributes', () => {
+  const span = scrubSentryUrls({
+    name: 'GET /api/members',
+    attributes: {
+      'url.full': 'https://api.test/api/members?search=SECRET&page=1', 'url.query': 'search=SECRET&page=1',
+      'url.fragment': 'SECRET', 'query.search': 'SECRET', 'url.path': '/api/members', 'http.request.method': 'GET',
+    },
+  })
+  expect(span).toEqual({
+    name: 'GET /api/members',
+    attributes: { 'url.full': 'https://api.test/api/members', 'url.path': '/api/members', 'http.request.method': 'GET' },
+  })
+})
