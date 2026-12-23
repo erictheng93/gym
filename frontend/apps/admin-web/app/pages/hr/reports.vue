@@ -25,16 +25,31 @@ const correctedEnd = ref('')
 const savingPunch = ref(false)
 const canCorrect = computed(() => ['admin', 'manager'].includes(user.value?.role ?? '') && user.value?.employeeId !== selectedEmployee.value?.id)
 
-function editPunch(id: string, end: string) {
+async function editPunch(id: string, end: string) {
   editingPunch.value = id
   correctedEnd.value = new Date(Date.parse(end) + 8 * 3600000).toISOString().slice(0, 16)
+  await nextTick()
+  const input = document.getElementById('corrected-end')
+  input?.focus()
+  input?.closest('form')?.scrollIntoView?.({ block: 'nearest' }) // the form opens below the row, maybe out of view
+}
+// The focused form is gone by now; without this the dialog no longer hears Escape
+async function focusEdit(id: string) {
+  await nextTick()
+  document.getElementById('edit-' + id)?.focus()
+}
+function cancelEdit() {
+  const id = editingPunch.value
+  editingPunch.value = ''
+  focusEdit(id)
 }
 async function savePunch() {
   const employee = selectedEmployee.value
   if (!employee || !correctedEnd.value || savingPunch.value) return
   savingPunch.value = true
+  const id = editingPunch.value
   try {
-    await apiFetch(`/attendances/${editingPunch.value}`, { method: 'PATCH', body: { corrected_check_out: correctedEnd.value + ':00+08:00' } })
+    await apiFetch(`/attendances/${id}`, { method: 'PATCH', body: { corrected_check_out: correctedEnd.value + ':00+08:00' } })
     editingPunch.value = ''
     // reload the detail only if it still shows the employee that was corrected
     await Promise.all([
@@ -42,6 +57,7 @@ async function savePunch() {
       loadStats()
     ])
     toast.success('下班時間已更正，可重新產生待核准薪資')
+    if (!editingPunch.value) focusEdit(id)
   } catch (error) {
     toast.error(apiErrorMessage(error, '更正下班時間失敗'))
   } finally {
@@ -384,71 +400,67 @@ const summaryStats = computed(() => {
     </div>
 
     <!-- Detail Modal -->
-    <Teleport to="body">
-      <div v-if="showDetailModal" class="modal-overlay" @click.self="showDetailModal = false">
-        <div class="modal-content glass-card modal-large">
-          <div class="modal-header">
-            <h3 class="modal-title">
-              {{ selectedEmployee?.name }} - {{ selectedYear }}年{{ selectedMonth }}月 考勤明細
-            </h3>
-            <button class="modal-close" @click="showDetailModal = false">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-            </button>
-          </div>
-
-          <div v-if="isLoadingDetail" class="loading-state">
-            <div class="loading-spinner" />
-          </div>
-
-          <div v-else-if="employeeAttendances.length === 0" class="empty-state-small">
-            <p class="text-secondary">此月份無考勤紀錄</p>
-          </div>
-
-          <div v-else class="detail-table-wrapper">
-            <table class="detail-table">
-              <thead>
-                <tr>
-                  <th>日期</th>
-                  <th>狀態</th>
-                  <th>上班</th>
-                  <th>下班</th>
-                  <th>工時</th>
-                  <th>加班</th>
-                  <th>遲到</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="att in employeeAttendances" :key="att.id">
-                  <td>{{ att.attendance_date ? formatDate(att.attendance_date) : '—' }}</td>
-                  <td>
-                    <span class="badge badge--dot" :class="getStatusLabel(att.attendance_status).class">
-                      {{ getStatusLabel(att.attendance_status).label }}
-                    </span>
-                  </td>
-                  <td class="mono">{{ formatTime(att.check_in) }}</td>
-                  <td class="mono">
-                    <form v-if="editingPunch === att.id && canCorrect" @submit.prevent="savePunch">
-                      <input v-model="correctedEnd" type="datetime-local" aria-label="更正下班時間（台灣時間）" required>
-                      <button :disabled="savingPunch">儲存</button>
-                      <button type="button" @click="editingPunch = ''">取消</button>
-                    </form>
-                    <template v-else>
-                      {{ formatTime(att.check_out) }}
-                      <button v-if="canCorrect && att.check_in && att.check_out" @click="editPunch(att.id, att.check_out)">更正</button>
-                    </template>
-                  </td>
-                  <td class="mono">{{ att.work_hours ? formatHours(att.work_hours) : '—' }}</td>
-                  <td class="mono">{{ att.overtime_hours ? formatHours(att.overtime_hours) : '—' }}</td>
-                  <td class="mono">{{ att.late_minutes ? `${att.late_minutes} 分` : '—' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
+    <AppModal v-model="showDetailModal" max-width="xl" :title="`${selectedEmployee?.name} - ${selectedYear}年${selectedMonth}月 考勤明細`">
+      <div v-if="isLoadingDetail" class="loading-state">
+        <div class="loading-spinner" />
       </div>
-    </Teleport>
+
+      <div v-else-if="employeeAttendances.length === 0" class="empty-state-small">
+        <p class="text-secondary">此月份無考勤紀錄</p>
+      </div>
+
+      <div v-else class="detail-table-wrapper">
+        <table class="detail-table">
+          <thead>
+            <tr>
+              <th>日期</th>
+              <th>狀態</th>
+              <th>上班</th>
+              <th>下班</th>
+              <th>工時</th>
+              <th>加班</th>
+              <th>遲到</th>
+              <th v-if="canCorrect" aria-label="操作" />
+            </tr>
+          </thead>
+          <tbody v-for="att in employeeAttendances" :key="att.id">
+            <tr>
+              <td class="day">{{ att.attendance_date ? formatDate(att.attendance_date) : '—' }}</td>
+              <td class="state">
+                <span class="badge badge--dot" :class="getStatusLabel(att.attendance_status).class">
+                  {{ getStatusLabel(att.attendance_status).label }}
+                </span>
+              </td>
+              <td class="mono" data-label="上班">{{ formatTime(att.check_in) }}</td>
+              <td class="mono" data-label="下班">{{ formatTime(att.check_out) }}</td>
+              <td class="mono" data-label="工時">{{ att.work_hours ? formatHours(att.work_hours) : '—' }}</td>
+              <td class="mono" data-label="加班">{{ att.overtime_hours ? formatHours(att.overtime_hours) : '—' }}</td>
+              <td class="mono" data-label="遲到">{{ att.late_minutes ? `${att.late_minutes} 分` : '—' }}</td>
+              <td v-if="canCorrect" class="act">
+                <button
+                  v-if="att.check_in && att.check_out && editingPunch !== att.id"
+                  :id="'edit-' + att.id" type="button" class="btn btn-secondary btn-small" @click="editPunch(att.id, att.check_out)"
+                >
+                  更正
+                </button>
+              </td>
+            </tr>
+            <tr v-if="editingPunch === att.id && canCorrect" class="edit-row">
+              <td colspan="8">
+                <form class="edit-form" @submit.prevent="savePunch">
+                  <label class="field">
+                    <span class="field__label">更正下班時間（台灣時間）</span>
+                    <input id="corrected-end" v-model="correctedEnd" class="input" type="datetime-local" required>
+                  </label>
+                  <button type="button" class="btn btn-tinted-gray" @click="cancelEdit">取消</button>
+                  <button class="btn btn-primary" :disabled="savingPunch">儲存</button>
+                </form>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </AppModal>
   </main>
 </template>
 
@@ -717,66 +729,6 @@ const summaryStats = computed(() => {
 }
 
 /* Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: var(--space-lg);
-}
-
-.modal-content {
-  width: 100%;
-  max-width: 900px;
-  max-height: 80vh;
-  overflow-y: auto;
-  padding: var(--space-xl);
-  animation: modalIn 0.3s var(--ease-spring);
-}
-
-.modal-large {
-  max-width: 900px;
-}
-
-@keyframes modalIn {
-  from { opacity: 0; transform: scale(0.95); }
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-xl);
-}
-
-.modal-title {
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.modal-close {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-full);
-  border: none;
-  background: var(--color-bg-tertiary);
-  color: var(--color-text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.modal-close:hover {
-  background: var(--color-bg-secondary);
-  color: var(--color-text-primary);
-}
-
 /* Detail Table */
 .detail-table-wrapper {
   overflow-x: auto;
@@ -790,21 +742,56 @@ const summaryStats = computed(() => {
 
 .detail-table th {
   text-align: left;
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) 12px;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  background: var(--color-bg-secondary);
-  border-bottom: 1px solid var(--color-divider);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-quaternary);
+  white-space: nowrap;
 }
 
 .detail-table td {
-  padding: var(--space-sm) var(--space-md);
-  border-bottom: 1px solid var(--color-divider);
+  height: 48px;
+  padding: var(--space-sm) 12px;
+  border-top: 1px solid var(--color-divider);
+  white-space: nowrap;
 }
 
 .detail-table .mono {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-table .act {
+  text-align: right;
+}
+
+.detail-table .edit-row td {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.edit-form {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-quaternary);
+}
+
+.edit-form .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.edit-form .input {
+  min-width: 0; /* iOS gives date inputs an intrinsic width */
+  background-color: var(--color-bg-primary);
+}
+
+.edit-form .btn {
+  min-height: 44px;
 }
 
 /* Responsive */
@@ -823,6 +810,87 @@ const summaryStats = computed(() => {
 
   .filters {
     flex-wrap: wrap;
+  }
+
+  /* Each punch becomes a card: date and status, then its values, then the correction */
+  .detail-table,
+  .detail-table tbody,
+  .detail-table .edit-row,
+  .detail-table .edit-row td {
+    display: block;
+  }
+
+  .detail-table thead {
+    display: none;
+  }
+
+  .detail-table tbody {
+    padding: 12px 0;
+    border-top: 1px solid var(--color-divider);
+  }
+
+  .detail-table tbody:first-of-type {
+    border-top: 0;
+  }
+
+  .detail-table tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px var(--space-sm);
+    align-items: center;
+  }
+
+  .detail-table td {
+    grid-column: span 2;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .detail-table .day,
+  .detail-table .state {
+    grid-column: span 3;
+  }
+
+  .detail-table .day {
+    font-size: var(--fs-body);
+    font-weight: 600;
+  }
+
+  .detail-table .state {
+    text-align: right;
+  }
+
+  .detail-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font: 500 12px / 1.4 var(--font-body);
+    color: var(--color-text-secondary);
+  }
+
+  .detail-table .act .btn {
+    min-height: 44px;
+  }
+
+  .detail-table .edit-row {
+    margin-top: 12px;
+  }
+
+  .edit-form {
+    flex-wrap: wrap;
+  }
+
+  .edit-form .field {
+    flex-basis: 100%;
+  }
+
+  .edit-form .input {
+    font-size: 16px; /* below 16px iOS zooms the page on focus */
+  }
+
+  .edit-form .btn {
+    flex: 1;
   }
 }
 </style>
