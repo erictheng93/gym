@@ -403,11 +403,12 @@ function clawbackCutoff(tenantId: string, paidOn: SQL, rated: SQL, startDate: SQ
 
 // Refund parts: what each deducts in its month, and what a voided refund gives back later. A returned part counts as a
 // negative refund after its own, so a receipt's cumulative refund, and a later real one, stay right.
+// Ordered by when they were recorded, not dated: a backdated refund must not reprice parts of an approved month.
 function clawbackParts(tenantId: string) {
   return sql`(select x.income_id, x.employee_id, x.income_date, v.period, v.amount, v.at, p.created_at, p.id
     from payments p, jsonb_to_recordset(p.commission_clawback) x(income_id uuid, employee_id uuid, period text, amount numeric,
       income_date timestamptz, returned_period text, returned_at timestamptz)
-    cross join lateral (values (x.period, x.amount, p.payment_date), (x.returned_period, -x.amount, x.returned_at)) v(period, amount, at)
+    cross join lateral (values (x.period, x.amount, p.created_at), (x.returned_period, -x.amount, x.returned_at)) v(period, amount, at)
     where p.tenant_id=${tenantId} and p.type='REFUND' and v.period is not null
       and (p.status='COMPLETED' or p.status='VOIDED' and x.returned_period is not null))`;
 }

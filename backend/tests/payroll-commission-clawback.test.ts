@@ -535,3 +535,16 @@ it('voided refund: returns a debt carried by the approved month', async () => {
   await db.update(payments).set({ status: 'VOIDED' }).where(and(eq(payments.contractId, TEST_CONTRACT_ID), eq(payments.type, 'INCOME')));
   expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '100.00' });
 });
+
+it('voided refund: a real refund entered later but dated before the void is still clawed back', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(first + '-05') });
+  const [mistake] = await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '4000', paymentDate: at(first + '-06') }).returning();
+  expect((await approve((await generate(first)).id)).status).toBe(200);
+  await voidRefund(mistake.id);
+  const back = await generate(last);
+  expect(back).toMatchObject({ commission: '100.00', commissionCarry: '0.00' });
+  expect((await approve(back.id)).status).toBe(200);
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '4000', paymentDate: at(first + '-10') });
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '100.00' });
+});
