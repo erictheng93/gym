@@ -37,13 +37,13 @@ export function toCents(value: number | string | null | undefined): number {
  * the draft later cannot keep a discount whose use somebody else has taken since.
  * Caller holds the contract row lock.
  */
-export async function releaseDraftCoupon(tx: DbTransaction, contractId: string) {
+export async function releaseDraftCoupon(tx: DbTransaction, contractId: string, tenantId: string) {
   const [released] = await tx.delete(couponUsages).where(eq(couponUsages.contractId, contractId))
     .returning({ discountAmount: couponUsages.discountAmount });
-  if (!released) return false;
+  if (!released) return;
   await tx.update(contracts).set({ totalAmount: sql`${contracts.totalAmount} + ${released.discountAmount}::numeric` })
     .where(eq(contracts.id, contractId));
-  return true;
+  await recalculateContractPayment(tx, contractId, tenantId); // a full discount had marked it PAID
 }
 
 async function completedLedger(tx: DbTransaction, contractId: string, tenantId: string) {

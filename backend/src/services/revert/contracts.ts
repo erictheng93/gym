@@ -81,12 +81,16 @@ async function undoCancellation(ctx: RevertContext, contractId: string) {
     effects.push(`作廢退款 ${money(amount)}，只適用於誤登、錢沒有退出去；若已退給會員，請改為重新收款`);
   }
   const before = netChanges(changes, 'contracts').find(row => row.id === contractId)?.before.status as Contract['status'] | undefined;
+  const couponReleased = before === 'DRAFT' && netChanges(changes, 'coupon_usages').some(row => row.deleted);
+  if (couponReleased && (contract.digitalSignature || contract.contractPdf)) {
+    blocked('草稿取消時優惠券已退回，金額與已簽署的文件不符，請重新建立合約');
+  }
   if (before) {
     const status = before === 'ACTIVE' && contract.endDate < localToday() ? 'EXPIRED' : before;
     await tx.update(contracts).set({ status, updatedAt: new Date() }).where(eq(contracts.id, contractId));
     if (status === 'ACTIVE' || status === 'PAUSED') await activateMemberForContract(tx, contract.memberId);
     effects.push(`合約 ${contract.contractNo} 恢復為${STATUS_TEXT[status]}，到期日維持 ${contract.endDate}`, ...await lostBookings(ctx, contractId));
-    if (before === 'DRAFT' && netChanges(changes, 'coupon_usages').length) effects.push('原本套用的優惠券已退回，金額為原價，需要時請重新套用');
+    if (couponReleased) effects.push('原本套用的優惠券已退回，金額為原價，需要時請重新套用');
   }
   if (refund) await recalculateContractPayment(tx, contractId, tenantId);
   await writeLog(ctx, contract, refund ? '還原退款' : '還原終止');
@@ -101,7 +105,7 @@ async function undoDraft(ctx: RevertContext) {
   const [paid] = await ctx.tx.select({ id: payments.id }).from(payments)
     .where(and(eq(payments.contractId, contract.id), inArray(payments.status, ['PENDING', 'COMPLETED']))).limit(1);
   if (paid) blocked('合約已有收款，請改用終止合約');
-  await releaseDraftCoupon(ctx.tx, contract.id);
+  await releaseDraftCoupon(ctx.tx, contract.id, ctx.tenantId);
   await ctx.tx.update(contracts).set({ status: 'CANCELLED', updatedAt: new Date() }).where(eq(contracts.id, contract.id));
   await cancelContractBookings(ctx.tx, { tenantId: ctx.tenantId, memberId: contract.memberId, contractId: contract.id }, '合約已終止');
   await writeLog(ctx, contract, '還原新增合約');

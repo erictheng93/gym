@@ -778,7 +778,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
       await recalculateContractPayment(tx, id, tenantId);
     }
 
-    if (contract.status === 'DRAFT') await releaseDraftCoupon(tx, id);
+    if (contract.status === 'DRAFT') await releaseDraftCoupon(tx, id, tenantId);
     const [updated] = await tx
       .update(contracts)
       .set({ status: 'CANCELLED', updatedAt: new Date() })

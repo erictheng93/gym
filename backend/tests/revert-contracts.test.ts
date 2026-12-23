@@ -237,6 +237,15 @@ it('takes a coupon off an unsigned draft again, and never off a signed one', asy
     const cancelled = await act('POST', `/api/contracts/${id}/cancel`);
     expect(await reverts(cancelled.op)).toContain('優惠券已退回');
     expect(await one(id)).toMatchObject({ status: 'DRAFT', totalAmount: '3000.00' });
+
+    // A full discount reads PAID; the restored full price must not.
+    await db.update(coupons).set({ discountValue: '3000' }).where(eq(coupons.id, coupon!.id));
+    await act('POST', `/api/coupons/${coupon!.id}/use`, { memberId: owner, contractId: id });
+    expect((await one(id)).paymentStatus).toBe('PAID');
+    await db.update(contracts).set({ contractPdf: randomUUID() }).where(eq(contracts.id, id));
+    const signed = await act('POST', `/api/contracts/${id}/cancel`);
+    expect(await one(id)).toMatchObject({ totalAmount: '3000.00', paymentStatus: 'UNPAID' });
+    await refuses(signed.op, '與已簽署的文件不符');
     expect(await db.select().from(couponUsages).where(eq(couponUsages.contractId, id))).toEqual([]);
   } finally {
     await db.delete(coupons).where(eq(coupons.id, coupon!.id));
