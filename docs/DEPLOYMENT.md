@@ -266,8 +266,8 @@ docker compose restart api
 git pull
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
-# 資料庫備份
-docker compose exec database pg_dump -U gym_nexus gym_nexus > backup.sql
+# 立即備份（平時每小時自動執行；首次設定見 docs/disaster-recovery.md 的 Setup）
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup backup.sh run
 ```
 
 ### Frontend

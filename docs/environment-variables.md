@@ -155,6 +155,21 @@ Object storage downloads use short-lived signed URLs after the API checks access
 
 > The Docker Compose files still accept the legacy `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` as a fallback. `S3_ENDPOINT` and `S3_REGION` are no longer used: set `R2_ACCOUNT_ID` instead.
 
+### Backups
+
+Read by the `backup` service in `docker-compose.prod.yml`; setup is in [disaster-recovery.md](disaster-recovery.md#setup).
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `BACKUP_S3_BUCKET` | Production | - | Private bucket for backups only |
+| `BACKUP_S3_ENDPOINT` | Production | - | S3 endpoint URL of that bucket |
+| `BACKUP_S3_ACCESS_KEY_ID` | Production | - | Key limited to that bucket |
+| `BACKUP_S3_SECRET_ACCESS_KEY` | Production | - | Its secret |
+| `BACKUP_S3_PROVIDER` | No | `Cloudflare` | rclone provider name, or `Other` |
+| `BACKUP_S3_REGION` | No | `auto` | Bucket region |
+| `BACKUP_PING_URL` | Recommended | - | Monitoring URL pinged after each backup |
+| `BACKUP_INTERVAL_MINUTES` | No | `60` | Time between backups |
+
 ### OAuth Providers
 
 #### Google

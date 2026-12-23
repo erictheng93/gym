@@ -299,6 +299,7 @@ jobs:
       - name: Build images
         run: |
           docker build -t gym-api:ci backend
+          docker build -t gym-backup:ci backend/backup
       - name: Start images and check health
         run: |
           db=postgresql://gym_nexus@localhost:15432/gym_nexus
@@ -321,3 +322,10 @@ jobs:
             docker logs api
             exit 1
           done
+      - name: Back up and restore
+        run: |
+          # `alias` stands in for the off-site bucket
+          docker run --rm --network host \
+            -e PGHOST=localhost -e PGPORT=15432 -e PGUSER=gym_nexus -e PGDATABASE=gym_nexus \
+            -e BACKUP_S3_BUCKET=ci -e RCLONE_CONFIG_BACKUP_TYPE=alias -e RCLONE_CONFIG_BACKUP_REMOTE=/tmp/offsite \
+            gym-backup:ci sh -ec 'backup.sh run; backup.sh verify; backup.sh check'

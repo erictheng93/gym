@@ -605,12 +605,13 @@ docker compose exec database psql -U gym_nexus -d gym_nexus
 ### Backup Before Migration
 
 ```bash
-# Create backup
-docker compose exec database pg_dump \
-  -U gym_nexus \
-  -d gym_nexus \
-  -Fc \
-  > backup_$(date +%Y%m%d_%H%M%S).dump
+docker compose exec backup backup.sh run     # must end with "stored off-site"
+```
+
+On the first deployment that includes the `backup` service, set it up before migrating (`docs/disaster-recovery.md`, Setup), or take a dump by hand:
+
+```bash
+docker compose exec -T database pg_dump -U gym_nexus -d gym_nexus -Fc > backup_$(date +%Y%m%d_%H%M%S).dump
 ```
 
 ---
