@@ -135,7 +135,7 @@ export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId
   return failure(400, 'NO_CREDITS', '剩餘堂數不足');
 }
 
-async function lockedSession(tx: DbTransaction, id: string) {
+export async function lockedSession(tx: DbTransaction, id: string) {
   const [row] = await tx.select({ session: getTableColumns(ptSessions), settings: tenants.settings }).from(ptSessions)
     .innerJoin(tenants, eq(tenants.id, ptSessions.tenantId)).where(eq(ptSessions.id, id)).for('no key update', { of: ptSessions });
   return row;
@@ -159,7 +159,7 @@ export async function cancelPtSession(tx: DbTransaction, sessionId: string, inpu
   return { ok: true as const, session: cancelled! };
 }
 
-async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date,
+export async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date,
   coachId?: string, method?: 'QR' | 'MANUAL') {
   const status = attended ? 'COMPLETED' : 'NO_SHOW';
   if (session.status === status) return { ok: true as const, session };

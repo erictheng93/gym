@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useAuditLogs, type AuditChange, type AuditConflict, type AuditDetail, type AuditOperation } from '~/composables/useAuditLogs'
-import { actionLabels, actorLabels, fieldLabels, resourceLabels } from '~/constants/audit-labels'
+import { actionLabels, actorLabels, auditValue, fieldLabels, resourceLabels } from '~/constants/audit-labels'
 
 definePageMeta({ middleware: 'auth' })
 
 const api = useAuditLogs()
 const { branches, fetchBranches } = useBranches()
+const { fetchAllEmployees } = useEmployees()
+const employees = ref<{ id: string; fullName: string }[]>([])
 const taipeiDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' })
 const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' })
 const today = Date.now()
-const filters = reactive({ from: taipeiDay.format(today - 29 * 86400000), to: taipeiDay.format(today),
-  actorType: '', userId: '', resourceType: '', resourceId: '', action: '', branchId: '' })
+const noFilters = { actorType: '', employeeId: '', userId: '', resourceType: '', resourceId: '', action: '', branchId: '' }
+const filters = reactive({ from: taipeiDay.format(today - 29 * 86400000), to: taipeiDay.format(today), ...noFilters })
+// userId and resourceId are only set by picking a row; these name them on the removable chips.
+const picked = reactive({ userId: '', resourceId: '' })
 let applied: Record<string, string> = {}
 let listRequest = 0, detailRequest = 0
 const rows = ref<AuditOperation[]>([])
@@ -21,11 +25,13 @@ const listError = ref(''), detailError = ref(''), submitError = ref(''), reason 
 const detail = ref<AuditDetail | null>(null)
 const conflicts = ref<AuditConflict[]>([])
 const inverseChanges = computed(() => [...(detail.value?.changes ?? [])].reverse())
-// Undoing a pause runs the normal early resume: days already paused still extend the contract.
-const resuming = computed(() => detail.value?.revert.mode === 'resume_contract')
-const payment = computed(() => detail.value?.changes.find(c => c.resourceType === 'payments' && c.action === 'create')?.newValues)
+const undoLabels: Record<string, string> = { create: '刪除', delete: '重新建立' }
+const conflictText = (c: AuditConflict) => [resourceLabels[c.resourceType] ?? c.resourceType, c.fields.map(k => fieldLabels[k] ?? k).join('、')].filter(Boolean).join('：')
 const keys = (c: AuditChange) => Object.keys({ ...c.oldValues, ...c.newValues })
-const value = (v: unknown) => v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)
+const value = (c: AuditChange, k: string, v: unknown) =>
+  (/branch_id$/.test(k) && branches.value.find(b => b.id === v)?.name) || auditValue(c.resourceType, k, v)
+const summary = (r: AuditOperation) => r.counts.map(({ type, action, count }) =>
+  `${actionLabels[action] ?? action}${resourceLabels[type] ?? type}${count > 1 ? ' ×' + count : ''}`).join('、')
 const actor = (r: AuditOperation) => [r.actor.name ?? r.actor.id, actorLabels[r.actor.type ?? ''] ?? r.actor.type].filter(Boolean).join(' · ') || '未知'
 function errorBody(e: unknown) {
   return (e as { data?: {error?: string; conflicts?: AuditConflict[]} } | null)?.data
@@ -53,15 +59,20 @@ async function load(more = false) {
 }
 function filterActor(r: AuditOperation) {
   if (!r.actor.id) return
-  filters.userId = r.actor.id
-  filters.actorType = r.actor.type ?? ''
+  Object.assign(filters, noFilters, { userId: r.actor.id })
+  picked.userId = actor(r)
   void load()
 }
 function filterResource(c: AuditChange) {
   if (!c.resourceId) return
-  filters.resourceId = c.resourceId
-  filters.resourceType = c.resourceType
+  const single = detail.value?.changes.every(other => other.resourceId === c.resourceId)
+  Object.assign(filters, noFilters, { resourceId: c.resourceId, resourceType: c.resourceType })
+  picked.resourceId = [resourceLabels[c.resourceType] ?? c.resourceType, single && detail.value?.operation.subject].filter(Boolean).join(' ')
   drawer.value = false
+  void load()
+}
+function unpick(key: 'userId' | 'resourceId') {
+  filters[key] = ''
   void load()
 }
 async function open(id: string) {
@@ -89,104 +100,139 @@ async function submit() {
   submitError.value = ''
   conflicts.value = []
   try {
-    await api.revert(current.operation.operationId, reason.value.trim())
+    const { operationId } = await api.revert(current.operation.operationId, reason.value.trim())
     const row = rows.value.find(r => r.operationId === current.operation.operationId)
     if (row) row.reverted = true
-    current.operation.reverted = true
-    current.revert = { revertible: false, mode: null, reason: '這次操作已被還原' }
+    Object.assign(current.operation, { reverted: true, revertedBy: operationId })
+    current.revert = { revertible: false, mode: null, reason: '這次操作已被還原', effects: [], conflicts: [] }
     confirming.value = false
   } catch (e) {
     submitError.value = errorBody(e)?.error ?? '還原失敗，請重新查看明細'
     conflicts.value = errorBody(e)?.conflicts ?? []
   } finally { saving.value = false }
 }
-onMounted(() => { void fetchBranches(true); void load() })
+onMounted(async () => {
+  void fetchBranches(true)
+  void load()
+  employees.value = await fetchAllEmployees(true)
+})
 </script>
 
 <template>
-  <PageContainer>
+  <div class="page">
     <PageHeader title="操作紀錄" />
-    <form class="filters card" @submit.prevent="load()">
-      <label>開始日期<input v-model="filters.from" type="date" :max="filters.to"></label>
-      <label>結束日期<input v-model="filters.to" type="date" :min="filters.from"></label>
-      <label>身分<select v-model="filters.actorType"><option value="">全部身分</option><option v-for="(label, key) in actorLabels" :key="key" :value="key">{{ label }}</option></select></label>
-      <label>操作人編號<input v-model="filters.userId" placeholder="UUID"></label>
-      <label>資料類型<input v-model="filters.resourceType" list="audit-resources" placeholder="全部類型"><datalist id="audit-resources"><option v-for="(label, key) in resourceLabels" :key="key" :value="key">{{ label }}</option></datalist></label>
-      <label>資料編號<input v-model="filters.resourceId" placeholder="UUID"></label>
-      <label>動作<select v-model="filters.action"><option value="">全部動作</option><option v-for="(label, key) in actionLabels" :key="key" :value="key">{{ label }}</option></select></label>
-      <label>分店<select v-model="filters.branchId"><option value="">全部分店</option><option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
+    <form class="filters card card-pad" @submit.prevent="load()">
+      <label class="field"><span class="field__label">開始日期</span><input v-model="filters.from" class="input" type="date" :max="filters.to"></label>
+      <label class="field"><span class="field__label">結束日期</span><input v-model="filters.to" class="input" type="date" :min="filters.from"></label>
+      <label class="field"><span class="field__label">操作員工</span><select v-model="filters.employeeId" class="select"><option value="">全部員工</option><option v-for="e in employees" :key="e.id" :value="e.id">{{ e.fullName }}</option></select></label>
+      <label class="field"><span class="field__label">身分</span><select v-model="filters.actorType" class="select"><option value="">全部身分</option><option v-for="(label, key) in actorLabels" :key="key" :value="key">{{ label }}</option></select></label>
+      <label class="field"><span class="field__label">資料類型</span><select v-model="filters.resourceType" class="select"><option value="">全部類型</option><option v-for="(label, key) in resourceLabels" :key="key" :value="key">{{ label }}</option></select></label>
+      <label class="field"><span class="field__label">動作</span><select v-model="filters.action" class="select"><option value="">全部動作</option><option v-for="(label, key) in actionLabels" :key="key" :value="key">{{ label }}</option></select></label>
+      <label class="field"><span class="field__label">分店</span><select v-model="filters.branchId" class="select"><option value="">全部分店</option><option v-for="b in branches" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
       <button class="btn btn-primary">查詢</button>
+      <div v-if="filters.userId || filters.resourceId" class="picked">
+        <button v-if="filters.userId" type="button" class="btn btn-secondary btn-small" title="移除篩選" @click="unpick('userId')">操作人：{{ picked.userId }}<span aria-hidden="true">✕</span></button>
+        <button v-if="filters.resourceId" type="button" class="btn btn-secondary btn-small" title="移除篩選" @click="unpick('resourceId')">資料：{{ picked.resourceId }}<span aria-hidden="true">✕</span></button>
+      </div>
     </form>
-    <div class="card records">
-      <table>
+    <div class="table-card records">
+      <table v-if="rows.length" class="table">
         <thead><tr><th>時間</th><th>操作人</th><th>動作</th><th>狀態</th></tr></thead>
         <tbody>
           <tr v-for="r in rows" :key="r.operationId" @click="open(r.operationId)">
-            <td>{{ time.format(new Date(r.at)) }}</td><td>
+            <td class="when">{{ time.format(new Date(r.at)) }}</td>
+            <td>
               <button v-if="r.actor.id" class="record-link" :aria-label="'篩選操作人 ' + actor(r)" @click.stop="filterActor(r)">{{ actor(r) }}</button>
               <span v-else>{{ actor(r) }}</span>
             </td>
-            <td><button class="record-link">{{ r.summary }}</button></td><td>{{ r.reverted ? '已還原' : '—' }}</td>
+            <td class="what"><button class="record-link"><strong v-if="r.subject">{{ r.subject }}</strong><span>{{ summary(r) }}</span></button></td>
+            <td class="state"><span v-if="r.reverted" class="badge badge-warning">已還原</span><span v-else-if="r.revertsOperationId" class="badge badge-info">還原操作</span></td>
           </tr>
         </tbody>
       </table>
-      <p v-if="listError" role="alert">{{ listError }}</p>
-      <p v-else-if="loading" role="status">載入中…</p>
-      <p v-else-if="!rows.length">沒有符合條件的操作紀錄</p>
-      <button v-if="cursor" class="btn" :disabled="loading" @click="load(true)">載入更多</button>
+      <p v-if="listError" class="empty-state" role="alert">{{ listError }}</p>
+      <p v-else-if="loading" class="empty-state" role="status">載入中…</p>
+      <p v-else-if="!rows.length" class="empty-state">沒有符合條件的操作紀錄</p>
+      <div v-if="cursor" class="more"><button class="btn btn-secondary" :disabled="loading" @click="load(true)">載入更多</button></div>
     </div>
     <AppModal v-model="drawer" drawer title="操作明細" max-width="lg">
       <p v-if="detailError" role="alert">{{ detailError }}</p>
       <template v-else-if="detail">
-        <h3>{{ detail.operation.summary }}</h3>
+        <h3 class="title">{{ [detail.operation.subject, summary(detail.operation)].filter(Boolean).join(' · ') }}</h3>
         <p>{{ actor(detail.operation) }} · {{ time.format(new Date(detail.operation.at)) }} <span v-if="detail.operation.ipAddress">· {{ detail.operation.ipAddress }}</span></p>
+        <p v-if="detail.operation.reason">還原原因：{{ detail.operation.reason }}</p>
+        <button v-if="detail.operation.revertsOperationId" class="btn btn-secondary btn-small" @click="open(detail.operation.revertsOperationId)">查看被還原的操作</button>
+        <button v-if="detail.operation.revertedBy" class="btn btn-secondary btn-small" @click="open(detail.operation.revertedBy)">查看還原紀錄</button>
+        <button v-if="detail.revert.revertible" class="btn btn-primary" @click="preview">還原此操作</button>
+        <div v-else class="refusal"><strong>無法還原</strong><p>{{ detail.revert.reason }}</p><ul v-if="detail.revert.conflicts.length"><li v-for="(c, i) in detail.revert.conflicts" :key="i">{{ conflictText(c) }}</li></ul></div>
         <section v-for="c in detail.changes" :key="c.id">
           <h4>{{ actionLabels[c.action] ?? c.action }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4>
-          <button v-if="c.resourceId" class="record-link" @click="filterResource(c)">篩選此筆資料 · {{ c.resourceId }}</button>
+          <button v-if="c.resourceId" class="record-link" @click="filterResource(c)">查看此筆資料的所有紀錄</button>
           <table v-if="keys(c).length">
             <thead><tr><th>欄位</th><th>原本</th><th>改為</th></tr></thead><tbody>
-              <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td>{{ value(c.oldValues?.[k]) }}</td><td>{{ value(c.newValues?.[k]) }}</td></tr>
+              <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td>{{ value(c, k, c.oldValues?.[k]) }}</td><td>{{ value(c, k, c.newValues?.[k]) }}</td></tr>
             </tbody>
           </table>
           <p v-if="c.redacted.length">已遮蔽：{{ c.redacted.map(k => fieldLabels[k] ?? k).join('、') }}</p>
         </section>
-        <button v-if="detail.revert.revertible" class="btn btn-primary" @click="preview">{{ resuming ? '提前恢復合約' : '還原此操作' }}</button>
-        <p v-else>{{ detail.revert.reason }}</p>
       </template>
       <p v-else role="status">載入中…</p>
     </AppModal>
-    <AppModal :model-value="confirming" :title="resuming ? '確認提前恢復合約' : '確認還原'" @update:model-value="v => { if (!saving) confirming = v }">
+    <AppModal :model-value="confirming" title="確認還原" @update:model-value="v => { if (!saving) confirming = v }">
       <template v-if="detail?.revert.mode === 'generic'">
         <p>還原會直接寫回原本的值，不會重新檢查業務規則。</p>
         <section v-for="c in inverseChanges" :key="c.id">
-          <h4>{{ c.action === 'delete' ? '重新建立' : '修改' }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4><small>{{ c.resourceId }}</small>
+          <h4>{{ undoLabels[c.action] ?? '修改' }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4>
           <table>
-            <thead><tr><th>欄位</th><th v-if="c.action !== 'delete'">目前的值</th><th>還原後的值</th></tr></thead><tbody>
-              <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td v-if="c.action !== 'delete'">{{ value(c.newValues?.[k]) }} →</td><td>{{ value(c.oldValues?.[k]) }}</td></tr>
+            <thead><tr><th>欄位</th><th v-if="c.action !== 'delete'">目前的值</th><th v-if="c.action !== 'create'">還原後的值</th></tr></thead><tbody>
+              <tr v-for="k in keys(c)" :key="k"><th>{{ fieldLabels[k] ?? k }}</th><td v-if="c.action !== 'delete'">{{ value(c, k, c.newValues?.[k]) }}</td><td v-if="c.action !== 'create'">{{ value(c, k, c.oldValues?.[k]) }}</td></tr>
             </tbody>
           </table>
         </section>
       </template>
-      <p v-else-if="detail?.revert.mode === 'void_payment'">作廢收款 NT$ {{ value(payment?.amount) }}（付款日期 {{ value(payment?.payment_date) }}）。合約將回到未付／部分付款。</p>
-      <p v-else-if="resuming">這不是撤銷暫停，而是讓合約從今天起提前恢復：已暫停的天數仍會計入到期日展延，並留下一筆恢復紀錄。合約狀態：暫停中 → 啟用</p>
-      <label>{{ resuming ? '恢復原因' : '還原原因' }}<textarea v-model="reason" required maxlength="500" rows="3" /></label>
-      <div v-if="submitError" role="alert">{{ submitError }}<ul v-if="conflicts.length"><li v-for="(c, i) in conflicts" :key="i">{{ resourceLabels[c.resourceType] ?? c.resourceType }} {{ c.resourceId }} {{ c.fields.map(k => fieldLabels[k] ?? k).join('、') }}</li></ul></div>
-      <template #footer><button class="btn" :disabled="saving" @click="confirming = false">取消</button><button class="btn btn-primary" :disabled="saving || !reason.trim() || reason.trim().length > 500" @click="submit">{{ resuming ? '確認提前恢復' : '確認還原' }}</button></template>
+      <template v-else-if="detail">
+        <p>送出後會執行：</p>
+        <ul class="effects"><li v-for="effect in detail.revert.effects" :key="effect">{{ effect }}</li></ul>
+      </template>
+      <label class="field"><span class="field__label">還原原因</span><textarea v-model="reason" class="textarea" required maxlength="500" rows="3" /></label>
+      <div v-if="submitError" role="alert">{{ submitError }}<ul v-if="conflicts.length"><li v-for="(c, i) in conflicts" :key="i">{{ conflictText(c) }}</li></ul></div>
+      <template #footer><button class="btn" :disabled="saving" @click="confirming = false">取消</button><button class="btn btn-primary" :disabled="saving || !reason.trim() || reason.trim().length > 500" @click="submit">確認還原</button></template>
     </AppModal>
-  </PageContainer>
+  </div>
 </template>
 
 <style scoped>
-.card { padding: 20px; border-radius: var(--radius-xl); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); margin-bottom: 16px; }
-.filters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); align-items: end; }
-label { display: grid; gap: 5px; font-size: 0.875rem; }
-input, select, textarea { min-width: 0; padding: 8px; font: inherit; color: inherit; background: var(--color-bg-primary); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
-.records { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; text-align: left; }
-th, td { padding: 10px 8px; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; vertical-align: top; }
-th, small { color: var(--color-text-secondary); }
-.records tbody tr { cursor: pointer; }
-.record-link { color: var(--color-primary); background: none; border: 0; font: inherit; cursor: pointer; text-align: left; }
+.filters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); align-items: end; margin-bottom: 16px; }
+.field { min-width: 0; }
+.filters .btn-primary { min-height: 44px; }
+.picked { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.records .table tbody tr { cursor: pointer; }
+.records .table td { height: auto; padding-block: 12px; }
+.when { font-variant-numeric: tabular-nums; }
+.records .what { width: 100%; white-space: normal; }
+.what .record-link { display: grid; gap: 2px; color: var(--color-text-primary); }
+.what .record-link span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--color-text-secondary); }
+.what strong { font-weight: 600; }
+.more { display: flex; justify-content: center; padding: 16px; }
+.record-link { padding: 0; color: var(--color-accent); background: none; border: 0; font: inherit; cursor: pointer; text-align: left; }
+.title { overflow-wrap: anywhere; }
 section { margin-block: 18px; }
-[role="alert"] { color: var(--color-error); margin-block: 12px; }
+.refusal { margin-top: 16px; padding: 14px 16px; border-radius: 16px; background: var(--color-bg-tertiary); }
+.refusal p { margin: 4px 0 0; }
+.refusal ul, .effects { margin: 8px 0 0; padding-left: 20px; }
+.effects { display: grid; gap: 8px; margin-bottom: 16px; }
+section table { width: 100%; border-collapse: collapse; text-align: left; table-layout: fixed; }
+section th, section td { padding: 10px 8px 10px 0; border-bottom: 1px solid var(--color-divider); overflow-wrap: anywhere; vertical-align: top; }
+section th { color: var(--color-text-secondary); font-weight: 500; }
+[role="alert"] { color: var(--color-error-ink); }
+@media (max-width: 640px) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters .btn-primary { grid-column: 1 / -1; }
+  .records thead { display: none; }
+  .records .table, .records .table tbody { display: block; }
+  .records .table tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 14px 16px; border-top: 1px solid var(--color-divider); }
+  .records .table td { padding: 0; border: 0; }
+  .records .what { grid-row: 1; grid-column: 1 / -1; }
+  .records .state { grid-column: 1 / -1; }
+}
 </style>

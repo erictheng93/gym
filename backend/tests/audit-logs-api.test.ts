@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { auditLogs, branches, db, employees, users, payments, tenants } from '../src/db/index.js';
+import { auditLogs, branches, contracts, db, employees, members, users, payments, tenants } from '../src/db/index.js';
 import { recordAuthentication } from '../src/services/audit-context.js';
 import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import { createStaffSession } from '../src/auth/staff-session.js';
@@ -87,7 +87,7 @@ it('scopes summaries, filters and detail to visible rows and denies a partial re
   const body = await (await detail(manager, mixed)).json();
   expect(body.changes).toHaveLength(1);
   expect(body.operation.resources).toEqual([{ type: 'members', count: 1 }]);
-  expect(body.revert).toEqual({ revertible: false, mode: null, reason: '含有其他分店或受限資料的變更' });
+  expect(body.revert).toMatchObject({ revertible: false, mode: null, reason: '含有其他分店或受限資料的變更' });
   expect((await (await detail(admin, mixed)).json()).changes).toHaveLength(5);
 });
 
@@ -139,24 +139,18 @@ it('pages through a filter that matches thousands of changes, newest operation f
   expect(seen).toEqual(ops.reverse());
 }, 60000);
 
-it('classifies generic, dedicated, redacted, reverted and legacy operations', async () => {
+it('explains why an operation cannot be reverted', async () => {
   const generic = await operation([{}]);
-  const payment = await operation([{
-    action: 'create', resourceType: 'payments', requestMethod: 'POST',
-    requestPath: '/api/payments', newValues: { type: 'INCOME', receipt_no: null }
-  }]);
-  const contract = randomUUID();
-  const pause = await operation([{
-    resourceType: 'contracts', resourceId: contract, requestMethod: 'POST',
-    requestPath: '/api/contracts/' + contract + '/pause', newValues: { status: 'PAUSED' }
-  }]);
   const redacted = await operation([{ metadata: { redacted: ['id_number'] } }]);
+  const signIn = await operation([{ action: 'login', resourceType: 'users' }]);
+  const signature = await operation([{ resourceType: 'contracts', requestMethod: 'POST', requestPath: `/api/contracts/${randomUUID()}/signature` }]);
   const legacy = randomUUID();
   await operation([{ operationId: null, id: legacy }]);
-  for (const [id, mode] of [[generic, 'generic'], [payment, 'void_payment'], [pause, null], [redacted, null], [legacy, null]] as const) {
+  for (const [id, reason] of [[generic, '資料已變更'], [redacted, '缺少還原所需'], [signIn, '不需要還原'], [signature, '重新簽署'], [legacy, '舊格式']] as const) {
     const body = await (await detail(admin, id)).json();
     expect(body.operation.legacy).toBe(id === legacy);
-    expect(body.revert).toMatchObject({ revertible: Boolean(mode), mode });
+    expect(body.revert).toMatchObject({ revertible: false, mode: null, reason: expect.stringContaining(reason) });
+    expect(body.revert.conflicts).toHaveLength(id === generic ? 1 : 0);
   }
   const reversal = await operation([{ revertsOperationId: generic }]);
   expect((await (await detail(admin, generic)).json()).operation.reverted).toBe(true);
@@ -193,7 +187,7 @@ it('requires manual handling when the contract already has a completed refund', 
     memberId: TEST_MEMBER_ID, type: 'REFUND', paymentMethod: 'CASH', amount: '-1' }).returning({ id: payments.id });
   try {
     expect((await revert(admin, id)).status).toBe(400);
-    expect((await (await detail(admin, id)).json()).revert).toEqual({ revertible: false, mode: null, reason: '已有退款紀錄' });
+    expect((await (await detail(admin, id)).json()).revert).toMatchObject({ revertible: false, mode: null, reason: '已有退款紀錄' });
   } finally {
     await db.delete(payments).where(eq(payments.id, refund.id));
   }
@@ -254,4 +248,34 @@ it('refuses a suspended gym and a deactivated admin', async () => {
   await db.update(users).set({ isActive: false }).where(eq(users.id, u.id));
   await invalidateAuthChecks();
   expect([401, 403]).toContain((await page(token)).status);
+});
+
+it('names the subject of a change and finds an employee as staff or coach', async () => {
+  const employeeId = randomUUID(), other = randomUUID();
+  const ops = {
+    live: await operation([{ userId: other, employeeId, resourceId: TEST_MEMBER_ID, newValues: { phone: '1' } }]),
+    renamed: await operation([{ userId: other, resourceId: TEST_MEMBER_ID, newValues: { full_name: '新名' } }]),
+    deleted: await operation([{ userId: other, resourceType: 'leads', action: 'delete', oldValues: { full_name: '已刪名單' } }]),
+    several: await operation([{ userId: other, newValues: { full_name: '甲' } }, { userId: other, newValues: { full_name: '甲' } }]),
+    contract: await operation([{ userId: other, resourceType: 'contracts', resourceId: TEST_CONTRACT_ID }]),
+    logged: await operation([{ userId: other, resourceType: 'contract_logs', resourceId: randomUUID() },
+      { userId: other, resourceType: 'contracts', resourceId: TEST_CONTRACT_ID }]),
+    viaMember: await operation([{ userId: other, resourceType: 'check_ins', newValues: { member_id: TEST_MEMBER_ID } }]),
+    malformed: await operation([{ userId: other, resourceType: 'check_ins', newValues: { member_id: 'x' } }]),
+    coach: await operation([{ userId: employeeId, actorType: 'coach' }]),
+  };
+  const [member] = await db.select().from(members).where(eq(members.id, TEST_MEMBER_ID));
+  const [contract] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+  const list = (await (await page(admin, '', other)).json()).data as { operationId: string; subject: string | null }[];
+  const subject = (id: string) => list.find(o => o.operationId === id)!.subject;
+  expect(subject(ops.live)).toBe(member.fullName);
+  expect(subject(ops.renamed)).toBe('新名');
+  expect(subject(ops.deleted)).toBe('已刪名單');
+  expect(subject(ops.several)).toBe('甲 等');
+  expect(subject(ops.contract)).toBe(`${member.fullName}（${contract.contractNo}）`);
+  expect(subject(ops.logged)).toBe(subject(ops.contract));
+  expect(subject(ops.viaMember)).toBe(member.fullName);
+  expect(subject(ops.malformed)).toBeNull();
+  const byEmployee = await (await authRequest(base + '?employeeId=' + employeeId, { token: admin })).json();
+  expect(byEmployee.data.map((o: { operationId: string }) => o.operationId).sort()).toEqual([ops.live, ops.coach].sort());
 });

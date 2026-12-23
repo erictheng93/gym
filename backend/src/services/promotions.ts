@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, lte, sql } from 'drizzle-orm';
 import { db, branches, employees, promotionRecords } from '../db/index.js';
 import { localToday } from '../utils/report-dates.js';
+import { runAsSystem } from './audit-context.js';
 import { invalidateAuthChecks } from './auth-cache.js';
 
 /** Applies due, unapplied promotion records (decision 96), oldest effective date first; returns how many were marked applied. */
@@ -12,7 +13,7 @@ export async function applyDuePromotions(employeeId?: string) {
   let applied = 0;
   let titleChanged = false;
   for (const { id } of ids) {
-    await db.transaction(async tx => {
+    const apply = () => db.transaction(async tx => {
       // The row lock makes a concurrent run wait, then find applied_at set and skip the record.
       const [record] = await tx.select({
         employeeId: promotionRecords.employeeId, toJobTitleId: promotionRecords.toJobTitleId,
@@ -43,6 +44,8 @@ export async function applyDuePromotions(employeeId?: string) {
       await tx.update(promotionRecords).set({ appliedAt: new Date() }).where(eq(promotionRecords.id, id));
       applied++;
     });
+    // The nightly run logs one operation per record, so each can be undone on its own.
+    await (employeeId ? apply() : runAsSystem('cron:promotions', apply));
   }
   if (titleChanged) await invalidateAuthChecks();
   return applied;
