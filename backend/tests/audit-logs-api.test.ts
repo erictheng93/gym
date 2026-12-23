@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { auditLogs, branches, contracts, db, employees, members, users, payments, tenants } from '../src/db/index.js';
@@ -278,4 +278,24 @@ it('names the subject of a change and finds an employee as staff or coach', asyn
   expect(subject(ops.malformed)).toBeNull();
   const byEmployee = await (await authRequest(base + '?employeeId=' + employeeId, { token: admin })).json();
   expect(byEmployee.data.map((o: { operationId: string }) => o.operationId).sort()).toEqual([ops.live, ops.coach].sort());
+});
+
+it('keeps a manager from undoing an admin change of branch type or status', async () => {
+  const path = '/api/branches/' + branchId;
+  const patch = (body: object, token: string) => authRequest(path, { token, method: 'PATCH', body: JSON.stringify(body) });
+  const [before] = await db.select().from(branches).where(eq(branches.id, branchId));
+  const lastOperation = async () => (await db.select().from(auditLogs).where(eq(auditLogs.resourceId, branchId))
+    .orderBy(desc(auditLogs.createdAt)).limit(1))[0].operationId!;
+  try {
+    const type = before.type === 'HEADQUARTER' ? 'BRANCH' : 'HEADQUARTER';
+    expect((await patch({ type }, admin)).status).toBe(200);
+    expect((await patch({ type: before.type }, manager)).status).toBe(403);
+    expect((await revert(manager, await lastOperation())).status).toBe(403);
+    expect((await db.select().from(branches).where(eq(branches.id, branchId)))[0].type).toBe(type);
+    // Fields a manager may edit stay revertible.
+    expect((await patch({ phone: '0299999999' }, manager)).status).toBe(200);
+    expect((await revert(manager, await lastOperation())).status).toBe(200);
+  } finally {
+    await db.update(branches).set({ type: before.type, phone: before.phone }).where(eq(branches.id, branchId));
+  }
 });

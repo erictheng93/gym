@@ -58,6 +58,9 @@ function genericDenial({ redacted, user }: RevertInput) {
   if (redacted.some(row => !row.resourceId || (row.metadata as { redacted?: string[] } | null)?.redacted?.length)) return '缺少還原所需的原始值';
   if (!redacted.every(row => GENERIC_TABLES.has(row.resourceType) && ['create', 'update', 'delete'].includes(row.action))) return '此操作無法自動還原';
   if (user.role !== 'admin' && redacted.some(row => !row.branchId || !MANAGER_REVERT.has(row.resourceType + ':' + row.action))) return ADMIN_ONLY_REVERT;
+  // PATCH /branches/:id keeps these two fields to admins.
+  if (user.role !== 'admin' && redacted.some(row => row.resourceType === 'branches' &&
+      ['status', 'type'].some(field => field in ((row.oldValues ?? {}) as object)))) return ADMIN_ONLY_REVERT;
   return;
 }
 
