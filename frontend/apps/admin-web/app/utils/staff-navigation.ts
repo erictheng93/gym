@@ -50,6 +50,8 @@ export function canOpenStaffPage(user: Viewer, path: string, groupClassesEnabled
   if (user.role === 'super_admin' || !personal.includes(user.role)) return false
   const parts = path.split('/').filter(Boolean)
   const section = '/' + parts.slice(0, ['admin', 'marketing', 'hr'].includes(parts[0] ?? '') ? 2 : 1).join('/')
+  // Decision 106: only the commission rate, for job titles that may edit settings
+  if (section === '/admin/settings' && user.role === 'staff') return user.permissions?.settings?.update === true
   const rule = routes[section]
   if (!rule) return true
   if (section === '/hr/job-titles' && user.role === 'manager') return true

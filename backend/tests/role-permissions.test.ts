@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { hash } from '@node-rs/argon2';
 import { inArray, eq, sql } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, users, sessions, employees, jobTitles, leads, contracts, payments, members } from '../src/db/index.js';
+import { db, tenants, users, sessions, employees, jobTitles, leads, contracts, payments, members } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -12,6 +12,8 @@ import {
   TEST_JOB_TITLE_ID,
   TEST_EMPLOYEE_ID,
 } from './helpers.js';
+import { createStaffSession } from '../src/auth/staff-session.js';
+import { getSystemSettings } from '../src/services/system-settings.js';
 
 // Role gates on branches / employees / job-titles routes (requireRole in the routes).
 const STAFF_ID = '00000000-0000-4000-8000-0000000000e1';
@@ -60,6 +62,54 @@ describe('Role permissions', () => {
     branchId: TEST_BRANCH_ID,
     jobTitleId: TEST_JOB_TITLE_ID,
     employmentType: 'FULL_TIME',
+  });
+
+  it('lets front desk set only the commission rate, and only when the job title may edit settings', async () => {
+    const [before] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+    const [title] = await db.insert(jobTitles).values({ code: 'CLERK', name: '行政', level: 30, tenantId: TEST_TENANT_ID, permissionsConfig: {} }).returning();
+    const [employee] = await db.insert(employees).values({ fullName: 'Clerk', employeeCode: 'CLERK1', branchId: TEST_BRANCH_ID,
+      jobTitleId: title.id, tenantId: TEST_TENANT_ID, employmentType: 'FULL_TIME', hireDate: '2026-01-01' }).returning();
+    const [clerk] = await db.insert(users).values({ email: 'role-clerk@gym-nexus.test', role: 'staff', tenantId: TEST_TENANT_ID, employeeId: employee.id }).returning();
+    let { token } = await createStaffSession(clerk);
+    const patch = (body: object, path = '/api/tenant/commission') => authRequest(path, { token, method: 'PATCH', body: JSON.stringify(body) });
+    // Changing what a title grants signs its accounts out.
+    const change = async (values: Partial<typeof jobTitles.$inferInsert>) => {
+      await db.update(jobTitles).set(values).where(eq(jobTitles.id, title.id));
+      const [current] = await db.select().from(users).where(eq(users.id, clerk.id));
+      ({ token } = await createStaffSession(current));
+    };
+    const grant = (rules: object) => change({ permissionsConfig: { settings: rules } });
+    try {
+      expect((await patch({ commissionPercent: 3 })).status).toBe(403);
+      await grant({ read: true });
+      expect((await patch({ commissionPercent: 3 })).status).toBe(403);
+      expect((await authRequest('/api/tenant/commission', { token })).status).toBe(403);
+
+      await grant({ update: true });
+      const coachBonus = 321;
+      expect((await authRequest('/api/tenant/settings', { method: 'PATCH', body: JSON.stringify({ system: { payrollSettings: { coachBonus } } }) })).status).toBe(200);
+      expect((await patch({ commissionPercent: 3.25 })).status).toBe(200);
+      expect((await (await authRequest('/api/tenant/commission', { token })).json()).data).toEqual({ commissionPercent: 3.25 });
+      const { payrollSettings } = await getSystemSettings(TEST_TENANT_ID);
+      expect(payrollSettings).toMatchObject({ commissionPercent: 3.25, coachBonus });
+      expect(payrollSettings.commissionStartDate).not.toBeNull(); // decision 80: set when the rate first leaves 0
+      for (const body of [{}, { commissionPercent: 101 }, { commissionPercent: -1 }, { commissionPercent: 1.234 },
+        { commissionPercent: '3' }, { commissionPercent: 3, coachBonus: 1 }]) {
+        expect((await patch(body)).status, JSON.stringify(body)).toBe(400);
+      }
+      expect((await patch({ system: { payrollSettings: { coachBonus: 1 } } }, '/api/tenant/settings')).status).toBe(403);
+      expect((await authRequest('/api/tenant/commission', { token: managerToken })).status).toBe(200);
+
+      // A coach cannot use a staff account at all, whatever the title grants.
+      await change({ code: 'COACH' });
+      expect((await patch({ commissionPercent: 4 })).status).toBe(401);
+      expect((await getSystemSettings(TEST_TENANT_ID)).payrollSettings.commissionPercent).toBe(3.25);
+    } finally {
+      await db.update(tenants).set({ settings: before.settings }).where(eq(tenants.id, TEST_TENANT_ID));
+      await db.delete(users).where(eq(users.id, clerk.id));
+      await db.delete(employees).where(eq(employees.id, employee.id));
+      await db.delete(jobTitles).where(eq(jobTitles.id, title.id));
+    }
   });
 
   it('staff can read branches, employees and job titles', async () => {

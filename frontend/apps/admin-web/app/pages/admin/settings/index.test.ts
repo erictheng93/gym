@@ -4,8 +4,9 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import SettingsPage from './index.vue'
 
 const apiFetch = vi.hoisted(() => vi.fn())
+const viewer = vi.hoisted(() => ({ role: 'admin' }))
 vi.mock('~/composables/core/useFetch', () => ({ useFetch: () => ({ apiFetch }) }))
-vi.mock('~/composables/useAuthV2', () => ({ useAuthV2: () => ({ user: ref({ role: 'admin' }) }) }))
+vi.mock('~/composables/useAuthV2', () => ({ useAuthV2: () => ({ user: ref(viewer) }) }))
 vi.stubGlobal('definePageMeta', vi.fn())
 vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('ref', ref)
@@ -42,4 +43,22 @@ it('loads the effective settings and saves reminder offsets as numbers with the 
   }))
   expect(page.text()).not.toContain('日期格式')
   page.unmount()
+})
+
+it('shows front desk only the commission rate and saves only that', async () => {
+  viewer.role = 'staff'
+  apiFetch.mockReset().mockResolvedValueOnce({ data: { commissionPercent: 2.5 } }).mockResolvedValueOnce({ data: { commissionPercent: 3 } })
+  const page = mount(SettingsPage)
+  await flushPromises()
+  expect(apiFetch).toHaveBeenCalledWith('/tenant/commission')
+  expect(page.findAll('input')).toHaveLength(1)
+  expect(page.findAll('[role="switch"], nav')).toHaveLength(0)
+  const rate = page.get('input[aria-label="銷售佣金比例"]')
+  expect(rate.element).toHaveProperty('value', '2.5')
+  await rate.setValue('3')
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/commission', { method: 'PATCH', body: { commissionPercent: 3 } })
+  page.unmount()
+  viewer.role = 'admin'
 })

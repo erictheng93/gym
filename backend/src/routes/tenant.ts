@@ -1,5 +1,7 @@
 import { readSystemSettings, validateSystemPatch } from '../services/system-settings.js';
 import { Hono } from 'hono';
+import { z } from 'zod';
+import { zValidator } from '../utils/member-validator.js';
 import { db, tenants, members, employees, branches } from '../db/index.js';
 import { eq, count, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
@@ -313,6 +315,28 @@ app.patch('/settings', requireRole('super_admin', 'admin', 'manager'), async (c)
     }, 500);
   }
 });
+
+// The commission rate alone, for front-desk job titles that may edit settings (decision 106, staff-permissions.ts)
+app.get('/commission', requireRole('admin', 'manager', 'staff'), async (c) => {
+  const [tenant] = await db.select(TENANT_BRANDING_SELECT).from(tenants).where(eq(tenants.id, c.get('tenantId')!)).limit(1);
+  return c.json({ success: true, data: { commissionPercent: readSystemSettings(tenant?.settings).payrollSettings.commissionPercent } });
+});
+
+app.patch('/commission', requireRole('admin', 'manager', 'staff'),
+  zValidator('json', z.strictObject({ commissionPercent: z.number() })), async (c) => {
+    const { commissionPercent } = c.req.valid('json');
+    return db.transaction(async tx => {
+      const target = eq(tenants.id, c.get('tenantId')!);
+      const [tenant] = await tx.select(TENANT_BRANDING_SELECT).from(tenants).where(target).limit(1).for('update');
+      const system = validateSystemPatch(tenant?.settings, { payrollSettings: { commissionPercent } });
+      if (!system.success) return c.json({ success: false, error: '佣金比例須為 0–100，最多兩位小數' }, 400);
+      await tx.update(tenants).set({
+        settings: sql`coalesce(${tenants.settings}, '{}'::jsonb) || ${JSON.stringify({ system: system.data })}::jsonb`,
+        updatedAt: new Date(),
+      }).where(target);
+      return c.json({ success: true, data: { commissionPercent } });
+    });
+  });
 
 /**
  * GET /api/tenant/settings/branding

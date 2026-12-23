@@ -68,7 +68,7 @@ QA 資料庫為獨立的 `gym_nexus_qa`（已 `db:push` + `db:seed`），不影�
 | `/marketing/campaigns`、`/marketing/reports` | ⛔ | ✅ | ✅ | ⛔ |
 | `/marketing/coupons` | ⛔ | ✅ | ✅ | ✅（不可建立、刪除；可在合約頁核銷，決策 105） |
 | `/reports` 營運報表 | ⛔ | ✅ | ✅ | ⛔ |
-| `/admin/*`（使用者、角色、稽核、品牌、設定、分析） | ⛔ | ✅ | ✅ | ⛔ |
+| `/admin/*`（使用者、角色、稽核、品牌、設定、分析） | ⛔ | ✅ | ✅ | ⛔（職稱可編輯設定者，只能在系統設定改佣金比例，決策 106） |
 | `/settings/google-integration` | ⛔ | ✅ | ✅ | ⛔ |
 | `/admin/tenants` 租戶管理 | ✅ | ⛔（友善提示頁） | ⛔ | ⛔ |
 
