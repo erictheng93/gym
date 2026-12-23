@@ -22,7 +22,8 @@ const post = (path: string, body: object, marker = randomUUID()) => authRequest(
 });
 const revert = (id: string, reason = '登錄錯誤') => post(base + id + '/revert', { reason });
 async function lastOperation(id: string, action: 'update' | 'delete') {
-  const rows = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, action)));
+  const rows = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, action)))
+    .orderBy(auditLogs.createdAt);
   return rows.at(-1)!.operationId!;
 }
 async function markedOperation(marker: string) {
@@ -42,7 +43,9 @@ it('allows one concurrent revert and records its actor, operation and reason', a
   expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, id))).toMatchObject([
     { operationId: body.operationId, actorType: 'staff', userId: TEST_USER_ID, metadata: { reason: '登錄錯誤' } }]);
   expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].fullName).toBe('舊名');
-  expect((await (await authRequest(base + id, { token })).json()).operation.reverted).toBe(true);
+  expect((await (await authRequest(base + id, { token })).json()).operation).toMatchObject({ reverted: true, revertedBy: body.operationId });
+  expect((await (await authRequest(base + body.operationId, { token })).json()).operation).toMatchObject({
+    reverted: false, revertedBy: null, revertsOperationId: id, reason: '登錄錯誤', subject: '舊名' });
   const again = await revert(id);
   expect(again.status).toBe(409);
   expect(await again.json()).toMatchObject({ error: '這次操作已被還原' });
@@ -160,7 +163,7 @@ it('keeps a capacity change visible and directs corrections to class editing', a
     const reason = '課堂請從編輯畫面修改，以便檢查預約與名額';
     const detail = await (await authRequest(base + id, { token })).json();
     expect(detail.changes).toMatchObject([{ oldValues: { max_capacity: session.maxCapacity }, newValues: { max_capacity: capacity } }]);
-    expect(detail.revert).toEqual({ revertible: false, mode: null, reason });
+    expect(detail.revert).toMatchObject({ revertible: false, mode: null, reason });
     const response = await revert(id);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: reason });
@@ -179,21 +182,4 @@ it('restores nothing when a deleted row references a parent that no longer exist
   expect((await revert(id)).status).toBe(409);
   expect(await db.select().from(leads).where(inArray(leads.id, ids))).toEqual([]);
   expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, id))).toHaveLength(0);
-});
-
-it('refuses to revert a contract cancellation and gives the reason', async () => {
-  const [original] = await db.select().from(contracts).where(eq(contracts.id, contractId));
-  const marker = randomUUID();
-  try {
-    expect((await post('/api/contracts/' + contractId + '/cancel', { reason: '測試取消' }, marker)).status).toBe(200);
-    const id = await markedOperation(marker);
-    const response = await revert(id);
-    expect(response.status).toBe(400);
-    expect((await response.json()).error).toEqual(expect.stringMatching(/\S/));
-    expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0].status).toBe('CANCELLED');
-  } finally {
-    await db.update(contracts).set({ status: original.status }).where(eq(contracts.id, contractId));
-    await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, memberId));
-    await db.delete(contractLogs).where(eq(contractLogs.contractId, contractId));
-  }
 });

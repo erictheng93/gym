@@ -1,4 +1,4 @@
-import { recordAuditEvent } from '../services/audit-context.js';
+import { recordAuditEvent, runAsSystem } from '../services/audit-context.js';
 import { and, eq, lte, sql } from 'drizzle-orm';
 import { db, bookings, branches, classSessions, tenants } from '../db/index.js';
 import { classEndTime, completeClassSession, markBookingAttendance } from '../services/booking.js';
@@ -18,7 +18,8 @@ export async function closeOverdueClasses(now = new Date()) {
           + ${attendanceCloseHours} * interval '1 hour' <= ${now.toISOString()}::timestamptz`))
       .orderBy(classSessions.sessionDate, classSessions.endTime, classSessions.id);
     for (const { id } of due) {
-      await db.transaction(async tx => {
+      // One operation per class, so each can be undone on its own.
+      await runAsSystem('cron:class-attendance', () => db.transaction(async tx => {
         const [session] = await tx.select({
           id: classSessions.id, sessionDate: classSessions.sessionDate, startTime: classSessions.startTime,
           endTime: classSessions.endTime, branchId: branches.id, settings: tenants.settings,
@@ -46,7 +47,7 @@ export async function closeOverdueClasses(now = new Date()) {
             description: `自動標記未到，堂數需人工核對：${result.error}`, metadata: { sessionId: id, contractId: booking.contractId } });
         }
         await completeClassSession(tx, session, gym.id, now);
-      });
+      }));
     }
   }
 }

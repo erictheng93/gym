@@ -116,7 +116,13 @@ PostgreSQL 觸發器將受稽核資料表的變更寫入 `audit_logs`，以操�
 
 管理員與店長可在 `/admin/audit-logs` 查詢。清單 API 為 `GET /api/audit-logs`，明細為 `GET /api/audit-logs/operations/:operationId`。管理員限本租戶。店長限管轄分店及指定租戶共用資料，薪資、考核與升遷紀錄僅管理員可見。
 
-支援的還原包括 13 張白名單資料表的修改與刪除、作廢誤登的手動收款，以及恢復仍在暫停中的合約。課堂時間、名額與教練須由課堂編輯畫面修改。可還原的操作須先預覽並填寫原因，再送至 `POST /api/audit-logs/operations/:operationId/revert`。還原會新增一筆相連的操作紀錄；資料衝突時整筆交易回滾。權限與還原規則見[設計規格](superpowers/specs/2026-12-10-audit-log-design.md)。
+操作可以還原，除了密碼變更、合約簽名、線上金流收款、系統自動到期、教練手動結課、登入登出與匯出。後端依當初的請求路徑找到對應流程（`backend/src/services/revert/`），呼叫既有業務服務執行反向操作；沒有連帶影響的資料表則直接寫回舊值。
+
+- **預覽**：明細 API 在交易中實際執行一次還原再回滾，回傳會發生的事（`effects`）或拒絕原因（`reason`、`conflicts`），不留下任何變更。
+- **送出**：`POST /api/audit-logs/operations/:operationId/revert`，必填原因。鎖定資料後重新檢查，任一步驟失敗整筆回滾；同一操作只能還原一次，還原本身不可再還原。
+- **權限**：店長限管轄分店，且需具備執行原操作的模組權限；帳號與職稱沿用階級、自我保護與最後管理者的限制。
+
+規則見[還原流程設計](superpowers/specs/2026-12-22-audit-revert-flows-design.md)與決策 97 至 100。
 
 ### 13. 合約與收據 PDF
 

@@ -423,14 +423,35 @@ describe('Permission self-escalation', () => {
     const [senior] = await db.insert(jobTitles).values({
       code: 'LINK-SR', name: 'Senior', level: 9, tenantId: TEST_TENANT_ID,
     }).returning();
-    const employeeId = await newEmployee('ESC007', senior.id);
-    const juniorId = await newEmployee('ESC008', subordinateTitleId);
+    const employeeId = await newEmployee('ESC009', senior.id);
+    const juniorId = await newEmployee('ESC010', subordinateTitleId);
     const [target] = await db.insert(users).values({
       tenantId: TEST_TENANT_ID, employeeId, role: 'manager', email: 'link-owner@gym-nexus.test',
     }).returning();
     expect((await patch(`/api/users/${target.id}`, managerToken, { employeeId: juniorId })).status).toBe(403);
     const [stored] = await db.select().from(users).where(eq(users.id, target.id));
     expect(stored.employeeId).toBe(employeeId);
+  });
+
+  it('keeps a manager from disabling, enabling or deleting a higher-title account', async () => {
+    const [senior] = await db.insert(jobTitles).values({
+      code: 'DEL-SR', name: 'Senior', level: 9, tenantId: TEST_TENANT_ID,
+    }).returning();
+    const employeeId = await newEmployee('ESC007', senior.id);
+    const [target] = await db.insert(users).values({
+      tenantId: TEST_TENANT_ID, employeeId, role: 'manager', email: 'senior-active@gym-nexus.test',
+    }).returning();
+    const path = `/api/users/${target.id}`;
+    const remove = () => authRequest(path, { method: 'DELETE', token: managerToken });
+
+    expect.soft((await patch(path, managerToken, { isActive: false })).status).toBe(403);
+    expect.soft((await remove()).status).toBe(403);
+    expect(await db.select().from(users).where(eq(users.id, target.id))).toMatchObject([{ isActive: true, employeeId }]);
+
+    // A peer stays manageable (decision 51).
+    await db.update(employees).set({ jobTitleId: TEST_JOB_TITLE_ID }).where(eq(employees.id, employeeId));
+    expect((await patch(path, managerToken, { isActive: false })).status).toBe(200);
+    expect((await remove()).status).toBe(200);
   });
 
   it('protects a manager’s own employee link even when the new title is lower', async () => {

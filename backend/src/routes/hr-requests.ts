@@ -6,6 +6,7 @@ import type { User } from '../auth/staff-session.js';
 import { z } from 'zod';
 import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables, requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
+import { closedPayrollError, closedPayrollMonth } from '../services/payroll-base.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
 import { localToday } from '../utils/report-dates.js';
 
@@ -40,7 +41,7 @@ const kinds = {
 } as const;
 type Kind = keyof typeof kinds;
 
-function canReview(user: User, allowOwnLeave = false) {
+export function canReview(user: User, allowOwnLeave = false) {
   return sql`((${allowOwnLeave && user.role === 'manager'} OR e.id IS DISTINCT FROM ${user.employeeId}::uuid) AND
     (${['admin', 'super_admin'].includes(user.role)} OR EXISTS (
       SELECT 1 FROM employees reviewer
@@ -73,14 +74,14 @@ async function lockApplicant(tx: Tx, applicant: string, actorId: string | null, 
   return employee;
 }
 
-async function logAction(tx: Tx, kind: Kind, id: string, actor: string, action: string, status: string, notes?: string | null, previous: string | null = null) {
+export async function logAction(tx: Tx, kind: Kind, id: string, actor: string, action: string, status: string, notes?: string | null, previous: string | null = null) {
   const { log, fk } = kinds[kind];
   await tx.execute(sql`INSERT INTO ${sql.identifier(log)}
     (${sql.identifier(fk)}, action_by, action, previous_status, new_status, notes)
     VALUES (${id}, ${actor}, ${action}, ${previous}, ${status}, ${notes ?? null})`);
 }
 
-async function adjustBalance(tx: Tx, employee: string, type: string, year: number, pending: number, used: number, required = false) {
+export async function adjustBalance(tx: Tx, employee: string, type: string, year: number, pending: number, used: number, required = false) {
   const [balance] = await tx.execute(sql`SELECT id FROM leave_balances WHERE
     employee_id=${employee} AND leave_type=${type} AND year=${year} FOR UPDATE`);
   if (!balance) {
@@ -164,7 +165,7 @@ app.get('/coach/me/makeup_requests', coachAuthMiddleware, requireCoach, async c 
 type HRRequest = {
   id: string; employee_id: string; leave_type: string; days: number; year: number; state: string; reviewable: boolean;
   balance_allocations: { year: number; days: number }[] | null;
-  target_day: string; branch_id: string; requested_check_in: string | null; requested_check_out: string | null;
+  start_day: string; end_day: string; target_day: string; branch_id: string; requested_check_in: string | null; requested_check_out: string | null;
 };
 
 async function applyMakeup(tx: Tx, request: HRRequest) {
@@ -217,14 +218,19 @@ for (const kind of ['leave', 'makeup'] as const) {
       const row = await db.transaction(async tx => {
         const fields = kind === 'leave'
           ? sql`r.leave_type, r.balance_allocations, coalesce(r.days_requested,(r.end_date AT TIME ZONE 'Asia/Taipei')::date-(r.start_date AT TIME ZONE 'Asia/Taipei')::date+1)::float8 AS days,
-              extract(year from r.start_date AT TIME ZONE 'Asia/Taipei')::int AS year`
-          : sql`r.branch_id,r.target_date::text AS target_day,r.requested_check_in,r.requested_check_out`;
+              extract(year from r.start_date AT TIME ZONE 'Asia/Taipei')::int AS year,
+              (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_day, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_day`
+          : sql`r.branch_id,r.target_date::text AS target_day,r.target_date::text AS start_day,r.target_date::text AS end_day,r.requested_check_in,r.requested_check_out`;
         const [request] = await tx.execute<HRRequest>(sql`SELECT r.id,r.employee_id,r.${status} AS state,${canReview(user, kind === 'leave' && action === 'APPROVE')} AS reviewable,${fields}
           ${joins} WHERE r.id=${id} AND b.tenant_id=${c.get('tenantId')} AND ${visible(user)} FOR NO KEY UPDATE OF e,r`);
         if (!request) reject(404, '找不到申請');
         if (action === 'CANCEL' ? request.employee_id !== actor : !request.reviewable) reject(403, '權限不足');
         const cancelApproved = kind === 'leave' && action === 'CANCEL' && request.state === 'APPROVED';
         if (request.state !== 'PENDING' && !cancelApproved) reject(409, '申請已處理');
+        if (action === 'APPROVE' || cancelApproved) {
+          const closed = await closedPayrollMonth(tx, request.employee_id, request.start_day, request.end_day);
+          if (closed) reject(409, closedPayrollError(closed));
+        }
         const next = action === 'APPROVE' ? 'APPROVED' : action === 'CANCEL' ? 'CANCELLED' : 'REJECTED';
         if (kind === 'leave') {
           const allocations = request.balance_allocations ?? [{ year: request.year, days: request.days }];

@@ -484,3 +484,54 @@ it('a pending slip gets its frozen rate back after the rate was turned off and o
   await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(month + '-01') });
   expect(await generate(month)).toMatchObject({ commissionPercent: '10.00', commission: '400.00' });
 });
+
+const voidRefund = (id: string) => db.update(payments).set({ status: 'VOIDED' }).where(eq(payments.id, id));
+
+it('voided refund: drops out while its month is open', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(last + '-05') });
+  expect((await approve((await generate(last)).id)).status).toBe(200);
+  const [refund] = await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '4000', paymentDate: at(month + '-01') }).returning();
+  expect((await generate(month)).commissionCarry).toBe('100.00');
+  await voidRefund(refund.id);
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '0.00' });
+});
+
+it('voided refund: gives back once what an approved month deducted, and a later refund is still clawed back', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '4001', paymentDate: at(first + '-05') });
+  expect((await approve((await generate(first)).id)).status).toBe(200);
+  const [refund] = await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '1333', paymentDate: at(last + '-05') }).returning();
+  await db.insert(payments).values({ ...payment, amount: '8000', paymentDate: at(last + '-06') });
+  const deducted = await generate(last);
+  expect(Number(deducted.commission)).toBeCloseTo(200 - 33.33, 1);
+  expect((await approve(deducted.id)).status).toBe(200);
+
+  await voidRefund(refund.id);
+  for (let i = 0; i < 2; i++) {
+    const back = await generate(month);
+    // Same total as if the refund had never happened
+    expect(Number(back.commission) + Number(deducted.commission)).toBeCloseTo(200, 2);
+  }
+  expect(await generate(last)).toMatchObject({ status: 'APPROVED', commission: deducted.commission });
+
+  // A real full refund of both receipts afterwards takes back everything paid: 300.03 in total
+  await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '12001', paymentDate: new Date() });
+  const slip = await generate(month);
+  expect(100.03 + Number(deducted.commission) + Number(slip.commission) - Number(slip.commissionCarry)).toBeCloseTo(0, 2);
+});
+
+it('voided refund: returns a debt carried by the approved month', async () => {
+  await configure(first + '-01');
+  await db.insert(payments).values({ ...payment, amount: '4000', paymentDate: at(first + '-05') });
+  expect((await approve((await generate(first)).id)).status).toBe(200);
+  const [refund] = await db.insert(payments).values({ ...payment, type: 'REFUND', amount: '4000', paymentDate: at(last + '-05') }).returning();
+  const slip = await generate(last);
+  expect(slip).toMatchObject({ commission: '0.00', commissionCarry: '100.00' });
+  expect((await approve(slip.id)).status).toBe(200);
+  await voidRefund(refund.id);
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '0.00' });
+  // The receipt voided afterwards is taken back at the rate it was paid, once
+  await db.update(payments).set({ status: 'VOIDED' }).where(and(eq(payments.contractId, TEST_CONTRACT_ID), eq(payments.type, 'INCOME')));
+  expect(await generate(month)).toMatchObject({ commission: '0.00', commissionCarry: '100.00' });
+});

@@ -1,14 +1,13 @@
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
-import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
 import { getSystemSettings } from '../services/system-settings.js';
-import { isTeachingClass } from '../services/booking-reservations.js';
-import { cancelClassSession, CancelAttendanceError, RESERVED_REASON_ERROR, SCHEDULE_CANCEL_REASONS } from '../services/booking.js';
+import { activeCoach, availableInstructor, cancelClassSession, CancelAttendanceError, changeSessionInstructor, RESERVED_REASON_ERROR,
+  SCHEDULE_CANCEL_REASONS } from '../services/booking.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { localToday, addDays, eachDay } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, classes, classSchedules, classSessions, branches, employees, jobTitles, ptSessions, bookings, coachTimeOff, notifications } from '../db/index.js';
+import { db, classes, classSchedules, classSessions, branches, employees, jobTitles, bookings } from '../db/index.js';
 import { eq, and, or, gte, lte, ne, inArray, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -17,11 +16,6 @@ const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 app.use('*', requireAuth);
 app.use('*', requireTenant);
-
-function activeCoach(tenantId: string, branchId: string, coachId: string) {
-  return and(eq(employees.id, coachId), eq(employees.branchId, branchId), eq(employees.tenantId, tenantId),
-    eq(employees.status, 'ACTIVE'), inArray(jobTitles.code, COACH_JOB_TITLES));
-}
 
 async function validInstructor(tenantId: string, branchId: string, coachId?: string | null, reader: Pick<DbTransaction, 'select'> = db) {
   if (!coachId) return true;
@@ -401,27 +395,6 @@ const sessionInput = z.union([
     .extend({ sessionDate: z.iso.date() }).strict().refine(row => row.startTime < row.endTime, '結束時間需晚於開始時間'),
 ]);
 
-async function availableInstructor(tx: DbTransaction, tenantId: string, branchId: string, coachId: string,
-  date: string, start: string, end: string, exceptSessionId?: string) {
-  const [coach] = await tx.select({ id: employees.id }).from(employees)
-    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
-    .where(activeCoach(tenantId, branchId, coachId)).for('no key update', { of: employees });
-  if (!coach) return '請選擇本店在職教練';
-  const dates = end < start && !/^00:00(:00)?$/.test(end) ? [date, addDays(date, 1)] : [date];
-  const [off] = await tx.select({ date: coachTimeOff.offDate }).from(coachTimeOff).where(and(
-    eq(coachTimeOff.tenantId, tenantId), eq(coachTimeOff.coachId, coachId), inArray(coachTimeOff.offDate, dates))).limit(1);
-  if (off) return off.date + ' 教練已排休';
-  const from = date + ' ' + start;
-  const to = (end < start ? addDays(date, 1) : date) + ' ' + end;
-  const [pt] = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(eq(ptSessions.coachId, coachId),
-    inArray(ptSessions.status, ['BOOKED', 'COMPLETED']),
-    sql`(${ptSessions.sessionDate} + ${ptSessions.startTime}) < ${to}::timestamp`,
-    sql`(${ptSessions.sessionDate} + ${ptSessions.endTime}) > ${from}::timestamp`)).limit(1);
-  if (pt) return '教練已有私人教練課';
-  if (await isTeachingClass(tx, coachId, from, to, exceptSessionId)) return `${date} ${start.slice(0, 5)} 教練已有其他課程`;
-  return null;
-}
-
 // Weeks start on Sunday, matching dayOfWeek 0-6: a schedule has at most one session per week.
 const weekStart = (date: string) => addDays(date, -new Date(date).getUTCDay());
 
@@ -591,20 +564,8 @@ app.patch('/:id/sessions/:sessionId', manage, zValidator('param', sessionParams)
       if ('reason' in data) {
         await cancelClassSession(tx, session, tenantId, c.get('user')!.employeeId ?? null, data.reason);
       } else if (data.instructorId !== session.instructorId) {
-        const error = await availableInstructor(tx, tenantId, session.branchId, data.instructorId,
-          session.sessionDate, session.startTime, session.endTime);
+        const error = await changeSessionInstructor(tx, tenantId, session, data.instructorId);
         if (error) return c.json({ success: false, error }, 409);
-        await tx.update(classSessions).set({ instructorId: data.instructorId, updatedAt: new Date() }).where(eq(classSessions.id, sessionId));
-        const [course] = await tx.select({ name: classes.name, coach: employees.fullName }).from(classes)
-          .innerJoin(employees, eq(employees.id, data.instructorId)).where(eq(classes.id, id));
-        const participants = await tx.select({ targetMemberId: bookings.memberId }).from(bookings)
-          .where(and(eq(bookings.sessionId, sessionId), inArray(bookings.bookingStatus, ['CONFIRMED', 'WAITLIST'])));
-        const recipients = [...participants, { targetEmployeeId: data.instructorId }];
-        if (session.instructorId) recipients.push({ targetEmployeeId: session.instructorId });
-        await tx.insert(notifications).values(recipients.map(target => ({
-          ...target, tenantId, referenceType: 'class_session', referenceId: sessionId, notificationType: 'class_instructor_changed',
-          title: '團課教練異動', message: `${session.sessionDate} ${session.startTime.slice(0, 5)} 的「${course.name}」改由 ${course.coach} 授課。`,
-        })));
       }
       return c.json({ success: true });
     }).catch((error: unknown) => {
