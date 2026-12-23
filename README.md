@@ -123,7 +123,8 @@ gym/
 │   │   ├── auth/              # 員工 session（staff-session.ts）
 │   │   └── cron/              # 定時排程 (月結帳、日營收統計、RFM 分群、合約到期；多副本只執行一次)
 │   ├── tests/                 # Vitest 後端整合與單元測試套件
-│   ├── docker-compose.yml     # PostgreSQL + PostGIS 本地容器
+│   ├── docker-compose.yml     # 資料庫 + API 容器
+│   ├── docker-compose.prod.yml # 正式環境覆寫設定（cloudflared、備份）
 │   ├── package.json
 │   └── bun.lock               # bun lockfile
 │
@@ -141,8 +142,6 @@ gym/
 │   └── bun.lock               # bun lockfile
 │
 ├── .github/workflows/          # CI 與 CodeQL
-├── docker-compose.yml          # 資料庫 + API 容器（建置路徑 ./backend）
-├── docker-compose.prod.yml     # 正式環境覆寫設定（cloudflared 等）
 ├── docs/                       # 系統技術文件、設計系統與 design-preview 對照稿
 ├── scripts/                    # check.sh（Claude Code 編輯後自動檢查）與舊版工具腳本
 ├── CLAUDE.md                   # AI 助理開發指南與指令總覽

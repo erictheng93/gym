@@ -128,7 +128,7 @@ PostgreSQL 觸發器將受稽核資料表的變更寫入 `audit_logs`，以操�
 
 兩份 HTML 模板都用 `escapeHtml` 處理自由文字與簽名圖片屬性。金額經數值格式化，日期經轉換或跳脫。簽名端點限制 PNG 格式與 512 KiB 大小。渲染頁停用 JavaScript，請求只允許內嵌 base64 PNG 與 `about:blank`。
 
-Chromium 預設啟用 sandbox。隨附的兩份後端 Dockerfile 設定 `PDF_DISABLE_SANDBOX=true` 以支援一般容器環境；容器內的圖片解碼仍依賴 Chromium 與容器的隔離。部署環境支援 Chromium sandbox 時，可覆寫為 `false`，並用已簽合約及收據實測。
+Chromium 預設啟用 sandbox。隨附的後端 Dockerfile 設定 `PDF_DISABLE_SANDBOX=true` 以支援一般容器環境；容器內的圖片解碼仍依賴 Chromium 與容器的隔離。部署環境支援 Chromium sandbox 時，可覆寫為 `false`，並用已簽合約及收據實測。
 
 ## 依賴稽核
 
