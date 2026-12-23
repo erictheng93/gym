@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, coupons, couponUsages, branches, campaigns, contracts, members, payments } from '../db/index.js';
-import { eq, and, gt, inArray, isNull, ne, or, sql, desc, gte, lte, type SQL } from 'drizzle-orm';
+import { eq, and, inArray, sql, desc, gte, lte, type SQL } from 'drizzle-orm';
 import { recalculateContractPayment, type DbTransaction } from '../services/contract-payment.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -80,12 +80,9 @@ export function computeCouponDiscount(coupon: CouponDiscountFields, amount: numb
 
 const COUNT_SELECT = { count: sql<number>`count(*)` };
 
-/** Redemptions that count towards the limits: a contract cancelled before any payment gives its use back. */
 async function countUsages(tx: typeof db | DbTransaction, couponId: string, memberId?: string) {
   const [row] = await tx.select(COUNT_SELECT).from(couponUsages)
-    .leftJoin(contracts, eq(contracts.id, couponUsages.contractId))
-    .where(and(eq(couponUsages.couponId, couponId), memberId ? eq(couponUsages.memberId, memberId) : undefined,
-      or(isNull(contracts.id), ne(contracts.status, 'CANCELLED'), gt(contracts.paidAmount, '0'))));
+    .where(and(eq(couponUsages.couponId, couponId), memberId ? eq(couponUsages.memberId, memberId) : undefined));
   return Number(row?.count || 0);
 }
 

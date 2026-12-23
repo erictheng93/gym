@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { bookings, checkIns, classSessions, contractLogs, contracts, couponUsages, employees, members, payments, ptSessions } from '../../db/index.js';
 import { addDays, localToday } from '../../utils/report-dates.js';
 import { cancelContractBookings, prepareContractBookings } from '../booking.js';
-import { recalculateContractPayment } from '../contract-payment.js';
+import { recalculateContractPayment, releaseDraftCoupon } from '../contract-payment.js';
 import { lockContract, resumeContract } from '../contract-resume.js';
 import { activateMemberForContract } from '../member-status.js';
 import { assertUnchanged, blocked, latestContractLog, netChanges, RevertError, type RevertContext, type RevertFlows } from './core.js';
@@ -86,6 +86,7 @@ async function undoCancellation(ctx: RevertContext, contractId: string) {
     await tx.update(contracts).set({ status, updatedAt: new Date() }).where(eq(contracts.id, contractId));
     if (status === 'ACTIVE' || status === 'PAUSED') await activateMemberForContract(tx, contract.memberId);
     effects.push(`合約 ${contract.contractNo} 恢復為${STATUS_TEXT[status]}，到期日維持 ${contract.endDate}`, ...await lostBookings(ctx, contractId));
+    if (before === 'DRAFT' && netChanges(changes, 'coupon_usages').length) effects.push('原本套用的優惠券已退回，金額為原價，需要時請重新套用');
   }
   if (refund) await recalculateContractPayment(tx, contractId, tenantId);
   await writeLog(ctx, contract, refund ? '還原退款' : '還原終止');
@@ -100,6 +101,7 @@ async function undoDraft(ctx: RevertContext) {
   const [paid] = await ctx.tx.select({ id: payments.id }).from(payments)
     .where(and(eq(payments.contractId, contract.id), inArray(payments.status, ['PENDING', 'COMPLETED']))).limit(1);
   if (paid) blocked('合約已有收款，請改用終止合約');
+  await releaseDraftCoupon(ctx.tx, contract.id);
   await ctx.tx.update(contracts).set({ status: 'CANCELLED', updatedAt: new Date() }).where(eq(contracts.id, contract.id));
   await cancelContractBookings(ctx.tx, { tenantId: ctx.tenantId, memberId: contract.memberId, contractId: contract.id }, '合約已終止');
   await writeLog(ctx, contract, '還原新增合約');
@@ -254,6 +256,8 @@ export const contractFlows: RevertFlows = {
     if (payment.after.receipt_no) throw new RevertError(400, '已開立收據的收款無法作廢，請改辦退款');
     const contract = await lockContract(ctx.tx, contractId, ctx.tenantId, ctx.branchIds);
     if (!contract) throw new RevertError(404, '合約不存在');
+    // Only a fully paid contract may be transferred: voiding the money afterwards would leave a balance nobody owes.
+    if (contract.status === 'TRANSFERRED') blocked('合約已轉讓，請先還原轉讓再作廢收款');
     const [refund] = await ctx.tx.select({ id: payments.id }).from(payments)
       .where(and(eq(payments.contractId, contractId), eq(payments.type, 'REFUND'), eq(payments.status, 'COMPLETED'))).limit(1);
     if (refund) throw new RevertError(400, '已有退款紀錄');

@@ -15,7 +15,7 @@ import { activateMemberForContract, expireMemberIfNoContract } from '../services
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
-import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
+import { recalculateContractPayment, refundAmountError, releaseDraftCoupon, toCents } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { cancelBooking, prepareContractBookings, cancelContractBookings } from '../services/booking.js';
@@ -778,6 +778,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
       await recalculateContractPayment(tx, id, tenantId);
     }
 
+    if (contract.status === 'DRAFT') await releaseDraftCoupon(tx, id);
     const [updated] = await tx
       .update(contracts)
       .set({ status: 'CANCELLED', updatedAt: new Date() })

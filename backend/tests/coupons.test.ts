@@ -149,12 +149,15 @@ describe('Coupons API', () => {
       }
     });
 
-    it('gives the use back when the contract is cancelled before any payment', async () => {
-      await resetCoupon({ usageLimit: 1, usageLimitPerMember: 1 });
-      expect((await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(200);
-      await db.update(contracts).set({ status: 'CANCELLED' }).where(eq(contracts.id, DRAFT_ID));
-      expect((await use({ memberId: TEST_MEMBER_ID, contractId: EXTRA_CONTRACT_IDS[1] })).status).toBe(200);
-    });
+    it.each([['gives the use back when a draft is cancelled', 'DRAFT', 200], ['keeps the use of a contract that took effect', 'ACTIVE', 400]] as const)(
+      '%s', async (_label, status, next) => {
+        await resetCoupon({ usageLimit: 1, usageLimitPerMember: 1 });
+        expect((await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(200);
+        await db.update(contracts).set({ status }).where(eq(contracts.id, DRAFT_ID));
+        expect((await send(`/api/contracts/${DRAFT_ID}/cancel`, 'POST', {})).status).toBe(200);
+        expect((await stored(DRAFT_ID)).totalAmount).toBe(status === 'DRAFT' ? '1000.00' : '850.00');
+        expect((await use({ memberId: TEST_MEMBER_ID, contractId: EXTRA_CONTRACT_IDS[1] })).status).toBe(next);
+      });
 
     it('lets the front desk redeem but not manage coupons', async () => {
       const [desk] = await db.insert(employees).values({

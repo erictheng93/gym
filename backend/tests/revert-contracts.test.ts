@@ -207,6 +207,17 @@ it('undoes a transfer with its fee and both members, unless the recipient used i
   expect((await paid(data.contract.id)).map(p => p.status)).toEqual(['VOIDED']);
 });
 
+it('keeps the money of a contract that has been transferred', async () => {
+  const [giver, taker] = [await person(), await person()];
+  const id = await contract(giver);
+  const { op } = await income(giver, id, 3000);
+  const transfer = await act('POST', `/api/contracts/${id}/transfer`, { toMemberId: taker });
+  await refuses(op, '請先還原轉讓');
+  await reverts(transfer.op);
+  await reverts(op);
+  expect(await one(id)).toMatchObject({ status: 'ACTIVE', paidAmount: '0.00' });
+});
+
 it('takes a coupon off an unsigned draft again, and never off a signed one', async () => {
   const owner = await person();
   const id = await contract(owner, { status: 'DRAFT' });
@@ -220,6 +231,12 @@ it('takes a coupon off an unsigned draft again, and never off a signed one', asy
     await db.update(contracts).set({ contractPdf: null }).where(eq(contracts.id, id));
     expect(await reverts(op)).toContain('NT$ 3,000');
     expect((await one(id)).totalAmount).toBe('3000.00');
+    expect(await db.select().from(couponUsages).where(eq(couponUsages.contractId, id))).toEqual([]);
+
+    await act('POST', `/api/coupons/${coupon!.id}/use`, { memberId: owner, contractId: id });
+    const cancelled = await act('POST', `/api/contracts/${id}/cancel`);
+    expect(await reverts(cancelled.op)).toContain('優惠券已退回');
+    expect(await one(id)).toMatchObject({ status: 'DRAFT', totalAmount: '3000.00' });
     expect(await db.select().from(couponUsages).where(eq(couponUsages.contractId, id))).toEqual([]);
   } finally {
     await db.delete(coupons).where(eq(coupons.id, coupon!.id));

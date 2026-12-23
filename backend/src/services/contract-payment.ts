@@ -1,4 +1,4 @@
-import { db, payments, contracts } from '../db/index.js';
+import { db, payments, contracts, couponUsages } from '../db/index.js';
 import type { PAYMENT_STATUS } from '../db/index.js';
 import { eq, and, sql } from 'drizzle-orm';
 
@@ -30,6 +30,20 @@ const PAYMENT_TOTAL_AMOUNT_SELECT = {
 /** Compare money values in cents to avoid floating point drift */
 export function toCents(value: number | string | null | undefined): number {
   return Math.round(Number(value ?? 0) * 100);
+}
+
+/**
+ * A draft that is cancelled gives its coupon back and returns to the full price, so restoring
+ * the draft later cannot keep a discount whose use somebody else has taken since.
+ * Caller holds the contract row lock.
+ */
+export async function releaseDraftCoupon(tx: DbTransaction, contractId: string) {
+  const [released] = await tx.delete(couponUsages).where(eq(couponUsages.contractId, contractId))
+    .returning({ discountAmount: couponUsages.discountAmount });
+  if (!released) return false;
+  await tx.update(contracts).set({ totalAmount: sql`${contracts.totalAmount} + ${released.discountAmount}::numeric` })
+    .where(eq(contracts.id, contractId));
+  return true;
 }
 
 async function completedLedger(tx: DbTransaction, contractId: string, tenantId: string) {
