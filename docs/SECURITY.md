@@ -31,6 +31,18 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 
 三個應用皆使用 `@sentry/vue`；admin-web 會略過預期的認證錯誤（`INVALID_TOKEN`、`TOKEN_EXPIRED`、`INVALID_CREDENTIALS`），並遮蔽 Session Replay 文字與媒體。
 
+送出前一律經 `packages/shared/utils/sentryScrub.ts` 移除網址參數（會員搜尋字詞、重設密碼與 OAuth 權杖）：錯誤用 `beforeSend`、效能資料用 `beforeSendSpan`、錄影用 `beforeAddRecordingEvent`。SDK 11 預設逐筆傳送 span，`beforeSendTransaction` 不會執行，請勿改回。
+
+**清除舊資料：** 2026-12-23（#270）之前的版本會把上述內容送到 Sentry。若部署過設有 `NUXT_PUBLIC_SENTRY_DSN` 的舊版：
+
+1. 先部署新版，並讓使用者重新載入頁面；仍開著的舊頁面會繼續送出。
+2. 在 Sentry 的 Traces 查 `query.search`、`url.query`、`url.full`，在 Issues 與 Replays 查含 `search=`、`token=` 的網址。
+3. 少量：刪除相關的 issue 與 replay。單一事件無法刪除，只能刪整個 issue。
+4. 大量或在 span 中：建立新的 Sentry 專案、換上新 DSN 並重新建置三個 app，再刪除舊專案。
+5. 不刪除時，依方案保留 30–90 天後到期；Business／Enterprise 的 span 抽樣資料保留 13 個月。
+
+參考：[移除資料](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/)、[保留期限](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/)。
+
 ## 後端安全措施
 
 中介層位於 `backend/src/middleware/`，掛載順序見 `backend/src/app.ts`：CORS → `secureHeaders()` → compress → logger → apiLogger →（公開品牌路由）→ `authMiddleware` → `tenantMiddleware` → 各路由。
