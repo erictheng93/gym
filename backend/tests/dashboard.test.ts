@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq, or } from 'drizzle-orm';
 import app from '../src/app.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 import { db, payments } from '../src/db/index.js';
 import {
   createTestFixtures,
@@ -90,5 +91,26 @@ describe('Dashboard API', () => {
         await db.delete(payments).where(or(eq(payments.branchId, TEST_BRANCH_ID), eq(payments.branchId, TEST_BRANCH_B_ID)));
       }
     });
+  });
+
+  it.each([
+    ['month edge', `${localToday().slice(0, 7)}-01`],
+    ['day edge', addDays(localToday(), -3)],
+  ])('buckets a 07:00 payment on the Taiwan day in the revenue trend (%s)', async (_, day) => {
+    const read = async (period: string, key: string) => {
+      const response = await authRequest(`/api/dashboard/revenue-trend?period=${period}`, { method: 'GET', token });
+      return (await response.json()).data.find((row: any) => row.period === key)?.amount ?? 0;
+    };
+    const daily = await read('daily', day);
+    const monthly = await read('monthly', day.slice(0, 7));
+    const [paid] = await db.insert(payments).values({ paymentDate: new Date(`${day}T07:00:00+08:00`), amount: '321.00',
+      contractId: TEST_CONTRACT_ID, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+      paymentMethod: 'CASH', type: 'INCOME', status: 'COMPLETED' }).returning({ id: payments.id });
+    try {
+      expect(await read('daily', day)).toBe(daily + 321);
+      expect(await read('monthly', day.slice(0, 7))).toBe(monthly + 321);
+    } finally {
+      await db.delete(payments).where(eq(payments.id, paid.id));
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { auditLoginFailure, recordAuthentication, recordAuditEvent } from '../services/audit-context.js';
+import { auditLoginFailure, recordAuthentication, recordAuditEvent, type LoginAuditVariables } from '../services/audit-context.js';
 import { loginFeedback, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
 import { accountLoginLimiter } from '../middleware/rate-limiter.js';
 import { updateDeviceSession } from '../services/device-sessions.js';
@@ -20,7 +20,7 @@ import { coachJwtService, isCoachJobTitle } from '../services/coach-jwt.js';
 // Authentication endpoints for coach-app
 // Uses X-Coach-Token header for auth (separate from Admin auth)
 
-const app = new Hono<{ Variables: CoachVariables }>();
+const app = new Hono<{ Variables: CoachVariables & LoginAuditVariables }>();
 
 // -----------------------------------------------------------------------------
 // Password Hashing Config (Argon2id)

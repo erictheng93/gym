@@ -226,6 +226,7 @@ export const members = pgTable('members', {
   status: varchar('status', { length: 20 }).notNull().default('ACTIVE').$type<typeof MEMBER_STATUS[number]>(),
   joinDate: date('join_date').notNull(),
   tags: jsonb('tags'),
+  notificationPreferences: jsonb('notification_preferences'),
   notes: text('notes'),
   avatar: uuid('avatar'),
   height: real('height'),
@@ -725,6 +726,7 @@ export const notifications = pgTable('notifications', {
   index('idx_notifications_target_employee').on(table.targetEmployeeId),
   index('idx_notifications_tenant').on(table.tenantId),
   index('idx_notifications_recipient').on(table.recipientType, table.recipientId),
+  index('idx_notifications_target_member').on(table.targetMemberId, table.createdAt),
 ]);
 
 export const pushSubscriptions = pgTable('push_subscriptions', {

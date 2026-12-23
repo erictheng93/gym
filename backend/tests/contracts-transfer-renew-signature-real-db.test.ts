@@ -447,6 +447,19 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect(await paymentsOf(created!.id)).toHaveLength(0);
     });
 
+    it("refunding the transfer fee leaves the recipient's contract active", async () => {
+      const id = await createContract();
+      expect((await post(`/api/contracts/${id}/transfer`, {
+        toMemberId: RECIPIENT_ID, fee: 500, paymentMethod: 'CASH',
+      })).status).toBe(201);
+      const [created] = await transferredFrom(id);
+      expect((await post('/api/payments', {
+        memberId: RECIPIENT_ID, contractId: created!.id, branchId: TEST_BRANCH_ID, amount: 500,
+        paymentMethod: 'CASH', paymentDate: today(), paymentType: 'REFUND',
+      })).status).toBe(201);
+      expect(await getContract(created!.id)).toMatchObject({ status: 'ACTIVE', paymentStatus: 'PAID' });
+    });
+
     it('is manager and above only: staff get 403 and nothing changes', async () => {
       const id = await createContract();
       const res = await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, staffToken);

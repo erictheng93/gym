@@ -205,6 +205,15 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
 
   if (!(await getStaffBranchIds(c)).includes(id)) return c.json({ success: false, error: '分店不存在' }, 404);
 
+  // Archiving and retyping are admin-only, like DELETE; forms may resend the stored values.
+  if (!['super_admin', 'admin'].includes(c.get('user')!.role) && (data.status || data.type)) {
+    const [current] = await db.select({ status: branches.status, type: branches.type }).from(branches)
+      .where(and(eq(branches.id, id), eq(branches.tenantId, tenantId))).limit(1);
+    if (current && ((data.status && data.status !== current.status) || (data.type && data.type !== current.type))) {
+      return c.json({ success: false, error: '僅管理員可變更分店狀態或類型' }, 403);
+    }
+  }
+
   const [updatedBranch] = await db.transaction(async tx => tx
     .update(branches)
     .set({

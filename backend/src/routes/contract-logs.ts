@@ -4,7 +4,7 @@ import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, contractLogs, contracts, members, branches, employees, LOG_TYPE } from '../db/index.js';
 import { eq, and, count, desc, inArray } from 'drizzle-orm';
-import { requireAuth, requireTenant } from '../middleware/index.js';
+import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -194,7 +194,7 @@ app.get('/contract/:contractId', async (c) => {
 });
 
 // Create contract log (usually created automatically by contract operations)
-app.post('/', zValidator('json', createLogSchema), async (c) => {
+app.post('/', requireRole('super_admin', 'admin', 'manager'), zValidator('json', createLogSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const user = c.get('user')!;
   const data = c.req.valid('json');
@@ -214,6 +214,15 @@ app.post('/', zValidator('json', createLogSchema), async (c) => {
 
   if (!contract) {
     return c.json({ success: false, error: '合約不存在' }, 404);
+  }
+
+  const memberIds = [...new Set([data.originalMemberId, data.targetMemberId].filter(id => id !== undefined))];
+  if (memberIds.length) {
+    const found = await db.select({ id: members.id }).from(members)
+      .where(and(inArray(members.id, memberIds), eq(members.tenantId, tenantId)));
+    if (found.length !== memberIds.length) {
+      return c.json({ success: false, error: '會員不存在' }, 404);
+    }
   }
 
   const [newLog] = await db.transaction(async tx => tx.insert(contractLogs).values({

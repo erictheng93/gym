@@ -419,6 +419,20 @@ describe('Permission self-escalation', () => {
     expect((await patch(path, managerToken, { email })).status).toBe(200);
   });
 
+  it('does not let a manager re-link a higher-title account to a junior and then take it over', async () => {
+    const [senior] = await db.insert(jobTitles).values({
+      code: 'LINK-SR', name: 'Senior', level: 9, tenantId: TEST_TENANT_ID,
+    }).returning();
+    const employeeId = await newEmployee('ESC009', senior.id);
+    const juniorId = await newEmployee('ESC010', subordinateTitleId);
+    const [target] = await db.insert(users).values({
+      tenantId: TEST_TENANT_ID, employeeId, role: 'manager', email: 'link-owner@gym-nexus.test',
+    }).returning();
+    expect((await patch(`/api/users/${target.id}`, managerToken, { employeeId: juniorId })).status).toBe(403);
+    const [stored] = await db.select().from(users).where(eq(users.id, target.id));
+    expect(stored.employeeId).toBe(employeeId);
+  });
+
   it('keeps a manager from disabling, enabling or deleting a higher-title account', async () => {
     const [senior] = await db.insert(jobTitles).values({
       code: 'DEL-SR', name: 'Senior', level: 9, tenantId: TEST_TENANT_ID,

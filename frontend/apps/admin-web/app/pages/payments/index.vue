@@ -109,12 +109,16 @@ const handleSearch = () => {
   }, TIMING.DEBOUNCE)
 }
 
+let statsRequest = 0
 const loadStats = async () => {
-  stats.value = await getPaymentStats(
+  const request = ++statsRequest
+  const result = await getPaymentStats(
     selectedBranch.value || undefined,
     startDate.value || undefined,
     endDate.value || undefined
   )
+  // ignore a slower, older response
+  if (request === statsRequest) stats.value = result
 }
 
 watch([selectedBranch, startDate, endDate], () => {

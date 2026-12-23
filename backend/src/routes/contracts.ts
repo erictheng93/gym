@@ -3,7 +3,7 @@ import { recordExport } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { generateContractPdf } from '../services/pdf.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
-import { addDays, localToday } from '../utils/report-dates.js';
+import { addDays, addMonths, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { createContractSchema, paymentAmountSchema } from '../api-contracts/admin-writes.js';
@@ -172,19 +172,13 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
   let remainingCounts: number | null = null;
 
   if (plan.planType === 'TIME_BASED' && plan.durationMonths) {
-    const start = new Date(startDate);
-    start.setUTCMonth(start.getUTCMonth() + plan.durationMonths);
-    endDate = start.toISOString().slice(0, 10);
+    endDate = addMonths(startDate, plan.durationMonths);
   } else if (plan.planType === 'COUNT_BASED' && plan.classCounts) {
     remainingCounts = plan.classCounts;
   }
 
   // Default endDate to 1 year from start if not provided (for count-based plans)
-  if (!endDate) {
-    const start = new Date(startDate);
-    start.setUTCFullYear(start.getUTCFullYear() + 1);
-    endDate = start.toISOString().slice(0, 10);
-  }
+  if (!endDate) endDate = addMonths(startDate, 12);
 
   return { endDate, remainingCounts };
 }
@@ -589,6 +583,13 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
 
   if (contract.status !== 'ACTIVE') {
     return c.json({ success: false, error: '只有有效狀態的合約可以暫停' }, 400);
+  }
+
+  const [plan] = await db.select({ allowPause: membershipPlans.allowPause }).from(contracts)
+    .innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId))
+    .where(eq(contracts.id, id)).limit(1);
+  if (!plan?.allowPause) {
+    return c.json({ success: false, error: '此方案不允許暫停' }, 400);
   }
 
   // Date-only strings parse as UTC midnight; stay in UTC so the server TZ can't shift days.

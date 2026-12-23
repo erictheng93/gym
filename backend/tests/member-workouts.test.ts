@@ -257,6 +257,30 @@ describe('Member Workout Routes', () => {
   // ---------------------------------------------------------------------------
 
   describe('PUT /api/member/workouts/:id', () => {
+    it('clears a duration and pages same-day records without skips or repeats', async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        const res = await memberRequest('/api/member/workouts', {
+          method: 'POST', body: JSON.stringify({ date: '2021-03-04', duration: 30 }),
+        });
+        ids.push((await res.json()).data.workout.id);
+      }
+      try {
+        const cleared = await memberRequest(`/api/member/workouts/${ids[0]}`, { method: 'PUT', body: JSON.stringify({ duration: null }) });
+        expect(cleared.status).toBe(200);
+        expect((await cleared.json()).data.workout.duration).toBeNull();
+
+        const paged: string[] = [];
+        for (let page = 1; page <= 5; page++) {
+          const res = await memberRequest(`/api/member/workouts?startDate=2021-03-04&endDate=2021-03-04&limit=1&page=${page}`);
+          paged.push(...(await res.json()).data.workouts.map((w: { id: string }) => w.id));
+        }
+        expect(paged).toEqual([...ids].reverse());
+      } finally {
+        for (const id of ids) await memberRequest(`/api/member/workouts/${id}`, { method: 'DELETE' });
+      }
+    });
+
     it('should update a workout', async () => {
       const createdRes = await memberRequest('/api/member/workouts', {
         method: 'POST',

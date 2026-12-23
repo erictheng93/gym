@@ -36,7 +36,11 @@ async function savePunch() {
   try {
     await apiFetch(`/attendances/${editingPunch.value}`, { method: 'PATCH', body: { corrected_check_out: correctedEnd.value + ':00+08:00' } })
     editingPunch.value = ''
-    await Promise.all([viewDetail({ employeeId: employee.id, employeeName: employee.name }), loadStats()])
+    // reload the detail only if it still shows the employee that was corrected
+    await Promise.all([
+      selectedEmployee.value?.id === employee.id && viewDetail({ employeeId: employee.id, employeeName: employee.name }),
+      loadStats()
+    ])
     toast.success('下班時間已更正，可重新產生待核准薪資')
   } catch (error) {
     toast.error(apiErrorMessage(error, '更正下班時間失敗'))
@@ -107,19 +111,27 @@ watch([selectedBranch, selectedYear, selectedMonth], () => {
   loadStats()
 })
 
+let detailRequest = 0
 const viewDetail = async (employee: { employeeId: string; employeeName: string }) => {
+  const request = ++detailRequest
+  // another employee's rows and half-typed correction must not carry over
+  if (selectedEmployee.value?.id !== employee.employeeId) {
+    employeeAttendances.value = []
+    editingPunch.value = ''
+  }
   selectedEmployee.value = { id: employee.employeeId, name: employee.employeeName }
   showDetailModal.value = true
   isLoadingDetail.value = true
 
   try {
-    employeeAttendances.value = await fetchEmployeeMonthlyAttendance(
+    const rows = await fetchEmployeeMonthlyAttendance(
       employee.employeeId,
       selectedYear.value,
       selectedMonth.value
     )
+    if (request === detailRequest) employeeAttendances.value = rows
   } finally {
-    isLoadingDetail.value = false
+    if (request === detailRequest) isLoadingDetail.value = false
   }
 }
 

@@ -132,7 +132,7 @@ Chromium 預設啟用 sandbox。隨附的兩份後端 Dockerfile 設定 `PDF_DIS
 
 ## 依賴稽核
 
-Dependency audit 在 PR、推送到 main 與每日排程逐一檢查四份 Bun 鎖檔。已知公告記在 `.github/bun-audit-known.txt`，依目錄與 GHSA 編號比對。修正套件時，在同一個 PR 移除對應例外，以便日後重新引入時能被偵測。各目錄執行 `bun audit` 可查看完整報告。
+Dependency audit 在 PR、推送到 main 與每日排程逐一檢查兩份 Bun 鎖檔（`backend/`、`frontend/`）。已知公告記在 `.github/bun-audit-known.txt`，依目錄與 GHSA 編號比對。修正套件時，在同一個 PR 移除對應例外，以便日後重新引入時能被偵測。各目錄執行 `bun audit` 可查看完整報告。
 
 ## 安全最佳實踐
 

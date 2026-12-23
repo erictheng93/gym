@@ -6,13 +6,13 @@ import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle
 import { z } from 'zod';
 import { auditLogs, db } from '../db/index.js';
 import { AUDITED_TABLES } from '../db/audit-tables.js';
-import { requireRole, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
+import { requireAuth, requireRole, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 
 type Env = { Variables: AuthVariables & TenantVariables };
 const app = new Hono<Env>();
-app.use('*', requireRole('admin', 'manager'), requireTenant);
+app.use('*', requireAuth, requireRole('admin', 'manager'), requireTenant);
 
 const shared = Object.keys(AUDITED_TABLES).filter(table => AUDITED_TABLES[table].tenantLevel);
 const restricted = ['salary_records', 'performance_reviews', 'promotion_records'];
@@ -161,7 +161,8 @@ app.get('/', async c => {
   const span = Date.parse(end) - Date.parse(start);
   if (span < 0 || span > 92 * 86400000) return c.json({ error: '日期區間須在 92 天內' }, 400);
   const period = and(await visibleScope(c), sql`created_at >= ${start}::timestamptz`,
-    q.to?.length === 10 ? sql`created_at < ${end}::timestamptz` : sql`created_at <= ${end}::timestamptz`)!;
+    // Rows carry the database clock: cutting an open range at this host's "now" hides the newest ones.
+    !q.to ? undefined : q.to.length === 10 ? sql`created_at < ${end}::timestamptz` : sql`created_at <= ${end}::timestamptz`)!;
   // Apply the cursor only to candidate rows. Later changes still count in an older operation.
   const position = cursor ? sql`(v.created_at,v.op) < (${cursor[0]}::timestamptz,${cursor[1]}::uuid)` : sql`true`;
   const rows = await db.transaction(async tx => {

@@ -59,6 +59,9 @@ const NOTIFICATION_ID_RETURNING = {
   id: notifications.id,
 };
 
+// Notices addressed to members carry a branchId too, but belong to the member's inbox only
+const STAFF_INBOX = isNull(notifications.targetMemberId);
+
 // List notifications
 app.get('/', async (c) => {
   const user = c.get('user')!;
@@ -92,7 +95,7 @@ app.get('/', async (c) => {
     ? eq(notifications.branchId, targetBranchIds[0])
     : inArray(notifications.branchId, targetBranchIds);
 
-  const conditions = [branchCondition];
+  const conditions = [branchCondition, STAFF_INBOX];
 
   if (unreadOnly) {
     conditions.push(isNull(notifications.readAt));
@@ -273,7 +276,7 @@ app.post('/:id/read', async (c) => {
       readAt: new Date(),
       updatedAt: new Date(),
     })
-    .where(and(eq(notifications.id, id), branchCondition))
+    .where(and(eq(notifications.id, id), branchCondition, STAFF_INBOX))
     .returning(NOTIFICATION_ID_RETURNING));
 
   if (!updated) {
@@ -310,6 +313,7 @@ app.post('/read-all', async (c) => {
 
   const conditions = [
     branchCondition,
+    STAFF_INBOX,
     isNull(notifications.readAt),
   ];
 
@@ -347,7 +351,7 @@ app.delete('/:id', async (c) => {
   const branchCondition = branchIds.length === 1 ? eq(notifications.branchId, branchIds[0]) : inArray(notifications.branchId, branchIds);
   const [deleted] = await db.transaction(async tx => tx
     .delete(notifications)
-    .where(and(eq(notifications.id, id), branchCondition))
+    .where(and(eq(notifications.id, id), branchCondition, STAFF_INBOX))
     .returning(NOTIFICATION_ID_RETURNING));
 
   if (!deleted) {
@@ -384,6 +388,7 @@ app.get('/count/unread', async (c) => {
 
   const conditions = [
     branchCondition,
+    STAFF_INBOX,
     isNull(notifications.readAt),
   ];
 

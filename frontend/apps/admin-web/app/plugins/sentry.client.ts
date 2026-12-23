@@ -1,3 +1,4 @@
+import { scrubSentryUrls } from '@shared/utils/sentryScrub'
 import type { User } from '~/composables/useAuthV2'
 
 export default defineNuxtPlugin(nuxtApp => {
@@ -46,8 +47,9 @@ export default defineNuxtPlugin(nuxtApp => {
           }
         }
 
-        return event
+        return scrubSentryUrls(event)
       },
+      beforeSendTransaction: scrubSentryUrls,
 
       // Integrations
       integrations: [
@@ -57,6 +59,7 @@ export default defineNuxtPlugin(nuxtApp => {
         Sentry.replayIntegration({
           maskAllText: true,
           blockAllMedia: true,
+          beforeAddRecordingEvent: scrubSentryUrls,
         }),
       ],
 

@@ -318,6 +318,47 @@ describe('useWorkouts', () => {
     })
   })
 
+  describe('loadMoreWorkouts', () => {
+    const rows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => api({ ...mockWorkout, id: `w${from + i}` }))
+    const reply = (workouts: ReturnType<typeof rows>, total: number) => ({
+      success: true,
+      data: { workouts, pagination: { total, page: 1, limit: 20, totalPages: Math.ceil(total / 20) } },
+    })
+
+    it('appends the next page without duplicates until everything is loaded', async () => {
+      mockFetch.mockResolvedValueOnce(reply(rows(1, 20), 35))
+      const w = useWorkouts()
+      await w.fetchWorkouts({ limit: 20 })
+      expect(w.hasMoreWorkouts.value).toBe(true)
+
+      mockFetch.mockResolvedValueOnce(reply(rows(20, 35), 35))
+      await w.loadMoreWorkouts()
+
+      expect(mockFetch.mock.calls[1]![0]).toContain('limit=20&page=2')
+      expect(w.workouts.value.map(x => x.id)).toEqual(rows(1, 35).map(x => x.id))
+      expect(w.totalWorkouts.value).toBe(35)
+      expect(w.hasMoreWorkouts.value).toBe(false)
+    })
+
+    it('keeps the list on failure and retries the same page', async () => {
+      mockFetch.mockResolvedValueOnce(reply(rows(1, 20), 35))
+      const w = useWorkouts()
+      await w.fetchWorkouts({ limit: 20 })
+
+      mockFetch.mockRejectedValueOnce(new Error('Network error'))
+      await w.loadMoreWorkouts()
+      expect(w.workouts.value).toHaveLength(20)
+      expect(w.loadMoreError.value).not.toBe('')
+      expect(w.hasMoreWorkouts.value).toBe(true)
+
+      mockFetch.mockResolvedValueOnce(reply(rows(21, 35), 35))
+      await w.loadMoreWorkouts()
+      expect(mockFetch.mock.calls[2]![0]).toContain('page=2')
+      expect(w.workouts.value).toHaveLength(35)
+      expect(w.loadMoreError.value).toBe('')
+    })
+  })
+
   describe('getWorkout', () => {
     it('should return null when no member', async () => {
       mockMemberRef.value = null as never

@@ -31,6 +31,10 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const { confirm } = useConfirm()
+const { user } = useAuth()
+// Same roles as PATCH / DELETE /api/coupons/:id
+const canToggle = computed(() => ['admin', 'manager'].includes(user.value?.role ?? ''))
+const canDelete = computed(() => user.value?.role === 'admin')
 
 const {
   getCoupon,
@@ -146,13 +150,14 @@ const usagePercentage = computed(() => {
         </div>
         <div class="page-header__actions">
           <button
+            v-if="canToggle"
             class="btn"
             :class="coupon.isActive === false ? 'btn-primary' : 'btn-tinted-gray'"
             @click="handleToggleActive"
           >
             {{ coupon.isActive === false ? '啟用' : '停用' }}
           </button>
-          <button class="btn btn-danger" @click="handleDelete">
+          <button v-if="canDelete" class="btn btn-danger" @click="handleDelete">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
             </svg>

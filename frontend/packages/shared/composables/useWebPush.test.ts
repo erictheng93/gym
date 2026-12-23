@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { mount } from '@vue/test-utils'
-import { useWebPush } from './useWebPush'
+import { dropPushSubscription, useWebPush } from './useWebPush'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -255,4 +255,37 @@ it('ignores an older checkSubscription response when a newer checkSubscription f
   expect(second.api.subscription.value).toBeNull()
 
   second.wrapper.unmount()
+})
+
+function stubBrowserSubscription(unsubscribe: () => Promise<boolean>) {
+  vi.stubGlobal('navigator', { serviceWorker: {
+    getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe }) } }),
+  } })
+}
+
+it('drops the browser subscription on session expiry without calling the API', async () => {
+  const unsubscribe = vi.fn().mockResolvedValue(true)
+  stubBrowserSubscription(unsubscribe)
+  await dropPushSubscription()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+})
+
+it('never rejects or blocks the expiry redirect', async () => {
+  vi.stubGlobal('navigator', {})
+  await expect(dropPushSubscription()).resolves.toBeUndefined()
+  stubBrowserSubscription(() => Promise.reject(new Error('push service down')))
+  await expect(dropPushSubscription()).resolves.toBeUndefined()
+
+  vi.useFakeTimers()
+  try {
+    stubBrowserSubscription(() => new Promise<boolean>(() => {}))
+    const done = vi.fn()
+    void dropPushSubscription().then(done)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -4,9 +4,10 @@
  */
 
 import { useFetch } from '~/composables/core/useFetch'
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import type { MakeupRequest, MakeupApprovalLog } from '~/types/schema'
 
-const inFlightMakeupRequestsMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightPendingMakeupApprovalsMap = new Map<string, Promise<void>>()
 // Bumped by every successful makeup-request write: a read started before it must not write its result
 let makeupGeneration = 0
@@ -26,7 +27,7 @@ export const useMakeupRequests = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidateMakeupReads = () => {
     makeupGeneration++
-    inFlightMakeupRequestsMap.clear()
+    listRequests.clear()
     inFlightPendingMakeupApprovalsMap.clear()
     isMakeupLoading.value = false
   }
@@ -47,13 +48,7 @@ export const useMakeupRequests = () => {
     },
     force = false
   ) => {
-    const key = JSON.stringify(options || {})
-    if (!force && inFlightMakeupRequestsMap.has(key)) {
-      return inFlightMakeupRequestsMap.get(key)
-    }
-
-    const generation = makeupGeneration
-    const promise = (async () => {
+    return listRequests.run(JSON.stringify(options || {}), force, async (isCurrent) => {
       isMakeupLoading.value = true
       const { employeeId, status, page = 1, limit = 20 } = options || {}
 
@@ -70,22 +65,16 @@ export const useMakeupRequests = () => {
           page
         })
 
-        if (generation !== makeupGeneration) return // started before a write: stale
+        if (!isCurrent()) return // superseded by a newer read or a write
         makeupRequests.value = result.data
         makeupTotalCount.value = result.total
       } catch (error) {
-        if (generation !== makeupGeneration) return
+        if (!isCurrent()) return
         console.error('Failed to fetch makeup requests:', error)
       } finally {
-        if (generation === makeupGeneration) {
-          isMakeupLoading.value = false
-          inFlightMakeupRequestsMap.delete(key)
-        }
+        if (isCurrent()) isMakeupLoading.value = false
       }
-    })()
-
-    inFlightMakeupRequestsMap.set(key, promise)
-    return promise
+    })
   }
 
   /**

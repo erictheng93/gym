@@ -6,6 +6,7 @@ import app from '../src/app.js';
 import { db, members, memberCredentials, loginFailures } from '../src/db/index.js';
 import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import { generateMemberTokens, generateRecoveryToken } from '../src/services/member-jwt.js';
+import { dummyHashes } from '../src/services/login-policy.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import {
   createTestFixtures,
@@ -294,6 +295,32 @@ describe('Member Auth Routes', () => {
       ]));
       if (creds.length > 0) {
         await db.delete(loginFailures).where(inArray(loginFailures.memberCredentialId, creds.map(c => c.id)));
+      }
+    });
+
+    it('treats the empty hash left by forgot-password as no password', async () => {
+      const [before] = await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+      await db.update(memberCredentials).set({ passwordHash: '' }).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+      const call = async (path: string, body?: object) => app.request(`/api/member/auth/${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'Content-Type': 'application/json', [MEMBER_TOKEN_HEADER]: getMemberAccessToken() },
+        body: body && JSON.stringify(body),
+      });
+      try {
+        await db.update(members).set({ tokenVersion: 0 }).where(eq(members.id, TEST_MEMBER_ID));
+        await invalidateAuthChecks();
+        expect((await (await call('has-password')).json()).data.hasPassword).toBe(false);
+        const change = await call('change-password', { currentPassword: 'Whatever1', newPassword: 'NewPass123', confirmPassword: 'NewPass123' });
+        expect(change.status).toBe(400);
+        expect((await change.json()).code).toBe('NO_PASSWORD_SET');
+        expect((await call('set-password', { password: 'NewPass123', confirmPassword: 'NewPass123' })).status).toBe(200);
+        const [stored] = await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+        // Unknown accounts must cost the same argon2 work as real member hashes.
+        expect(stored.passwordHash.split('$')[3]).toBe(dummyHashes.member.split('$')[3]);
+      } finally {
+        await db.update(memberCredentials).set({ passwordHash: before.passwordHash }).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
+        await db.update(members).set({ tokenVersion: 0 }).where(eq(members.id, TEST_MEMBER_ID));
+        await invalidateAuthChecks();
       }
     });
 

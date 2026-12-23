@@ -14,6 +14,8 @@ const client = postgres(connectionString, {
 
 export const listenAuthChanges = (clear: () => void) => client.listen('gym_auth_changed', clear, clear);
 
+export const closeDb = () => client.end({ timeout: 1 });
+
 export const db = drizzle(client, { schema });
 
 const transaction = db.transaction.bind(db);

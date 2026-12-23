@@ -74,8 +74,9 @@ export const DEFAULT_PREFERENCES: NotificationPreferences = {
   smsFallback: false,
 };
 
-export function memberPreferences(tags: unknown): NotificationPreferences {
-  const prefs = (tags as { notificationPreferences?: NotificationPreferences } | null)?.notificationPreferences;
+/** Fills the gaps of a stored members.notification_preferences value with the defaults. */
+export function memberPreferences(stored: unknown): NotificationPreferences {
+  const prefs = stored as NotificationPreferences | null | undefined;
   return {
     channels: { ...DEFAULT_PREFERENCES.channels, ...prefs?.channels },
     types: { ...DEFAULT_PREFERENCES.types, ...prefs?.types },

@@ -56,6 +56,7 @@ import { toLocalDateString } from '@gym-nexus/shared/utils'
  * 使用 @gym-nexus/ui 組件庫重構
  */
 import { MESSAGES } from '~/constants'
+import { apiErrorMessage } from '~/utils/api-error'
 import { useLeaveRequests } from '~/composables/hr'
 import type { LeaveRequest, LeaveApprovalLog } from '~/types/schema'
 
@@ -128,7 +129,7 @@ const loadData = async () => {
 }
 
 // 監聽篩選條件變化
-watch([selectedStatus, currentPage], () => {
+const loadRequests = () => {
   if (currentEmployee.value?.id) {
     fetchLeaveRequests({
       employeeId: currentEmployee.value.id,
@@ -137,7 +138,13 @@ watch([selectedStatus, currentPage], () => {
       limit: pageSize
     })
   }
+}
+// A new filter starts at page 1; changing the page then does the single fetch
+watch(selectedStatus, () => {
+  if (currentPage.value === 1) loadRequests()
+  else currentPage.value = 1
 })
+watch(currentPage, loadRequests)
 
 // 計算申請天數
 const calculateDays = computed(() => {
@@ -245,7 +252,7 @@ const handleApply = async () => {
     await loadData()
   } catch (error) {
     console.error('Apply leave failed:', error)
-    useToast().error(MESSAGES.ERRORS.LEAVE_CREATE_FAILED)
+    useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.LEAVE_CREATE_FAILED))
   } finally {
     isSubmitting.value = false
   }
@@ -308,7 +315,7 @@ const submitReview = async () => {
     await loadData()
   } catch (error) {
     console.error('Review failed:', error)
-    useToast().error(error instanceof Error ? error.message : MESSAGES.ERRORS.LEAVE_REVIEW_FAILED)
+    useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.LEAVE_REVIEW_FAILED))
   } finally {
     isReviewing.value = false
   }

@@ -133,6 +133,11 @@ export const useWorkouts = () => {
   const dailyData = useState<DailyWorkoutData[]>('member_workout_daily', () => [])
   const isLoading = useState('workouts_loading', () => false)
   const isOfflineData = useState('workouts_is_offline', () => false)
+  // Last page of the unfiltered history that was fetched; null when there is nothing more to page through
+  const pagination = useState<{ page: number; limit: number; total: number } | null>('member_workouts_page', () => null)
+  const isLoadingMore = useState('workouts_loading_more', () => false)
+  const loadMoreError = useState('workouts_load_more_error', () => '')
+  const hasMoreWorkouts = computed(() => !!pagination.value && pagination.value.page * pagination.value.limit < pagination.value.total)
 
   /**
    * Fetch member's workout logs with pagination (with request deduplication)
@@ -150,6 +155,8 @@ export const useWorkouts = () => {
       const seq = ++fetchWorkoutsSeq
       isLoading.value = true
       isOfflineData.value = false
+      pagination.value = null
+      loadMoreError.value = ''
 
       const cacheKey = `${CACHE_KEY_WORKOUTS}:${member.value!.id}:${JSON.stringify(options || {})}`
 
@@ -196,6 +203,9 @@ export const useWorkouts = () => {
         if (!response.success) return []
         const list = response.data.workouts.map(w => toWorkout(w, member.value!.id))
         await setCache(cacheKey, list, CACHE_TTL)
+        if (seq === fetchWorkoutsSeq && !options?.start_date && !options?.end_date) {
+          pagination.value = { page: Number(params.get('page')), limit, total: response.data.pagination.total }
+        }
         return showWorkouts(list, response.data.pagination.total)
       } catch (error) {
         if (!isRetryableError(error)) return []
@@ -207,6 +217,45 @@ export const useWorkouts = () => {
         if (seq === fetchWorkoutsSeq) isLoading.value = false
       }
     })
+  }
+
+  /**
+   * Append the next page of history. A failure keeps the list and sets loadMoreError for a retry.
+   */
+  const loadMoreWorkouts = async () => {
+    if (!member.value || isLoadingMore.value || !hasMoreWorkouts.value) return
+    const seq = fetchWorkoutsSeq
+    const { page, limit, total } = pagination.value!
+    isLoadingMore.value = true
+    loadMoreError.value = ''
+    try {
+      const response = await sessionFetch<WorkoutsResponse>(
+        `${apiUrl}/api/member/workouts?limit=${limit}&page=${page + 1}`,
+        { headers: getAuthHeader() },
+      )
+      if (!response.success) throw new Error('load more failed')
+      const pending = await getPendingRequests().catch(() => [])
+      // A full reload started meanwhile; it owns the list now
+      if (seq !== fetchWorkoutsSeq) return
+
+      // A record added since the last page shifts rows down, so a page can repeat one
+      const rows = new Map(workouts.value.map(w => [w.id, w]))
+      for (const w of response.data.workouts) {
+        if (!rows.has(w.id)) rows.set(w.id, toWorkout(w, member.value.id))
+      }
+      for (const request of pending) {
+        if (request.type !== 'workout' || request.method === 'POST' || !request.optimisticId) continue
+        if (request.method === 'DELETE') rows.delete(request.optimisticId)
+        else if (rows.has(request.optimisticId)) Object.assign(rows.get(request.optimisticId)!, request.body)
+      }
+      workouts.value = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date))
+      totalWorkouts.value += response.data.pagination.total - total
+      pagination.value = { page: page + 1, limit, total: response.data.pagination.total }
+    } catch {
+      if (seq === fetchWorkoutsSeq) loadMoreError.value = '無法載入更多紀錄，請稍後再試'
+    } finally {
+      isLoadingMore.value = false
+    }
   }
 
   /**
@@ -506,6 +555,10 @@ export const useWorkouts = () => {
     recentWorkouts,
     hasWorkoutToday,
     fetchWorkouts,
+    hasMoreWorkouts,
+    isLoadingMore,
+    loadMoreError,
+    loadMoreWorkouts,
     getWorkout,
     fetchStats,
     createWorkout,

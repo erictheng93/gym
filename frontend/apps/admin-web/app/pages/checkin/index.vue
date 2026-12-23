@@ -117,6 +117,8 @@ const scannerSupported = ref(false)
 const videoRef = ref<HTMLVideoElement | null>(null)
 let barcodeDetector: any = null
 let scanInterval: NodeJS.Timeout | null = null
+// Bumped by stopScanner: a start still waiting for the camera is then stale
+let scannerRequest = 0
 
 // QR code scanner state
 const showQrScanner = ref(false)
@@ -125,10 +127,23 @@ const qrCheckinResult = ref<Awaited<ReturnType<typeof verifyQrCheckin>> | null>(
 let checkinSuccessTimer: ReturnType<typeof setTimeout> | null = null
 let attendanceSuccessTimer: ReturnType<typeof setTimeout> | null = null
 
-const resetCheckinSuccess = () => {
+// Names are snapshotted on success so the panel can never show someone selected afterwards
+const checkinSuccessName = ref('')
+const attendanceSuccessName = ref('')
+// Bumped by every new member selection / scan: an older check-in must not touch the newer one
+let memberSelection = 0
+
+const dismissAttendanceSuccess = () => {
+  if (attendanceSuccessTimer) clearTimeout(attendanceSuccessTimer)
+  attendanceSuccessTimer = null
+  isAttendanceSuccess.value = false
+}
+
+const resetCheckinSuccess = (name: string) => {
   if (checkinSuccessTimer) {
     clearTimeout(checkinSuccessTimer)
   }
+  checkinSuccessName.value = name
   isCheckinSuccess.value = true
   checkinSuccessTimer = setTimeout(() => {
     isCheckinSuccess.value = false
@@ -143,10 +158,11 @@ const resetCheckinSuccess = () => {
   }, 3000)
 }
 
-const resetAttendanceSuccess = () => {
+const resetAttendanceSuccess = (name: string) => {
   if (attendanceSuccessTimer) {
     clearTimeout(attendanceSuccessTimer)
   }
+  attendanceSuccessName.value = name
   isAttendanceSuccess.value = true
   attendanceSuccessTimer = setTimeout(() => {
     isAttendanceSuccess.value = false
@@ -206,6 +222,12 @@ watch(searchQuery, (query) => {
 const contractRefusal = ref<'paused' | 'expired' | null>(null)
 
 const clearSelectedMember = () => {
+  memberSelection++
+  if (checkinSuccessTimer) clearTimeout(checkinSuccessTimer)
+  checkinSuccessTimer = null
+  isCheckinSuccess.value = false
+  qrCheckinResult.value = null
+  lastCheckinResult.value = {}
   selectedMember.value = null
   eligibilityError.value = false
   selectedContract.value = null
@@ -256,18 +278,26 @@ const performMemberCheckin = async () => {
 
   isProcessing.value = true
   errorMessage.value = ''
+  const member = selectedMember.value
+  const selection = memberSelection
 
   try {
     // The backend re-validates the contract and the sessions left; on refusal performCheckin
     // has already shown its reason (e.g. 會員無有效合約 / 剩餘次數不足)
     const result = await doCheckin({
-      memberId: selectedMember.value.id,
-      branchId: checkinBranchId(selectedMember.value),
+      memberId: member.id,
+      branchId: checkinBranchId(member),
       contractId: selectedContract.value?.id,
       checkInMethod: verificationMethod.value === 'BARCODE' ? 'CARD' : 'MANUAL'
     })
 
     if (!result) {
+      return
+    }
+
+    // Someone else was selected while the request was pending: only report the entry
+    if (selection !== memberSelection) {
+      useToast().success(`${member.fullName} ${MESSAGES.SUCCESS.CHECKIN}`)
       return
     }
 
@@ -282,7 +312,7 @@ const performMemberCheckin = async () => {
     }
 
     useToast().success(MESSAGES.SUCCESS.CHECKIN)
-    resetCheckinSuccess()
+    resetCheckinSuccess(member.fullName)
   } finally {
     isProcessing.value = false
   }
@@ -310,6 +340,7 @@ const filteredEmployees = computed(() => {
 })
 
 const selectEmployee = async (employee: any) => {
+  dismissAttendanceSuccess()
   selectedEmployee.value = employee
   employeeSearchQuery.value = ''
   attendanceErrorMessage.value = ''
@@ -326,17 +357,19 @@ const performStaffCheckIn = async () => {
 
   isProcessing.value = true
   attendanceErrorMessage.value = ''
+  const employee = selectedEmployee.value
 
   try {
     const result = await performCheckIn({
-      employeeId: selectedEmployee.value.id,
+      employeeId: employee.id,
       branchId: currentEmployee.value?.branch_id || undefined,
       checkType: 'REGULAR'
     })
 
-    todayAttendance.value = result
     useToast().success('上班打卡成功')
-    resetAttendanceSuccess()
+    if (selectedEmployee.value?.id !== employee.id) return
+    todayAttendance.value = result
+    resetAttendanceSuccess(employee.fullName)
   } catch (error) {
     attendanceErrorMessage.value = '打卡失敗，請重試'
     console.error('Check-in failed:', error)
@@ -351,12 +384,14 @@ const performStaffCheckOut = async () => {
 
   isProcessing.value = true
   attendanceErrorMessage.value = ''
+  const employee = selectedEmployee.value
 
   try {
     const result = await performCheckOut(todayAttendance.value.id)
-    todayAttendance.value = result
     useToast().success('下班打卡成功')
-    resetAttendanceSuccess()
+    if (selectedEmployee.value?.id !== employee.id) return
+    todayAttendance.value = result
+    resetAttendanceSuccess(employee.fullName)
   } catch (error) {
     attendanceErrorMessage.value = '打卡失敗，請重試'
     console.error('Check-out failed:', error)
@@ -380,15 +415,19 @@ const startScanner = async () => {
     return
   }
 
+  const request = ++scannerRequest
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'environment' }
     })
+    const release = () => stream.getTracks().forEach(track => track.stop())
+    if (request !== scannerRequest) return release()
 
     if (videoRef.value) {
       videoRef.value.srcObject = stream
       await videoRef.value.play()
     }
+    if (request !== scannerRequest) return release()
 
     // @ts-expect-error - BarcodeDetector is experimental
     barcodeDetector = new window.BarcodeDetector({
@@ -415,6 +454,7 @@ const startScanner = async () => {
       }
     }, 200)
   } catch (error) {
+    if (request !== scannerRequest) return
     console.error('Failed to start scanner:', error)
     const errorMsg = '無法啟動相機，請檢查權限設定'
     if (activeTab.value === 'member') {
@@ -427,6 +467,7 @@ const startScanner = async () => {
 }
 
 const stopScanner = () => {
+  scannerRequest++
   if (scanInterval) {
     clearInterval(scanInterval)
     scanInterval = null
@@ -453,6 +494,13 @@ const employeeCodeMap = computed(() => {
 
 const handleScannedCode = async (code: string) => {
   stopScanner()
+  // A new scan replaces a success panel still on screen
+  if (isCheckinSuccess.value) clearSelectedMember()
+  if (isAttendanceSuccess.value) {
+    dismissAttendanceSuccess()
+    selectedEmployee.value = null
+    todayAttendance.value = null
+  }
 
   if (activeTab.value === 'member') {
     const member = await lookupMemberByCode(code)
@@ -476,14 +524,20 @@ const handleQrScan = async (payload: string) => {
   showQrScanner.value = false
   isProcessing.value = true
   errorMessage.value = ''
-  qrCheckinResult.value = null
   clearSelectedMember()
+  const selection = memberSelection
 
   try {
     const result = await verifyQrCheckin({
       payload,
       branchId: currentEmployee.value?.branch_id || undefined
     })
+    if (selection !== memberSelection) {
+      // Someone else was selected while the request was pending: only report this scan
+      if (result.success) useToast().success(`${result.member.fullName} ${result.alreadyCheckedIn ? '今日已經入場過' : MESSAGES.SUCCESS.CHECKIN}`)
+      else useToast().error(result.message)
+      return
+    }
     qrCheckinResult.value = result
 
     if (!result.success) {
@@ -502,7 +556,7 @@ const handleQrScan = async (payload: string) => {
       remainingCounts: result.contract?.remainingCounts
     }
     useToast().success(MESSAGES.SUCCESS.CHECKIN)
-    resetCheckinSuccess()
+    resetCheckinSuccess(result.member.fullName)
   } finally {
     isProcessing.value = false
   }
@@ -694,7 +748,7 @@ const todayCountLabel = computed(() => {
               <svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
             </span>
             <div class="res__title">{{ MESSAGES.SUCCESS.CHECKIN }}</div>
-            <div class="nm">{{ selectedMember?.fullName }}</div>
+            <div class="nm">{{ checkinSuccessName }}</div>
             <div v-if="lastCheckinResult.remainingCounts != null" class="chips-w">
               <span class="chipw">剩餘 {{ lastCheckinResult.remainingCounts }} 堂</span>
             </div>
@@ -825,7 +879,7 @@ const todayCountLabel = computed(() => {
               <svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
             </span>
             <div class="res__title">打卡成功</div>
-            <div class="nm">{{ selectedEmployee?.fullName }}</div>
+            <div class="nm">{{ attendanceSuccessName }}</div>
             <div v-if="todayAttendance" class="chips-w">
               <span class="chipw">{{ getAttendanceStatusLabel(todayAttendance.attendance_status) }}</span>
               <span v-if="todayAttendance.late_minutes > 0" class="chipw">遲到 {{ todayAttendance.late_minutes }} 分鐘</span>

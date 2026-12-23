@@ -44,7 +44,7 @@ export const fieldLabels: Record<string, string> = {
   room: '教室', is_recurring: '每週重複', valid_from: '生效日', valid_until: '截止日',
   campaign_type: '活動類型', target_audience: '目標對象', budget: '預算', actual_cost: '實際花費', terms: '條款', created_by_id: '建立人員編號',
   discount_type: '折扣類型', discount_value: '折扣值', min_purchase: '最低消費', max_discount: '折扣上限', usage_limit: '使用次數上限',
-  usage_limit_per_member: '每人使用上限', applicable_plans: '適用方案', coupon_id: '優惠券編號', discount_amount: '折扣金額', used_at: '使用時間',
+  notification_preferences: '通知偏好', usage_limit_per_member: '每人使用上限', applicable_plans: '適用方案', coupon_id: '優惠券編號', discount_amount: '折扣金額', used_at: '使用時間',
   break_start: '休息開始', break_end: '休息結束', grace_period_minutes: '遲到寬限（分鐘）', early_leave_minutes: '早退寬限（分鐘）',
   overtime_start_after: '加班起算（分鐘）', applicable_days: '適用星期', is_default: '預設', employee_id: '員工編號', shift_schedule_id: '班別編號',
   effective_date: '生效日期', month: '月份', target_amount: '目標金額', job_title_id: '職位編號', review_type: '考核類型', kpis: '績效指標',

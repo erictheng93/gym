@@ -4,10 +4,11 @@
  */
 
 import { useFetch } from '~/composables/core/useFetch'
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import type { LeaveRequest, LeaveBalance, LeaveApprovalLog } from '~/types/schema'
 
 const inFlightLeaveBalancesMap = new Map<string, Promise<void>>()
-const inFlightLeaveRequestsMap = new Map<string, Promise<void>>()
+const listRequests = createLatestListRequest<string>()
 const inFlightPendingApprovalsMap = new Map<string, Promise<void>>()
 // Bumped by every successful leave write: a read started before it must not write its result
 let leaveGeneration = 0
@@ -29,7 +30,7 @@ export const useLeaveRequests = () => {
   const invalidateLeaveReads = () => {
     leaveGeneration++
     inFlightLeaveBalancesMap.clear()
-    inFlightLeaveRequestsMap.clear()
+    listRequests.clear()
     inFlightPendingApprovalsMap.clear()
     isLeavesLoading.value = false
   }
@@ -83,12 +84,7 @@ export const useLeaveRequests = () => {
     page?: number
     limit?: number
   }) => {
-    const key = JSON.stringify(options || {})
-    const existing = inFlightLeaveRequestsMap.get(key)
-    if (existing) return existing
-
-    const generation = leaveGeneration
-    const promise = (async () => {
+    return listRequests.run(JSON.stringify(options || {}), false, async (isCurrent) => {
       isLeavesLoading.value = true
       const { employeeId, status, page = 1, limit = 20 } = options || {}
 
@@ -105,22 +101,16 @@ export const useLeaveRequests = () => {
           page
         })
 
-        if (generation !== leaveGeneration) return // started before a write: stale
+        if (!isCurrent()) return // superseded by a newer read or a write
         leaveRequests.value = result.data
         leavesTotalCount.value = result.total
       } catch (error) {
-        if (generation !== leaveGeneration) return
+        if (!isCurrent()) return
         console.error('Failed to fetch leave requests:', error)
       } finally {
-        if (generation === leaveGeneration) {
-          isLeavesLoading.value = false
-          inFlightLeaveRequestsMap.delete(key)
-        }
+        if (isCurrent()) isLeavesLoading.value = false
       }
-    })()
-
-    inFlightLeaveRequestsMap.set(key, promise)
-    return promise
+    })
   }
 
   /**

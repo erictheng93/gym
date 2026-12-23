@@ -13,7 +13,10 @@ definePageMeta({
 const { resetPassword } = useMemberAuth()
 const route = useRoute()
 
-const token = computed(() => route.query.token as string)
+const token = ref(route.query.token as string)
+// Session replay records the page address, so take the token out before Sentry starts.
+// Reloading needs the emailed link again.
+onMounted(() => window.history.replaceState(window.history.state, '', route.path))
 const minimum = usePasswordMinimum(token)
 const password = ref('')
 const confirmPassword = ref('')

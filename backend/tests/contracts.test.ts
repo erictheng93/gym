@@ -132,6 +132,15 @@ describe('Contracts API', () => {
       expect(second.data.branchId).toBe(TEST_BRANCH_B_ID);
     });
 
+    it('clamps a month-end start date to the last day of a shorter month', async () => {
+      const response = await authRequest('/api/contracts', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID, startDate: '2027-01-31', totalAmount: 1000 }),
+      });
+      expect(response.status).toBe(201);
+      expect((await response.json()).data.endDate).toBe('2027-02-28');
+    });
+
     it('should create a new contract', async () => {
       const today = new Date();
       const endDate = new Date(today);
@@ -379,6 +388,22 @@ describe('Contracts API', () => {
   });
 
   describe('POST /api/contracts/:id/pause', () => {
+    it('refuses to pause when the plan does not allow it', async () => {
+      const id = crypto.randomUUID();
+      await db.insert(contracts).values({
+        id, contractNo: `NP${id.slice(0, 8)}`, memberId: TEST_MEMBER_ID, planId: TEST_COUNT_PLAN_ID,
+        branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, startDate: '2027-01-01',
+        originalEndDate: '2027-12-31', endDate: '2027-12-31', status: 'ACTIVE', totalAmount: '2000',
+      });
+      const response = await authRequest(`/api/contracts/${id}/pause`, {
+        method: 'POST', token: authToken, body: JSON.stringify({ startDate: '2027-02-01', endDate: '2027-02-08' }),
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('此方案不允許暫停');
+      const [stored] = await db.select().from(contracts).where(eq(contracts.id, id));
+      expect(stored).toMatchObject({ status: 'ACTIVE', endDate: '2027-12-31' });
+    });
+
     it('should pause an active contract and extend endDate', async () => {
       // Create and activate a fresh contract for pausing
       const today = new Date();

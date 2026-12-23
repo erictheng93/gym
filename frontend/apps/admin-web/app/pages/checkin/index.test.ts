@@ -1,0 +1,117 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { shallowMount, flushPromises } from '@vue/test-utils'
+import CheckinPage from './index.vue'
+
+vi.stubGlobal('definePageMeta', vi.fn())
+
+const performCheckin = vi.fn()
+vi.stubGlobal('useCheckin', () => ({
+  todayCheckins: ref([]),
+  todayCount: ref(0),
+  isLoading: ref(false),
+  fetchTodayCheckins: vi.fn(),
+  performCheckin,
+  lookupMembers: vi.fn(),
+  lookupMemberByCode: vi.fn(),
+  hasCheckedInToday: vi.fn().mockResolvedValue(false),
+  verifyQrCheckin: vi.fn()
+}))
+vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: vi.fn().mockResolvedValue([]) }))
+
+const performCheckIn = vi.fn()
+vi.mock('~/composables/hr/useAttendance', () => ({
+  useAttendance: () => ({
+    todayAttendances: ref([]),
+    todayCount: ref(0),
+    isLoading: ref(false),
+    fetchTodayAttendances: vi.fn(),
+    getTodayAttendance: vi.fn().mockResolvedValue(null),
+    performCheckIn,
+    performCheckOut: vi.fn()
+  })
+}))
+
+const member = (id: string, fullName: string) => ({
+  id, fullName, memberCode: id, status: 'ACTIVE', avatar: null,
+  branchId: 'b-1', branchName: '總店', contract: null, contractRefusal: null
+})
+
+const mountPage = async () => {
+  const wrapper = shallowMount(CheckinPage)
+  await flushPromises()
+  return { wrapper, vm: wrapper.vm as any }
+}
+
+describe('checkin/index.vue', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    performCheckin.mockResolvedValue({ alreadyCheckedIn: false, contract: null })
+    performCheckIn.mockResolvedValue({ id: 'att-1', attendance_status: 'PRESENT', late_minutes: 0 })
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('selecting another member dismisses the success panel and its timer', async () => {
+    const { wrapper, vm } = await mountPage()
+    await vm.selectMember(member('A', '王甲'))
+    await vm.performMemberCheckin()
+    await flushPromises()
+    expect(wrapper.find('.res--done').text()).toContain('王甲')
+
+    await vm.selectMember(member('B', '李乙'))
+    await flushPromises()
+    expect(wrapper.find('.res--done').exists()).toBe(false)
+
+    vi.advanceTimersByTime(3000)
+    await flushPromises()
+    expect(vm.selectedMember?.id).toBe('B')
+  })
+
+  it('a check-in that finishes after another member was selected leaves that selection alone', async () => {
+    let finish!: (value: unknown) => void
+    performCheckin.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const { wrapper, vm } = await mountPage()
+    await vm.selectMember(member('A', '王甲'))
+    const pending = vm.performMemberCheckin()
+    await vm.selectMember(member('B', '李乙'))
+    finish({ alreadyCheckedIn: false, contract: null })
+    await pending
+    vi.advanceTimersByTime(3000)
+
+    expect(wrapper.find('.res--done').exists()).toBe(false)
+    expect(vm.selectedMember?.id).toBe('B')
+  })
+
+  it('selecting another employee dismisses the attendance success panel and its timer', async () => {
+    const { wrapper, vm } = await mountPage()
+    vm.activeTab = 'staff'
+    await vm.selectEmployee({ id: 'A', fullName: '王甲' })
+    await vm.performStaffCheckIn()
+    await flushPromises()
+    expect(wrapper.find('.res--done').text()).toContain('王甲')
+
+    await vm.selectEmployee({ id: 'B', fullName: '李乙' })
+    await flushPromises()
+    expect(wrapper.find('.res--done').exists()).toBe(false)
+
+    vi.advanceTimersByTime(3000)
+    expect(vm.selectedEmployee?.id).toBe('B')
+  })
+
+  it('stops the camera when the page is left while the permission prompt is pending', async () => {
+    const stop = vi.fn()
+    let grant!: (value: unknown) => void
+    const getUserMedia = vi.fn(() => new Promise(resolve => { grant = resolve }))
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } })
+    const { wrapper, vm } = await mountPage()
+    vm.scannerSupported = true
+    Object.assign(window, { BarcodeDetector: class {} })
+
+    const pending = vm.startScanner()
+    wrapper.unmount()
+    grant({ getTracks: () => [{ stop }] })
+    await pending
+
+    expect(stop).toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})

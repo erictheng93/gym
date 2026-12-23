@@ -1,8 +1,9 @@
 import { eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { auditLogs, branches, contracts, db, employees, members, users, payments } from '../src/db/index.js';
+import { auditLogs, branches, contracts, db, employees, members, users, payments, tenants } from '../src/db/index.js';
 import { recordAuthentication } from '../src/services/audit-context.js';
+import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import { createStaffSession } from '../src/auth/staff-session.js';
 import {
   authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken, TEST_TENANT_ID as tenantId,
@@ -230,6 +231,23 @@ it('limits a manager to account changes and sign-ins of their own branch staff',
     await db.delete(employees).where(eq(employees.id, otherEmployee));
     await db.delete(branches).where(eq(branches.id, otherBranch));
   }
+});
+
+it('refuses a suspended gym and a deactivated admin', async () => {
+  const [u] = await db.insert(users).values({ email: randomUUID() + '@test.test', role: 'admin', tenantId }).returning();
+  const { token } = await createStaffSession(u);
+  expect((await page(token)).status).toBe(200);
+  try {
+    await db.update(tenants).set({ tenantStatus: 'suspended' }).where(eq(tenants.id, tenantId));
+    await invalidateAuthChecks();
+    expect((await page(token)).status).toBe(403);
+  } finally {
+    await db.update(tenants).set({ tenantStatus: 'trial' }).where(eq(tenants.id, tenantId));
+    await invalidateAuthChecks();
+  }
+  await db.update(users).set({ isActive: false }).where(eq(users.id, u.id));
+  await invalidateAuthChecks();
+  expect([401, 403]).toContain((await page(token)).status);
 });
 
 it('names the subject of a change and finds an employee as staff or coach', async () => {

@@ -6,7 +6,11 @@ import {
   getAuthToken,
   TEST_CONTRACT_ID,
   TEST_MEMBER_ID,
+  TEST_MEMBER_B_ID,
+  TEST_USER_ID,
 } from './helpers.js';
+import { eq } from 'drizzle-orm';
+import { db, users } from '../src/db/index.js';
 import { localToday } from '../src/utils/report-dates.js';
 
 describe('Contract Logs API', () => {
@@ -78,6 +82,29 @@ describe('Contract Logs API', () => {
           body: JSON.stringify({ contractId: TEST_CONTRACT_ID, logType, startDate: '2026-01-01', endDate: '2026-01-31', days: 30 }),
         });
         expect(response.status).toBe(400);
+      }
+    });
+
+    it('is manager and above only', async () => {
+      await db.update(users).set({ role: 'staff' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        const response = await authRequest('/api/contract-logs', {
+          method: 'POST', token: authToken,
+          body: JSON.stringify({ contractId: TEST_CONTRACT_ID, logType: 'CANCEL', startDate: '2026-01-01', endDate: '2026-01-01' }),
+        });
+        expect(response.status).toBe(403);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
+    });
+
+    it("refuses another tenant's member", async () => {
+      for (const field of ['originalMemberId', 'targetMemberId']) {
+        const response = await authRequest('/api/contract-logs', {
+          method: 'POST', token: authToken,
+          body: JSON.stringify({ contractId: TEST_CONTRACT_ID, logType: 'TRANSFER', startDate: '2026-01-01', endDate: '2026-01-01', [field]: TEST_MEMBER_B_ID }),
+        });
+        expect(response.status).toBe(404);
       }
     });
 

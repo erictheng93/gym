@@ -750,6 +750,7 @@ CREATE TABLE "members" (
 	"status" varchar(20) DEFAULT 'ACTIVE' NOT NULL,
 	"join_date" date NOT NULL,
 	"tags" jsonb,
+	"notification_preferences" jsonb,
 	"notes" text,
 	"avatar" uuid,
 	"height" real,
@@ -1429,6 +1430,7 @@ CREATE INDEX "idx_notifications_branch" ON "notifications" USING btree ("branch_
 CREATE INDEX "idx_notifications_target_employee" ON "notifications" USING btree ("target_employee_id");
 CREATE INDEX "idx_notifications_tenant" ON "notifications" USING btree ("tenant_id");
 CREATE INDEX "idx_notifications_recipient" ON "notifications" USING btree ("recipient_type","recipient_id");
+CREATE INDEX "idx_notifications_target_member" ON "notifications" USING btree ("target_member_id","created_at");
 CREATE INDEX "idx_payments_commission" ON "payments" USING btree ("commission_employee_id","commission_period");
 CREATE INDEX "idx_payments_contract" ON "payments" USING btree ("contract_id");
 CREATE INDEX "idx_payments_branch" ON "payments" USING btree ("branch_id");

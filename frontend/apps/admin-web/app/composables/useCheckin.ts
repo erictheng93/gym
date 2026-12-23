@@ -121,14 +121,16 @@ const getTodayRange = () => {
   }
 }
 
+const isExhausted = (c: ApiMemberContract) => c.plan?.planType === 'COUNT_BASED' && (c.remainingCounts ?? 0) <= 0
+
 /**
- * Picks the contract POST /api/check-ins would use: ACTIVE, in date, latest end date first.
- * A COUNT_BASED one with no sessions left is still returned (flagged), so the desk can say why.
+ * Picks the contract POST /api/check-ins would use: ACTIVE, in date, usable ones first, then latest end date.
+ * A COUNT_BASED one with no sessions left is still returned (flagged) when nothing else exists, so the desk can say why.
  */
 export const pickActiveContract = (rows: ApiMemberContract[], today = localDate()): ActiveContract | null => {
   const candidate = rows
     .filter(c => c.status === 'ACTIVE' && c.startDate <= today && c.endDate >= today)
-    .sort((a, b) => b.endDate.localeCompare(a.endDate))[0]
+    .sort((a, b) => Number(isExhausted(a)) - Number(isExhausted(b)) || b.endDate.localeCompare(a.endDate))[0]
   if (!candidate) return null
   return {
     id: candidate.id,
@@ -137,7 +139,7 @@ export const pickActiveContract = (rows: ApiMemberContract[], today = localDate(
     endDate: candidate.endDate,
     remainingCounts: candidate.remainingCounts ?? null,
     plan: candidate.plan ?? null,
-    exhausted: candidate.plan?.planType === 'COUNT_BASED' && (candidate.remainingCounts ?? 0) <= 0
+    exhausted: isExhausted(candidate)
   }
 }
 

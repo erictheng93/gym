@@ -86,7 +86,7 @@ const exerciseSchema = z.object({
 
 const workoutFieldsSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式: YYYY-MM-DD'),
-  duration: z.number().min(1).max(600).optional(),
+  duration: z.number().min(1).max(600).nullish(),
   calories: z.number().min(0).nullish(),
   notes: z.string().max(1000).optional(),
   exercises: z.array(exerciseSchema),
@@ -139,7 +139,8 @@ app.get(
         .select(WORKOUT_LOG_SELECT)
         .from(workoutLogs)
         .where(and(...conditions))
-        .orderBy(desc(workoutLogs.date))
+        // Ties on the day need a stable order, or paging skips and repeats records
+        .orderBy(desc(workoutLogs.date), desc(workoutLogs.createdAt), workoutLogs.id)
         .limit(limit)
         .offset(offset),
     ]);

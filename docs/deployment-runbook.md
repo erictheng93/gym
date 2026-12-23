@@ -299,7 +299,7 @@ authorization responses.
 ```yaml
 # Admin Web
 Build command: cd frontend && bun install && bun run build:admin
-Build output directory: frontend/apps/admin-web/.output/public
+Build output directory: frontend/apps/admin-web/dist
 Root directory: /
 
 # Member App
@@ -308,12 +308,13 @@ Build output directory: frontend/apps/member-app/dist
 
 # Coach App
 Build command: cd frontend && bun install && bun run build:coach
-Build output directory: frontend/apps/coach-app/.output/public
+Build output directory: frontend/apps/coach-app/dist
 ```
 
 3. Set environment variables:
 ```
 API_BASE_URL=https://api.example.com
+TENANT_SLUG=<gym-slug>   # tenants.slug; read at build time by all three apps
 ```
 
 ### Manual Build
@@ -447,6 +448,10 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0040_personal_l
 # the column first, review all due rows, including changes effective at creation.
 # Mark only individually confirmed historical records handled. Leave live schedules pending.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0041_promotion_applied_at.sql
+# Member notification preferences move from members.tags to their own column. Run BEFORE the new API starts
+# (it refuses to start without the column) and once more right after it is live, to pick up preferences the
+# old version saved in between. Re-run safe. The header has a query for preferences the weekly RFM job erased.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0042_member_notification_preferences.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

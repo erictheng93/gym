@@ -18,7 +18,10 @@ export interface ContractPaymentSummary {
   paymentStatus: ContractPaymentStatus;
 }
 
-const CONTRACT_TOTAL_AMOUNT_SELECT = { totalAmount: contracts.totalAmount };
+const CONTRACT_TOTAL_AMOUNT_SELECT = {
+  totalAmount: contracts.totalAmount,
+  transferredFromContractId: contracts.transferredFromContractId,
+};
 const PAYMENT_TOTAL_AMOUNT_SELECT = {
   total: sql<string>`sum(${payments.amount}) filter (where ${payments.type} = 'INCOME')`,
   refunded: sql<string>`sum(abs(${payments.amount})) filter (where ${payments.type} = 'REFUND')`,
@@ -79,7 +82,9 @@ export async function recalculateContractPayment(
   const totalCents = toCents(contract.totalAmount);
 
   let paymentStatus: ContractPaymentStatus = 'UNPAID';
-  if (paidCents > 0 && refundedCents >= paidCents) {
+  // A transferred contract costs nothing and its only receipt is the transfer fee:
+  // refunding that fee must not mark it REFUNDED, which cancels the whole contract.
+  if (!contract.transferredFromContractId && paidCents > 0 && refundedCents >= paidCents) {
     paymentStatus = 'REFUNDED';
   } else if (paidCents >= totalCents) {
     paymentStatus = 'PAID';

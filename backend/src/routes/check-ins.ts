@@ -129,6 +129,9 @@ const COUNT_SELECT = {
 app.use('*', requireAuth);
 app.use('*', requireTenant);
 
+// A used-up class pack must not hide another contract that can still admit the member
+const USABLE_CONTRACT = sql<boolean>`(${membershipPlans.planType} is distinct from 'COUNT_BASED' or coalesce(${contracts.remainingCounts}, 0) > 0)`;
+
 type CreateCheckInBody = z.infer<typeof createCheckInSchema>;
 type CheckInContext = Context<{ Variables: AuthVariables & TenantVariables }>;
 
@@ -261,7 +264,7 @@ app.get('/member-lookup', async (c) => {
   const contractRows = await db.select({
     memberId: contracts.memberId, id: contracts.id, contractNo: contracts.contractNo, status: contracts.status,
     startDate: contracts.startDate, endDate: contracts.endDate, remainingCounts: contracts.remainingCounts,
-    planId: membershipPlans.id, planName: membershipPlans.name, planType: membershipPlans.planType,
+    planId: membershipPlans.id, planName: membershipPlans.name, planType: membershipPlans.planType, usable: USABLE_CONTRACT,
   }).from(contracts).leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
     .where(and(eq(contracts.tenantId, tenantId), inArray(contracts.memberId, rows.map(r => r.id))));
 
@@ -270,7 +273,7 @@ app.get('/member-lookup', async (c) => {
     data: rows.map(member => {
       const own = contractRows.filter(row => row.memberId === member.id);
       const active = own.filter(row => row.status === 'ACTIVE' && row.startDate <= today && row.endDate >= today)
-        .sort((a, b) => b.endDate.localeCompare(a.endDate))[0];
+        .sort((a, b) => Number(b.usable) - Number(a.usable) || b.endDate.localeCompare(a.endDate))[0];
       const paused = own.some(row => row.status === 'PAUSED' && row.endDate >= today);
       const expired = own.some(row => row.status === 'EXPIRED' ||
         ((row.status === 'ACTIVE' || row.status === 'PAUSED') && row.endDate < today));
@@ -368,7 +371,7 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
           data.contractId ? eq(contracts.id, data.contractId) : undefined,
         )
       )
-      .orderBy(desc(contracts.endDate))
+      .orderBy(desc(USABLE_CONTRACT), desc(contracts.endDate))
       .limit(1).for('no key update', { of: contracts });
     const [member] = await tx
       .select(CHECK_IN_MEMBER_SELECT)

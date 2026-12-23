@@ -1,4 +1,5 @@
 import { runIdempotent } from '../services/idempotency.js';
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -121,13 +122,13 @@ const createReviewSchema = z.preprocess(input => {
   return input;
 }, z.object({
   bookingId: z.string().uuid('請提供有效的預約 ID'),
-  rating: z.number().min(1).max(5, '評分必須是 1-5'),
+  rating: z.number().int('評分必須是整數').min(1).max(5, '評分必須是 1-5'),
   comment: z.string().max(1000, '評論最多 1000 字').optional(),
   isAnonymous: z.boolean().default(false),
 }));
 
 const updateReviewSchema = z.object({
-  rating: z.number().min(1).max(5, '評分必須是 1-5').optional(),
+  rating: z.number().int('評分必須是整數').min(1).max(5, '評分必須是 1-5').optional(),
   comment: z.string().max(1000, '評論最多 1000 字').optional(),
   isAnonymous: z.boolean().optional(),
 });
@@ -141,6 +142,18 @@ const myReviewsQuerySchema = z.object({
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(50).default(10),
 });
+
+/** Why an attended booking cannot be reviewed yet or any more; null when it can. */
+function reviewRefusal(booking: { sessionStatus: string | null; sessionDate: string }) {
+  if (booking.sessionStatus !== 'COMPLETED') {
+    return { code: 'SESSION_NOT_COMPLETED', reason: '課程尚未結束' };
+  }
+  const daysSinceSession = (Date.parse(localToday()) - Date.parse(booking.sessionDate)) / (1000 * 60 * 60 * 24);
+  if (daysSinceSession > 7) {
+    return { code: 'REVIEW_PERIOD_EXPIRED', reason: '評價期限已過（課程結束後 7 天內）', daysSinceSession };
+  }
+  return null;
+}
 
 // Apply auth middleware for all routes
 app.use('*', memberAuthMiddleware);
@@ -210,30 +223,10 @@ app.get('/eligibility/:bookingId', async (c) => {
     });
   }
 
-  // Check if session is completed
-  if (booking.sessionStatus !== 'COMPLETED') {
-    return c.json({
-      success: true,
-      data: {
-        eligible: false,
-        reason: '課程尚未結束',
-      },
-    });
-  }
-
-  // Check time limit (e.g., within 7 days of session)
-  const sessionDate = new Date(booking.sessionDate);
-  const daysSinceSession = Math.floor((Date.now() - sessionDate.getTime()) / (1000 * 60 * 60 * 24));
-
-  if (daysSinceSession > 7) {
-    return c.json({
-      success: true,
-      data: {
-        eligible: false,
-        reason: '評價期限已過（課程結束後 7 天內）',
-        daysSinceSession,
-      },
-    });
+  const refusal = reviewRefusal(booking);
+  if (refusal) {
+    const { code: _code, ...details } = refusal;
+    return c.json({ success: true, data: { eligible: false, ...details } });
   }
 
   return c.json({
@@ -304,6 +297,11 @@ app.post(
           error: '已評價過此課程',
           code: 'ALREADY_REVIEWED',
         }, 400);
+      }
+
+      const refusal = reviewRefusal(booking);
+      if (refusal) {
+        return c.json({ success: false, error: refusal.reason, code: refusal.code }, 400);
       }
 
       // Create review

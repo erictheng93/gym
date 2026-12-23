@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm';
-import { db, membershipPlans } from '../src/db/index.js';
+import { eq, inArray } from 'drizzle-orm';
+import { db, membershipPlans, users } from '../src/db/index.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   createTestFixtures,
@@ -8,6 +8,7 @@ import {
   getAuthToken,
   TEST_PLAN_ID,
   TEST_BRANCH_ID,
+  TEST_USER_ID,
 } from './helpers.js';
 
 describe('Membership Plans API', () => {
@@ -359,6 +360,22 @@ describe('Membership Plans API', () => {
         expect(getData.data.isActive).toBe(false);
       } finally {
         await db.delete(membershipPlans).where(eq(membershipPlans.id, planId));
+      }
+    });
+
+    it('lets a manager retire plans of their own branch only (decision 43)', async () => {
+      const own = await createDisposablePlan();
+      const chainWide = await createDisposablePlan();
+      await db.update(membershipPlans).set({ branchId: null }).where(eq(membershipPlans.id, chainWide));
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        const del = (id: string) => authRequest(`/api/membership-plans/${id}`, { method: 'DELETE', token: authToken });
+        await db.update(membershipPlans).set({ branchId: TEST_BRANCH_ID }).where(eq(membershipPlans.id, own));
+        expect((await del(own)).status).toBe(200);
+        expect((await del(chainWide)).status).toBe(404);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+        await db.delete(membershipPlans).where(inArray(membershipPlans.id, [own, chainWide]));
       }
     });
 

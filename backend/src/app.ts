@@ -1,7 +1,10 @@
 import { auditMiddleware } from './services/audit-context.js';
 import { staffPermissions } from './middleware/staff-permissions.js';
 import 'dotenv/config';
-import { serve } from '@hono/node-server';
+import { serve, type ServerType } from '@hono/node-server';
+import cron from 'node-cron';
+import { closeDb } from './db/index.js';
+import { closeBrowser } from './services/pdf.js';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { getCookie } from 'hono/cookie';
@@ -332,6 +335,17 @@ app.onError((err, c) => {
 
 const port = Number(process.env.PORT) || 8056;
 
+/** Stops new connections and cron, gives in-flight work `graceMs`, then closes Chrome and the pool. */
+export async function shutdown(server: ServerType, graceMs = 8000) {
+  const closed = new Promise(resolve => server.close(resolve));
+  // Streams and other long-lived connections would otherwise hold close() open
+  const cut = setTimeout(() => { if ('closeAllConnections' in server) server.closeAllConnections(); }, graceMs);
+  await Promise.all([closed, cron.shutdown(graceMs)]);
+  clearTimeout(cut);
+  await closeBrowser().catch(error => console.error('[Shutdown] Closing the browser failed:', error));
+  await closeDb();
+}
+
 // Only start server and cron jobs if not in test mode
 if (process.env.NODE_ENV !== 'test') {
   if (process.env.NODE_ENV === 'production') {
@@ -347,10 +361,24 @@ if (process.env.NODE_ENV !== 'test') {
 
   console.log(`🚀 Gym Nexus API v2 is running on http://localhost:${port}`);
 
-  serve({
+  const server = serve({
     fetch: app.fetch,
     port,
   });
+
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    // Docker kills at 10s, so leave even if closing something hangs
+    setTimeout(() => process.exit(1), 9500).unref();
+    void shutdown(server).then(() => process.exit(0), error => {
+      console.error('[Shutdown] Failed:', error);
+      process.exit(1);
+    });
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
 }
 
 export default app;

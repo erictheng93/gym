@@ -25,7 +25,12 @@ export const newPasswordSchema = z.string()
 
 export const loginFailureMessage = '帳號或密碼錯誤。若已多次嘗試，請稍後再登入。';
 
-const dummyHash = '$argon2id$v=19$m=19456,t=2,p=1$fIe4UY/d1dYVWxrORzVVaQ$mwfTZ3s0+IlUoUBeEsNLFkZgmfhuBZ18CNbcDAnvXAw';
+// Each dummy must use the same argon2 params as that account kind's stored hashes, or an
+// unknown account answers in a measurably different time than a wrong password.
+export const dummyHashes = {
+  user: '$argon2id$v=19$m=19456,t=2,p=1$fIe4UY/d1dYVWxrORzVVaQ$mwfTZ3s0+IlUoUBeEsNLFkZgmfhuBZ18CNbcDAnvXAw',
+  member: '$argon2id$v=19$m=65536,t=3,p=4$tGQD13JYbmFXm4CE+LxP6Q$wTfN41M6vpVHDfrspyNsqUEKaT57DkGGujVb0FtJ0Mk',
+};
 
 export async function verifyLoginPassword(
   c: Context, kind: 'user' | 'member', credential: { id: string; passwordHash: string | null } | null,
@@ -38,7 +43,7 @@ export async function verifyLoginPassword(
   }
   const passwordHash = credential?.passwordHash;
   if (!credential || !passwordHash) {
-    await verify(dummyHash, password);
+    await verify(dummyHashes[kind], password);
     return false;
   }
 
@@ -86,7 +91,7 @@ async function trackFailures(sourceKey: string, policy: Awaited<ReturnType<typeo
     const [row] = await tx.select().from(loginFailures).where(eq(loginFailures.sourceKey, sourceKey));
     const now = Date.now();
     if (row?.lockedUntil && row.lockedUntil.getTime() > now) {
-      if (credential) await verify(dummyHash, credential.password);
+      if (credential) await verify(dummyHashes[credential.memberCredentialId ? 'member' : 'user'], credential.password);
       return row.lockedUntil;
     }
     if (credential && await verify(credential.passwordHash, credential.password)) {

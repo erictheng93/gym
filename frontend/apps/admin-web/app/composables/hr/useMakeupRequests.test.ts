@@ -358,3 +358,21 @@ describe('useMakeupRequests', () => {
     })
   })
 })
+
+describe('useMakeupRequests - 過期回應', () => {
+  it('a slower, older list response does not overwrite the newer one', async () => {
+    let finishOld!: (value: { data: unknown[], total: number }) => void
+    mockFetchInstance.readItems
+      .mockReturnValueOnce(new Promise(resolve => { finishOld = resolve }))
+      .mockResolvedValueOnce({ data: [{ id: 'new' }], total: 1 })
+    const { fetchMakeupRequests, makeupRequests, makeupTotalCount } = useMakeupRequests()
+
+    const older = fetchMakeupRequests({ status: 'APPROVED' })
+    await fetchMakeupRequests({ status: 'PENDING' })
+    finishOld({ data: [{ id: 'old' }], total: 9 })
+    await older
+
+    expect(makeupRequests.value).toEqual([{ id: 'new' }])
+    expect(makeupTotalCount.value).toBe(1)
+  })
+})

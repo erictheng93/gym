@@ -1,4 +1,4 @@
-import { auditLoginFailure, recordAuthentication } from '../services/audit-context.js';
+import { auditLoginFailure, recordAuthentication, type LoginAuditVariables } from '../services/audit-context.js';
 import { createHash } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { Hono } from 'hono';
@@ -17,7 +17,7 @@ import { memberJwtService, oauthCodeVerifier } from '../services/member-jwt.js';
 // Social login (Google, LINE, Apple) for member-app
 // Endpoints: /:provider/init, /:provider/callback, /link, /:provider (DELETE)
 
-const app = new Hono<{ Variables: MemberVariables }>();
+const app = new Hono<{ Variables: MemberVariables & LoginAuditVariables }>();
 
 // -----------------------------------------------------------------------------
 // Hoisted Query Projections

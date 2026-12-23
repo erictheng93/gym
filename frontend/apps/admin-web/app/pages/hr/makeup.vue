@@ -60,6 +60,7 @@ import { toLocalDateString } from '@gym-nexus/shared/utils'
  * 補打卡申請頁面
  */
 import { MESSAGES } from '~/constants'
+import { apiErrorMessage } from '~/utils/api-error'
 import { useMakeupRequests } from '~/composables/hr'
 import type { MakeupRequest, MakeupApprovalLog } from '~/types/schema'
 
@@ -126,7 +127,7 @@ const loadData = async () => {
 }
 
 // 監聽篩選條件變化
-watch([selectedStatus, currentPage], () => {
+const loadRequests = () => {
   if (currentEmployee.value?.id) {
     fetchMakeupRequests({
       employeeId: currentEmployee.value.id,
@@ -135,7 +136,13 @@ watch([selectedStatus, currentPage], () => {
       limit: pageSize
     })
   }
+}
+// A new filter starts at page 1; changing the page then does the single fetch
+watch(selectedStatus, () => {
+  if (currentPage.value === 1) loadRequests()
+  else currentPage.value = 1
 })
+watch(currentPage, loadRequests)
 
 // 取得類型標籤
 const getMakeupTypeLabel = (type: string) => {
@@ -240,7 +247,7 @@ const handleApply = async () => {
     await loadData()
   } catch (error) {
     console.error('Apply makeup failed:', error)
-    useToast().error(MESSAGES.ERRORS.MAKEUP_CREATE_FAILED)
+    useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.MAKEUP_CREATE_FAILED))
   } finally {
     isSubmitting.value = false
   }
@@ -303,7 +310,7 @@ const submitReview = async () => {
     await loadData()
   } catch (error) {
     console.error('Review failed:', error)
-    useToast().error(error instanceof Error ? error.message : MESSAGES.ERRORS.MAKEUP_REVIEW_FAILED)
+    useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.MAKEUP_REVIEW_FAILED))
   } finally {
     isReviewing.value = false
   }

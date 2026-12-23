@@ -116,7 +116,7 @@ export default defineNuxtConfig({
       // Note: Critical CSS is now injected dynamically via server/plugins/branding.ts
       meta: [
         { charset: 'utf-8' },
-        { name: 'viewport', content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' },
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'description', content: 'Gym Nexus 會員 App - 入場、預約、合約管理' },
         { name: 'format-detection', content: 'telephone=no' },
         // PWA Meta Tags
