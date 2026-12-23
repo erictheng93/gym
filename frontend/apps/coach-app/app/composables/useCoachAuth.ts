@@ -125,7 +125,7 @@ export const useCoachAuth = () => {
         if (tokens.hasRefreshToken.value) {
           const refreshed = await tokens.refreshAccessToken(true).catch(() => null)
           if (refreshed) return await session.fetchCoach()
-          if (refreshed === null) return false // offline: the session may still be valid
+          if (refreshed === null) return false // offline or undecided: the session may still be valid
         }
         await dropPushSubscription()
         return false

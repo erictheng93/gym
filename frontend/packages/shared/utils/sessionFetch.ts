@@ -3,7 +3,7 @@ import { getErrorStatus } from '../composables/useOfflineSyncCore'
 interface SessionTokens {
   accessToken: { readonly value: string | null | undefined }
   refreshToken: { readonly value: string | null | undefined }
-  refreshAccessToken: (throwOnNetwork?: boolean) => Promise<boolean>
+  refreshAccessToken: (throwOnNetwork?: boolean) => Promise<boolean | null>
 }
 
 function isUnauthorized(error: unknown) {

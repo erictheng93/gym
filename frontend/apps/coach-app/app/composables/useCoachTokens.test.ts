@@ -166,17 +166,20 @@ describe('useCoachTokens', () => {
     })
 
 
-    it('should return false on refresh failure', async () => {
+    it.each([401, 403])('should return false when the server rejects the session with %s', async (statusCode) => {
       cookieStore.set('coach_refresh_token', { value: 'expired-refresh' })
+      mockFetch.mockRejectedValueOnce({ statusCode })
 
-      mockFetch.mockResolvedValueOnce({
-        success: false,
-      })
+      expect(await useCoachTokens().refreshAccessToken(true)).toBe(false)
+    })
 
-      const { refreshAccessToken } = useCoachTokens()
-      const result = await refreshAccessToken()
+    it('should return null when tabs cannot be coordinated and the server was never asked', async () => {
+      cookieStore.set('coach_refresh_token', { value: 'some-refresh' })
+      vi.stubGlobal('navigator', {})
+      vi.stubGlobal('indexedDB', undefined)
 
-      expect(result).toBe(false)
+      expect(await useCoachTokens().refreshAccessToken(true)).toBeNull()
+      expect(mockFetch).not.toHaveBeenCalled()
     })
 
     it('should return false on network error', async () => {

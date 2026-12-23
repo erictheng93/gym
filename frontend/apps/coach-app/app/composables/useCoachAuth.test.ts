@@ -303,6 +303,7 @@ describe('useCoachAuth', () => {
       ['no session is left', undefined, undefined, 1],
       ['the refresh token is rejected', 'expired', () => Promise.resolve(false), 1],
       ['the device is offline', 'maybe-valid', () => Promise.reject(new TypeError('offline')), 0],
+      ['the refresh outcome is unknown', 'maybe-valid', () => Promise.resolve(null), 0],
       ['the session is restored', 'valid', () => Promise.resolve(true), 0],
     ])('stops push on a shared device only once the session is over: %s', async (_label, token, refresh, drops) => {
       if (token) cookieStore.set('coach_refresh_token', { value: token })

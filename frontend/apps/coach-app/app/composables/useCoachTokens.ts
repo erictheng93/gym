@@ -61,9 +61,10 @@ export const useCoachTokens = () => {
 
   /**
    * Refresh access token using refresh token
-   * Returns true if refresh was successful
+   * Returns true if refresh was successful, false if the session is over, and null if
+   * that is unknown (e.g. tabs could not be coordinated, so the server was never asked)
    */
-  const refreshAccessToken = async (throwOnNetwork = false): Promise<boolean> => {
+  const refreshAccessToken = async (throwOnNetwork = false): Promise<boolean | null> => {
     const spent = refreshToken.value
     if (!spent) return false
     let flight = refreshesInFlight.get(spent)
@@ -73,8 +74,8 @@ export const useCoachTokens = () => {
     }
     try {
       const pair = await flight
-      if (!pair) return false
-      if (refreshToken.value !== spent) return refreshToken.value === pair.refresh
+      if (!pair) return null
+      if (refreshToken.value !== spent) return refreshToken.value === pair.refresh || null
       setTokens(pair.access, pair.refresh)
       return true
     } catch (error) {
