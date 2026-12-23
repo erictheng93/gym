@@ -159,6 +159,20 @@ describe('Coupons API', () => {
         expect((await use({ memberId: TEST_MEMBER_ID, contractId: EXTRA_CONTRACT_IDS[1] })).status).toBe(next);
       });
 
+    it('adds the discount back on cancelling a draft only when it had been taken off', async () => {
+      const cancel = async () => expect((await send(`/api/contracts/${DRAFT_ID}/cancel`, 'POST', { reason: '測試' })).status).toBe(200);
+      await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID });
+      await cancel();
+      expect(await stored(DRAFT_ID)).toMatchObject({ status: 'CANCELLED', totalAmount: '1000.00' });
+
+      // Before decision 105 redeeming only recorded the usage and left the price alone.
+      await db.update(contracts).set({ status: 'DRAFT' }).where(eq(contracts.id, DRAFT_ID));
+      await db.insert(couponUsages).values({ couponId: COUPON_ID, memberId: TEST_MEMBER_ID, contractId: DRAFT_ID, discountAmount: '150' });
+      await cancel();
+      expect(await stored(DRAFT_ID)).toMatchObject({ status: 'CANCELLED', totalAmount: '1000.00' });
+      expect(await db.select().from(couponUsages).where(eq(couponUsages.contractId, DRAFT_ID))).toEqual([]);
+    });
+
     it('lets the front desk redeem but not manage coupons', async () => {
       const [desk] = await db.insert(employees).values({
         employeeCode: 'CPNDESK', fullName: 'Desk', phone: '0900000999', tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME',
