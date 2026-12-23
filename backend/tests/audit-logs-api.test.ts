@@ -299,3 +299,25 @@ it('keeps a manager from undoing an admin change of branch type or status', asyn
     await db.update(branches).set({ type: before.type, phone: before.phone }).where(eq(branches.id, branchId));
   }
 });
+
+it('keeps a gym admin from undoing what the platform set', async () => {
+  const [root] = await db.insert(users).values({ email: randomUUID() + '@test.test', role: 'super_admin', tenantId: null }).returning();
+  const { token } = await createStaffSession(root);
+  const [before] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
+  try {
+    const changed = await authRequest('/api/admin/tenants/' + tenantId, { token, method: 'PATCH', body: JSON.stringify({ max_members: 7 }) });
+    expect(changed.status).toBe(200);
+    const [log] = await db.select().from(auditLogs).where(eq(auditLogs.userId, root.id)).orderBy(desc(auditLogs.createdAt)).limit(1);
+    const reason = '平台管理員的操作無法由場館還原';
+    expect((await (await detail(admin, log.operationId!)).json()).revert).toMatchObject({ revertible: false, reason });
+    const response = await revert(admin, log.operationId!);
+    expect([response.status, (await response.json()).error]).toEqual([400, reason]);
+    expect((await db.select().from(tenants).where(eq(tenants.id, tenantId)))[0].maxMembers).toBe(7);
+    // A change made straight in the database is not the gym's to undo either.
+    const direct = await operation([{ resourceType: 'tenants', resourceId: tenantId, branchId: null, oldValues: { max_members: 100 }, newValues: { max_members: 7 } }]);
+    expect((await (await revert(admin, direct)).json()).error).toBe(reason);
+  } finally {
+    await db.update(tenants).set({ maxMembers: before.maxMembers }).where(eq(tenants.id, tenantId));
+    await db.delete(users).where(eq(users.id, root.id));
+  }
+});
