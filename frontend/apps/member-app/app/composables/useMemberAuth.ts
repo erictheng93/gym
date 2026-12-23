@@ -20,6 +20,8 @@
  * console.log(member.value?.full_name)
  */
 
+import { dropPushSubscription } from '@shared/composables/useWebPush'
+
 let checkAuthPromise: Promise<boolean> | null = null
 
 export const useMemberAuth = () => {
@@ -53,6 +55,7 @@ export const useMemberAuth = () => {
 
       try {
         if (tokens.hasAccessToken.value || tokens.hasRefreshToken.value) return await session.fetchMember()
+        await dropPushSubscription()
         return false
       } finally {
         // Always clear auth checking state when done

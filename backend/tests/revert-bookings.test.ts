@@ -376,7 +376,7 @@ it('undoes coach and member PT bookings unless marked, cancelled or started', as
   expect((await getPt(id)).status).toBe('CANCELLED');
 
   const byMember = await member('/api/member/pt/sessions', { ...slot, coachId });
-  await undo(byMember.id, /教練課/);
+  await undo(byMember.id, /內容包含你填寫的還原原因/);
   expect((await getPt(byMember.body.data.id)).status).toBe('CANCELLED');
 });
 

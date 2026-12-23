@@ -1,4 +1,4 @@
-import { removePushOnLogout } from '@shared/composables/useWebPush'
+import { dropPushSubscription, removePushOnLogout } from '@shared/composables/useWebPush'
 
 /**
  * useCoachAuth - Unified Coach Authentication Composable (Facade)
@@ -122,7 +122,12 @@ export const useCoachAuth = () => {
 
       try {
         if (tokens.hasAccessToken.value) return await session.fetchCoach()
-        if (tokens.hasRefreshToken.value && await tokens.refreshAccessToken()) return await session.fetchCoach()
+        if (tokens.hasRefreshToken.value) {
+          const refreshed = await tokens.refreshAccessToken(true).catch(() => null)
+          if (refreshed) return await session.fetchCoach()
+          if (refreshed === null) return false // offline: the session may still be valid
+        }
+        await dropPushSubscription()
         return false
       } finally {
         // Always clear auth checking state when done

@@ -208,7 +208,7 @@ const undoPtBooking: RevertFlow = { async run(ctx) {
   if (started(live.sessionDate, live.startTime)) blocked('這堂教練課已開始，無法撤銷預約');
   const result = await cancelPtSession(ctx.tx, id, { by: 'STAFF', reason: `操作還原：${ctx.reason}`, enforceDeadline: false });
   if (!result.ok) blocked(result.error);
-  return { effects: [`取消 ${label}`, '會員與教練會收到取消通知'] };
+  return { effects: [`取消 ${label}`, '會員與教練會收到取消通知，內容包含你填寫的還原原因'] };
 } };
 
 const undoPtCancellation: RevertFlow = { async run(ctx) {

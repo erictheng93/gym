@@ -67,7 +67,8 @@ export default defineNuxtPlugin((nuxtApp) => {
 
         return scrubSentryUrls(event)
       },
-      beforeSendTransaction: scrubSentryUrls,
+      // Spans are streamed by default, which skips beforeSendTransaction.
+      beforeSendSpan: scrubSentryUrls,
 
       // Ignore common non-actionable errors
       ignoreErrors: [
