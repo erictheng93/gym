@@ -39,8 +39,13 @@ export function toCents(value: number | string | null | undefined): number {
  */
 export async function releaseDraftCoupon(tx: DbTransaction, contractId: string, tenantId: string) {
   const [released] = await tx.delete(couponUsages).where(eq(couponUsages.contractId, contractId))
-    .returning({ discountAmount: couponUsages.discountAmount });
+    .returning({ id: couponUsages.id, discountAmount: couponUsages.discountAmount });
   if (!released) return;
+  // Before decision 105 a redemption was only recorded: without a price change in the same operation there is nothing to add back.
+  const [discounted] = await tx.execute(sql`select 1 from audit_logs used join audit_logs priced on priced.operation_id=used.operation_id
+    where used.resource_type='coupon_usages' and used.resource_id=${released.id} and used.action='create'
+      and priced.resource_type='contracts' and priced.resource_id=${contractId} and priced.old_values ? 'total_amount' limit 1`);
+  if (!discounted) return;
   await tx.update(contracts).set({ totalAmount: sql`${contracts.totalAmount} + ${released.discountAmount}::numeric` })
     .where(eq(contracts.id, contractId));
   await recalculateContractPayment(tx, contractId, tenantId); // a full discount had marked it PAID
