@@ -43,6 +43,8 @@ const contractsApi = {
   signContract: vi.fn()
 }
 vi.stubGlobal('useContracts', () => contractsApi)
+const couponsApi = { validateCoupon: vi.fn(), redeemCoupon: vi.fn() }
+vi.stubGlobal('useCoupons', () => couponsApi)
 
 const authUser = ref<{ role: string }>({ role: 'manager' })
 vi.stubGlobal('useAuth', () => ({ user: authUser }))
@@ -70,8 +72,10 @@ const wire = (overrides: {
   paymentStatus?: ApiContractDetail['contract']['paymentStatus']
   status?: string; allowPause?: boolean; allowTransfer?: boolean; paidAmount?: string
   digitalSignature?: string | null; signatureUrl?: string | null; requireContractSignature?: boolean
+  coupon?: ApiContractDetail['coupon']
 } = {}): ApiContractDetail => ({
   requireContractSignature: overrides.requireContractSignature,
+  coupon: overrides.coupon,
   contract: {
     id: CONTRACT_ID,
     contractNo: 'C2026000001',
@@ -185,7 +189,8 @@ describe('contracts/[contractId].vue', () => {
     expect(text).toContain('設備維修補償')
   })
 
-  it('shows pause / extend / terminate / transfer / renew for an ACTIVE contract (manager)', async () => {
+  it('shows pause / extend / terminate / transfer / renew for a paid ACTIVE contract (manager)', async () => {
+    loadAs({ paidAmount: '30000.00', paymentStatus: 'PAID' })
     const wrapper = await mountPage()
 
     for (const label of [
@@ -224,6 +229,7 @@ describe('contracts/[contractId].vue', () => {
       { id: 'm-2', fullName: '陳小華', memberCode: 'M0002', phone: '0922000000' }
     ])
     contractsApi.transferContract.mockResolvedValue({ original: { id: CONTRACT_ID }, contract: { id: 'new-contract' } })
+    loadAs({ paidAmount: '30000.00', paymentStatus: 'PAID' })
     const wrapper = await mountPage()
 
     await headerButton(wrapper, PAGES.CONTRACTS.TRANSFER_CONTRACT)!.trigger('click')
@@ -302,6 +308,64 @@ describe('contracts/[contractId].vue', () => {
     const wrapper = await mountPage()
     expect(wrapper.find('.signature-preview img').attributes('src')).toBe('https://r2.test/sig.png')
     expect(wrapper.find('.signature-action').exists()).toBe(false)
+  })
+
+  it('does not open transfer while money is owing', async () => {
+    const button = headerButton(await mountPage(), PAGES.CONTRACTS.TRANSFER_CONTRACT)!
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.attributes('title')).toBe(PAGES.CONTRACTS.PAY_BEFORE_TRANSFER)
+  })
+
+  it('refuses to pause from a future date', async () => {
+    const wrapper = await mountPage()
+    await headerButton(wrapper, PAGES.CONTRACTS.PAUSE_CONTRACT)!.trigger('click')
+    const [start, end] = wrapper.findAll('.modal-content input[type="date"]')
+    const confirm = () => wrapper.findAll('.modal-actions button').find(b => b.text() === PAGES.CONTRACTS.CONFIRM_PAUSE)!
+    await end!.setValue(dateFromToday(10))
+    expect(confirm().attributes('disabled')).toBeUndefined()
+    await start!.setValue(dateFromToday(1))
+    expect(confirm().attributes('disabled')).toBeDefined()
+  })
+
+  describe('coupon', () => {
+    const draft = { status: 'DRAFT', paidAmount: '0.00', paymentStatus: 'UNPAID' as const }
+
+    it('previews the discount, then redeems it on the draft', async () => {
+      loadAs(draft)
+      couponsApi.validateCoupon.mockResolvedValueOnce({ valid: false, reason: '無效的優惠碼或已過期' })
+        .mockResolvedValueOnce({ valid: true, coupon: { id: 'cp-1' }, discountAmount: 3000, finalAmount: 27000 })
+      couponsApi.redeemCoupon.mockResolvedValue({ id: 'u-1' })
+      const wrapper = await mountPage()
+      await headerButton(wrapper, PAGES.CONTRACTS.APPLY_COUPON)!.trigger('click')
+      const redeem = () => wrapper.get('[data-testid="redeem-coupon"]')
+
+      await wrapper.get('#coupon-code').setValue('BAD')
+      await wrapper.get('[data-testid="check-coupon"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('無效的優惠碼或已過期')
+      expect(redeem().attributes('disabled')).toBeDefined()
+
+      await wrapper.get('#coupon-code').setValue('SAVE')
+      await wrapper.get('[data-testid="check-coupon"]').trigger('click')
+      await flushPromises()
+      expect(couponsApi.validateCoupon).toHaveBeenLastCalledWith('SAVE', 30000, 'a1b2c3d4-0000-4000-8000-000000000001')
+      expect(wrapper.get('[data-testid="coupon-preview"]').text()).toContain('27,000')
+      await redeem().trigger('click')
+      await flushPromises()
+      expect(couponsApi.redeemCoupon).toHaveBeenCalledWith('cp-1', { memberId: 'a1b2c3d4-0000-4000-8000-000000000001', contractId: CONTRACT_ID })
+      expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.COUPON_APPLIED)
+    })
+
+    it('shows the coupon used, and offers none on a used, signed or active contract', async () => {
+      loadAs({ ...draft, coupon: { code: 'SAVE', name: '開幕優惠', discountAmount: '3000.00' } })
+      const wrapper = await mountPage()
+      expect(wrapper.get('[data-testid="contract-coupon"]').text()).toContain('開幕優惠（SAVE）')
+      expect(headerButton(wrapper, PAGES.CONTRACTS.APPLY_COUPON)).toBeUndefined()
+      loadAs({ ...draft, digitalSignature: 'file-1' })
+      expect(headerButton(await mountPage(), PAGES.CONTRACTS.APPLY_COUPON)).toBeUndefined()
+      loadAs()
+      expect(headerButton(await mountPage(), PAGES.CONTRACTS.APPLY_COUPON)).toBeUndefined()
+    })
   })
 
   it('hides pause when the plan does not allow it', async () => {
