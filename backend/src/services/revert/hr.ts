@@ -33,12 +33,14 @@ async function refuseClosedMonths(tx: Tx, employeeId: string, start: string, end
 async function restoreAttendance(ctx: RevertContext, changes: Change[]) {
   const { tx } = ctx;
   const [row] = netChanges(changes, 'attendances');
-  const [live] = await tx.select().from(attendances).where(eq(attendances.id, row!.id)).for('update');
+  const [live] = await tx.select().from(attendances).where(eq(attendances.id, row!.id));
   if (!live && !row!.deleted) blocked('補打卡寫入的出勤紀錄之後已被刪除，請改用出勤更正');
   const employeeId = live?.employeeId ?? row!.before.employee_id as string;
   const values = [live?.checkIn ?? live?.checkOut, row!.before.check_in ?? row!.before.check_out, row!.after.check_in ?? row!.after.check_out];
   const months = values.filter(Boolean).map(monthOf).sort();
   await refuseClosedMonths(tx, employeeId, months[0]!, months.at(-1)!);
+  // Payroll before the punch, as corrections and make-up approvals lock them; the reverse order deadlocks with them.
+  await tx.select({ id: attendances.id }).from(attendances).where(eq(attendances.id, row!.id)).for('update');
   await restoreRows(tx, changes);
   const [restored] = await tx.select().from(attendances).where(eq(attendances.id, row!.id));
   return { row: row!, employeeId, live, restored };

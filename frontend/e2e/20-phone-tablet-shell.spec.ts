@@ -3,7 +3,7 @@
  * the rest of the admin suite runs at 1280px and never sees the drawer or the rail.
  */
 import { test, expect } from '@playwright/test'
-import { login } from './fixtures/auth'
+import { goto, login } from './fixtures/auth'
 
 const noSidewaysScroll = (page: import('@playwright/test').Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
@@ -39,3 +39,28 @@ test.describe('tablet', () => {
     await expect(sidebar.getByRole('button', { name: '登出' })).toBeVisible()
   })
 })
+
+// Read-only: opens the form on a seeded punch and cancels.
+for (const [name, width, height] of [['phone', 390, 844], ['tablet', 820, 1180]] as const) {
+  test(`${name}: the attendance correction form fits the screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await login(page)
+    await goto(page, '/hr/reports')
+    const selects = page.locator('.filters select')
+    await selects.nth(1).selectOption('2026')
+    await selects.nth(2).selectOption('11')
+    await page.locator('tr').filter({ hasText: '陳建宏' }).getByTitle('查看詳情').click()
+    const dialog = page.getByRole('dialog', { name: /陳建宏.*考勤明細/ })
+    await dialog.getByRole('button', { name: '更正' }).last().click()
+
+    const save = dialog.getByRole('button', { name: '儲存' })
+    const cancel = dialog.getByRole('button', { name: '取消' })
+    for (const control of [dialog.getByLabel('更正下班時間（台灣時間）'), save, cancel]) {
+      await expect(control).toBeInViewport({ ratio: 1 })
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+    expect(await dialog.locator('.detail-table-wrapper').evaluate(el => el.scrollWidth <= el.clientWidth), 'no sideways scroll').toBe(true)
+    await cancel.click()
+    await expect(save).toBeHidden()
+  })
+}

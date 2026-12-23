@@ -493,6 +493,42 @@ it('blocks approval of a slip generated while a leave approval is being undone',
   expect([undone, approved]).toEqual([[200, null], [409, expect.stringMatching(/事假扣款有變動/)]]);
 });
 
+it('orders undoing a correction against another change to the same punch', async () => {
+  for (const undoFirst of [false, true]) {
+    for (const change of ['PATCH', 'DELETE']) {
+      const [row] = await punch();
+      const { operation } = await act(admin, 'PATCH', '/api/attendances/' + row!.id, { work_hours: 8 });
+      await generate(past.slice(0, 7));
+      const undo = () => revert(operation, boss);
+      const edit = () => authRequest('/api/attendances/' + row!.id, { token: admin, method: change,
+        body: change === 'PATCH' ? JSON.stringify({ work_hours: 7 }) : undefined });
+      const outcomes = await queued(holdSlip((await slips())[0]!.id), ...undoFirst ? [undo, edit] : [edit, undo]);
+      // A delete does not depend on the hours, so it still goes through after the undo.
+      const second = undoFirst && change === 'DELETE' ? [200, null] : [409, expect.stringMatching(/變更/)];
+      expect(outcomes, `${change}, undoFirst=${undoFirst}`).toEqual([[200, null], second]);
+      expect((await punches()).map(p => p.workHours)).toEqual(change === 'DELETE' ? [] : [undoFirst ? '9.00' : '7.00']);
+      await wipe();
+    }
+  }
+});
+
+it('orders undoing a correction against approving a make-up for the same punch', async () => {
+  for (const undoFirst of [false, true]) {
+    const [row] = await punch();
+    const { operation } = await act(admin, 'PATCH', '/api/attendances/' + row!.id, { work_hours: 6 });
+    const id = (await act(staff, 'POST', '/api/makeup_requests', makeupBody)).data.id as string;
+    await generate(past.slice(0, 7));
+    const undo = () => revert(operation, boss);
+    const approveMakeup = () => authRequest('/api/makeup_requests/' + id, { token: admin, method: 'PATCH', body: JSON.stringify({ action: 'APPROVE' }) });
+    const outcomes = await queued(holdSlip((await slips())[0]!.id), ...undoFirst ? [undo, approveMakeup] : [approveMakeup, undo]);
+    expect(outcomes, `undoFirst=${undoFirst}`).toEqual([[200, null], undoFirst ? [200, null] : [409, expect.stringMatching(/變更/)]]);
+    // Either way the approved times are what remains.
+    expect(await punches()).toMatchObject([{ checkOut: at(past, '17:00'), workHours: '8.00' }]);
+    expect((await makeup(id)).requestStatus).toBe('APPROVED');
+    await wipe();
+  }
+});
+
 it('orders undoing a refund against approving the payroll that deducts it', async () => {
   for (const undoFirst of [false, true]) {
     await commission();
