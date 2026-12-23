@@ -81,6 +81,23 @@ describe('checkin/index.vue', () => {
     expect(vm.selectedMember?.id).toBe('B')
   })
 
+  it('reports a same-day repeat as such when it finishes after another member was selected', async () => {
+    const toast = { success: vi.fn(), info: vi.fn(), error: vi.fn() }
+    vi.stubGlobal('useToast', () => toast)
+    let finish!: (value: unknown) => void
+    performCheckin.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const { vm } = await mountPage()
+    await vm.selectMember(member('A', '王甲'))
+    const pending = vm.performMemberCheckin()
+    await vm.selectMember(member('B', '李乙'))
+    finish({ alreadyCheckedIn: true, contract: null })
+    await pending
+
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.info).toHaveBeenCalledWith('王甲 今日已經入場過')
+    expect(vm.alreadyCheckedIn).toBe(false)
+  })
+
   it('selecting another employee dismisses the attendance success panel and its timer', async () => {
     const { wrapper, vm } = await mountPage()
     vm.activeTab = 'staff'

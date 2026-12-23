@@ -297,7 +297,8 @@ const performMemberCheckin = async () => {
 
     // Someone else was selected while the request was pending: only report the entry
     if (selection !== memberSelection) {
-      useToast().success(`${member.fullName} ${MESSAGES.SUCCESS.CHECKIN}`)
+      if (result.alreadyCheckedIn) useToast().info(`${member.fullName} 今日已經入場過`)
+      else useToast().success(`${member.fullName} ${MESSAGES.SUCCESS.CHECKIN}`)
       return
     }
 
@@ -534,8 +535,9 @@ const handleQrScan = async (payload: string) => {
     })
     if (selection !== memberSelection) {
       // Someone else was selected while the request was pending: only report this scan
-      if (result.success) useToast().success(`${result.member.fullName} ${result.alreadyCheckedIn ? '今日已經入場過' : MESSAGES.SUCCESS.CHECKIN}`)
-      else useToast().error(result.message)
+      if (!result.success) useToast().error(result.message)
+      else if (result.alreadyCheckedIn) useToast().info(`${result.member.fullName} 今日已經入場過`)
+      else useToast().success(`${result.member.fullName} ${MESSAGES.SUCCESS.CHECKIN}`)
       return
     }
     qrCheckinResult.value = result
