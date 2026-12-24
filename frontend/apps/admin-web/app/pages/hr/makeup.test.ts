@@ -99,3 +99,18 @@ it('labels an overnight make-up shift instead of rejecting it', async () => {
   expect(wrapper.text()).not.toContain('下班時間為隔天')
   wrapper.unmount()
 })
+
+it('shows the reviewer the shift length and a next-day check-out, in the list and before confirming', async () => {
+  actions.pendingMakeupApprovals.value = [
+    { ...fixture, makeup_type: 'BOTH', requested_check_in: '09:00', requested_check_out: '08:00', work_hours: 23, next_day_check_out: true },
+    { ...fixture, id: 'day', work_hours: 8.5, next_day_check_out: false }, { ...fixture, id: 'open', work_hours: null }] as any
+  const wrapper = mountPage()
+  await flushPromises()
+  await wrapper.findAll('.segmented button')[1]!.trigger('click')
+  expect(wrapper.findAll('.shift').map(tag => [tag.text(), tag.classes('badge-warning')]))
+    .toEqual([['隔天下班 · 工時 23 小時', true], ['工時 8.5 小時', false]])
+  await wrapper.get('.q-act .btn-approve').trigger('click')
+  expect(wrapper.get('.review-confirmation').text()).toContain('隔天下班 · 工時 23 小時')
+  wrapper.unmount()
+  actions.pendingMakeupApprovals.value = [fixture]
+})

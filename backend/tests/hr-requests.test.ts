@@ -194,6 +194,35 @@ it.each([
   expect((await requestMakeup(type!, start, end)).status).toBe(400);
 });
 
+it('shows the reviewer the shift each pending request results in, using the punch already recorded', async () => {
+  const other = addDays(makeupDate, -3);
+  const ids: string[] = [];
+  const add = async (body: object) => {
+    const response = await send(applicant, 'makeup_requests', 'POST', { employee_id: employee, branch_id: TEST_BRANCH_ID, reason: 'Review', ...body });
+    expect(response.status).toBe(201);
+    ids.push((await response.json()).data.id);
+  };
+  const [punch] = await db.insert(attendances).values({ employeeId: employee, branchId: TEST_BRANCH_ID, checkIn: new Date(other + 'T09:00:30+08:00') }).returning();
+  try {
+    await add({ target_date: makeupDate, makeup_type: 'BOTH', requested_check_in: '09:00', requested_check_out: '08:00' });
+    await add({ target_date: makeupDate, makeup_type: 'BOTH', requested_check_in: '09:00', requested_check_out: '17:30' });
+    await add({ target_date: makeupDate, makeup_type: 'CHECK_OUT', requested_check_out: '18:00' });
+    await add({ target_date: other, makeup_type: 'CHECK_OUT', requested_check_out: '08:00' });
+    await add({ target_date: other, makeup_type: 'CHECK_OUT', requested_check_out: '09:00' });
+    const list = await (await send(reviewer, 'makeup_requests?request_status=PENDING&reviewable=true&limit=1000')).json();
+    const shown = ids.map(id => list.data.find((r: { id: string }) => r.id === id));
+    expect(shown.map(r => [r.work_hours, r.next_day_check_out])).toEqual([[23, true], [8.5, false], [null, false], [22.99, true], [null, false]]);
+    expect(shown[0]).not.toHaveProperty('punch');
+    expect((await changeMakeup(reviewer, ids[3]!, 'APPROVE')).status).toBe(200);
+    const [saved] = await db.select().from(attendances).where(eq(attendances.id, punch!.id));
+    expect(Number(saved!.workHours)).toBeCloseTo(22.99, 2);
+  } finally {
+    await db.delete(makeupApprovalLogs).where(inArray(makeupApprovalLogs.requestId, ids));
+    await db.delete(makeupRequests).where(inArray(makeupRequests.id, ids));
+    await db.delete(attendances).where(eq(attendances.id, punch!.id));
+  }
+});
+
 it('preserves the other punch on a one-sided correction and rolls back a conflicting approval', async () => {
   const id = async (type: string, start?: string, end?: string) => {
     const response = await requestMakeup(type, start, end);

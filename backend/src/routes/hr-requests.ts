@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { zValidator } from '../utils/member-validator.js';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { User } from '../auth/staff-session.js';
 import { z } from 'zod';
 import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
@@ -170,21 +170,30 @@ type HRRequest = {
   start_day: string; end_day: string; target_day: string; branch_id: string; requested_check_in: string | null; requested_check_out: string | null;
 };
 
-async function applyMakeup(tx: Tx, request: HRRequest) {
-  const [existing] = await tx.execute<{id: string; check_in: string | null; check_out: string | null}>(sql`
-    SELECT id, check_in, check_out FROM attendances WHERE employee_id=${request.employee_id}
-    AND (coalesce(check_in,check_out) AT TIME ZONE 'Asia/Taipei')::date=${request.target_day}::date
-    ORDER BY check_in DESC NULLS LAST LIMIT 1 FOR UPDATE`);
+type Punch = { check_in: string | null; check_out: string | null };
+
+// The punch a make-up request corrects: the latest one of its target day
+const punchOf = (employee: SQL, day: SQL) => sql`SELECT id, check_in, check_out FROM attendances WHERE employee_id=${employee}
+    AND (coalesce(check_in,check_out) AT TIME ZONE 'Asia/Taipei')::date=${day}
+    ORDER BY check_in DESC NULLS LAST LIMIT 1`;
+
+/** The shift a make-up request results in. The review list shows it, approval writes it. */
+function makeupShift(request: Pick<HRRequest, 'target_day' | 'requested_check_in' | 'requested_check_out'>, existing?: Punch) {
   const checkIn = request.requested_check_in ? `${request.target_day}T${request.requested_check_in}+08:00` : existing?.check_in ?? null;
   let checkOut = request.requested_check_out ? `${request.target_day}T${request.requested_check_out}+08:00` : existing?.check_out ?? null;
-  if (request.requested_check_out && checkIn) {
-    // To the minute: a recorded punch has seconds, a requested time does not
-    const gap = Math.floor(Date.parse(checkOut!) / 60000) - Math.floor(Date.parse(checkIn) / 60000);
-    if (gap === 0) reject(409, '下班時間不可與上班時間相同');
-    if (gap < 0) checkOut = new Date(Date.parse(checkOut!) + 86400000).toISOString();
-    if (Date.parse(checkOut!) > Date.now()) reject(409, '下班時間不可晚於現在');
-  }
+  // To the minute: a recorded punch has seconds, a requested time does not
+  const gap = request.requested_check_out && checkIn
+    ? Math.floor(Date.parse(checkOut!) / 60000) - Math.floor(Date.parse(checkIn) / 60000) : null;
+  if (gap !== null && gap < 0) checkOut = new Date(Date.parse(checkOut!) + 86400000).toISOString();
   const hours = checkIn && checkOut ? (Date.parse(checkOut) - Date.parse(checkIn)) / 3600000 : null;
+  return { checkIn, checkOut, gap, hours };
+}
+
+async function applyMakeup(tx: Tx, request: HRRequest) {
+  const [existing] = await tx.execute<Punch & { id: string }>(sql`${punchOf(sql`${request.employee_id}`, sql`${request.target_day}::date`)} FOR UPDATE`);
+  const { checkIn, checkOut, gap, hours } = makeupShift(request, existing);
+  if (gap === 0) reject(409, '下班時間不可與上班時間相同');
+  if (gap !== null && Date.parse(checkOut!) > Date.now()) reject(409, '下班時間不可晚於現在');
   if (hours !== null && (hours < 0 || hours > 24)) reject(409, '補打卡工時必須介於 0 至 24 小時');
   if (existing) {
     await tx.execute(sql`UPDATE attendances SET check_in=${checkIn},check_out=${checkOut},work_hours=${hours} WHERE id=${existing.id}`);
@@ -208,13 +217,25 @@ for (const kind of ['leave', 'makeup'] as const) {
     if (query[spec.status]) conditions.push(sql`r.${status}=${query[spec.status]}`);
     const filter = sql.join(conditions, sql` AND `);
     const fields = kind === 'leave' ? sql`, r.days_requested::float8 AS days_requested,
-      (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_date, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_date` : sql``;
+      (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_date, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_date`
+      : sql`, r.target_date::text AS target_day, CASE WHEN p.id IS NOT NULL THEN json_build_object('check_in',p.check_in,'check_out',p.check_out) END AS punch`;
+    // Once approved, the punch already contains the request
+    const punch = kind === 'leave' ? sql``
+      : sql`LEFT JOIN LATERAL (${punchOf(sql`r.employee_id`, sql`r.target_date`)}) p ON r.request_status='PENDING'`;
     const [rows, totals] = await Promise.all([
       db.execute(sql`SELECT r.*, r.submitted_at AS date_created, json_build_object('id',e.id,'full_name',e.full_name) AS employee ${fields}
-        ${joins} WHERE ${filter} ORDER BY r.submitted_at DESC NULLS LAST,r.id LIMIT ${query.limit} OFFSET ${(query.page-1)*query.limit}`),
+        ${joins} ${punch} WHERE ${filter} ORDER BY r.submitted_at DESC NULLS LAST,r.id LIMIT ${query.limit} OFFSET ${(query.page-1)*query.limit}`),
       db.execute(sql`SELECT count(*)::int AS total ${joins} WHERE ${filter}`),
     ]);
-    return c.json({ success: true, data: rows, pagination: { total: totals[0]!.total } });
+    const data = kind === 'leave' ? rows : rows.map(row => {
+      const { target_day, punch: recorded, ...request } = row as unknown as HRRequest & { punch: Punch | null };
+      const { checkOut, hours } = makeupShift({ ...request, target_day }, recorded ?? undefined);
+      // Approval refuses any other length
+      const valid = hours !== null && hours > 0 && hours <= 24;
+      return { ...request, work_hours: valid ? Math.round(hours * 100) / 100 : null,
+        next_day_check_out: valid && localToday(new Date(checkOut!)) > target_day };
+    });
+    return c.json({ success: true, data, pagination: { total: totals[0]!.total } });
   });
 
   app.patch(path + '/:id', requireAuth, requireTenant, zValidator('param', idParam),
