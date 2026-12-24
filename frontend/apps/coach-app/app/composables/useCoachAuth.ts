@@ -1,4 +1,5 @@
 import { dropPushSubscription, removePushOnLogout } from '@shared/composables/useWebPush'
+import { actionErrorMessage } from '../utils/loadError'
 
 /**
  * useCoachAuth - Unified Coach Authentication Composable (Facade)
@@ -74,7 +75,7 @@ export const useCoachAuth = () => {
 
       return { success: false, message: response.message }
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '登入失敗'
+      const message = actionErrorMessage(error, '登入失敗')
       return { success: false, message, code: (error as { data?: { code?: string } })?.data?.code }
     } finally {
       session.setLoading(false)
@@ -165,8 +166,7 @@ export const useCoachAuth = () => {
       if (response.success && response.access_token && response.refresh_token) tokens.setTokens(response.access_token, response.refresh_token)
       return { success: response.success, message: response.message }
     } catch (error: unknown) {
-      const data = (error as { data?: { error?: string; message?: string } })?.data
-      const message = data?.error || data?.message || '修改密碼失敗'
+      const message = actionErrorMessage(error, '修改密碼失敗')
       return { success: false, message }
     }
   }

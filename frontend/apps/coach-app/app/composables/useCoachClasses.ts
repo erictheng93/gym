@@ -9,6 +9,7 @@ import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
 import { useCoachPt, type CoachPtSession } from './useCoachPt'
 import type { CoachSession } from '../types/coach'
 import { deduplicateRequest } from '../utils/debounce'
+import { actionErrorMessage } from '../utils/loadError'
 
 interface ClassesResponse {
   success: boolean
@@ -66,8 +67,7 @@ const CACHE_TTL = {
 } as const
 
 function actionError(error: unknown, fallback: string) {
-  const data = (error as { data?: { message?: string; error?: string } })?.data
-  return { success: false, message: data?.message || data?.error || fallback }
+  return { success: false, message: actionErrorMessage(error, fallback) }
 }
 
 export const useCoachClasses = () => {

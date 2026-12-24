@@ -5,7 +5,7 @@
  */
 
 import type { Student, StudentNote } from '../types/coach'
-import { loadErrorMessage } from '../utils/loadError'
+import { actionErrorMessage, loadErrorMessage } from '../utils/loadError'
 import { deduplicateRequest } from '../utils/debounce'
 
 interface StudentsResponse {
@@ -206,7 +206,7 @@ export const useStudents = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '新增筆記失敗'
+      const message = actionErrorMessage(error, '新增筆記失敗')
       return { success: false, message }
     }
   }
@@ -235,7 +235,7 @@ export const useStudents = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '更新筆記失敗'
+      const message = actionErrorMessage(error, '更新筆記失敗')
       return { success: false, message }
     }
   }
@@ -258,7 +258,7 @@ export const useStudents = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '刪除筆記失敗'
+      const message = actionErrorMessage(error, '刪除筆記失敗')
       return { success: false, message }
     }
   }
