@@ -218,6 +218,8 @@ export type BookingInput = {
   contractId?: string | null;
   /** The member knows this class cannot be cancelled once booked (decision 109). */
   acceptNonCancellable?: boolean;
+  /** Restoring a booking: the rule it was made under, whatever the class says now. */
+  restoredNonCancellable?: boolean;
   /** Manager+ exception: booked without a contract; recorded on the booking. Never deducts sessions. */
   override?: { reason: string; approvedBy: string };
 };
@@ -273,7 +275,7 @@ export async function createBookingIn(tx: DbTransaction, input: BookingInput): P
   if (timeUntilStart <= 0) {
     return { ok: false, status: 400, error: '無法預約過去的課程' } as const;
   }
-  if (session.nonCancellable && !input.acceptNonCancellable) {
+  if (input.restoredNonCancellable === undefined && session.nonCancellable && !input.acceptNonCancellable) {
     return { ok: false, status: 400, code: 'NON_CANCELLABLE_UNCONFIRMED', error: '此課程報名後不可取消，請確認後再報名' } as const;
   }
 
@@ -347,7 +349,7 @@ export async function createBookingIn(tx: DbTransaction, input: BookingInput): P
     contractId,
     overrideReason: input.override?.reason ?? null,
     overrideBy: input.override?.approvedBy ?? null,
-    nonCancellable: session.nonCancellable,
+    nonCancellable: input.restoredNonCancellable ?? session.nonCancellable,
     bookingStatus,
     waitlistPosition,
   };

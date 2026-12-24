@@ -185,6 +185,8 @@ it('counts both ends when someone is hired and resigns in the same month', () =>
   const emp = { status: 'RESIGNED', basicSalary: '30000', hireDate: '2026-11-11', resignedOn: '2026-11-20' };
   expect(['2026-10', '2026-11', '2026-12'].map(period => baseSalaryFor(emp, period))).toEqual([0, 10000, 0]);
   expect(baseSalaryFor({ ...emp, status: 'ACTIVE', resignedOn: null }, '2026-11')).toBe(20000);
+  // Only a prorated month is rounded to whole dollars
+  expect(baseSalaryFor({ ...emp, status: 'ACTIVE', resignedOn: null, basicSalary: '30000.25' }, '2026-12')).toBe(30000.25);
 });
 
 it('never turns deductions negative when a leave is cancelled after they were lowered by hand', async () => {

@@ -40,7 +40,8 @@ export function baseSalaryFor(emp: { status: string | null; basicSalary: string 
   const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const first = emp.hireDate.slice(0, 7) === period ? Number(emp.hireDate.slice(8)) : 1;
   const last = emp.status === 'RESIGNED' && emp.resignedOn!.slice(0, 7) === period ? Number(emp.resignedOn!.slice(8)) : days;
-  return Math.round(full * Math.max(0, last - first + 1) / days);
+  const employed = Math.max(0, last - first + 1);
+  return employed === days ? full : Math.round(full * employed / days);
 }
 
 export async function overpaidSalaries(exec: typeof db | DbTransaction, employeeId: string, tenantId: string, scope: SQL) {
