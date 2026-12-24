@@ -1431,6 +1431,63 @@ const getActionLabel = (action: string) => {
 }
 
 /* Responsive */
+/* Too narrow for five columns (tablets, phones): each request becomes a card, so its buttons are never cut off */
+.table-scroll {
+  container-type: inline-size;
+}
+
+@container (max-width: 860px) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .approval-card {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 20px;
+    align-items: center;
+    padding: 20px;
+  }
+
+  .approval-card + .approval-card {
+    border-top: 1px solid var(--color-divider);
+  }
+
+  .approval-card td,
+  .approval-card td.row-tall {
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .table .approval-card:hover td {
+    background: none;
+  }
+
+  .approval-card .reason-cell {
+    max-width: none;
+  }
+
+  .approval-card td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 480px) {
+  .approval-card {
+    grid-template-columns: 1fr;
+  }
+
+  .q-act .btn {
+    flex: 1;
+  }
+}
+
 @media (max-width: 640px) {
   .page-header {
     flex-direction: column;
