@@ -59,6 +59,7 @@ import { todayTaipei } from '~/utils/resign-date'
 import { MESSAGES } from '~/constants'
 import { apiErrorMessage } from '~/utils/api-error'
 import { useLeaveRequests } from '~/composables/hr'
+import AnnualLeaveQuota from '~/components/hr/AnnualLeaveQuota.vue'
 import type { LeaveRequest, LeaveApprovalLog } from '~/types/schema'
 
 definePageMeta({
@@ -84,7 +85,7 @@ const {
   fetchApprovalHistory
 } = useLeaveRequests()
 
-const activeTab = ref<'my-leaves' | 'apply' | 'approve' | 'early' | 'balance'>('my-leaves')
+const activeTab = ref<'my-leaves' | 'apply' | 'approve' | 'early' | 'balance' | 'quota'>('my-leaves')
 const selectedStatus = ref('')
 const currentPage = ref(1)
 const pageSize = 10
@@ -371,6 +372,9 @@ const submitEarlyReturn = async () => {
   }
 }
 
+// 特休額度分頁：後端只回傳有權設定的員工，沒有的人看不到分頁
+const canSetQuota = ref(false)
+
 // 查看審核歷程
 const viewHistory = async (leaveId: string) => {
   selectedLeaveId.value = leaveId
@@ -463,6 +467,9 @@ const getActionLabel = (action: string) => {
           </button>
           <button :aria-pressed="activeTab === 'balance'" @click="activeTab = 'balance'">
             休假餘額明細
+          </button>
+          <button v-if="canSetQuota" :aria-pressed="activeTab === 'quota'" @click="activeTab = 'quota'">
+            特休額度
           </button>
         </div>
         <div v-if="activeTab === 'my-leaves'" class="queue-bar__side">
@@ -660,6 +667,9 @@ const getActionLabel = (action: string) => {
           </div>
         </template>
       </div>
+
+      <!-- Annual Leave Quota Tab -->
+      <AnnualLeaveQuota v-show="activeTab === 'quota'" @loaded="count => { canSetQuota ||= count > 0 }" />
 
       <!-- Balance Detail Tab -->
       <div v-if="activeTab === 'balance'" class="balance-table">
@@ -1091,7 +1101,7 @@ const getActionLabel = (action: string) => {
   padding: 16px 20px;
 }
 
-/* Four tabs do not fit a phone: scroll instead of wrapping the labels */
+/* The tabs do not fit a phone: scroll instead of wrapping the labels */
 .queue-bar .segmented {
   max-width: 100%;
   overflow-x: auto;

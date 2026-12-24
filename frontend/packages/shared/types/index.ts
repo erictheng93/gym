@@ -10,6 +10,7 @@ export type {
   Attendance,
   LeaveRequest,
   LeaveBalance,
+  AnnualLeaveQuota,
   LeaveApprovalLog,
   ShiftSchedule,
   MakeupRequest,

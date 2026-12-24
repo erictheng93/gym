@@ -5,7 +5,7 @@
 
 import { useFetch } from '~/composables/core/useFetch'
 import { createLatestListRequest } from '~/utils/latest-list-request'
-import type { LeaveRequest, LeaveBalance, LeaveApprovalLog } from '~/types/schema'
+import type { AnnualLeaveQuota, LeaveRequest, LeaveBalance, LeaveApprovalLog } from '~/types/schema'
 
 const inFlightLeaveBalancesMap = new Map<string, Promise<void>>()
 const listRequests = createLatestListRequest<string>()
@@ -234,6 +234,20 @@ export const useLeaveRequests = () => {
     return response.data
   }
 
+  /** 可設定特休額度的員工（人資與主管用；沒有權限時為空） */
+  const fetchAnnualQuotas = async (year: number) => {
+    const result = await readItems<AnnualLeaveQuota>('leave_balances/annual', { filter: { year } })
+    return result.data
+  }
+
+  const saveAnnualQuota = async (employeeId: string, year: number, totalDays: number, carriedOverDays: number) => {
+    const response = await apiFetch<Partial<AnnualLeaveQuota>>('/leave_balances/annual', {
+      method: 'POST', body: { employee_id: employeeId, year, total_days: totalDays, carried_over_days: carriedOverDays }
+    })
+    invalidateLeaveReads()
+    return response.data
+  }
+
   /**
    * 取得休假審核歷程
    */
@@ -258,12 +272,14 @@ export const useLeaveRequests = () => {
     fetchLeaveRequests,
     fetchPendingApprovals,
     fetchEarlyReturnLeaves,
+    fetchAnnualQuotas,
     fetchApprovalHistory,
     // Actions
     applyLeave,
     reviewLeave,
     cancelLeave,
-    endLeaveEarly
+    endLeaveEarly,
+    saveAnnualQuota
   }
 }
 
