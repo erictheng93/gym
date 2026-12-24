@@ -90,10 +90,9 @@ export const isReceived = (payment: Pick<Payment, 'status'>) => payment.status =
 
 import { apiErrorMessage } from '~/utils/api-error'
 import { compactQuery as buildQuery } from '~/utils/query'
+import { unconfirmedRequest } from '~/utils/unconfirmed-request'
 
 const listRequests = createLatestListRequest<string>()
-// body -> Idempotency-Key of attempts not yet confirmed; module scope outlives the composable and the form
-const unconfirmedPaymentKeys = new Map<string, string>()
 const inFlightSinglePaymentMap = new Map<string, Promise<Payment | null>>()
 const inFlightPaymentStatsMap = new Map<string, Promise<PaymentSummary>>()
 // Bumped by every successful payment write: a list read started before it must not write its result
@@ -185,13 +184,10 @@ export const usePayments = () => {
         ...(input.paymentDate ? { paymentDate: input.paymentDate } : {}),
         notes: input.notes || null
       }
-      // The server stores only successful responses, so keeping the key after a refusal is harmless
-      const fingerprint = JSON.stringify(body)
-      const key = unconfirmedPaymentKeys.get(fingerprint) ?? crypto.randomUUID()
-      unconfirmedPaymentKeys.set(fingerprint, key)
+      const { key, confirm } = await unconfirmedRequest('/payments', body)
       const { data } = await apiFetch<ApiPayment>('/payments', { method: 'POST', body, headers: { 'Idempotency-Key': key } })
       if (!data) throw new Error(MESSAGES.ERRORS.PAYMENT_CREATE_FAILED)
-      unconfirmedPaymentKeys.delete(fingerprint)
+      confirm()
       // 付款會改變合約的已付金額與付款狀態
       invalidateCache([CACHE_KEYS.PAYMENTS, CACHE_KEYS.CONTRACTS])
       invalidatePaymentReads()

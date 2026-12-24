@@ -194,6 +194,7 @@ export const normalizeContractDetail = (detail: ApiContractDetail): ContractDeta
 
 import { apiErrorMessage } from '~/utils/api-error'
 import { compactQuery } from '~/utils/query'
+import { unconfirmedRequest } from '~/utils/unconfirmed-request'
 
 type ListResponse = { data?: ApiContractListRow[]; pagination?: { total?: number }; meta?: { total?: number } }
 
@@ -285,10 +286,11 @@ export const useContracts = () => {
     path: string,
     body: unknown,
     context: string,
-    fallback: string
+    fallback: string,
+    headers?: Record<string, string>
   ): Promise<T | null> => {
     try {
-      const { data } = await apiFetch<T>(path, { method: 'POST', ...(body !== undefined ? { body } : {}) })
+      const { data } = await apiFetch<T>(path, { method: 'POST', ...(body !== undefined ? { body } : {}), ...(headers ? { headers } : {}) })
       if (!data) throw new Error(fallback)
       // 合約狀態與金額變更會影響會員狀態與付款資料
       invalidateCache([CACHE_KEYS.CONTRACTS, CACHE_KEYS.MEMBERS, CACHE_KEYS.PAYMENTS])
@@ -311,7 +313,9 @@ export const useContracts = () => {
       ...(input.salesPersonId ? { salesPersonId: input.salesPersonId } : {}),
       notes: input.notes || null
     }
-    const data = await runAction<ApiContract>('/contracts', body, 'useContracts.createContract', MESSAGES.ERRORS.CONTRACT_CREATE_FAILED)
+    const { key, confirm } = await unconfirmedRequest('/contracts', body)
+    const data = await runAction<ApiContract>('/contracts', body, 'useContracts.createContract', MESSAGES.ERRORS.CONTRACT_CREATE_FAILED, { 'Idempotency-Key': key })
+    if (data) confirm()
     return data ? normalizeContract(data) : null
   }
 

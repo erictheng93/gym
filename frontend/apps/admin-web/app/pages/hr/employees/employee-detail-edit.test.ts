@@ -267,6 +267,7 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
 describe('hr/employees/[employeeId]/index.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockUser.value = { role: 'admin', employeeId: 'other-employee' }
     mockGetEmployee.mockResolvedValue(employee)
   })
 

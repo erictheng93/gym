@@ -181,8 +181,11 @@ const undoPtAttendance: RevertFlow = { async run(ctx) {
   const lines: string[] = [];
   await ctx.tx.select({ id: ptSessions.id }).from(ptSessions).where(inArray(ptSessions.id, marks.map(row => row.id)))
     .orderBy(ptSessions.id).for('no key update');
+  const info = new Map<string, Awaited<ReturnType<typeof ptInfo>>>();
+  for (const { id } of marks) info.set(id, await ptInfo(ctx, id));
+  await lockBookingContracts(ctx.tx, [...info.values()].map(row => row.session.contractId));
   for (const { id, after } of marks.sort((a, b) => a.id.localeCompare(b.id))) {
-    const { label } = await ptInfo(ctx, id);
+    const { label } = info.get(id)!;
     const row = (await lockedSession(ctx.tx, id))!;
     if (row.session.attendanceCorrectedAt) blocked(`${label}：教練課點名只能更正一次，這堂已更正過`);
     await assertUnchanged(of(ctx, id), 'pt_sessions');

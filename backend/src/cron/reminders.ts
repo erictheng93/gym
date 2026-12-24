@@ -5,6 +5,7 @@ import { emailService } from '../services/email.js';
 import { pushService } from '../services/push.js';
 import { readSystemSettings } from '../services/system-settings.js';
 import { sendSms } from '../services/sms.js';
+import { errorForLog } from '../utils/error-log.js';
 
 type Reminder = {
   id: string;
@@ -32,7 +33,9 @@ type Reminder = {
 // successful channels so a provider outage can be retried on the next tick.
 export async function runMemberReminders() {
   for (const tenant of await db.select({ id: tenants.id, settings: tenants.settings }).from(tenants)) {
-    await runTenantReminders(tenant.id, readSystemSettings(tenant.settings).notificationSettings);
+    // One gym's failure must not hold up the others
+    await runTenantReminders(tenant.id, readSystemSettings(tenant.settings).notificationSettings)
+      .catch(error => console.error('[Reminders] Failed for gym', tenant.id, errorForLog(error)));
   }
 }
 
@@ -150,7 +153,7 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
     try {
       await deliver(row, settings);
     } catch (error) {
-      console.error('[Reminders] Delivery failed', row.id, error);
+      console.error('[Reminders] Delivery failed', row.id, errorForLog(error));
     }
   }
 }
