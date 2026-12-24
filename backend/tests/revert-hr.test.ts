@@ -324,6 +324,20 @@ it('undoes a quota change until the days are used', async () => {
   expect(await balance(today)).toBeUndefined();
 });
 
+it('keeps a new quota that an application charges while its creation is being undone', async () => {
+  const year = Number(today.slice(0, 4));
+  await db.delete(leaveBalances).where(eq(leaveBalances.employeeId, staffId));
+  const created = await act(manager, 'POST', '/api/leave_balances/annual', { employee_id: staffId, year, total_days: 5, carried_over_days: 0 });
+  let undo!: Promise<Response>;
+  await db.transaction(async tx => {
+    await tx.update(leaveBalances).set({ pendingDays: '1' }).where(eq(leaveBalances.employeeId, staffId));
+    undo = Promise.resolve(revert(created.operation, admin));
+    await new Promise(resolve => setTimeout(resolve, 500)); // long enough for the undo to reach the locked row
+  });
+  expect((await undo).status).toBe(409);
+  expect(await balance(today)).toMatchObject({ pendingDays: '1' });
+});
+
 it('gives days back to the year they were charged to', async () => {
   const year = Number(today.slice(0, 4));
   const { id } = await takenLeave(`${year - 1}-12-30`, `${year}-01-03`);

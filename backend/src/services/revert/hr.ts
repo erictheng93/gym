@@ -298,7 +298,8 @@ function review(effect: string, { decision = false, draft = false, untouched = f
 async function undoQuota({ tx, user, tenantId, changes }: RevertContext) {
   const [row] = netChanges(changes, 'leave_balances');
   const [balance] = await tx.execute<{ full_name: string; year: number; reviewable: boolean }>(sql`SELECT e.full_name, lb.year, ${canReview(user)} AS reviewable
-    FROM leave_balances lb JOIN employees e ON e.id=lb.employee_id JOIN branches b ON b.id=e.branch_id WHERE lb.id=${row!.id} AND b.tenant_id=${tenantId}`);
+    FROM leave_balances lb JOIN employees e ON e.id=lb.employee_id JOIN branches b ON b.id=e.branch_id WHERE lb.id=${row!.id} AND b.tenant_id=${tenantId}
+    FOR UPDATE OF lb`); // Locked, so an application charging it now is either seen below or finds it gone
   if (!balance) blocked('找不到請假餘額');
   if (!balance.reviewable) throw new RevertError(403, '權限不足：需由有權審核該員工請假的主管還原');
   await restoreRows(tx, changes);
