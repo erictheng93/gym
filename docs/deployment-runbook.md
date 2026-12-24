@@ -52,7 +52,7 @@ This document provides step-by-step procedures for deploying Gym Nexus to produc
 
 ### Required Environment Variables
 
-Create `/backend/.env` from `.env.example`:
+Create `backend/.env` from `.env.production.example`. The main settings:
 
 ```bash
 # Database (Required)
@@ -71,7 +71,7 @@ COACH_JWT_SECRET=<64-char-random-string>
 CHECKIN_QR_SECRET=<64-char-random-string>
 
 # CORS (Required - your production domains)
-CORS_ORIGIN=https://admin.example.com,https://member.example.com,https://coach.example.com
+CORS_ORIGIN=https://admin.example.com,https://app.example.com,https://coach.example.com
 
 # Reverse proxies that append to X-Forwarded-For (Required behind Cloudflare Tunnel: 1)
 TRUST_PROXY=1
@@ -92,7 +92,7 @@ VAPID_SUBJECT=mailto:admin@example.com
 MITAKE_USERNAME=<username>
 MITAKE_PASSWORD=<password>
 
-# Private file storage (required for contract signing and activation)
+# Private file storage (without it only contract signatures and PDFs are kept, in PostgreSQL)
 R2_ACCOUNT_ID=<account-id>
 R2_BUCKET=gym-nexus-files
 R2_ACCESS_KEY_ID=<r2-access-key>
@@ -177,9 +177,18 @@ Before starting this version against an existing Hono database, apply the [datab
 
 ### First deployment with Docker Compose (recommended)
 
-This sequence was rehearsed end to end on 2026-12-11 with the production Compose files and an empty volume.
+This sequence was rehearsed end to end on 2026-12-24, including an update and a rollback, with the production Compose files and an empty volume.
 
-1. In `backend/`, copy `.env.production.example` to `.env` and set at least `DB_PASSWORD`, `APP_DB_PASSWORD`, the five secrets, `MEMBER_APP_URL`, `CORS_ORIGIN` and `TUNNEL_TOKEN`. Compose stops if `APP_DB_PASSWORD` is missing; the API exits if `MEMBER_APP_URL` is missing.
+1. In `backend/`, copy `.env.production.example` to `.env` and set at least `DB_PASSWORD`, `APP_DB_PASSWORD`, the five secrets, `MEMBER_APP_URL`, `CORS_ORIGIN` and `TUNNEL_TOKEN`. Compose stops if `APP_DB_PASSWORD` is missing; the API exits if `MEMBER_APP_URL` is missing. The API starts without the following, but each one missing switches a function off:
+
+   | Setting | Without it |
+   |---|---|
+   | `MITAKE_*` | Members cannot sign in by phone code (503) |
+   | `SMTP_*` | No password reset, email code or reminder is delivered |
+   | `R2_*` | File uploads fail. Contract signatures and PDFs still work: they are kept in PostgreSQL |
+   | `VAPID_*` | No push notifications |
+   | `BACKUP_S3_*`, `BACKUP_PING_URL` | Backups stay on this server and failures alert no one |
+
 2. Start the stack. The order is automatic: the database builds its schema from `drizzle/schema/init.sql`, `db-setup` installs the audit triggers and the API's restricted login, then the API starts.
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
@@ -191,16 +200,27 @@ This sequence was rehearsed end to end on 2026-12-11 with the production Compose
      -e ADMIN_EMAIL=<gym admin email> -e PLATFORM_EMAIL=<platform operator email> \
      api node dist/db/create-first-admin.js
    ```
-4. Check `/health`, sign in as the gym admin, and add job titles in 職位管理 before creating staff.
+4. Check `/health`, sign in as the gym admin, and add job titles in 職位管理 before creating staff. Give each title its 職級: managers can see the pay of anyone whose title is not above theirs.
+5. Before entering real data, finish the [backup setup](disaster-recovery.md#setup) and confirm the log says both "stored off-site" and "restores".
+
+The API and the admin site must share a parent domain (`api.example.com`, `admin.example.com`). Staff sessions use a `SameSite=Lax` cookie, so a `*.pages.dev` admin address cannot stay signed in.
 
 A first deployment applies no files from `drizzle/migrations/`.
 
-**Later releases.** If the release adds files under `drizzle/migrations/`, apply them as the schema owner before starting the new image; otherwise the API exits and names the missing columns. The production database port is closed, so pipe the file through the container:
+**Later releases.** Apply new files under `drizzle/migrations/` as the schema owner before starting the new image. The API refuses to start when a column is missing, but it cannot notice a skipped data, index or permission migration, so list the files instead of relying on it. From `backend/`:
 
 ```bash
+export COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+old=$(git rev-parse HEAD)
+git pull
+git diff --name-only --diff-filter=A $old HEAD -- ../drizzle/migrations   # the files to apply, in this order
+docker compose exec backup backup.sh run                                  # must end with "stored off-site"
 docker compose exec -T database psql -U gym_nexus -d gym_nexus -v ON_ERROR_STOP=1 < ../drizzle/migrations/<file>.sql
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker tag gym-api:2.0 gym-api:previous                                   # kept for rollback
+docker compose up -d --build
 ```
+
+Read the note for each file under [Database Migrations](#database-migrations) first: some must run again after the new version is live. Record the commit and the applied files in the deployment record.
 
 `db-setup` runs again on every `up` and refreshes the triggers.
 
@@ -231,8 +251,12 @@ cd backend
 # Install dependencies
 bun install --frozen-lockfile
 
-# Build
+# Build. The trigger installer reads the SQL file next to its bundle
 bun run build
+cp src/db/audit-triggers.sql dist/db/
+
+# Before the first start and after every release, as the schema owner, with APP_DB_USER and APP_DB_PASSWORD set
+node dist/db/install-audit-triggers.js
 
 # Start with PM2
 pm2 start dist/app.js --name gym-nexus-api
@@ -324,6 +348,9 @@ cd frontend
 
 # Install dependencies
 bun install
+
+# Read at build time. Without API_BASE_URL the apps call http://localhost:8056
+export API_BASE_URL=https://api.example.com TENANT_SLUG=<gym-slug>
 
 # Build all apps
 bun run build
@@ -608,7 +635,7 @@ docker compose exec database psql -U gym_nexus -d gym_nexus
 ### Backup Before Migration
 
 ```bash
-docker compose exec backup backup.sh run     # must end with "stored off-site"
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup backup.sh run     # must end with "stored off-site"
 ```
 
 On the first deployment that includes the `backup` service, set it up before migrating (`docs/disaster-recovery.md`, Setup), or take a dump by hand:
@@ -631,7 +658,7 @@ curl -f https://api.example.com/health
 curl -f https://admin.example.com
 
 # Member App
-curl -f https://member.example.com
+curl -f https://app.example.com
 
 # Coach App
 curl -f https://coach.example.com
@@ -645,7 +672,7 @@ curl -f https://coach.example.com
    - Verify dashboard loads
 
 2. **Member Login**
-   - Navigate to member.example.com
+   - Navigate to app.example.com
    - Request OTP
    - Verify OTP received and login works
 
@@ -658,7 +685,7 @@ curl -f https://coach.example.com
 
 ```bash
 # Docker logs
-docker logs -f gym-nexus-api
+docker compose logs -f api
 
 # PM2 logs
 pm2 logs gym-nexus-api
@@ -702,29 +729,22 @@ If any check shows a kill:
 
 ### Backend Rollback
 
-```bash
-# Docker - rollback to previous image
-docker stop gym-nexus-api
-docker run -d \
-  --name gym-nexus-api \
-  --env-file .env \
-  -p 8056:8056 \
-  gym-nexus-api:previous-tag
+[Later releases](#first-deployment-with-docker-compose-recommended) keep the replaced image as `gym-api:previous`. From `backend/`:
 
-# PM2 - rollback to previous version
-pm2 deploy production revert
+```bash
+export COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+docker tag gym-api:previous gym-api:2.0
+docker compose up -d --no-build --wait api
+curl http://localhost:8056/health
 ```
+
+This also reinstalls the audit triggers of the old version. It does not undo migrations: an additive one (a new table or nullable column) can stay, but if the release dropped or rewrote data the old version needs, restore the database as well. Check out the old commit too, or the next `up --build` brings the new version back.
+
+Without Compose, check out the old commit, rebuild and restart (`pm2 restart gym-nexus-api`), then install the triggers again.
 
 ### Database Rollback
 
-```bash
-# Restore from backup
-docker compose exec -T database pg_restore \
-  -U gym_nexus \
-  -d gym_nexus \
-  -c \
-  < backup_YYYYMMDD_HHMMSS.dump
-```
+Follow [Procedure 1 in disaster-recovery.md](disaster-recovery.md#procedure-1-database-recovery). It stops the API first and replaces the whole database; everything written after the dump is lost. Never run `pg_restore -c` into the live database.
 
 ### Frontend Rollback
 

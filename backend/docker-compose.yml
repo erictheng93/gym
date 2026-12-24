@@ -58,7 +58,8 @@ services:
       - "-c"
       - "log_disconnections=on"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-gym_nexus} -d ${DB_DATABASE:-gym_nexus}"]
+      # Over TCP: while init.sql loads, a temporary server answers on the socket only, and db-setup would start too early
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DB_USER:-gym_nexus} -d ${DB_DATABASE:-gym_nexus}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -173,6 +174,8 @@ services:
       GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
       LINE_CHANNEL_ID: "${LINE_CHANNEL_ID:-}"
       LINE_CHANNEL_SECRET: "${LINE_CHANNEL_SECRET:-}"
+      APPLE_CLIENT_ID: "${APPLE_CLIENT_ID:-}"
+      APPLE_CLIENT_SECRET: "${APPLE_CLIENT_SECRET:-}"
 
       # PDF rendering; empty keeps the default of 1
       PDF_MAX_CONCURRENCY: "${PDF_MAX_CONCURRENCY:-}"
