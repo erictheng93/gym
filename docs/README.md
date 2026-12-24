@@ -19,6 +19,7 @@
 ### 文件分類
 
 #### 部署與運維 (Deployment & Operations)
+- **[launch-checklist.md](./launch-checklist.md)** - 上線檢查清單（全新部署）
 - **[DEPLOYMENT.md](./DEPLOYMENT.md)** - 完整部署指南 (Cloudflare Pages + Tunnel)
 - **[deployment-runbook.md](./deployment-runbook.md)** - 部署操作手冊
 - **[disaster-recovery.md](./disaster-recovery.md)** - 災難復原
