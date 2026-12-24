@@ -7,7 +7,8 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Let a running main build finish, so merges in quick succession still get a full result
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
@@ -106,11 +107,44 @@ jobs:
           grep -F 'No changes detected' /tmp/second-push.log
       - name: Test
         run: bunx vitest run --coverage
+
+  # Each seed runs in its own job: together they take twice as long as the rest of `backend`.
+  backend-shuffled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [392, 147, 7]
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgis/postgis:17-3.4
+        env:
+          POSTGRES_USER: gym_nexus
+          # Throwaway runner-local container: no password needed
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: gym_nexus
+        ports: ['15432:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U gym_nexus"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://gym_nexus@localhost:15432/gym_nexus
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: bun run db:push < /dev/null
       - name: Test (shuffled order)
-        run: |
-          for seed in 392 147 7; do
-            bunx vitest run --sequence.shuffle.tests --sequence.seed=$seed
-          done
+        run: bunx vitest run --sequence.shuffle.tests --sequence.seed=${{ matrix.seed }}
 
   frontend:
     runs-on: ubuntu-latest
@@ -222,12 +256,18 @@ jobs:
       - name: Frontend install
         working-directory: frontend
         run: bun install --frozen-lockfile
+      - name: Get Playwright version
+        id: pw-version
+        working-directory: frontend
+        run: |
+          version=$(node -p "require('@playwright/test/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         id: pw-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/bun.lock') }}
+          key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
       - name: Install Playwright browser
         working-directory: frontend
         run: |
