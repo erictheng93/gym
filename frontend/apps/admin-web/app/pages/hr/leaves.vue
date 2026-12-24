@@ -260,7 +260,7 @@ const handleApply = async () => {
 }
 
 // 取消申請
-const leaveEnded = (endDate: string) => taipeiDate.format(new Date(endDate)) < todayTaipei()
+const leaveStarted = (startDate: string) => taipeiDate.format(new Date(startDate)) <= todayTaipei()
 
 const handleCancel = async (leaveId: string) => {
   if (!currentEmployee.value?.id) return
@@ -491,7 +491,7 @@ const getActionLabel = (action: string) => {
                 </svg>
               </button>
               <button
-                v-if="leave.leave_status === 'PENDING' || (leave.leave_status === 'APPROVED' && !leaveEnded(leave.end_date))"
+                v-if="leave.leave_status === 'PENDING' || (leave.leave_status === 'APPROVED' && !leaveStarted(leave.start_date))"
                 class="icon-btn icon-btn--danger"
                 title="取消申請"
                 aria-label="取消申請"
