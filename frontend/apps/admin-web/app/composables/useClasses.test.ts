@@ -100,11 +100,11 @@ describe('useClasses', () => {
     expect(result.ok).toBe(true)
   })
 
-  it('createSchedule posts to /classes/schedules and surfaces errors', async () => {
+  it('saveSchedule without an id posts to /classes/schedules and surfaces errors', async () => {
     mockFetchInstance.apiFetch.mockRejectedValueOnce(httpError('無效的課程'))
     const input = { classId: 'c1', branchId: 'b1', dayOfWeek: 1, startTime: '09:00', endTime: '10:00' }
 
-    expect(await useClasses().createSchedule(input)).toEqual({ ok: false, error: '無效的課程' })
+    expect(await useClasses().saveSchedule(input)).toEqual({ ok: false, error: '無效的課程' })
     expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/classes/schedules', { method: 'POST', body: input })
   })
 
@@ -115,6 +115,17 @@ describe('useClasses', () => {
     mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: {}, kept, skipped, cancelled })
     expect(await useClasses().saveSchedule({ startTime: '09:00' }, 'sl1')).toEqual({ ok: true, data: { kept, skipped, cancelled } })
     expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/classes/schedules/sl1', { method: 'PATCH', body: { startTime: '09:00' } })
+  })
+
+  it('saveSessions POSTs new sessions or PATCHes one, returning the count and skipped dates', async () => {
+    const skipped = [{ sessionDate: '2026-12-28', startTime: '09:00', reason: '教練已排休' }]
+    mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: [{ id: 's1' }, { id: 's2' }], skipped })
+    expect(await useClasses().saveSessions('c1', { weeks: 4 })).toEqual({ ok: true, data: { count: 2, skipped } })
+    expect(mockFetchInstance.apiFetch).toHaveBeenLastCalledWith('/classes/c1/sessions', { method: 'POST', body: { weeks: 4 } })
+
+    mockFetchInstance.apiFetch.mockRejectedValueOnce(httpError('場次不存在'))
+    expect(await useClasses().saveSessions('c1', { status: 'CANCELLED' }, 's1')).toEqual({ ok: false, error: '場次不存在' })
+    expect(mockFetchInstance.apiFetch).toHaveBeenLastCalledWith('/classes/c1/sessions/s1', { method: 'PATCH', body: { status: 'CANCELLED' } })
   })
 
   it('fetchSessions reads /classes/:id/sessions with the date window', async () => {

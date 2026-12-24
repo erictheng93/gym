@@ -101,6 +101,7 @@ describe('OTP login with a mixed-case email', () => {
 
   it('still does not match a different email', async () => {
     const send = await post('/api/member/otp/send', { type: 'email', identifier: `nobody.${suffix}@test.test`, tenantSlug: `case-${suffix}` });
+    expect(send.status).toBe(200);
     expect((await send.json())._devCode).toBeUndefined();
   });
 });

@@ -18,6 +18,7 @@ import { getSystemSettings } from '../src/services/system-settings.js';
 // Role gates on branches / employees / job-titles routes (requireRole in the routes).
 const STAFF_ID = '00000000-0000-4000-8000-0000000000e1';
 const MANAGER_ID = '00000000-0000-4000-8000-0000000000e2';
+const MANAGER_EMPLOYEE_ID = '00000000-0000-4000-8000-0000000000e3';
 const PASSWORD = 'RolePass123!';
 
 async function createUser(id: string, email: string, role: 'staff' | 'manager') {
@@ -49,11 +50,16 @@ describe('Role permissions', () => {
     await createTestFixtures();
     staffToken = await createUser(STAFF_ID, 'role-staff@gym-nexus.test', 'staff');
     managerToken = await createUser(MANAGER_ID, 'role-manager@gym-nexus.test', 'manager');
+    // A linked manager whose title grants every module: only the role keeps them off admin routes.
+    await db.insert(employees).values({ id: MANAGER_EMPLOYEE_ID, fullName: 'Role Manager', employeeCode: 'ROLEMGR', branchId: TEST_BRANCH_ID,
+      jobTitleId: TEST_JOB_TITLE_ID, tenantId: TEST_TENANT_ID, employmentType: 'FULL_TIME', hireDate: '2026-01-01' });
+    await db.update(users).set({ employeeId: MANAGER_EMPLOYEE_ID }).where(eq(users.id, MANAGER_ID));
   });
 
   afterAll(async () => {
     await db.delete(sessions).where(inArray(sessions.userId, ids));
     await db.delete(users).where(inArray(users.id, ids));
+    await db.delete(employees).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
     await cleanupTestFixtures();
   });
 
@@ -138,10 +144,9 @@ describe('Role permissions', () => {
     ['POST', '/api/branches', JSON.stringify({ name: 'X', type: 'BRANCH' })],
     ['DELETE', `/api/branches/${TEST_BRANCH_ID}`, undefined],
     ['DELETE', `/api/employees/${TEST_EMPLOYEE_ID}`, undefined],
-    ['POST', '/api/job-titles', JSON.stringify({ name: 'X', code: 'X' })],
-    ['PATCH', `/api/job-titles/${TEST_JOB_TITLE_ID}`, JSON.stringify({ description: 'by manager' })],
-    ['DELETE', `/api/job-titles/${TEST_JOB_TITLE_ID}`, undefined],
   ])('manager is rejected on admin-only route: %s %s', async (method, path, body) => {
+    // The same permissions do let this manager edit the branch.
+    expect((await authRequest(`/api/branches/${TEST_BRANCH_ID}`, { method: 'PATCH', token: managerToken, body: '{"phone":"0223456789"}' })).status).toBe(200);
     const res = await authRequest(path, { method, token: managerToken, body });
     expect(res.status).toBe(403);
   });

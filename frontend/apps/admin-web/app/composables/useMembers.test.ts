@@ -176,7 +176,7 @@ describe('useMembers', () => {
     })
   })
 
-  describe('searchMembers / findMemberByCode', () => {
+  describe('searchMembers', () => {
     it('searches on the server without touching the shared list', async () => {
       mockFetchInstance.apiFetch.mockResolvedValueOnce(listResponse)
       const { searchMembers, members } = useMembers()
@@ -192,15 +192,6 @@ describe('useMembers', () => {
       const { searchMembers } = useMembers()
       expect(await searchMembers('  ')).toEqual([])
       expect(mockFetchInstance.apiFetch).not.toHaveBeenCalled()
-    })
-
-    it('finds only the exact member code, not a partial match', async () => {
-      // the backend search is ILIKE %code%, so "M000001" also returns "M0000010"
-      mockFetchInstance.apiFetch.mockResolvedValue({ ...listResponse, data: [otherMember, apiMember] })
-      const { findMemberByCode } = useMembers()
-
-      expect(await findMemberByCode('m000001')).toEqual(apiMember)
-      expect(await findMemberByCode('M0000')).toBeNull()
     })
   })
 

@@ -134,6 +134,7 @@ describe('hr/payroll/[recordId].vue', () => {
     const wrapper = await mountPage()
     await clickButton(wrapper, '標記已發放')
 
+    expect(mockPaid).toHaveBeenCalledWith('rec-1')
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith('權限不足')
   })

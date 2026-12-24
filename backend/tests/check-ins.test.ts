@@ -1,7 +1,7 @@
 import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { localToday } from '../src/utils/report-dates.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { db, branches, tenants, checkIns, contracts, members, bookings, classSessions, users, employees } from '../src/db/index.js';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { lockMemberBookings } from '../src/services/booking-reservations.js';
@@ -16,7 +16,7 @@ import {
   TEST_TENANT_ID,
   TEST_PLAN_ID,
   TEST_COUNT_PLAN_ID,
-  TEST_SESSION_ID, TEST_CLASS_ID, TEST_USER_ID, TEST_EMPLOYEE_ID,
+  TEST_SESSION_ID, TEST_CLASS_ID, TEST_USER_ID, TEST_EMPLOYEE_ID, TEST_BRANCH_B_ID, TEST_MEMBER_B_ID,
 } from './helpers.js';
 
 describe('Check-ins API', () => {
@@ -70,48 +70,71 @@ describe('Check-ins API', () => {
     }
   });
 
-  describe('GET /api/check-ins', () => {
-    it('should list check-ins', async () => {
-      const response = await authRequest('/api/check-ins', {
-        method: 'GET',
-        token: authToken,
-      });
-
+  describe('reading seeded check-ins', () => {
+    const at = new Date();
+    const today = localToday(at);
+    const hoursAgo = (hours: number) => new Date(at.getTime() - hours * 3_600_000);
+    const list = async (query = '') => {
+      const response = await authRequest(`/api/check-ins${query}`, { token: authToken });
       expect(response.status).toBe(200);
+      return response.json();
+    };
+    const ids = (body: { data: { id: string }[] }) => body.data.map(row => row.id).sort();
+    let otherMemberId: string;
+    let older: string, mine: string, mineAgain: string, other: string, foreign: string;
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
-      expect(data).toHaveProperty('pagination');
+    beforeAll(async () => {
+      const [member] = await db.insert(members).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
+        fullName: 'List Other', phone: '0933000111', memberCode: 'CI-LIST-2', status: 'ACTIVE', joinDate: today }).returning();
+      otherMemberId = member.id;
+    });
+
+    beforeEach(async () => {
+      const own = { memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID };
+      [older, mine, mineAgain, other, foreign] = (await db.insert(checkIns).values([
+        { ...own, checkInTime: hoursAgo(72) },
+        { ...own, checkInTime: at },
+        { ...own, checkInTime: at },
+        { memberId: otherMemberId, branchId: TEST_BRANCH_ID, checkInTime: at },
+        { memberId: TEST_MEMBER_B_ID, branchId: TEST_BRANCH_B_ID, checkInTime: at },
+      ]).returning({ id: checkIns.id })).map(row => row.id);
+    });
+
+    afterEach(async () => {
+      await db.delete(checkIns).where(inArray(checkIns.memberId, [otherMemberId, TEST_MEMBER_B_ID]));
+    });
+
+    afterAll(async () => {
+      await db.delete(members).where(eq(members.id, otherMemberId));
+    });
+
+    it('lists only the check-ins of this tenant', async () => {
+      const body = await list();
+      expect(ids(body)).toEqual([older, mine, mineAgain, other].sort());
+      expect(body.pagination.total).toBe(4);
+      expect(ids(await list(`?branchId=${TEST_BRANCH_B_ID}`))).toEqual([]);
+      expect((await authRequest(`/api/check-ins/${foreign}`, { token: authToken })).status).toBe(404);
     });
 
     it('should filter by member', async () => {
-      const response = await authRequest(`/api/check-ins?memberId=${TEST_MEMBER_ID}`, {
-        method: 'GET',
-        token: authToken,
-      });
-
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
-      expect(data.data.every((row: { memberId: string }) => row.memberId === TEST_MEMBER_ID)).toBe(true);
+      expect(ids(await list(`?memberId=${otherMemberId}`))).toEqual([other]);
     });
 
     it('should filter by date range', async () => {
-      const today = localToday(new Date());
-      const response = await authRequest(`/api/check-ins?startDate=${today}`, {
-        method: 'GET',
-        token: authToken,
-      });
+      const startOfToday = encodeURIComponent(`${today}T00:00:00+08:00`);
+      expect(ids(await list(`?startDate=${startOfToday}`))).toEqual([mine, mineAgain, other].sort());
+      expect(ids(await list(`?endDate=${startOfToday}`))).toEqual([older]);
+    });
 
-      expect(response.status).toBe(200);
+    it('counts only today and this tenant in the daily stats', async () => {
+      const stats = async (query = '') =>
+        (await (await authRequest(`/api/check-ins/stats/today${query}`, { token: authToken })).json()).data;
+      const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Taipei', hour: '2-digit', hourCycle: 'h23' }).format(at));
+      const expected = { total: 3, uniqueMembers: 2, hourlyBreakdown: [{ hour, count: 3 }] };
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
-      expect(data.data.every((row: { checkInTime: string }) => localToday(new Date(row.checkInTime)) >= today)).toBe(true);
+      expect(await stats()).toEqual(expected);
+      expect(await stats(`?branchId=${TEST_BRANCH_ID}`)).toEqual(expected);
+      expect(await stats(`?branchId=${TEST_BRANCH_B_ID}`)).toEqual({ total: 0, uniqueMembers: 0, hourlyBreakdown: [] });
     });
   });
 
@@ -224,17 +247,19 @@ describe('Check-ins API', () => {
       expect(response.status).toBe(404);
     });
 
-    it('should reject check-in for invalid branch', async () => {
+    it("rejects a check-in at another tenant's branch", async () => {
       const response = await authRequest('/api/check-ins', {
         method: 'POST',
         token: authToken,
         body: JSON.stringify({
           memberId: TEST_MEMBER_ID,
-          branchId: '00000000-0000-4000-8000-999999999999',
+          branchId: TEST_BRANCH_B_ID,
         }),
       });
 
       expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('無效的分店');
+      expect(await db.select().from(checkIns).where(eq(checkIns.memberId, TEST_MEMBER_ID))).toHaveLength(0);
     });
   });
 
@@ -429,45 +454,22 @@ describe('Check-ins API', () => {
       const response = await checkIn(member.id);
 
       expect(response.status).toBe(400);
+      expect((await response.json()).code).toBe('NO_REMAINING_COUNTS');
+      expect(await db.select().from(checkIns).where(eq(checkIns.memberId, member.id))).toHaveLength(0);
       expect(await remainingCounts(contract.id)).toBe(0);
     });
 
     it('rejects check-in with an explicit contractId of a non-active contract', async () => {
       const { member, contract } = await memberWithContract({ status: 'PAUSED' });
+      // A usable contract exists, so only the explicit choice of the paused one can refuse entry
+      await db.insert(contracts).values({ ...contract, id: crypto.randomUUID(),
+        contractNo: `A${contract.contractNo}`.slice(0, 30), planId: TEST_PLAN_ID, remainingCounts: null, status: 'ACTIVE' });
 
       const response = await checkIn(member.id, { contractId: contract.id });
 
       expect(response.status).toBe(400);
-    });
-  });
-
-  describe('GET /api/check-ins/stats/today', () => {
-    it('should get today check-in stats', async () => {
-      const response = await authRequest('/api/check-ins/stats/today', {
-        method: 'GET',
-        token: authToken,
-      });
-
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('total');
-      expect(data.data).toHaveProperty('uniqueMembers');
-      expect(data.data).toHaveProperty('hourlyBreakdown');
-      expect(Array.isArray(data.data.hourlyBreakdown)).toBe(true);
-    });
-
-    it('should filter stats by branch', async () => {
-      const response = await authRequest(`/api/check-ins/stats/today?branchId=${TEST_BRANCH_ID}`, {
-        method: 'GET',
-        token: authToken,
-      });
-
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.success).toBe(true);
+      expect((await response.json()).code).toBe('CONTRACT_PAUSED');
+      expect(await db.select().from(checkIns).where(eq(checkIns.memberId, member.id))).toHaveLength(0);
     });
   });
 

@@ -32,6 +32,10 @@ describe('FormTagInput', () => {
   const addButton = (wrapper: ReturnType<typeof mountFormTagInput>) => wrapper.find<HTMLButtonElement>('.tag-input-row button')
   const lastEmit = (wrapper: ReturnType<typeof mountFormTagInput>) => wrapper.emitted('update:modelValue')!.at(-1)
 
+  // trigger() skips disabled elements, so dispatch directly to reach the handler's own guard
+  const press = (wrapper: ReturnType<typeof mountFormTagInput>, key: string) =>
+    input(wrapper).element.dispatchEvent(new KeyboardEvent('keydown', { key }))
+
   it('渲染標籤、必填標記、預設/自訂 placeholder 與按鈕文字', () => {
     const wrapper = mountFormTagInput({ label: '標籤', required: true })
     expect(wrapper.find('label').text()).toContain('標籤')
@@ -127,11 +131,13 @@ describe('FormTagInput', () => {
     })
 
     it('達上限時輸入框與按鈕被禁用，Enter 不新增', async () => {
-      const wrapper = mountFormTagInput({ modelValue: ['一', '二', '三'], maxTags: 3 })
+      const wrapper = mountFormTagInput({ modelValue: ['一', '二'], maxTags: 3 })
+      await input(wrapper).setValue('四')
+      await wrapper.setProps({ modelValue: ['一', '二', '三'] })
       expect(input(wrapper).element.disabled).toBe(true)
       expect(addButton(wrapper).element.disabled).toBe(true)
 
-      await input(wrapper).trigger('keydown', { key: 'Enter' })
+      press(wrapper, 'Enter')
       expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     })
 
@@ -163,9 +169,11 @@ describe('FormTagInput', () => {
     })
 
     it('Enter 與 Backspace 都不會改動標籤', async () => {
-      const wrapper = mountFormTagInput({ disabled: true, modelValue: ['一'] })
-      await input(wrapper).trigger('keydown', { key: 'Enter' })
-      await input(wrapper).trigger('keydown', { key: 'Backspace' })
+      const wrapper = mountFormTagInput({ modelValue: ['一'] })
+      await wrapper.setProps({ disabled: true })
+      press(wrapper, 'Backspace')
+      await input(wrapper).setValue('二')
+      press(wrapper, 'Enter')
 
       expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     })

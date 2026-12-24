@@ -197,6 +197,9 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
       }
       const url = `/api/payroll/salary-records/${SALARY_ID}`;
       expect((await send(url, 'PATCH', { deductions: 50000 })).status).toBe(400);
+      // An unapproved slip cannot be marked paid
+      expect((await send(url + '/pay', 'POST')).status).toBe(400);
+      expect((await db.select().from(salaryRecords).where(eq(salaryRecords.id, SALARY_ID)))[0]).toMatchObject({ status: 'PENDING', paidAt: null });
       expect((await send(url + '/approve', 'POST')).status).toBe(200);
       expect((await send(url, 'PATCH', { bonus: 1 })).status).toBe(400);
     });

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { db, workoutLogs } from '../src/db/index.js';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -308,6 +308,8 @@ describe('Member Workout Routes', () => {
         const data = await res.json();
         expect(data.success).toBe(true);
         expect(data.data.duration).toBe(90);
+        const [row] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, workoutId));
+        expect(row).toMatchObject({ duration: 90, calories: 450, notes: 'Updated workout' });
       } finally {
         await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
       }
@@ -374,6 +376,11 @@ describe('Member Workout Routes', () => {
       });
       expect(createdRes.status).toBe(201);
       const workoutId: string = (await createdRes.json()).data.id;
+      const [old] = await db.insert(workoutLogs)
+        .values({ memberId: TEST_MEMBER_ID, date: addDays(today, -20), duration: 500, calories: 5000, exercises: [] })
+        .returning({ id: workoutLogs.id });
+      const [recent] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, workoutId));
+      await db.delete(workoutLogs).where(and(eq(workoutLogs.memberId, TEST_MEMBER_ID), notInArray(workoutLogs.id, [old.id, recent.id])));
 
       try {
         const res = await memberRequest('/api/member/workouts/stats/summary?period=7');
@@ -381,12 +388,9 @@ describe('Member Workout Routes', () => {
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
-        expect(typeof data.data.totalWorkouts).toBe('number');
-        expect(data.data.totalWorkouts).toBeGreaterThanOrEqual(1);
-        expect(typeof data.data.totalDuration).toBe('number');
-        expect(typeof data.data.totalCalories).toBe('number');
+        expect(data.data).toMatchObject({ period: 7, totalWorkouts: 1, totalDuration: 30, totalCalories: 180 });
       } finally {
-        await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
+        await db.delete(workoutLogs).where(inArray(workoutLogs.id, [workoutId, old.id]));
       }
     });
   });
@@ -417,6 +421,7 @@ describe('Member Workout Routes', () => {
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
+        expect(await db.select().from(workoutLogs).where(eq(workoutLogs.id, workoutId))).toEqual([]);
       } finally {
         await db.delete(workoutLogs).where(eq(workoutLogs.id, workoutId));
       }

@@ -172,7 +172,8 @@ describe('useReports', () => {
       const createObjectURL = vi.fn(() => 'blob:x')
       const revokeObjectURL = vi.fn()
       vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
-      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+      let filename = ''
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { filename = this.download })
       mockGlobalFetch.mockResolvedValueOnce({
         ok: true,
         blob: () => Promise.resolve(new Blob(['x'])),
@@ -186,6 +187,7 @@ describe('useReports', () => {
       expect(url).toBe('http://localhost:8056/api/reports/revenue/export?startDate=2025-03-01&endDate=2025-03-10&format=xlsx')
       expect(init).toEqual({ credentials: 'include' })
       expect(click).toHaveBeenCalledTimes(1)
+      expect(filename).toBe('營收.xlsx')
       click.mockRestore()
     })
 

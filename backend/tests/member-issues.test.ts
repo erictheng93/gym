@@ -437,12 +437,12 @@ describe('Member Issues Routes', () => {
     it("should not update another member's issue", async () => {
       const res = await memberRequest(`/api/member/issues/${otherIssueId}`, {
         method: 'PUT',
-        body: JSON.stringify({ title: 'Hijacked' }),
+        body: JSON.stringify({ content: 'Hijacked by another member' }),
       });
 
       expect(res.status).toBe(404);
       const [row] = await db.select().from(issueReports).where(eq(issueReports.id, otherIssueId));
-      expect(row.title).toBe('他館的問題回報');
+      expect(row.content).toBe('這是另一位會員提交的問題回報內容，用來驗證會員之間的資料隔離');
     });
 
     it('should not allow reporting an issue against a branch of another tenant', async () => {

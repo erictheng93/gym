@@ -13,6 +13,8 @@ test.describe('Member Body Measurements', () => {
 
   test.describe('Measurements List Page', () => {
     test.beforeEach(async ({ page }) => {
+      // The seed's measurement dates are fixed and the page asks only for the last 30 days
+      await page.clock.setFixedTime('2026-12-05T12:00:00+08:00')
       await goto(page, '/fitness/measurements')
     })
 

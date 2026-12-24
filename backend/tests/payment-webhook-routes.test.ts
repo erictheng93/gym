@@ -288,7 +288,7 @@ describe('Payment Webhook Routes', () => {
       expect(mockDbUpdate).not.toHaveBeenCalled();
     });
 
-    it('payment_intent.succeeded 應該返回 200', async () => {
+    it('payment_intent.succeeded 應該返回 200 且不寫入資料', async () => {
       mockVerifyStripe.mockReturnValue(true);
 
       const event = {
@@ -303,9 +303,10 @@ describe('Payment Webhook Routes', () => {
       });
 
       expect(res.status).toBe(200);
+      expect(mockTransaction).not.toHaveBeenCalled();
     });
 
-    it('payment_intent.payment_failed 應該返回 200', async () => {
+    it('payment_intent.payment_failed 應該返回 200 且不寫入資料', async () => {
       mockVerifyStripe.mockReturnValue(true);
 
       const event = {
@@ -320,9 +321,10 @@ describe('Payment Webhook Routes', () => {
       });
 
       expect(res.status).toBe(200);
+      expect(mockTransaction).not.toHaveBeenCalled();
     });
 
-    it('未知事件類型應該返回 200', async () => {
+    it('未知事件類型應該返回 200 且不寫入資料', async () => {
       mockVerifyStripe.mockReturnValue(true);
 
       const event = { type: 'some.unknown.event', data: { object: {} } };
@@ -334,6 +336,7 @@ describe('Payment Webhook Routes', () => {
       });
 
       expect(res.status).toBe(200);
+      expect(mockTransaction).not.toHaveBeenCalled();
     });
 
     it('無效 JSON 應該返回 500', async () => {
@@ -433,7 +436,10 @@ describe('Payment Webhook Routes', () => {
       expect(res.status).toBe(200);
       const text = await res.text();
       expect(text).toBe('1|OK');
-      expect(mockUpdate).toHaveBeenCalled();
+      expect(mockUpdateSet).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'COMPLETED', receiptNo: '2024010112345' }),
+      );
+      expect(mockUpdateSet).toHaveBeenLastCalledWith({ status: 'ACTIVE' });
     });
 
     it('form-urlencoded 格式應該正確解析', async () => {
@@ -458,7 +464,10 @@ describe('Payment Webhook Routes', () => {
       expect(res.status).toBe(200);
       const text = await res.text();
       expect(text).toBe('1|OK');
-      expect(mockUpdate).toHaveBeenCalled();
+      expect(mockUpdateSet).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'COMPLETED', receiptNo: '2024010112345' }),
+      );
+      expect(mockUpdateSet).toHaveBeenLastCalledWith({ status: 'ACTIVE' });
     });
 
     it('RtnCode != 1 應該記錄失敗但仍返回 1|OK', async () => {
@@ -786,6 +795,8 @@ describe('Payment Webhook Routes', () => {
         { method: 'POST' },
       );
 
+      // LINE Pay captured, so the refusal is the amount check and not an earlier guard
+      expect(mockConfirmLinePay).toHaveBeenCalledWith(TX_ID, 5000);
       expect(mockUpdate).not.toHaveBeenCalled();
     });
 
@@ -908,6 +919,7 @@ describe('Payment Webhook Routes', () => {
       });
 
       expect(res.status).toBe(200);
+      expect(mockTransaction).not.toHaveBeenCalled();
     });
 
     it('未知事件類型應該返回 200', async () => {
@@ -921,6 +933,7 @@ describe('Payment Webhook Routes', () => {
       });
 
       expect(res.status).toBe(200);
+      expect(mockTransaction).not.toHaveBeenCalled();
     });
 
     it('無效 JSON 應該返回 500', async () => {

@@ -53,10 +53,12 @@ vi.stubGlobal('onUnmounted', vi.fn())
 
 // Now import the composable after mocks are set up
 import { useCharts } from './useCharts'
-import { Chart } from 'chart.js'
+import { Chart, CategoryScale, LinearScale, PointElement, LineElement, BarElement, Tooltip, Filler } from 'chart.js'
 
 // Get the mocked Chart constructor and helper methods
 const MockChart = vi.mocked(Chart) as any
+// register() runs on import, before beforeEach clears the mock
+const registered = MockChart.register.mock.calls.flat()
 const getMockUpdate = () => MockChart._mockUpdate as ReturnType<typeof vi.fn>
 const getMockDestroy = () => MockChart._mockDestroy as ReturnType<typeof vi.fn>
 
@@ -99,29 +101,11 @@ describe('useCharts', () => {
   // 基本功能測試
   // ============================================
   describe('Basic Functionality', () => {
-    it('應該返回所有必要的屬性和方法', () => {
-      const charts = useCharts()
-
-      // State
-      expect(charts.charts).toBeDefined()
-      expect(charts.colors).toBeDefined()
-      expect(charts.colorPalette).toBeDefined()
-
-      // Chart creation
-      expect(charts.createLineChart).toBeDefined()
-      expect(charts.createBarChart).toBeDefined()
-      expect(charts.createDoughnutChart).toBeDefined()
-
-      // Chart management
-      expect(charts.destroyChart).toBeDefined()
-      expect(charts.destroyAllCharts).toBeDefined()
-      expect(charts.updateChartData).toBeDefined()
-      expect(charts.debouncedUpdateChart).toBeDefined()
-
-      // Utilities
-      expect(charts.formatNumber).toBeDefined()
-      expect(charts.formatCurrency).toBeDefined()
-      expect(charts.getHeatmapColor).toBeDefined()
+    // RevenueChart.vue imports this module for the registration and only adds the controllers
+    it('registers the chart.js parts RevenueChart relies on', () => {
+      expect(registered).toEqual(expect.arrayContaining([
+        CategoryScale, LinearScale, PointElement, LineElement, BarElement, Tooltip, Filler
+      ]))
     })
 
     it('應該包含預設的顏色配置', () => {
@@ -603,6 +587,7 @@ describe('useCharts', () => {
 
         destroyAllCharts()
 
+        expect(getMockDestroy()).toHaveBeenCalledTimes(2)
         expect(charts.size).toBe(0)
       })
     })
@@ -701,8 +686,9 @@ describe('useCharts', () => {
         // Complete the debounce
         vi.advanceTimersByTime(150)
 
-        // Should only update once
+        // Should only update once, with the latest data
         expect(getMockUpdate()).toHaveBeenCalledTimes(1)
+        expect(chart?.data.labels).toEqual(['C'])
       })
 
       it('應該支持自定義延遲', () => {
@@ -790,16 +776,13 @@ describe('useCharts', () => {
       it('應該返回最小值的顏色', () => {
         const { getHeatmapColor } = useCharts()
 
-        const result = getHeatmapColor(0, 100)
-        expect(result).toContain('rgba')
+        expect(getHeatmapColor(0, 100)).toBe('rgba(0, 122, 255, 0.1)')
       })
 
       it('應該返回最大值的顏色', () => {
         const { getHeatmapColor } = useCharts()
 
-        const result = getHeatmapColor(100, 100)
-        expect(result).toContain('rgba')
-        expect(result).toContain('1)') // Full opacity
+        expect(getHeatmapColor(100, 100)).toBe('rgba(0, 122, 255, 1)')
       })
 
       it('應該處理 max=0 的情況', () => {
@@ -812,9 +795,7 @@ describe('useCharts', () => {
       it('應該限制比率不超過 1', () => {
         const { getHeatmapColor } = useCharts()
 
-        const result = getHeatmapColor(200, 100)
-        expect(result).toContain('rgba')
-        expect(result).toContain('1)') // Should be capped at max
+        expect(getHeatmapColor(200, 100)).toBe('rgba(0, 122, 255, 1)')
       })
 
       it('應該根據比率返回漸變顏色', () => {
@@ -829,7 +810,7 @@ describe('useCharts', () => {
         expect(high).toBe('rgba(0, 122, 255, 0.75)')
       })
 
-      it('應該支持自定義顏色比例', () => {
+      it('max 為 0 時返回自訂色階的 min', () => {
         const { getHeatmapColor } = useCharts()
 
         const customScale = {
@@ -865,62 +846,6 @@ describe('useCharts', () => {
 
       expect(getMockDestroy()).toHaveBeenCalled()
       expect(charts.size).toBe(0)
-    })
-  })
-
-  // ============================================
-  // Edge Cases 測試
-  // ============================================
-  describe('Edge Cases', () => {
-    it('應該處理空數據集', () => {
-      const { createLineChart } = useCharts()
-      const canvas = createMockCanvas()
-
-      const result = createLineChart(canvas, 'empty-chart', {
-        labels: [],
-        datasets: []
-      })
-
-      expect(result).not.toBeNull()
-    })
-
-    it('應該處理大量數據點', () => {
-      const { createLineChart } = useCharts()
-      const canvas = createMockCanvas()
-
-      const labels = Array(1000).fill(0).map((_, i) => `Point ${i}`)
-      const data = Array(1000).fill(0).map(() => Math.random() * 100)
-
-      const result = createLineChart(canvas, 'large-chart', {
-        labels,
-        datasets: [{ label: 'Large Dataset', data }]
-      })
-
-      expect(result).not.toBeNull()
-    })
-
-    it('應該處理特殊字符在標籤中', () => {
-      const { createLineChart } = useCharts()
-      const canvas = createMockCanvas()
-
-      const result = createLineChart(canvas, 'special-chart', {
-        labels: ['台北總店', '台中店', 'New York'],
-        datasets: [{ label: '營收 (NT$)', data: [100, 200, 150] }]
-      })
-
-      expect(result).not.toBeNull()
-    })
-
-    it('應該處理負數數據', () => {
-      const { createBarChart } = useCharts()
-      const canvas = createMockCanvas()
-
-      const result = createBarChart(canvas, 'negative-chart', {
-        labels: ['Q1', 'Q2', 'Q3'],
-        datasets: [{ label: 'Profit', data: [100, -50, 75] }]
-      })
-
-      expect(result).not.toBeNull()
     })
   })
 })

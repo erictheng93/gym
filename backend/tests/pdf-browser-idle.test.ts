@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const launched: Array<{ close: ReturnType<typeof vi.fn>; connected: boolean }> = [];
+const launched: Array<{ close: ReturnType<typeof vi.fn>; newPage: ReturnType<typeof vi.fn>; connected: boolean }> = [];
 vi.mock('puppeteer-core', () => ({
   default: {
     launch: vi.fn(async () => {
@@ -35,6 +35,23 @@ describe('PDF browser lifetime', () => {
 
     await generatePdfFromHtml('<p>3</p>');
     expect(launched).toHaveLength(2);
+  });
+
+  it('renders with scripts off and aborts every request except inline PNGs', async () => {
+    await generatePdfFromHtml('<p>1</p>');
+    const page = await vi.mocked(launched[0]!.newPage).mock.results[0]!.value;
+    expect(page.setJavaScriptEnabled).toHaveBeenCalledWith(false);
+    expect(page.setRequestInterception).toHaveBeenCalledWith(true);
+    const handle = page.on.mock.calls.find(([event]: [string]) => event === 'request')![1];
+    const request = (url: string) => ({ url: () => url, abort: vi.fn(), continue: vi.fn() });
+    const remote = request('http://169.254.169.254/latest/meta-data');
+    const image = request('data:image/png;base64,AA==');
+    handle(remote);
+    handle(image);
+    expect(remote.abort).toHaveBeenCalledOnce();
+    expect(remote.continue).not.toHaveBeenCalled();
+    expect(image.continue).toHaveBeenCalledOnce();
+    expect(page.close).toHaveBeenCalledOnce();
   });
 
   it('does not render on a browser that is closing', async () => {

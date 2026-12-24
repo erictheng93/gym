@@ -34,10 +34,8 @@ test.describe('Library Page', () => {
     }
   })
 
-  test('should show materials grid or empty state', async ({ page }) => {
-    await expect(
-      page.locator('a[href^="/library/"]:not([href="/library/new"])').first().or(page.getByText('沒有找到教學資源')),
-    ).toBeVisible()
+  test('should show the seeded teaching materials', async ({ page }) => {
+    await expect(page.getByRole('link', { name: /槓鈴背蹲舉/ })).toBeVisible()
   })
 
   test('should mark the type segment active when clicked', async ({ page }) => {

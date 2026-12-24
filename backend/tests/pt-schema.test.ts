@@ -1,19 +1,12 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
-import { db, coachAvailability, coachTimeOff, ptSessions } from '../src/db/index.js';
+import { eq } from 'drizzle-orm';
+import { db, ptSessions } from '../src/db/index.js';
 import { createTestFixtures, cleanupTestFixtures, TEST_TENANT_ID, TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID } from './helpers.js';
 
 beforeAll(createTestFixtures);
 afterAll(async () => {
   await db.delete(ptSessions).where(eq(ptSessions.contractId, TEST_CONTRACT_ID));
   await cleanupTestFixtures();
-});
-
-it('creates all three training tables', async () => {
-  for (const table of [coachAvailability, coachTimeOff, ptSessions]) {
-    expect(table).toBeDefined();
-    await db.select({ exists: sql`1` }).from(table).limit(1);
-  }
 });
 
 it('only reserves the coach start time while a session is booked', async () => {

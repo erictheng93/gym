@@ -8,9 +8,6 @@ import {
   generateRecoveryToken,
   verifyRecoveryToken,
   getRecoveryTokenHash,
-  generatePasswordResetToken,
-  verifyPasswordResetToken,
-  getTokenHash,
 } from '../src/services/member-jwt.js';
 
 /** Build an HS256 JWT signed with the given secret. */
@@ -216,12 +213,6 @@ describe('Member JWT Service', () => {
       expect(result1.token).not.toBe(result2.token);
       expect(result1.hash).not.toBe(result2.hash);
     });
-
-    it('backward compatibility: generatePasswordResetToken works as alias', () => {
-      const { token, hash } = generatePasswordResetToken('member-001');
-      expect(typeof token).toBe('string');
-      expect(typeof hash).toBe('string');
-    });
   });
 
   describe('verifyRecoveryToken', () => {
@@ -262,13 +253,6 @@ describe('Member JWT Service', () => {
       const result = verifyRecoveryToken(tampered);
       expect(result).toBeNull();
     });
-
-    it('backward compatibility: verifyPasswordResetToken works as alias', () => {
-      const { token } = generateRecoveryToken('member-001');
-      const result = verifyPasswordResetToken(token);
-      expect(result).not.toBeNull();
-      expect(result!.memberId).toBe('member-001');
-    });
   });
 
   describe('getRecoveryTokenHash', () => {
@@ -296,10 +280,6 @@ describe('Member JWT Service', () => {
     it('should return a 64-character hex string', () => {
       const hash = getRecoveryTokenHash('any-value');
       expect(hash).toMatch(/^[0-9a-f]{64}$/);
-    });
-
-    it('backward compatibility: getTokenHash works as alias', () => {
-      expect(getTokenHash('test-jti')).toBe(getRecoveryTokenHash('test-jti'));
     });
   });
 });

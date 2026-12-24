@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { and, eq, like } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, tenants, branches, auditLogs, users } from '../src/db/index.js';
+import { db, tenants, branches, auditLogs, users, members, contracts } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
   TEST_TENANT_ID, TEST_EMPLOYEE_ID,
-  TEST_USER_ID,
+  TEST_USER_ID, TEST_BRANCH_ID, TEST_BRANCH_B_ID, TEST_MEMBER_B_ID,
 } from './helpers.js';
 
 const call = (path: string, method: string, token?: string, body?: unknown) =>
@@ -44,7 +44,7 @@ describe('Admin Tenants Routes', () => {
   });
 
   it('rejects unauthenticated requests', async () => {
-    for (const [p, m] of [['', 'GET'], ['', 'POST'], [`/${TEST_TENANT_ID}`, 'PATCH'], [`/${TEST_TENANT_ID}/status`, 'PATCH']]) {
+    for (const [p, m] of [['', 'GET'], ['', 'POST'], [`/${TEST_TENANT_ID}`, 'PATCH'], [`/${TEST_TENANT_ID}/status`, 'PATCH'], [`/${TEST_TENANT_ID}`, 'GET']]) {
       expect((await call(p!, m!)).status).toBe(401);
     }
   });
@@ -53,6 +53,7 @@ describe('Admin Tenants Routes', () => {
     await db.update(users).set({ role: 'admin', tenantId: TEST_TENANT_ID, employeeId: TEST_EMPLOYEE_ID }).where(eq(users.id, TEST_USER_ID));
     try {
       expect((await call('', 'GET', adminToken)).status).toBe(403);
+      expect((await call(`/${TEST_TENANT_ID}`, 'GET', adminToken)).status).toBe(403);
       expect((await call('', 'POST', adminToken, newTenant('at-nope'))).status).toBe(403);
       expect((await call(`/${TEST_TENANT_ID}`, 'PATCH', adminToken, { name: 'x' })).status).toBe(403);
       expect((await call(`/${TEST_TENANT_ID}/status`, 'PATCH', adminToken, { status: 'active' })).status).toBe(403);
@@ -111,10 +112,19 @@ describe('Admin Tenants Routes', () => {
     const res = await call(`/${TEST_TENANT_ID}`, 'GET', superToken);
     expect(res.status).toBe(200);
     const { data } = (await res.json()) as any;
-    expect(data.branches.length).toBeGreaterThan(0);
-    expect(data.branches[0]).toHaveProperty('memberCount');
-    expect(data.activeContracts).toBeGreaterThanOrEqual(1);
-    expect(Array.isArray(data.recentActivity)).toBe(true);
+    // the other gym's rows exist (fixtures) and must not be counted or listed
+    const ids = (rows: { id: string }[]) => rows.map(r => r.id);
+    expect(ids(data.branches)).toContain(TEST_BRANCH_ID);
+    expect(ids(data.branches)).not.toContain(TEST_BRANCH_B_ID);
+    expect(data.usage).toEqual({
+      members: await db.$count(members, eq(members.tenantId, TEST_TENANT_ID)),
+      employees: 1,
+      branches: await db.$count(branches, eq(branches.tenantId, TEST_TENANT_ID)),
+    });
+    expect(data.activeContracts).toBe(await db.$count(contracts, and(eq(contracts.tenantId, TEST_TENANT_ID), eq(contracts.status, 'ACTIVE'))));
+    expect(data.activeContracts).toBeGreaterThan(0);
+    expect(ids(data.recentActivity).length).toBeGreaterThan(0);
+    expect(ids(data.recentActivity)).not.toContain(TEST_MEMBER_B_ID);
     expect((await call(`/${missing}`, 'GET', superToken)).status).toBe(404);
   });
 });

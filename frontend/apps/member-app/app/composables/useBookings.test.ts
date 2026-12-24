@@ -4,26 +4,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Mock ../utils/apiHelpers module
-vi.mock('../utils/apiHelpers', () => ({
-  extractErrorMessage: (error: unknown, fallback: string) => {
-    if (!error) return fallback
-    // Handle Error instance
-    if (error instanceof Error) {
-      return error.message || fallback
-    }
-    if (typeof error === 'object' && error !== null) {
-      const err = error as Record<string, unknown>
-      if ('data' in err && typeof err.data === 'object' && err.data !== null) {
-        const data = err.data as Record<string, unknown>
-        if ('message' in data) return String(data.message)
-      }
-      if ('message' in err) return String(err.message)
-    }
-    return fallback
-  },
-}))
-
 // Create mock state storage
 const stateStore = new Map<string, { value: unknown }>()
 
@@ -290,7 +270,8 @@ describe('useBookings', () => {
     it('should extract error message on failure', async () => {
       mockMember.value = { id: 'member-1', full_name: 'Test Member' }
       mockFetch.mockRejectedValue({
-        data: { message: '此課程已額滿' },
+        statusCode: 409,
+        data: { success: false, error: '此課程已額滿', code: 'SESSION_FULL' },
       })
 
       const { bookSession } = useBookings()
@@ -321,9 +302,10 @@ describe('useBookings', () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         'http://localhost:8056/api/member/bookings/booking-1',
-        expect.objectContaining({
+        {
           method: 'DELETE',
-        })
+          headers: { 'X-Member-Token': 'test-token', 'Idempotency-Key': expect.any(String) },
+        }
       )
     })
 
@@ -354,14 +336,29 @@ describe('useBookings', () => {
 
     it('should extract error message on failure', async () => {
       mockFetch.mockRejectedValue({
-        data: { message: '已超過取消時限' },
+        statusCode: 400,
+        data: { success: false, error: '已超過取消時限' },
       })
-      mockOfflineSync.queueCancelBooking.mockRejectedValueOnce(new Error('Queue failed'))
+
+      const { cancelBooking, myBookings } = useBookings()
+      myBookings.value = [{ id: 'booking-1', session_id: 's', member_id: 'member-1', booking_status: 'CONFIRMED', booked_at: '' }]
+      const result = await cancelBooking('booking-1')
+
+      expect(result).toEqual({ success: false, message: '已超過取消時限' })
+      // a refusal from the server is final: nothing is queued and the booking stays
+      expect(mockOfflineSync.queueCancelBooking).not.toHaveBeenCalled()
+      expect(myBookings.value[0]!.booking_status).toBe('CONFIRMED')
+    })
+
+    it('queues a cancellation that failed on the network under the same idempotency key', async () => {
+      mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
 
       const { cancelBooking } = useBookings()
       const result = await cancelBooking('booking-1')
 
-      expect(result).toEqual({ success: false, message: '已超過取消時限' })
+      expect(result.success).toBe(true)
+      expect(mockOfflineSync.queueCancelBooking).toHaveBeenCalledWith(
+        'booking-1', mockFetch.mock.calls[0]![1].headers['Idempotency-Key'])
     })
   })
 
@@ -442,24 +439,27 @@ describe('useBookings', () => {
       expect(canCancel(cancelledBooking)).toBe(false)
     })
 
-    it('should return true if more than 2 hours before session', () => {
+    it('closes cancellation at the notice window before the Taiwan start time', () => {
       const { canCancel } = useBookings()
-
-      // Use a far future date to avoid timezone issues
-      const futureDate = '2099-12-31'
-      const futureTime = '23:59'
-
       const booking: Booking = {
         id: '1',
         session_id: 's1',
         member_id: 'm1',
         booking_status: 'CONFIRMED',
         booked_at: '2025-01-01',
-        session_date: futureDate,
-        start_time: futureTime,
+        session_date: '2026-12-02',
+        start_time: '10:00',
+        cancel_before_hours: 24,
       }
+      const deadline = Date.parse('2026-12-01T10:00:00+08:00')
 
-      expect(canCancel(booking)).toBe(true)
+      expect(canCancel(booking, deadline)).toBe(true)
+      expect(canCancel(booking, deadline + 1)).toBe(false)
+      // a waitlist place can always be given up
+      expect(canCancel({ ...booking, booking_status: 'WAITLISTED' }, deadline + 1)).toBe(true)
+      // a PT lesson with no notice period still cannot be cancelled once it has started
+      const pt: Booking = { ...booking, kind: 'pt', cancel_before_hours: 0 }
+      expect(canCancel(pt, Date.parse('2026-12-02T10:00:00+08:00') + 1)).toBe(false)
     })
 
     it('allows confirmed and waitlisted cancellations less than 2 hours before the session', () => {

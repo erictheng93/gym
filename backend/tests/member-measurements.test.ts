@@ -226,7 +226,12 @@ describe('Member Measurements Routes', () => {
 
   describe('GET /api/member/measurements/latest', () => {
     it('should return latest measurement', async () => {
+      await db.delete(bodyMeasurements).where(eq(bodyMeasurements.memberId, TEST_MEMBER_ID));
       const measurementId = await createIsolatedMeasurement();
+      // Recorded afterwards but measured earlier: not the latest
+      const [older] = await db.insert(bodyMeasurements).values({
+        memberId: TEST_MEMBER_ID, date: addDays(localToday(), -10), weight: 99, source: 'MANUAL',
+      }).returning({ id: bodyMeasurements.id });
       try {
         const res = await memberRequest('/api/member/measurements/latest');
 
@@ -234,10 +239,9 @@ describe('Member Measurements Routes', () => {
         const data = await res.json();
         expect(data.success).toBe(true);
         expect(data.data).toHaveProperty('measurement');
-        expect(data.data.measurement).not.toBeNull();
-        expect(data.data.measurement).toHaveProperty('weight');
+        expect(data.data.measurement).toMatchObject({ id: measurementId, weight: 75.5 });
       } finally {
-        await db.delete(bodyMeasurements).where(eq(bodyMeasurements.id, measurementId));
+        await db.delete(bodyMeasurements).where(inArray(bodyMeasurements.id, [measurementId, older.id]));
       }
     });
   });
@@ -247,6 +251,18 @@ describe('Member Measurements Routes', () => {
   // ---------------------------------------------------------------------------
 
   describe('GET /api/member/measurements/progress', () => {
+    let rows: { id: string }[] = [];
+    beforeAll(async () => {
+      const at = (age: number, weight: number, bodyFat: number) =>
+        ({ memberId: TEST_MEMBER_ID, date: addDays(localToday(), -age), weight, bodyFat, source: 'MANUAL' as const });
+      await db.delete(bodyMeasurements).where(eq(bodyMeasurements.memberId, TEST_MEMBER_ID));
+      rows = await db.insert(bodyMeasurements).values([at(60, 82, 25), at(20, 80, 24), at(1, 78, 23)])
+        .returning({ id: bodyMeasurements.id });
+    });
+    afterAll(async () => {
+      await db.delete(bodyMeasurements).where(inArray(bodyMeasurements.id, rows.map(r => r.id)));
+    });
+
     it('should return progress data for weight', async () => {
 
       const res = await memberRequest('/api/member/measurements/progress?metric=weight');
@@ -254,10 +270,8 @@ describe('Member Measurements Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('metric');
-      expect(data.data.metric).toBe('weight');
-      expect(data.data).toHaveProperty('dataPoints');
-      expect(data.data).toHaveProperty('trend');
+      expect(data.data).toMatchObject({ metric: 'weight', trend: 'down', change: -4 });
+      expect(data.data.dataPoints.map((p: { value: number }) => p.value)).toEqual([82, 80, 78]);
     });
 
     it('should support period parameter', async () => {
@@ -268,6 +282,7 @@ describe('Member Measurements Routes', () => {
       const data = await res.json();
       expect(data.success).toBe(true);
       expect(data.data.period).toBe(30);
+      expect(data.data.dataPoints.map((p: { value: number }) => p.value)).toEqual([24, 23]);
     });
 
     it('should reject invalid metric', async () => {
@@ -293,6 +308,7 @@ describe('Member Measurements Routes', () => {
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
+        expect(await db.select().from(bodyMeasurements).where(eq(bodyMeasurements.id, measurementId))).toEqual([]);
       } finally {
         await db.delete(bodyMeasurements).where(eq(bodyMeasurements.id, measurementId));
       }
@@ -365,6 +381,14 @@ describe('Member Measurements Routes', () => {
 
       expect(mine.data.measurement?.id).not.toBe(otherMeasurementId);
       expect(theirs.data.measurement.id).toBe(otherMeasurementId);
+    });
+
+    it("should not chart another member's measurements", async () => {
+      const mine = await (await memberRequest('/api/member/measurements/progress?metric=weight')).json();
+      const theirs = await (await otherMemberRequest('/api/member/measurements/progress?metric=weight')).json();
+
+      expect(mine.data.dataPoints.map((p: { value: number }) => p.value)).not.toContain(123.4);
+      expect(theirs.data.dataPoints.map((p: { value: number }) => p.value)).toEqual([123.4]);
     });
 
     it("should not delete another member's measurement", async () => {

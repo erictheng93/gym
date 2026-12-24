@@ -170,6 +170,7 @@ describe('branches/[branchId]/edit.vue', () => {
   it('locks type and status for a manager and leaves them out of the PATCH; no archive / delete buttons', async () => {
     actor.value = { role: 'manager' }
     const edit = await mountPage(BranchEdit)
+    expect(edit.findAll('.segmented button')).toHaveLength(4)
     expect(edit.findAll('.segmented button').every(b => b.attributes('disabled') !== undefined)).toBe(true)
     await submit(edit)
     expect(mockUpdateBranch.mock.calls[0]![1]).not.toHaveProperty('status')

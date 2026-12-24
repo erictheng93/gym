@@ -124,6 +124,7 @@ vi.stubGlobal('useMemberAuth', () => ({
 const mockIsOnline = { value: true }
 const mockGetCache = vi.fn().mockResolvedValue(null)
 const mockSetCache = vi.fn().mockResolvedValue(undefined)
+const mockGetPendingRequests = vi.fn()
 const mockQueueCreateWorkout = vi.fn().mockResolvedValue('queue-id-1')
 const mockQueueUpdateWorkout = vi.fn().mockResolvedValue('queue-id-2')
 const mockQueueDeleteWorkout = vi.fn().mockResolvedValue('queue-id-3')
@@ -132,7 +133,7 @@ vi.stubGlobal('useOfflineSync', () => ({
   isOnline: mockIsOnline,
   getCache: mockGetCache,
   setCache: mockSetCache,
-  getPendingRequests: vi.fn().mockResolvedValue([]),
+  getPendingRequests: mockGetPendingRequests,
   queueCreateWorkout: mockQueueCreateWorkout,
   queueUpdateWorkout: mockQueueUpdateWorkout,
   queueDeleteWorkout: mockQueueDeleteWorkout,
@@ -144,6 +145,8 @@ import { useWorkouts } from './useWorkouts'
 describe('useWorkouts', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockFetch.mockReset()
+    mockGetPendingRequests.mockResolvedValue([])
     stateStore.clear()
     cookieStore.clear()
     mockMemberRef.value = mockMember
@@ -152,40 +155,6 @@ describe('useWorkouts', () => {
     mockQueueCreateWorkout.mockResolvedValue('queue-id-1')
     mockQueueUpdateWorkout.mockResolvedValue('queue-id-2')
     mockQueueDeleteWorkout.mockResolvedValue('queue-id-3')
-  })
-
-  describe('initialization', () => {
-    it('should initialize with default state', () => {
-      const w = useWorkouts()
-
-      expect(w.workouts).toBeDefined()
-      expect(w.totalWorkouts).toBeDefined()
-      expect(w.stats).toBeDefined()
-      expect(w.dailyData).toBeDefined()
-      expect(w.isLoading).toBeDefined()
-      expect(w.isOfflineData).toBeDefined()
-    })
-
-    it('should expose all required methods', () => {
-      const w = useWorkouts()
-
-      expect(typeof w.fetchWorkouts).toBe('function')
-      expect(typeof w.getWorkout).toBe('function')
-      expect(typeof w.fetchStats).toBe('function')
-      expect(typeof w.createWorkout).toBe('function')
-      expect(typeof w.updateWorkout).toBe('function')
-      expect(typeof w.deleteWorkout).toBe('function')
-      expect(typeof w.formatDate).toBe('function')
-      expect(typeof w.formatDuration).toBe('function')
-      expect(typeof w.formatCalories).toBe('function')
-    })
-
-    it('should expose computed properties', () => {
-      const w = useWorkouts()
-
-      expect(w.recentWorkouts).toBeDefined()
-      expect(w.hasWorkoutToday).toBeDefined()
-    })
   })
 
   describe('fetchWorkouts', () => {
@@ -249,8 +218,9 @@ describe('useWorkouts', () => {
       const { fetchWorkouts } = useWorkouts()
       await fetchWorkouts()
 
+      // member id in the key: another account on this device must not read it
       expect(mockSetCache).toHaveBeenCalledWith(
-        expect.any(String),
+        'member:workouts:member-1:{}',
         [mockWorkout],
         5 * 60 * 1000
       )
@@ -298,6 +268,22 @@ describe('useWorkouts', () => {
       const result = await fetchWorkouts()
 
       expect(result).toEqual([])
+    })
+
+    it('shows unsent creates, edits and deletes over the server list', async () => {
+      mockFetch.mockResolvedValueOnce({ success: true, data: page([api(mockWorkout), api(mockWorkout2)]) })
+      mockGetPendingRequests.mockResolvedValue([
+        { id: 'q1', type: 'workout', method: 'POST', body: { date: '2024-01-12', duration: 20 } },
+        { id: 'q2', type: 'workout', method: 'PUT', optimisticId: 'workout-1', body: { duration: 99 } },
+        { id: 'q3', type: 'workout', method: 'DELETE', optimisticId: 'workout-2' },
+        { id: 'q4', type: 'booking', method: 'DELETE', optimisticId: 'workout-1' },
+      ])
+
+      const w = useWorkouts()
+      await w.fetchWorkouts()
+
+      expect(w.workouts.value.map(x => [x.id, x.duration])).toEqual([['workout-1', 99], ['pending-q1', 20]])
+      expect(w.totalWorkouts.value).toBe(2)
     })
 
     it('should set loading state during fetch', async () => {
@@ -499,8 +485,8 @@ describe('useWorkouts', () => {
       const { createWorkout } = useWorkouts()
       const result = await createWorkout({ duration: 60 })
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: 'Server error' })
+      expect(mockQueueCreateWorkout).toHaveBeenCalled()
     })
 
     it('should queue workout when offline', async () => {
@@ -575,8 +561,8 @@ describe('useWorkouts', () => {
       const { updateWorkout } = useWorkouts()
       const result = await updateWorkout('workout-1', { duration: 90 })
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: 'Update failed' })
+      expect(mockQueueUpdateWorkout).toHaveBeenCalled()
     })
 
     it('should queue update when offline', async () => {
@@ -606,7 +592,7 @@ describe('useWorkouts', () => {
       expect(result.success).toBe(true)
       expect(result.message).toBe('網路異常，已排入待同步')
       expect(workouts.value[0]!.duration).toBe(90)
-      expect(mockQueueUpdateWorkout).toHaveBeenCalled()
+      expect(mockQueueUpdateWorkout).toHaveBeenCalledWith('workout-1', { duration: 90 })
     })
   })
 
@@ -655,8 +641,8 @@ describe('useWorkouts', () => {
       const { deleteWorkout } = useWorkouts()
       const result = await deleteWorkout('workout-1')
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: 'Delete failed' })
+      expect(mockQueueDeleteWorkout).toHaveBeenCalled()
     })
 
     it('should queue delete when offline', async () => {
@@ -690,7 +676,26 @@ describe('useWorkouts', () => {
       expect(result.message).toBe('網路異常，已排入待同步')
       expect(workouts.value).toHaveLength(0)
       expect(totalWorkouts.value).toBe(0)
-      expect(mockQueueDeleteWorkout).toHaveBeenCalled()
+      expect(mockQueueDeleteWorkout).toHaveBeenCalledWith('workout-1')
+    })
+  })
+
+  describe('rejected by the server', () => {
+    it('reports a 4xx instead of queueing a write that can never succeed', async () => {
+      mockFetch.mockRejectedValue(Object.assign(new Error('bad'), { statusCode: 400, data: { error: '日期格式錯誤' } }))
+      stateStore.set('member_workouts', { value: [{ ...mockWorkout }] })
+      const w = useWorkouts()
+
+      for (const result of [
+        await w.createWorkout({ duration: 60 }),
+        await w.updateWorkout('workout-1', { duration: 90 }),
+        await w.deleteWorkout('workout-1'),
+      ]) expect(result).toEqual({ success: false, message: '日期格式錯誤' })
+
+      expect(mockQueueCreateWorkout).not.toHaveBeenCalled()
+      expect(mockQueueUpdateWorkout).not.toHaveBeenCalled()
+      expect(mockQueueDeleteWorkout).not.toHaveBeenCalled()
+      expect(w.workouts.value).toEqual([mockWorkout])
     })
   })
 

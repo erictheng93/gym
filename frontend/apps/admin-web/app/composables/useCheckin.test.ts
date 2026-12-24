@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { mockFetchInstance, mockHandleError } from '@test/setup'
-import { useCheckin, pickActiveContract } from './useCheckin'
+import { useCheckin } from './useCheckin'
 import { createCheckInSchema } from '../../../../../backend/src/api-contracts/admin-writes'
 
 // =============================================================================
-// Fixtures in the exact wire format of backend/src/routes/check-ins.ts and
-// GET /api/members/:id/contracts (backend/src/routes/members.ts)
+// Fixtures in the exact wire format of backend/src/routes/check-ins.ts
 // =============================================================================
 
 const MEMBER_ID = 'a1b2c3d4-0000-4000-8000-000000000001'
@@ -32,25 +31,6 @@ const created = (contract: Record<string, unknown>) => ({
 })
 
 const countContract = { id: 'c-1', contractNo: 'C2026000001', planName: '十堂課', planType: 'COUNT_BASED', remainingCounts: 4, countDeducted: true }
-
-/** GET /api/members/:id/contracts row: the full contract with { id, name, planType } plan */
-const memberContract = (over: Record<string, unknown>) => ({
-  id: 'c-1',
-  contractNo: 'C2026000001',
-  memberId: MEMBER_ID,
-  planId: 'p-1',
-  branchId: BRANCH_ID,
-  status: 'ACTIVE',
-  startDate: '2026-11-01',
-  endDate: '2027-11-01',
-  originalEndDate: '2027-11-01',
-  remainingCounts: null,
-  totalAmount: '30000.00',
-  paidAmount: '30000.00',
-  paymentStatus: 'PAID',
-  plan: { id: 'p-1', name: '年卡', planType: 'TIME_BASED' },
-  ...over
-})
 
 const api = mockFetchInstance.apiFetch
 
@@ -124,56 +104,6 @@ describe('useCheckin', () => {
       expect(await lookupMemberByCode('m000001')).toEqual(row)
       expect(await lookupMemberByCode('M0000')).toBeNull()
       expect(await lookupMembers('  ')).toEqual([])
-    })
-  })
-
-  describe('getMemberContractEligibility', () => {
-    it('reads this member’s contracts from /members/:id/contracts (not the tenant-wide list)', async () => {
-      api.mockResolvedValueOnce({ success: true, data: [memberContract({})] })
-      const { getMemberContractEligibility } = useCheckin()
-
-      const { contract } = await getMemberContractEligibility(MEMBER_ID)
-
-      expect(api).toHaveBeenCalledWith(`/members/${MEMBER_ID}/contracts`)
-      expect(contract).toMatchObject({ id: 'c-1', contractNo: 'C2026000001', plan: { planType: 'TIME_BASED' }, exhausted: false })
-    })
-
-    it('reports the paused contract when there is no active in-date contract', async () => {
-      api.mockResolvedValueOnce({
-        success: true,
-        data: [
-          memberContract({ id: 'paused', status: 'PAUSED' }),
-          memberContract({ id: 'expired', endDate: '2026-11-25' }),
-          memberContract({ id: 'future', startDate: '2026-12-01' })
-        ]
-      })
-      const { getMemberContractEligibility } = useCheckin()
-
-      expect(await getMemberContractEligibility(MEMBER_ID)).toEqual({ contract: null, reason: 'paused' })
-    })
-  })
-
-  describe('pickActiveContract', () => {
-    it('picks the latest-ending ACTIVE contract, like the backend', () => {
-      const rows = [
-        memberContract({ id: 'short', endDate: '2026-12-31' }),
-        memberContract({ id: 'long', endDate: '2027-06-30' })
-      ]
-      expect(pickActiveContract(rows as never, '2026-11-26')?.id).toBe('long')
-    })
-
-    it('prefers a usable contract over a later-ending exhausted pack', () => {
-      const rows = [
-        memberContract({ id: 'empty-pack', endDate: '2027-12-31', remainingCounts: 0, plan: { id: 'p-2', name: '十堂課', planType: 'COUNT_BASED' } }),
-        memberContract({ id: 'yearly', endDate: '2026-12-31' }),
-        memberContract({ id: 'pack', endDate: '2027-01-31', remainingCounts: 2, plan: { id: 'p-2', name: '十堂課', planType: 'COUNT_BASED' } })
-      ]
-      expect(pickActiveContract(rows as never, '2026-11-26')).toMatchObject({ id: 'pack', exhausted: false })
-    })
-
-    it('flags a COUNT_BASED contract with no sessions left', () => {
-      const rows = [memberContract({ remainingCounts: 0, plan: { id: 'p-2', name: '十堂課', planType: 'COUNT_BASED' } })]
-      expect(pickActiveContract(rows as never, '2026-11-26')).toMatchObject({ exhausted: true, remainingCounts: 0 })
     })
   })
 
@@ -257,7 +187,10 @@ describe('useCheckin', () => {
 
     await fetchTodayCheckins(BRANCH_ID, true)
 
-    expect(api).toHaveBeenCalledWith('/check-ins', { params: expect.objectContaining({ branchId: BRANCH_ID, limit: 50 }) })
+    // the local day, not all of history
+    expect(api).toHaveBeenCalledWith('/check-ins', {
+      params: { startDate: new Date(2026, 10, 26).toISOString(), endDate: new Date(2026, 10, 27).toISOString(), limit: 50, branchId: BRANCH_ID }
+    })
     expect(todayCheckins.value).toEqual([{ id: 'ci-9', member, time: '2026-11-26T01:00:00.000Z', branchId: BRANCH_ID }])
     expect(todayCount.value).toBe(17)
   })

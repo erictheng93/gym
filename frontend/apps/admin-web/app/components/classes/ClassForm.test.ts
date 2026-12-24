@@ -68,6 +68,7 @@ describe('ClassForm category', () => {
     await wrapper.find('form').trigger('submit')
 
     const input = wrapper.emitted('submit')?.[0]?.[0]
+    expect(input).toHaveProperty('name', '新課程')
     expect(input).not.toHaveProperty('category')
   })
 })

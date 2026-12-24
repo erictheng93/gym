@@ -55,10 +55,8 @@ describe('Branches API', () => {
       expect(data.data.map((b: { id: string }) => b.id)).not.toContain(TEST_BRANCH_B_ID);
 
       // Each branch should have stats
-      const branch = data.data[0];
-      expect(branch).toHaveProperty('stats');
-      expect(branch.stats).toHaveProperty('employeeCount');
-      expect(branch.stats).toHaveProperty('memberCount');
+      const branch = data.data.find((b: { id: string }) => b.id === TEST_BRANCH_ID);
+      expect(branch.stats).toEqual({ employeeCount: 1, memberCount: 1 });
     });
   });
 
@@ -218,6 +216,7 @@ describe('Branches API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect((await db.select().from(branches).where(eq(branches.id, branchId)))[0].status).toBe('archived');
     });
 
     it('should prevent deleting HEADQUARTER branch', async () => {
@@ -228,8 +227,8 @@ describe('Branches API', () => {
 
       expect(response.status).toBe(400);
 
-      const data = await response.json();
-      expect(data.success).toBe(false);
+      expect((await response.json()).error).toBe('無法刪除總店');
+      expect((await db.select().from(branches).where(eq(branches.id, TEST_BRANCH_ID)))[0].status).toBe('published');
     });
 
     it('should prevent deleting branch with employees', async () => {
@@ -267,8 +266,8 @@ describe('Branches API', () => {
 
       expect(deleteRes.status).toBe(400);
 
-      const deleteData = await deleteRes.json();
-      expect(deleteData.success).toBe(false);
+      expect((await deleteRes.json()).error).toBe('此分店仍有員工，請先轉移員工');
+      expect((await db.select().from(branches).where(eq(branches.id, branchWithStaffId)))[0].status).toBe('published');
     });
 
     it('should return 404 for non-existent branch', async () => {
@@ -282,18 +281,6 @@ describe('Branches API', () => {
   });
 
   describe('Tenant Isolation', () => {
-    it('should not change another tenant branch when PATCH is rejected', async () => {
-      await authRequest(`/api/branches/${TEST_BRANCH_B_ID}`, {
-        method: 'PATCH',
-        token: authToken,
-        body: JSON.stringify({ name: 'Hijacked' }),
-      });
-
-      const [row] = await db.select().from(branches).where(eq(branches.id, TEST_BRANCH_B_ID));
-      expect(row.name).not.toBe('Hijacked');
-      expect(row.status).not.toBe('archived');
-    });
-
     it('should return 404 when getting a branch from another tenant', async () => {
       const response = await authRequest(`/api/branches/${TEST_BRANCH_B_ID}`, {
         method: 'GET',
@@ -311,6 +298,8 @@ describe('Branches API', () => {
       });
 
       expect(response.status).toBe(404);
+      const [row] = await db.select().from(branches).where(eq(branches.id, TEST_BRANCH_B_ID));
+      expect(row.name).toBe('Other Branch');
     });
 
     it('should return 404 when deleting a branch from another tenant', async () => {

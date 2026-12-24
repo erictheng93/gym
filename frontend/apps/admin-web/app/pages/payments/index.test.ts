@@ -11,7 +11,8 @@ vi.stubGlobal('watch', watch)
 vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('onBeforeUnmount', onBeforeUnmount)
 vi.stubGlobal('definePageMeta', vi.fn())
-vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
+const actor = ref({ role: 'manager' })
+vi.stubGlobal('useAuth', () => ({ user: actor }))
 
 // One row per record status, in the GET /api/payments wire format
 const base: ApiPayment = {
@@ -100,6 +101,7 @@ async function mountPage() {
 describe('payments/index.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    actor.value = { role: 'manager' }
     payments.value = rows
     totalCount.value = rows.length
     mockFetchPayments.mockResolvedValue(undefined)
@@ -113,7 +115,7 @@ describe('payments/index.vue', () => {
     expect(wrapper.find('[data-testid="stat-income"]').text()).toBe('NT$52000')
     expect(wrapper.find('[data-testid="stat-refund"]').text()).toBe('NT$2000')
     expect(wrapper.find('[data-testid="stat-net"]').text()).toBe('NT$50000')
-    expect(wrapper.text()).toContain('7')
+    expect(wrapper.get('.pnet__row strong').text()).toMatch(/^7 /)
   })
 
   it('shows each payment status with its design-system color', async () => {
@@ -164,6 +166,13 @@ describe('payments/index.vue', () => {
     await wrapper.find('[data-testid="export-payments"]').trigger('click')
 
     expect(mockExport).toHaveBeenCalledWith({ branchId: undefined, startDate: undefined, endDate: undefined })
+  })
+
+  it('offers no export to front-desk staff', async () => {
+    actor.value = { role: 'staff' }
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="filter-status"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="export-payments"]').exists()).toBe(false)
   })
 
   it('keeps the totals of the latest filter when an older response arrives last', async () => {

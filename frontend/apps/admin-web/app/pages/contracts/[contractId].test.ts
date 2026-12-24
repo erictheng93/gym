@@ -293,12 +293,14 @@ describe('contracts/[contractId].vue', () => {
     await wrapper.find('.signature-action').trigger('click')
     const modal = () => modalWith(wrapper, PAGES.CONTRACTS.SIGN_INSTRUCTION)
     expect(modal().find('[data-testid="save-signature"]').attributes('disabled')).toBeDefined()
-    for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
+    const [memberPad, representativePad] = wrapper.findAllComponents(SignaturePadStub)
+    memberPad!.vm.$emit('update:modelValue', SIGNATURE)
+    representativePad!.vm.$emit('update:modelValue', `${SIGNATURE}-rep`)
     await flushPromises()
     await modal().find('[data-testid="save-signature"]').trigger('click')
     await flushPromises()
 
-    expect(contractsApi.signContract).toHaveBeenCalledWith(CONTRACT_ID, SIGNATURE, SIGNATURE)
+    expect(contractsApi.signContract).toHaveBeenCalledWith(CONTRACT_ID, SIGNATURE, `${SIGNATURE}-rep`)
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_SIGNED)
     expect(contractsApi.getContract).toHaveBeenCalledTimes(2) // reloaded
   })
@@ -316,7 +318,7 @@ describe('contracts/[contractId].vue', () => {
     expect(button.attributes('title')).toBe(PAGES.CONTRACTS.PAY_BEFORE_TRANSFER)
   })
 
-  it('refuses to pause from a future date', async () => {
+  it('refuses to pause from a future date, and pauses with the chosen range otherwise', async () => {
     const wrapper = await mountPage()
     await headerButton(wrapper, PAGES.CONTRACTS.PAUSE_CONTRACT)!.trigger('click')
     const [start, end] = wrapper.findAll('.modal-content input[type="date"]')
@@ -325,6 +327,11 @@ describe('contracts/[contractId].vue', () => {
     expect(confirm().attributes('disabled')).toBeUndefined()
     await start!.setValue(dateFromToday(1))
     expect(confirm().attributes('disabled')).toBeDefined()
+
+    await start!.setValue(dateFromToday(0))
+    await confirm().trigger('click')
+    await flushPromises()
+    expect(contractsApi.pauseContract).toHaveBeenCalledWith(CONTRACT_ID, { startDate: dateFromToday(0), endDate: dateFromToday(10), reason: undefined })
   })
 
   describe('coupon', () => {
@@ -448,6 +455,18 @@ describe('contracts/[contractId].vue', () => {
       expect(contractsApi.cancelContract).toHaveBeenCalledWith(CONTRACT_ID, { reason: undefined, refund: null })
       expect(toast.success).not.toHaveBeenCalled()
       expect(contractsApi.getContract).toHaveBeenCalledTimes(1)
+    })
+
+    it('lets front-desk staff terminate but not refund', async () => {
+      authUser.value = { role: 'staff' }
+      contractsApi.cancelContract.mockResolvedValue({ contract: { status: 'CANCELLED' }, refund: null })
+      const wrapper = await mountPage()
+      const modal = await openTerminate(wrapper)
+
+      expect(modal.find('input[type="number"]').exists()).toBe(false)
+      await modal.find('button.btn-danger').trigger('click')
+      await flushPromises()
+      expect(contractsApi.cancelContract).toHaveBeenCalledWith(CONTRACT_ID, { reason: undefined, refund: null })
     })
 
     it('blocks a refund above the money received', async () => {

@@ -60,6 +60,13 @@ const mockGoalAbandoned = {
   updated_at: '2024-02-01T00:00:00Z',
 }
 
+// Backend goal payload (backend/src/routes/member-goals.ts): camelCase, wrapped in data.goal
+const api = ({ member_id: _memberId, goal_type, target_value, current_value, start_date, target_date, created_at, updated_at, ...g }: typeof mockGoalInProgress) => ({
+  success: true,
+  data: { goal: { ...g, goalType: goal_type, targetValue: target_value, currentValue: current_value,
+    startDate: start_date, targetDate: target_date, createdAt: created_at, updatedAt: updated_at } },
+})
+
 // Mock Nuxt composables
 vi.stubGlobal('useRuntimeConfig', () => ({
   public: {
@@ -134,24 +141,6 @@ describe('useGoals', () => {
       expect(g.goals.value).toEqual([])
     })
 
-    it('should expose all required methods', () => {
-      const g = useGoals()
-
-      expect(typeof g.fetchGoals).toBe('function')
-      expect(typeof g.getGoal).toBe('function')
-      expect(typeof g.createGoal).toBe('function')
-      expect(typeof g.updateGoal).toBe('function')
-      expect(typeof g.deleteGoal).toBe('function')
-      expect(typeof g.calculateProgress).toBe('function')
-    })
-
-    it('should expose computed properties', () => {
-      const g = useGoals()
-
-      expect(g.activeGoals).toBeDefined()
-      expect(g.achievedGoals).toBeDefined()
-      expect(g.abandonedGoals).toBeDefined()
-    })
   })
 
   describe('fetchGoals', () => {
@@ -294,12 +283,12 @@ describe('useGoals', () => {
     })
 
     it('should fetch a single goal', async () => {
-      mockFetch.mockResolvedValueOnce({ success: true, data: mockGoalInProgress })
+      mockFetch.mockResolvedValueOnce(api(mockGoalInProgress))
 
       const { getGoal } = useGoals()
       const result = await getGoal('goal-1')
 
-      expect(result).toEqual(mockGoalInProgress)
+      expect(result).toMatchObject({ id: 'goal-1', goal_type: 'WEIGHT_LOSS', start_date: '2024-01-01', target_value: mockGoalInProgress.target_value })
       expect(mockFetch).toHaveBeenCalledWith(
         'http://localhost:8056/api/member/goals/goal-1',
         { headers: { 'X-Member-Token': 'test-token' } }
@@ -339,11 +328,7 @@ describe('useGoals', () => {
     })
 
     it('should create goal successfully', async () => {
-      mockFetch.mockResolvedValueOnce({
-        success: true,
-        message: 'Created',
-        data: mockGoalInProgress,
-      })
+      mockFetch.mockResolvedValueOnce({ ...api(mockGoalInProgress), message: '目標已建立' })
 
       const { createGoal, goals } = useGoals()
       const targetDate = '2027-03-31'
@@ -356,8 +341,8 @@ describe('useGoals', () => {
       })
 
       expect(result.success).toBe(true)
-      expect(result.data).toEqual(mockGoalInProgress)
-      expect(goals.value[0]).toEqual(mockGoalInProgress)
+      expect(result.data).toMatchObject({ id: 'goal-1', goal_type: 'WEIGHT_LOSS', created_at: '2024-01-01T00:00:00Z' })
+      expect(goals.value[0]).toEqual(result.data)
       expect(mockFetch).toHaveBeenCalledWith(
         'http://localhost:8056/api/member/goals',
         expect.objectContaining({
@@ -384,7 +369,7 @@ describe('useGoals', () => {
     })
 
     it('should handle create error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Server error'))
+      mockFetch.mockRejectedValueOnce({ statusCode: 404, data: { success: false, error: '目標不存在' } })
 
       const { createGoal } = useGoals()
       const result = await createGoal({
@@ -392,8 +377,7 @@ describe('useGoals', () => {
         target_value: { value: 70 },
       })
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: '目標不存在' })
     })
   })
 
@@ -409,11 +393,7 @@ describe('useGoals', () => {
 
     it('should update goal and local state', async () => {
       const updatedGoal = { ...mockGoalInProgress, status: 'ACHIEVED' as const }
-      mockFetch.mockResolvedValueOnce({
-        success: true,
-        message: 'Updated',
-        data: updatedGoal,
-      })
+      mockFetch.mockResolvedValueOnce({ ...api(updatedGoal as never), message: '目標已更新' })
 
       stateStore.set('member_goals', { value: [mockGoalInProgress] })
 
@@ -437,13 +417,12 @@ describe('useGoals', () => {
     })
 
     it('should handle update error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Update failed'))
+      mockFetch.mockRejectedValueOnce({ statusCode: 404, data: { success: false, error: '目標不存在' } })
 
       const { updateGoal } = useGoals()
       const result = await updateGoal('goal-1', { status: 'ACHIEVED' })
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: '目標不存在' })
     })
   })
 
@@ -484,13 +463,12 @@ describe('useGoals', () => {
     })
 
     it('should handle delete error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Delete failed'))
+      mockFetch.mockRejectedValueOnce({ statusCode: 404, data: { success: false, error: '目標不存在' } })
 
       const { deleteGoal } = useGoals()
       const result = await deleteGoal('goal-1')
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: '目標不存在' })
     })
   })
 

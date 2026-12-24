@@ -147,7 +147,7 @@ describe('plans/new.vue', () => {
     await submit(wrapper)
 
     expect(mockCreatePlan).not.toHaveBeenCalled()
-    expect(errorTexts(wrapper).length).toBeGreaterThan(0)
+    expect(errorTexts(wrapper)).toContain(VALIDATION.DURATION_POSITIVE)
   })
 
   it('stays on the page without a success toast when createPlan fails', async () => {

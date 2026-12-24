@@ -54,6 +54,9 @@ describe('EmailChangeCard.vue', () => {
     const wrapper = mountCard()
     await reachVerifyStep(wrapper, 'not-an-email')
     expect(wrapper.text()).toContain('請輸入有效的 Email')
+    const input = wrapper.get('input[type="email"]')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#' + input.attributes('aria-describedby')).text()).toContain('請輸入有效的 Email')
 
     await reachVerifyStep(wrapper, 'OLD@example.com')
     expect(wrapper.text()).toContain('這是您目前的 Email')

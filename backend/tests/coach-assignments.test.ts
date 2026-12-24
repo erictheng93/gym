@@ -4,7 +4,8 @@ import { db, users, branches, members, employees, coachMemberAssignments, ptSess
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { authRequest, coachRequest, createCoachTestFixtures, cleanupCoachTestFixtures, getAuthToken, getCoachToken,
   TEST_TENANT_ID, TEST_BRANCH_ID, TEST_USER_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_ID,
-  TEST_COACH_EMPLOYEE_ID, TEST_COACH_JOB_TITLE_ID } from './helpers.js';
+  TEST_COACH_EMPLOYEE_ID, TEST_COACH_JOB_TITLE_ID,
+  TEST_TENANT_B_ID, TEST_MEMBER_B_ID, TEST_EMPLOYEE_B_ID } from './helpers.js';
 
 const OTHER_BRANCH_ID = '00000000-0000-4000-8000-0000000000c1';
 const OTHER_MEMBER_ID = '00000000-0000-4000-8000-0000000000c2';
@@ -86,6 +87,20 @@ it('unassigns without deleting the row and reassigns the same pair on that row',
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ id: row!.id, unassignedAt: null, role: 'SECONDARY' });
   expect(await coachStudents()).toContain(TEST_MEMBER_ID);
+});
+
+it("cannot end another gym's assignment, through either gym's member", async () => {
+  const [foreign] = await db.insert(coachMemberAssignments)
+    .values({ coachId: TEST_EMPLOYEE_B_ID, memberId: TEST_MEMBER_B_ID, role: 'PRIMARY', tenantId: TEST_TENANT_B_ID }).returning();
+  try {
+    for (const memberId of [TEST_MEMBER_B_ID, TEST_MEMBER_ID]) {
+      expect((await request(`${path(memberId)}/${foreign!.id}`, 'DELETE')).status).toBe(404);
+    }
+    const [row] = await db.select().from(coachMemberAssignments).where(eq(coachMemberAssignments.id, foreign!.id));
+    expect(row!.unassignedAt).toBeNull();
+  } finally {
+    await db.delete(coachMemberAssignments).where(eq(coachMemberAssignments.id, foreign!.id));
+  }
 });
 
 it('rejects employees who are not active coaches of this gym', async () => {

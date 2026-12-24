@@ -77,6 +77,8 @@ describe('usePerformance', () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('權限不足'))
 
       const { fetchReviews, reviews, totalCount, isLoading } = usePerformance()
+      reviews.value = [makeReview()]
+      totalCount.value = 1
       await fetchReviews({ period: 'x-fail' })
 
       expect(reviews.value).toEqual([])
@@ -104,6 +106,7 @@ describe('usePerformance', () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('找不到績效考核記錄'))
 
       const { fetchReview, currentReview } = usePerformance()
+      currentReview.value = makeReview()
       await fetchReview('missing')
 
       expect(currentReview.value).toBeNull()
@@ -205,6 +208,7 @@ describe('usePerformance', () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('權限不足'))
 
       const { fetchKPITemplates, kpiTemplates } = usePerformance()
+      kpiTemplates.value = [template]
       await fetchKPITemplates()
 
       expect(kpiTemplates.value).toEqual([])
@@ -244,7 +248,7 @@ describe('usePerformance', () => {
       top_performers: [{ id: 'e1', full_name: '張三', score: 95 }]
     }
 
-    it('只送 period（後端沒有分店篩選）', async () => {
+    it('只送 period', async () => {
       mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: dashboard })
 
       const { fetchTeamDashboard } = usePerformance()

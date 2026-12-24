@@ -32,11 +32,11 @@ test.describe('Coach Login Flow', () => {
   })
 
   test('should show error for invalid credentials', async ({ page }) => {
-    await page.locator('#identifier').fill('invalid@example.com')
+    await page.locator('#identifier').fill(`invalid-${Date.now()}@example.com`) // fresh: repeated failures lock the address
     await page.locator('#password').fill('wrongpassword')
     await page.getByRole('button', { name: '登入系統' }).click()
 
-    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByRole('alert')).toContainText('帳號或密碼錯誤')
     await expect(page).toHaveURL(/\/login/)
   })
 

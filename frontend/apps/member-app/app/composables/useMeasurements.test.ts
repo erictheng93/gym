@@ -159,18 +159,6 @@ describe('useMeasurements', () => {
       expect(m.stats.value).toBeNull()
     })
 
-    it('should expose all required methods', () => {
-      const m = useMeasurements()
-
-      expect(typeof m.fetchMeasurements).toBe('function')
-      expect(typeof m.fetchLatestMeasurement).toBe('function')
-      expect(typeof m.fetchStats).toBe('function')
-      expect(typeof m.createMeasurement).toBe('function')
-      expect(typeof m.deleteMeasurement).toBe('function')
-      expect(typeof m.formatDate).toBe('function')
-      expect(typeof m.getTrendIcon).toBe('function')
-      expect(typeof m.getTrendColor).toBe('function')
-    })
   })
 
   describe('fetchMeasurements', () => {
@@ -503,13 +491,15 @@ describe('useMeasurements', () => {
     })
 
     it('should handle delete error', async () => {
-      mockFetch.mockRejectedValueOnce(Object.assign(new Error('Delete failed'), { status: 400 }))
+      mockFetch.mockRejectedValueOnce(Object.assign(new Error('Delete failed'), { status: 400, data: { success: false, error: '記錄不存在' } }))
+      stateStore.set('member_measurements', { value: [mockMeasurement1] })
 
-      const { deleteMeasurement } = useMeasurements()
+      const { deleteMeasurement, measurements } = useMeasurements()
       const result = await deleteMeasurement('meas-1')
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: '記錄不存在' })
+      expect(mockQueueRequest).not.toHaveBeenCalled()
+      expect(measurements.value).toHaveLength(1)
     })
   })
 
@@ -575,11 +565,8 @@ describe('useMeasurements', () => {
   describe('formatDate', () => {
     it('should format date in zh-TW locale', () => {
       const { formatDate } = useMeasurements()
-      const result = formatDate('2024-01-15')
-
-      // Should contain year, month, day in some format
-      expect(result).toBeTruthy()
-      expect(typeof result).toBe('string')
+      expect(formatDate('2024-01-15')).toBe('2024年1月15日')
+      expect(formatDate('not-a-date')).toBe('—')
     })
   })
 })

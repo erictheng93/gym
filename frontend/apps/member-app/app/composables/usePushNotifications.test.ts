@@ -78,52 +78,21 @@ import { usePushNotifications } from './usePushNotifications'
 describe('usePushNotifications', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockFetch.mockReset()
     stateStore.clear()
     cookieStore.clear()
     mockIsAuthenticated.value = true
     mockPushManager.getSubscription.mockResolvedValue(null)
   })
 
-  describe('initialization', () => {
-    it('should initialize with default state', () => {
-      const push = usePushNotifications()
+  it('should have default preferences', () => {
+    const { preferences } = usePushNotifications()
 
-      expect(push.isSupported).toBeDefined()
-      expect(push.isSubscribed).toBeDefined()
-      expect(push.permission).toBeDefined()
-      expect(push.subscription).toBeDefined()
-      expect(push.preferences).toBeDefined()
-      expect(push.isLoading).toBeDefined()
-    })
-
-    it('should have default preferences', () => {
-      const { preferences } = usePushNotifications()
-
-      expect(preferences.value).toEqual({
-        notify_booking_reminder: true,
-        notify_contract_expiry: true,
-        notify_class_cancelled: true,
-        notify_promotions: true,
-      })
-    })
-
-    it('should expose computed properties', () => {
-      const push = usePushNotifications()
-
-      expect(push.canSubscribe).toBeDefined()
-      expect(push.isDenied).toBeDefined()
-      expect(push.needsPermission).toBeDefined()
-    })
-
-    it('should expose all required methods', () => {
-      const push = usePushNotifications()
-
-      expect(typeof push.checkSupport).toBe('function')
-      expect(typeof push.requestPermission).toBe('function')
-      expect(typeof push.subscribe).toBe('function')
-      expect(typeof push.unsubscribe).toBe('function')
-      expect(typeof push.updatePreferences).toBe('function')
-      expect(typeof push.checkSubscription).toBe('function')
+    expect(preferences.value).toEqual({
+      notify_booking_reminder: true,
+      notify_contract_expiry: true,
+      notify_class_cancelled: true,
+      notify_promotions: true,
     })
   })
 
@@ -134,10 +103,19 @@ describe('usePushNotifications', () => {
       Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve({ pushManager: mockPushManager }) } })
       mockFetch.mockResolvedValueOnce({ success: true, data: { publicKey: 'AQID' } })
         .mockResolvedValueOnce({ success: true })
-      const { subscribe } = usePushNotifications()
+      const { subscribe, isSubscribed } = usePushNotifications()
       expect(await subscribe()).toBe(true)
+      expect(isSubscribed.value).toBe(true)
       expect(mockPushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: new Uint8Array([1, 2, 3]) })
-      expect(mockFetch).toHaveBeenLastCalledWith(expect.stringContaining('/push/subscribe'), expect.objectContaining({ method: 'POST' }))
+      expect(mockFetch).toHaveBeenLastCalledWith('http://localhost:8056/api/member/push/subscribe', {
+        method: 'POST',
+        headers: { 'X-Member-Token': 'test-token' },
+        body: {
+          endpoint: mockPushSubscription.endpoint,
+          keys: { p256dh: 'AAAAAAAAAAA=', auth: 'AAAAAAAAAAA=' },
+          userAgent: navigator.userAgent,
+        },
+      })
     })
 
     it('identifies a missing server configuration and an invalid subscription', async () => {
@@ -153,37 +131,22 @@ describe('usePushNotifications', () => {
         .mockRejectedValueOnce({ data: { error: '請提供有效的推播端點' } })
       expect(await push.subscribe()).toBe(false)
       expect(push.errorMessage.value).toBe('請提供有效的推播端點')
+      expect(push.isSubscribed.value).toBe(false)
+      expect(push.isLoading.value).toBe(false)
     })
 
-    it('should return false when not supported', async () => {
-      stateStore.set('push_supported', { value: false })
+    it.each([
+      ['not supported', false, true, '此瀏覽器不支援推播通知。'],
+      ['not authenticated', true, false, '請先登入再開啟推播。'],
+    ])('should return false when %s', async (_name, supported, authenticated, message) => {
+      stateStore.set('push_supported', { value: supported })
+      mockIsAuthenticated.value = authenticated
 
-      const { subscribe } = usePushNotifications()
-      const result = await subscribe()
+      const { subscribe, errorMessage } = usePushNotifications()
 
-      expect(result).toBe(false)
-    })
-
-    it('should return false when not authenticated', async () => {
-      mockIsAuthenticated.value = false
-      stateStore.set('push_supported', { value: true })
-
-      const { subscribe } = usePushNotifications()
-      const result = await subscribe()
-
-      expect(result).toBe(false)
-    })
-
-    it('should reset loading state after subscribe completes', async () => {
-      stateStore.set('push_supported', { value: false })
-
-      const { subscribe, isLoading } = usePushNotifications()
-
-      // Subscribe will fail because not supported
-      await subscribe()
-
-      // Loading should be false after operation completes
-      expect(isLoading.value).toBe(false)
+      expect(await subscribe()).toBe(false)
+      expect(errorMessage.value).toBe(message)
+      expect(mockFetch).not.toHaveBeenCalled()
     })
   })
 
@@ -238,10 +201,31 @@ describe('usePushNotifications', () => {
 
       mockPushSubscription.unsubscribe.mockRejectedValueOnce(new Error('Failed'))
 
-      const { unsubscribe } = usePushNotifications()
+      const { unsubscribe, subscription, errorMessage } = usePushNotifications()
       const result = await unsubscribe()
 
       expect(result).toBe(false)
+      expect(subscription.value).toStrictEqual(mockPushSubscription)
+      expect(errorMessage.value).toContain('關閉推播失敗')
+    })
+  })
+
+  describe('checkSubscription', () => {
+    it('shows unsubscribed when the server does not hold this device for this member', async () => {
+      stateStore.set('push_supported', { value: true })
+      stateStore.set('push_subscribed', { value: true })
+      mockPushManager.getSubscription.mockResolvedValue(mockPushSubscription)
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve({ pushManager: mockPushManager }) } })
+      mockFetch.mockResolvedValueOnce({ active: false })
+
+      const { checkSubscription, isSubscribed, subscription } = usePushNotifications()
+      await checkSubscription()
+
+      expect(mockFetch).toHaveBeenCalledWith('http://localhost:8056/api/member/push/status', {
+        method: 'POST', headers: { 'X-Member-Token': 'test-token' }, body: { endpoint: mockPushSubscription.endpoint },
+      })
+      expect(isSubscribed.value).toBe(false)
+      expect(subscription.value).toBeNull()
     })
   })
 

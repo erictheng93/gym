@@ -38,6 +38,7 @@ export async function expectReadable(page: Page, paths: string[]) {
   for (const path of paths) {
     await goto(page, path)
     await page.waitForLoadState('networkidle')
+    await expect(page, 'redirected: the page under audit never rendered').toHaveURL(path)
     expect(await page.evaluate(audit), `low-contrast text on ${path}`).toEqual([])
   }
 }

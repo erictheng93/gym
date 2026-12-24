@@ -1,13 +1,18 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { eq } from 'drizzle-orm';
-import { db, classes } from '../src/db/index.js';
+import { eq, inArray } from 'drizzle-orm';
+import { db, branches, classes, classSchedules, classSessions } from '../src/db/index.js';
+import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   authRequest,
   getAuthToken,
   TEST_BRANCH_ID,
+  TEST_BRANCH_B_ID,
+  TEST_EMPLOYEE_B_ID,
   TEST_CLASS_ID,
+  TEST_SESSION_ID,
+  TEST_TENANT_ID,
 } from './helpers.js';
 
 describe('Classes API', () => {
@@ -46,16 +51,20 @@ describe('Classes API', () => {
     });
 
     it('should filter by branchId', async () => {
-      const response = await authRequest(`/api/classes?branchId=${TEST_BRANCH_ID}`, {
-        method: 'GET',
-        token: authToken,
-      });
-
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(data.data.every((c: { branchId: string }) => c.branchId === TEST_BRANCH_ID)).toBe(true);
+      const [other] = await db.insert(branches).values({ tenantId: TEST_TENANT_ID, code: 'CLS-2', name: 'Second' }).returning();
+      invalidateTenantBranchesCache(TEST_TENANT_ID);
+      const [elsewhere] = await db.insert(classes).values({ branchId: other.id, name: 'Second branch class', maxCapacity: 5 }).returning();
+      try {
+        const listed = async (query: string) =>
+          (await (await authRequest(`/api/classes${query}`, { token: authToken })).json()).data.map((c: { id: string }) => c.id);
+        expect(await listed('')).toEqual(expect.arrayContaining([TEST_CLASS_ID, elsewhere.id]));
+        expect(await listed(`?branchId=${other.id}`)).toEqual([elsewhere.id]);
+        expect(await listed(`?branchId=${TEST_BRANCH_B_ID}`)).toEqual([]);
+      } finally {
+        await db.delete(classes).where(eq(classes.id, elsewhere.id));
+        await db.delete(branches).where(eq(branches.id, other.id));
+        invalidateTenantBranchesCache(TEST_TENANT_ID);
+      }
     });
   });
 
@@ -123,11 +132,21 @@ describe('Classes API', () => {
         token: authToken,
         body: JSON.stringify({
           name: 'Bad Class',
-          branchId: '00000000-0000-4000-8000-999999999999',
+          branchId: TEST_BRANCH_B_ID,
         }),
       });
 
       expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('無效的分店');
+      expect(await db.select().from(classes).where(eq(classes.name, 'Bad Class'))).toHaveLength(0);
+    });
+
+    it('rejects an instructor of another tenant', async () => {
+      const response = await authRequest('/api/classes', { method: 'POST', token: authToken,
+        body: JSON.stringify({ name: 'Foreign coach', branchId: TEST_BRANCH_ID, instructorId: TEST_EMPLOYEE_B_ID }) });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('請選擇本店在職教練');
+      expect(await db.select().from(classes).where(eq(classes.name, 'Foreign coach'))).toHaveLength(0);
     });
 
     it('should validate required fields', async () => {
@@ -218,7 +237,11 @@ describe('Classes API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
+      expect(data.data.map((s: { id: string }) => s.id)).toContain(TEST_SESSION_ID);
+      for (const year of [2000, 2099]) {
+        const outside = await authRequest(`/api/classes/${TEST_CLASS_ID}/sessions?startDate=${year}-01-01&endDate=${year}-01-31`, { token: authToken });
+        expect((await outside.json()).data).toEqual([]);
+      }
     });
   });
 
@@ -248,20 +271,42 @@ describe('Classes API', () => {
       expect(data.data.dayOfWeek).toBe(1);
     });
 
-    it('should reject invalid classId', async () => {
-      const response = await authRequest('/api/classes/schedules', {
-        method: 'POST',
-        token: authToken,
-        body: JSON.stringify({
-          classId: '00000000-0000-4000-8000-999999999999',
-          branchId: TEST_BRANCH_ID,
-          dayOfWeek: 1,
-          startTime: '09:00',
-          endTime: '10:00',
-        }),
-      });
+  });
 
+  describe("another tenant's class", () => {
+    let classId: string, scheduleId: string, sessionId: string;
+    const slot = { dayOfWeek: 1, startTime: '09:00', endTime: '10:00' };
+    const write = (path: string, data: object, method = 'POST') =>
+      authRequest(path, { method, token: authToken, body: JSON.stringify(data) });
+
+    beforeAll(async () => {
+      const [course] = await db.insert(classes).values({ branchId: TEST_BRANCH_B_ID, name: 'Foreign class', maxCapacity: 5 }).returning();
+      classId = course.id;
+      const common = { classId, branchId: TEST_BRANCH_B_ID };
+      [{ id: scheduleId }] = await db.insert(classSchedules).values({ ...common, ...slot }).returning();
+      [{ id: sessionId }] = await db.insert(classSessions).values({ ...common, sessionDate: '2099-01-05',
+        startTime: '09:00', endTime: '10:00', maxCapacity: 5 }).returning();
+    });
+    afterAll(async () => {
+      await db.delete(classSessions).where(eq(classSessions.classId, classId));
+      await db.delete(classSchedules).where(inArray(classSchedules.classId, [classId]));
+      await db.delete(classes).where(eq(classes.id, classId));
+    });
+
+    it('cannot be scheduled from this tenant', async () => {
+      const response = await write('/api/classes/schedules', { classId, branchId: TEST_BRANCH_ID, ...slot });
       expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('無效的課程');
+      expect(await db.select().from(classSchedules).where(eq(classSchedules.classId, classId))).toHaveLength(1);
+    });
+
+    it('cannot have sessions generated, its schedule edited or a session cancelled', async () => {
+      expect((await write(`/api/classes/${classId}/sessions`, { weeks: 2 })).status).toBe(404);
+      expect((await write(`/api/classes/schedules/${scheduleId}`, { status: 'inactive' }, 'PATCH')).status).toBe(404);
+      expect((await write(`/api/classes/${classId}/sessions/${sessionId}`, { reason: '休館' }, 'PATCH')).status).toBe(404);
+      expect(await db.select().from(classSessions).where(eq(classSessions.classId, classId)))
+        .toEqual([expect.objectContaining({ id: sessionId, sessionStatus: 'SCHEDULED' })]);
+      expect((await db.select().from(classSchedules).where(eq(classSchedules.id, scheduleId)))[0].status).toBe('active');
     });
   });
 });

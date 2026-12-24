@@ -15,7 +15,7 @@ import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { authRequest, coachRequest, cleanupCoachTestFixtures, createCoachTestFixtures, getAuthToken, getCoachToken, memberAuthRequest,
   TEST_BRANCH_ID as branchId, TEST_CLASS_ID as classId, TEST_COACH_EMPLOYEE_ID as coachId, TEST_COACH_JOB_TITLE_ID, TEST_CONTRACT_ID as contractId,
-  TEST_COUNT_PLAN_ID, TEST_MEMBER_ID as memberId, TEST_PLAN_ID, TEST_TENANT_ID } from './helpers.js';
+  TEST_COUNT_PLAN_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_ID as memberId, TEST_PLAN_ID, TEST_TENANT_ID } from './helpers.js';
 
 const today = localToday();
 const future = addDays(today, 2);
@@ -69,8 +69,10 @@ beforeAll(async () => {
   const passwordHash = await hash('Manager123!');
   for (const [userId, employeeId, branch, email] of [[restrictedUser, restrictedEmployee, branchId, 'rb-restricted@gym.test'],
     [strangerUser, strangerEmployee, otherBranch, 'rb-stranger@gym.test']] as const) {
+    // The stranger holds every permission, so only the branch keeps them out.
+    const jobTitleId = userId === strangerUser ? TEST_JOB_TITLE_ID : restrictedTitle;
     await db.insert(users).values({ id: userId, email, passwordHash, role: 'manager', tenantId: TEST_TENANT_ID, isActive: true, emailVerified: true });
-    await db.insert(employees).values({ id: employeeId, fullName: email, employeeCode: userId.slice(0, 8), jobTitleId: restrictedTitle,
+    await db.insert(employees).values({ id: employeeId, fullName: email, employeeCode: userId.slice(-8), jobTitleId,
       branchId: branch, tenantId: TEST_TENANT_ID, userId, status: 'ACTIVE', employmentType: 'FULL_TIME', hireDate: today });
     await db.update(users).set({ employeeId }).where(eq(users.id, userId));
   }
@@ -135,7 +137,7 @@ const revert = (id: string, as = token) => authRequest(path(id) + '/revert', { t
 /** Preview explains and changes nothing, another branch cannot reach it, then the revert succeeds. */
 async function undo(id: string, effect: RegExp) {
   const before = await snapshot();
-  expect((await revert(id, stranger)).status).toBeGreaterThanOrEqual(400);
+  expect((await revert(id, stranger)).status).toBe(404);
   const preview = await detail(id);
   expect(preview, preview.reason).toMatchObject({ revertible: true, mode: 'flow' });
   expect(preview.effects.join('\n')).toMatch(effect);
@@ -253,18 +255,35 @@ it('refuses to restore a cancellation that today\'s booking rules would not allo
 });
 
 it('never exceeds capacity when a restore races another member for the last seat', async () => {
-  for (let round = 0; round < 3; round++) {
+  for (const restoreFirst of [true, false]) {
     await reset();
     const lesson = await session({ maxCapacity: 1 });
     const id = (await book(lesson.id)).body.data.id;
     const cancelled = await staff(`/api/bookings/${id}/cancel`, {});
-    const [restored, booked] = await Promise.all([revert(cancelled.id),
-      memberAuthRequest('/api/member/bookings', { token: otherMemberToken(), method: 'POST', body: JSON.stringify({ sessionId: lesson.id }) })]);
+    const restore = () => revert(cancelled.id);
+    const take = () => memberAuthRequest('/api/member/bookings', { token: otherMemberToken(), method: 'POST', body: JSON.stringify({ sessionId: lesson.id }) });
+    // Both queue behind the held session row in a fixed order, so each side wins once.
+    const running: (Response | Promise<Response>)[] = [];
+    await db.transaction(async tx => {
+      await tx.execute(sql`select 1 from class_sessions where id=${lesson.id} for update`);
+      for (const send of restoreFirst ? [restore, take] : [take, restore]) {
+        running.push(send());
+        await vi.waitFor(async () => {
+          const [row] = await db.execute<{ waiting: number }>(sql`select count(*)::int as waiting from pg_stat_activity
+            where datname=current_database() and cardinality(pg_blocking_pids(pid)) > 0`);
+          expect(row!.waiting).toBe(running.length);
+        }, { timeout: 5000 });
+      }
+    });
+    const [first, second] = await Promise.all(running);
+    const [restored, booked] = restoreFirst ? [first!, second!] : [second!, first!];
     expect(booked.status).toBe(201);
-    expect([200, 409]).toContain(restored.status);
+    expect(restored.status).toBe(restoreFirst ? 200 : 409);
+    if (!restoreFirst) expect((await restored.json()).error).toMatch(/額滿/);
     const rows = await db.select().from(bookings).where(eq(bookings.sessionId, lesson.id));
-    expect(rows.filter(row => row.bookingStatus === 'CONFIRMED')).toHaveLength(1);
-    expect((await getSession(lesson.id)).currentCount).toBe(1);
+    expect(Object.fromEntries(rows.map(row => [row.memberId, row.bookingStatus]))).toEqual(
+      { [memberId]: restoreFirst ? 'CONFIRMED' : 'CANCELLED', [other]: restoreFirst ? 'WAITLIST' : 'CONFIRMED' });
+    expect(await getSession(lesson.id)).toMatchObject({ currentCount: 1, waitlistCount: restoreFirst ? 1 : 0 });
   }
 });
 
@@ -528,7 +547,7 @@ it('reopens a cancelled session without restoring its bookings', async () => {
   await refuses(cancelled.id, /已有其他課程/);
   await db.delete(classSessions).where(eq(classSessions.id, clash.id));
   await setSession(lesson.id, { sessionDate: past });
-  await refuses(cancelled.id, /已過開課時間|資料已變更/);
+  await refuses(cancelled.id, /已過開課時間/);
   await setSession(lesson.id, { sessionDate: future });
 
   await undo(cancelled.id, /1 位會員不會自動恢復.*Test Member/);

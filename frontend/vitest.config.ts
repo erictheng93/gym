@@ -40,9 +40,18 @@ function appAliases(appRoot: string) {
   }
 }
 
+// Nuxt sets import.meta.client at build time (`define` does not reach import.meta under Vitest).
+// Falsy by default; a test opts into client-only branches with vi.stubGlobal('__TEST_CLIENT__', true).
+const importMetaClient = {
+  name: 'test-import-meta-client',
+  transform: (code: string) => code.includes('import.meta.client')
+    ? { code: code.replaceAll('import.meta.client', 'globalThis.__TEST_CLIENT__'), map: null }
+    : null,
+}
+
 function createProject(name: string, include: string[], alias: Record<string, string>) {
   return {
-    plugins: [vue()],
+    plugins: [vue(), importMetaClient],
     test: {
       name,
       globals: true,

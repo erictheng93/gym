@@ -43,6 +43,20 @@ describe('useFetch', () => {
     }
   })
 
+  it('keeps the session on a non-401 error (403)', async () => {
+    saveSession({ id: 'admin', email: 'admin@example.test', role: 'admin', employeeId: null, tenantId: null }, null)
+    mockFetch.mockResolvedValueOnce(Response.json({ error: '權限不足' }, { status: 403 }))
+    const previous = Reflect.get(globalThis, 'tryUseNuxtApp')
+    Object.assign(globalThis, { tryUseNuxtApp: () => ({ runWithContext: <T>(fn: () => T) => fn() }) })
+    try {
+      await expect(useFetch().apiFetch('/members')).rejects.toMatchObject({ status: 403 })
+      expect(loadSession()).not.toBeNull()
+      expect(mockReloadNuxtApp).not.toHaveBeenCalled()
+    } finally {
+      Object.assign(globalThis, { tryUseNuxtApp: previous })
+    }
+  })
+
   describe('apiFetch - 基本請求', () => {
     it('應該構建正確的 URL', async () => {
       mockFetch.mockResolvedValueOnce({
@@ -312,12 +326,13 @@ describe('useFetch', () => {
 
       const { readItems } = useFetch()
       await readItems('members', {
-        filter: { status: 'active', branch_id: undefined }
+        filter: { status: 'active', branch_id: undefined, plan_id: null }
       })
 
       const calledUrl = mockFetch.mock.calls[0]![0] as string
       expect(calledUrl).toContain('status=active')
       expect(calledUrl).not.toContain('branch_id')
+      expect(calledUrl).not.toContain('plan_id')
     })
 
     it('應該在沒有分頁資訊時返回空陣列和 total 0', async () => {

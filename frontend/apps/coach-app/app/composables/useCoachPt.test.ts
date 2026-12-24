@@ -24,3 +24,18 @@ it('fetches the attendance QR token for one session', async () => {
   expect(fetch).toHaveBeenCalledWith('/api/coach/pt/sessions/session/qr-token', expect.objectContaining({ headers: { 'X-Coach-Token': 'coach' } }))
   vi.unstubAllGlobals()
 })
+
+it('records attendance and cancellation against the chosen session', async () => {
+  const fetch = vi.fn().mockResolvedValue({ data: {} })
+  vi.stubGlobal('useSessionFetch', () => fetch)
+  vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: '' } }))
+  vi.stubGlobal('useCoachAuth', () => ({ getAuthHeader: () => ({ 'X-Coach-Token': 'coach' }) }))
+  const pt = useCoachPt()
+  await pt.attendance('s1', false)
+  await pt.cancel('s2', '學員請假')
+  expect(fetch.mock.calls).toEqual([
+    ['/api/coach/pt/sessions/s1/attendance', { method: 'POST', body: { attended: false }, headers: { 'X-Coach-Token': 'coach' } }],
+    ['/api/coach/pt/sessions/s2/cancel', { method: 'POST', body: { reason: '學員請假' }, headers: { 'X-Coach-Token': 'coach' } }],
+  ])
+  vi.unstubAllGlobals()
+})

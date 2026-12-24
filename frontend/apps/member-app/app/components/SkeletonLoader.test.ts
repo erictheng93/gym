@@ -12,7 +12,6 @@ describe('SkeletonLoader', () => {
     it('should render with default props', () => {
       const wrapper = mount(SkeletonLoader)
 
-      expect(wrapper.exists()).toBe(true)
       expect(wrapper.classes()).toContain('skeleton')
       expect(wrapper.classes()).toContain('skeleton--rectangular')
     })
@@ -47,14 +46,6 @@ describe('SkeletonLoader', () => {
       })
 
       expect(wrapper.classes()).toContain('skeleton--card')
-    })
-
-    it('should apply rectangular variant class by default', () => {
-      const wrapper = mount(SkeletonLoader, {
-        props: { variant: 'rectangular' },
-      })
-
-      expect(wrapper.classes()).toContain('skeleton--rectangular')
     })
   })
 

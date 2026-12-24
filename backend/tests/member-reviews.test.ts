@@ -386,6 +386,8 @@ describe('Member Reviews API', () => {
           body: JSON.stringify(body),
         });
         expect(response.status, JSON.stringify(body).slice(0, 80)).toBe(400);
+        // confirmedBookingId would answer 400 NOT_ATTENDED anyway
+        expect((await response.json()).code, JSON.stringify(body).slice(0, 80)).toBe('VALIDATION_ERROR');
       }
     });
   });
@@ -500,6 +502,16 @@ describe('Member Reviews API', () => {
       const authors = data.data.reviews.map((r: { author: string }) => r.author).sort();
       expect(authors).toEqual(['Test Member', '匿名會員'].sort());
       expect(JSON.stringify(data.data.reviews)).not.toContain('Other Member');
+    });
+
+    it('leaves out unpublished and private reviews, from the list and the stats', async () => {
+      for (const hidden of [{ status: 'hidden' }, { isPublic: false }] as const) {
+        await seedOwnReview({ rating: 5, comment: 'not for others', ...hidden });
+        const { data } = await (await review(`/api/member/reviews/class/${TEST_CLASS_ID}`, memberToken)).json();
+        expect(data.reviews.map((r: { comment: string }) => r.comment)).toEqual(['Other member review']);
+        expect(data.stats).toEqual({ averageRating: '2.0', totalReviews: 1 });
+        await db.delete(classReviews).where(eq(classReviews.memberId, TEST_MEMBER_ID));
+      }
     });
 
     it('should paginate the reviews', async () => {

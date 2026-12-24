@@ -62,3 +62,14 @@ it('shows front desk only the commission rate and saves only that', async () => 
   page.unmount()
   viewer.role = 'admin'
 })
+
+it('does not save the defaults over the tenant settings when loading failed', async () => {
+  apiFetch.mockReset().mockRejectedValueOnce(new Error('offline'))
+  const page = mount(SettingsPage)
+  await flushPromises()
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(apiFetch).toHaveBeenCalledTimes(1)
+  expect(page.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  page.unmount()
+})

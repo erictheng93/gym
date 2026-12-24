@@ -171,10 +171,9 @@ describe('useFocusTrap', () => {
       activate(mockElement)
       deactivate()
 
-      expect(document.removeEventListener).toHaveBeenCalledWith(
-        'keydown',
-        expect.any(Function)
-      )
+      // the very handler that was added, or it keeps trapping keys after close
+      const added = vi.mocked(document.addEventListener).mock.calls.find(([type]) => type === 'keydown')![1]
+      expect(document.removeEventListener).toHaveBeenCalledWith('keydown', added)
     })
 
     it('should restore focus to previously focused element', () => {
@@ -205,9 +204,9 @@ describe('useFocusTrap', () => {
     it('should do nothing if not active', () => {
       const { deactivate, isActive } = useFocusTrap()
 
-      // Should not throw
-      expect(() => deactivate()).not.toThrow()
+      deactivate()
       expect(isActive.value).toBe(false)
+      expect(document.removeEventListener).not.toHaveBeenCalled()
     })
   })
 
@@ -221,13 +220,17 @@ describe('useFocusTrap', () => {
       } as unknown as HTMLElement
 
       const onEscape = vi.fn()
-      activate(mockElement, { escapeDeactivates: true })
-      updateOptions({ onEscape })
-
-      // Merged: the new onEscape fires and the original escapeDeactivates still applies
+      activate(mockElement, { onEscape })
       const keydown = vi.mocked(document.addEventListener).mock.calls
         .find(([type]) => type === 'keydown')![1] as (e: unknown) => void
-      keydown({ key: 'Escape', preventDefault: vi.fn() })
+      const escape = () => keydown({ key: 'Escape', preventDefault: vi.fn() })
+
+      // Merged: each update keeps the onEscape given at activation
+      updateOptions({ escapeDeactivates: false })
+      escape()
+      expect(onEscape).not.toHaveBeenCalled()
+      updateOptions({ escapeDeactivates: true })
+      escape()
       expect(onEscape).toHaveBeenCalledTimes(1)
     })
   })

@@ -197,6 +197,9 @@ describe('Coach Teaching Materials API', () => {
         `/api/coach/teaching-materials?category=${encodeURIComponent('力量訓練')}`
       )).json();
       expect(byCategory.data).toHaveLength(1);
+      for (const query of [`category=${encodeURIComponent('有氧訓練')}`, `search=${encodeURIComponent('深蹲')}`]) {
+        expect((await (await makeCoachRequest(`/api/coach/teaching-materials?${query}`)).json()).data).toEqual([]);
+      }
 
       const wrongDifficulty = await (await makeCoachRequest('/api/coach/teaching-materials?difficulty=BEGINNER')).json();
       expect(wrongDifficulty.data).toEqual([]);

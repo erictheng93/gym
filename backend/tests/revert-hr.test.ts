@@ -156,7 +156,8 @@ it('refuses to reopen a punch followed by a later one, and to undo in an approve
   await refuses(again.operation, 409, /薪資單已核准/);
   await unslip();
   await slip(month, 'PAID');
-  await refuses(entered.operation, 409, /薪資單已核准|下班打卡/);
+  // Entry has a clock-out by now, which is refused before the payroll is looked at.
+  await refuses(entered.operation, 409, /下班打卡/);
 });
 
 it('restores a corrected and a deleted record, with their refusals', async () => {

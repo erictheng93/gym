@@ -422,20 +422,20 @@ describe('useShiftSchedules', () => {
     it('應該過濾掉已結束的指派', async () => {
       const mockEmployeeShifts: Partial<EmployeeShift>[] = [
         { id: 'es-1', effective_date: '2025-01-01', end_date: null },
-        { id: 'es-2', effective_date: '2024-01-01', end_date: '2024-06-30' }
+        { id: 'es-2', effective_date: '2024-01-01', end_date: '2025-01-14' },
+        { id: 'es-3', effective_date: '2024-01-01', end_date: '2025-01-15' }
       ]
 
       mockFetchInstance.readItems.mockResolvedValueOnce({
         data: mockEmployeeShifts,
-        total: 2
+        total: 3
       })
 
       const { fetchShiftEmployees } = useShiftSchedules()
 
       const result = await fetchShiftEmployees('shift-1')
 
-      expect(result).toHaveLength(1)
-      expect(result[0]!.id).toBe('es-1')
+      expect(result.map(es => es.id)).toEqual(['es-1', 'es-3'])
     })
   })
 

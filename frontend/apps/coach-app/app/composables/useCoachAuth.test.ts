@@ -137,49 +137,6 @@ describe('useCoachAuth', () => {
     mockFetch.mockReset()
   })
 
-  describe('initialization', () => {
-    it('should expose state from useCoachSession', () => {
-      const auth = useCoachAuth()
-
-      expect(auth.coach).toBeDefined()
-      expect(auth.isAuthenticated).toBeDefined()
-      expect(auth.isLoading).toBeDefined()
-      expect(auth.displayName).toBeDefined()
-    })
-
-    it('should expose token methods from useCoachTokens', () => {
-      const auth = useCoachAuth()
-
-      expect(auth.getAuthHeader).toBeDefined()
-    })
-  })
-
-  describe('isAuthenticated', () => {
-    it('should return false when no coach is logged in', () => {
-      const { isAuthenticated } = useCoachAuth()
-      expect(isAuthenticated.value).toBe(false)
-    })
-
-    it('should return true when coach exists', () => {
-      const { coach, isAuthenticated } = useCoachAuth()
-      coach.value = mockCoach
-      expect(isAuthenticated.value).toBe(true)
-    })
-  })
-
-  describe('displayName', () => {
-    it('should return default when no coach', () => {
-      const { displayName } = useCoachAuth()
-      expect(displayName.value).toBe('教練')
-    })
-
-    it('should return coach full name when available', () => {
-      const { coach, displayName } = useCoachAuth()
-      coach.value = mockCoach
-      expect(displayName.value).toBe('Test Coach')
-    })
-  })
-
   describe('login', () => {
     it('should call API with credentials and set tokens on success', async () => {
       mockFetch.mockResolvedValueOnce({
@@ -207,6 +164,19 @@ describe('useCoachAuth', () => {
       )
       expect(mockTokens.setTokens).toHaveBeenCalledWith('new-access-token', 'new-refresh-token')
       expect(mockSession.fetchCoach).toHaveBeenCalledWith('new-access-token')
+    })
+
+    it('sends an identifier without @ as the employee code', async () => {
+      mockFetch.mockResolvedValueOnce({ success: false, message: '帳號或密碼錯誤' })
+
+      await useCoachAuth().login('EMP001', 'password123')
+
+      expect(mockFetch.mock.calls[0]![1].body).toEqual({
+        employee_code: 'EMP001',
+        tenantSlug: 'coach-test-gym',
+        password: 'password123',
+      })
+      expect(mockTokens.setTokens).not.toHaveBeenCalled()
     })
 
     it('should return error on failed login', async () => {
@@ -274,6 +244,8 @@ describe('useCoachAuth', () => {
       const result = await auth.checkAuth()
 
       expect(result).toBe(true)
+      expect(mockSession.fetchCoach).not.toHaveBeenCalled()
+      expect(dropPush).not.toHaveBeenCalled()
     })
 
     it('should try to fetch coach with access token', async () => {
@@ -300,45 +272,20 @@ describe('useCoachAuth', () => {
     })
 
     it.each([
-      ['no session is left', undefined, undefined, 1],
-      ['the refresh token is rejected', 'expired', () => Promise.resolve(false), 1],
-      ['the device is offline', 'maybe-valid', () => Promise.reject(new TypeError('offline')), 0],
-      ['the refresh outcome is unknown', 'maybe-valid', () => Promise.resolve(null), 0],
-      ['the session is restored', 'valid', () => Promise.resolve(true), 0],
-    ])('stops push on a shared device only once the session is over: %s', async (_label, token, refresh, drops) => {
+      ['no session is left', undefined, undefined, 1, false],
+      ['the refresh token is rejected', 'expired', () => Promise.resolve(false), 1, false],
+      ['the device is offline', 'maybe-valid', () => Promise.reject(new TypeError('offline')), 0, false],
+      ['the refresh outcome is unknown', 'maybe-valid', () => Promise.resolve(null), 0, false],
+      ['the session is restored', 'valid', () => Promise.resolve(true), 0, true],
+    ])('stops push on a shared device only once the session is over: %s', async (_label, token, refresh, drops, signedIn) => {
       if (token) cookieStore.set('coach_refresh_token', { value: token })
       if (refresh) mockTokens.refreshAccessToken.mockImplementationOnce(refresh)
       mockSession.fetchCoach.mockResolvedValueOnce(true)
-      await useCoachAuth().checkAuth()
+      expect(await useCoachAuth().checkAuth()).toBe(signedIn)
       expect(dropPush).toHaveBeenCalledTimes(drops)
       mockSession.fetchCoach.mockReset().mockResolvedValue(true)
     })
 
-    it('should return false if all auth methods fail', async () => {
-      mockSession.fetchCoach.mockResolvedValue(false)
-      mockTokens.refreshAccessToken.mockResolvedValue(false)
-
-      const auth = useCoachAuth()
-      const result = await auth.checkAuth()
-
-      expect(result).toBe(false)
-    })
-  })
-
-  describe('getAuthHeader', () => {
-    it('should return empty object when no token', () => {
-      const { getAuthHeader } = useCoachAuth()
-      expect(getAuthHeader()).toEqual({})
-    })
-
-    it('should return X-Coach-Token header when token exists', () => {
-      cookieStore.set('coach_access_token', { value: 'my-token' })
-
-      const { getAuthHeader } = useCoachAuth()
-      expect(getAuthHeader()).toEqual({
-        'X-Coach-Token': 'my-token',
-      })
-    })
   })
 
   describe('changePassword', () => {
@@ -399,39 +346,6 @@ describe('useCoachAuth', () => {
       for (const prop of expectedProperties) {
         expect(auth).toHaveProperty(prop)
       }
-    })
-  })
-
-  describe('forwarded session properties', () => {
-    it('should forward branchName from session', () => {
-      const auth = useCoachAuth()
-      expect(auth.branchName).toBeDefined()
-    })
-
-    it('should forward studentCount from session', () => {
-      const auth = useCoachAuth()
-      expect(auth.studentCount).toBeDefined()
-    })
-
-    it('should forward todayClassCount from session', () => {
-      const auth = useCoachAuth()
-      expect(auth.todayClassCount).toBeDefined()
-    })
-
-    it('should forward accessToken from tokens', () => {
-      const auth = useCoachAuth()
-      expect(auth.accessToken).toBeDefined()
-      expect(auth.accessToken.value).toBeNull()
-    })
-
-    it('should forward fetchCoach from session', () => {
-      const auth = useCoachAuth()
-      expect(typeof auth.fetchCoach).toBe('function')
-    })
-
-    it('should forward refreshAccessToken from tokens', () => {
-      const auth = useCoachAuth()
-      expect(typeof auth.refreshAccessToken).toBe('function')
     })
   })
 })

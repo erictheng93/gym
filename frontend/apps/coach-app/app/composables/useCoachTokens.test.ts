@@ -192,6 +192,17 @@ describe('useCoachTokens', () => {
 
       expect(result).toBe(false)
     })
+
+    it('keeps the tokens and rethrows a network error when asked to', async () => {
+      cookieStore.set('coach_access_token', { value: 'old-access' })
+      cookieStore.set('coach_refresh_token', { value: 'some-refresh' })
+      const offline = new TypeError('offline')
+      mockFetch.mockRejectedValueOnce(offline)
+
+      await expect(useCoachTokens().refreshAccessToken(true)).rejects.toBe(offline)
+      expect(cookieStore.get('coach_access_token')!.value).toBe('old-access')
+      expect(cookieStore.get('coach_refresh_token')!.value).toBe('some-refresh')
+    })
   })
 
   describe('getAuthHeader', () => {
@@ -208,31 +219,6 @@ describe('useCoachTokens', () => {
 
       expect(getAuthHeader()).toEqual({
         'X-Coach-Token': 'my-token',
-      })
-    })
-  })
-
-  describe('getTokenState', () => {
-    it('should return null tokens when empty', () => {
-      const { getTokenState } = useCoachTokens()
-      const state = getTokenState()
-
-      expect(state).toEqual({
-        accessToken: null,
-        refreshToken: null,
-      })
-    })
-
-    it('should return current token values', () => {
-      cookieStore.set('coach_access_token', { value: 'access-123' })
-      cookieStore.set('coach_refresh_token', { value: 'refresh-456' })
-
-      const { getTokenState } = useCoachTokens()
-      const state = getTokenState()
-
-      expect(state).toEqual({
-        accessToken: 'access-123',
-        refreshToken: 'refresh-456',
       })
     })
   })

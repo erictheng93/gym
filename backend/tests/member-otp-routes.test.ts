@@ -93,6 +93,7 @@ describe('Member OTP Routes', () => {
         }),
       });
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('VALIDATION_ERROR');
     });
 
     it('should reject missing identifier', async () => {
@@ -184,6 +185,7 @@ describe('Member OTP Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      expect(data._devCode).toMatch(/^\d{6}$/); // unknown numbers also answer success, without a code
     });
 
     it('uses one quota and token identity for dashed and plain phone numbers', async () => {
@@ -271,6 +273,7 @@ describe('Member OTP Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      expect(data._devCode).toMatch(/^\d{6}$/);
     });
 
     it('POST /verify should reject wrong code', async () => {
@@ -299,6 +302,47 @@ describe('Member OTP Routes', () => {
       expect(res.status).toBe(400);
       const data = await res.json();
       expect(data.success).toBe(false);
+      expect(data.code).toBe('WRONG_CODE');
+    });
+
+    it('POST /verify accepts a login code only once', async () => {
+      const send = await app.request('/api/member/otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '0912345678', type: 'phone' }),
+      });
+      const code = (await send.json())._devCode;
+      const verify = () => app.request('/api/member/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '0912345678', type: 'phone', code }),
+      });
+
+      expect((await verify()).status).toBe(200);
+      const again = await verify();
+      expect(again.status).toBe(400);
+      expect((await again.json()).code).toBe('INVALID_OTP');
+    });
+
+    it('POST /verify refuses an expired login code', async () => {
+      const send = await app.request('/api/member/otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '0912345678', type: 'phone' }),
+      });
+      const code = (await send.json())._devCode;
+      const { db, otpTokens } = await import('../src/db/index.js');
+      const { eq } = await import('drizzle-orm');
+      await db.update(otpTokens).set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(otpTokens.identifier, '0912345678'));
+
+      const res = await app.request('/api/member/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '0912345678', type: 'phone', code }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('INVALID_OTP');
     });
 
     it('POST /refresh should reject token for non-existent member', async () => {

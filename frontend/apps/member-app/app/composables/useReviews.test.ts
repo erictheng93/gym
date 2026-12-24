@@ -3,25 +3,6 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Mock ../utils/apiHelpers module
-vi.mock('../utils/apiHelpers', () => ({
-  extractErrorMessage: (error: unknown, fallback: string) => {
-    if (!error) return fallback
-    if (error instanceof Error) {
-      return error.message || fallback
-    }
-    if (typeof error === 'object' && error !== null) {
-      const err = error as Record<string, unknown>
-      if ('data' in err && typeof err.data === 'object' && err.data !== null) {
-        const data = err.data as Record<string, unknown>
-        if ('message' in data) return String(data.message)
-      }
-      if ('message' in err) return String(err.message)
-    }
-    return fallback
-  },
-}))
-
 // Create mock state storage
 const stateStore = new Map<string, { value: unknown }>()
 
@@ -48,7 +29,8 @@ vi.stubGlobal('useRuntimeConfig', () => ({
 // Mock $fetch
 const mockFetch = vi.fn()
 vi.stubGlobal('$fetch', mockFetch)
-vi.stubGlobal('useOfflineSync', () => ({ queueSubmitReview: vi.fn().mockResolvedValue('queued') }))
+const queueSubmitReview = vi.fn().mockResolvedValue('queued')
+vi.stubGlobal('useOfflineSync', () => ({ queueSubmitReview }))
 
 // Mock useMemberAuth
 vi.stubGlobal('useMemberAuth', () => ({
@@ -56,7 +38,7 @@ vi.stubGlobal('useMemberAuth', () => ({
 }))
 
 // Import after mocks
-import { useReviews, type Review, type ReviewSummary } from './useReviews'
+import { useReviews, type Review } from './useReviews'
 
 describe('useReviews', () => {
   beforeEach(() => {
@@ -148,6 +130,17 @@ describe('useReviews', () => {
 
       expect(result.success).toBe(false)
       expect(result.message).toBe('已經評價過了')
+      expect(queueSubmitReview).not.toHaveBeenCalled()
+    })
+
+    it('queues the review under the same idempotency key when the network fails', async () => {
+      mockFetch.mockRejectedValueOnce(new Error('Network error'))
+      const payload = { booking_id: 'booking-123', rating: 5 }
+
+      const result = await useReviews().submitReview(payload)
+
+      expect(result).toEqual({ success: true, message: '評價已排入待同步清單' })
+      expect(queueSubmitReview).toHaveBeenCalledWith(payload, mockFetch.mock.calls[0]![1].headers['Idempotency-Key'])
     })
   })
 
@@ -222,98 +215,6 @@ describe('useReviews', () => {
 
       expect(result.success).toBe(false)
       expect(myReviews.value).toHaveLength(1)
-    })
-  })
-
-  describe('getClassReviews', () => {
-    it('should fetch class reviews', async () => {
-      const mockReviews: Review[] = [
-        {
-          id: 'r1',
-          booking_id: 'b1',
-          rating: 5,
-          session_date: '2024-01-15',
-          reviewed_at: '2024-01-16',
-          class_name: 'Yoga',
-        },
-      ]
-      const mockSummary: ReviewSummary = {
-        total_reviews: 1,
-        avg_rating: 5,
-        rating_distribution: { 5: 1, 4: 0, 3: 0, 2: 0, 1: 0 },
-      }
-
-      const { getClassReviews } = useReviews()
-
-      mockFetch.mockResolvedValueOnce({
-        success: true,
-        data: { reviews: mockReviews, summary: mockSummary },
-      })
-
-      const result = await getClassReviews('class-123', { limit: 10 })
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        'http://localhost:8056/api/member/reviews/class/class-123?limit=10'
-      )
-      expect(result?.reviews).toHaveLength(1)
-      expect(result?.summary.avg_rating).toBe(5)
-    })
-
-    it('should return null on error', async () => {
-      const { getClassReviews } = useReviews()
-
-      mockFetch.mockRejectedValueOnce(new Error('Network error'))
-
-      const result = await getClassReviews('class-123')
-
-      expect(result).toBeNull()
-    })
-  })
-
-  describe('fetchMyReviews', () => {
-    it('should fetch and store member reviews', async () => {
-      const mockReviews: Review[] = [
-        {
-          id: 'r1',
-          booking_id: 'b1',
-          rating: 5,
-          session_date: '2024-01-15',
-          reviewed_at: '2024-01-16',
-        },
-        {
-          id: 'r2',
-          booking_id: 'b2',
-          rating: 4,
-          session_date: '2024-01-14',
-          reviewed_at: '2024-01-15',
-        },
-      ]
-
-      const { fetchMyReviews, myReviews } = useReviews()
-
-      mockFetch.mockResolvedValueOnce({
-        success: true,
-        data: mockReviews,
-      })
-
-      const result = await fetchMyReviews({ limit: 10 })
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        'http://localhost:8056/api/member/reviews/my?limit=10',
-        { headers: { 'X-Member-Token': 'mock-token' } }
-      )
-      expect(result).toHaveLength(2)
-      expect(myReviews.value).toHaveLength(2)
-    })
-
-    it('should return empty array on error', async () => {
-      const { fetchMyReviews } = useReviews()
-
-      mockFetch.mockRejectedValueOnce(new Error('Network error'))
-
-      const result = await fetchMyReviews()
-
-      expect(result).toEqual([])
     })
   })
 

@@ -157,6 +157,23 @@ describe('useAuthTokens', () => {
       const result = await refreshAccessToken()
 
       expect(result).toBe(false)
+      expect(cookieStore.get('member_refresh_token')?.value).toBe('old-refresh-token')
+      expect(cookieStore.get('member_access_token')?.value).toBeFalsy()
+    })
+
+    it('does not sign the member back in when logout happens mid-refresh', async () => {
+      cookieStore.set('member_refresh_token', { value: 'logout-refresh' })
+      let resolveFetch!: (v: unknown) => void
+      mockFetch.mockImplementationOnce(() => new Promise((r) => { resolveFetch = r }))
+
+      const { refreshAccessToken, clearTokens } = useAuthTokens()
+      const pending = refreshAccessToken()
+      clearTokens()
+      resolveFetch({ success: true, data: { accessToken: 'late-access', refreshToken: 'late-refresh' } })
+
+      expect(await pending).toBe(false)
+      expect(cookieStore.get('member_access_token')?.value).toBeNull()
+      expect(cookieStore.get('member_refresh_token')?.value).toBeNull()
     })
 
     it('should return false on network error', async () => {
@@ -168,6 +185,11 @@ describe('useAuthTokens', () => {
       const result = await refreshAccessToken()
 
       expect(result).toBe(false)
+      expect(cookieStore.get('member_refresh_token')?.value).toBe('old-refresh-token')
+
+      // callers that must tell "offline" from "signed out" get the error instead
+      mockFetch.mockRejectedValueOnce(new Error('Network error'))
+      await expect(refreshAccessToken(true)).rejects.toThrow('Network error')
     })
   })
 

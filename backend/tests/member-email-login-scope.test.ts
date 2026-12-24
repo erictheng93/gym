@@ -216,7 +216,7 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
       expect(await emailOf(SHARED_A_ID)).toBe(SHARED_EMAIL);
     });
 
-    it('does not drop the code in production when the mail cannot be sent', async () => {
+    it('answers 503 and drops the code in production when the mail cannot be sent', async () => {
       vi.stubEnv('NODE_ENV', 'production');
       vi.spyOn(emailService, 'send').mockResolvedValue(false);
 

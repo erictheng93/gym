@@ -12,9 +12,11 @@ it('loads one coach and day, books with an optional contract, and cancels throug
   await pt.slots('coach', '2027-01-05')
   await pt.book({ coachId: 'coach', sessionDate: '2027-01-05', startTime: '10:00' })
   await pt.cancel('booking')
-  expect(api.mock.calls.map(c => c[0])).toEqual(['/api/member/pt/coaches/coach/slots', '/api/member/pt/sessions', '/api/member/pt/sessions/booking/cancel'])
+  await pt.book({ coachId: 'coach', sessionDate: '2027-01-05', startTime: '10:00', contractId: 'contract' })
+  expect(api.mock.calls.map(c => c[0])).toEqual(['/api/member/pt/coaches/coach/slots', '/api/member/pt/sessions', '/api/member/pt/sessions/booking/cancel', '/api/member/pt/sessions'])
   expect(api.mock.calls[0]?.[1].query).toEqual({ from: '2027-01-05', to: '2027-01-05' })
-  expect(api.mock.calls[1]?.[1].body).not.toHaveProperty('contractId')
+  expect(api.mock.calls[1]?.[1]).toMatchObject({ method: 'POST', body: { coachId: 'coach', sessionDate: '2027-01-05', startTime: '10:00' } })
+  expect(api.mock.calls[3]?.[1].body).toMatchObject({ contractId: 'contract' })
   expect(api.mock.calls[2]?.[1]).toMatchObject({ method: 'POST', headers: { 'X-Member-Token': 'token' } })
 })
 
@@ -31,4 +33,7 @@ it('keeps coach sessions identifiable when mixed with existing booking cards', (
   expect(toPtBooking({ id: 'test', coachName: 'Jess', status: 'BOOKED', sessionDate: '2027-01-05',
     startTime: '10:30:00', endTime: '11:30:00', createdAt: '2026-12-01', cancelBeforeHours: 6 }, 'member'))
     .toMatchObject({ kind: 'pt', booking_status: 'CONFIRMED', cancel_before_hours: 6, instructor_name: 'Jess', start_time: '10:30' })
+  const statusOf = (status: 'COMPLETED' | 'CANCELLED' | 'NO_SHOW') => toPtBooking({ id: 'test', coachName: 'Jess', status,
+    sessionDate: '2027-01-05', startTime: '10:30:00', endTime: '11:30:00', createdAt: '2026-12-01', cancelBeforeHours: 6 }, 'member').booking_status
+  expect([statusOf('COMPLETED'), statusOf('CANCELLED'), statusOf('NO_SHOW')]).toEqual(['ATTENDED', 'CANCELLED', 'NO_SHOW'])
 })

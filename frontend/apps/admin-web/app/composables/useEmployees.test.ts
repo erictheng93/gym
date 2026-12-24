@@ -258,6 +258,16 @@ describe('useEmployees', () => {
       expect(lastCall()).toEqual(['/employees', { params: { status: 'ACTIVE' } }])
     })
 
+    it('includeResigned 時不帶 status（薪資需要離職員工），並排除留職停薪', async () => {
+      const rows = [makeEmployee(), makeEmployee({ id: 'e2', status: 'RESIGNED' }), makeEmployee({ id: 'e3', status: 'LEAVE' })]
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: rows })
+
+      const result = await useEmployees().fetchAllEmployees(true)
+
+      expect(result.map(e => e.status)).toEqual(['ACTIVE', 'RESIGNED'])
+      expect(lastCall()).toEqual(['/employees', { params: {} }])
+    })
+
     it('失敗時返回空陣列', async () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('Failed'))
 

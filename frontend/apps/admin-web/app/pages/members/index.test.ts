@@ -9,7 +9,8 @@ vi.stubGlobal('watch', watch)
 vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('onBeforeUnmount', onBeforeUnmount)
 vi.stubGlobal('definePageMeta', vi.fn())
-vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
+const actor = ref({ role: 'manager' })
+vi.stubGlobal('useAuth', () => ({ user: actor }))
 
 // Two rows in the GET /api/members wire format
 const base: ApiMember = {
@@ -31,11 +32,12 @@ const base: ApiMember = {
 }
 const rows: ApiMember[] = [base, { ...base, id: 'm-2', memberCode: 'M000002', fullName: '李小華' }]
 
+const memberRows = ref(rows)
 const mockFetchMembers = vi.fn()
 const mockUpdateMembersStatus = vi.fn()
 const mockDeleteMember = vi.fn()
 vi.stubGlobal('useMembers', () => ({
-  members: ref(rows),
+  members: memberRows,
   totalCount: ref(2),
   isLoading: ref(false),
   fetchMembers: mockFetchMembers,
@@ -82,6 +84,8 @@ const batchButton = (w: VueWrapper, text: string) => w.findAll('.batch-bar butto
 describe('members/index.vue batch actions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    actor.value = { role: 'manager' }
+    memberRows.value = rows
     mockFetchMembers.mockResolvedValue(undefined)
     mockConfirm.mockResolvedValue(true)
   })
@@ -126,6 +130,27 @@ describe('members/index.vue batch actions', () => {
     await selectBoth(wrapper)
 
     expect(batchButton(wrapper, '設為有效')).toBeUndefined()
+  })
+
+  it('offers 設為有效 when a suspended member is selected', async () => {
+    memberRows.value = [{ ...base, status: 'SUSPENDED' }]
+    mockUpdateMembersStatus.mockResolvedValue({ updated: 1, failed: 0 })
+    const wrapper = await mountPage()
+    await selectBoth(wrapper)
+
+    await batchButton(wrapper, '設為有效').trigger('click')
+    await flushPromises()
+
+    expect(mockUpdateMembersStatus).toHaveBeenCalledWith(['m-1'], 'ACTIVE')
+  })
+
+  it('gives front-desk staff no status, archive or export actions', async () => {
+    actor.value = { role: 'staff' }
+    const wrapper = await mountPage()
+    await selectBoth(wrapper)
+
+    expect(wrapper.findAll('.batch-bar button').map(b => b.text())).toEqual(['取消選擇'])
+    expect(wrapper.text()).not.toContain('匯出')
   })
 
   it('does nothing when the confirmation is cancelled', async () => {

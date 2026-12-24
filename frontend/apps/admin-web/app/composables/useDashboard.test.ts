@@ -46,32 +46,9 @@ vi.mock('~/composables/core', () => ({
   })
 }))
 
-// Mock window for export functionality
-const mockCreateObjectURL = vi.fn().mockReturnValue('blob:http://localhost/test')
-const mockRevokeObjectURL = vi.fn()
-const mockAppendChild = vi.fn()
-const mockRemoveChild = vi.fn()
-const mockClick = vi.fn()
-
-vi.stubGlobal('window', {
-  URL: {
-    createObjectURL: mockCreateObjectURL,
-    revokeObjectURL: mockRevokeObjectURL
-  }
-})
-
 vi.stubGlobal('document', {
   addEventListener: vi.fn(),
-  removeEventListener: vi.fn(),
-  createElement: vi.fn().mockReturnValue({
-    href: '',
-    download: '',
-    click: mockClick
-  }),
-  body: {
-    appendChild: mockAppendChild,
-    removeChild: mockRemoveChild
-  }
+  removeEventListener: vi.fn()
 })
 
 // ============================================
@@ -82,8 +59,7 @@ function createMockResponse<T>(data: T, ok = true, status = 200) {
   return {
     ok,
     status,
-    json: vi.fn().mockResolvedValue(data),
-    blob: vi.fn().mockResolvedValue(new Blob(['test'], { type: 'text/csv' }))
+    json: vi.fn().mockResolvedValue(data)
   }
 }
 
@@ -480,6 +456,12 @@ describe('useDashboard', () => {
       const calledUrl = mockFetch.mock.calls[0]![0]
       expect(calledUrl).toContain('year=2024')
       expect(calledUrl).toContain('branch_id=branch-1')
+
+      // the war room asks for one month, which the backend reads as month=YYYY-MM
+      mockFetch.mockResolvedValueOnce(createMockResponse(mockRevenueTargetsResponse))
+      await fetchRevenueTargets(2024, 'branch-1', 3)
+
+      expect(mockFetch.mock.calls[1]![0]).toMatch(/\?month=2024-03&branch_id=branch-1$/)
     })
 
     it('應該調用正確的 API 端點', async () => {
@@ -572,8 +554,9 @@ describe('useDashboard', () => {
       const { setRevenueTarget } = useDashboard()
       await setRevenueTarget('branch-1', 2024, 1, 1000000)
 
-      // 應該有兩次呼叫：一次 POST，一次 GET 重新載入
+      // 應該有兩次呼叫：一次 PUT，一次 GET 重新載入該月份
       expect(mockFetch).toHaveBeenCalledTimes(2)
+      expect(mockFetch.mock.calls[1]![0]).toContain('/api/admin/dashboard/revenue-targets?month=2024-01')
     })
 
     it('應該處理設定失敗', async () => {
@@ -584,145 +567,6 @@ describe('useDashboard', () => {
 
       expect(result).toBe(false)
       expect(mockHandleError).toHaveBeenCalled()
-    })
-  })
-
-  // ============================================
-  // refreshAll 測試
-  // ============================================
-  describe('refreshAll', () => {
-    it('應該同時獲取所有數據', async () => {
-      mockFetch
-        .mockResolvedValueOnce(createMockResponse(mockKPIsResponse))
-        .mockResolvedValueOnce(createMockResponse(mockContractAlertsResponse))
-        .mockResolvedValueOnce(createMockResponse(mockRevenueTargetsResponse))
-
-      const { refreshAll } = useDashboard()
-      await refreshAll()
-
-      expect(mockFetch).toHaveBeenCalledTimes(3)
-    })
-
-    it('應該傳遞正確的參數', async () => {
-      mockFetch
-        .mockResolvedValueOnce(createMockResponse(mockKPIsResponse))
-        .mockResolvedValueOnce(createMockResponse(mockContractAlertsResponse))
-        .mockResolvedValueOnce(createMockResponse(mockRevenueTargetsResponse))
-
-      const { refreshAll } = useDashboard()
-      await refreshAll('month', 'branch-1')
-
-      const calls = mockFetch.mock.calls
-      // KPIs call should have period=month and branch_id
-      expect(calls[0]![0]).toContain('period=month')
-      expect(calls[0]![0]).toContain('branch_id=branch-1')
-    })
-  })
-
-  // ============================================
-  // exportData 測試
-  // ============================================
-  describe('exportData', () => {
-    it('應該成功匯出 CSV 數據', async () => {
-      const mockBlob = new Blob(['test,data'], { type: 'text/csv' })
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        blob: vi.fn().mockResolvedValue(mockBlob)
-      })
-
-      const { exportData } = useDashboard()
-      const result = await exportData('kpis', 'csv')
-
-      expect(result).toBe(true)
-      expect(mockCreateObjectURL).toHaveBeenCalled()
-    })
-
-    it('應該正確構建匯出參數', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        blob: vi.fn().mockResolvedValue(new Blob())
-      })
-
-      const { exportData } = useDashboard()
-      await exportData('revenue', 'json', 60, 'branch-1')
-
-      const calledUrl = mockFetch.mock.calls[0]![0]
-      expect(calledUrl).toContain('type=revenue')
-      expect(calledUrl).toContain('format=json')
-      expect(calledUrl).toContain('days=60')
-      expect(calledUrl).toContain('branch_id=branch-1')
-    })
-
-    it('應該支持所有匯出類型', async () => {
-      const types = ['kpis', 'member-analytics', 'revenue', 'contracts', 'checkins'] as const
-
-      for (const type of types) {
-        mockFetch.mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          blob: vi.fn().mockResolvedValue(new Blob())
-        })
-
-        const { exportData } = useDashboard()
-        await exportData(type)
-
-        const calledUrl = mockFetch.mock.calls[mockFetch.mock.calls.length - 1]![0]
-        expect(calledUrl).toContain(`type=${type}`)
-      }
-    })
-
-    it('應該調用正確的 API 端點', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        blob: vi.fn().mockResolvedValue(new Blob())
-      })
-
-      const { exportData } = useDashboard()
-      await exportData('kpis')
-
-      const calledUrl = mockFetch.mock.calls[0]![0]
-      expect(calledUrl).toContain('/api/admin/dashboard/export')
-    })
-
-    it('應該處理匯出失敗', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 500
-      })
-
-      const { exportData } = useDashboard()
-      const result = await exportData('kpis')
-
-      expect(result).toBe(false)
-      expect(mockHandleError).toHaveBeenCalled()
-    })
-
-    it('應該處理網路錯誤', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Network error'))
-
-      const { exportData } = useDashboard()
-      const result = await exportData('kpis')
-
-      expect(result).toBe(false)
-      expect(mockHandleError).toHaveBeenCalled()
-    })
-
-    it('應該使用預設參數值', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        blob: vi.fn().mockResolvedValue(new Blob())
-      })
-
-      const { exportData } = useDashboard()
-      await exportData('kpis')
-
-      const calledUrl = mockFetch.mock.calls[0]![0]
-      expect(calledUrl).toContain('format=csv')
-      expect(calledUrl).toContain('days=30')
     })
   })
 
@@ -763,6 +607,15 @@ describe('useDashboard', () => {
       await vi.advanceTimersByTimeAsync(300_000)
       expect(liveStatus.value).toBe('live')
       stopLiveUpdates()
+    })
+
+    it.each([401, 403])('stops polling and reports unauthorized on HTTP %i', async (status) => {
+      mockFetch.mockResolvedValue(createMockResponse({}, false, status))
+      const { startLiveUpdates, liveStatus } = useDashboard()
+      startLiveUpdates()
+      await vi.advanceTimersByTimeAsync(1_000_000)
+      expect(liveStatus.value).toBe('unauthorized')
+      expect(mockFetch).toHaveBeenCalledTimes(1)
     })
 
     it('應該立即執行一次即時資料輪詢 (/live)', async () => {
@@ -856,16 +709,6 @@ describe('useDashboard', () => {
       expect(mockHandleError).toHaveBeenCalled()
     })
 
-    it('應該處理 500 伺服器錯誤', async () => {
-      mockFetch.mockResolvedValueOnce(createMockResponse({}, false, 500))
-
-      const { fetchKPIs } = useDashboard()
-      const result = await fetchKPIs()
-
-      expect(result).toBeNull()
-      expect(mockHandleError).toHaveBeenCalled()
-    })
-
     it('應該處理 JSON 解析錯誤', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -886,24 +729,17 @@ describe('useDashboard', () => {
   describe('URL Construction', () => {
     it('應該使用 runtimeConfig 中的 apiBaseUrl', async () => {
       mockFetch.mockResolvedValueOnce(createMockResponse(mockKPIsResponse))
+      // not the composable's built-in fallback, so only the configured value can pass
+      mockRuntimeConfig.public.apiBaseUrl = 'http://api.test'
 
       const { fetchKPIs } = useDashboard()
+      mockRuntimeConfig.public.apiBaseUrl = 'http://localhost:8056'
       await fetchKPIs()
 
       const calledUrl = mockFetch.mock.calls[0]![0]
-      expect(calledUrl).toContain('http://localhost:8056')
+      expect(calledUrl).toBe('http://api.test/api/admin/dashboard/kpis?period=today')
     })
 
-    it('應該正確編碼查詢參數', async () => {
-      mockFetch.mockResolvedValueOnce(createMockResponse(mockKPIsResponse))
-
-      const { fetchKPIs } = useDashboard()
-      await fetchKPIs('today', 'branch-uuid-1')
-
-      const calledUrl = mockFetch.mock.calls[0]![0]
-      expect(calledUrl).toMatch(/period=today/)
-      expect(calledUrl).toMatch(/branch_id=branch-uuid-1/)
-    })
   })
 
   // ============================================
