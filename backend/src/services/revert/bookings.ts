@@ -79,7 +79,7 @@ const undoCancellation: RevertFlow = { async run(ctx) {
     ? { reason: booking.overrideReason ?? ctx.reason, approvedBy: booking.overrideBy } : undefined;
   if (!booking.contractId && !override) blocked('原預約沒有指定合約，請由櫃檯重新預約');
   const result = await createBookingIn(ctx.tx, { tenantId: ctx.tenantId, branchIds: ctx.branchIds, sessionId: session.id,
-    memberId: info.memberId, contractId: booking.contractId, override });
+    memberId: info.memberId, contractId: booking.contractId, restoredNonCancellable: booking.nonCancellable, override });
   if (!result.ok) blocked(result.error);
   if (result.booking.bookingStatus !== 'CONFIRMED') blocked('課堂已沒有空位，無法恢復預約');
   return { effects: [`重新成立 ${info.label} 的正式預約，沿用原合約`] };

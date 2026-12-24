@@ -81,7 +81,7 @@ async function promoteWaitlist(tx: DbTransaction, session: {
   }).from(contracts).innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id)).where(inArray(contracts.id, ids))
     .orderBy(desc(contracts.endDate), contracts.id).for('no key update', { of: contracts }) : [];
   const waiting = await tx.select({ id: bookings.id, memberId: bookings.memberId, contractId: bookings.contractId,
-    overrideBy: bookings.overrideBy, memberStatus: members.status, branchId: members.branchId, tenantId: members.tenantId })
+    overrideBy: bookings.overrideBy, nonCancellable: bookings.nonCancellable, memberStatus: members.status, branchId: members.branchId, tenantId: members.tenantId })
     .from(bookings).innerJoin(members, eq(members.id, bookings.memberId))
     .where(and(eq(bookings.sessionId, session.id), eq(bookings.bookingStatus, 'WAITLIST')))
     .orderBy(bookings.waitlistPosition, bookings.bookedAt, bookings.id).for('share', { of: members });
@@ -123,7 +123,7 @@ async function promoteWaitlist(tx: DbTransaction, session: {
       .where(eq(bookings.id, candidate.id));
     await tx.insert(notifications).values({ tenantId: candidate.tenantId, targetMemberId: candidate.memberId,
       notificationType: 'waitlist_promoted', title: '候補成功', referenceType: 'booking', referenceId: candidate.id,
-      message: `您在 ${session.sessionDate} 的課程候補已轉為正式預約，請準時出席；如無法參加請記得取消。` });
+      message: `您在 ${session.sessionDate} 的課程候補已轉為正式預約，請準時出席；${candidate.nonCancellable ? '此課程不可取消' : '如無法參加請記得取消'}。` });
     promoted.push(candidate.id);
     if (promoted.length === seats) break;
   }
@@ -216,6 +216,10 @@ export type BookingInput = {
   sessionId: string;
   memberId: string;
   contractId?: string | null;
+  /** The member knows this class cannot be cancelled once booked (decision 109). */
+  acceptNonCancellable?: boolean;
+  /** Restoring a booking: the rule it was made under, whatever the class says now. */
+  restoredNonCancellable?: boolean;
   /** Manager+ exception: booked without a contract; recorded on the booking. Never deducts sessions. */
   override?: { reason: string; approvedBy: string };
 };
@@ -245,8 +249,10 @@ export async function createBookingIn(tx: DbTransaction, input: BookingInput): P
       endTime: classSessions.endTime,
       currentCount: classSessions.currentCount,
       waitlistCount: classSessions.waitlistCount,
+      nonCancellable: classes.nonCancellable,
     })
     .from(classSessions)
+    .innerJoin(classes, eq(classes.id, classSessions.classId))
     .where(and(eq(classSessions.id, sessionId), inArray(classSessions.branchId, branchIds)))
     .limit(1)
     .for('no key update', { of: classSessions });
@@ -268,6 +274,9 @@ export async function createBookingIn(tx: DbTransaction, input: BookingInput): P
   }
   if (timeUntilStart <= 0) {
     return { ok: false, status: 400, error: '無法預約過去的課程' } as const;
+  }
+  if (input.restoredNonCancellable === undefined && session.nonCancellable && !input.acceptNonCancellable) {
+    return { ok: false, status: 400, code: 'NON_CANCELLABLE_UNCONFIRMED', error: '此課程報名後不可取消，請確認後再報名' } as const;
   }
 
   const [existing] = await tx.select({ id: bookings.id, bookingStatus: bookings.bookingStatus })
@@ -340,6 +349,7 @@ export async function createBookingIn(tx: DbTransaction, input: BookingInput): P
     contractId,
     overrideReason: input.override?.reason ?? null,
     overrideBy: input.override?.approvedBy ?? null,
+    nonCancellable: input.restoredNonCancellable ?? session.nonCancellable,
     bookingStatus,
     waitlistPosition,
   };
@@ -416,7 +426,7 @@ export async function cancelBooking(tx: DbTransaction, input: {
     return { ok: false, status: 404, error: '預約不存在' } as const;
   }
 
-  const [found] = await tx.select({ bookingStatus: bookings.bookingStatus })
+  const [found] = await tx.select({ bookingStatus: bookings.bookingStatus, nonCancellable: bookings.nonCancellable })
     .from(bookings)
     .where(and(
       eq(bookings.id, bookingId),
@@ -434,9 +444,12 @@ export async function cancelBooking(tx: DbTransaction, input: {
 
   const sessionStart = new Date(`${session.sessionDate}T${session.startTime}+08:00`);
   const { bookingSettings: { cancelBeforeHours, deductNoShow, groupClassesEnabled }, businessSettings: { allowCrossBranchEntry } } = readSystemSettings(session.settings);
-  if (!input.waiveCancellationDeadline && found.bookingStatus === 'CONFIRMED' && cancelBeforeHours > 0 &&
-      sessionStart.getTime() < Date.now() + cancelBeforeHours * 3600_000) {
-    return { ok: false, status: 400, error: `本館須於課前 ${cancelBeforeHours} 小時取消正式預約` } as const;
+  if (!input.waiveCancellationDeadline && found.bookingStatus === 'CONFIRMED') {
+    if (sessionStart.getTime() <= Date.now()) return { ok: false, status: 400, error: '課程已開始，無法取消預約' } as const;
+    if (found.nonCancellable) return { ok: false, status: 400, error: '此課程報名後不可取消' } as const;
+    if (sessionStart.getTime() < Date.now() + cancelBeforeHours * 3600_000) {
+      return { ok: false, status: 400, error: `本館須於課前 ${cancelBeforeHours} 小時取消正式預約` } as const;
+    }
   }
   const currentCount = session.currentCount ?? 0;
   const waitlistCount = session.waitlistCount ?? 0;

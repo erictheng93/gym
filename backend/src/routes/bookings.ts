@@ -93,6 +93,8 @@ const createBookingSchema = z.object({
   sessionId: z.string().uuid(),
   memberId: z.string().uuid(),
   contractId: z.string().uuid().optional().nullable(),
+  // The desk confirms it told the member this class cannot be cancelled.
+  acceptNonCancellable: z.boolean().optional(),
   // Manager+ only: book without a valid contract (trial / make-up class), with a reason.
   override: z.object({
     reason: z.string().trim().min(2, '請填寫例外原因（至少 2 字）').max(200, '例外原因不可超過 200 字'),
@@ -252,6 +254,7 @@ app.post('/', zValidator('json', createBookingSchema), async (c) => {
     sessionId: data.sessionId,
     memberId: data.memberId,
     contractId: data.contractId,
+    acceptNonCancellable: data.acceptNonCancellable,
     override: data.override ? { reason: data.override.reason, approvedBy: user.id } : undefined,
   });
 

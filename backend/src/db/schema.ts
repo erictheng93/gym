@@ -455,6 +455,7 @@ export const classes = pgTable('classes', {
   isActive: boolean('is_active').default(true),
   requiresCount: boolean('requires_count').default(true),
   countDeduction: integer('count_deduction').default(1),
+  nonCancellable: boolean('non_cancellable').notNull().default(false),
 }, (table) => [
   index('idx_classes_branch').on(table.branchId),
   index('idx_classes_category').on(table.category, table.isActive),
@@ -536,6 +537,8 @@ export const bookings = pgTable('bookings', {
   attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL'>(),
   countDeducted: boolean('count_deducted').default(false),
   deductedCounts: integer('deducted_counts'),
+  // What the member accepted when booking; later changes to the class do not reach it.
+  nonCancellable: boolean('non_cancellable').notNull().default(false),
   // Set only when a manager+ booked the member without a valid contract (trial / make-up class).
   overrideReason: text('override_reason'),
   overrideBy: uuid('override_by').references(() => users.id, { onDelete: 'set null' }),

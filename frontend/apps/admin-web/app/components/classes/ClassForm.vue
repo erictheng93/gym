@@ -43,7 +43,8 @@ const form = ref({
   branchId: props.initial?.branchId ?? '',
   category: (props.initial?.category ?? '') as ClassCategoryCode | '',
   difficultyLevel: (props.initial?.difficultyLevel ?? 'BEGINNER') as DifficultyLevel,
-  imageUrl: props.initial?.imageUrl ?? ''
+  imageUrl: props.initial?.imageUrl ?? '',
+  nonCancellable: props.initial?.nonCancellable ?? false
 })
 
 const errors = ref<Record<string, string>>({})
@@ -77,7 +78,8 @@ const handleSubmit = () => {
     // 未分類: omitted on create, null on edit so PATCH clears a category the class had
     ...(f.category ? { category: f.category } : props.initial ? { category: null } : {}),
     difficultyLevel: f.difficultyLevel,
-    imageUrl: f.imageUrl.trim() || null
+    imageUrl: f.imageUrl.trim() || null,
+    nonCancellable: f.nonCancellable
   })
 }
 
@@ -180,6 +182,14 @@ onMounted(async () => {
         <FormField :label="PAGES.CLASSES.IMAGE_URL" :error="errors.imageUrl">
           <FormInput v-model="form.imageUrl" placeholder="課程圖片網址（選填）" :error="errors.imageUrl" />
         </FormField>
+
+        <div class="full no-cancel">
+          <div>
+            <span class="field__label">報名後不可取消</span>
+            <p class="field__hint">會員報名前須先勾選同意。只影響之後的報名，已報名的會員仍依原規則。</p>
+          </div>
+          <button type="button" class="switch" role="switch" :aria-checked="form.nonCancellable" aria-label="報名後不可取消" @click="form.nonCancellable = !form.nonCancellable" />
+        </div>
       </div>
     </div>
 
@@ -205,6 +215,7 @@ onMounted(async () => {
 .cat--sky { background: var(--pastel-sky); color: var(--pastel-sky-ink); }
 .picker button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-accent); }
 .picker button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.no-cancel { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .suffix { position: relative; }
 .suffix :deep(input) { padding-right: 52px; }
 .suffix span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--color-text-secondary); pointer-events: none; }

@@ -35,6 +35,7 @@ const BOOKING_STATUS_COLORS: Record<string, string> = {
 export interface Booking {
   kind?: 'pt'
   cancel_before_hours?: number
+  non_cancellable?: boolean
   id: string
   session_id: string
   session?: ClassSession
@@ -76,6 +77,7 @@ type ApiBookingStatus = 'CONFIRMED' | 'WAITLIST' | 'CANCELLED' | 'ATTENDED' | 'N
 
 export interface ApiBooking {
   cancelBeforeHours?: number
+  nonCancellable?: boolean
   id: string
   sessionId: string
   contractId: string | null
@@ -112,6 +114,7 @@ export function toBooking(b: ApiBooking, memberId: string): Booking {
     session_id: b.sessionId,
     member_id: memberId,
     cancel_before_hours: b.cancelBeforeHours ?? 0,
+    non_cancellable: b.nonCancellable ?? false,
     contract_id: b.contractId ?? undefined,
     booking_status: toBookingStatus(b.bookingStatus),
     waitlist_position: b.waitlistPosition,
@@ -251,7 +254,7 @@ export const useBookings = () => {
   /**
    * Book a class session
    */
-  const bookSession = async (sessionId: string, contractId?: string): Promise<BookingResult> => {
+  const bookSession = async (sessionId: string, contractId?: string, acceptNonCancellable?: boolean): Promise<BookingResult> => {
     if (!member.value) {
       return { success: false, message: '請先登入' }
     }
@@ -260,7 +263,7 @@ export const useBookings = () => {
       const response = await sessionFetch<CreateBookingResponse>(`${apiUrl}/api/member/bookings`, {
         method: 'POST',
         headers: getAuthHeader(),
-        body: contractId ? { sessionId, contractId } : { sessionId },
+        body: { sessionId, ...(contractId && { contractId }), ...(acceptNonCancellable && { acceptNonCancellable }) },
       })
 
       const booking = response.success && response.data ? toBooking(response.data.booking, member.value.id) : undefined
@@ -390,7 +393,8 @@ export const useBookings = () => {
   const canCancel = (booking: Booking, now = Date.now()): boolean => {
     if (!ACTIVE_BOOKING_STATUSES.has(booking.booking_status)) return false
     const hours = booking.cancel_before_hours ?? 0
-    if (booking.booking_status === 'WAITLISTED' || (hours === 0 && booking.kind !== 'pt')) return true
+    if (booking.booking_status === 'WAITLISTED') return true
+    if (booking.non_cancellable) return false
     const date = booking.session_date || booking.session?.session_date
     const start = booking.start_time || booking.session?.start_time || booking.session?.schedule?.start_time
     return !!date && !!start && now + hours * 3600_000 <= Date.parse(`${date.slice(0, 10)}T${start}+08:00`)

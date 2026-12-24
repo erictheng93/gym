@@ -40,7 +40,7 @@ export const fieldLabels: Record<string, string> = {
   code: '代碼', description: '說明', is_active: '啟用', settings: '設定', tax_id: '統一編號', sort: '排序', price: '價格',
   duration_months: '月數', class_counts: '堂數', includes_group_classes: '包含團課', allow_pause: '可暫停', max_pause_days: '暫停天數上限', allow_transfer: '可轉讓',
   category: '分類', difficulty_level: '難度', image_url: '圖片', duration_minutes: '時長（分鐘）', instructor_id: '教練編號',
-  requires_count: '需扣堂', count_deduction: '扣堂數', class_id: '課程編號', day_of_week: '星期', start_time: '開始時間', end_time: '結束時間',
+  requires_count: '需扣堂', count_deduction: '扣堂數', non_cancellable: '報名後不可取消', class_id: '課程編號', day_of_week: '星期', start_time: '開始時間', end_time: '結束時間',
   room: '教室', is_recurring: '每週重複', valid_from: '生效日', valid_until: '截止日',
   campaign_type: '活動類型', target_audience: '目標對象', budget: '預算', actual_cost: '實際花費', terms: '條款', created_by_id: '建立人員編號',
   discount_type: '折扣類型', discount_value: '折扣值', min_purchase: '最低消費', max_discount: '折扣上限', usage_limit: '使用次數上限',

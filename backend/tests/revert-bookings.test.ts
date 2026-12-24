@@ -3,7 +3,7 @@ import { hash } from '@node-rs/argon2';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import app from '../src/app.js';
-import { auditLogs, bookings, branches, checkIns, classRecords, classSchedules, classSessions, coachAvailability, coachMemberAssignments,
+import { auditLogs, bookings, branches, checkIns, classes, classRecords, classSchedules, classSessions, coachAvailability, coachMemberAssignments,
   coachTimeOff, contractLogs, contracts, db, employees, jobTitles, members, notifications, ptSessions, salaryRecords, tenants,
   users } from '../src/db/index.js';
 import { closeOverdueClasses } from '../src/cron/class-attendance.js';
@@ -220,6 +220,21 @@ it('restores staff and member cancellations on the original contract', async () 
   await refuses(own.id, /權限不足/, 403, restricted);
   await undo(own.id, /正式預約/);
   expect((await getBooking(id)).bookingStatus).toBe('CONFIRMED');
+});
+
+it.each([false, true])('restores a booking under the cancellation rule it was made with (non-cancellable: %s)', async nonCancellable => {
+  const lesson = await session();
+  const id = (await book(lesson.id)).body.data.id;
+  const cancelled = await staff(`/api/bookings/${id}/cancel`, {});
+  await db.update(bookings).set({ nonCancellable }).where(eq(bookings.id, id));
+  const setClass = (value: boolean) => db.update(classes).set({ nonCancellable: value }).where(eq(classes.id, classId));
+  await setClass(!nonCancellable);
+  try {
+    await undo(cancelled.id, /正式預約/);
+    expect(await getBooking(id)).toMatchObject({ bookingStatus: 'CONFIRMED', nonCancellable });
+  } finally {
+    await setClass(false);
+  }
 });
 
 it('refuses to restore a cancellation that today\'s booking rules would not allow', async () => {

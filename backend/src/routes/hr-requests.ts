@@ -236,6 +236,7 @@ for (const kind of ['leave', 'makeup'] as const) {
         if (action === 'CANCEL' ? request.employee_id !== actor : !request.reviewable) reject(403, '權限不足');
         const cancelApproved = kind === 'leave' && action === 'CANCEL' && request.state === 'APPROVED';
         if (request.state !== 'PENDING' && !cancelApproved) reject(409, '申請已處理');
+        if (cancelApproved && request.start_day <= localToday()) reject(409, '休假已開始，無法自行取消，請洽主管');
         if (action === 'APPROVE' || cancelApproved) {
           const closed = await closedPayrollMonth(tx, request.employee_id, request.start_day, request.end_day);
           if (closed) reject(409, closedPayrollError(closed));

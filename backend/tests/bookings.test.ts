@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { db, classSessions, bookings, notifications, members, tenants, contracts, membershipPlans, users, sessions } from '../src/db/index.js';
+import { db, classes, classSessions, bookings, notifications, members, tenants, contracts, membershipPlans, users, sessions } from '../src/db/index.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { localToday, addDays } from '../src/utils/report-dates.js';
 import { hash } from '@node-rs/argon2';
@@ -592,7 +592,7 @@ describe('Bookings API', () => {
   // =========================================================================
 
   describe('POST /api/bookings/:id/cancel', () => {
-    it.each([30, -30])('cancels confirmed bookings without a fee or credit deduction at %i minutes before class', async minutes => {
+    it.each([30, -30])('with no deadline set, cancels free of charge until class starts and refuses afterwards (%i min before)', async minutes => {
       const starts = new Date(Date.now() + minutes * 60_000);
       const [session] = await db.insert(classSessions).values({
         classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: localToday(starts),
@@ -607,15 +607,59 @@ describe('Bookings API', () => {
         sessionId: session.id, memberId: TEST_MEMBER_ID, contractId: contract.id, bookingStatus: 'CONFIRMED',
       }).returning();
       try {
-        expect((await memberAuthRequest(`/api/member/bookings/${booking.id}`, { method: 'DELETE' })).status).toBe(200);
+        const desk = () => authRequest(`/api/bookings/${booking.id}/cancel`, { method: 'POST', token: authToken, body: '{}' });
+        if (minutes < 0) expect((await desk()).status).toBe(400);
+        expect((await memberAuthRequest(`/api/member/bookings/${booking.id}`, { method: 'DELETE' })).status).toBe(minutes > 0 ? 200 : 400);
         expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]).toMatchObject({
-          bookingStatus: 'CANCELLED', countDeducted: false,
+          bookingStatus: minutes > 0 ? 'CANCELLED' : 'CONFIRMED', countDeducted: false,
         });
         expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(3);
       } finally {
         await db.delete(bookings).where(eq(bookings.id, booking.id));
         await db.delete(classSessions).where(eq(classSessions.id, session.id));
         await db.delete(contracts).where(eq(contracts.id, contract.id));
+      }
+    });
+
+    it('books a non-cancellable class only once accepted, and binds only members who accepted it', async () => {
+      const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+      const date = addDays(localToday(), 3);
+      const sessions = await db.insert(classSessions).values(['06:00', '08:00'].map(startTime => ({ classId: TEST_CLASS_ID,
+        branchId: TEST_BRANCH_ID, sessionDate: date, startTime, endTime: startTime.replace(':00', ':45'), maxCapacity: 5 }))).returning();
+      const [contract] = await db.insert(contracts).values({ memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+        planId: TEST_COUNT_PLAN_ID, contractNo: 'NO-CANCEL', startDate: localToday(), endDate: '2099-12-31', originalEndDate: '2099-12-31',
+        remainingCounts: 5, totalAmount: '1000', status: 'ACTIVE' }).returning();
+      const book = (i: number, extra = {}) => memberAuthRequest('/api/member/bookings', { method: 'POST',
+        body: JSON.stringify({ sessionId: sessions[i]!.id, contractId: contract!.id, ...extra }) });
+      const cancel = (id: string) => memberAuthRequest(`/api/member/bookings/${id}`, { method: 'DELETE' });
+      const setClass = (nonCancellable: boolean) => authRequest(`/api/classes/${TEST_CLASS_ID}`, { method: 'PATCH', token: authToken,
+        body: JSON.stringify({ nonCancellable }) });
+      try {
+        await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true } } } }).where(eq(tenants.id, TEST_TENANT_ID));
+        const before = (await (await book(0)).json()).data.booking.id;
+        expect((await setClass(true)).status).toBe(200);
+        const refused = await book(1);
+        expect([refused.status, (await refused.json()).code]).toEqual([400, 'NON_CANCELLABLE_UNCONFIRMED']);
+        const desk = await authRequest('/api/bookings', { method: 'POST', token: authToken,
+          body: JSON.stringify({ sessionId: sessions[1]!.id, memberId: TEST_MEMBER_ID }) });
+        expect((await desk.json()).code).toBe('NON_CANCELLABLE_UNCONFIRMED');
+        const accepted = await book(1, { acceptNonCancellable: true });
+        expect(accepted.status).toBe(201);
+        const { id } = (await accepted.json()).data.booking;
+        // Booked before the class changed: still free to cancel.
+        expect((await cancel(before)).status).toBe(200);
+        await setClass(false);
+        const denied = await cancel(id);
+        expect([denied.status, (await denied.json()).error]).toEqual([400, '此課程報名後不可取消']);
+        expect((await authRequest(`/api/bookings/${id}/cancel`, { method: 'POST', token: authToken, body: '{}' })).status).toBe(400);
+        await db.update(bookings).set({ bookingStatus: 'WAITLIST' }).where(eq(bookings.id, id));
+        expect((await cancel(id)).status).toBe(200);
+      } finally {
+        await db.update(classes).set({ nonCancellable: false }).where(eq(classes.id, TEST_CLASS_ID));
+        await db.update(tenants).set({ settings: tenant!.settings }).where(eq(tenants.id, TEST_TENANT_ID));
+        for (const s of sessions) await db.delete(bookings).where(eq(bookings.sessionId, s.id));
+        for (const s of sessions) await db.delete(classSessions).where(eq(classSessions.id, s.id));
+        await db.delete(contracts).where(eq(contracts.id, contract!.id));
       }
     });
 
