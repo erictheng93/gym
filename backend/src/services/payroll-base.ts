@@ -31,15 +31,17 @@ export function basicSalaryAt(period: string): SQL<string | null> {
     order by a.created_at limit 1), jsonb_build_object('basic_salary', employees.basic_salary))->>'basic_salary'`;
 }
 
-/** Decision 85: the resignation month pays the calendar days employed; later months, and months before hiring, pay no base */
+/** Decisions 85, 110: the hire and resignation months pay the calendar days employed; months outside employment pay no base */
 export function baseSalaryFor(emp: { status: string | null; basicSalary: string | null; hireDate: string; resignedOn: string | null }, period: string) {
   if (emp.hireDate.slice(0, 7) > period) return 0;
   const full = Number(emp.basicSalary ?? 0);
-  if (emp.status !== 'RESIGNED') return full;
-  if (!emp.resignedOn || emp.resignedOn < period + '-01') return 0;
-  if (emp.resignedOn.slice(0, 7) > period) return full;
+  if (emp.status === 'RESIGNED' && (!emp.resignedOn || emp.resignedOn < period + '-01')) return 0;
   const [year, month] = period.split('-').map(Number);
-  return Math.round(full * Number(emp.resignedOn.slice(8)) / new Date(Date.UTC(year, month, 0)).getUTCDate());
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const first = emp.hireDate.slice(0, 7) === period ? Number(emp.hireDate.slice(8)) : 1;
+  const last = emp.status === 'RESIGNED' && emp.resignedOn!.slice(0, 7) === period ? Number(emp.resignedOn!.slice(8)) : days;
+  const employed = Math.max(0, last - first + 1);
+  return employed === days ? full : Math.round(full * employed / days);
 }
 
 export async function overpaidSalaries(exec: typeof db | DbTransaction, employeeId: string, tenantId: string, scope: SQL) {

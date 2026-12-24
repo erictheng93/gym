@@ -25,6 +25,7 @@ const yoga: ApiClass = {
   isActive: true,
   requiresCount: true,
   countDeduction: 1,
+  nonCancellable: false,
   instructor: { id: 'e1', fullName: '林教練' },
   branch: { id: 'b1', name: '台北店' }
 }

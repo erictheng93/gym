@@ -37,6 +37,7 @@ const listQuerySchema = z.object({
 const createSchema = z.object({
   sessionId: z.string().uuid(),
   contractId: z.string().uuid().optional().nullable(),
+  acceptNonCancellable: z.boolean().optional(),
 });
 
 const BOOKING_LIST_SELECT = {
@@ -51,6 +52,7 @@ const BOOKING_LIST_SELECT = {
   cancelledAt: bookings.cancelledAt,
   attendedAt: bookings.attendedAt,
   attendanceMethod: bookings.attendanceMethod,
+  nonCancellable: bookings.nonCancellable,
   session: {
     sessionDate: classSessions.sessionDate,
     startTime: classSessions.startTime,
@@ -121,13 +123,14 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
 
 app.post('/', zValidator('json', createSchema), async (c) => {
   const memberInfo = c.get('member')!;
-  const { sessionId, contractId } = c.req.valid('json');
+  const { sessionId, contractId, acceptNonCancellable } = c.req.valid('json');
   const result = await createBooking({
     tenantId: memberInfo.tenantId,
     branchIds: await getTenantBranchIds(memberInfo.tenantId),
     sessionId,
     memberId: memberInfo.id,
     contractId,
+    acceptNonCancellable,
   });
 
   if (!result.ok) {

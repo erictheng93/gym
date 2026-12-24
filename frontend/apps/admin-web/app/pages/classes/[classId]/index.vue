@@ -428,6 +428,7 @@ async function save(body: object, sessionId?: string) {
             <BookSessionPanel
               :session="session"
               :class-name="classItem.name"
+              :non-cancellable="classItem.nonCancellable"
               @booked="onBooked"
               @close="bookingSessionId = null"
             />

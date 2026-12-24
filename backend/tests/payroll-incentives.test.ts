@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, auditLogs, classSessions, contracts, employees, jobTitles, leaveRequests, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
+import { baseSalaryFor } from '../src/services/payroll-base.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, createAuthClient, getAuthToken,
   TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_SESSION_ID,
   TEST_COACH_EMPLOYEE_ID, TEST_COACH_JOB_TITLE_ID, TEST_EMPLOYEE_ID, TEST_EMPLOYEE_B_ID } from './helpers.js';
@@ -166,6 +167,26 @@ it('pays no base before the hire month, and only refreshes a slip that already e
   await db.insert(salaryRecords).values({ ...bare, employeeId: coach, period: last, baseSalary: '31000', netSalary: '31000' });
   expect(await generate(last)).toMatchObject({ baseSalary: '0.00', netSalary: '0.00' });
   expect(await generate(month)).toMatchObject({ baseSalary: '31000.00' });
+});
+
+it('pays the hire month by calendar days employed, and takes personal leave off at the full daily rate', async () => {
+  const days = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  await db.update(employees).set({ basicSalary: '30000', hireDate: month + '-16' }).where(eq(employees.id, coach));
+  const day = new Date(month + '-20T00:00:00+08:00');
+  await db.insert(leaveRequests).values({ employeeId: coach, leaveType: 'PERSONAL', startDate: day, endDate: day, leaveStatus: 'APPROVED' });
+  try {
+    expect(await generate(month)).toMatchObject({ baseSalary: Math.round(30000 * (days - 15) / days).toFixed(2), deductions: '1000.00' });
+  } finally {
+    await db.delete(leaveRequests).where(eq(leaveRequests.employeeId, coach));
+  }
+});
+
+it('counts both ends when someone is hired and resigns in the same month', () => {
+  const emp = { status: 'RESIGNED', basicSalary: '30000', hireDate: '2026-11-11', resignedOn: '2026-11-20' };
+  expect(['2026-10', '2026-11', '2026-12'].map(period => baseSalaryFor(emp, period))).toEqual([0, 10000, 0]);
+  expect(baseSalaryFor({ ...emp, status: 'ACTIVE', resignedOn: null }, '2026-11')).toBe(20000);
+  // Only a prorated month is rounded to whole dollars
+  expect(baseSalaryFor({ ...emp, status: 'ACTIVE', resignedOn: null, basicSalary: '30000.25' }, '2026-12')).toBe(30000.25);
 });
 
 it('never turns deductions negative when a leave is cancelled after they were lowered by hand', async () => {

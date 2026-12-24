@@ -57,6 +57,7 @@ watch(lastSyncAt, () => fetchMyBookings())
 const activeTab = ref<'schedule' | 'my-bookings'>('my-bookings')
 const selectedSession = ref<ClassSession | null>(null)
 const selectedContract = ref('')
+const acceptNonCancellable = ref(false)
 const refreshCredits = () => fetchContracts(true).catch(() => { error.value = '無法更新可預約堂數，請重新整理。' })
 const contractsReady = ref(false)
 const eligibleContracts = computed(() => {
@@ -149,6 +150,7 @@ onMounted(async () => {
 // Handle session selection from weekly schedule
 const handleSelectSession = async (session: ClassSession) => {
   selectedContract.value = ''
+  acceptNonCancellable.value = false
   contractsReady.value = false
   selectedSession.value = session
   showSessionModal.value = true
@@ -168,7 +170,7 @@ const handleBook = async () => {
   error.value = ''
 
   try {
-    const result = await bookSession(selectedSession.value.id, selectedContract.value || undefined)
+    const result = await bookSession(selectedSession.value.id, selectedContract.value || undefined, acceptNonCancellable.value)
 
     if (result.success) {
       showSessionModal.value = false
@@ -182,6 +184,11 @@ const handleBook = async () => {
       await Promise.all([loadGroupSchedule(), refreshCredits()])
     } else {
       error.value = result.message
+      // The class may have changed since the timetable loaded, e.g. it can no longer be cancelled
+      const id = selectedSession.value.id
+      await loadGroupSchedule()
+      const fresh = upcomingSessions.value.find(s => s.id === id)
+      if (fresh && selectedSession.value?.id === id) selectedSession.value = fresh
     }
   } finally {
     isProcessing.value = false
@@ -470,6 +477,10 @@ async function onPtScan(token: string) {
                 </option>
               </select>
             </label>
+            <label v-if="selectedSession?.class?.non_cancellable && !hasBookedSession(selectedSession.id)" class="accept-row">
+              <input v-model="acceptNonCancellable" type="checkbox">
+              <span>我了解此課程<b>報名後不可取消</b>{{ isSessionFullNow ? '；候補期間可退出，遞補成功後即不可取消' : '' }}。</span>
+            </label>
             <div v-if="error" class="alert alert--error error-message" role="alert">{{ error }}</div>
 
             <div v-if="hasBookedSession(selectedSession?.id || '')" class="already-booked">
@@ -478,7 +489,7 @@ async function onPtScan(token: string) {
             </div>
             <div v-else class="acts2">
               <button class="btn btn-tinted-gray btn-large" type="button" @click="closeSessionModal">取消</button>
-              <button class="btn btn-primary btn-large" type="button" :disabled="isProcessing" @click="handleBook">
+              <button class="btn btn-primary btn-large" type="button" :disabled="isProcessing || (selectedSession?.class?.non_cancellable && !acceptNonCancellable)" @click="handleBook">
                 <span v-if="isProcessing" class="spin" />
                 {{ isSessionFullNow ? '加入候補' : '確認預約' }}
               </button>
@@ -566,6 +577,8 @@ async function onPtScan(token: string) {
 <style scoped>
 .schedule-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .schedule-filter label { display: flex; gap: 6px; align-items: center; }
+.accept-row { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 14px 0; font-size: 15px; }
+.accept-row input { width: 20px; height: 20px; flex-shrink: 0; }
 .contract-picker { display: grid; gap: 6px; margin: 14px 0; }
 .hd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0 14px; }
 .bk-grid { display: grid; gap: 16px; }

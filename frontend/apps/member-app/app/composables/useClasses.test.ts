@@ -127,6 +127,7 @@ describe('useClasses', () => {
           max_capacity: 20,
           category: 'YOGA',
           difficulty_level: 'BEGINNER',
+          non_cancellable: false,
           status: 'ACTIVE',
         },
         instructor: { id: 'emp-1', full_name: '陳教練' },

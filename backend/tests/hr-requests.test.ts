@@ -162,6 +162,18 @@ it('allocates cross-year leave atomically and releases the same balances on canc
   expect(history.data.at(-1)).toMatchObject({action:'CANCEL', previous_status:'APPROVED'});
 });
 
+it('lets staff cancel approved leave until the day before it starts', async () => {
+  const at = (offset: number) => new Date(addDays(localToday(), offset) + 'T00:00:00+08:00');
+  const rows = await db.insert(leaveRequests).values([[-2, -1], [-1, 1], [0, 0], [1, 2]].map(([start, end]) => ({ employeeId: employee,
+    leaveType: 'PERSONAL' as const, startDate: at(start!), endDate: at(end!), leaveStatus: 'APPROVED' as const }))).returning();
+  const cancel = (id: string) => send(applicant, 'leave_requests/' + id, 'PATCH', { action: 'CANCEL' });
+  for (const row of rows.slice(0, 3)) {
+    const started = await cancel(row.id);
+    expect([started.status, (await started.json()).error]).toEqual([409, '休假已開始，無法自行取消，請洽主管']);
+  }
+  expect((await cancel(rows[3]!.id)).status).toBe(200);
+});
+
 const makeupDate = addDays(localToday(), -10);
 function requestMakeup(type: string, start?: string, end?: string) {
   return send(applicant, 'makeup_requests', 'POST', {
@@ -180,6 +192,35 @@ it.each([
   ['CHECK_IN', '25:00', undefined],
 ])('rejects incomplete or invalid %s corrections (%s, %s)', async (type, start, end) => {
   expect((await requestMakeup(type!, start, end)).status).toBe(400);
+});
+
+it('shows the reviewer the shift each pending request results in, using the punch already recorded', async () => {
+  const other = addDays(makeupDate, -3);
+  const ids: string[] = [];
+  const add = async (body: object) => {
+    const response = await send(applicant, 'makeup_requests', 'POST', { employee_id: employee, branch_id: TEST_BRANCH_ID, reason: 'Review', ...body });
+    expect(response.status).toBe(201);
+    ids.push((await response.json()).data.id);
+  };
+  const [punch] = await db.insert(attendances).values({ employeeId: employee, branchId: TEST_BRANCH_ID, checkIn: new Date(other + 'T09:00:30+08:00') }).returning();
+  try {
+    await add({ target_date: makeupDate, makeup_type: 'BOTH', requested_check_in: '09:00', requested_check_out: '08:00' });
+    await add({ target_date: makeupDate, makeup_type: 'BOTH', requested_check_in: '09:00', requested_check_out: '17:30' });
+    await add({ target_date: makeupDate, makeup_type: 'CHECK_OUT', requested_check_out: '18:00' });
+    await add({ target_date: other, makeup_type: 'CHECK_OUT', requested_check_out: '08:00' });
+    await add({ target_date: other, makeup_type: 'CHECK_OUT', requested_check_out: '09:00' });
+    const list = await (await send(reviewer, 'makeup_requests?request_status=PENDING&reviewable=true&limit=1000')).json();
+    const shown = ids.map(id => list.data.find((r: { id: string }) => r.id === id));
+    expect(shown.map(r => [r.work_hours, r.next_day_check_out])).toEqual([[23, true], [8.5, false], [null, false], [22.99, true], [null, false]]);
+    expect(shown[0]).not.toHaveProperty('punch');
+    expect((await changeMakeup(reviewer, ids[3]!, 'APPROVE')).status).toBe(200);
+    const [saved] = await db.select().from(attendances).where(eq(attendances.id, punch!.id));
+    expect(Number(saved!.workHours)).toBeCloseTo(22.99, 2);
+  } finally {
+    await db.delete(makeupApprovalLogs).where(inArray(makeupApprovalLogs.requestId, ids));
+    await db.delete(makeupRequests).where(inArray(makeupRequests.id, ids));
+    await db.delete(attendances).where(eq(attendances.id, punch!.id));
+  }
 });
 
 it('preserves the other punch on a one-sided correction and rolls back a conflicting approval', async () => {

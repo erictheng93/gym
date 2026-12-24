@@ -25,6 +25,7 @@ export interface GymClass {
   }
   category?: string
   difficulty_level?: string
+  non_cancellable?: boolean
   status: 'ACTIVE' | 'INACTIVE'
 }
 
@@ -86,6 +87,7 @@ export interface ApiClassSession {
     difficultyLevel: string | null
     durationMinutes: number
     imageUrl: string | null
+    nonCancellable?: boolean
   }
   instructor: { id: string; fullName: string } | null
   branch: { id: string; name: string } | null
@@ -116,6 +118,7 @@ export function toClassSession(s: ApiClassSession): ClassSession {
       max_capacity: s.maxCapacity,
       category: s.class.category ?? undefined,
       difficulty_level: s.class.difficultyLevel ?? undefined,
+      non_cancellable: s.class.nonCancellable ?? false,
       status: 'ACTIVE',
     },
     instructor: s.instructor ? { id: s.instructor.id, full_name: s.instructor.fullName } : undefined,

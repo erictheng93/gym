@@ -318,7 +318,7 @@ const scopeSummary = computed(() =>
               <div><dt>員工數</dt><dd>{{ scopeEmployees.length }} 位</dd></div>
               <div><dt>預估底薪合計</dt><dd>{{ estimatedBase > 0 ? formatCurrency(estimatedBase) : '尚無底薪資料' }}</dd></div>
             </dl>
-            <p class="field__hint">預估值僅加總範圍內員工的底薪；實際金額於明細頁調整後為準。</p>
+            <p class="field__hint">預估值僅加總範圍內員工的整月底薪，到職與離職當月會依在職天數計算；實際金額於明細頁調整後為準。</p>
           </aside>
         </div>
       </template>

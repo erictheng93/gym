@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { attendances, employees, leaveBalances, performanceReviews, salaryRecords } from '../../db/index.js';
 import { adjustBalance, canReview, logAction } from '../../routes/hr-requests.js';
-import { addMonths, localToday } from '../../utils/report-dates.js';
+import { addDays, addMonths, localToday } from '../../utils/report-dates.js';
 import { closedPayrollMonth } from '../payroll-base.js';
 import { blocked, netChanges, RevertError, type Change, type RevertContext, type RevertFlow, type RevertFlows } from './core.js';
 import { restoreRows } from './rows.js';
@@ -88,7 +88,7 @@ const statusNames: Record<string, string> = { PENDING: '待審核', APPROVED: '�
 
 type Request = {
   employee_id: string; state: string; reviewable: boolean; leave_type: string | null; is_half_day: boolean | null;
-  half_day_type: string | null; start_day: string; end_day: string;
+  half_day_type: string | null; start_day: string; end_day: string; charged: number;
 };
 
 async function undoRequest(ctx: RevertContext, kind: keyof typeof requestKinds) {
@@ -96,14 +96,18 @@ async function undoRequest(ctx: RevertContext, kind: keyof typeof requestKinds) 
   const spec = requestKinds[kind];
   const change = changes.find(row => row.resourceType === spec.table)!;
   const created = change.action === 'create';
-  const previous = created ? 'CANCELLED' : (change.oldValues as Row)[spec.status] as string;
-  const done = (change.newValues as Row)[spec.status] as string;
+  // An early return moves the end date and leaves the request approved
+  const longerEnd = kind === 'leave' && !created && !(spec.status in (change.oldValues as Row)) && (change.oldValues as Row).end_date
+    ? localToday(new Date((change.oldValues as Row).end_date as string)) : null;
+  const previous = created ? 'CANCELLED' : longerEnd ? 'APPROVED' : (change.oldValues as Row)[spec.status] as string;
+  const done = longerEnd ? 'APPROVED' : (change.newValues as Row)[spec.status] as string;
   if (!user.employeeId) throw new RevertError(403, '帳號未連結員工');
   // Bringing approved leave back is approving it again, with the same right to decide on your own.
   const reviewable = canReview(user, kind === 'leave' && previous === 'APPROVED');
   const fields = kind === 'leave'
     ? sql`r.leave_type, r.is_half_day, r.half_day_type, (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_day,
-        (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_day`
+        (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_day,
+        coalesce((SELECT sum((a->>'days')::numeric) FROM jsonb_array_elements(r.balance_allocations) a), r.days_requested, 0)::float8 AS charged`
     : sql`r.target_date::text AS start_day, r.target_date::text AS end_day`;
   const [request] = await tx.execute<Request>(sql`SELECT r.employee_id, r.${sql.identifier(spec.status)} AS state, ${reviewable} AS reviewable, ${fields}
     FROM ${sql.identifier(spec.table)} r JOIN employees e ON e.id=r.employee_id JOIN branches b ON b.id=e.branch_id
@@ -114,12 +118,19 @@ async function undoRequest(ctx: RevertContext, kind: keyof typeof requestKinds) 
   if (!request.reviewable && !ownAct) throw new RevertError(403, '權限不足：需由有權審核這筆申請的主管還原');
   if (request.state !== done) blocked('這筆申請之後又有異動，請先還原較新的操作');
 
-  await refuseClosedMonths(tx, request.employee_id, request.start_day, request.end_day);
+  // The days this undo moves: all of the request, or only those an early return gave back
+  const from = longerEnd ? addDays(request.end_day, 1) : request.start_day;
+  const to = longerEnd ?? request.end_day;
+  await refuseClosedMonths(tx, request.employee_id, from, to);
 
-  if (kind === 'leave' && ['CANCELLED', 'REJECTED'].includes(done) && previous !== 'CANCELLED') {
+  if (kind === 'leave' && done === 'APPROVED' && !longerEnd) {
+    const charged = netChanges(changes, 'leave_balances').reduce((sum, row) => sum + Number(row.after.used_days ?? 0) - Number(row.before.used_days ?? 0), 0);
+    if (charged > request.charged) blocked('這筆休假之後已提早銷假，請先還原提早銷假');
+  }
+  if (kind === 'leave' && (longerEnd || ['CANCELLED', 'REJECTED'].includes(done)) && previous !== 'CANCELLED') {
     const [overlap] = await tx.execute(sql`SELECT 1 FROM leave_requests WHERE employee_id=${request.employee_id} AND id<>${change.resourceId}
-      AND leave_status IN ('PENDING','APPROVED') AND (start_date AT TIME ZONE 'Asia/Taipei')::date<=${request.end_day}::date
-      AND (end_date AT TIME ZONE 'Asia/Taipei')::date>=${request.start_day}::date
+      AND leave_status IN ('PENDING','APPROVED') AND (start_date AT TIME ZONE 'Asia/Taipei')::date<=${to}::date
+      AND (end_date AT TIME ZONE 'Asia/Taipei')::date>=${from}::date
       AND (NOT ${!!request.is_half_day} OR NOT coalesce(is_half_day,false) OR half_day_type IS NULL OR half_day_type=${request.half_day_type}) LIMIT 1`);
     if (overlap) blocked('這段期間之後又有其他請假申請，請先取消該申請');
   }
@@ -154,7 +165,9 @@ async function undoRequest(ctx: RevertContext, kind: keyof typeof requestKinds) 
   else await restoreRows(tx, [change]);
   await logAction(tx, kind, change.resourceId!, user.employeeId, 'REVOKE', previous, reason, done);
 
-  const effects = [`${await employeeName(tx, request.employee_id)} 的${spec.label}（${request.start_day}${request.end_day === request.start_day ? '' : ' 至 ' + request.end_day}）由「${statusNames[done]}」改為「${statusNames[previous]}」`];
+  const effects = [longerEnd
+    ? `${await employeeName(tx, request.employee_id)} 的休假結束日由 ${request.end_day} 改回 ${longerEnd}`
+    : `${await employeeName(tx, request.employee_id)} 的${spec.label}（${request.start_day}${request.end_day === request.start_day ? '' : ' 至 ' + request.end_day}）由「${statusNames[done]}」改為「${statusNames[previous]}」`];
   if (netChanges(changes, 'leave_balances').length) effects.push('假別餘額同步加回或扣除');
   if (changes.some(row => row.resourceType === 'attendances')) effects.push('補打卡寫入的出勤紀錄回到核准前');
   return { effects };
@@ -289,6 +302,7 @@ export const hrFlows: RevertFlows = {
   'POST /api/coach/attendance/clock-out': { run: undoAttendance },
   'POST /api/leave_requests': { run: ctx => undoRequest(ctx, 'leave') },
   'PATCH /api/leave_requests/:id': { run: ctx => undoRequest(ctx, 'leave') },
+  'POST /api/leave_requests/:id/early-return': { run: ctx => undoRequest(ctx, 'leave') },
   'POST /api/makeup_requests': { run: ctx => undoRequest(ctx, 'makeup') },
   'POST /api/coach/me/makeup_requests': { run: ctx => undoRequest(ctx, 'makeup') },
   'PATCH /api/makeup_requests/:id': { run: ctx => undoRequest(ctx, 'makeup') },

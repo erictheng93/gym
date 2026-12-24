@@ -49,7 +49,8 @@ const statusOptions = [
 </script>
 
 <script setup lang="ts">
-import { toLocalDateString } from '@gym-nexus/shared/utils'
+import { taipeiDate, toLocalDateString } from '@gym-nexus/shared/utils'
+import { todayTaipei } from '~/utils/resign-date'
 /**
  * 休假管理頁面
  *
@@ -69,18 +70,21 @@ const {
   leaveRequests,
   leaveBalances,
   pendingApprovals,
+  earlyReturnLeaves,
   isLeavesLoading,
   leavesTotalCount,
   fetchLeaveBalances,
   fetchLeaveRequests,
   fetchPendingApprovals,
+  fetchEarlyReturnLeaves,
   applyLeave,
   reviewLeave,
   cancelLeave,
+  endLeaveEarly,
   fetchApprovalHistory
 } = useLeaveRequests()
 
-const activeTab = ref<'my-leaves' | 'apply' | 'approve' | 'balance'>('my-leaves')
+const activeTab = ref<'my-leaves' | 'apply' | 'approve' | 'early' | 'balance'>('my-leaves')
 const selectedStatus = ref('')
 const currentPage = ref(1)
 const pageSize = 10
@@ -124,7 +128,8 @@ const loadData = async () => {
       page: currentPage.value,
       limit: pageSize
     }),
-    fetchPendingApprovals(currentEmployee.value.id)
+    fetchPendingApprovals(currentEmployee.value.id),
+    fetchEarlyReturnLeaves()
   ])
 }
 
@@ -259,6 +264,8 @@ const handleApply = async () => {
 }
 
 // 取消申請
+const leaveStarted = (startDate: string) => taipeiDate.format(new Date(startDate)) <= todayTaipei()
+
 const handleCancel = async (leaveId: string) => {
   if (!currentEmployee.value?.id) return
 
@@ -321,6 +328,49 @@ const submitReview = async () => {
   }
 }
 
+// 提早銷假：員工提早回來上班，只退還沒休的天數
+const earlyLeave = ref<LeaveRequest | null>(null)
+const returnDate = ref('')
+const earlyNotes = ref('')
+const isEndingEarly = ref(false)
+// Ending your own leave is another reviewer's to do
+const teamLeaves = computed(() => earlyReturnLeaves.value.filter(leave => leave.employee_id !== currentEmployee.value?.id))
+
+const openEarlyReturn = (leave: LeaveRequest) => {
+  const today = todayTaipei()
+  earlyLeave.value = leave
+  returnDate.value = today < leave.end_date ? today : leave.end_date
+  earlyNotes.value = ''
+}
+
+const earlyReturnError = computed(() => {
+  const leave = earlyLeave.value
+  if (!leave || (returnDate.value >= leave.start_date && returnDate.value <= leave.end_date)) return ''
+  return `恢復上班日須介於 ${leave.start_date} 與 ${leave.end_date} 之間`
+})
+const earlyReturnDays = computed(() => {
+  const leave = earlyLeave.value
+  if (!leave || earlyReturnError.value) return null
+  const taken = (Date.parse(returnDate.value) - Date.parse(leave.start_date)) / 86400000
+  return { taken, returned: Number(leave.days_requested) - taken }
+})
+
+const submitEarlyReturn = async () => {
+  if (!earlyLeave.value || !earlyReturnDays.value || isEndingEarly.value) return
+  isEndingEarly.value = true
+  try {
+    await endLeaveEarly(earlyLeave.value.id, returnDate.value, earlyNotes.value.trim() || undefined)
+    useToast().success(MESSAGES.SUCCESS.LEAVE_ENDED_EARLY)
+    earlyLeave.value = null
+    await loadData()
+  } catch (error) {
+    console.error('End leave early failed:', error)
+    useToast().error(apiErrorMessage(error, MESSAGES.ERRORS.LEAVE_END_EARLY_FAILED))
+  } finally {
+    isEndingEarly.value = false
+  }
+}
+
 // 查看審核歷程
 const viewHistory = async (leaveId: string) => {
   selectedLeaveId.value = leaveId
@@ -338,7 +388,8 @@ const getActionLabel = (action: string) => {
     APPROVE: '核准',
     REJECT: '駁回',
     CANCEL: '取消',
-    REVOKE: '撤回'
+    REVOKE: '撤回',
+    END_EARLY: PAGES.HR.LEAVES.END_EARLY
   }
   return map[action] || action
 }
@@ -406,6 +457,9 @@ const getActionLabel = (action: string) => {
           <button :aria-pressed="activeTab === 'approve'" @click="activeTab = 'approve'">
             {{ PAGES.HR.LEAVES.PENDING_APPROVAL }}
             <span v-if="pendingApprovals.length > 0" class="tab-badge">{{ pendingApprovals.length }}</span>
+          </button>
+          <button v-if="teamLeaves.length || activeTab === 'early'" :aria-pressed="activeTab === 'early'" @click="activeTab = 'early'">
+            {{ PAGES.HR.LEAVES.END_EARLY }}
           </button>
           <button :aria-pressed="activeTab === 'balance'" @click="activeTab = 'balance'">
             休假餘額明細
@@ -488,7 +542,7 @@ const getActionLabel = (action: string) => {
                 </svg>
               </button>
               <button
-                v-if="leave.leave_status === 'PENDING' || leave.leave_status === 'APPROVED'"
+                v-if="leave.leave_status === 'PENDING' || (leave.leave_status === 'APPROVED' && !leaveStarted(leave.start_date))"
                 class="icon-btn icon-btn--danger"
                 title="取消申請"
                 aria-label="取消申請"
@@ -571,6 +625,38 @@ const getActionLabel = (action: string) => {
           <div class="table-footer">
             <span>核准或駁回前會開啟確認視窗，可附審核備註（選填）</span>
             <span>已審核的申請可在「我的休假」查看歷程</span>
+          </div>
+        </template>
+      </div>
+
+      <!-- Early Return Tab -->
+      <div v-if="activeTab === 'early'">
+        <EmptyState v-if="teamLeaves.length === 0" title="目前沒有可提早銷假的休假" icon="calendar" />
+        <template v-else>
+          <div class="queue">
+            <div v-for="(leave, index) in teamLeaves" :key="leave.id" class="q-row" :style="{ '--i': index }">
+              <div class="q-who">
+                <span :class="['avatar', AVATAR_TONES[index % AVATAR_TONES.length]]">{{ (leave.employee?.full_name || '?')[0] }}</span>
+                <b>{{ leave.employee?.full_name }}</b>
+              </div>
+              <div class="q-when">
+                <div class="range">
+                  {{ formatShortDate(leave.start_date) }} <i>→</i> {{ formatShortDate(leave.end_date) }}
+                </div>
+                <div class="meta">
+                  <span :class="['badge', getLeaveTypeBadge(leave.leave_type)]">{{ getLeaveTypeLabel(leave.leave_type) }}</span>
+                  <span class="d">{{ leave.days_requested }} 天</span>
+                </div>
+              </div>
+              <p class="q-reason">{{ leave.reason }}</p>
+              <div class="q-act">
+                <button class="btn btn-secondary" @click="openEarlyReturn(leave)">{{ PAGES.HR.LEAVES.END_EARLY }}</button>
+              </div>
+            </div>
+          </div>
+          <div class="table-footer">
+            <span>員工提早回來上班時使用，只退還沒休的天數</span>
+            <span>列出已開始，且結束未滿 31 天的休假</span>
           </div>
         </template>
       </div>
@@ -864,6 +950,52 @@ const getActionLabel = (action: string) => {
         </div>
       </Transition>
     </Teleport>
+
+    <!-- Early Return Modal -->
+    <Teleport to="body">
+      <Transition name="modal">
+        <div v-if="earlyLeave" class="modal-overlay" @click.self="earlyLeave = null">
+          <div class="modal-content modal-sm" role="dialog" aria-modal="true" aria-labelledby="early-return-title">
+            <div class="modal-header">
+              <h3 id="early-return-title">{{ PAGES.HR.LEAVES.END_EARLY }}</h3>
+              <button class="modal-close" aria-label="關閉" @click="earlyLeave = null">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" x2="6" y1="6" y2="18" />
+                  <line x1="6" x2="18" y1="6" y2="18" />
+                </svg>
+              </button>
+            </div>
+            <div class="modal-body">
+              <p class="early-who">
+                <strong>{{ earlyLeave.employee?.full_name }}</strong>
+                {{ getLeaveTypeLabel(earlyLeave.leave_type) }}
+                {{ formatShortDate(earlyLeave.start_date) }} → {{ formatShortDate(earlyLeave.end_date) }}
+              </p>
+              <div class="form-group">
+                <label class="form-label" for="early-return-date">恢復上班日</label>
+                <input id="early-return-date" v-model="returnDate" type="date" class="input" :min="earlyLeave.start_date" :max="earlyLeave.end_date" />
+              </div>
+              <div class="days-summary" role="status">
+                <span v-if="earlyReturnError">{{ earlyReturnError }}</span>
+                <span v-else-if="earlyReturnDays?.taken === 0">尚未休假，取消整張假單並退回 <strong>{{ earlyReturnDays.returned }} 天</strong></span>
+                <span v-else-if="earlyReturnDays">已休 {{ earlyReturnDays.taken }} 天，退回 <strong>{{ earlyReturnDays.returned }} 天</strong></span>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="early-return-notes">備註（選填）</label>
+                <textarea id="early-return-notes" v-model="earlyNotes" class="input textarea" rows="2" maxlength="1000"></textarea>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-ghost" @click="earlyLeave = null">取消</button>
+              <button class="btn btn-primary" :disabled="isEndingEarly || !earlyReturnDays" @click="submitEarlyReturn">
+                <span v-if="isEndingEarly" class="btn-spinner"></span>
+                <template v-else>確認銷假</template>
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </PageContainer>
 </template>
 
@@ -957,6 +1089,18 @@ const getActionLabel = (action: string) => {
   flex-wrap: wrap;
   gap: 16px;
   padding: 16px 20px;
+}
+
+/* Four tabs do not fit a phone: scroll instead of wrapping the labels */
+.queue-bar .segmented {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.queue-bar .segmented button {
+  flex: none;
+  white-space: nowrap;
 }
 
 .queue-bar__side {
@@ -1138,6 +1282,15 @@ const getActionLabel = (action: string) => {
 .icon-btn--danger:hover {
   background: var(--color-error-light);
   color: var(--color-error-ink);
+}
+
+.early-who {
+  margin-bottom: var(--space-lg);
+  color: var(--color-text-secondary);
+}
+
+.early-who strong {
+  color: var(--color-text-primary);
 }
 
 .queue-pagination {

@@ -110,7 +110,7 @@ const groups = [
     sw('開放團課', bookingSettings, 'groupClassesEnabled'),
     n('最早可預約時間', bookingSettings, 'advanceBookingDays', 1, 90, '天前'),
     sw('未到場扣堂', bookingSettings, 'deductNoShow'),
-    n('取消期限（0 不限制）', bookingSettings, 'cancelBeforeHours', 0, 72, '小時前'),
+    n('取消期限（0 為開課前皆可）', bookingSettings, 'cancelBeforeHours', 0, 72, '小時前'),
     n('點名開放時間', bookingSettings, 'attendanceOpenMinutes', 0, 120, '分鐘前'),
     n('點名截止時間', bookingSettings, 'attendanceCloseHours', 0, 48, '小時後')
   ] },

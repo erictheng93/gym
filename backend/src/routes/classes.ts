@@ -37,6 +37,7 @@ const classFieldsSchema = z.object({
   imageUrl: z.string().url().optional().nullable(),
   requiresCount: z.boolean(),
   countDeduction: z.literal(1),
+  nonCancellable: z.boolean(),
 });
 
 const createClassSchema = classFieldsSchema.extend({
@@ -45,6 +46,7 @@ const createClassSchema = classFieldsSchema.extend({
   difficultyLevel: classFieldsSchema.shape.difficultyLevel.default('BEGINNER'),
   requiresCount: classFieldsSchema.shape.requiresCount.default(true),
   countDeduction: classFieldsSchema.shape.countDeduction.default(1),
+  nonCancellable: classFieldsSchema.shape.nonCancellable.default(false),
 });
 
 // Default-free: in zod v4 .partial() still applies .default()s, which would
@@ -81,6 +83,7 @@ const CLASS_RETURNING = {
   isActive: classes.isActive,
   requiresCount: classes.requiresCount,
   countDeduction: sql<number>`1`.as('count_deduction'),
+  nonCancellable: classes.nonCancellable,
 };
 
 const CLASS_SESSION_SELECT = {

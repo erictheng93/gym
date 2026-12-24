@@ -44,6 +44,7 @@ const SESSION_SELECT = {
     difficultyLevel: classes.difficultyLevel,
     durationMinutes: classes.durationMinutes,
     imageUrl: classes.imageUrl,
+    nonCancellable: classes.nonCancellable,
   },
   instructor: {
     id: employees.id,

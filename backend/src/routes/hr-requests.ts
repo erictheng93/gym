@@ -1,14 +1,14 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { zValidator } from '../utils/member-validator.js';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { User } from '../auth/staff-session.js';
 import { z } from 'zod';
 import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables, requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { closedPayrollError, closedPayrollMonth } from '../services/payroll-base.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
-import { localToday } from '../utils/report-dates.js';
+import { addDays, localToday } from '../utils/report-dates.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables & CoachVariables }>();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -19,6 +19,8 @@ const listQuery = z.object({
   reviewable: z.enum(['true', 'false']).optional(),
   leave_status: z.enum(LEAVE_STATUS).optional(),
   request_status: z.enum(LEAVE_STATUS).optional(),
+  /** Approved leave a reviewer can still end early: started, and over for at most 31 days */
+  early_return: z.enum(['true']).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().min(1).max(1000).default(20),
 });
@@ -131,6 +133,57 @@ app.post('/leave_requests', requireAuth, requireTenant, zValidator('json', leave
   return c.json({ success: true, data: row }, 201);
 });
 
+const calendarDays = (start: string, end: string) => Math.max(0, (Date.parse(end) - Date.parse(start)) / 86400000 + 1);
+
+// Decision 111: the leave ends the day before the employee is back; only the days not taken are given back.
+app.post('/leave_requests/:id/early-return', requireAuth, requireTenant, zValidator('param', idParam),
+  zValidator('json', z.object({ return_date: z.iso.date(), notes: z.string().max(1000).optional() })), async c => {
+    const { id } = c.req.valid('param');
+    const { return_date: returnDate, notes } = c.req.valid('json');
+    const user = c.get('user')!;
+    if (!user.employeeId) reject(403, '帳號未連結員工');
+    const actor = user.employeeId;
+    const row = await db.transaction(async tx => {
+      const [request] = await tx.execute<HRRequest>(sql`SELECT r.id, r.employee_id, r.leave_type, r.leave_status AS state, r.balance_allocations,
+          ${canReview(user)} AS reviewable, extract(year from r.start_date AT TIME ZONE 'Asia/Taipei')::int AS year,
+          (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_day, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_day,
+          coalesce(r.days_requested,(r.end_date AT TIME ZONE 'Asia/Taipei')::date-(r.start_date AT TIME ZONE 'Asia/Taipei')::date+1)::float8 AS days
+        FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN branches b ON b.id=e.branch_id
+        WHERE r.id=${id} AND b.tenant_id=${c.get('tenantId')} AND ${visible(user)} FOR NO KEY UPDATE OF e,r`);
+      if (!request) reject(404, '找不到申請');
+      if (!request.reviewable) reject(403, '權限不足');
+      if (request.state !== 'APPROVED') reject(409, '只有已核准的休假可以提早銷假');
+      const { start_day: start, end_day: end } = request;
+      if (start > localToday()) reject(409, '休假尚未開始，請由員工自行取消');
+      if (returnDate < start || returnDate > end) reject(400, `恢復上班日須介於 ${start} 與 ${end} 之間`);
+      // Only the months of the days given back change; an earlier month may already be paid.
+      const closed = await closedPayrollMonth(tx, request.employee_id, returnDate, end);
+      if (closed) reject(409, closedPayrollError(closed));
+
+      const lastDay = addDays(returnDate, -1);
+      const taken = calendarDays(start, lastDay);
+      const allocations = (request.balance_allocations ?? [{ year: request.year, days: request.days }]).map(({ year, days }) => {
+        const from = start > `${year}-01-01` ? start : `${year}-01-01`;
+        const to = lastDay < `${year}-12-31` ? lastDay : `${year}-12-31`;
+        // Leave from before allocations were recorded was charged to its first year as a whole
+        return { year, days: Math.min(days, request.balance_allocations ? calendarDays(from, to) : taken), before: days };
+      });
+      for (const { year, days, before } of allocations) {
+        if (before > days) await adjustBalance(tx, request.employee_id, request.leave_type, year, 0, days - before, request.balance_allocations !== null);
+      }
+      const kept = JSON.stringify(allocations.filter(row => row.days > 0).map(({ year, days }) => ({ year, days })));
+      // Back on the first day: nothing was taken, so the request is cancelled and keeps its dates.
+      const [updated] = await tx.execute(taken === 0
+        ? sql`UPDATE leave_requests SET leave_status='CANCELLED' WHERE id=${id} RETURNING *`
+        : sql`UPDATE leave_requests SET end_date=${lastDay}::date::timestamp AT TIME ZONE 'Asia/Taipei', days_requested=${taken},
+            balance_allocations=${request.balance_allocations ? sql`${kept}::jsonb` : sql`NULL`} WHERE id=${id} RETURNING *`);
+      await logAction(tx, 'leave', id, actor, 'END_EARLY', taken === 0 ? 'CANCELLED' : 'APPROVED',
+        `${returnDate} 恢復上班（原休假至 ${end}）${notes ? `：${notes}` : ''}`, 'APPROVED');
+      return updated;
+    });
+    return c.json({ success: true, data: row });
+  });
+
 async function submitMakeup(input: z.infer<typeof makeupBody>, actorId: string | null, tenantId: string) {
   return db.transaction(async tx => {
     const employee = await lockApplicant(tx, input.employee_id, actorId, tenantId);
@@ -170,21 +223,30 @@ type HRRequest = {
   start_day: string; end_day: string; target_day: string; branch_id: string; requested_check_in: string | null; requested_check_out: string | null;
 };
 
-async function applyMakeup(tx: Tx, request: HRRequest) {
-  const [existing] = await tx.execute<{id: string; check_in: string | null; check_out: string | null}>(sql`
-    SELECT id, check_in, check_out FROM attendances WHERE employee_id=${request.employee_id}
-    AND (coalesce(check_in,check_out) AT TIME ZONE 'Asia/Taipei')::date=${request.target_day}::date
-    ORDER BY check_in DESC NULLS LAST LIMIT 1 FOR UPDATE`);
+type Punch = { check_in: string | null; check_out: string | null };
+
+// The punch a make-up request corrects: the latest one of its target day
+const punchOf = (employee: SQL, day: SQL) => sql`SELECT id, check_in, check_out FROM attendances WHERE employee_id=${employee}
+    AND (coalesce(check_in,check_out) AT TIME ZONE 'Asia/Taipei')::date=${day}
+    ORDER BY check_in DESC NULLS LAST LIMIT 1`;
+
+/** The shift a make-up request results in. The review list shows it, approval writes it. */
+function makeupShift(request: Pick<HRRequest, 'target_day' | 'requested_check_in' | 'requested_check_out'>, existing?: Punch) {
   const checkIn = request.requested_check_in ? `${request.target_day}T${request.requested_check_in}+08:00` : existing?.check_in ?? null;
   let checkOut = request.requested_check_out ? `${request.target_day}T${request.requested_check_out}+08:00` : existing?.check_out ?? null;
-  if (request.requested_check_out && checkIn) {
-    // To the minute: a recorded punch has seconds, a requested time does not
-    const gap = Math.floor(Date.parse(checkOut!) / 60000) - Math.floor(Date.parse(checkIn) / 60000);
-    if (gap === 0) reject(409, '下班時間不可與上班時間相同');
-    if (gap < 0) checkOut = new Date(Date.parse(checkOut!) + 86400000).toISOString();
-    if (Date.parse(checkOut!) > Date.now()) reject(409, '下班時間不可晚於現在');
-  }
+  // To the minute: a recorded punch has seconds, a requested time does not
+  const gap = request.requested_check_out && checkIn
+    ? Math.floor(Date.parse(checkOut!) / 60000) - Math.floor(Date.parse(checkIn) / 60000) : null;
+  if (gap !== null && gap < 0) checkOut = new Date(Date.parse(checkOut!) + 86400000).toISOString();
   const hours = checkIn && checkOut ? (Date.parse(checkOut) - Date.parse(checkIn)) / 3600000 : null;
+  return { checkIn, checkOut, gap, hours };
+}
+
+async function applyMakeup(tx: Tx, request: HRRequest) {
+  const [existing] = await tx.execute<Punch & { id: string }>(sql`${punchOf(sql`${request.employee_id}`, sql`${request.target_day}::date`)} FOR UPDATE`);
+  const { checkIn, checkOut, gap, hours } = makeupShift(request, existing);
+  if (gap === 0) reject(409, '下班時間不可與上班時間相同');
+  if (gap !== null && Date.parse(checkOut!) > Date.now()) reject(409, '下班時間不可晚於現在');
   if (hours !== null && (hours < 0 || hours > 24)) reject(409, '補打卡工時必須介於 0 至 24 小時');
   if (existing) {
     await tx.execute(sql`UPDATE attendances SET check_in=${checkIn},check_out=${checkOut},work_hours=${hours} WHERE id=${existing.id}`);
@@ -206,15 +268,30 @@ for (const kind of ['leave', 'makeup'] as const) {
     const conditions = [sql`b.tenant_id=${c.get('tenantId')}`, query.reviewable === 'true' ? canReview(user, kind === 'leave') : visible(user)];
     if (query.employee_id) conditions.push(sql`e.id=${query.employee_id}`);
     if (query[spec.status]) conditions.push(sql`r.${status}=${query[spec.status]}`);
+    if (kind === 'leave' && query.early_return) conditions.push(sql`r.leave_status='APPROVED'
+      AND (r.start_date AT TIME ZONE 'Asia/Taipei')::date<=${localToday()}::date
+      AND (r.end_date AT TIME ZONE 'Asia/Taipei')::date>=${addDays(localToday(), -31)}::date`);
     const filter = sql.join(conditions, sql` AND `);
     const fields = kind === 'leave' ? sql`, r.days_requested::float8 AS days_requested,
-      (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_date, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_date` : sql``;
+      (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_date, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_date`
+      : sql`, r.target_date::text AS target_day, CASE WHEN p.id IS NOT NULL THEN json_build_object('check_in',p.check_in,'check_out',p.check_out) END AS punch`;
+    // Once approved, the punch already contains the request
+    const punch = kind === 'leave' ? sql``
+      : sql`LEFT JOIN LATERAL (${punchOf(sql`r.employee_id`, sql`r.target_date`)}) p ON r.request_status='PENDING'`;
     const [rows, totals] = await Promise.all([
       db.execute(sql`SELECT r.*, r.submitted_at AS date_created, json_build_object('id',e.id,'full_name',e.full_name) AS employee ${fields}
-        ${joins} WHERE ${filter} ORDER BY r.submitted_at DESC NULLS LAST,r.id LIMIT ${query.limit} OFFSET ${(query.page-1)*query.limit}`),
+        ${joins} ${punch} WHERE ${filter} ORDER BY r.submitted_at DESC NULLS LAST,r.id LIMIT ${query.limit} OFFSET ${(query.page-1)*query.limit}`),
       db.execute(sql`SELECT count(*)::int AS total ${joins} WHERE ${filter}`),
     ]);
-    return c.json({ success: true, data: rows, pagination: { total: totals[0]!.total } });
+    const data = kind === 'leave' ? rows : rows.map(row => {
+      const { target_day, punch: recorded, ...request } = row as unknown as HRRequest & { punch: Punch | null };
+      const { checkOut, hours } = makeupShift({ ...request, target_day }, recorded ?? undefined);
+      // Approval refuses any other length
+      const valid = hours !== null && hours > 0 && hours <= 24;
+      return { ...request, work_hours: valid ? Math.round(hours * 100) / 100 : null,
+        next_day_check_out: valid && localToday(new Date(checkOut!)) > target_day };
+    });
+    return c.json({ success: true, data, pagination: { total: totals[0]!.total } });
   });
 
   app.patch(path + '/:id', requireAuth, requireTenant, zValidator('param', idParam),
@@ -236,6 +313,7 @@ for (const kind of ['leave', 'makeup'] as const) {
         if (action === 'CANCEL' ? request.employee_id !== actor : !request.reviewable) reject(403, '權限不足');
         const cancelApproved = kind === 'leave' && action === 'CANCEL' && request.state === 'APPROVED';
         if (request.state !== 'PENDING' && !cancelApproved) reject(409, '申請已處理');
+        if (cancelApproved && request.start_day <= localToday()) reject(409, '休假已開始，無法自行取消，請洽主管');
         if (action === 'APPROVE' || cancelApproved) {
           const closed = await closedPayrollMonth(tx, request.employee_id, request.start_day, request.end_day);
           if (closed) reject(409, closedPayrollError(closed));

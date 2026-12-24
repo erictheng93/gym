@@ -482,6 +482,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0042_member_not
 # Backfills class_reviews.coach_id from the session's instructor, for coach performance ratings. Run it again
 # right after the new version is live, to pick up reviews the old version saved in between. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0043_review_coach.sql
+# Non-cancellable classes (decision 109). Run BEFORE the new API starts: it refuses to start without the columns. Re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0044_non_cancellable_classes.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

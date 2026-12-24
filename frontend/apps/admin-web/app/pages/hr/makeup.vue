@@ -101,7 +101,7 @@ const showApplyModal = ref(false)
 const showHistoryModal = ref(false)
 const showReviewModal = ref(false)
 const selectedHistory = ref<MakeupApprovalLog[]>([])
-const reviewData = ref<{ requestId: string; action: 'APPROVE' | 'REJECT'; employeeName: string } | null>(null)
+const reviewData = ref<{ requestId: string; action: 'APPROVE' | 'REJECT'; employeeName: string; shift: string; nextDay: boolean } | null>(null)
 const reviewNotes = ref('')
 const isReviewing = ref(false)
 
@@ -191,6 +191,10 @@ const formatTime = (timeStr: string | null) => {
   if (!timeStr) return '--:--'
   return timeStr.substring(0, 5)
 }
+
+// 核准後的班別長度；下班在隔天時標示，避免時間填錯變成超長班
+const shiftSummary = (request: MakeupRequest) => request.work_hours == null ? ''
+  : `${request.next_day_check_out ? '隔天下班 · ' : ''}工時 ${request.work_hours} 小時`
 
 // 取得今天之前的最大日期
 const maxDate = computed(() => {
@@ -282,7 +286,9 @@ const openReviewModal = (request: MakeupRequest, action: 'APPROVE' | 'REJECT') =
   reviewData.value = {
     requestId: request.id,
     action,
-    employeeName: (request.employee as { full_name: string })?.full_name || '員工'
+    employeeName: (request.employee as { full_name: string })?.full_name || '員工',
+    shift: shiftSummary(request),
+    nextDay: !!request.next_day_check_out
   }
   reviewNotes.value = ''
   showReviewModal.value = true
@@ -539,6 +545,7 @@ const getActionLabel = (action: string) => {
                       <b>{{ request.makeup_type === 'CHECK_OUT' || request.makeup_type === 'BOTH' ? formatTime(request.requested_check_out) : '—' }}</b>
                     </div>
                   </div>
+                  <span v-if="shiftSummary(request)" class="badge shift" :class="{ 'badge-warning': request.next_day_check_out }">{{ shiftSummary(request) }}</span>
                 </td>
                 <td class="reason-cell">
                   <p class="q-reason">{{ request.reason }}</p>
@@ -741,6 +748,7 @@ const getActionLabel = (action: string) => {
                   確定要{{ reviewData.action === 'APPROVE' ? '核准' : '駁回' }}
                   <strong>{{ reviewData.employeeName }}</strong> 的補打卡申請嗎？
                 </p>
+                <span v-if="reviewData.shift" class="badge shift" :class="{ 'badge-warning': reviewData.nextDay }">{{ reviewData.shift }}</span>
               </div>
 
               <div class="form-group">
@@ -1037,6 +1045,8 @@ const getActionLabel = (action: string) => {
   display: flex;
   gap: 10px;
 }
+
+.shift { margin-top: 8px; }
 
 .tm div {
   min-width: 76px;
@@ -1421,6 +1431,63 @@ const getActionLabel = (action: string) => {
 }
 
 /* Responsive */
+/* Too narrow for five columns (tablets, phones): each request becomes a card, so its buttons are never cut off */
+.table-scroll {
+  container-type: inline-size;
+}
+
+@container (max-width: 860px) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .approval-card {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px 20px;
+    align-items: center;
+    padding: 20px;
+  }
+
+  .approval-card + .approval-card {
+    border-top: 1px solid var(--color-divider);
+  }
+
+  .approval-card td,
+  .approval-card td.row-tall {
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .table .approval-card:hover td {
+    background: none;
+  }
+
+  .approval-card .reason-cell {
+    max-width: none;
+  }
+
+  .approval-card td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 480px) {
+  .approval-card {
+    grid-template-columns: 1fr;
+  }
+
+  .q-act .btn {
+    flex: 1;
+  }
+}
+
 @media (max-width: 640px) {
   .page-header {
     flex-direction: column;

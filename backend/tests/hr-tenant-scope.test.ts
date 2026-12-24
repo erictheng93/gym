@@ -49,7 +49,7 @@ describe('HR routes are scoped to the caller tenant', () => {
     await db.update(users).set({ employeeId: ACTOR }).where(eq(users.id, TEST_USER_ID));
     token = await getAuthToken();
 
-    await db.update(employees).set({ basicSalary: '48000' }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+    await db.update(employees).set({ basicSalary: '48000', hireDate: '2020-01-01' }).where(eq(employees.id, TEST_EMPLOYEE_ID));
     await db.update(employees).set({ basicSalary: '99999' }).where(eq(employees.id, TEST_EMPLOYEE_B_ID));
 
     await db.insert(salaryRecords).values({

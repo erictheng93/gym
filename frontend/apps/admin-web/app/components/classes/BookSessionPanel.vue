@@ -8,7 +8,7 @@ import type { ApiMember } from '~/composables/useMembers'
 import { NO_VALID_CONTRACT } from '~/composables/useClassBookings'
 import type { ApiClassSession } from '~/composables/useClasses'
 
-const props = defineProps<{ session: ApiClassSession; className: string }>()
+const props = defineProps<{ session: ApiClassSession; className: string; nonCancellable?: boolean }>()
 const emit = defineEmits<{ booked: []; close: [] }>()
 
 interface MemberContract {
@@ -30,6 +30,7 @@ const contracts = ref<MemberContract[]>([])
 const contractId = ref('')
 const searching = ref(false)
 const submitting = ref(false)
+const informed = ref(false)
 // Manager+ exception path, offered only after the backend refused for lack of a valid contract
 const needsOverride = ref(false)
 const overrideReason = ref('')
@@ -61,6 +62,7 @@ const resetSelection = () => {
   contractsRequest++
   contracts.value = []
   contractId.value = ''
+  informed.value = false
   loadingContracts.value = false
   needsOverride.value = false
   overrideReason.value = ''
@@ -97,6 +99,7 @@ const submit = async (override = false) => {
     const result = await bookSession({
       sessionId: props.session.id,
       memberId: selected.value.id,
+      ...(props.nonCancellable ? { acceptNonCancellable: informed.value } : {}),
       ...(override
         ? { override: { reason: overrideReason.value.trim() } }
         : { contractId: contractId.value || null })
@@ -156,7 +159,8 @@ const submit = async (override = false) => {
           </option>
         </select>
       </label>
-      <button v-if="!needsOverride" type="button" class="btn btn-primary btn-small" :disabled="submitting || loadingContracts" @click="submit(false)">
+      <label v-if="nonCancellable" class="informed"><input v-model="informed" type="checkbox"> 已告知會員：此課程報名後不可取消</label>
+      <button v-if="!needsOverride" type="button" class="btn btn-primary btn-small" :disabled="submitting || loadingContracts || (nonCancellable && !informed)" @click="submit(false)">
         確認預約
       </button>
 
@@ -168,7 +172,7 @@ const submit = async (override = false) => {
           <input v-model="overrideReason" type="text" class="input" maxlength="200" placeholder="例如：體驗課、補課" />
         </label>
         <div class="override-actions">
-          <button type="button" class="btn btn-primary btn-small" :disabled="submitting || loadingContracts || !reasonValid" @click="submit(true)">
+          <button type="button" class="btn btn-primary btn-small" :disabled="submitting || loadingContracts || !reasonValid || (nonCancellable && !informed)" @click="submit(true)">
             例外預約（體驗/補課）
           </button>
           <button type="button" class="btn btn-ghost btn-small" @click="needsOverride = false">取消</button>
@@ -179,6 +183,7 @@ const submit = async (override = false) => {
 </template>
 
 <style scoped>
+.informed { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
 .book-panel {
   display: flex;
   flex-direction: column;
