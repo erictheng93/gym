@@ -296,6 +296,9 @@ export interface MakeupRequest extends BaseFields {
   branch_id: string
   target_date: string
   makeup_type: 'CHECK_IN' | 'CHECK_OUT' | 'BOTH'
+  /** Shift length once approved, counting a punch already recorded that day; null when one side is still missing */
+  work_hours?: number | null
+  next_day_check_out?: boolean
   requested_check_in: string | null
   requested_check_out: string | null
   reason: string
