@@ -21,6 +21,8 @@ let api: ReturnType<typeof createAuthClient>;
 
 beforeEach(async () => {
   await createCoachTestFixtures();
+  // The fixtures hire everyone today; these tests pay earlier months
+  await db.update(employees).set({ hireDate: '2020-01-01' });
   api = createAuthClient(await getAuthToken());
   await db.insert(employees).values(extra.map((id, i) => ({ id, tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
     jobTitleId: TEST_JOB_TITLE_ID, employeeCode: 'PRC' + i, fullName: 'Seller ' + i, employmentType: 'FULL_TIME' as const,

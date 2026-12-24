@@ -42,7 +42,7 @@ beforeAll(async () => {
     { id: managerUser, email: 'revert-hr-manager@example.test', role: 'manager', tenantId: TEST_TENANT_ID, employeeId: bossId },
   ]);
   await db.update(employees).set({ userId: staffUser }).where(eq(employees.id, staffId));
-  const login = async (id: string) => (await createStaffSession({ id, tenantId: null })).token;
+  const login = async (id: string) => (await createStaffSession({ id, tenantId: null, tokenVersion: 0 }))!.token;
   [staff, boss, manager] = await Promise.all([login(staffUser), login(bossUser), login(managerUser)]);
   coach = generateCoachTokens({ id: staffId, employeeCode: '王小明', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, jobTitle: '教練' }).accessToken;
 });
@@ -284,6 +284,16 @@ it('lets only someone who may review the request undo its review', async () => {
 const makeupBody = { employee_id: staffId, branch_id: TEST_BRANCH_ID, target_date: past, makeup_type: 'BOTH',
   requested_check_in: '09:00', requested_check_out: '17:00', reason: '忘記打卡' };
 const makeup = async (id: string) => (await db.select().from(makeupRequests).where(eq(makeupRequests.id, id)))[0]!;
+
+it('undoes an overnight make-up by the month the shift started, not the month it ended', async () => {
+  const eve = addDays(month + '-01', -1);
+  await punch(eve, '22:00', null);
+  const sent = await act(staff, 'POST', '/api/makeup_requests', { ...makeupBody, target_date: eve, makeup_type: 'CHECK_OUT',
+    requested_check_in: undefined, requested_check_out: '00:00' });
+  const approved = await decide('makeup', sent.data.id, 'APPROVE');
+  await slip(month);
+  await succeeds(approved.operation);
+});
 
 it('withdraws make-up requests from staff and coach, and undoes reject and cancel', async () => {
   const first_ = await act(staff, 'POST', '/api/makeup_requests', makeupBody);

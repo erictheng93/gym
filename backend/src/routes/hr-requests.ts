@@ -28,12 +28,14 @@ const leaveBody = z.object({
 }).refine(v => v.start_date >= localToday() && v.end_date >= v.start_date
   && (!v.is_half_day || (v.start_date === v.end_date && !!v.half_day_type)), '請確認請假日期與時段');
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/).nullish();
+const seconds = (value: string) => (value + ':00').slice(0, 8);
 const makeupBody = z.object({
   employee_id: uuid, branch_id: uuid, target_date: z.iso.date(), makeup_type: z.enum(['CHECK_IN', 'CHECK_OUT', 'BOTH']),
   requested_check_in: time, requested_check_out: time, reason: z.string().trim().min(1).max(2000),
 }).refine(v => v.target_date < localToday() && (v.makeup_type === 'CHECK_OUT' || !!v.requested_check_in)
   && (v.makeup_type === 'CHECK_IN' || !!v.requested_check_out)
-  && (v.makeup_type !== 'BOTH' || v.requested_check_out! > v.requested_check_in!), '請確認補打卡時間');
+  // An earlier check-out is the next day (overnight shift); only equal times are invalid
+  && (v.makeup_type !== 'BOTH' || seconds(v.requested_check_out!) !== seconds(v.requested_check_in!)), '請確認補打卡時間');
 
 const kinds = {
   leave: { requests: 'leave_requests', log: 'leave_approval_logs', fk: 'leave_request_id', status: 'leave_status' },
@@ -174,7 +176,14 @@ async function applyMakeup(tx: Tx, request: HRRequest) {
     AND (coalesce(check_in,check_out) AT TIME ZONE 'Asia/Taipei')::date=${request.target_day}::date
     ORDER BY check_in DESC NULLS LAST LIMIT 1 FOR UPDATE`);
   const checkIn = request.requested_check_in ? `${request.target_day}T${request.requested_check_in}+08:00` : existing?.check_in ?? null;
-  const checkOut = request.requested_check_out ? `${request.target_day}T${request.requested_check_out}+08:00` : existing?.check_out ?? null;
+  let checkOut = request.requested_check_out ? `${request.target_day}T${request.requested_check_out}+08:00` : existing?.check_out ?? null;
+  if (request.requested_check_out && checkIn) {
+    // To the minute: a recorded punch has seconds, a requested time does not
+    const gap = Math.floor(Date.parse(checkOut!) / 60000) - Math.floor(Date.parse(checkIn) / 60000);
+    if (gap === 0) reject(409, '下班時間不可與上班時間相同');
+    if (gap < 0) checkOut = new Date(Date.parse(checkOut!) + 86400000).toISOString();
+    if (Date.parse(checkOut!) > Date.now()) reject(409, '下班時間不可晚於現在');
+  }
   const hours = checkIn && checkOut ? (Date.parse(checkOut) - Date.parse(checkIn)) / 3600000 : null;
   if (hours !== null && (hours < 0 || hours > 24)) reject(409, '補打卡工時必須介於 0 至 24 小時');
   if (existing) {

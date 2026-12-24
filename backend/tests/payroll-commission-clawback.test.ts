@@ -19,6 +19,8 @@ let api: ReturnType<typeof createAuthClient>;
 
 beforeEach(async () => {
   await createCoachTestFixtures();
+  // The fixtures hire everyone today; these tests pay earlier months
+  await db.update(employees).set({ hireDate: '2020-01-01' });
   api = createAuthClient(await getAuthToken());
 });
 afterEach(async () => {

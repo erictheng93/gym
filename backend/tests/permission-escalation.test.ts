@@ -4,7 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { invalidateAuthChecks } from '../src/services/auth-cache.js';
 import app from '../src/app.js';
 import { outranksActor } from '../src/services/account-protection.js';
-import { db, branches, users, employees, jobTitles } from '../src/db/index.js';
+import { db, branches, users, employees, jobTitles, promotionRecords } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -207,9 +207,29 @@ describe('Permission self-escalation', () => {
         body: JSON.stringify({ employee_id: TEST_EMPLOYEE_ID, type: 'PROMOTION', effective_date: '2026-01-01', to_job_title_id: TEST_JOB_TITLE_ID }),
       });
       expect(res.status).toBe(403);
-      expect((await res.json()).error).toBe('無權限變更此職稱');
+      expect((await res.json()).error).toBe('僅管理員可變更職稱、底薪或分店');
     } finally {
       await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER_USER_ID));
+    }
+  });
+
+  it('lets only an admin change salary or branch through promotions, never their own', async () => {
+    const promote = (token: string, body: object) => authRequest('/api/payroll/promotions', {
+      method: 'POST', token, body: JSON.stringify({ type: 'PROMOTION', effective_date: '2099-01-01', ...body }),
+    });
+    await db.update(users).set({ role: 'hr' }).where(eq(users.id, MANAGER_USER_ID));
+    try {
+      for (const body of [{ new_base_salary: 99999 }, { new_base_salary: 0 }, { to_branch_id: TEST_BRANCH_ID }]) {
+        expect((await promote(managerToken, { employee_id: TEST_EMPLOYEE_ID, ...body })).status).toBe(403);
+      }
+      for (const body of [{ new_base_salary: 99999 }, { to_branch_id: TEST_BRANCH_ID }]) {
+        const own = await promote(adminToken, { employee_id: TEST_EMPLOYEE_ID.toUpperCase(), ...body });
+        expect(own.status).toBe(403);
+        expect((await own.json()).error).toContain('自己');
+      }
+    } finally {
+      await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER_USER_ID));
+      await db.delete(promotionRecords).where(eq(promotionRecords.employeeId, TEST_EMPLOYEE_ID));
     }
   });
 
