@@ -1,5 +1,6 @@
 import { expireMemberIfNoContract } from '../services/member-status.js';
 import { recordExport } from '../services/audit-context.js';
+import { runIdempotent } from '../services/idempotency.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { isIsoDate, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
@@ -11,6 +12,7 @@ import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
+import type { DbTransaction } from '../services/contract-payment.js';
 import { prepareContractBookings, cancelContractBookings } from '../services/booking.js';
 import { EXPORT_ROW_LIMIT, generateExcel, generateCsv, paymentsColumns, translatePaymentMethod, translatePaymentType } from '../services/export.js';
 
@@ -465,7 +467,7 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
   // foreign-key check takes FOR KEY SHARE on the contract; locking it only
   // afterwards (in recalculateContractPayment) lets two concurrent payments
   // each hold KEY SHARE and wait for the other's FOR UPDATE -> deadlock.
-  const newPayment = await db.transaction(async (tx) => {
+  const record = async (tx: DbTransaction) => {
     if (data.paymentType === 'REFUND') {
       const [target] = await tx.select({ id: contracts.id }).from(contracts)
         .where(and(contractCondition, eq(contracts.memberId, data.memberId), inArray(contracts.branchId, branchIds))).limit(1);
@@ -524,17 +526,20 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
       throw new OverpaymentError();
     }
     return inserted;
-  }).catch((error: unknown) => {
-    if (error instanceof OverpaymentError) return { error: OVERPAYMENT_MESSAGE };
+  };
+
+  try {
+    // Only a success is stored, so a retry after a refusal is checked again.
+    return await runIdempotent(c, `staff:${tenantId}:${user.id}`, data, async (tx) => {
+      const newPayment = await record(tx);
+      if (!newPayment) return c.json({ success: false, error: '合約不存在' }, 404);
+      if ('error' in newPayment) return c.json({ success: false, error: newPayment.error }, 400);
+      return c.json({ success: true, data: newPayment }, 201);
+    });
+  } catch (error) {
+    if (error instanceof OverpaymentError) return c.json({ success: false, error: OVERPAYMENT_MESSAGE }, 400);
     throw error;
-  });
-
-  if (!newPayment) {
-    return c.json({ success: false, error: '合約不存在' }, 404);
   }
-
-  if ('error' in newPayment) return c.json({ success: false, error: newPayment.error }, 400);
-  return c.json({ success: true, data: newPayment }, 201);
 });
 
 export default app;

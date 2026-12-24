@@ -373,6 +373,37 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       }
     });
 
+    // PT attendance locks its session and then the contract, also for lessons that already ended.
+    it('takes an ended but unmarked PT session before the contract', async () => {
+      const id = await createContract({ status: 'ACTIVE' });
+      const [session] = await db.insert(classSessions).values({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: addDays(today(), 7), startTime: '10:00', endTime: '11:00',
+        maxCapacity: 5, currentCount: 1,
+      }).returning();
+      const [booking] = await db.insert(bookings).values({ sessionId: session!.id, memberId: TEST_MEMBER_ID, contractId: id,
+        bookingStatus: 'CONFIRMED' as const }).returning();
+      const [pt] = await db.insert(ptSessions).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_EMPLOYEE_ID,
+        memberId: TEST_MEMBER_ID, contractId: id, sessionDate: addDays(today(), -1), startTime: '10:00', endTime: '11:00', bookedBy: 'COACH' }).returning();
+      let transfer!: Promise<Response>;
+      try {
+        await db.transaction(async tx => {
+          const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid from pt_sessions where id = ${pt!.id} for no key update`);
+          transfer = post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken);
+          await vi.waitFor(async () => {
+            const [waiter] = await db.execute(sql`select pid from pg_locks where not granted and ${holder!.pid}::int = any(pg_blocking_pids(pid))`);
+            expect(waiter).toBeDefined();
+          }, { timeout: 5000 });
+          await tx.execute(sql`select id from contracts where id = ${id} for no key update nowait`);
+        });
+        expect((await transfer).status).toBe(409);
+      } finally {
+        await Promise.allSettled([transfer]);
+        await db.delete(ptSessions).where(eq(ptSessions.id, pt!.id));
+        await db.delete(bookings).where(eq(bookings.id, booking!.id));
+        await db.delete(classSessions).where(eq(classSessions.id, session!.id));
+      }
+    });
+
     it('refuses while a started session today is not marked yet, then leaves the settled booking untouched', async () => {
       const id = await createContract({ status: 'ACTIVE' });
       const [started] = await db.insert(classSessions).values({
@@ -645,6 +676,9 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       await pause(id, -5, 5);       // planned 10, actual 5
       await post(`/api/contracts/${id}/resume`);
       expect((await getContract(id)).endDate).toBe(addDays(E, 5));
+      // As if resumed a few days ago: a later pause may not reach back before that day.
+      await db.update(contractLogs).set({ startDate: addDays(today(), -3) })
+        .where(and(eq(contractLogs.contractId, id), eq(contractLogs.logType, 'RESUME')));
 
       await pause(id, -2, 8);       // planned 10, actual 2
       await post(`/api/contracts/${id}/resume`);

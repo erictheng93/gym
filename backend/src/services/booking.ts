@@ -130,6 +130,13 @@ async function promoteWaitlist(tx: DbTransaction, session: {
   return { promoted, cancelled };
 }
 
+// Locks, in promotion's order, the contracts an operation is about to charge or refund one at a time.
+export async function lockBookingContracts(tx: DbTransaction, contractIds: (string | null)[]) {
+  const ids = contractIds.filter(id => id !== null);
+  if (ids.length) await tx.select({ id: contracts.id }).from(contracts).where(inArray(contracts.id, ids))
+    .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
+}
+
 // startedToo: contract cancellation and refund also reach a session in progress (decision 88);
 // expiry only reaches sessions that have not started, the contract covered the rest.
 function openMemberBookings(tx: DbTransaction, tenantId: string, memberId: string, startedToo = true) {
@@ -644,11 +651,12 @@ export const RESERVED_REASON_ERROR = '此取消原因保留給每週排程使用
 export async function cancelClassSession(tx: DbTransaction, session: { id: string; sessionDate: string; startTime: string; instructorId: string | null },
   tenantId: string, employeeId: string | null, reason: string, coachId?: string) {
   const actor = coachId ? '教練' : '場館';
-  const charged = await tx.select({ id: bookings.id }).from(bookings).where(and(
+  const charged = await tx.select({ id: bookings.id, contractId: bookings.contractId }).from(bookings).where(and(
     eq(bookings.sessionId, session.id),
     inArray(bookings.bookingStatus, ['ATTENDED', 'NO_SHOW']),
     eq(bookings.countDeducted, true),
   )).orderBy(bookings.contractId, bookings.id);
+  await lockBookingContracts(tx, charged.map(b => b.contractId));
   for (const booking of charged) {
     const refund = await markBookingAttendance(tx, booking.id, {
       attended: false, coachId, employeeId, cancelSession: true,

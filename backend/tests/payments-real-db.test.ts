@@ -576,4 +576,22 @@ describe('Payments (real DB)', () => {
       expect(res.status, `${method} ${path}`).toBe(401);
     }
   });
+
+  it('POST /api/payments: a retry with the same Idempotency-Key records nothing twice, and a refusal is not stored', async () => {
+    const contractId = await createContract('1000.00', 'ACTIVE');
+    const send = (amount: number, key: string, paymentType: 'INCOME' | 'REFUND' = 'INCOME') => authRequest('/api/payments', {
+      method: 'POST', token, headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ contractId, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, amount, paymentMethod: 'CASH', paymentType }),
+    });
+    for (const [amount, type] of [[300, 'INCOME'], [100, 'REFUND']] as const) {
+      const [first, second] = await Promise.all([send(amount, `${contractId}-${type}`, type), send(amount, `${contractId}-${type}`, type)]);
+      expect([first.status, second.status]).toEqual([201, 201]);
+      expect(await second.json()).toEqual(await first.json());
+    }
+    expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toHaveLength(2);
+
+    expect((await send(900, `${contractId}-over`)).status).toBe(400);
+    await db.update(contracts).set({ totalAmount: '5000' }).where(eq(contracts.id, contractId));
+    expect((await send(900, `${contractId}-over`)).status).toBe(201);
+  });
 });

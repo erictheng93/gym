@@ -9,7 +9,7 @@ import { zValidator } from '../utils/member-validator.js';
 import { createContractSchema, paymentAmountSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
 import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, ptSessions, coupons, couponUsages, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
-import { eq, and, or, desc, asc, sql, inArray, notInArray, ilike, gte, isNull } from 'drizzle-orm';
+import { eq, and, or, desc, asc, sql, inArray, notInArray, ilike, gte, isNull, max } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { activateMemberForContract, expireMemberIfNoContract } from '../services/member-status.js';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
@@ -19,6 +19,7 @@ import { recalculateContractPayment, refundAmountError, releaseDraftCoupon, toCe
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { cancelBooking, prepareContractBookings, cancelContractBookings } from '../services/booking.js';
+import { lockMemberBookings } from '../services/booking-reservations.js';
 import { cancelPtSession } from '../services/personal-training.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -121,6 +122,7 @@ const PLAN_CONTRACT_SELECT = {
   planType: membershipPlans.planType,
   durationMonths: membershipPlans.durationMonths,
   classCounts: membershipPlans.classCounts,
+  isActive: membershipPlans.isActive,
 };
 
 const CONTRACT_BRANCH_CHECK_SELECT = {
@@ -419,7 +421,7 @@ app.get('/:id', async (c) => {
   });
 });
 
-async function validSalesPerson(id: string, tenantId: string, branchIds: string[]) {
+export async function validSalesPerson(id: string, tenantId: string, branchIds: string[]) {
   const [employee] = await db.select({ id: employees.id }).from(employees)
     .where(and(eq(employees.id, id), eq(employees.tenantId, tenantId), inArray(employees.branchId, branchIds),
       eq(employees.status, 'ACTIVE'))).limit(1);
@@ -461,6 +463,10 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
 
   if (!plan) {
     return c.json({ success: false, error: '會籍方案不存在' }, 404);
+  }
+
+  if (!plan.isActive) {
+    return c.json({ success: false, error: '此方案已停用，請選擇其他方案' }, 400);
   }
 
   if (c.get('user')?.role === 'staff' && Number(plan.price) !== data.totalAmount) {
@@ -611,7 +617,16 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
 
   // One transaction, and only an ACTIVE contract moves: a concurrent second pause
   // finds no row and can't extend endDate twice or leave an orphan log.
-  const updatedContract = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
+    // Resume takes the same row lock, so its log cannot land between this check and the update.
+    const [current] = await tx.select({ startDate: contracts.startDate }).from(contracts)
+      .where(eq(contracts.id, id)).for('no key update');
+    if (current && data.startDate < current.startDate) return { error: '暫停起始日不可早於合約起始日' };
+    // Days before the latest resume may already be credited by an earlier pause.
+    const [resumed] = await tx.select({ date: max(contractLogs.startDate) }).from(contractLogs)
+      .where(and(eq(contractLogs.contractId, id), eq(contractLogs.logType, 'RESUME')));
+    if (resumed?.date && data.startDate < resumed.date) return { error: `暫停起始日不可早於上次恢復日 ${resumed.date}` };
+
     const [updated] = await tx
       .update(contracts)
       .set({
@@ -640,14 +655,17 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
     return updated;
   });
 
-  if (!updatedContract) {
+  if (!outcome) {
     return c.json({ success: false, error: '合約狀態已變更，請重新整理後再試' }, 409);
+  }
+  if ('error' in outcome) {
+    return c.json({ success: false, error: outcome.error }, 400);
   }
 
   // Member status stays ACTIVE - the contract is paused, not the member
   // They can still have other active contracts
 
-  return c.json({ success: true, data: updatedContract });
+  return c.json({ success: true, data: outcome });
 });
 
 app.post('/:id/resume', async (c) => {
@@ -930,6 +948,11 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     const [target] = await tx.select({ memberId: contracts.memberId }).from(contracts)
       .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
     if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
+    // PT attendance locks its session before the contract, so take every BOOKED one before anything locks the contract.
+    await lockMemberBookings(tx, target.memberId);
+    const ptBooked = await tx.select({ id: ptSessions.id, started: sql<boolean>`(${ptSessions.sessionDate} + ${ptSessions.startTime}) at time zone 'Asia/Taipei' <= now()` })
+      .from(ptSessions).where(and(eq(ptSessions.contractId, id), eq(ptSessions.status, 'BOOKED')))
+      .orderBy(ptSessions.id).for('no key update');
     await prepareContractBookings(tx, { tenantId, memberId: target.memberId, contractId: id });
     // Booking paths lock the session before the contract, so lock the sessions of this
     // contract's open bookings first; taking the contract first would deadlock with them.
@@ -938,10 +961,6 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       await tx.select({ id: classSessions.id }).from(classSessions)
         .where(inArray(classSessions.id, sessionIds)).orderBy(classSessions.id).for('no key update');
     }
-    // PT attendance locks its session before the contract; take the same order.
-    const ptBooked = await tx.select({ id: ptSessions.id, started: sql<boolean>`(${ptSessions.sessionDate} + ${ptSessions.startTime}) at time zone 'Asia/Taipei' <= now()` })
-      .from(ptSessions).where(and(eq(ptSessions.contractId, id), eq(ptSessions.status, 'BOOKED')))
-      .orderBy(ptSessions.id).for('no key update');
     const original = await lockContract(tx, id, tenantId, branchIds);
     if (!original) {
       return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
@@ -1135,7 +1154,6 @@ const RENEWABLE_STATUSES: ReadonlyArray<typeof CONTRACT_STATUS[number]> = ['ACTI
 const RENEW_PLAN_SELECT = {
   ...PLAN_CONTRACT_SELECT,
   price: membershipPlans.price,
-  isActive: membershipPlans.isActive,
 };
 
 type RenewFailure = TxFailure & { existingId?: string };

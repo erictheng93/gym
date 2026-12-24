@@ -144,8 +144,6 @@ const COUPON_USAGE_STATS_SELECT = {
   totalDiscount: sql<string>`sum(${couponUsages.discountAmount})`,
 };
 
-const COUPON_DELETE_RETURNING = { id: coupons.id };
-
 const COUPON_ID_SELECT = { id: coupons.id };
 
 const CONTRACT_FOR_COUPON_SELECT = {
@@ -550,32 +548,31 @@ app.delete('/:id', requireRole('admin'), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  // Usage history cascades with the coupon, so a used coupon must be
-  // deactivated instead of deleted. Check inside the tenant scope first.
-  const [owned] = await db
-    .select({ id: coupons.id })
-    .from(coupons)
-    .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId)))
-    .limit(1);
-  if (!owned) {
+  // Usage history cascades with the coupon, so a used coupon must be deactivated instead of deleted.
+  const outcome = await db.transaction(async tx => {
+    // Redemption takes the same row lock, so no usage can appear between the check and the delete.
+    const [owned] = await tx
+      .select({ id: coupons.id })
+      .from(coupons)
+      .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId)))
+      .limit(1)
+      .for('update');
+    if (!owned) return 'missing';
+    const [used] = await tx
+      .select({ id: couponUsages.id })
+      .from(couponUsages)
+      .where(eq(couponUsages.couponId, id))
+      .limit(1);
+    if (used) return 'used';
+    await tx.delete(coupons).where(eq(coupons.id, id));
+    return 'deleted';
+  });
+
+  if (outcome === 'missing') {
     return c.json({ success: false, error: '優惠碼不存在' }, 404);
   }
-  const [used] = await db
-    .select({ id: couponUsages.id })
-    .from(couponUsages)
-    .where(eq(couponUsages.couponId, id))
-    .limit(1);
-  if (used) {
+  if (outcome === 'used') {
     return c.json({ success: false, error: '已使用的優惠券無法刪除，請改為停用' }, 409);
-  }
-
-  const [deleted] = await db.transaction(async tx => tx
-    .delete(coupons)
-    .where(and(eq(coupons.id, id), eq(coupons.tenantId, tenantId)))
-    .returning(COUPON_DELETE_RETURNING));
-
-  if (!deleted) {
-    return c.json({ success: false, error: '優惠碼不存在' }, 404);
   }
 
   return c.json({ success: true, message: '優惠碼已刪除' });

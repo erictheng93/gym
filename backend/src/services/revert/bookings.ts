@@ -2,8 +2,8 @@ import { and, eq, gt, inArray, ne, sql } from 'drizzle-orm';
 import { bookings, checkIns, classes, classSchedules, classSessions, contracts, employees, jobTitles, members, membershipPlans,
   notifications, ptSessions, salaryRecords } from '../../db/index.js';
 import { staffMayAccess } from '../../middleware/staff-permissions.js';
-import { activeCoach, availableInstructor, cancelBooking, changeSessionInstructor, createBookingIn, markBookingAttendance,
-  refundBookingDeduction } from '../booking.js';
+import { activeCoach, availableInstructor, cancelBooking, changeSessionInstructor, createBookingIn, lockBookingContracts,
+  markBookingAttendance, refundBookingDeduction } from '../booking.js';
 import { lockMemberBookings, reservedClassCounts } from '../booking-reservations.js';
 import { bookPtSession, cancelPtSession, lockedSession, recordAttendance } from '../personal-training.js';
 import { readSystemSettings } from '../system-settings.js';
@@ -115,6 +115,7 @@ const undoAttendance: RevertFlow = { async run(ctx) {
     for (const { id } of marks) info.set(id, await bookingInfo(ctx, id));
     await ctx.tx.select({ id: classSessions.id }).from(classSessions)
       .where(inArray(classSessions.id, [...info.values()].map(row => row.sessionId))).orderBy(classSessions.id).for('no key update');
+    await lockBookingContracts(ctx.tx, [...info.values()].map(row => row.contractId));
     const key = (id: string) => info.get(id)!.contractId + id;
     for (const { id, before, after } of [...marks].sort((a, b) => key(a.id).localeCompare(key(b.id)))) {
       const row = info.get(id)!;
