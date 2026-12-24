@@ -47,6 +47,14 @@ const mountForm = (props: { initial?: ApiClass | null }) => mount(ClassForm, {
 const categoryButton = (wrapper: ReturnType<typeof mountForm>, pressed: boolean) =>
   wrapper.findAll('.picker button').find(b => b.attributes('aria-pressed') === String(pressed))!
 
+it('saves 報名後不可取消 as switched on', async () => {
+  const wrapper = mountForm({ initial })
+  await flushPromises()
+  await wrapper.get('[role="switch"]').trigger('click')
+  await wrapper.find('form').trigger('submit')
+  expect(wrapper.emitted('submit')?.[0]?.[0]).toHaveProperty('nonCancellable', true)
+})
+
 describe('ClassForm category', () => {
   it('sends category: null on edit when the selected category is cleared (未分類)', async () => {
     const wrapper = mountForm({ initial })

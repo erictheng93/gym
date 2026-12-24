@@ -6,7 +6,7 @@
  * - GET  /api/bookings/stats?date=   counts for all statuses
  * - POST /api/bookings              { sessionId, memberId, contractId? } or, manager+ only,
  *                                   { sessionId, memberId, override: { reason } } (no contract, never deducts)
- * - POST /api/bookings/:id/cancel   { reason? } (not within 2 h of the start; promotes the waitlist)
+ * - POST /api/bookings/:id/cancel   { reason? } (refused after the start, inside the tenant's deadline, or for a non-cancellable class; promotes the waitlist)
  * - POST /api/bookings/:id/attend   { attended?: boolean } (session day only)
  */
 
@@ -109,6 +109,8 @@ export const useClassBookings = () => {
     sessionId: string
     memberId: string
     contractId?: string | null
+    /** The desk told the member this class cannot be cancelled */
+    acceptNonCancellable?: boolean
     /** Manager+ only: book without a valid contract (trial / make-up class); the reason is required */
     override?: { reason: string }
   }): Promise<BookSessionResult> => {

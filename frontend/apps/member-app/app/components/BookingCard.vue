@@ -140,7 +140,7 @@ const badgeClass = computed(() => ({
           </span>
         </div>
 
-        <p v-if="upcoming && !showCancel" class="wl">{{ booking.cancel_before_hours ? `本館須於課前 ${booking.cancel_before_hours} 小時取消正式預約。` : '已超過可取消的時間。' }}</p>
+        <p v-if="upcoming && !showCancel" class="wl">{{ booking.non_cancellable ? '此課程報名後不可取消。' : booking.cancel_before_hours ? `本館須於課前 ${booking.cancel_before_hours} 小時取消正式預約。` : '已超過可取消的時間。' }}</p>
         <p v-if="isWaitlisted && waitlistPosition" class="wl" data-testid="waitlist-position">
           候補第 {{ waitlistPosition }} 位<template v-if="waitlistTotal >= waitlistPosition">，共 {{ waitlistTotal }} 人候補</template>
         </p>

@@ -131,6 +131,7 @@ describe('useBookings', () => {
       )
       expect(result).toEqual([{
         cancel_before_hours: 0,
+        non_cancellable: false,
         id: 'booking-1',
         session_id: 'session-x',
         member_id: 'member-1',
@@ -481,6 +482,9 @@ describe('useBookings', () => {
 
       expect(canCancel(booking)).toBe(true)
       expect(canCancel({ ...booking, booking_status: 'WAITLISTED' })).toBe(true)
+      expect(canCancel({ ...booking, non_cancellable: true })).toBe(false)
+      expect(canCancel({ ...booking, non_cancellable: true, booking_status: 'WAITLISTED' })).toBe(true)
+      expect(canCancel(booking, Date.now() + 3600_000)).toBe(false)
     })
   })
 

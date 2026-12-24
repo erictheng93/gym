@@ -51,3 +51,32 @@ it('sorts group and coach bookings together and sends a coach cancellation to it
   expect(cancelGroup).not.toHaveBeenCalled()
   page.unmount()
 })
+
+it('books a non-cancellable class only after the member ticks the notice', async () => {
+  for (const [name, value] of Object.entries({ computed, onBeforeUnmount, onMounted, watch, definePageMeta: vi.fn() })) vi.stubGlobal(name, value)
+  vi.stubGlobal('useMemberAuth', () => ({ member: ref({ id: 'm', group_classes_enabled: true }) }))
+  const session = { id: 's', session_date: '2099-01-01', start_time: '10:00', end_time: '11:00', current_count: 0,
+    class: { name: '工作坊', max_capacity: 5, duration_minutes: 60, non_cancellable: true } }
+  vi.stubGlobal('useClasses', () => ({ upcomingSessions: ref([session]), isLoading: ref(false), fetchUpcomingSessions: vi.fn() }))
+  const bookSession = vi.fn().mockResolvedValue({ success: true, message: '' })
+  vi.stubGlobal('useBookings', () => ({ upcomingBookings: ref([]), pastBookings: ref([]), refreshBookingTimes: vi.fn(),
+    fetchMyBookings: vi.fn(), isLoading: ref(false), hasBookedSession: () => false, bookSession }))
+  vi.stubGlobal('useMemberPt', () => ({ sessions: vi.fn().mockResolvedValue([]) }))
+  vi.stubGlobal('useReviews', () => ({}))
+  vi.stubGlobal('useMemberContracts', () => ({ contracts: ref([]), fetchContracts: vi.fn().mockResolvedValue(true) }))
+  vi.stubGlobal('useOfflineSync', () => ({ lastSyncAt: ref(null) }))
+  const page = mount(Bookings, { global: { stubs: { MemberPtBooking: true, BookingCard: true, Teleport: true,
+    WeeklySchedule: { props: ['sessions'], emits: ['select-session'], template: '<button data-test="session" @click="$emit(\'select-session\', sessions[0])" />' } } } })
+  await flushPromises()
+  if (!page.find('[data-test="session"]').exists()) await page.findAll('[role="tab"]')[0]!.trigger('click')
+  await page.get('[data-test="session"]').trigger('click')
+  await flushPromises()
+  const confirm = page.get('.session-sheet .btn-primary')
+  expect(page.get('.accept-row').text()).toContain('報名後不可取消')
+  expect(confirm.attributes('disabled')).toBeDefined()
+  await page.get('.accept-row input').setValue(true)
+  await confirm.trigger('click')
+  await flushPromises()
+  expect(bookSession).toHaveBeenCalledWith('s', undefined, true)
+  page.unmount()
+})

@@ -45,6 +45,7 @@ export interface ApiClass {
   isActive: boolean | null
   requiresCount: boolean | null
   countDeduction: number | null
+  nonCancellable: boolean
   /** Left-joined: every field is null when the class has no instructor */
   instructor: { id: string | null; fullName: string | null } | null
   branch: { id: string | null; name: string | null } | null
@@ -104,6 +105,7 @@ export interface ClassInput {
   imageUrl?: string | null
   requiresCount?: boolean
   countDeduction?: number
+  nonCancellable?: boolean
 }
 
 /** Body of POST /api/classes/schedules */
