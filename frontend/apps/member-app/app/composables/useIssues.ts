@@ -103,6 +103,8 @@ interface IssueResult {
   data?: Issue
 }
 
+type IssueUpdateResult = Omit<IssueResult, 'data'> & { data?: Partial<Issue> }
+
 interface IssuesResponse {
   success: boolean
   data: Issue[] | { issues: Issue[] }
@@ -259,23 +261,24 @@ export const useIssues = () => {
       content?: string
       attachments?: Array<{ id: string; filename: string; type?: string }>
     }
-  ): Promise<IssueResult> => {
+  ): Promise<IssueUpdateResult> => {
     if (!member.value) {
       return { success: false, message: '請先登入' }
     }
 
     try {
-      const response = await sessionFetch<IssueResult>(`${apiUrl}/api/member/issues/${id}`, {
+      const response = await sessionFetch<IssueResult & { data?: { issue?: Partial<Issue> } }>(`${apiUrl}/api/member/issues/${id}`, {
         method: 'PUT',
         headers: getAuthHeader(),
         body: data,
       })
 
-      const issue = response.success ? unwrapIssue(response.data) : undefined
+      // The reply holds only a few fields: normalizing it as a full issue would blank the dates
+      const issue = response.success ? { ...data, ...(response.data?.issue ?? response.data) } : undefined
       if (issue) {
         const index = issues.value.findIndex(i => i.id === id)
         if (index !== -1) {
-          issues.value[index] = { ...issues.value[index], ...issue }
+          issues.value[index] = { ...issues.value[index]!, ...issue }
         }
       }
 

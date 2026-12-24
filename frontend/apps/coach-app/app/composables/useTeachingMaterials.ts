@@ -5,7 +5,7 @@
  */
 
 import type { TeachingMaterial } from '../types/coach'
-import { loadErrorMessage } from '../utils/loadError'
+import { actionErrorMessage, loadErrorMessage } from '../utils/loadError'
 import { deduplicateRequest } from '../utils/debounce'
 
 interface MaterialsResponse {
@@ -260,7 +260,7 @@ export const useTeachingMaterials = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '建立教學資源失敗'
+      const message = actionErrorMessage(error, '建立教學資源失敗')
       return { success: false, message }
     }
   }
@@ -299,7 +299,7 @@ export const useTeachingMaterials = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '更新教學資源失敗'
+      const message = actionErrorMessage(error, '更新教學資源失敗')
       return { success: false, message }
     }
   }
@@ -319,7 +319,7 @@ export const useTeachingMaterials = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '刪除教學資源失敗'
+      const message = actionErrorMessage(error, '刪除教學資源失敗')
       return { success: false, message }
     }
   }

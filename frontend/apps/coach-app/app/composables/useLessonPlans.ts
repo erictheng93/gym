@@ -5,7 +5,7 @@
  */
 
 import type { LessonPlan, Exercise } from '../types/coach'
-import { loadErrorMessage } from '../utils/loadError'
+import { actionErrorMessage, loadErrorMessage } from '../utils/loadError'
 import { deduplicateRequest } from '../utils/debounce'
 
 interface LessonPlansResponse {
@@ -185,7 +185,7 @@ export const useLessonPlans = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '建立教案失敗'
+      const message = actionErrorMessage(error, '建立教案失敗')
       return { success: false, message }
     }
   }
@@ -221,7 +221,7 @@ export const useLessonPlans = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '更新教案失敗'
+      const message = actionErrorMessage(error, '更新教案失敗')
       return { success: false, message }
     }
   }
@@ -241,7 +241,7 @@ export const useLessonPlans = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '刪除教案失敗'
+      const message = actionErrorMessage(error, '刪除教案失敗')
       return { success: false, message }
     }
   }
@@ -269,7 +269,7 @@ export const useLessonPlans = () => {
 
       return response
     } catch (error: unknown) {
-      const message = (error as { data?: { message?: string } })?.data?.message || '複製教案失敗'
+      const message = actionErrorMessage(error, '複製教案失敗')
       return { success: false, message }
     }
   }
