@@ -256,14 +256,14 @@ describe('useLessonPlans', () => {
 
     it('should handle create error', async () => {
       mockFetch.mockRejectedValueOnce({
-        data: { message: '建立教案失敗' },
+        data: { error: '後端說明：建立教案失敗' },
       })
 
       const { createPlan } = useLessonPlans()
       const result = await createPlan({ title: 'New Plan' })
 
       expect(result.success).toBe(false)
-      expect(result.message).toBe('建立教案失敗')
+      expect(result.message).toBe('後端說明：建立教案失敗')
     })
   })
 

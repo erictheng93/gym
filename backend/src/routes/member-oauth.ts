@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, members, branches, tenants, memberOauthStates, memberSocialAccounts } from '../db/index.js';
+import { db, members, branches, tenants, memberCredentials, memberOauthStates, memberSocialAccounts } from '../db/index.js';
 import { eq, and, gt, isNull, lte, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
@@ -47,8 +47,9 @@ const SOCIAL_ACCOUNT_ID_SELECT = {
   id: memberSocialAccounts.id,
 };
 
-const MEMBER_PHONE_SELECT = {
+const OTHER_LOGIN_SELECT = {
   phone: members.phone,
+  credentialsId: memberCredentials.id,
 };
 
 let cachedProviders: Array<{ provider: string; enabled: boolean; name: string }> | null = null;
@@ -694,14 +695,15 @@ app.delete(
       .where(eq(memberSocialAccounts.memberId, memberInfo.id));
 
     if (socialAccounts.length <= 1) {
-      // Check if member has phone for OTP
+      // Phone for OTP, or a password (which also works with the member code)
       const [member] = await db
-        .select(MEMBER_PHONE_SELECT)
+        .select(OTHER_LOGIN_SELECT)
         .from(members)
+        .leftJoin(memberCredentials, eq(memberCredentials.memberId, members.id))
         .where(eq(members.id, memberInfo.id))
         .limit(1);
 
-      if (!member?.phone) {
+      if (!member?.phone && !member?.credentialsId) {
         return c.json({
           success: false,
           error: '無法取消連結，請先設定其他登入方式',

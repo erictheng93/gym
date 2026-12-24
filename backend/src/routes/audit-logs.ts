@@ -75,6 +75,14 @@ const subject = sql`coalesce(${snapshot('full_name')}, ${snapshot('name')}, ${sn
   (select full_name from members where id=public.audit_context_uuid(${snapshot('member_id')}) and tenant_id=f.tenant_id),
   (select full_name from employees where id=public.audit_context_uuid(${snapshot('employee_id')}) and tenant_id=f.tenant_id))`;
 
+// Every visible change of one operation. `offset 0` keeps the scope out of the lookup: with it inside, missing or stale
+// statistics make PostgreSQL walk the whole period once per operation instead of using the operation index.
+const changesOf = (op: SQL, scope: SQL) => sql`(
+        select *, ${key} as op from (select * from audit_logs a where a.operation_id=${op} offset 0) audit_logs where ${scope}
+        union all
+        select *, ${key} as op from (select * from audit_logs a where a.id=${op} offset 0) audit_logs where operation_id is null and ${scope}
+      )`;
+
 // Filters with fewer matching rows than this start from those rows; broader ones walk the period newest first.
 const SPARSE_MATCHES = 5000;
 
@@ -89,23 +97,18 @@ async function summaries(reader: Pick<DbTransaction, 'execute'>, scope: SQL, ten
       ${match && sparse ? sql`
       select v.op, v.created_at as at from (select distinct op from visible m where ${match}) x
       cross join lateral (
-        select f.op, f.created_at from visible f where f.operation_id=x.op or (f.operation_id is null and f.id=x.op)
+        select f.op, f.created_at from ${changesOf(sql`x.op`, scope)} f
         order by f.created_at, f.id limit 1
       ) v
       where ${page}` : sql`
       select v.op, v.created_at as at from visible v
       where ${page} and not exists (
-        select 1 from (select * from visible e where e.operation_id=v.op offset 0) earlier
+        select 1 from ${changesOf(sql`v.op`, scope)} earlier
         where (earlier.created_at,earlier.id) < (v.created_at,v.id)
-      ) ${match ? sql`and (exists (select 1 from (select * from visible m where m.operation_id=v.op offset 0) m where ${match})
-        or exists (select 1 from (select * from visible m where m.id=v.op offset 0) m where m.operation_id is null and ${match}))` : sql``}`}
+      ) ${match ? sql`and exists (select 1 from ${changesOf(sql`v.op`, scope)} m where ${match})` : sql``}`}
       order by v.created_at desc, v.op desc limit ${limit}
     ), page_rows as materialized (
-      select r.* from selected s cross join lateral (
-        select *, ${key} as op from (select * from audit_logs a where a.operation_id=s.op offset 0) audit_logs where ${scope}
-        union all
-        select *, ${key} as op from (select * from audit_logs a where a.id=s.op offset 0) audit_logs where operation_id is null and ${scope}
-      ) r
+      select r.* from selected s cross join lateral ${changesOf(sql`s.op`, scope)} r
     ), counts as (
       select op, resource_type as type, action, count(*)::int as count
       from page_rows group by op, resource_type, action

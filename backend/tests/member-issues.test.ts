@@ -317,6 +317,7 @@ describe('Member Issues Routes', () => {
         const res = await memberRequest(`/api/member/issues/${issueId}`, {
           method: 'PUT',
           body: JSON.stringify({
+            title: '跑步機 A3 黑屏',
             content: '更新的問題描述：三樓的跑步機編號 A3 無法正常運作，螢幕完全黑屏',
           }),
         });
@@ -324,6 +325,11 @@ describe('Member Issues Routes', () => {
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
+        const [saved] = await db.select().from(issueReports).where(eq(issueReports.id, issueId));
+        expect(saved).toMatchObject({
+          title: '跑步機 A3 黑屏',
+          content: '更新的問題描述：三樓的跑步機編號 A3 無法正常運作，螢幕完全黑屏',
+        });
       } finally {
         await db.delete(issueReports).where(eq(issueReports.id, issueId));
       }

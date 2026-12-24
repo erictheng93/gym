@@ -178,7 +178,7 @@ app.get('/eligibility/:bookingId', async (c) => {
       .where(eq(bookings.id, bookingId))
       .limit(1),
     db
-      .select(CLASS_REVIEW_ID_SELECT)
+      .select({ id: classReviews.id, rating: classReviews.rating, comment: classReviews.comment })
       .from(classReviews)
       .where(eq(classReviews.bookingId, bookingId))
       .limit(1),
@@ -207,7 +207,8 @@ app.get('/eligibility/:bookingId', async (c) => {
       data: {
         eligible: false,
         reason: '已評價過此課程',
-        existingReviewId: existingReview.id,
+        existingReviewId: existingReview.id, // read by app versions already installed
+        existingReview,
       },
     });
   }

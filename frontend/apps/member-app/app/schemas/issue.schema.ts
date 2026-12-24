@@ -88,7 +88,7 @@ export const updateIssueSchema = z.object({
     .optional(),
   content: z
     .string()
-    .min(1, '請輸入內容')
+    .min(10, '請詳細描述問題（至少 10 字）')
     .max(CONTENT_MAX_LENGTH, `內容不能超過 ${CONTENT_MAX_LENGTH} 字`)
     .transform(val => val.trim())
     .optional(),

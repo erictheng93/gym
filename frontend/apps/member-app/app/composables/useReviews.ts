@@ -44,11 +44,13 @@ export interface ReviewSummary {
   }
 }
 
+export type ExistingReview = Pick<Review, 'id' | 'rating' | 'comment'>
+
 export interface ReviewEligibility {
   can_review: boolean
   reason: string
   days_since_session?: number
-  existing_review?: Review | null
+  existing_review?: ExistingReview | null
 }
 
 interface SubmitReviewPayload {
@@ -87,11 +89,17 @@ export const useReviews = () => {
   const checkEligibility = async (bookingId: string): Promise<ReviewEligibility> => {
     return deduplicateRequest(`member:review:eligibility:${bookingId}`, async () => {
       try {
-        const response = await sessionFetch<{ success: boolean; data: ReviewEligibility }>(
+        const response = await sessionFetch<{ success: boolean; data: { eligible: boolean; reason?: string; daysSinceSession?: number; existingReview?: ExistingReview } }>(
           `${apiUrl}/api/member/reviews/eligibility/${bookingId}`,
           { headers: getAuthHeader() }
         )
-        return response.data
+        const { eligible, reason, daysSinceSession, existingReview } = response.data
+        return {
+          can_review: eligible,
+          reason: reason ?? '',
+          days_since_session: daysSinceSession,
+          existing_review: existingReview ?? null,
+        }
       } catch {
         return {
           can_review: false,

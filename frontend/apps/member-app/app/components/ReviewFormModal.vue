@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { Review } from '~/composables/useReviews'
+import type { ExistingReview } from '~/composables/useReviews'
 
 const props = defineProps<{
   show: boolean
   bookingId: string
   className: string
   sessionDate: string
-  existingReview?: Review | null
+  existingReview?: ExistingReview | null
 }>()
 
 const emit = defineEmits<{

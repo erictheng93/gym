@@ -98,7 +98,8 @@ const createIssueSchema = z.object({
 });
 
 const updateIssueSchema = z.object({
-  content: z.string().min(10).max(5000).optional(),
+  title: z.string().min(1, '請輸入標題').max(100).optional(),
+  content: z.string().min(10, '請詳細描述問題（至少 10 字）').max(5000).optional(),
   attachments: z.array(attachmentSchema).max(5).optional(),
 });
 
