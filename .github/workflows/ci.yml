@@ -105,6 +105,11 @@ jobs:
           bun run db:push < /dev/null
           bun run db:push < /dev/null | tee /tmp/second-push.log
           grep -F 'No changes detected' /tmp/second-push.log
+      - name: Warm up Chrome
+        # The first Chrome launch on a fresh runner took up to 35 s, longer than the 30 s test timeout.
+        continue-on-error: true
+        timeout-minutes: 3
+        run: google-chrome --headless --print-to-pdf=/tmp/warm-up.pdf about:blank
       - name: Test
         run: bunx vitest run --coverage
 
@@ -143,6 +148,11 @@ jobs:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
       - run: bun run db:push < /dev/null
+      - name: Warm up Chrome
+        # The first Chrome launch on a fresh runner took up to 35 s, longer than the 30 s test timeout.
+        continue-on-error: true
+        timeout-minutes: 3
+        run: google-chrome --headless --print-to-pdf=/tmp/warm-up.pdf about:blank
       - name: Test (shuffled order)
         run: bunx vitest run --sequence.shuffle.tests --sequence.seed=${{ matrix.seed }}
 
