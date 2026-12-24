@@ -294,7 +294,19 @@ function review(effect: string, { decision = false, draft = false, untouched = f
   } };
 }
 
+/** Undoing a quota change needs the right to make it; a quota already drawn on fails the row or balance check. */
+async function undoQuota({ tx, user, tenantId, changes }: RevertContext) {
+  const [row] = netChanges(changes, 'leave_balances');
+  const [balance] = await tx.execute<{ full_name: string; year: number; reviewable: boolean }>(sql`SELECT e.full_name, lb.year, ${canReview(user)} AS reviewable
+    FROM leave_balances lb JOIN employees e ON e.id=lb.employee_id JOIN branches b ON b.id=e.branch_id WHERE lb.id=${row!.id} AND b.tenant_id=${tenantId}`);
+  if (!balance) blocked('找不到請假餘額');
+  if (!balance.reviewable) throw new RevertError(403, '權限不足：需由有權審核該員工請假的主管還原');
+  await restoreRows(tx, changes);
+  return { effects: [`${balance.full_name} ${balance.year} 年度的特休額度${row!.created ? '改回未設定' : '回到修改前'}`] };
+}
+
 export const hrFlows: RevertFlows = {
+  'POST /api/leave_balances/annual': { run: undoQuota },
   'POST /api/attendances': { run: undoAttendance },
   'PATCH /api/attendances/:id': { run: undoAttendance },
   'DELETE /api/attendances/:id': { run: undoAttendance },

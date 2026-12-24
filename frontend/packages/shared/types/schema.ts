@@ -253,6 +253,19 @@ export interface LeaveBalance {
 }
 
 // 休假審核歷程
+export interface AnnualLeaveQuota {
+  employee_id: string
+  full_name: string
+  employee_code: string | null
+  hire_date: string | null
+  branch_name: string
+  /** null until HR sets the year's quota */
+  total_days: number | null
+  carried_over_days: number | null
+  used_days: number | null
+  pending_days: number | null
+}
+
 export interface LeaveApprovalLog {
   id: string
   date_created: string

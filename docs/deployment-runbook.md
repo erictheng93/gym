@@ -201,6 +201,7 @@ This sequence was rehearsed end to end on 2026-12-24, including an update and a 
      api node dist/db/create-first-admin.js
    ```
 4. Check `/health`, sign in as the gym admin, and add job titles in 職位管理 before creating staff. Give each title its 職級: managers can see the pay of anyone whose title is not above theirs.
+   After adding staff, enter this year's annual leave for each of them in 休假管理 → 特休額度: without it they cannot apply for annual leave. Repeat for the new year before it starts.
 5. Before entering real data, finish the [backup setup](disaster-recovery.md#setup) and confirm the log says both "stored off-site" and "restores".
 
 The API and the admin site must share a parent domain (`api.example.com`, `admin.example.com`). Staff sessions use a `SameSite=Lax` cookie, so a `*.pages.dev` admin address cannot stay signed in.

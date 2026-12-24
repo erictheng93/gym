@@ -89,7 +89,8 @@ export async function adjustBalance(tx: Tx, employee: string, type: string, year
   const [balance] = await tx.execute(sql`SELECT id FROM leave_balances WHERE
     employee_id=${employee} AND leave_type=${type} AND year=${year} FOR UPDATE`);
   if (!balance) {
-    if (required || type === 'ANNUAL') reject(409, '找不到請假餘額');
+    if (!required && type === 'ANNUAL') reject(409, `尚未設定 ${year} 年度的特休額度，請洽人資`);
+    if (required) reject(409, '找不到請假餘額');
     return false;
   }
   const rows = await tx.execute(sql`UPDATE leave_balances SET pending_days=pending_days+${pending}, used_days=used_days+${used}
@@ -352,6 +353,41 @@ app.get('/leave_balances', requireAuth, requireTenant, zValidator('query', z.obj
     JOIN employees e ON e.id=lb.employee_id JOIN branches b ON b.id=e.branch_id WHERE e.id=${query.employee_id}
     AND lb.year=${query.year} AND b.tenant_id=${c.get('tenantId')} AND ${visible(c.get('user')!)}`);
   return c.json({ success: true, data: rows, pagination: { total: rows.length } });
+});
+
+// Decision 112: HR enters each employee's annual leave by hand. Whoever may review the leave may set it, never their own.
+const quotaYear = z.coerce.number().int().refine(year => Math.abs(year - Number(localToday().slice(0, 4))) <= 1, '只能設定去年、今年與明年的額度');
+const quotaDays = z.number().min(0).max(365).multipleOf(0.5);
+
+app.get('/leave_balances/annual', requireAuth, requireTenant, zValidator('query', z.object({ year: quotaYear })), async c => {
+  const rows = await db.execute(sql`SELECT e.id AS employee_id, e.full_name, e.employee_code, e.hire_date::text AS hire_date, b.name AS branch_name,
+      lb.total_days::float8 AS total_days, lb.carried_over_days::float8 AS carried_over_days,
+      lb.used_days::float8 AS used_days, lb.pending_days::float8 AS pending_days
+    FROM employees e JOIN branches b ON b.id=e.branch_id
+    LEFT JOIN leave_balances lb ON lb.employee_id=e.id AND lb.leave_type='ANNUAL' AND lb.year=${c.req.valid('query').year}
+    WHERE b.tenant_id=${c.get('tenantId')} AND e.status IS DISTINCT FROM 'RESIGNED' AND ${canReview(c.get('user')!)}
+    ORDER BY b.name, e.employee_code, e.id`);
+  return c.json({ success: true, data: rows, pagination: { total: rows.length } });
+});
+
+app.post('/leave_balances/annual', requireAuth, requireTenant, zValidator('json', z.object({
+  employee_id: uuid, year: quotaYear, total_days: quotaDays, carried_over_days: quotaDays,
+})), async c => {
+  const { employee_id: employee, year, total_days: total, carried_over_days: carried } = c.req.valid('json');
+  const row = await db.transaction(async tx => {
+    const [target] = await tx.execute(sql`SELECT e.id FROM employees e JOIN branches b ON b.id=e.branch_id
+      WHERE e.id=${employee} AND b.tenant_id=${c.get('tenantId')} AND ${canReview(c.get('user')!)}`);
+    if (!target) reject(403, '權限不足');
+    const [saved] = await tx.execute(sql`INSERT INTO leave_balances AS lb (employee_id, year, leave_type, total_days, carried_over_days)
+      VALUES (${employee}, ${year}, 'ANNUAL', ${total}, ${carried})
+      ON CONFLICT (employee_id, year, leave_type) DO UPDATE SET total_days=excluded.total_days, carried_over_days=excluded.carried_over_days, updated_at=now()
+        WHERE lb.used_days+lb.pending_days<=excluded.total_days+excluded.carried_over_days
+      RETURNING employee_id, total_days::float8 AS total_days, carried_over_days::float8 AS carried_over_days,
+        used_days::float8 AS used_days, pending_days::float8 AS pending_days`);
+    if (!saved) reject(409, '額度不可低於已使用與待審核的天數');
+    return saved;
+  });
+  return c.json({ success: true, data: row });
 });
 
 app.get('/hr/attendance-summary', requireAuth, requireTenant, zValidator('query', z.object({ date: z.iso.date(), branch_id: uuid.optional() })), async c => {

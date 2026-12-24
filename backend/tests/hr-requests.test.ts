@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { createStaffSession } from '../src/auth/staff-session.js';
 import { db, branches, employees, users, sessions, leaveBalances, leaveApprovalLogs, leaveRequests, makeupRequests, makeupApprovalLogs, attendances, employeeShifts, salaryRecords, shiftSchedules } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
@@ -409,4 +409,37 @@ it('reads an earlier check-out as the next day, for both punches or a forgotten 
   const yesterday = addDays(localToday(), -1);
   expect((await approve(await submit('BOTH', '23:59', '23:58', yesterday))).status).toBe(409);
   expect(await punch()).toBeUndefined();
+});
+
+it('lets reviewers set annual leave by hand, never their own or below what is used', async () => {
+  const year = Number(localToday().slice(0, 4)) + 1;
+  const mine = and(eq(leaveBalances.employeeId, employee), eq(leaveBalances.year, year), eq(leaveBalances.leaveType, 'ANNUAL'));
+  const before = await db.delete(leaveBalances).where(mine).returning();
+  const set = (token: string, total: number, carried = 0, body = {}) => send(token, 'leave_balances/annual', 'POST',
+    { employee_id: employee, year, total_days: total, carried_over_days: carried, ...body });
+  const list = async (token: string) => (await (await send(token, `leave_balances/annual?year=${year}`)).json()).data as { employee_id: string }[];
+  const apply = () => send(applicant, 'leave_requests', 'POST', { employee_id: employee, leave_type: 'ANNUAL', start_date: `${year}-06-01`, end_date: `${year}-06-02` });
+
+  const unset = await apply();
+  expect([unset.status, (await unset.json()).error]).toEqual([409, `尚未設定 ${year} 年度的特休額度，請洽人資`]);
+  expect((await list(reviewer)).find(row => row.employee_id === employee)).toMatchObject({ total_days: null, used_days: null });
+  expect((await list(reviewer)).map(row => row.employee_id)).not.toContain(TEST_EMPLOYEE_ID);
+  expect(await list(applicant)).toEqual([]);
+
+  expect((await set(applicant, 10)).status).toBe(403);
+  expect((await set(reviewer, 10, 0, { employee_id: TEST_EMPLOYEE_ID })).status).toBe(403);
+  expect((await set(reviewer, 10, 0, { employee_id: randomUUID() })).status).toBe(403);
+  for (const [total, body] of [[-1, {}], [1.25, {}], [366, {}], [10, { year: year + 1 }]] as const) expect((await set(reviewer, total, 0, body)).status).toBe(400);
+
+  expect((await Promise.all([set(reviewer, 1), set(reviewer, 1)])).map(r => r.status)).toEqual([200, 200]);
+  expect((await apply()).status).toBe(409);
+  expect((await (await set(reviewer, 1, 1.5)).json()).data).toMatchObject({ total_days: 1, carried_over_days: 1.5, used_days: 0 });
+  const applied = await apply();
+  expect(applied.status).toBe(201);
+  expect((await set(reviewer, 1.5)).status).toBe(409);
+  expect((await (await set(reviewer, 2)).json()).data).toMatchObject({ total_days: 2, carried_over_days: 0, pending_days: 2 });
+
+  await send(applicant, 'leave_requests/' + (await applied.json()).data.id, 'PATCH', { action: 'CANCEL' });
+  await db.delete(leaveBalances).where(mine);
+  if (before.length) await db.insert(leaveBalances).values(before);
 });

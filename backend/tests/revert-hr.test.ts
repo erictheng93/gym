@@ -307,6 +307,22 @@ it('ends leave early, gives back only the days not taken, and undoes that', asyn
   expect(await used()).toBe(0);
 });
 
+it('undoes a quota change until the days are used', async () => {
+  const year = Number(today.slice(0, 4));
+  await db.delete(leaveBalances).where(eq(leaveBalances.employeeId, staffId));
+  const set = (total: number) => act(manager, 'POST', '/api/leave_balances/annual', { employee_id: staffId, year, total_days: total, carried_over_days: 0 });
+  const created = await set(5);
+  const raised = await set(8);
+  await refuses(created.operation, 409, /./);
+  await db.update(leaveBalances).set({ usedDays: '6' }).where(eq(leaveBalances.employeeId, staffId));
+  await refuses(raised.operation, 409, /資料表限制/);
+  await db.update(leaveBalances).set({ usedDays: '0' }).where(eq(leaveBalances.employeeId, staffId));
+  await succeeds(raised.operation, manager);
+  expect(Number((await balance(today)).totalDays)).toBe(5);
+  await succeeds(created.operation);
+  expect(await balance(today)).toBeUndefined();
+});
+
 it('gives days back to the year they were charged to', async () => {
   const year = Number(today.slice(0, 4));
   const { id } = await takenLeave(`${year - 1}-12-30`, `${year}-01-03`);
