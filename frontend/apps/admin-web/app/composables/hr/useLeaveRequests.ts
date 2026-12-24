@@ -23,6 +23,7 @@ export const useLeaveRequests = () => {
   const leaveRequests = useState<LeaveRequest[]>('hr_leave_requests', () => [])
   const leaveBalances = useState<LeaveBalance[]>('hr_leave_balances', () => [])
   const pendingApprovals = useState<LeaveRequest[]>('hr_pending_approvals', () => [])
+  const earlyReturnLeaves = useState<LeaveRequest[]>('hr_early_return_leaves', () => [])
   const isLeavesLoading = useState('hr_leaves_loading', () => false)
   const leavesTotalCount = useState('hr_leaves_total', () => 0)
 
@@ -141,6 +142,22 @@ export const useLeaveRequests = () => {
     return promise
   }
 
+  /**
+   * 取得可提早銷假的休假（主管用）：已開始，且結束未滿 31 天
+   */
+  const fetchEarlyReturnLeaves = async () => {
+    const generation = leaveGeneration
+    try {
+      const result = await readItems<LeaveRequest>('leave_requests', {
+        filter: { early_return: true, reviewable: true },
+        limit: 1000
+      })
+      if (generation === leaveGeneration) earlyReturnLeaves.value = result.data
+    } catch (error) {
+      if (generation === leaveGeneration) console.error('Failed to fetch leaves to end early:', error)
+    }
+  }
+
   // ============================================
   // 休假申請操作
   // ============================================
@@ -207,6 +224,17 @@ export const useLeaveRequests = () => {
   }
 
   /**
+   * 提早銷假：休假到恢復上班日的前一天為止，只退還沒休的天數
+   */
+  const endLeaveEarly = async (leaveRequestId: string, returnDate: string, notes?: string) => {
+    const response = await apiFetch<LeaveRequest>(`/leave_requests/${leaveRequestId}/early-return`, {
+      method: 'POST', body: { return_date: returnDate, notes }
+    })
+    invalidateLeaveReads()
+    return response.data
+  }
+
+  /**
    * 取得休假審核歷程
    */
   const fetchApprovalHistory = async (leaveRequestId: string) => {
@@ -222,17 +250,20 @@ export const useLeaveRequests = () => {
     leaveRequests,
     leaveBalances,
     pendingApprovals,
+    earlyReturnLeaves,
     isLeavesLoading,
     leavesTotalCount,
     // Query
     fetchLeaveBalances,
     fetchLeaveRequests,
     fetchPendingApprovals,
+    fetchEarlyReturnLeaves,
     fetchApprovalHistory,
     // Actions
     applyLeave,
     reviewLeave,
-    cancelLeave
+    cancelLeave,
+    endLeaveEarly
   }
 }
 

@@ -258,7 +258,7 @@ export interface LeaveApprovalLog {
   date_created: string
   leave_request_id: string
   action_by: string
-  action: 'SUBMIT' | 'APPROVE' | 'REJECT' | 'CANCEL' | 'REVOKE'
+  action: 'SUBMIT' | 'APPROVE' | 'REJECT' | 'CANCEL' | 'REVOKE' | 'END_EARLY'
   previous_status: string | null
   new_status: string | null
   notes: string | null
