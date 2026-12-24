@@ -52,9 +52,10 @@ describe('checkin/index.vue', () => {
 
   it('selecting another member dismisses the success panel and its timer', async () => {
     const { wrapper, vm } = await mountPage()
-    await vm.selectMember(member('A', '王甲'))
+    await vm.selectMember({ ...member('A', '王甲'), contract: { id: 'ct-A', plan: { planType: 'TIME_BASED' } } })
     await vm.performMemberCheckin()
     await flushPromises()
+    expect(performCheckin).toHaveBeenCalledWith({ memberId: 'A', branchId: 'b-1', contractId: 'ct-A', checkInMethod: 'MANUAL' })
     expect(wrapper.find('.res--done').text()).toContain('王甲')
 
     await vm.selectMember(member('B', '李乙'))

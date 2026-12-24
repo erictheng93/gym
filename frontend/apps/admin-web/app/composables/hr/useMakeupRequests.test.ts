@@ -150,6 +150,7 @@ describe('useMakeupRequests', () => {
 
       const { fetchPendingMakeupApprovals, pendingMakeupApprovals } = useMakeupRequests()
 
+      pendingMakeupApprovals.value = [{ id: 'handled' } as MakeupRequest]
       await fetchPendingMakeupApprovals('supervisor-1')
 
       expect(pendingMakeupApprovals.value).toEqual([])
@@ -288,10 +289,11 @@ describe('useMakeupRequests', () => {
     const { reviewMakeup, cancelMakeup } = useMakeupRequests()
     const result = action === 'CANCEL'
       ? await cancelMakeup('mr-1', 'employee')
-      : await reviewMakeup('mr-1', 'supervisor', action)
+      : await reviewMakeup('mr-1', 'supervisor', action, '備註')
     expect(result?.id).toBe('mr-1')
+    // no approver / employee id: the backend takes the actor from the session
     expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/makeup_requests/mr-1', {
-      method: 'PATCH', body: expect.objectContaining({ action })
+      method: 'PATCH', body: action === 'CANCEL' ? { action } : { action, notes: '備註' }
     })
   })
 

@@ -173,14 +173,11 @@ it('keeps paid minus clawed equal to rate x unrefunded per seller under three ge
         for (const events of months) await enter(events);
         if (order === 'latest first') {
           await setRate(4);
-          let refused = 0;
           for (const seller of sellers) {
             const res = await api.post(`/api/payroll/salary-records/${(await generate(month, seller)).id}/approve`, {});
-            expect([200, 409]).toContain(res.status);
-            if (res.status === 409) expect((await res.json()).error).toContain('請先核准');
-            if (res.status === 409) refused++;
+            expect(res.status).toBe(409);
+            expect((await res.json()).error).toContain('請先核准');
           }
-          expect(refused).toBeGreaterThan(0);
         }
         for (const [m, period] of [...periods.entries()].reverse()) {
           await setRate(rates[m]);

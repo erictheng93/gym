@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { db, tenants, bookings, classSessions, cronJobSlots, contracts, contractLogs, members, payments, usageRecords, notifications, ptSessions } from '../src/db/index.js';
+import { db, tenants, bookings, classSessions, cronJobSlots, contracts, contractLogs, members, payments, usageRecords, notifications, ptSessions, checkIns } from '../src/db/index.js';
 import { emailService } from '../src/services/email.js';
 import cron from 'node-cron';
 import * as billing from '../src/cron/billing.js';
@@ -242,6 +242,41 @@ describe('cron jobs against the real database', () => {
       expect(tags.some(t => t.startsWith('RFM:'))).toBe(true);
     } finally {
       await db.update(members).set({ tags: original.tags, notificationPreferences: null }).where(eq(members.id, TEST_MEMBER_ID));
+    }
+  });
+
+  it('RFM counts only the last 90 days of visits and completed income of the last year', async () => {
+    const [original] = await db.select({ tags: members.tags }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+    const visit = (days: number) => ({ memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, checkInTime: ago(days) });
+    const paid = (amount: string, extra: Partial<typeof payments.$inferInsert> = {}) => ({
+      contractId: TEST_CONTRACT_ID, memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+      amount, paymentMethod: 'CASH' as const, type: 'INCOME' as const, status: 'COMPLETED' as const, paymentDate: ago(10), ...extra,
+    });
+    const segment = async () => {
+      await runRFMSegmentation();
+      const [member] = await db.select({ tags: members.tags }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+      return (member!.tags as string[]).filter(tag => tag.startsWith('RFM:'));
+    };
+    try {
+      // 3 recent visits score below "frequent"; the old fourth one must not lift them
+      await db.insert(checkIns).values([visit(20), visit(21), visit(22), visit(100)]);
+      await db.insert(payments).values(paid('15000'));
+      expect(await segment()).toEqual(['RFM:POTENTIAL']);
+
+      // 10,000 counted: the pending, refunded and two-year-old amounts must not reach 15,000
+      await db.insert(checkIns).values(visit(23));
+      await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+      await db.insert(payments).values([paid('10000'), paid('10000', { status: 'PENDING' }),
+        paid('10000', { type: 'REFUND' }), paid('10000', { paymentDate: ago(730) })]);
+      expect(await segment()).toEqual(['RFM:POTENTIAL']);
+
+      await db.insert(payments).values(paid('5000'));
+      expect(await segment()).toEqual(['RFM:LOYAL']);
+    } finally {
+      await db.delete(checkIns).where(eq(checkIns.memberId, TEST_MEMBER_ID));
+      await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+      await db.update(members).set({ tags: original!.tags }).where(eq(members.id, TEST_MEMBER_ID));
     }
   });
 

@@ -111,32 +111,18 @@ import { useNotificationPreferences } from './useNotificationPreferences'
 describe('useNotificationPreferences', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockFetch.mockReset()
     stateStore.clear()
     cookieStore.clear()
     mockIsAuthenticated.value = true
   })
 
-  describe('initialization', () => {
-    it('should initialize with default state', () => {
-      const prefs = useNotificationPreferences()
-
-      expect(prefs.preferences).toBeDefined()
-      expect(prefs.availableChannels).toBeDefined()
-      expect(prefs.channelDetails).toBeDefined()
-      expect(prefs.history).toBeDefined()
-      expect(prefs.isLoading).toBeDefined()
-      expect(prefs.error).toBeDefined()
-    })
-
-    it('should have default available channels as false', () => {
-      const { availableChannels } = useNotificationPreferences()
-
-      expect(availableChannels.value).toEqual({
-        line: false,
-        push: false,
-        email: false,
-        sms: false,
-      })
+  it('starts with every channel unavailable', () => {
+    expect(useNotificationPreferences().availableChannels.value).toEqual({
+      line: false,
+      push: false,
+      email: false,
+      sms: false,
     })
   })
 
@@ -267,6 +253,7 @@ describe('useNotificationPreferences', () => {
       const result = await updatePreferences({ notify_promotions: true })
 
       expect(result).toBe(false)
+      expect(mockFetch).not.toHaveBeenCalled()
     })
 
     it('should PUT the nested shape the backend expects', async () => {
@@ -357,6 +344,7 @@ describe('useNotificationPreferences', () => {
       const result = await fetchChannelDetails()
 
       expect(result).toBe(false)
+      expect(mockFetch).not.toHaveBeenCalled()
     })
 
     it('should map the channel list to details and available channels', async () => {
@@ -397,6 +385,7 @@ describe('useNotificationPreferences', () => {
       const result = await fetchHistory()
 
       expect(result).toBe(false)
+      expect(mockFetch).not.toHaveBeenCalled()
     })
 
     it('should fetch page 1 and map the notifications', async () => {

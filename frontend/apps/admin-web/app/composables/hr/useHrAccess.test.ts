@@ -41,6 +41,16 @@ describe('useHrAccess', () => {
     expect(useHrAccess().canManagePromotions.value).toBe(role === 'admin')
   })
 
+  it.each([
+    ['super_admin', true, false], ['admin', true, true], ['hr', true, false], ['manager', true, true],
+    ['vice_manager', false, false], ['staff', false, false]
+  ])('%s: canDecideReviews=%s canManageTitles=%s', (role, decide, titles) => {
+    setRole(role)
+    const { canDecideReviews, canManageTitles } = useHrAccess()
+    expect(canDecideReviews.value).toBe(decide)
+    expect(canManageTitles.value).toBe(titles)
+  })
+
   it('未登入時沒有任何權限', () => {
     setRole(null)
     const { canViewHr, canViewPayroll, canManagePayroll } = useHrAccess()

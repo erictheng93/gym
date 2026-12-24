@@ -111,6 +111,7 @@ describe('useBranches', () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('Failed'))
 
       const { fetchBranches, branches, isLoading } = useBranches()
+      branches.value = [makeBranch()]
       await fetchBranches(false, true)
 
       expect(branches.value).toEqual([])
@@ -205,6 +206,7 @@ describe('useBranches', () => {
 
       expect(result).toEqual(updated)
       expect(callsTo(`/branches/${updated.id}`)[0]).toEqual([`/branches/${updated.id}`, { method: 'PATCH', body: { status: 'archived' } }])
+      expect(callsTo('/branches')).toHaveLength(1)
     })
 
     it('更新失敗時返回 null（呼叫端不可當成功）並呼叫 handleError', async () => {

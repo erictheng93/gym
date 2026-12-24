@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { mount } from '@vue/test-utils'
-import { dropPushSubscription, useWebPush } from './useWebPush'
+import { dropPushSubscription, removePushOnLogout, useWebPush } from './useWebPush'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -268,6 +268,21 @@ it('drops the browser subscription on session expiry without calling the API', a
   stubBrowserSubscription(unsubscribe)
   await dropPushSubscription()
   expect(unsubscribe).toHaveBeenCalledOnce()
+})
+
+it('unsubscribes the device and tells the server which endpoint on logout', async () => {
+  const unsubscribe = vi.fn().mockResolvedValue(true)
+  vi.stubGlobal('navigator', { serviceWorker: {
+    getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ endpoint: 'https://push.example/1', unsubscribe }) } }),
+  } })
+  const fetch = vi.fn().mockResolvedValue({ success: true })
+
+  await removePushOnLogout('', 'coach', fetch, { 'X-Coach-Token': 'coach' })
+
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  expect(fetch).toHaveBeenCalledWith('/api/coach/notifications/push/unsubscribe', expect.objectContaining({
+    method: 'DELETE', headers: { 'X-Coach-Token': 'coach' }, query: { endpoint: 'https://push.example/1' },
+  }))
 })
 
 it('never rejects or blocks the expiry redirect', async () => {

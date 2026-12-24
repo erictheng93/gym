@@ -81,6 +81,12 @@ describe('Cross-branch entry', () => {
     expect((await (await lookup(await visitorCode())).json()).data).toEqual([]);
   });
 
+  it('never finds a member of another tenant, by code, name or phone', async () => {
+    for (const q of ['OM0001', 'Other Member', '0999888777']) {
+      expect((await (await lookup(q)).json()).data).toEqual([]);
+    }
+  });
+
   it('refuses the lookup to a coach', async () => {
     const response = await coachAuthRequest(`/api/check-ins/member-lookup?q=x`);
     expect(response.status).toBe(401);

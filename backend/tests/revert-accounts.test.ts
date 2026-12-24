@@ -201,7 +201,7 @@ describe('accounts', () => {
     expect(await verify(after.passwordHash!, PASSWORD)).toBe(false);
     expect(after.createdAt).toEqual(before.createdAt);
     expect((await employee(made.employeeId)).userId).toBe(made.userId);
-    expect((await login(made.email)).status).not.toBe(200);
+    expect((await login(made.email)).status).toBe(401);
   });
 
   it('refuses to recreate over a taken email or employee, or above the actor', async () => {
@@ -419,8 +419,12 @@ describe('promotions', () => {
 
     const mine = await promote(TEST_EMPLOYEE_ID, { effective_date: addDays(today, 40), new_base_salary: 99000 }, boss.token);
     await refused(mine.id, '不可修改自己的薪資', 403);
-    expect((await revert(done.id, manager)).status).not.toBe(200);
-    expect(await records(edited)).toHaveLength(1);
+    // Refused to a manager for who they are, not for the state of the record: the admin could still undo this one.
+    const clean = await person();
+    const open = await promote(clean, { effective_date: addDays(today, 40), new_base_salary: 42000 });
+    expect((await preview(open.id)).revertible).toBe(true);
+    expect((await revert(open.id, manager)).status).toBe(404);
+    expect(await records(clean)).toHaveLength(1);
   });
 
   it('undoes a promotion the daily job applied, from either operation', async () => {

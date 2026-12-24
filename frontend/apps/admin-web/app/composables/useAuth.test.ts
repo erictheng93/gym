@@ -37,6 +37,8 @@ const expectedEmployee = {
   job_title_name: '經理'
 }
 
+const errorResponse = (status: number) => new Response(JSON.stringify({ success: false }), { status })
+
 const calledEndpoints = () => mockGlobalFetch.mock.calls.map(call => String(call[0]))
 
 describe('useAuth', () => {
@@ -63,7 +65,7 @@ describe('useAuth', () => {
       }))
 
       const { login, user, currentEmployee, isAuthenticated, isLoading } = useAuth()
-      const result = await login('test@example.com', 'password')
+      const result = await login('test@example.com', 'password', 'acme')
 
       expect(result.success).toBe(true)
       expect(user.value).toEqual(apiUser)
@@ -76,7 +78,7 @@ describe('useAuth', () => {
       const [url, init] = mockGlobalFetch.mock.calls[0]!
       expect(String(url)).toContain('/api/auth/login')
       expect(init).toMatchObject({ method: 'POST', credentials: 'include' })
-      expect(JSON.parse(init.body)).toEqual({ email: 'test@example.com', password: 'password' })
+      expect(JSON.parse(init.body)).toEqual({ email: 'test@example.com', password: 'password', tenantSlug: 'acme' })
     })
 
     it('應該在沒有員工資料時將 currentEmployee 設為 null', async () => {
@@ -172,13 +174,13 @@ describe('useAuth', () => {
     it('應該成功取得用戶與員工資訊（不含 isActive）', async () => {
       mockGlobalFetch.mockResolvedValueOnce(mockFetchResponse({
         success: true,
-        data: { user: { ...apiUser, isActive: true }, employee: apiEmployee }
+        data: { user: { ...apiUser, permissions: { hr: { update: true } }, isActive: true }, employee: apiEmployee }
       }))
 
       const { fetchUser, user, currentEmployee } = useAuth()
       await fetchUser()
 
-      expect(user.value).toEqual(apiUser)
+      expect(user.value).toStrictEqual({ ...apiUser, permissions: { hr: { update: true } } })
       expect(currentEmployee.value).toEqual(expectedEmployee)
     })
 
@@ -210,9 +212,10 @@ describe('useAuth', () => {
   })
 
   describe('checkAuth', () => {
-    it.each([new TypeError('offline'), ...[400, 403, 404, 503].map(status => Object.assign(new Error('unavailable'), { status }))])('preserves a cached session through a transient /me failure', async error => {
+    it.each(['offline', 400, 403, 404, 503] as const)('preserves a cached session through a transient /me failure (%s)', async failure => {
       saveSession({ ...apiUser }, expectedEmployee)
-      mockGlobalFetch.mockRejectedValueOnce(error)
+      if (failure === 'offline') mockGlobalFetch.mockRejectedValueOnce(new TypeError('offline'))
+      else mockGlobalFetch.mockResolvedValueOnce(errorResponse(failure))
       const { checkAuth, user } = useAuth()
       expect(await checkAuth()).toBe(true)
       expect(user.value).toEqual(apiUser)
@@ -283,7 +286,7 @@ describe('useAuth', () => {
     })
 
     it('應該在已有用戶但伺服器 session 已失效時返回 false 並清除用戶', async () => {
-      // default fetch mock answers { success: true, data: null } for every call
+      mockGlobalFetch.mockResolvedValueOnce(errorResponse(401))
       const { checkAuth, user } = useAuth()
       user.value = { ...apiUser }
 
@@ -296,7 +299,7 @@ describe('useAuth', () => {
     it('應該在伺服器驗證失敗但有快取 session 時嘗試 refresh 並恢復登入', async () => {
       saveSession({ ...apiUser }, null)
       mockGlobalFetch
-        .mockRejectedValueOnce(Object.assign(new Error('401'), { status: 401 }))
+        .mockResolvedValueOnce(errorResponse(401))
         .mockResolvedValueOnce(mockFetchResponse({ success: true }))
         .mockResolvedValueOnce(mockFetchResponse({
           success: true,
@@ -314,8 +317,8 @@ describe('useAuth', () => {
     it('應該在 refresh 失敗時清除快取 session 並返回 false', async () => {
       saveSession({ ...apiUser }, null)
       mockGlobalFetch
-        .mockRejectedValueOnce(Object.assign(new Error('401'), { status: 401 }))
-        .mockRejectedValueOnce(Object.assign(new Error('refresh failed'), { status: 401 }))
+        .mockResolvedValueOnce(errorResponse(401))
+        .mockResolvedValueOnce(errorResponse(401))
 
       const { checkAuth, user } = useAuth()
       const result = await checkAuth()

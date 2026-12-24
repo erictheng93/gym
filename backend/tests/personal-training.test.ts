@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { db, auditLogs, bookings, coachAvailability, coachTimeOff, contractLogs, contracts, employees, members,
+import { db, auditLogs, bookings, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees, members,
   notifications, ptSessions, tenants } from '../src/db/index.js';
 import { bookPtSession, cancelPtSession, closeOverduePtSession, markPtAttendance, openSlots } from '../src/services/personal-training.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
-import { memberAuthRequest, cleanupCoachTestFixtures, createCoachTestFixtures, TEST_BOOKING_ID, TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID,
+import { memberAuthRequest, cleanupCoachTestFixtures, createCoachTestFixtures, TEST_BOOKING_ID, TEST_BRANCH_ID, TEST_BRANCH_B_ID, TEST_COACH_EMPLOYEE_ID,
   TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_PLAN_ID, TEST_TENANT_ID } from './helpers.js';
 
 const secondCoachId = '00000000-0000-4000-8000-000000000099';
@@ -59,6 +59,12 @@ it('checks instructor, member, contract validity and booking horizon', async () 
   await db.update(employees).set({ status: 'ACTIVE' }).where(eq(employees.id, context.coachId));
   expect(await book({ sessionDate: addDays(day, 21) })).toMatchObject({ code: 'SLOT_UNAVAILABLE' });
   expect(await book({ now: atStart })).toMatchObject({ code: 'SLOT_UNAVAILABLE' });
+  // a coach may only book assigned members; a member only coaches of their own branch
+  await db.delete(coachMemberAssignments).where(eq(coachMemberAssignments.coachId, context.coachId));
+  expect(await book({ bookedBy: 'COACH' })).toMatchObject({ status: 404 });
+  await db.update(members).set({ branchId: TEST_BRANCH_B_ID }).where(eq(members.id, input.memberId));
+  expect(await book()).toMatchObject({ code: 'INVALID_COACH', error: '只能預約所屬分店的教練' });
+  await db.update(members).set({ branchId: TEST_BRANCH_ID }).where(eq(members.id, input.memberId));
   await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, input.memberId));
   expect(await book()).toMatchObject({ code: 'MEMBER_INACTIVE' });
   await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, input.memberId));
@@ -101,7 +107,11 @@ it('only the owner can cancel and the member deadline does not apply to staff', 
 
 it('records attendance only in the window, charges once and allows one correction', async () => {
   const id = await confirmed();
-  expect(await mark(id, true, now)).toMatchObject({ status: 400 });
+  expect(await mark(id, true, now)).toMatchObject({ code: 'ATTENDANCE_CLOSED' });
+  expect(await mark(id, true, new Date(`${addDays(day, 3)}T09:00+08:00`))).toMatchObject({ code: 'ATTENDANCE_CLOSED' });
+  // the automatic close leaves a lesson alone while the coach can still mark it
+  await db.transaction(tx => closeOverduePtSession(tx, id, atStart));
+  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, id)))[0]?.status).toBe('BOOKED');
   expect(await db.transaction(tx => markPtAttendance(tx, id, { attended: true, coachId: TEST_EMPLOYEE_ID, now: atStart }))).toMatchObject({ status: 404 });
   expect(await mark(id, true)).toMatchObject({ session: { status: 'COMPLETED', countDeducted: true } });
   expect(await mark(id, true)).toMatchObject({ ok: true });

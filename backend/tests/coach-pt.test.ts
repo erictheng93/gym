@@ -1,6 +1,6 @@
-import { beforeAll, afterAll, expect, it } from 'vitest';
+import { beforeAll, beforeEach, afterAll, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { db, ptSessions, contracts, contractLogs, notifications } from '../src/db/index.js';
+import { db, ptSessions, contracts, contractLogs, notifications, tenants } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { coachRequest, createCoachTestFixtures, cleanupCoachTestFixtures, getCoachToken, getAuthToken,
   createAuthClient, TEST_TENANT_ID, TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID, TEST_EMPLOYEE_ID,
@@ -15,6 +15,8 @@ const req = (path: string, method = 'GET', data?: unknown) => coachRequest('/api
 beforeAll(async () => {
   await createCoachTestFixtures();
   token = await getCoachToken();
+});
+beforeEach(async () => {
   await db.update(contracts).set({ remainingCounts: 6, planId: TEST_COUNT_PLAN_ID }).where(eq(contracts.id, TEST_CONTRACT_ID));
 });
 afterAll(async () => {
@@ -63,8 +65,10 @@ it('books for an assigned student with notice, charges only at attendance, and p
   expect(await balance()).toBe(5);
   const [other] = await db.insert(ptSessions).values({ ...booking, tenantId: TEST_TENANT_ID,
     branchId: TEST_BRANCH_ID, coachId: TEST_EMPLOYEE_ID, contractId: TEST_CONTRACT_ID, bookedBy: 'MEMBER', endTime: '09:00' }).returning();
-  expect([403, 404]).toContain((await req('/sessions/' + other!.id + '/attendance', 'POST', { attended: true })).status);
-  expect([403, 404]).toContain((await req('/sessions/' + other!.id + '/cancel', 'POST', {})).status);
+  expect((await req('/sessions/' + other!.id + '/attendance', 'POST', { attended: true })).status).toBe(404);
+  expect((await req('/sessions/' + other!.id + '/cancel', 'POST', {})).status).toBe(404);
+  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, other!.id)))[0]!.status).toBe('BOOKED');
+  expect(await balance()).toBe(5);
 });
 
 it('closes overdue bookings once and rejects staff-only authentication', async () => {
@@ -73,7 +77,18 @@ it('closes overdue bookings once and rejects staff-only authentication', async (
   const [overdue] = await db.insert(ptSessions).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
     coachId: TEST_COACH_EMPLOYEE_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID,
     sessionDate: addDays(localToday(), -2), startTime: '09:00', endTime: '10:00', bookedBy: 'COACH' }).returning();
-  const { closeOverduePtSessions } = await import('../src/cron/pt-attendance.js');
-  await closeOverduePtSessions();
-  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, overdue!.id)))[0]!.status).toBe('NO_SHOW');
+  const balance = async () => (await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID)))[0]!.remainingCounts!;
+  const [tenant] = await db.select().from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+  await db.update(tenants).set({ settings: { system: { bookingSettings: { deductNoShow: true } } } }).where(eq(tenants.id, TEST_TENANT_ID));
+  await db.update(contracts).set({ startDate: addDays(localToday(), -10) }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  try {
+    const before = await balance();
+    const { closeOverduePtSessions } = await import('../src/cron/pt-attendance.js');
+    await Promise.all([closeOverduePtSessions(), closeOverduePtSessions()]);
+    await closeOverduePtSessions();
+    expect((await db.select().from(ptSessions).where(eq(ptSessions.id, overdue!.id)))[0]!.status).toBe('NO_SHOW');
+    expect(await balance()).toBe(before - 1);
+  } finally {
+    await db.update(tenants).set({ settings: tenant!.settings }).where(eq(tenants.id, TEST_TENANT_ID));
+  }
 });

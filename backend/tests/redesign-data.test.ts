@@ -104,6 +104,8 @@ describe('weekly targets', () => {
       expect(def.data).toMatchObject({ targetDays: 3, targetMinutes: 150, isDefault: true });
       const put = await app.request('/api/member/fitness/weekly-target', { method: 'PUT', headers: headers(), body: JSON.stringify({ targetDays: 5, targetMinutes: 240 }) });
       expect((await put.json()).data).toMatchObject({ targetDays: 5, targetMinutes: 240, isDefault: false });
+      const saved = await (await app.request('/api/member/fitness/weekly-target', { headers: headers() })).json();
+      expect(saved.data).toMatchObject({ targetDays: 5, targetMinutes: 240, isDefault: false });
       const bad = await app.request('/api/member/fitness/weekly-target', { method: 'PUT', headers: headers(), body: JSON.stringify({ targetDays: 9, targetMinutes: 240 }) });
       expect(bad.status).toBe(400);
     });

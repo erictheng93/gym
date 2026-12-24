@@ -54,6 +54,9 @@ describe('PhoneChangeCard.vue', () => {
     const wrapper = mountCard()
     await reachVerifyStep(wrapper, '12345')
     expect(wrapper.text()).toContain('請輸入有效的手機號碼')
+    const input = wrapper.get('input[type="tel"]')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('#' + input.attributes('aria-describedby')).text()).toContain('請輸入有效的手機號碼')
 
     await reachVerifyStep(wrapper, '0912-345-678')
     expect(wrapper.text()).toContain('這是您目前的手機號碼')

@@ -105,7 +105,8 @@ it('refuses a class pack with no credits remaining even when its plan includes g
   const confirmed = await createBooking({ ...common, memberId: TEST_MEMBER_ID });
   expect(confirmed.ok).toBe(true);
   if (!confirmed.ok) throw new Error(confirmed.error);
-  expect(await createBooking({ ...common, memberId: member.id, contractId: contract.id })).toMatchObject({ ok: false });
+  expect(await createBooking({ ...common, memberId: member.id, contractId: contract.id }))
+    .toMatchObject({ ok: false, error: '合約可預約堂數不足' });
   expect(await db.select().from(bookings).where(eq(bookings.memberId, member.id))).toHaveLength(0);
 });
 

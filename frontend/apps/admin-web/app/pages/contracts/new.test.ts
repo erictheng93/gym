@@ -245,7 +245,9 @@ describe('contracts/new.vue', () => {
       const wrapper = await mountPage()
       await wrapper.get('#sales-person').setValue('seller')
       await goToStep3(wrapper, 'plan-year')
-      for (const pad of wrapper.findAllComponents(SignaturePadStub)) pad.vm.$emit('update:modelValue', SIGNATURE)
+      const [memberPad, representativePad] = wrapper.findAllComponents(SignaturePadStub)
+      memberPad!.vm.$emit('update:modelValue', SIGNATURE)
+      representativePad!.vm.$emit('update:modelValue', `${SIGNATURE}-rep`)
       await wrapper.find('form').trigger('submit')
       await flushPromises()
 
@@ -261,7 +263,7 @@ describe('contracts/new.vue', () => {
         notes: null
       })
       // the drawn signature is stored on the new contract (R2 + digital_signature)
-      expect(mockSignContract).toHaveBeenCalledWith('contract-1', SIGNATURE, SIGNATURE)
+      expect(mockSignContract).toHaveBeenCalledWith('contract-1', SIGNATURE, `${SIGNATURE}-rep`)
       expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_CREATED)
       expect(mockPush).toHaveBeenCalledWith('/contracts/contract-1')
     })

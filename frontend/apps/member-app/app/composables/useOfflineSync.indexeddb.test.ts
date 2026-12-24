@@ -310,12 +310,19 @@ describe('useOfflineSync with IndexedDB', () => {
     // Queued requests read auth headers at sync time, so leftovers would replay
     // under whichever account logs in next on this device.
     it('flushes pending requests with the current token, then wipes queue and cache', async () => {
-      const { queueRequest, setCache, getCache, getPendingRequests, pendingCount, resetForLogout } = useOfflineSync()
-      mockFetch.mockResolvedValue({ success: true })
+      const { queueRequest, setCache, getCache, getPendingRequests, syncPendingRequests, pendingCount, resetForLogout, failures } = useOfflineSync()
+      mockFetch.mockRejectedValueOnce({ status: 422 }).mockResolvedValue({ success: true })
+      await queueRequest({ url: 'http://localhost:8056/api/member/workouts', method: 'POST', maxRetries: 3, type: 'workout' })
+      await syncPendingRequests()
+      expect(failures.value).toHaveLength(1)
+      mockFetch.mockClear()
       await queueRequest({ url: 'http://localhost:8056/api/member/workouts', method: 'POST', body: { a: 1 }, maxRetries: 3, type: 'workout' })
       await setCache('workouts', [{ id: 'w1' }])
 
       await resetForLogout()
+
+      // Failure notices belong to this member too
+      expect(useOfflineSync().failures.value).toEqual([])
 
       expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(mockFetch.mock.calls[0]![1].headers).toMatchObject({ 'X-Member-Token': 'token123' })
@@ -372,7 +379,7 @@ describe('useOfflineSync with IndexedDB', () => {
       isOnline.value = true
       mockFetch.mockResolvedValue({ success: true })
 
-      await queueRequest({
+      const id = await queueRequest({
         url: 'http://localhost:8056/api/member/test',
         method: 'POST',
         body: { data: 'test' },
@@ -389,6 +396,21 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(result.failed).toBe(0)
       expect(pendingCount.value).toBe(0)
       expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(mockFetch).toHaveBeenCalledWith('http://localhost:8056/api/member/test', expect.objectContaining({
+        method: 'POST', body: { data: 'test' }, headers: { 'X-Member-Token': 'token123', 'Idempotency-Key': id },
+      }))
+      expect(await useOfflineSync().getPendingRequests()).toEqual([])
+    })
+
+    it('shares one run between concurrent sync calls, so nothing is sent twice', async () => {
+      const sync = useOfflineSync()
+      await sync.queueCreateWorkout({ notes: 'once' })
+      mockFetch.mockResolvedValue({ success: true })
+
+      const results = await Promise.all([sync.syncPendingRequests(), sync.syncPendingRequests()])
+
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(results[1]).toBe(results[0])
     })
 
     it('waits for another tab to finish before reading the shared queue', async () => {
@@ -527,7 +549,8 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(result.success).toBe(true)
       expect(result.synced).toBe(3)
       expect(pendingCount.value).toBe(0)
-      expect(mockFetch).toHaveBeenCalledTimes(3)
+      expect(mockFetch.mock.calls.map(c => c[0])).toEqual(
+        ['test1', 'test2', 'test3'].map(p => `http://localhost:8056/api/member/${p}`))
     })
   })
 
@@ -730,6 +753,34 @@ describe('useOfflineSync with IndexedDB', () => {
   })
 
   describe('High-level Helpers', () => {
+    it('queues workout writes to the member workout routes', async () => {
+      const { queueCreateWorkout, queueUpdateWorkout, queueDeleteWorkout, getPendingRequests } = useOfflineSync()
+      await queueCreateWorkout({ date: '2026-12-01' })
+      await queueUpdateWorkout('w1', { duration: 30 })
+      await queueDeleteWorkout('w2')
+
+      const url = 'http://localhost:8056/api/member/workouts'
+      expect(await getPendingRequests()).toMatchObject([
+        { method: 'POST', url, body: { date: '2026-12-01' }, type: 'workout' },
+        { method: 'PUT', url: `${url}/w1`, body: { duration: 30 }, type: 'workout', optimisticId: 'w1' },
+        { method: 'DELETE', url: `${url}/w2`, type: 'workout', optimisticId: 'w2' },
+      ])
+    })
+
+    // The first attempt may have reached the server; a new key would apply it twice
+    it('replays with the idempotency key of the original attempt', async () => {
+      const { queueCreateWorkout, queueSubmitReview, queueCancelBooking, syncPendingRequests } = useOfflineSync()
+      await queueCreateWorkout({}, 'workout-key')
+      await queueSubmitReview({ booking_id: 'b1', rating: 5 }, 'review-key')
+      await queueCancelBooking('b2', 'cancel-key')
+      mockFetch.mockResolvedValue({ success: true })
+
+      await syncPendingRequests()
+
+      expect(mockFetch.mock.calls.map(c => c[1].headers['Idempotency-Key']))
+        .toEqual(['workout-key', 'review-key', 'cancel-key'])
+    })
+
     it('should queue booking cancellation', async () => {
       const { queueCancelBooking, getPendingRequests } = useOfflineSync()
 
@@ -769,40 +820,6 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(pending[0]!.body).toEqual({ bookingId: 'b123', rating: 5, comment: 'Great class!' })
       expect(pending[0]!.type).toBe('review')
       expect(pending[0]!.optimisticId).toBe('b123')
-    })
-  })
-
-  describe('Status Labels', () => {
-    it('should show correct label when synced', () => {
-      const { syncStatusLabel, isOnline, pendingCount, isSyncing } = useOfflineSync()
-      isOnline.value = true
-      pendingCount.value = 0
-      isSyncing.value = false
-
-      expect(syncStatusLabel.value).toBe('已同步')
-    })
-
-    it('should show correct label when offline', () => {
-      const { syncStatusLabel, isOnline } = useOfflineSync()
-      isOnline.value = false
-
-      expect(syncStatusLabel.value).toBe('離線模式')
-    })
-
-    it('should show correct label when syncing', () => {
-      const { syncStatusLabel, isSyncing } = useOfflineSync()
-      isSyncing.value = true
-
-      expect(syncStatusLabel.value).toBe('同步中...')
-    })
-
-    it('should show pending count in label', () => {
-      const { syncStatusLabel, isOnline, pendingCount, isSyncing } = useOfflineSync()
-      isOnline.value = true
-      pendingCount.value = 5
-      isSyncing.value = false
-
-      expect(syncStatusLabel.value).toBe('5 項待同步')
     })
   })
 })

@@ -190,9 +190,13 @@ describe('Contract Logs API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect(data.data.length).toBeGreaterThan(0);
       data.data.forEach((log: { contractId: string }) => {
         expect(log.contractId).toBe(TEST_CONTRACT_ID);
       });
+      // every seeded log is on that contract, so only another id shows the filter is applied
+      const other = await authRequest('/api/contract-logs?contractId=00000000-0000-4000-8000-999999999999', { token: authToken });
+      expect((await other.json()).data).toEqual([]);
     });
 
     it('should filter by logType', async () => {
@@ -205,6 +209,7 @@ describe('Contract Logs API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect(data.data.length).toBeGreaterThan(0);
       data.data.forEach((log: { logType: string }) => {
         expect(log.logType).toBe('EXTEND');
       });

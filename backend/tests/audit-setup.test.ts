@@ -30,8 +30,9 @@ it('refuses to bootstrap once any account exists', async () => {
   await createTestFixtures();
   await expect(createFirstAdmin({ tenantName: 'X', tenantSlug: 'x-gym', adminEmail: 'a@example.com', platformEmail: 'p@example.com' }))
     .rejects.toThrow(/already exist/);
-  await expect(createFirstAdmin({ tenantName: 'X', tenantSlug: 'x-gym', adminEmail: 'a@example.com', platformEmail: 'a@example.com' }))
-    .rejects.toThrow();
+  // One address for both logins is refused before anything is looked up.
+  await expect(createFirstAdmin({ tenantName: 'X', tenantSlug: 'x-gym', adminEmail: 'a@example.com', platformEmail: 'A@example.com' }))
+    .rejects.toThrow(/must differ/);
 });
 
 it('gives the API role row access without control over auditing', async () => {

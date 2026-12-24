@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, tenants, users } from '../src/db/index.js';
+import { db, tenants, users, members, employees, branches } from '../src/db/index.js';
 import { getSystemSettings, readSystemSettings } from '../src/services/system-settings.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
   TEST_TENANT_ID,
+  TEST_TENANT_B_ID,
   TEST_USER_ID,
 } from './helpers.js';
 
@@ -64,15 +65,13 @@ describe('Tenant Routes', () => {
           method: 'GET',
           headers: {
             Authorization: `Bearer ${token}`,
-            'X-Tenant-Id': TEST_TENANT_ID,
+            'X-Tenant-Id': TEST_TENANT_B_ID, // the gym comes from the account, never from the header
           },
         });
 
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
-        expect(data.data).toHaveProperty('id');
-        expect(data.data).toHaveProperty('name');
         expect(data.data.id).toBe(TEST_TENANT_ID);
         expect(data.data.name).toBe('Test Gym');
       });
@@ -127,80 +126,48 @@ describe('Tenant Routes', () => {
       }
     });
 
-    describe('GET /api/tenant/quota', () => {
-      it('should return quota usage', async () => {
-
-        const res = await app.request('/api/tenant/quota', {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'X-Tenant-Id': TEST_TENANT_ID,
-          },
-        });
-
+    describe('quota', () => {
+      const get = async (path: string) => {
+        const res = await app.request(`/api/tenant/quota${path}`, { headers: { Authorization: `Bearer ${token}` } });
         expect(res.status).toBe(200);
-        const data = await res.json();
-        expect(data.success).toBe(true);
-        expect(data.data).toHaveProperty('members');
-        expect(data.data).toHaveProperty('employees');
-        expect(data.data).toHaveProperty('branches');
-        expect(data.data).toHaveProperty('storage');
-        expect(data.data.members).toHaveProperty('current');
-        expect(data.data.members).toHaveProperty('limit');
-        expect(data.data.members).toHaveProperty('available');
+        return (await res.json()).data;
+      };
+      // fixtures give the other gym a member, employee and branch of its own, which must not be counted
+      const counts = async () => ({
+        members: await db.$count(members, eq(members.tenantId, TEST_TENANT_ID)),
+        employees: await db.$count(employees, eq(employees.tenantId, TEST_TENANT_ID)),
+        branches: await db.$count(branches, eq(branches.tenantId, TEST_TENANT_ID)),
+      });
+      let limits: { maxMembers: number | null; maxEmployees: number | null; maxBranches: number | null };
+
+      beforeAll(async () => {
+        [limits] = await db.select({ maxMembers: tenants.maxMembers, maxEmployees: tenants.maxEmployees, maxBranches: tenants.maxBranches })
+          .from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
+        const used = await counts();
+        // members and employees full, branches with room
+        await db.update(tenants).set({ maxMembers: used.members, maxEmployees: used.employees, maxBranches: used.branches + 2 })
+          .where(eq(tenants.id, TEST_TENANT_ID));
+      });
+      afterAll(async () => {
+        await db.update(tenants).set(limits).where(eq(tenants.id, TEST_TENANT_ID));
+      });
+
+      it('should return quota usage of this gym only', async () => {
+        const used = await counts();
+        const data = await get('');
+        expect(data.members).toEqual({ current: used.members, limit: used.members, available: 0 });
+        expect(data.employees).toEqual({ current: used.employees, limit: used.employees, available: 0 });
+        expect(data.branches).toEqual({ current: used.branches, limit: used.branches + 2, available: 2 });
+      });
+
+      it.each(['members', 'employees', 'branches'] as const)('should check %s quota against the limit', async (resource) => {
+        const used = (await counts())[resource];
+        const data = await get(`/check/${resource}`);
+        expect(data).toMatchObject({ resource, current: used, canCreate: resource === 'branches' });
       });
     });
 
     describe('GET /api/tenant/quota/check/:resource', () => {
-      it('should check members quota', async () => {
-
-        const res = await app.request('/api/tenant/quota/check/members', {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'X-Tenant-Id': TEST_TENANT_ID,
-          },
-        });
-
-        expect(res.status).toBe(200);
-        const data = await res.json();
-        expect(data.success).toBe(true);
-        expect(data.data.resource).toBe('members');
-        expect(data.data).toHaveProperty('canCreate');
-        expect(data.data).toHaveProperty('current');
-        expect(data.data).toHaveProperty('limit');
-      });
-
-      it('should check employees quota', async () => {
-
-        const res = await app.request('/api/tenant/quota/check/employees', {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'X-Tenant-Id': TEST_TENANT_ID,
-          },
-        });
-
-        expect(res.status).toBe(200);
-        const data = await res.json();
-        expect(data.data.resource).toBe('employees');
-      });
-
-      it('should check branches quota', async () => {
-
-        const res = await app.request('/api/tenant/quota/check/branches', {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'X-Tenant-Id': TEST_TENANT_ID,
-          },
-        });
-
-        expect(res.status).toBe(200);
-        const data = await res.json();
-        expect(data.data.resource).toBe('branches');
-      });
-
       it('should reject invalid resource type', async () => {
 
         const res = await app.request('/api/tenant/quota/check/invalid', {

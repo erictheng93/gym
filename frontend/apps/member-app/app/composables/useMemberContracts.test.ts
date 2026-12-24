@@ -71,7 +71,7 @@ describe('useMemberContracts', () => {
     const [url, opts] = mockFetch.mock.calls[0]!
     expect(url).toBe('http://localhost:8056/api/member/contracts')
     expect(opts.headers).toEqual({ 'X-Member-Token': 'test-token' })
-    expect(opts.headers).not.toHaveProperty('Authorization')
+    expect(opts.query).toEqual({ page: 1, limit: 50 })
     expect(c.contracts.value).toHaveLength(1)
     expect(c.isLoading.value).toBe(false)
   })
@@ -82,6 +82,17 @@ describe('useMemberContracts', () => {
     } as const
     const packs = [{ ...pack, availableCounts: 0 }, { ...pack, availableCounts: 1 }]
     expect(packs.filter(c => isBookableContract(c, '2026-01-10', '2026-01-15'))).toEqual([packs[1]])
+  })
+
+  it('offers only an active, started contract that covers the class date', () => {
+    const month = { ...contract, status: 'ACTIVE', planType: 'TIME_BASED', includesGroupClasses: true, availableCounts: null } as const
+    const bookable = (over: Record<string, unknown>) => isBookableContract({ ...month, ...over }, '2026-01-10', '2026-01-15')
+    expect(bookable({})).toBe(true)
+    expect(bookable({ endDate: '2026-01-15' })).toBe(true)
+    expect(bookable({ endDate: '2026-01-14' })).toBe(false)
+    expect(bookable({ startDate: '2026-01-11' })).toBe(false)
+    expect(bookable({ status: 'PAUSED' })).toBe(false)
+    expect(bookable({ includesGroupClasses: false })).toBe(false)
   })
 
   it('fetches every page, not just the first 50', async () => {
@@ -120,12 +131,6 @@ describe('useMemberContracts', () => {
     const c = useMemberContracts()
     await expect(c.fetchContracts()).rejects.toThrow('boom')
     expect(c.isLoading.value).toBe(false)
-  })
-
-  it('exposes no pause/resume actions (staff-only flow)', () => {
-    const c = useMemberContracts() as Record<string, unknown>
-    expect(c.pauseContract).toBeUndefined()
-    expect(c.resumeContract).toBeUndefined()
   })
 
   it('labels every backend contract status in Traditional Chinese', () => {

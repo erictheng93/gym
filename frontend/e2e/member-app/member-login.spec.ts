@@ -28,11 +28,11 @@ test.describe('Member Login', () => {
     test('should show error for invalid credentials', async ({ page }) => {
       await goto(page, '/login')
 
-      await page.locator('#email').fill('invalid@example.com')
+      await page.locator('#email').fill(`invalid-${Date.now()}@example.com`) // fresh: repeated failures lock the address
       await page.locator('#password').fill('wrongpassword')
       await page.getByRole('button', { name: '登入', exact: true }).click()
 
-      await expect(page.locator('.error-message')).toBeVisible()
+      await expect(page.locator('.error-message')).toContainText('帳號或密碼錯誤')
       await expect(page).toHaveURL(/\/login/)
     })
 

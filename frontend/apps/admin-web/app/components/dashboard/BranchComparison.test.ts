@@ -21,4 +21,9 @@ describe('BranchComparison', () => {
 
     expect(wrapper.emitted('save-target')).toEqual([['b1', 50000]])
   })
+  it('offers no target editing without the permission', () => {
+    const wrapper = mount(BranchComparison, { props: { kpis } })
+    expect(wrapper.text()).toContain('未設定')
+    expect(wrapper.find('button').exists()).toBe(false)
+  })
 })

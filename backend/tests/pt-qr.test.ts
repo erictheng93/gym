@@ -85,7 +85,9 @@ it('refuses a scan before the attendance window opens or after cancellation', as
   await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
   const later = await session({ sessionDate: addDays(localToday(), 2) });
   const before = await balance();
-  expect((await scan(ptToken(later))).status).toBe(400);
+  const early = await scan(ptToken(later));
+  expect(early.status).toBe(400);
+  expect(await early.json()).toMatchObject({ code: 'ATTENDANCE_CLOSED' });
   expect(await read(later)).toMatchObject({ status: 'BOOKED', attendanceMethod: null, countDeducted: false });
   expect(await balance()).toBe(before);
   const cancelled = await session({ status: 'CANCELLED' });

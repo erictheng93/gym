@@ -24,6 +24,7 @@ import {
   TEST_TENANT_ID,
   TEST_TENANT_B_ID,
   TEST_BRANCH_ID,
+  TEST_EMPLOYEE_ID,
   TEST_BRANCH_B_ID,
   TEST_EMPLOYEE_B_ID,
   TEST_JOB_TITLE_B_ID,
@@ -215,7 +216,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
       // Fixtures: 1 active assignment, 1 scheduled session today
       expect(json.data.stats.student_count).toBe(1);
       expect(json.data.stats.today_class_count).toBe(1);
-      expect(json.data.stats.week_class_count).toBeGreaterThanOrEqual(0);
+      expect(json.data.stats.week_class_count).toBe(1);
     });
 
     it('GET /api/coach/me without token should return 401', async () => {
@@ -713,6 +714,19 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(row.sessionStatus).toBe('SCHEDULED');
     });
 
+    it("cannot complete another coach's session or another tenant's session", async () => {
+      // Overdue with no bookings, so only the ownership check can refuse it.
+      const [session] = await db.insert(classSessions).values({
+        classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID, instructorId: TEST_EMPLOYEE_ID,
+        sessionDate: todayStr, startTime: '07:30', endTime: '08:30', maxCapacity: 2,
+      }).returning();
+      const path = `/api/coach/classes/${session.id}/complete`;
+      expect((await makeCoachRequest(path, { method: 'POST' })).status).toBe(403);
+      expect((await otherTenantCoachRequest(path, { method: 'POST' })).status).toBe(403);
+      const [saved] = await db.select().from(classSessions).where(eq(classSessions.id, session.id));
+      expect(saved.sessionStatus).toBe('SCHEDULED');
+    });
+
     it('completes an overdue session after all attendance is recorded', async () => {
       const [session] = await db.insert(classSessions).values({
         classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID, instructorId: TEST_COACH_EMPLOYEE_ID,
@@ -754,6 +768,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
         expect(mark.status).toBe(200);
         const [record] = await db.select().from(classRecords).where(eq(classRecords.bookingId, booking.id));
         expect(record.coachNotes).toBe('點名備註');
+        expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(4);
         const cancel = () => makeCoachRequest(`/api/coach/classes/${session.id}/cancel`, {
           method: 'POST', body: JSON.stringify({ reason: '課程取消測試' }),
         });
@@ -761,6 +776,8 @@ describe('Coach Profile, Schedule & Classes API', () => {
         expect((await cancel()).status).toBe(400);
         const [saved] = await db.select().from(contracts).where(eq(contracts.id, contract.id));
         expect(saved.remainingCounts).toBe(contract.remainingCounts);
+        expect((await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id)))
+          .map(log => log.logType).sort()).toEqual(['CLASS_REFUND', 'CLASS_USED']);
       } finally {
         await db.update(classes).set({ requiresCount: false, countDeduction: 1 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
       }

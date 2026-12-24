@@ -64,11 +64,12 @@ async function reverts(op: string) {
   expect((await done.json()).effects).toEqual(plan.effects);
   return plan.effects.join('\n') as string;
 }
-async function refuses(op: string, text: string) {
+async function refuses(op: string, text: string, status = 409) {
   expect(await preview(op)).toMatchObject({ revertible: false, reason: expect.stringContaining(text) });
   const response = await revert(op);
-  expect(response.status).toBeGreaterThanOrEqual(400);
+  expect(response.status).toBe(status);
   expect((await response.json()).error).toContain(text);
+  expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, op))).toEqual([]);
 }
 const income = (memberId: string, contractId: string, amount: number, paymentType = 'INCOME') =>
   act('POST', '/api/payments', { contractId, memberId, branchId: TEST_BRANCH_ID, amount, paymentType, paymentMethod: 'CASH' });
@@ -139,7 +140,7 @@ it('voids a manual receipt but not one with a refund after it', async () => {
   const id = await contract(owner);
   const receipt = await income(owner, id, 500);
   const refund = await income(owner, id, 100, 'REFUND');
-  await refuses(receipt.op, '已有退款紀錄');
+  await refuses(receipt.op, '已有退款紀錄', 400);
   await reverts(refund.op);
   await reverts(receipt.op);
   expect(await one(id)).toMatchObject({ status: 'ACTIVE', paidAmount: '0.00', paymentStatus: 'UNPAID' });
@@ -347,6 +348,7 @@ it('gives a manager the rights of their own module permissions, no more', async 
     expect((await one(id)).status).toBe('CANCELLED');
     await db.update(employees).set({ customPermissions: { contracts: allow } }).where(eq(employees.id, employee!.id));
     expect((await revert(op)).status).toBe(200);
+    expect((await one(id)).status).toBe('ACTIVE');
   } finally {
     await db.update(users).set({ role: 'admin' }).where(eq(users.id, user!.id));
     await db.update(employees).set({ customPermissions: employee!.customPermissions }).where(eq(employees.id, employee!.id));

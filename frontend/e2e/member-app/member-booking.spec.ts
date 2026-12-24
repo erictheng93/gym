@@ -45,6 +45,7 @@ test.describe('Member Booking', () => {
 
     await page.getByRole('button', { name: '瀏覽課程時間表' }).click()
 
+    await expect(page.getByRole('tab', { name: '課程時間表' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByText('目前沒有預約的課程')).toBeHidden()
   })
 })

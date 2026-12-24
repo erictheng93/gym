@@ -139,6 +139,7 @@ describe('Member Auth Routes', () => {
         }),
       });
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('VALIDATION_ERROR');
     });
 
     it('should reject mismatched passwords', async () => {
@@ -152,6 +153,7 @@ describe('Member Auth Routes', () => {
         }),
       });
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('VALIDATION_ERROR');
     });
 
     it('should reject invalid reset token', async () => {
@@ -466,16 +468,20 @@ describe('Member Auth Routes', () => {
 
     it('POST /forgot-password should always return success (prevent enumeration)', async () => {
 
-      // Non-existent email
-      const res = await app.request('/api/member/auth/forgot-password', {
+      const forgot = (email: string) => app.request('/api/member/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'nonexistent@test.test' }),
+        body: JSON.stringify({ email }),
       });
 
-      expect(res.status).toBe(200);
-      const data = await res.json();
+      const unknown = await forgot('nonexistent@test.test');
+      const known = await forgot('member@test.test');
+
+      expect(unknown.status).toBe(200);
+      expect(known.status).toBe(200);
+      const data = await unknown.json();
       expect(data.success).toBe(true);
+      expect(await known.json()).toEqual(data);
     });
 
     function login(body: Record<string, unknown>) {
@@ -634,6 +640,7 @@ describe('Member Auth Routes', () => {
           body: JSON.stringify(body),
         });
         expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe('VALIDATION_ERROR');
       }
     });
 
@@ -676,6 +683,21 @@ describe('Member Auth Routes', () => {
       expect((await hasPassword(pair.accessToken)).status).toBe(200);
       expect((await refreshDevice(oldRefresh)).status).toBe(401);
       expect((await hasPassword(pair.accessToken)).status).toBe(401);
+    });
+
+    it('stops a banned member on live access and refresh tokens', async () => {
+      const here = await device();
+      await db.update(members).set({ status: 'BANNED' }).where(eq(members.id, TEST_MEMBER_ID));
+      await invalidateAuthChecks();
+      try {
+        expect((await hasPassword(here.accessToken)).status).toBe(401);
+        const refreshed = await refreshDevice(here.refreshToken);
+        expect(refreshed.status).toBe(403);
+        expect((await refreshed.json()).code).toBe('MEMBER_BANNED');
+      } finally {
+        await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+        await invalidateAuthChecks();
+      }
     });
 
     it('atomically consumes the refresh JWT and rejects its family on reuse', async () => {

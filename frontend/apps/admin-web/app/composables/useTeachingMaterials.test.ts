@@ -33,11 +33,14 @@ describe('useTeachingMaterials', () => {
 
   it('shows the backend reason and reports failure', async () => {
     mockFetchInstance.apiFetch.mockRejectedValue(new Error('找不到教學資源'))
-    const { getMaterial, deleteMaterial, fetchMaterials, materials } = useTeachingMaterials()
+    const { getMaterial, createMaterial, updateMaterial, deleteMaterial, fetchMaterials, materials } = useTeachingMaterials()
+    expect(await createMaterial({ type: 'EXERCISE', category: '力量', name: '深蹲' })).toBeNull()
+    expect(await updateMaterial('m1', { name: 'x' })).toBe(false)
     expect(await getMaterial('m1')).toBeNull()
     expect(await deleteMaterial('m1')).toBe(false)
     await fetchMaterials()
     expect(materials.value).toEqual([])
-    expect(mockHandleError).toHaveBeenCalledTimes(3)
+    expect(mockHandleError).toHaveBeenCalledTimes(5)
+    for (const [, options] of mockHandleError.mock.calls) expect(options.customMessage).toBe('找不到教學資源')
   })
 })

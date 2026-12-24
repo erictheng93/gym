@@ -102,7 +102,9 @@ describe('hr/job-titles/new.vue', () => {
 
   it('requires a code before calling the API', async () => {
     const wrapper = await mountForm(JobTitleNew)
-    await wrapper.find('input').setValue('店長')
+    const [name, , level] = wrapper.findAll('input')
+    await name!.setValue('店長')
+    await level!.setValue('80')
     await submit(wrapper)
 
     expect(mockCreateJobTitle).not.toHaveBeenCalled()

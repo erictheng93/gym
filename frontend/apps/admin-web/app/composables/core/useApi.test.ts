@@ -101,7 +101,7 @@ describe('useApi', () => {
       })
 
       expect(result.data).toBeNull()
-      expect(result.error).toBeDefined()
+      expect(result.error).toMatchObject({ message: 'Test error' })
     })
 
     it('應該調用 handleError 處理錯誤', async () => {
@@ -287,7 +287,7 @@ describe('useApi', () => {
         dedupe: false
       })
 
-      expect(result.error).toBeDefined()
+      expect(result.error).toMatchObject({ message: 'Test error' })
       expect(mockFn).toHaveBeenCalledTimes(1)
     })
 
@@ -363,7 +363,7 @@ describe('useApi', () => {
         context: 'BatchTest'
       })
 
-      expect(results[0].error).toBeDefined()
+      expect(results[0].error).toMatchObject({ message: 'Test error' })
       expect(results[1].data).toEqual({ id: 2 })
       expect(mockHandleError).toHaveBeenCalledWith(
         err1,
@@ -381,7 +381,7 @@ describe('useApi', () => {
       const { results } = await batchRequest([fn1, fn2, fn3] as const)
 
       expect(results[0].data).toEqual({ id: 1 })
-      expect(results[1].error).toBeDefined()
+      expect(results[1].error).toMatchObject({ message: 'Test error' })
       expect(results[1].data).toBeNull()
       expect(results[2].data).toEqual({ id: 3 })
     })
@@ -465,8 +465,10 @@ describe('useApi', () => {
       const mockFn = vi.fn().mockResolvedValue({ id: 1 })
 
       await request(mockFn, { cacheTTL: 5000, cacheKey: 'specific-key' })
+      await request(async () => 'other', { cacheTTL: 5000, cacheKey: 'other-key' })
 
       clearCache('specific-key')
+      expect((await request(async () => 'new', { cacheTTL: 5000, cacheKey: 'other-key' })).fromCache).toBe(true)
 
       const result = await request(mockFn, { cacheTTL: 5000, cacheKey: 'specific-key' })
 
@@ -481,8 +483,10 @@ describe('useApi', () => {
 
       await request(mockFn, { cacheTTL: 5000, cacheKey: 'members-list' })
       await request(mockFn, { cacheTTL: 5000, cacheKey: 'members-detail' })
+      await request(mockFn, { cacheTTL: 5000, cacheKey: 'old-members-list' })
 
       clearCache('members*')
+      expect((await request(mockFn, { cacheTTL: 5000, cacheKey: 'old-members-list' })).fromCache).toBe(true)
 
       const result1 = await request(mockFn, { cacheTTL: 5000, cacheKey: 'members-list' })
       const result2 = await request(mockFn, { cacheTTL: 5000, cacheKey: 'members-detail' })
@@ -582,6 +586,11 @@ describe('useApi', () => {
       expect(mockFn).toHaveBeenCalledTimes(2)
       expect(result1.data).toEqual({ count: 1 })
       expect(result2.data).toEqual({ count: 2 })
+
+      // cacheTTL from the caller is ignored
+      await mutate(mockFn, [], { cacheTTL: 5000, cacheKey: 'write' })
+      const again = await mutate(mockFn, [], { cacheTTL: 5000, cacheKey: 'write' })
+      expect(again).toMatchObject({ data: { count: 4 }, fromCache: false })
     })
   })
 

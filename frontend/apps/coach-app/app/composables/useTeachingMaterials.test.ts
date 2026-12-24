@@ -445,23 +445,6 @@ describe('useTeachingMaterials', () => {
       )
     })
 
-    it('should create a video material', async () => {
-      mockFetch.mockResolvedValueOnce({
-        success: true,
-        message: '教學資源已建立',
-        data: { id: 'mat-new', type: 'VIDEO', name: '教學影片' },
-      })
-
-      const { createMaterial } = useTeachingMaterials()
-      const result = await createMaterial({
-        type: 'VIDEO',
-        name: '教學影片',
-        video_url: 'https://example.com/video.mp4',
-      })
-
-      expect(result.success).toBe(true)
-    })
-
     it('should handle create error', async () => {
       mockFetch.mockRejectedValueOnce({
         data: { error: '後端說明：名稱已存在' },

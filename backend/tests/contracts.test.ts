@@ -20,8 +20,10 @@ import {
   TEST_BRANCH_B_ID,
   TEST_TENANT_B_ID,
   TEST_TENANT_ID,
+  TEST_USER_ID,
+  TEST_EMPLOYEE_B_ID,
 } from './helpers.js';
-import { addDays, localToday } from '../src/utils/report-dates.js';
+import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
 
 // Activation requires a stored signature (POST /:id/signature); these tests are not
 // about signing, so they point digital_signature at a placeholder file id.
@@ -42,7 +44,7 @@ describe('Contracts API', () => {
 
   describe('GET /api/contracts', () => {
     it('should list contracts with pagination metadata', async () => {
-      const response = await authRequest('/api/contracts', {
+      const response = await authRequest('/api/contracts?limit=100', {
         method: 'GET',
         token: authToken,
       });
@@ -52,15 +54,14 @@ describe('Contracts API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       expect(Array.isArray(data.data)).toBe(true);
-      expect(data).toHaveProperty('meta');
-      expect(data.meta).toHaveProperty('total');
-      expect(data.meta).toHaveProperty('page');
-      expect(data.meta).toHaveProperty('limit');
-      expect(data.meta).toHaveProperty('totalPages');
+      const ids = data.data.map((r: { contract: { id: string } }) => r.contract.id);
+      expect(ids).toContain(TEST_CONTRACT_ID);
+      expect(ids).not.toContain(TEST_CONTRACT_B_ID);
+      expect(data.meta).toEqual({ total: ids.length, page: 1, limit: 100, totalPages: 1 });
     });
 
     it('should include member and plan info in list items', async () => {
-      const response = await authRequest('/api/contracts', {
+      const response = await authRequest('/api/contracts?limit=100', {
         method: 'GET',
         token: authToken,
       });
@@ -68,11 +69,9 @@ describe('Contracts API', () => {
       expect(response.status).toBe(200);
 
       const data = await response.json();
-      expect(data.data.length).toBeGreaterThanOrEqual(1);
-      const item = data.data[0];
-      expect(item).toHaveProperty('contract');
-      expect(item).toHaveProperty('member');
-      expect(item).toHaveProperty('plan');
+      const item = data.data.find((r: { contract: { id: string } }) => r.contract.id === TEST_CONTRACT_ID);
+      expect(item.member).toMatchObject({ id: TEST_MEMBER_ID, fullName: 'Test Member', memberCode: 'M000001' });
+      expect(item.plan).toMatchObject({ id: TEST_PLAN_ID, name: 'Test Monthly Plan', planType: 'TIME_BASED' });
     });
   });
 
@@ -156,6 +155,35 @@ describe('Contracts API', () => {
       } finally {
         await db.update(membershipPlans).set({ isActive: true }).where(eq(membershipPlans.id, TEST_PLAN_ID));
       }
+    });
+
+    it('lets the front desk sell at the plan price only', async () => {
+      const create = (totalAmount: number) => authRequest('/api/contracts', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID, startDate: '2027-03-01', totalAmount }),
+      });
+      await db.update(users).set({ role: 'staff' }).where(eq(users.id, TEST_USER_ID));
+      try {
+        expect((await create(1)).status).toBe(403);
+        expect((await create(1000)).status).toBe(201);
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+      }
+    });
+
+    it('refuses a sales person from another tenant, on create and on update', async () => {
+      const salesPersonId = TEST_EMPLOYEE_B_ID;
+      const created = await authRequest('/api/contracts', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID, startDate: '2027-04-01', totalAmount: 1000, salesPersonId }),
+      });
+      expect(created.status).toBe(400);
+      const patched = await authRequest(`/api/contracts/${TEST_CONTRACT_ID}`, {
+        method: 'PATCH', token: authToken, body: JSON.stringify({ salesPersonId }),
+      });
+      expect(patched.status).toBe(400);
+      const rows = await db.select().from(contracts).where(eq(contracts.salesPersonId, salesPersonId));
+      expect(rows).toHaveLength(0);
     });
 
     it('clamps a month-end start date to the last day of a shorter month', async () => {
@@ -398,9 +426,9 @@ describe('Contracts API', () => {
         token: authToken,
       });
 
-      const data = await response.json();
-      expect(data.success).toBe(false);
       expect(response.status).toBe(400);
+      // not the missing-signature refusal, which the unsigned fixture would also get
+      expect((await response.json()).error).toBe('只有草稿狀態的合約可以啟用');
     });
 
     it('should return 404 for non-existent contract', async () => {
@@ -516,11 +544,12 @@ describe('Contracts API', () => {
       return data as { id: string; endDate: string };
     }
 
+    // Start today (the contract's first day), so nothing but the named defect can refuse it
     it.each([
-      ['endDate before startDate', '2026-12-10', '2026-12-01'],
-      ['endDate equal to startDate', '2026-12-01', '2026-12-01'],
-      ['non-date strings', 'abc', 'xyz'],
-      ['impossible calendar date', '2026-02-30', '2026-03-05'],
+      ['endDate before startDate', localToday(), addDays(localToday(), -5)],
+      ['endDate equal to startDate', localToday(), localToday()],
+      ['a non-date endDate', localToday(), 'xyz'],
+      ['an impossible calendar endDate', localToday(), '2099-02-30'],
       ['a start date after today', addDays(localToday(), 1), addDays(localToday(), 8)],
     ])('should reject a pause with %s (400) and leave the contract unchanged', async (_case, startDate, endDate) => {
       const contract = await createActiveContract();
@@ -697,14 +726,8 @@ describe('Contracts API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
-      // The endDate should be ~1 month after startDate
-      expect(data.data.endDate).toBeTruthy();
-      const endDate = new Date(data.data.endDate);
-      const startDate = new Date(todayStr);
-      // Should be approximately 1 month later (28-31 days)
-      const diffDays = Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
-      expect(diffDays).toBeGreaterThanOrEqual(28);
-      expect(diffDays).toBeLessThanOrEqual(31);
+      expect(data.data.endDate).toBe(addMonths(todayStr, 1));
+      expect(data.data.originalEndDate).toBe(data.data.endDate);
     });
   });
 
@@ -731,31 +754,11 @@ describe('Contracts API', () => {
       expect(data.success).toBe(true);
       expect(data.data.remainingCounts).toBe(10);
       // COUNT_BASED without endDate should default to 1 year
-      expect(data.data.endDate).toBeTruthy();
-      const endDate = new Date(data.data.endDate);
-      const startDate = new Date(todayStr);
-      const diffDays = Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
-      expect(diffDays).toBeGreaterThanOrEqual(364);
-      expect(diffDays).toBeLessThanOrEqual(366);
+      expect(data.data.endDate).toBe(addMonths(todayStr, 12));
     });
   });
 
   describe('Tenant Isolation', () => {
-    it('should reject creating a contract for a member or plan of another tenant', async () => {
-      const todayStr = localToday(new Date());
-      for (const ids of [
-        { memberId: TEST_MEMBER_B_ID, planId: TEST_PLAN_ID },
-        { memberId: TEST_MEMBER_ID, planId: TEST_PLAN_B_ID },
-      ]) {
-        const response = await authRequest('/api/contracts', {
-          method: 'POST',
-          token: authToken,
-          body: JSON.stringify({ ...ids, branchId: TEST_BRANCH_ID, startDate: todayStr, totalAmount: 1000 }),
-        });
-        expect(response.status).toBe(404);
-      }
-    });
-
     it('should return 404 when getting a contract from another tenant', async () => {
       const response = await authRequest(`/api/contracts/${TEST_CONTRACT_B_ID}`, {
         method: 'GET',

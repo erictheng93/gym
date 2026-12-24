@@ -543,20 +543,15 @@ describe('useAttendance', () => {
       consoleErrorSpy.mockRestore()
     })
 
-    it('marks an early leave, and keeps LATE for a late record', async () => {
-      vi.setSystemTime(new Date('2025-01-15T17:30:00')) // 5:30 PM - early leave
+    it('keeps the status and minutes the server computed, not the 18:00 default', async () => {
+      vi.setSystemTime(new Date('2025-01-15T17:30:00'))
       mockFetchInstance.readItem.mockResolvedValueOnce(apiAttendance())
-      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ check_out: new Date().toISOString(), work_hours: 8.5, attendance_status: 'EARLY_LEAVE', early_leave_minutes: 30 }) })
+      // a shift ending 18:15: the client formula would say 30
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ check_out: new Date().toISOString(), work_hours: 8.5, attendance_status: 'EARLY_LEAVE', early_leave_minutes: 45 }) })
 
-      const { performCheckOut } = useAttendance()
-      const early = await performCheckOut('att-1')
-      expect(early).toMatchObject({ attendance_status: 'EARLY_LEAVE', early_leave_minutes: 30, work_hours: 8.5 })
+      const result = await useAttendance().performCheckOut('att-1')
 
-      vi.setSystemTime(new Date('2025-01-15T17:00:00'))
-      mockFetchInstance.readItem.mockResolvedValueOnce(apiAttendance({ attendance_status: 'LATE' }))
-      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: apiAttendance({ check_out: new Date().toISOString(), attendance_status: 'LATE', early_leave_minutes: 60 }) })
-      const late = await performCheckOut('att-1')
-      expect(late).toMatchObject({ attendance_status: 'LATE', early_leave_minutes: 60 })
+      expect(result).toMatchObject({ attendance_status: 'EARLY_LEAVE', early_leave_minutes: 45, work_hours: 8.5 })
     })
 
     it('replaces the matching row of todayAttendances', async () => {
@@ -585,7 +580,7 @@ describe('useAttendance', () => {
       const { fetchTodayAttendanceSummary, todayAttendanceSummary } = useAttendance()
       expect(await fetchTodayAttendanceSummary('branch-1')).toEqual(summary)
       expect(mockFetchInstance.apiFetch).toHaveBeenCalledWith('/hr/attendance-summary', {
-        params: { date: expect.any(String), branch_id: 'branch-1' }
+        params: { date: '2025-01-15', branch_id: 'branch-1' }
       })
       await expect(fetchTodayAttendanceSummary('branch-1')).rejects.toThrow('離線')
       expect(todayAttendanceSummary.value).toEqual(summary)
@@ -637,6 +632,10 @@ describe('useAttendance', () => {
       await fetchRecentAttendances('emp-1', 7)
 
       expect(recentAttendances.value).toEqual(mockAttendances)
+      expect(mockFetchInstance.readItems).toHaveBeenCalledWith('attendances', expect.objectContaining({
+        filter: { employee_id: 'emp-1', attendance_date_gte: '2025-01-08' },
+        limit: 7
+      }))
     })
 
     it('應該處理錯誤', async () => {
@@ -673,9 +672,7 @@ describe('useAttendance', () => {
       expect(mockFetchInstance.readItems).toHaveBeenCalledWith(
         'attendances',
         expect.objectContaining({
-          filter: expect.objectContaining({
-            employee_id: 'emp-1'
-          })
+          filter: { employee_id: 'emp-1', attendance_date_gte: '2025-01-01', attendance_date_lte: '2025-01-31' }
         })
       )
     })

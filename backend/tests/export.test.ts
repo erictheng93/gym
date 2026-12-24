@@ -433,10 +433,13 @@ describe('Export Service', () => {
       ];
 
       const csvResult = generateCsv(payrollColumns, data);
-      expect(csvResult.success).toBe(true);
+      // columns follow the definition; keys the row lacks stay empty
+      expect(csvResult.buffer!.toString('utf-8').split('\r\n')[1])
+        .toBe('E001,王小明,健身教練,台北總店,2024-03,,,35000,10,2500,5000,3000,1500,44000,已發放');
 
       const excelResult = await generateExcel(payrollColumns, data, '薪資記錄');
-      expect(excelResult.success).toBe(true);
+      const sheet = (await loadWorkbook(excelResult.buffer!)).getWorksheet('薪資記錄')!;
+      expect([sheet.getCell('A2').value, sheet.getCell('N2').value]).toEqual(['E001', 44000]);
     });
 
     it('should export member list correctly', async () => {
@@ -454,10 +457,12 @@ describe('Export Service', () => {
       ];
 
       const csvResult = generateCsv(membersColumns, data);
-      expect(csvResult.success).toBe(true);
+      expect(csvResult.buffer!.toString('utf-8').split('\r\n')[1])
+        .toBe('M000001,陳大文,0912345678,test@example.com,男,有效,2024-01-15,台北總店');
 
       const excelResult = await generateExcel(membersColumns, data, '會員列表');
-      expect(excelResult.success).toBe(true);
+      const sheet = (await loadWorkbook(excelResult.buffer!)).getWorksheet('會員列表')!;
+      expect(sheet.getCell('C2').value).toBe('0912345678'); // the leading zero survives
     });
 
     it('should handle large datasets', async () => {
@@ -475,11 +480,14 @@ describe('Export Service', () => {
       }));
 
       const csvResult = generateCsv(columns, data);
-      expect(csvResult.success).toBe(true);
-      expect(csvResult.buffer!.length).toBeGreaterThan(0);
+      const lines = csvResult.buffer!.toString('utf-8').split('\r\n');
+      expect(lines).toHaveLength(1001);
+      expect(lines[1000]).toBe(`1000,測試項目 1000,${data[999]!.amount}`);
 
       const excelResult = await generateExcel(columns, data, '大量資料');
-      expect(excelResult.success).toBe(true);
+      const sheet = (await loadWorkbook(excelResult.buffer!)).getWorksheet('大量資料')!;
+      expect(sheet.rowCount).toBe(1001);
+      expect(sheet.getCell('B1001').value).toBe('測試項目 1000');
     });
 
     it('should export branch performance data correctly', async () => {
@@ -567,10 +575,12 @@ describe('Export Service', () => {
       ];
 
       const csvResult = generateCsv(coachPerformanceColumns, data);
-      expect(csvResult.success).toBe(true);
+      expect(csvResult.buffer!.toString('utf-8').split('\r\n')[1])
+        .toBe('新教練,C003,台北總店,5,3,,0,100.00%');
 
       const excelResult = await generateExcel(coachPerformanceColumns, data, '教練績效');
-      expect(excelResult.success).toBe(true);
+      const sheet = (await loadWorkbook(excelResult.buffer!)).getWorksheet('教練績效')!;
+      expect(sheet.getCell('F2').value).toBe('');
     });
   });
 });

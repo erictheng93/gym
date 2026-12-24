@@ -6,7 +6,7 @@
  * - Authentication state
  * - Loading states
  * - Derived computed properties
- * - fetchCoach / clearSession / updateCoachData
+ * - fetchCoach / clearSession
  */
 import { createSessionFetch } from '@shared/utils/sessionFetch'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -246,9 +246,32 @@ describe('useCoachSession', () => {
       })
 
       const { fetchCoach, coach } = useCoachSession()
+      coach.value = mockCoach
       const result = await fetchCoach()
 
       expect(result).toBe(false)
+      expect(coach.value).toBeNull()
+    })
+
+    it('falls back to the cached profile when the server is unreachable', async () => {
+      cookieStore.set('coach_access_token', { value: 'valid-token' })
+      mockFetch.mockRejectedValueOnce(new TypeError('offline'))
+      mockGetCache.mockResolvedValueOnce(mockCoach)
+
+      const { fetchCoach, coach } = useCoachSession()
+
+      expect(await fetchCoach()).toBe(true)
+      expect(coach.value).toEqual(mockCoach)
+    })
+
+    it('does not restore a cached profile when the server refuses the request', async () => {
+      cookieStore.set('coach_access_token', { value: 'valid-token' })
+      mockFetch.mockRejectedValueOnce({ statusCode: 403 })
+      mockGetCache.mockResolvedValue(mockCoach)
+
+      const { fetchCoach, coach } = useCoachSession()
+
+      expect(await fetchCoach()).toBe(false)
       expect(coach.value).toBeNull()
     })
 
@@ -348,27 +371,6 @@ describe('useCoachSession', () => {
 
       setAuthChecking(true)
       expect(isAuthChecking.value).toBe(true)
-    })
-  })
-
-  describe('updateCoachData', () => {
-    it('should merge updates into coach data', () => {
-      const session = useCoachSession()
-      session.coach.value = mockCoach
-
-      session.updateCoachData({ full_name: 'Updated Name' })
-
-      expect(session.coach.value!.full_name).toBe('Updated Name')
-      // Other fields should remain
-      expect(session.coach.value!.email).toBe('coach@example.com')
-    })
-
-    it('should do nothing when no coach is set', () => {
-      const session = useCoachSession()
-
-      session.updateCoachData({ full_name: 'Updated Name' })
-
-      expect(session.coach.value).toBeNull()
     })
   })
 })

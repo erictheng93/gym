@@ -14,8 +14,9 @@ test.describe('會員管理', () => {
     await expect(page.getByRole('heading', { level: 1, name: '會員管理' })).toBeVisible()
 
     await searchInput(page).fill('趙小明')
+    // Header + the one match: an unfiltered first page may not contain 錢美美 either
+    await expect(page.getByRole('row')).toHaveCount(2)
     await expect(memberRow(page, '趙小明')).toBeVisible()
-    await expect(memberRow(page, '錢美美')).toHaveCount(0)
   })
 
   test('新增會員必填欄位未填時顯示驗證錯誤並停留在表單', async ({ page }) => {

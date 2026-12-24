@@ -1,95 +1,12 @@
 /**
  * Tests for coach-app debounce utilities
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { debounce, throttle, deduplicateRequest, memoizeAsync } from './debounce'
+import { describe, it, expect, vi } from 'vitest'
+import { deduplicateRequest } from './debounce'
 
 describe('debounce', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-  })
-
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.useRealTimers()
-  })
-
-  describe('debounce function', () => {
-    it('should delay function execution', () => {
-      const fn = vi.fn()
-      const debouncedFn = debounce(fn, 100)
-
-      debouncedFn()
-      expect(fn).not.toHaveBeenCalled()
-
-      vi.advanceTimersByTime(100)
-      expect(fn).toHaveBeenCalledTimes(1)
-    })
-
-    it('should reset delay on subsequent calls', () => {
-      const fn = vi.fn()
-      const debouncedFn = debounce(fn, 100)
-
-      debouncedFn()
-      vi.advanceTimersByTime(50)
-
-      debouncedFn()
-      vi.advanceTimersByTime(50)
-      expect(fn).not.toHaveBeenCalled()
-
-      vi.advanceTimersByTime(50)
-      expect(fn).toHaveBeenCalledTimes(1)
-    })
-
-    it('should pass arguments to the function', () => {
-      const fn = vi.fn()
-      const debouncedFn = debounce(fn, 100)
-
-      debouncedFn('arg1', 'arg2')
-      vi.advanceTimersByTime(100)
-
-      expect(fn).toHaveBeenCalledWith('arg1', 'arg2')
-    })
-  })
-
-  describe('throttle function', () => {
-    it('should execute immediately on first call', () => {
-      const fn = vi.fn()
-      const throttledFn = throttle(fn, 100)
-
-      throttledFn()
-      expect(fn).toHaveBeenCalledTimes(1)
-    })
-
-    it('should throttle subsequent calls', () => {
-      const fn = vi.fn()
-      const throttledFn = throttle(fn, 100)
-
-      throttledFn()
-      throttledFn()
-      throttledFn()
-
-      expect(fn).toHaveBeenCalledTimes(1)
-    })
-
-    it('should allow calls after limit expires', () => {
-      const fn = vi.fn()
-      const throttledFn = throttle(fn, 100)
-
-      throttledFn()
-      expect(fn).toHaveBeenCalledTimes(1)
-
-      vi.advanceTimersByTime(100)
-
-      throttledFn()
-      expect(fn).toHaveBeenCalledTimes(2)
-    })
-  })
-
   describe('deduplicateRequest', () => {
     it('should only call request function once for concurrent requests', async () => {
-      vi.useRealTimers()
-
       let callCount = 0
       const requestFn = vi.fn(() => {
         callCount++
@@ -107,8 +24,6 @@ describe('debounce', () => {
     })
 
     it('should allow subsequent requests after completion', async () => {
-      vi.useRealTimers()
-
       let callCount = 0
       const requestFn = vi.fn(() => {
         callCount++
@@ -120,25 +35,12 @@ describe('debounce', () => {
 
       expect(callCount).toBe(2)
     })
-  })
 
-  describe('memoizeAsync', () => {
-    it('should return cached result within TTL', async () => {
-      vi.useRealTimers()
+    it('should clean up after request fails', async () => {
+      const requestFn = vi.fn().mockRejectedValueOnce(new Error('first error')).mockResolvedValue('success')
 
-      let callCount = 0
-      const fetchFn = async (id: string) => {
-        callCount++
-        return { id, count: callCount }
-      }
-
-      const memoized = memoizeAsync(fetchFn, { ttl: 500 })
-
-      const res1 = await memoized('item1')
-      const res2 = await memoized('item1')
-
-      expect(callCount).toBe(1)
-      expect(res1).toEqual(res2)
+      await expect(deduplicateRequest('key3', requestFn)).rejects.toThrow('first error')
+      expect(await deduplicateRequest('key3', requestFn)).toBe('success')
     })
   })
 })

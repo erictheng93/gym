@@ -15,6 +15,8 @@ test.describe('phone', () => {
     await login(page)
     const sidebar = page.getByRole('complementary')
     await expect(sidebar).toBeHidden()
+    // Each width check waits for data: the empty shell never overflows
+    await expect(page.locator('.hero-revenue')).toBeVisible()
     expect(await noSidewaysScroll(page), 'dashboard has no sideways scroll').toBe(true)
 
     await page.getByRole('button', { name: '主選單' }).click()
@@ -22,6 +24,7 @@ test.describe('phone', () => {
     await expect(page).toHaveURL(/\/contracts$/)
     await expect(sidebar).toBeHidden() // closes after navigating
     await expect(page.getByRole('heading', { name: '合約管理', level: 1 })).toBeVisible()
+    await expect(page.getByText(/CON\d{6}/).first()).toBeVisible()
     expect(await noSidewaysScroll(page), 'contracts has no sideways scroll').toBe(true)
   })
 })
@@ -35,6 +38,7 @@ test.describe('tablet', () => {
     await expect(sidebar).toBeVisible()
     await sidebar.getByRole('link', { name: '會員管理' }).click()
     await expect(page).toHaveURL(/\/members$/)
+    await expect(page.locator('tbody tr').first()).toBeVisible()
     expect(await noSidewaysScroll(page), 'no sideways scroll').toBe(true)
     await expect(sidebar.getByRole('button', { name: '登出' })).toBeVisible()
   })
@@ -45,6 +49,8 @@ for (const [name, width, height] of [['phone', 390, 844], ['tablet', 820, 1180]]
   test(`${name}: the attendance correction form fits the screen`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await login(page)
+    // The seeded punches are from 2026-11 and the year list only reaches two years back
+    await page.clock.setFixedTime('2026-12-05T12:00:00+08:00')
     await goto(page, '/hr/reports')
     const selects = page.locator('.filters select')
     await selects.nth(1).selectOption('2026')

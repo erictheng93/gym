@@ -3,7 +3,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { branches, db, employees, issueReports, issueStatusLogs, jobTitles, notifications, users } from '../src/db/index.js';
 import { pushService } from '../src/services/push.js';
 import { cleanupTestFixtures, createAuthClient, createTestFixtures, getAuthToken, memberAuthRequest,
-  TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID } from './helpers.js';
+  TEST_BRANCH_ID, TEST_BRANCH_B_ID, TEST_EMPLOYEE_ID, TEST_EMPLOYEE_B_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_ID, TEST_MEMBER_B_ID, TEST_TENANT_ID,
+  TEST_USER_ID } from './helpers.js';
 
 const OTHER_BRANCH_ID = '00000000-0000-4000-8000-0000000000c1';
 const COACH_TITLE_ID = '00000000-0000-4000-8000-0000000000c2';
@@ -13,6 +14,7 @@ const path = '/api/issue-reports';
 let api: ReturnType<typeof createAuthClient>;
 let ownId: string;
 let otherId: string;
+let foreignId: string;
 const setRole = (role: 'staff' | 'manager' | 'admin') => db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
 const memberNotices = () => db.select().from(notifications)
   .where(and(eq(notifications.referenceId, ownId), eq(notifications.targetMemberId, TEST_MEMBER_ID)));
@@ -35,9 +37,11 @@ beforeAll(async () => {
   const rows = await db.insert(issueReports).values([
     { ...base, branchId: TEST_BRANCH_ID, title: '本店跑步機' },
     { ...base, branchId: OTHER_BRANCH_ID, title: '他店跑步機' },
+    { ...base, memberId: TEST_MEMBER_B_ID, branchId: TEST_BRANCH_B_ID, title: '他館跑步機' },
   ]).returning({ id: issueReports.id });
   ownId = rows[0]!.id;
   otherId = rows[1]!.id;
+  foreignId = rows[2]!.id;
 });
 beforeEach(async () => {
   vi.restoreAllMocks();
@@ -47,8 +51,8 @@ beforeEach(async () => {
   await db.insert(issueStatusLogs).values({ issueId: ownId, fromStatus: null, toStatus: 'SUBMITTED', note: '問題已提交' });
 });
 afterAll(async () => {
-  await db.delete(notifications).where(inArray(notifications.referenceId, [ownId, otherId]));
-  await db.delete(issueReports).where(inArray(issueReports.id, [ownId, otherId]));
+  await db.delete(notifications).where(inArray(notifications.referenceId, [ownId, otherId, foreignId]));
+  await db.delete(issueReports).where(inArray(issueReports.id, [ownId, otherId, foreignId]));
   await db.delete(employees).where(inArray(employees.id, Object.values(STAFF_IDS)));
   await db.delete(jobTitles).where(eq(jobTitles.id, COACH_TITLE_ID));
   await db.delete(branches).where(eq(branches.id, OTHER_BRANCH_ID));
@@ -131,6 +135,17 @@ it('does not notify the member when only the assignee changes', async () => {
   expect((await (await api.get(`${path}/${ownId}`)).json()).data.assignedTo).toMatchObject({ id: TEST_EMPLOYEE_ID });
 });
 
+it('never shows or changes another gym\'s report, even to an admin', async () => {
+  const all = await (await api.get(`${path}?limit=100`)).json();
+  expect(all.data.map((r: { id: string }) => r.id)).toContain(ownId);
+  expect(all.data.map((r: { id: string }) => r.id)).not.toContain(foreignId);
+  expect((await (await api.get(`${path}?branchId=${TEST_BRANCH_B_ID}`)).json()).data).toEqual([]);
+  expect((await api.get(`${path}/${foreignId}`)).status).toBe(404);
+  expect((await api.patch(`${path}/${foreignId}`, { status: 'IN_PROGRESS' })).status).toBe(404);
+  const [row] = await db.select({ status: issueReports.status }).from(issueReports).where(eq(issueReports.id, foreignId));
+  expect(row!.status).toBe('SUBMITTED');
+});
+
 it('rejects an empty or too long reply', async () => {
   await setRole('manager');
   expect((await api.patch(`${path}/${ownId}`, { reply: '' })).status).toBe(400);
@@ -139,7 +154,7 @@ it('rejects an empty or too long reply', async () => {
 
 it('assigns only an active, non-coach employee of the manager\'s branch', async () => {
   await setRole('manager');
-  for (const bad of [STAFF_IDS.other, STAFF_IDS.resigned, STAFF_IDS.coach]) {
+  for (const bad of [STAFF_IDS.other, STAFF_IDS.resigned, STAFF_IDS.coach, TEST_EMPLOYEE_B_ID]) {
     const res = await api.patch(`${path}/${ownId}`, { assignedTo: bad });
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('無效的處理人員');

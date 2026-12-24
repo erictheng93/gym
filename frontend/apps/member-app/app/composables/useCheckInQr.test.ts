@@ -163,6 +163,32 @@ describe('useCheckInQr', () => {
     qr.stop()
   })
 
+  it('ignores a token that arrives after stop()', async () => {
+    let resolve!: (v: unknown) => void
+    mockFetch.mockImplementationOnce(() => new Promise((r) => { resolve = r }))
+    const qr = useCheckInQr()
+    qr.start()
+    qr.stop()
+    resolve(issued())
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(qr.token.value).toBe('')
+    expect(qr.status.value).toBe('idle')
+  })
+
+  it('shows the inactive state for a member whose membership is not activated', async () => {
+    mockFetch.mockRejectedValueOnce(Object.assign(new Error('403'), {
+      statusCode: 403, data: { success: false, error: '會籍尚未啟用，請洽櫃檯', code: 'MEMBER_NOT_ACTIVATED' },
+    }))
+    const qr = useCheckInQr()
+    qr.start()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(qr.status.value).toBe('inactive')
+    expect(qr.token.value).toBe('')
+    qr.stop()
+  })
+
   it('reports a server error separately from offline', async () => {
     mockFetch.mockRejectedValueOnce(Object.assign(new Error('boom'), { statusCode: 500 }))
     const qr = useCheckInQr()

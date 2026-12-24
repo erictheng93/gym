@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { hash } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
@@ -165,8 +165,8 @@ describe('Staff session contract', () => {
 
   const account = async () => (await db.select().from(users).where(eq(users.id, TEST_USER_ID)))[0]!;
   const rowCount = async () => (await db.select().from(sessions).where(eq(sessions.userId, TEST_USER_ID))).length;
-  const changePassword = (token: string, currentPassword: string) => app.request('/api/auth/change-password', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+  const changePassword = (token: string, currentPassword: string, address = '192.0.2.1') => app.request('/api/auth/change-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Forwarded-For': address },
     body: JSON.stringify({ currentPassword, newPassword: 'Another123!' }),
   });
 
@@ -222,8 +222,13 @@ describe('Staff session contract', () => {
 
   it('counts change-password guesses per account, whatever the client address', async () => {
     const { token } = await login();
-    const first = await changePassword(token, 'Wrong-guess1');
-    const second = await changePassword(token, 'Wrong-guess2');
-    expect(Number(second.headers.get('X-RateLimit-Remaining'))).toBe(Number(first.headers.get('X-RateLimit-Remaining')) - 1);
+    vi.stubEnv('TRUST_PROXY', '1');
+    try {
+      const first = await changePassword(token, 'Wrong-guess1', '192.0.2.1');
+      const second = await changePassword(token, 'Wrong-guess2', '198.51.100.7');
+      expect(Number(second.headers.get('X-RateLimit-Remaining'))).toBe(Number(first.headers.get('X-RateLimit-Remaining')) - 1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -1,12 +1,13 @@
 /**
  * E2E Tests for Member Contracts Flow
- * Seed: member1 has two ACTIVE contracts; 年費會員 is listed under 其他合約 (the 20堂課程包 is the hero).
+ * Seed: member1 has two ACTIVE contracts. The later start date is the hero card, and 年費會員 starts
+ * relative to the seed day while 20堂課程包 has a fixed date, so either one can be the hero.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { loginAsMember, goto } from '../fixtures/auth'
 
 const contractCard = (page: Page) =>
-  page.getByRole('article').filter({ has: page.getByRole('heading', { name: '年費會員' }) })
+  page.locator('.card').filter({ has: page.getByRole('heading', { name: '年費會員' }) })
 
 test.describe('Member Contracts', () => {
   test.beforeEach(async ({ page }) => {

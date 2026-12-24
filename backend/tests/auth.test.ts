@@ -127,6 +127,7 @@ describe('Auth API', () => {
       });
 
       expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
     });
   });
 
