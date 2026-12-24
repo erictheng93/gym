@@ -452,6 +452,9 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0041_promotion_
 # (it refuses to start without the column) and once more right after it is live, to pick up preferences the
 # old version saved in between. Re-run safe. The header has a query for preferences the weekly RFM job erased.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0042_member_notification_preferences.sql
+# Backfills class_reviews.coach_id from the session's instructor, for coach performance ratings. Run it again
+# right after the new version is live, to pick up reviews the old version saved in between. Re-run safe.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0043_review_coach.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

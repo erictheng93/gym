@@ -43,6 +43,7 @@ const BOOKING_CREATE_REVIEW_SELECT = {
   sessionId: bookings.sessionId,
   bookingStatus: bookings.bookingStatus,
   classId: classSessions.classId,
+  instructorId: classSessions.instructorId,
   sessionStatus: classSessions.sessionStatus,
   sessionDate: classSessions.sessionDate,
   tenantId: classes.branchId, // Will get actual tenantId from class
@@ -310,6 +311,7 @@ app.post(
         classId: booking.classId,
         sessionId: booking.sessionId,
         bookingId,
+        coachId: booking.instructorId,
         rating,
         comment: comment || null,
         isAnonymous,

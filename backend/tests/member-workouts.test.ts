@@ -13,7 +13,7 @@ import {
   TEST_BRANCH_B_ID,
   TEST_TENANT_B_ID,
 } from './helpers.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Member Workout Route Tests
@@ -343,6 +343,22 @@ describe('Member Workout Routes', () => {
       expect(data.data).toHaveProperty('totalDuration');
       expect(data.data).toHaveProperty('totalCalories');
       expect(typeof data.data.totalWorkouts).toBe('number');
+    });
+
+    it('counts distinct days and drops a streak that already ended', async () => {
+      const mine = eq(workoutLogs.memberId, TEST_MEMBER_ID);
+      const log = (...ago: number[]) => db.insert(workoutLogs)
+        .values(ago.map(n => ({ memberId: TEST_MEMBER_ID, date: addDays(localToday(), -n), exercises: [] })));
+      const summary = async () => (await (await memberRequest('/api/member/workouts/stats/summary')).json()).data;
+
+      await db.delete(workoutLogs).where(mine);
+      await log(0, 0, 1);
+      expect(await summary()).toMatchObject({ currentStreak: 2, maxStreak: 2 });
+
+      await db.delete(workoutLogs).where(mine);
+      await log(10, 11, 11, 12);
+      expect(await summary()).toMatchObject({ currentStreak: 0, maxStreak: 3 });
+      await db.delete(workoutLogs).where(mine);
     });
 
     it('should support period parameter', async () => {

@@ -7,6 +7,7 @@ import {
   authRequest,
   getAuthToken,
   TEST_BRANCH_ID,
+  TEST_EMPLOYEE_ID,
 } from './helpers.js';
 
 // The pipeline stage is the API field `status` (leads.status). The convert handler used
@@ -149,4 +150,11 @@ describe('POST /api/leads/:id/convert', () => {
       await db.delete(leads).where(eq(leads.id, lead.id));
     }
   });
+
+  it('finishes more concurrent edits than the pool has connections', async () => {
+    const edits = await Promise.all(Array.from({ length: 25 }, () => authRequest(`/api/leads/${LEAD_ID}`, {
+      method: 'PATCH', token, body: JSON.stringify({ assignedToId: TEST_EMPLOYEE_ID }),
+    })));
+    expect(edits.map(r => r.status)).toEqual(Array(25).fill(200));
+  }, 15_000);
 });

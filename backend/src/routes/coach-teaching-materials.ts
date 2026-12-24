@@ -118,6 +118,10 @@ const visibleTo = (coach: { id: string; tenantId: string }) => and(
   or(eq(teachingMaterials.isPublic, true), eq(teachingMaterials.createdBy, coach.id)),
 )!;
 
+/** True when the jsonb string array holds any of the comma-separated values. */
+const hasAny = (column: typeof teachingMaterials.muscleGroups | typeof teachingMaterials.equipment, csv: string) =>
+  sql`${column} ?| array[${sql.join(csv.split(',').map(v => sql`${v}`), sql`, `)}]::text[]`;
+
 // Apply auth middleware to all routes
 app.use('*', coachAuthMiddleware, requireCoach);
 
@@ -270,11 +274,11 @@ app.get('/', async (c) => {
     );
   }
 
-  // For muscle_groups and equipment, we need to use JSON containment
-  // This is a simplified approach - in production you might want GIN indexes
+  if (muscle_groups) conditions.push(hasAny(teachingMaterials.muscleGroups, muscle_groups));
+  if (equipmentFilter) conditions.push(hasAny(teachingMaterials.equipment, equipmentFilter));
 
   // Get materials and total count in parallel
-  const [initialMaterialsData, [countResult]] = await Promise.all([
+  const [materialsData, [countResult]] = await Promise.all([
     db
       .select(TEACHING_MATERIAL_LIST_SELECT)
       .from(teachingMaterials)
@@ -287,26 +291,6 @@ app.get('/', async (c) => {
       .from(teachingMaterials)
       .where(and(...conditions)),
   ]);
-
-  let materialsData = initialMaterialsData;
-
-  // Filter by muscle_groups if provided
-  if (muscle_groups) {
-    const targetGroups = muscle_groups.split(',');
-    materialsData = materialsData.filter(m => {
-      const groups = m.muscleGroups as string[] || [];
-      return targetGroups.some(g => groups.includes(g));
-    });
-  }
-
-  // Filter by equipment if provided
-  if (equipmentFilter) {
-    const targetEquipment = equipmentFilter.split(',');
-    materialsData = materialsData.filter(m => {
-      const equip = m.equipment as string[] || [];
-      return targetEquipment.some(e => equip.includes(e));
-    });
-  }
 
   return c.json({
     success: true,
@@ -465,31 +449,16 @@ app.get('/search', async (c) => {
     conditions.push(inArray(teachingMaterials.type, typeList));
   }
 
+  if (muscle_groups) conditions.push(hasAny(teachingMaterials.muscleGroups, muscle_groups));
+  if (equipmentFilter) conditions.push(hasAny(teachingMaterials.equipment, equipmentFilter));
+
   // Get materials
-  let materialsData = await db
+  const materialsData = await db
     .select(TEACHING_MATERIAL_SEARCH_SELECT)
     .from(teachingMaterials)
     .where(and(...conditions))
     .orderBy(teachingMaterials.name)
     .limit(limitNum);
-
-  // Filter by muscle_groups if provided
-  if (muscle_groups) {
-    const targetGroups = muscle_groups.split(',');
-    materialsData = materialsData.filter(m => {
-      const groups = m.muscleGroups as string[] || [];
-      return targetGroups.some(g => groups.includes(g));
-    });
-  }
-
-  // Filter by equipment if provided
-  if (equipmentFilter) {
-    const targetEquipment = equipmentFilter.split(',');
-    materialsData = materialsData.filter(m => {
-      const equip = m.equipment as string[] || [];
-      return targetEquipment.some(e => equip.includes(e));
-    });
-  }
 
   return c.json({
     success: true,

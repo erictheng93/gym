@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { eq, inArray, or } from 'drizzle-orm';
 import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
 import app from '../src/app.js';
-import { db, payments, members, checkIns } from '../src/db/index.js';
+import { db, payments, members, checkIns, contracts } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -645,6 +645,24 @@ describe('Reports API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
     });
+  });
+
+  it('counts daysUntilExpiry in whole Taiwan days before 08:00', async () => {
+    const today = localToday();
+    const own = eq(contracts.id, TEST_CONTRACT_ID);
+    const [before] = await db.select().from(contracts).where(own);
+    await db.update(contracts).set({ status: 'ACTIVE', endDate: addDays(today, 5) }).where(own);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${today}T07:00:00+08:00`));
+    try {
+      const list = await (await authRequest('/api/reports/contract-expiry', { token })).json();
+      expect(list.data.find((r: { id: string }) => r.id === TEST_CONTRACT_ID).daysUntilExpiry).toBe(5);
+      const csv = await (await authRequest('/api/reports/contract-expiry/export', { token })).text();
+      expect(csv.split('\r\n').find(line => line.includes(addDays(today, 5)))).toMatch(/,"?5"?,/);
+    } finally {
+      vi.useRealTimers();
+      await db.update(contracts).set({ status: before.status, endDate: before.endDate }).where(own);
+    }
   });
 
   describe('GET /api/reports/member-activity', () => {

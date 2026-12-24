@@ -335,7 +335,7 @@ app.get('/recent-activities', async (c) => {
   const recentCheckIns = await db
     .select(DASHBOARD_RECENT_ACTIVITIES_SELECT)
     .from(checkIns)
-    .innerJoin(members, and(eq(checkIns.memberId, members.id), inArray(members.branchId, allTenantBranchIds)))
+    .innerJoin(members, and(eq(checkIns.memberId, members.id), eq(members.tenantId, c.get('tenantId')!)))
     .innerJoin(branches, eq(checkIns.branchId, branches.id))
     .where(buildBranchFilter(checkIns.branchId, branchIds))
     .orderBy(desc(checkIns.checkInTime))

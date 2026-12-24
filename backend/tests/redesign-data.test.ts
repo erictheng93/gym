@@ -50,6 +50,15 @@ describe('campaign ROI', () => {
     expect(rep.campaigns[0].campaignId).toBe('c1');
     expect(rep.summary.totalCost).toBe(20000);
   });
+
+  it('counts a contract attributed to two campaigns once in the total', () => {
+    const a = aggregateCampaignRoi(base);
+    const b = aggregateCampaignRoi({ ...base, campaign: { ...base.campaign, id: 'c2' } });
+    const rep = summarize([a, b]);
+    expect(rep.campaigns.map((r) => r.revenue)).toEqual([a.revenue, a.revenue]);
+    expect(rep.summary.totalRevenue).toBe(a.revenue);
+    expect(Object.keys(rep.campaigns[0])).not.toContain('perContract');
+  });
 });
 
 describe('lead activity diff', () => {
