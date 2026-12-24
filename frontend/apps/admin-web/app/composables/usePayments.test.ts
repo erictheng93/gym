@@ -295,6 +295,24 @@ describe('usePayments', () => {
       expect(retried).toBe(first)
       expect(again).not.toBe(first)
     })
+
+    it('重新整理頁面後重送仍沿用同一把 key，且瀏覽器不留付款內容', async () => {
+      const api = mockFetchInstance.apiFetch
+      api.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ success: true, data: completedIncome })
+      const lost = { ...input, amount: 779, notes: '重新整理' }
+
+      await usePayments().createPayment(lost)
+      expect(JSON.stringify(Object.entries(sessionStorage))).not.toMatch(/779|重新整理/)
+      vi.resetModules()
+      const reloaded = await import('./usePayments')
+      await reloaded.usePayments().createPayment(lost)
+      await reloaded.usePayments().createPayment(lost)
+
+      const [first, retried, again] = sentKeys()
+      expect(retried).toBe(first)
+      expect(again).not.toBe(first)
+      expect(Object.keys(sessionStorage).filter(key => key.startsWith('gn_idem_') && sessionStorage.getItem(key) === first)).toEqual([])
+    })
   })
 
   describe('getPaymentStats', () => {
