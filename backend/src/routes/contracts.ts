@@ -18,6 +18,7 @@ import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, contractsColum
 import { recalculateContractPayment, refundAmountError, releaseDraftCoupon, toCents } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
+import { runIdempotent } from '../services/idempotency.js';
 import { cancelBooking, prepareContractBookings, cancelContractBookings } from '../services/booking.js';
 import { lockMemberBookings } from '../services/booking-reservations.js';
 import { cancelPtSession } from '../services/personal-training.js';
@@ -474,25 +475,26 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
   }
   const { endDate, remainingCounts } = computeContractTerm(plan, data.startDate, data.endDate);
 
-  const [newContract] = await db.transaction(async tx => tx.insert(contracts).values({
-    contractNo: await nextContractNo(tx),
-    memberId: data.memberId,
-    planId: data.planId,
-    signDate: localToday(),
-    startDate: data.startDate,
-    endDate,
-    originalEndDate: endDate,
-    status: 'DRAFT',
-    remainingCounts,
-    totalAmount: String(data.totalAmount),
-    paymentStatus: 'UNPAID',
-    salesPersonId: data.salesPersonId,
-    branchId: data.branchId,
-    notes: data.notes,
-    tenantId,
-  }).returning(CONTRACT_RETURNING));
-
-  return c.json({ success: true, data: newContract }, 201);
+  return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, data, async tx => {
+    const [newContract] = await tx.insert(contracts).values({
+      contractNo: await nextContractNo(tx),
+      memberId: data.memberId,
+      planId: data.planId,
+      signDate: localToday(),
+      startDate: data.startDate,
+      endDate,
+      originalEndDate: endDate,
+      status: 'DRAFT',
+      remainingCounts,
+      totalAmount: String(data.totalAmount),
+      paymentStatus: 'UNPAID',
+      salesPersonId: data.salesPersonId,
+      branchId: data.branchId,
+      notes: data.notes,
+      tenantId,
+    }).returning(CONTRACT_RETURNING);
+    return c.json({ success: true, data: newContract }, 201);
+  });
 });
 
 const updateContractSchema = z.object({

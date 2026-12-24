@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { auditLogs, bookings, classSessions, contractLogs, contracts, db, members, membershipPlans, notifications, tenants } from '../src/db/index.js';
 import { closeOverdueClasses } from '../src/cron/class-attendance.js';
+import * as bookingService from '../src/services/booking.js';
 import { cancelClassSession, markBookingAttendance } from '../src/services/booking.js';
 import { createTestFixtures, cleanupTestFixtures, TEST_BRANCH_ID, TEST_CLASS_ID, TEST_COUNT_PLAN_ID,
   TEST_MEMBER_ID, TEST_PLAN_ID, TEST_TENANT_ID } from './helpers.js';
@@ -55,6 +56,30 @@ describe('automatic class completion', () => {
     if (deductNoShow) expect(logs[0].reason).toBe(`未到扣堂 - ${booking.id}`);
     expect((await db.select().from(bookings).where(eq(bookings.id, waiter.id)))[0].bookingStatus).toBe('CANCELLED');
     expect(await db.select().from(notifications).where(eq(notifications.referenceId, waiter.id))).toHaveLength(1);
+  });
+
+  it('closes the remaining classes when one fails, and retries it on the next run', async () => {
+    const [failing, next] = [await schedule('2020-07-01', 1), await schedule('2020-07-02', 1)];
+    const status = async (id: string) => (await db.select().from(classSessions).where(eq(classSessions.id, id)))[0].sessionStatus;
+    const original = bookingService.completeClassSession;
+    let broken = true;
+    const complete = vi.spyOn(bookingService, 'completeClassSession').mockImplementation(async (...args) => {
+      if (broken && args[1].id === failing.session.id) throw new Error('broken class');
+      return original(...args);
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const now = new Date('2020-07-03T13:00:00+08:00');
+      await closeOverdueClasses(now);
+      expect([await status(failing.session.id), await status(next.session.id)]).toEqual(['SCHEDULED', 'COMPLETED']);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('class-attendance failed'), failing.session.id, expect.anything());
+      broken = false;
+      await closeOverdueClasses(now);
+      expect(await status(failing.session.id)).toBe('COMPLETED');
+    } finally {
+      complete.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it('uses the following day for the end of a class crossing midnight', async () => {

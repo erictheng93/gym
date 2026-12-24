@@ -257,10 +257,26 @@ describe('useContracts', () => {
           startDate: '2026-11-01',
           totalAmount: 30000,
           notes: null
-        }
+        },
+        headers: { 'Idempotency-Key': expect.any(String) }
       }])
       expect(created).toMatchObject({ id: apiContract.id, status: 'DRAFT', totalAmount: 30000 })
       expect(mockInvalidateCache).toHaveBeenCalled()
+    })
+
+    it('回應遺失後重送沿用同一把 key；成功之後換新的', async () => {
+      const api = mockFetchInstance.apiFetch
+      const retried = { ...input, notes: '重送' }
+      api.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ success: true, data: apiContract })
+        .mockResolvedValueOnce({ success: true, data: apiContract })
+      const from = api.mock.calls.length
+
+      for (let i = 0; i < 3; i++) await useContracts().createContract(retried)
+
+      const [lost, retry, next] = api.mock.calls.slice(from).map(call => call[1].headers['Idempotency-Key'])
+      expect(retry).toBe(lost)
+      expect(next).not.toBe(lost)
     })
 
     it('後端 400 時回傳 null、顯示原因，且不清除快取', async () => {

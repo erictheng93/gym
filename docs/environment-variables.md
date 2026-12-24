@@ -203,7 +203,7 @@ Read by the `backup` service in `docker-compose.prod.yml`; setup is in [disaster
 
 **Example:**
 ```
-CORS_ORIGIN=https://admin.example.com,https://member.example.com,https://coach.example.com
+CORS_ORIGIN=https://admin.example.com,https://app.example.com,https://coach.example.com
 ```
 
 ### Frontend URLs

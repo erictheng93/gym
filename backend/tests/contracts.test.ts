@@ -132,6 +132,18 @@ describe('Contracts API', () => {
       expect(second.data.branchId).toBe(TEST_BRANCH_B_ID);
     });
 
+    it('creates one contract when a request is retried with the same key', async () => {
+      const create = (startDate: string) => authRequest('/api/contracts', { method: 'POST', token: authToken,
+        headers: { 'Idempotency-Key': key },
+        body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID, startDate, totalAmount: 1000 }) });
+      const key = crypto.randomUUID();
+      const results = await Promise.all([create('2027-02-01'), create('2027-02-01')]);
+      expect(results.map(r => r.status)).toEqual([201, 201]);
+      const [first, second] = await Promise.all(results.map(r => r.json()));
+      expect(second.data.id).toBe(first.data.id);
+      expect((await create('2027-02-02')).status).toBe(409);
+    });
+
     it('refuses a deactivated plan', async () => {
       await db.update(membershipPlans).set({ isActive: false }).where(eq(membershipPlans.id, TEST_PLAN_ID));
       try {

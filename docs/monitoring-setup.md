@@ -84,7 +84,7 @@ Check if frontend apps are accessible:
 curl -f https://admin.example.com -o /dev/null -w "%{http_code}"
 
 # Member App
-curl -f https://member.example.com -o /dev/null -w "%{http_code}"
+curl -f https://app.example.com -o /dev/null -w "%{http_code}"
 
 # Coach App
 curl -f https://coach.example.com -o /dev/null -w "%{http_code}"
@@ -262,7 +262,7 @@ docker stats gym-nexus-api
 |---------|-----|----------------|
 | API Health | `https://api.example.com/health` | 1 min |
 | Admin Web | `https://admin.example.com` | 5 min |
-| Member App | `https://member.example.com` | 5 min |
+| Member App | `https://app.example.com` | 5 min |
 | Coach App | `https://coach.example.com` | 5 min |
 
 ### Cloudflare Health Checks
