@@ -49,7 +49,7 @@ const SOCIAL_ACCOUNT_ID_SELECT = {
 
 const OTHER_LOGIN_SELECT = {
   phone: members.phone,
-  credentialsId: memberCredentials.id,
+  passwordHash: memberCredentials.passwordHash,
 };
 
 let cachedProviders: Array<{ provider: string; enabled: boolean; name: string }> | null = null;
@@ -695,7 +695,7 @@ app.delete(
       .where(eq(memberSocialAccounts.memberId, memberInfo.id));
 
     if (socialAccounts.length <= 1) {
-      // Phone for OTP, or a password (which also works with the member code)
+      // Phone for OTP, or a password (which also works with the member code); an unfinished reset leaves an empty hash
       const [member] = await db
         .select(OTHER_LOGIN_SELECT)
         .from(members)
@@ -703,7 +703,7 @@ app.delete(
         .where(eq(members.id, memberInfo.id))
         .limit(1);
 
-      if (!member?.phone && !member?.credentialsId) {
+      if (!member?.phone && !member?.passwordHash) {
         return c.json({
           success: false,
           error: '無法取消連結，請先設定其他登入方式',
