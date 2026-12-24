@@ -78,6 +78,7 @@ CREATE TABLE "bookings" (
 	"attendance_method" varchar(10),
 	"count_deducted" boolean DEFAULT false,
 	"deducted_counts" integer,
+	"non_cancellable" boolean DEFAULT false NOT NULL,
 	"override_reason" text,
 	"override_by" uuid
 );
@@ -254,7 +255,8 @@ CREATE TABLE "classes" (
 	"image_url" varchar(500),
 	"is_active" boolean DEFAULT true,
 	"requires_count" boolean DEFAULT true,
-	"count_deduction" integer DEFAULT 1
+	"count_deduction" integer DEFAULT 1,
+	"non_cancellable" boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE "coach_availability" (
