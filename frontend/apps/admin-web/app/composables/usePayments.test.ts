@@ -302,7 +302,9 @@ describe('usePayments', () => {
       const lost = { ...input, amount: 779, notes: '重新整理' }
 
       await usePayments().createPayment(lost)
-      expect(JSON.stringify(Object.entries(sessionStorage))).not.toMatch(/779|重新整理/)
+      const stored = Object.entries(sessionStorage).map(entry => entry.join('='))
+      expect(stored.length).toBeGreaterThan(0)
+      for (const entry of stored) expect(entry).toMatch(/^gn_idem_[0-9a-f]{64}=[0-9a-f-]{36}$/)
       vi.resetModules()
       const reloaded = await import('./usePayments')
       await reloaded.usePayments().createPayment(lost)
