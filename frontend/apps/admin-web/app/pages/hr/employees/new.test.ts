@@ -32,6 +32,8 @@ vi.stubGlobal('useJobTitles', () => ({
   jobTitles: ref([{ id: JOB_TITLE_ID, name: '教練', code: 'COACH' }]),
   fetchJobTitles: vi.fn().mockResolvedValue(undefined)
 }))
+const actor = ref<{ role: string } | null>(null)
+vi.stubGlobal('useAuth', () => ({ user: actor }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.stubGlobal('useToast', () => toast)
 
@@ -57,6 +59,7 @@ const fillRequired = async (w: VueWrapper) => {
 describe('hr/employees/new.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    actor.value = null
     mockCreateEmployee.mockResolvedValue({ id: 'e-1', employeeCode: 'E00002' })
   })
 
@@ -77,6 +80,16 @@ describe('hr/employees/new.vue', () => {
     })
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.EMPLOYEE_CREATED)
     expect(mockPush).toHaveBeenCalledWith('/hr/employees')
+  })
+
+  it('sends the entered salary for a role that may set it', async () => {
+    actor.value = { role: 'admin' }
+    const wrapper = await mountPage()
+    await fillRequired(wrapper)
+    await wrapper.get('input[placeholder="請輸入金額"]').setValue('42000')
+    await submit(wrapper)
+
+    expect(Number(mockCreateEmployee.mock.calls[0]![0].basicSalary)).toBe(42000)
   })
 
   it('does not send snake_case or fields the backend has no column for', async () => {

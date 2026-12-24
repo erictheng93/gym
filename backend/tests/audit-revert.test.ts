@@ -141,8 +141,8 @@ it('resumes only the current pause and restores its end date with the normal flo
 });
 
 it('rejects role changes and operations that include another tenant', async () => {
-  for (const rows of [[{ resourceType: 'users', newValues: { role: 'admin' } }],
-  [{ resourceType: 'leads' }, { resourceType: 'leads', tenantId: randomUUID() }]]) {
+  for (const [error, rows] of [['此操作無法自動還原', [{ resourceType: 'users', newValues: { role: 'admin' } }]],
+  ['含有其他分店或受限資料的變更', [{ resourceType: 'leads' }, { resourceType: 'leads', tenantId: randomUUID() }]]] as const) {
     const operationId = randomUUID();
     await db.insert(auditLogs).values(rows.map(row => ({
       operationId, tenantId: TEST_TENANT_ID, branchId,
@@ -150,7 +150,7 @@ it('rejects role changes and operations that include another tenant', async () =
     })));
     const response = await revert(operationId);
     expect(response.status).toBe(400);
-    expect((await response.json()).error).toBeTruthy();
+    expect((await response.json()).error).toBe(error);
   }
 });
 

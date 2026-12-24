@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { db, leads, members } from '../src/db/index.js';
+import { db, leads, leadActivities, members } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   authRequest,
   getAuthToken,
   TEST_BRANCH_ID,
+  TEST_TENANT_ID,
+  TEST_BRANCH_B_ID,
   TEST_EMPLOYEE_ID,
 } from './helpers.js';
 
@@ -35,6 +37,24 @@ describe('POST /api/leads/:id/convert', () => {
     await db.delete(leads).where(inArray(leads.id, [LEAD_ID, STAGED_LEAD_ID]));
     if (createdMemberIds.length) await db.delete(members).where(inArray(members.id, createdMemberIds));
     await cleanupTestFixtures();
+  });
+
+  it('logs an activity on a lead of this gym and writes nothing on another gym lead', async () => {
+    const add = (id: string) => authRequest(`/api/leads/${id}/activities`, {
+      method: 'POST', token, body: JSON.stringify({ type: 'CALL', content: '已電話聯繫' }),
+    });
+    const stored = (id: string) => db.select().from(leadActivities).where(eq(leadActivities.leadId, id));
+    const [foreign] = await db.insert(leads).values({ fullName: 'Foreign', branchId: TEST_BRANCH_B_ID }).returning();
+    try {
+      expect((await add(LEAD_ID)).status).toBe(201);
+      // converting this lead, in another test, logs an activity too
+      expect(await stored(LEAD_ID)).toContainEqual(expect.objectContaining({
+        activityType: 'CALL', content: '已電話聯繫', tenantId: TEST_TENANT_ID, createdBy: TEST_EMPLOYEE_ID }));
+      expect((await add(foreign!.id)).status).toBe(404);
+      expect(await stored(foreign!.id)).toEqual([]);
+    } finally {
+      await db.delete(leads).where(eq(leads.id, foreign!.id));
+    }
   });
 
   it('rejects a two-digit lead phone on both create and edit', async () => {
@@ -148,6 +168,22 @@ describe('POST /api/leads/:id/convert', () => {
       expect(ids).toContain(lead.id);
     } finally {
       await db.delete(leads).where(eq(leads.id, lead.id));
+    }
+  });
+
+  it("cannot reach, convert or delete another gym's lead", async () => {
+    const [other] = await db.insert(leads).values({ fullName: 'Other Gym Prospect', phone: '0911000009', branchId: TEST_BRANCH_B_ID, status: 'TRIAL' }).returning();
+    try {
+      expect((await authRequest(`/api/leads/${other!.id}`, { token })).status).toBe(404);
+      expect((await authRequest(`/api/leads/${other!.id}`, { method: 'PATCH', token, body: JSON.stringify({ notes: 'x' }) })).status).toBe(404);
+      expect((await convert(other!.id)).status).toBe(404);
+      expect((await authRequest(`/api/leads/${other!.id}`, { method: 'DELETE', token })).status).toBe(404);
+      const list = await (await authRequest(`/api/leads?limit=100&branchId=${TEST_BRANCH_B_ID}`, { token })).json();
+      expect(list.data).toEqual([]);
+      const [row] = await db.select().from(leads).where(eq(leads.id, other!.id));
+      expect(row).toMatchObject({ status: 'TRIAL', notes: null, convertedMemberId: null });
+    } finally {
+      await db.delete(leads).where(eq(leads.id, other!.id));
     }
   });
 

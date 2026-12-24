@@ -37,10 +37,6 @@ async function seed(tx: DbTransaction) {
     email: 'contact@gymnexus.tw',
     phone: '02-2345-6789',
     planType: 'professional',
-    maxBranches: 10,
-    maxMembers: 10000,
-    maxEmployees: 100,
-    maxStorageMb: 10240,
     tenantStatus: 'active',
     settings: {
       timezone: 'Asia/Taipei',

@@ -132,29 +132,6 @@ describe('useOfflineSync', () => {
     })
   })
 
-  describe('syncPendingRequests', () => {
-    it('should not sync when offline', async () => {
-      const { syncPendingRequests, isOnline } = useOfflineSync()
-      isOnline.value = false
-
-      const result = await syncPendingRequests()
-
-      expect(result.success).toBe(false)
-      expect(result.synced).toBe(0)
-      expect(mockFetch).not.toHaveBeenCalled()
-    })
-
-    it('should not sync when already syncing', async () => {
-      const { syncPendingRequests, isSyncing } = useOfflineSync()
-      isSyncing.value = true
-
-      const result = await syncPendingRequests()
-
-      expect(result.success).toBe(false)
-      expect(result.synced).toBe(0)
-    })
-  })
-
   describe('cache operations (without IndexedDB)', () => {
     it('should return null when IndexedDB is not available', async () => {
       const { getCache } = useOfflineSync()

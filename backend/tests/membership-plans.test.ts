@@ -9,6 +9,7 @@ import {
   TEST_PLAN_ID,
   TEST_BRANCH_ID,
   TEST_USER_ID,
+  TEST_PLAN_B_ID,
 } from './helpers.js';
 
 describe('Membership Plans API', () => {
@@ -57,18 +58,18 @@ describe('Membership Plans API', () => {
     });
 
     it('should filter by branchId', async () => {
-      const response = await authRequest(`/api/membership-plans?branchId=${TEST_BRANCH_ID}`, {
-        method: 'GET',
-        token: authToken,
-      });
-
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      data.data.forEach((plan: { branchId: string }) => {
-        expect(plan.branchId).toBe(TEST_BRANCH_ID);
-      });
+      const chainWide = await createDisposablePlan();
+      await db.update(membershipPlans).set({ branchId: null }).where(eq(membershipPlans.id, chainWide));
+      try {
+        const response = await authRequest(`/api/membership-plans?branchId=${TEST_BRANCH_ID}`, { token: authToken });
+        expect(response.status).toBe(200);
+        const { data } = await response.json();
+        expect(data.map((plan: { id: string }) => plan.id)).toContain(TEST_PLAN_ID);
+        expect(data.map((plan: { id: string }) => plan.id)).not.toContain(chainWide);
+        data.forEach((plan: { branchId: string }) => expect(plan.branchId).toBe(TEST_BRANCH_ID));
+      } finally {
+        await db.delete(membershipPlans).where(eq(membershipPlans.id, chainWide));
+      }
     });
 
     it('should filter by planType', async () => {
@@ -87,19 +88,30 @@ describe('Membership Plans API', () => {
     });
 
     it('should filter activeOnly', async () => {
-      const response = await authRequest('/api/membership-plans?activeOnly=true', {
-        method: 'GET',
-        token: authToken,
-      });
-
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      data.data.forEach((plan: { isActive: boolean }) => {
-        expect(plan.isActive).toBe(true);
-      });
+      const retired = await createDisposablePlan();
+      await db.update(membershipPlans).set({ isActive: false }).where(eq(membershipPlans.id, retired));
+      try {
+        const response = await authRequest('/api/membership-plans?activeOnly=true', { token: authToken });
+        expect(response.status).toBe(200);
+        const ids = (await response.json()).data.map((plan: { id: string }) => plan.id);
+        expect(ids).toContain(TEST_PLAN_ID);
+        expect(ids).not.toContain(retired);
+      } finally {
+        await db.delete(membershipPlans).where(eq(membershipPlans.id, retired));
+      }
     });
+  });
+
+  it("neither shows nor changes another tenant's plan", async () => {
+    const stored = async () => (await db.select().from(membershipPlans).where(eq(membershipPlans.id, TEST_PLAN_B_ID)))[0];
+    const before = await stored();
+    const list = await (await authRequest('/api/membership-plans', { token: authToken })).json();
+    expect(list.data.map((plan: { id: string }) => plan.id)).not.toContain(TEST_PLAN_B_ID);
+    for (const init of [{ method: 'GET' }, { method: 'PATCH', body: JSON.stringify({ price: 1 }) }, { method: 'DELETE' }]) {
+      const res = await authRequest(`/api/membership-plans/${TEST_PLAN_B_ID}`, { ...init, token: authToken });
+      expect(res.status, init.method).toBe(404);
+    }
+    expect(await stored()).toEqual(before);
   });
 
   describe('GET /api/membership-plans/:id', () => {
@@ -295,6 +307,7 @@ describe('Membership Plans API', () => {
         const data = await response.json();
         expect(data.success).toBe(true);
         expect(data.data.name).toBe('Updated Quarterly Plan');
+        expect(Number(data.data.price)).toBe(2800);
       } finally {
         await db.delete(membershipPlans).where(eq(membershipPlans.id, planId));
       }

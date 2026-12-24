@@ -170,33 +170,6 @@ describe('usePayments', () => {
     })
   })
 
-  describe('getPayment', () => {
-    it('讀取 GET /payments/:id 的扁平付款＋巢狀 member/contract', async () => {
-      mockFetchInstance.apiFetch.mockResolvedValueOnce({
-        success: true,
-        data: {
-          ...completedIncome,
-          member: { ...completedIncome.member!, phone: '0912345678', email: null },
-          contract: { id: completedIncome.contractId, contractNo: 'CT-2026-0001', status: 'ACTIVE', totalAmount: '24000.00' }
-        }
-      })
-      const { getPayment } = usePayments()
-
-      const payment = await getPayment(completedIncome.id, true)
-
-      expect(lastCall()[0]).toBe(`/payments/${completedIncome.id}`)
-      expect(payment).toMatchObject({ amount: 12000, status: 'COMPLETED', member: { phone: '0912345678' } })
-    })
-
-    it('找不到時回傳 null 並回報錯誤', async () => {
-      mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('付款紀錄不存在'))
-      const { getPayment } = usePayments()
-
-      expect(await getPayment('missing', true)).toBeNull()
-      expect(mockHandleError).toHaveBeenCalled()
-    })
-  })
-
   describe('createPayment', () => {
     const input = {
       contractId: completedIncome.contractId,
@@ -333,6 +306,14 @@ describe('usePayments', () => {
       }])
       expect(mockFetchInstance.readItems).not.toHaveBeenCalled()
       expect(stats).toEqual({ totalIncome: 52000, totalRefund: 2000, netIncome: 50000, paymentCount: 7 })
+    })
+
+    it('合約頁只查該合約的款項（contractId 送到後端）', async () => {
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: {} })
+
+      await usePayments().getPaymentStats(undefined, undefined, undefined, 'c-9')
+
+      expect(lastCall()).toEqual(['/payments/summary', { params: { contractId: 'c-9' } }])
     })
 
     it('失敗時回傳全零且不跳出提示', async () => {

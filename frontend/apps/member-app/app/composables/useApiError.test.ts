@@ -58,6 +58,12 @@ describe('useApiError', () => {
       expect(parseError(error)).toBe('自訂 API 錯誤訊息')
     })
 
+    it('shows the backend {error, code} body instead of the generic mapping', () => {
+      const { parseError } = useApiError()
+      const error = { statusCode: 403, data: { success: false, error: '帳號已停權', code: 'FORBIDDEN' } }
+      expect(parseError(error)).toBe('帳號已停權')
+    })
+
     it('should extract first validation error message', () => {
       const { parseError } = useApiError()
       const error = {

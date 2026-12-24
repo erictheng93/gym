@@ -118,13 +118,13 @@ describe('Permission self-escalation', () => {
   it.each([
     ['customPermissions', { customPermissions: GRANT_ALL }],
     ['basicSalary', { basicSalary: 99999 }],
-    ['jobTitleId', { jobTitleId: TEST_JOB_TITLE_ID }],
-  ])('a manager cannot change their own %s', async (_field, body) => {
+    ['jobTitleId', { jobTitleId: null }],
+  ])('a manager cannot change their own %s', async (field, value) => {
+    const body = field === 'jobTitleId' ? { jobTitleId: subordinateTitleId } : value;
     const res = await patch(`/api/employees/${MANAGER_EMPLOYEE_ID}`, managerToken, body);
     expect(res.status).toBe(403);
     const [row] = await db.select().from(employees).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
-    expect(row.customPermissions).toBeNull();
-    expect(row.basicSalary).toBe('40000.00');
+    expect(row).toMatchObject({ customPermissions: null, basicSalary: '40000.00', jobTitleId: TEST_JOB_TITLE_ID });
   });
 
   it.each([
@@ -139,13 +139,22 @@ describe('Permission self-escalation', () => {
   });
 
   it('a manager can still edit their own non-sensitive fields', async () => {
-    const res = await patch(`/api/employees/${MANAGER_EMPLOYEE_ID}`, managerToken, { phone: '0912000111' });
+    const res = await patch(`/api/employees/${MANAGER_EMPLOYEE_ID}`, managerToken, { phone: '0912000222' });
     expect(res.status).toBe(200);
+    expect((await db.select().from(employees).where(eq(employees.id, MANAGER_EMPLOYEE_ID)))[0].phone).toBe('0912000222');
   });
 
   it("a manager cannot set another employee's customPermissions", async () => {
-    const res = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, managerToken, { customPermissions: GRANT_ALL });
-    expect(res.status).toBe(403);
+    // A subordinate the manager may otherwise edit, so only the field can be the reason.
+    const id = await newEmployee('PERM001', subordinateTitleId);
+    try {
+      const path = `/api/employees/${id}`;
+      expect((await patch(path, managerToken, { phone: '0912000333' })).status).toBe(200);
+      expect((await patch(path, managerToken, { customPermissions: GRANT_ALL })).status).toBe(403);
+      expect((await db.select().from(employees).where(eq(employees.id, id)))[0].customPermissions).toBeNull();
+    } finally {
+      await db.delete(employees).where(eq(employees.id, id));
+    }
   });
 
   it('rejects peer-level titles on creation and protects senior accounts in the same branch', async () => {
@@ -191,8 +200,9 @@ describe('Permission self-escalation', () => {
     try {
       const other = await patch(`/api/employees/${MANAGER_EMPLOYEE_ID}`, adminToken, { customPermissions: GRANT_ALL });
       expect(other.status).toBe(200);
-      const own = await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, adminToken, { basicSalary: 99999 });
-      expect(own.status).toBe(403);
+      for (const body of [{ customPermissions: GRANT_ALL }, { basicSalary: 99999 }]) {
+        expect((await patch(`/api/employees/${TEST_EMPLOYEE_ID}`, adminToken, body)).status).toBe(403);
+      }
     } finally {
       await db.update(employees).set({ customPermissions: null }).where(eq(employees.id, MANAGER_EMPLOYEE_ID));
     }
@@ -220,16 +230,18 @@ describe('Permission self-escalation', () => {
     await db.update(users).set({ role: 'hr' }).where(eq(users.id, MANAGER_USER_ID));
     try {
       for (const body of [{ new_base_salary: 99999 }, { new_base_salary: 0 }, { to_branch_id: TEST_BRANCH_ID }]) {
-        expect((await promote(managerToken, { employee_id: TEST_EMPLOYEE_ID, ...body })).status).toBe(403);
+        const res = await promote(managerToken, { employee_id: TEST_EMPLOYEE_ID, ...body });
+        expect([res.status, (await res.json()).error]).toEqual([403, '僅管理員可變更職稱、底薪或分店']);
       }
       for (const body of [{ new_base_salary: 99999 }, { to_branch_id: TEST_BRANCH_ID }]) {
         const own = await promote(adminToken, { employee_id: TEST_EMPLOYEE_ID.toUpperCase(), ...body });
         expect(own.status).toBe(403);
         expect((await own.json()).error).toContain('自己');
       }
+      expect((await promote(adminToken, { employee_id: MANAGER_EMPLOYEE_ID, new_base_salary: 41000 })).status).toBe(200);
     } finally {
       await db.update(users).set({ role: 'manager' }).where(eq(users.id, MANAGER_USER_ID));
-      await db.delete(promotionRecords).where(eq(promotionRecords.employeeId, TEST_EMPLOYEE_ID));
+      await db.delete(promotionRecords).where(inArray(promotionRecords.employeeId, [TEST_EMPLOYEE_ID, MANAGER_EMPLOYEE_ID]));
     }
   });
 
@@ -314,6 +326,7 @@ describe('Permission self-escalation', () => {
       fullName: 'Wide Title', branchId: TEST_BRANCH_ID, jobTitleId: wide.id, employmentType: 'FULL_TIME',
     }) });
     expect(res.status).toBe(403);
+    expect(await db.select().from(employees).where(eq(employees.jobTitleId, wide.id))).toEqual([]);
   });
 
   it('lets a manager reassign a subordinate only to a lower title within their own permissions', async () => {
@@ -478,5 +491,6 @@ describe('Permission self-escalation', () => {
     const employeeId = await newEmployee('ESC004', subordinateTitleId);
     const res = await patch(`/api/users/${MANAGER_USER_ID}`, managerToken, { employeeId });
     expect(res.status).toBe(403);
+    expect((await db.select().from(users).where(eq(users.id, MANAGER_USER_ID)))[0].employeeId).toBe(MANAGER_EMPLOYEE_ID);
   });
 });

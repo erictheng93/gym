@@ -112,7 +112,7 @@ describe('Job Titles API', () => {
         body: JSON.stringify({
           name: 'Receptionist',
           code: 'RECEPT',
-          permissionsConfig: { canManageMembers: true, canViewReports: false },
+          permissionsConfig: { members: { read: true, create: false } },
         }),
       });
 
@@ -121,6 +121,8 @@ describe('Job Titles API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       expect(data.data.name).toBe('Receptionist');
+      const [row] = await db.select().from(jobTitles).where(eq(jobTitles.id, data.data.id));
+      expect(row.permissionsConfig).toEqual({ members: { read: true, create: false } });
     });
 
     it('should validate required fields', async () => {

@@ -406,6 +406,7 @@ describe('Coach Lesson Plans API', () => {
 
       const ids = data.data.map((p: { id: string }) => p.id);
       expect(ids).not.toContain(OTHER_TENANT_PLAN_ID);
+      expect(ids).not.toContain(SAME_TENANT_TEMPLATE_ID);
       expect(ids).not.toContain(TEST_LESSON_PLAN_ID); // not a template
       expect(data.categories).toContain('核心');
       expect(data.categories).not.toContain(null);

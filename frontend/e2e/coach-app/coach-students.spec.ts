@@ -50,9 +50,9 @@ test.describe('Students List', () => {
     await expect(searchInput).toHaveValue('')
   })
 
-  test('should show a loaded list or the empty state', async ({ page }) => {
-    await expect(
-      page.locator('.list-row').first().or(page.getByText('尚未有指派的學員')),
-    ).toBeVisible()
+  // Seed: 趙小明 is assigned to coach.chen, 鄭美麗 to coach.lin
+  test('should list only the coach\'s own students', async ({ page }) => {
+    await expect(page.locator('.list-row').filter({ hasText: '趙小明' })).toBeVisible()
+    await expect(page.getByText('鄭美麗')).toHaveCount(0)
   })
 })

@@ -55,9 +55,6 @@ const editForm = ref({
   name: '',
   email: '',
   phone: '',
-  max_members: 0,
-  max_employees: 0,
-  max_branches: 0,
   billing_cycle: 'monthly'
 })
 
@@ -93,9 +90,6 @@ const fetchTenantDetails = async () => {
         tenant_status: d.tenantStatus,
         trial_ends_at: d.trialEndsAt,
         date_created: d.createdAt,
-        max_members: d.maxMembers,
-        max_employees: d.maxEmployees,
-        max_branches: d.maxBranches,
         branches: (d.branches ?? []).map((b: any) => ({
           ...b,
           status: b.status === 'published' ? 'active' : b.status,
@@ -110,9 +104,9 @@ const fetchTenantDetails = async () => {
         })),
         usage: {
           activeContracts: d.activeContracts ?? 0,
-          members: { current: d.usage?.members ?? 0, limit: d.maxMembers ?? 0 },
-          employees: { current: d.usage?.employees ?? 0, limit: d.maxEmployees ?? 0 },
-          branches: { current: d.usage?.branches ?? 0, limit: d.maxBranches ?? 0 },
+          members: d.usage?.members ?? 0,
+          employees: d.usage?.employees ?? 0,
+          branches: d.usage?.branches ?? 0,
         },
       })
     }
@@ -176,9 +170,6 @@ const enableEdit = () => {
     name: tenant.value.name,
     email: tenant.value.email,
     phone: tenant.value.phone || '',
-    max_members: tenant.value.max_members,
-    max_employees: tenant.value.max_employees,
-    max_branches: tenant.value.max_branches,
     billing_cycle: tenant.value.billing_cycle || 'monthly'
   }
 
@@ -389,40 +380,22 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               <span v-else class="v">{{ tenant.billing_cycle === 'monthly' ? '月付' : '年付' }}</span>
             </div>
           </div>
-
-          <div v-if="isEditing" class="quota-edit">
-            <div class="field">
-              <label class="field__label" for="edit-max-members">最大會員數</label>
-              <input id="edit-max-members" v-model.number="editForm.max_members" type="number" class="input" min="1" />
-            </div>
-            <div class="field">
-              <label class="field__label" for="edit-max-employees">最大員工數</label>
-              <input id="edit-max-employees" v-model.number="editForm.max_employees" type="number" class="input" min="1" />
-            </div>
-            <div class="field">
-              <label class="field__label" for="edit-max-branches">最大分店數</label>
-              <input id="edit-max-branches" v-model.number="editForm.max_branches" type="number" class="input" min="1" />
-            </div>
-          </div>
         </section>
       </div>
 
-      <div class="section-header"><h2>配額使用情況</h2></div>
+      <div class="section-header"><h2>使用情況</h2></div>
       <div class="bento">
         <section class="card card-pad span-4 rise">
           <span class="stat__label"><span class="stat__icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg></span>會員數</span>
-          <div class="qnum"><span class="display-number qbig">{{ formatNumber(tenant.usage?.members.current || 0) }}</span><span class="qlim">/ {{ formatNumber(tenant.usage?.members.limit || 0) }}</span></div>
-          <AdminQuotaBar :current="tenant.usage?.members.current || 0" :limit="tenant.usage?.members.limit || 0" />
+          <div class="qnum"><span class="display-number qbig">{{ formatNumber(tenant.usage?.members || 0) }}</span></div>
         </section>
         <section class="card card-pad span-4 rise">
           <span class="stat__label"><span class="stat__icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg></span>員工數</span>
-          <div class="qnum"><span class="display-number qbig">{{ formatNumber(tenant.usage?.employees.current || 0) }}</span><span class="qlim">/ {{ formatNumber(tenant.usage?.employees.limit || 0) }}</span></div>
-          <AdminQuotaBar :current="tenant.usage?.employees.current || 0" :limit="tenant.usage?.employees.limit || 0" />
+          <div class="qnum"><span class="display-number qbig">{{ formatNumber(tenant.usage?.employees || 0) }}</span></div>
         </section>
         <section class="card card-pad span-4 rise">
           <span class="stat__label"><span class="stat__icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg></span>分店數</span>
-          <div class="qnum"><span class="display-number qbig">{{ formatNumber(tenant.usage?.branches.current || 0) }}</span><span class="qlim">/ {{ formatNumber(tenant.usage?.branches.limit || 0) }}</span></div>
-          <AdminQuotaBar :current="tenant.usage?.branches.current || 0" :limit="tenant.usage?.branches.limit || 0" />
+          <div class="qnum"><span class="display-number qbig">{{ formatNumber(tenant.usage?.branches || 0) }}</span></div>
         </section>
       </div>
 
@@ -522,10 +495,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .facts .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .facts .v--big { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
 .facts .v--big small { font-size: 14px; color: var(--color-text-secondary); font-weight: 600; margin-left: 3px; }
-.quota-edit { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--color-divider); }
 .qnum { display: flex; align-items: baseline; gap: 8px; margin-top: 14px; }
 .qbig { font-size: 52px; }
-.qlim { font-size: 18px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .cellname { display: flex; align-items: center; gap: 12px; font-weight: 600; }
 .cellicon { width: 32px; height: 32px; border-radius: 10px; }
 .cellicon--text { font-size: 13px; border-radius: 50%; }
@@ -539,7 +510,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   .hero__side { margin-left: 0; align-items: flex-start; }
   .facts { grid-template-columns: repeat(2, 1fr); gap: 16px 0; }
   .facts > div:nth-child(odd) { padding-left: 0; border-left: 0; }
-  .quota-edit { grid-template-columns: minmax(0, 1fr); }
   .span-4 { grid-column: 1 / -1; }
 }
 </style>

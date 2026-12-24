@@ -1,7 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
-import { db, notifications } from '../src/db/index.js';
+import { db, members, notifications } from '../src/db/index.js';
 import { eq } from 'drizzle-orm';
 import {
   createTestFixtures,
@@ -64,6 +64,10 @@ describe('Member Notification Routes', () => {
       readStatus: false,
     }).returning();
     testNotificationId = notif.id;
+  });
+
+  beforeEach(async () => {
+    await db.update(notifications).set({ isRead: false, readStatus: false, readAt: null }).where(eq(notifications.id, testNotificationId));
   });
 
   it('hides legacy notices sent from a branch outside the member tenant', async () => {
@@ -153,8 +157,12 @@ describe('Member Notification Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('channels');
-      expect(Array.isArray(data.data.channels)).toBe(true);
+      expect(data.data.channels).toEqual([
+        { channel: 'push', connected: false, details: null },
+        { channel: 'email', connected: true, details: { email: 'mem***@test.test' } },
+        { channel: 'line', connected: false, details: null },
+        { channel: 'sms', connected: true, details: { phone: '0912***678' } },
+      ]);
     });
   });
 
@@ -172,7 +180,7 @@ describe('Member Notification Routes', () => {
       expect(data.success).toBe(true);
       expect(data.data).toHaveProperty('notifications');
       expect(data.data).toHaveProperty('pagination');
-      expect(Array.isArray(data.data.notifications)).toBe(true);
+      expect(data.data.notifications.map((n: { id: string }) => n.id)).toEqual([testNotificationId]);
     });
 
     it('should support pagination parameters', async () => {
@@ -197,8 +205,7 @@ describe('Member Notification Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('unreadCount');
-      expect(typeof data.data.unreadCount).toBe('number');
+      expect(data.data.unreadCount).toBe(1);
     });
   });
 
@@ -216,6 +223,9 @@ describe('Member Notification Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      const [row] = await db.select().from(notifications).where(eq(notifications.id, testNotificationId));
+      expect(row).toMatchObject({ isRead: true, readStatus: true });
+      expect(row.readAt).not.toBeNull();
     });
 
     it('should return 404 for non-existent notification', async () => {
@@ -235,7 +245,6 @@ describe('Member Notification Routes', () => {
 
   describe('POST /api/member/notifications/read-all', () => {
     it('should mark all notifications as read', async () => {
-
       const res = await memberRequest('/api/member/notifications/read-all', {
         method: 'POST',
       });
@@ -243,6 +252,40 @@ describe('Member Notification Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      const [row] = await db.select().from(notifications).where(eq(notifications.id, testNotificationId));
+      expect(row.isRead).toBe(true);
+    });
+  });
+
+  describe('Cross-member isolation', () => {
+    const otherId = crypto.randomUUID();
+    let otherNoticeId: string;
+
+    // Same gym and branch, so only the member id keeps the two inboxes apart
+    beforeAll(async () => {
+      await db.insert(members).values({
+        id: otherId, fullName: 'Neighbour', phone: '0911000555', memberCode: 'M000095',
+        branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, status: 'ACTIVE', joinDate: '2026-01-01',
+      });
+      const [notice] = await db.insert(notifications).values({
+        title: 'Neighbour notice', message: 'Private', notificationType: 'system',
+        targetMemberId: otherId, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, isRead: false,
+      }).returning({ id: notifications.id });
+      otherNoticeId = notice.id;
+    });
+
+    afterAll(async () => {
+      await db.delete(notifications).where(eq(notifications.targetMemberId, otherId));
+      await db.delete(members).where(eq(members.id, otherId));
+    });
+
+    it("cannot see, count or mark another member's notices", async () => {
+      expect(JSON.stringify(await (await memberRequest('/api/member/notifications/history')).json())).not.toContain(otherNoticeId);
+      expect((await (await memberRequest('/api/member/notifications/unread-count')).json()).data.unreadCount).toBe(1); // the own notice only
+      expect((await memberRequest(`/api/member/notifications/${otherNoticeId}/read`, { method: 'POST' })).status).toBe(404);
+      expect((await memberRequest('/api/member/notifications/read-all', { method: 'POST' })).status).toBe(200);
+      const [row] = await db.select().from(notifications).where(eq(notifications.id, otherNoticeId));
+      expect(row.isRead).toBe(false);
     });
   });
 });

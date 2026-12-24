@@ -38,7 +38,6 @@ interface TenantStats {
   activeTenants: number
   trialTenants: number
   suspendedTenants: number
-  tenantsAtRisk: number
   totalMembers: number
   totalEmployees: number
   totalBranches: number
@@ -51,15 +50,9 @@ interface Tenant {
   email: string
   plan_type: string
   tenant_status: string
-  max_members: number
-  max_employees: number
-  max_branches: number
   current_members: number
   current_employees: number
   current_branches: number
-  members_usage_percent: number
-  employees_usage_percent: number
-  branches_usage_percent: number
   active_contracts: number
   trial_ends_at: string | null
   date_created: string
@@ -70,7 +63,6 @@ const stats = ref<TenantStats>({
   activeTenants: 0,
   trialTenants: 0,
   suspendedTenants: 0,
-  tenantsAtRisk: 0,
   totalMembers: 0,
   totalEmployees: 0,
   totalBranches: 0
@@ -80,7 +72,7 @@ const tenants = ref<Tenant[]>([])
 const isLoading = ref(true)
 // tenant management is platform-level: the API answers 403 for tenant admins
 const forbidden = ref(false)
-const sortBy = ref<'name' | 'usage' | 'created'>('name')
+const sortBy = ref<'name' | 'created'>('name')
 const filterStatus = ref<string>('all')
 
 // Fetch tenant data
@@ -130,10 +122,6 @@ const filteredTenants = computed(() => {
   return [...filtered].sort((a, b) => {
     if (sortBy.value === 'name') {
       return a.name.localeCompare(b.name, 'zh-TW')
-    } else if (sortBy.value === 'usage') {
-      const aMax = Math.max(a.members_usage_percent, a.employees_usage_percent)
-      const bMax = Math.max(b.members_usage_percent, b.employees_usage_percent)
-      return bMax - aMax
     } else {
       return new Date(b.date_created).getTime() - new Date(a.date_created).getTime()
     }
@@ -164,7 +152,6 @@ const statusFilters = [
 ]
 const sortOptions = [
   { value: 'name', label: '名稱' },
-  { value: 'usage', label: '配額使用率' },
   { value: 'created', label: '建立時間' },
 ] as const
 const statusCount = (value: string) =>
@@ -225,20 +212,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <section class="card card-pad kpi-card2 kpi-risk span-3 rise" style="--i: 2">
-          <span class="stat__label">
-            <span class="stat__icon" aria-hidden="true">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>
-            </span>
-            配額警告
-          </span>
-          <div>
-            <span class="big">{{ stats.tenantsAtRisk }}</span>
-            <p class="footnote">超過 90% 配額的租戶</p>
-          </div>
-        </section>
-
-        <section class="card card-pad kpi-card2 span-4 rise" style="--i: 3">
+        <section class="card card-pad kpi-card2 span-7 rise" style="--i: 2">
           <span class="stat__label">
             <span class="stat__icon kpi-green" aria-hidden="true">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
@@ -252,7 +226,7 @@ onMounted(() => {
         </section>
       </div>
 
-      <div class="table-card rise" style="--i: 4; margin-top: 16px">
+      <div class="table-card rise" style="--i: 3; margin-top: 16px">
         <div class="table-toolbar">
           <div class="chips" role="group" aria-label="狀態篩選">
             <button
@@ -288,10 +262,9 @@ onMounted(() => {
                 <th>租戶名稱</th>
                 <th>套餐</th>
                 <th>狀態</th>
-                <th>會員配額</th>
-                <th>員工配額</th>
-                <th>分店配額</th>
-                <th>健康度</th>
+                <th>會員數</th>
+                <th>員工數</th>
+                <th>分店數</th>
                 <th>建立日期</th>
                 <th><span class="sr">操作</span></th>
               </tr>
@@ -313,16 +286,9 @@ onMounted(() => {
                     {{ getStatusBadge(tenant.tenant_status).label }}
                   </span>
                 </td>
-                <td><AdminQuotaBar :current="tenant.current_members" :limit="tenant.max_members" compact /></td>
-                <td><AdminQuotaBar :current="tenant.current_employees" :limit="tenant.max_employees" compact /></td>
-                <td><AdminQuotaBar :current="tenant.current_branches" :limit="tenant.max_branches" compact /></td>
-                <td>
-                  <AdminHealthBadge
-                    :members-percent="tenant.members_usage_percent"
-                    :employees-percent="tenant.employees_usage_percent"
-                    :branches-percent="tenant.branches_usage_percent"
-                  />
-                </td>
+                <td class="num">{{ tenant.current_members.toLocaleString('zh-TW') }}</td>
+                <td class="num">{{ tenant.current_employees.toLocaleString('zh-TW') }}</td>
+                <td class="num">{{ tenant.current_branches.toLocaleString('zh-TW') }}</td>
                 <td class="num sec">{{ formatDate(tenant.date_created) }}</td>
                 <td>
                   <NuxtLink :to="`/admin/tenants/${tenant.id}`" class="btn btn-ghost btn-small" :aria-label="`查看 ${tenant.name} 詳情`">
@@ -341,7 +307,6 @@ onMounted(() => {
 
         <div class="table-footer">
           <span>顯示 {{ filteredTenants.length }} / {{ tenants.length }} 個租戶</span>
-          <span class="caption">配額 ≥ 80% 轉橘、≥ 90% 轉紅</span>
         </div>
       </div>
     </template>
@@ -353,8 +318,6 @@ onMounted(() => {
 .kpi-ink .split { display: flex; gap: 28px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.12); margin-top: 18px; }
 .kpi-ink .split div { display: flex; flex-direction: column; gap: 2px; }
 .kpi-ink .split strong { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.kpi-risk { background: linear-gradient(180deg, var(--color-warning-light) 0%, var(--color-bg-primary) 70%); }
-.kpi-risk .stat__icon { background: var(--color-warning-light); color: var(--color-warning-ink); }
 .kpi-green { background: var(--color-success-light); color: var(--color-success-ink); }
 .kpi-card2 { display: flex; flex-direction: column; justify-content: space-between; min-height: 176px; }
 .kpi-card2 .big { font-size: 48px; line-height: 1; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }

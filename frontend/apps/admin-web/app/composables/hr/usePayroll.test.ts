@@ -78,6 +78,8 @@ describe('usePayroll', () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('權限不足'))
 
       const { fetchSalaryRecords, salaryRecords, totalCount, isLoading } = usePayroll()
+      salaryRecords.value = [makeRecord()]
+      totalCount.value = 1
       await fetchSalaryRecords({ period: 'x-fail' })
 
       expect(salaryRecords.value).toEqual([])
@@ -122,6 +124,7 @@ describe('usePayroll', () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('找不到薪資記錄'))
 
       const { fetchSalaryRecord, currentSalaryRecord } = usePayroll()
+      currentSalaryRecord.value = makeRecord()
       await fetchSalaryRecord('missing')
 
       expect(currentSalaryRecord.value).toBeNull()
@@ -130,15 +133,15 @@ describe('usePayroll', () => {
   })
 
   describe('generateSalaryRecords', () => {
-    it('送出請求並回傳 generated / skipped', async () => {
-      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: { generated: 3, skipped: 2 } })
+    it('送出請求並回傳 generated / recalculated / skipped', async () => {
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: { generated: 3, recalculated: 1, skipped: 2 } })
 
       const { generateSalaryRecords } = usePayroll()
       const result = await generateSalaryRecords({ period: '2026-01', branch_id: 'b1' })
 
       expect(lastCall()[0]).toBe('/payroll/generate')
       expect(lastCall()[1]).toEqual({ method: 'POST', body: { period: '2026-01', branch_id: 'b1' } })
-      expect(result).toEqual({ generated: 3, recalculated: 0, skipped: 2 })
+      expect(result).toEqual({ generated: 3, recalculated: 1, skipped: 2 })
     })
 
     it('後端錯誤直接拋出，讓頁面顯示後端訊息', async () => {
@@ -286,6 +289,8 @@ describe('usePayroll', () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('權限不足'))
 
       const { fetchPromotions, promotions, promotionCount } = usePayroll()
+      promotions.value = [makePromotion()]
+      promotionCount.value = 1
       await fetchPromotions({ type: 'DEMOTION' })
 
       expect(promotions.value).toEqual([])

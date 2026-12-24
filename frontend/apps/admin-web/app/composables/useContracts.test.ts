@@ -238,6 +238,7 @@ describe('useContracts', () => {
       branchId: apiContract.branchId,
       startDate: '2026-11-01',
       totalAmount: 30000,
+      salesPersonId: 'e0000000-0000-4000-8000-000000000001',
       notes: ''
     }
 
@@ -256,12 +257,13 @@ describe('useContracts', () => {
           branchId: apiContract.branchId,
           startDate: '2026-11-01',
           totalAmount: 30000,
+          salesPersonId: 'e0000000-0000-4000-8000-000000000001',
           notes: null
         },
         headers: { 'Idempotency-Key': expect.any(String) }
       }])
       expect(created).toMatchObject({ id: apiContract.id, status: 'DRAFT', totalAmount: 30000 })
-      expect(mockInvalidateCache).toHaveBeenCalled()
+      expect(mockInvalidateCache).toHaveBeenCalledWith(['contracts', 'members', 'payments'])
     })
 
     it('回應遺失後重送沿用同一把 key；成功之後換新的', async () => {

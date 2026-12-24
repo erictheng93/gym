@@ -203,6 +203,11 @@ describe('Payment Routes', () => {
       );
 
       expect(res.status).toBe(200);
+      expect(listWhereArgs()).toEqual(expect.arrayContaining([
+        { _op: 'eq', a: 'branchId', b: BRANCH_ID },
+        { _op: 'eq', a: 'memberId', b: MEMBER_ID },
+        { _op: 'eq', a: 'contractId', b: CONTRACT_ID },
+      ]));
     });
 
     it('應該遵循 page 和 limit 參數', async () => {
@@ -216,6 +221,8 @@ describe('Payment Routes', () => {
       expect(json.meta.page).toBe(3);
       expect(json.meta.limit).toBe(10);
       expect(json.meta.totalPages).toBe(10);
+      expect(chainFns.limit).toHaveBeenCalledWith(10);
+      expect(chainFns.offset).toHaveBeenCalledWith(20);
     });
 
     it('應該支援 type、status 與 search 篩選（admin-web 收款頁的篩選列）', async () => {
@@ -261,6 +268,7 @@ describe('Payment Routes', () => {
       const json = await res.json() as any;
 
       expect(json.meta.limit).toBe(100);
+      expect(chainFns.limit).toHaveBeenCalledWith(100);
     });
   });
 
@@ -317,6 +325,10 @@ describe('Payment Routes', () => {
 
       expect(res.status).toBe(200);
       expect((await res.json() as any).data.totalIncome).toBe(10000);
+      // both bounds reach the query (the mocked sql tag keeps its parameters)
+      const summaryWhere = chainFns.where.mock.calls.map((call) => call[0]).find((arg) => arg?._op === 'and');
+      expect(summaryWhere.args).toContainEqual(expect.arrayContaining(['paymentDate', '2024-01-01']));
+      expect(summaryWhere.args).toContainEqual(expect.arrayContaining(['paymentDate', '2024-01-31']));
     });
 
     it('日期格式錯誤應該返回 400 而不是 500', async () => {
@@ -695,6 +707,9 @@ describe('Payment Routes', () => {
       });
 
       expect(res.status).toBe(201);
+      expect(chainFns.values).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'REFUND', status: 'COMPLETED', amount: '5000', contractId: CONTRACT_ID,
+      }));
     });
   });
 });

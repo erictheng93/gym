@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, notifications } from '../src/db/index.js';
-import { createTestFixtures, cleanupTestFixtures, getAuthToken, authRequest, TEST_TENANT_ID, TEST_BRANCH_ID, TEST_MEMBER_ID } from './helpers.js';
+import { createTestFixtures, cleanupTestFixtures, getAuthToken, authRequest, TEST_TENANT_ID, TEST_BRANCH_ID, TEST_MEMBER_ID, TEST_TENANT_B_ID, TEST_BRANCH_B_ID } from './helpers.js';
 
 describe('Staff notification inbox', () => {
   let token: string;
@@ -47,5 +47,24 @@ describe('Staff notification inbox', () => {
     expect((await request(`/${memberNotice}`, 'DELETE')).status).toBe(404);
     expect(await stored(memberNotice)).toBeDefined();
     expect((await request(`/${staffNotice}`, 'DELETE')).status).toBe(200);
+  });
+
+  it("does not show or change another gym's notices", async () => {
+    const [other] = await db.insert(notifications).values({
+      tenantId: TEST_TENANT_B_ID, branchId: TEST_BRANCH_B_ID, notificationType: 'pt_booked', title: 't', message: 'm',
+    }).returning({ id: notifications.id });
+    try {
+      const list = await (await request(`?limit=100&branchId=${TEST_BRANCH_B_ID}`)).json();
+      expect(list.data).toEqual([]);
+      const all = await (await request('?limit=100')).json();
+      expect(all.data.map((row: { id: string }) => row.id)).not.toContain(other!.id);
+      expect((await request(`/${other!.id}`)).status).toBe(404);
+      expect((await request(`/${other!.id}/read`, 'POST')).status).toBe(404);
+      expect((await request('/read-all', 'POST')).status).toBe(200);
+      expect((await request(`/${other!.id}`, 'DELETE')).status).toBe(404);
+      expect((await stored(other!.id))!.readAt).toBeNull();
+    } finally {
+      await db.delete(notifications).where(eq(notifications.id, other!.id));
+    }
   });
 });

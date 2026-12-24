@@ -34,15 +34,6 @@ const mockBranches = ref([
 const mockFetchBranches = vi.fn()
 vi.stubGlobal('useBranches', () => ({ branches: mockBranches, fetchBranches: mockFetchBranches }))
 
-const tenant = {
-  canCreate: vi.fn(),
-  fetchTenantInfo: vi.fn(),
-  fetchTenantQuota: vi.fn(),
-  isQuotaNearLimit: vi.fn(),
-  getQuotaUsagePercent: vi.fn()
-}
-vi.stubGlobal('useTenant', () => tenant)
-
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.stubGlobal('useToast', () => toast)
 
@@ -75,11 +66,6 @@ describe('members/new.vue', () => {
     vi.clearAllMocks()
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2024-11-15T10:00:00Z'))
-    tenant.canCreate.mockReturnValue(true)
-    tenant.isQuotaNearLimit.mockReturnValue(false)
-    tenant.getQuotaUsagePercent.mockReturnValue(50)
-    tenant.fetchTenantInfo.mockResolvedValue(undefined)
-    tenant.fetchTenantQuota.mockResolvedValue(undefined)
     mockFetchBranches.mockResolvedValue(undefined)
     mockCreateMember.mockResolvedValue({ id: 'member-1' })
   })
@@ -88,11 +74,10 @@ describe('members/new.vue', () => {
     vi.useRealTimers()
   })
 
-  it('loads branches and tenant quota, defaulting to the first branch', async () => {
+  it('loads branches, defaulting to the first branch', async () => {
     const wrapper = await mountPage()
 
     expect(mockFetchBranches).toHaveBeenCalled()
-    expect(tenant.fetchTenantQuota).toHaveBeenCalled()
     expect((wrapper.find('select').element as HTMLSelectElement).value).toBe(BRANCH_1)
   })
 
@@ -146,25 +131,6 @@ describe('members/new.vue', () => {
 
     expect(mockCreateMember).not.toHaveBeenCalled()
     expect(fieldErrors(wrapper)).toEqual(expect.arrayContaining([VALIDATION.NAME_MIN, VALIDATION.PHONE_INVALID]))
-  })
-
-  it('blocks creation when the member quota is exhausted', async () => {
-    tenant.canCreate.mockReturnValue(false)
-    const wrapper = await mountPage()
-    await fillRequired(wrapper)
-    await submit(wrapper)
-
-    expect(tenant.canCreate).toHaveBeenCalledWith('members')
-    expect(mockCreateMember).not.toHaveBeenCalled()
-    expect(toast.error).toHaveBeenCalled()
-    expect(wrapper.find('.submit-error').text()).toContain('配額已達上限')
-  })
-
-  it('warns when the quota is near its limit', async () => {
-    tenant.isQuotaNearLimit.mockReturnValue(true)
-    tenant.getQuotaUsagePercent.mockReturnValue(92)
-    const wrapper = await mountPage()
-    expect(wrapper.find('.quota-alert').text()).toContain('92%')
   })
 
   it('stays on the page without a success toast when creation fails', async () => {

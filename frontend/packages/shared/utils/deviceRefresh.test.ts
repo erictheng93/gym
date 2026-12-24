@@ -27,6 +27,23 @@ describe('browser device refresh lock', () => {
     expect(results).toEqual([pair, pair])
   })
 
+  it('spends the token once when two tabs race without Web Locks', async () => {
+    vi.stubGlobal('navigator', {})
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    const old = token('session', 'old')
+    const pair = { access: 'new-access', refresh: token('session', 'new') }
+    document.cookie = 'member_refresh_token=' + old
+    // Still in flight when the second tab looks for the claim
+    const rotate = vi.fn(() => new Promise<typeof pair>(resolve => setTimeout(resolve, 50, pair)))
+    const save = (access: string, refresh: string) => {
+      document.cookie = 'member_access_token=' + access
+      document.cookie = 'member_refresh_token=' + refresh
+    }
+    const results = await Promise.all([refreshDevice('member', old, rotate, save), refreshDevice('member', old, rotate, save)])
+    expect(rotate).toHaveBeenCalledOnce()
+    expect(results).toEqual([pair, pair])
+  })
+
   it('does not spend credentials after the browser has switched login sessions', async () => {
     vi.stubGlobal('navigator', { locks: { request: (_: string, run: () => unknown) => run() } })
     document.cookie = `member_refresh_token=${token('new-session', 'current')}`

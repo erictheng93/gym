@@ -339,6 +339,44 @@ describe('useSocialAuth', () => {
     })
   })
 
+  describe('cross-tab and link intent', () => {
+    const state = 'a'.repeat(32)
+    const initReply = () => ({
+      ok: true,
+      json: async () => ({ success: true, data: { authUrl: 'https://provider.example/auth', state, browserVerifier: 'proof' } }),
+    })
+    beforeEach(() => localStorage.clear())
+
+    it('completes a login that returns in another tab, once only', async () => {
+      const { useSocialAuth } = await import('./useSocialAuth')
+      mockFetch.mockResolvedValueOnce(initReply())
+        .mockResolvedValue({ ok: true, json: async () => ({ success: true, data: {} }) })
+      await useSocialAuth().loginWithProvider('google')
+      Object.keys(mockSessionStorage).forEach(key => delete mockSessionStorage[key])
+
+      expect((await useSocialAuth().handleCallback('google', 'code', state)).success).toBe(true)
+      expect(JSON.parse(mockFetch.mock.calls[1]![1].body).browserVerifier).toBe('proof')
+      expect((await useSocialAuth().handleCallback('google', 'code', state)).success).toBe(false)
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+    })
+
+    it('starts linking with the member token and keeps no login proof', async () => {
+      vi.stubGlobal('useAuthTokens', () => ({ accessToken: { value: 'member_token' } }))
+      mockSessionStorage['oauth_verifier'] = 'left-over'
+      mockFetch.mockResolvedValueOnce(initReply())
+      const { useSocialAuth } = await import('./useSocialAuth')
+
+      await useSocialAuth().loginWithProvider('google', 'link')
+
+      const [url, opts] = mockFetch.mock.calls[0]!
+      expect(url).toContain('/api/member/oauth/google/link-init?')
+      expect(opts.headers['X-Member-Token']).toBe('member_token')
+      expect(mockSessionStorage['oauth_intent']).toBe('link')
+      expect(mockSessionStorage['oauth_verifier']).toBeUndefined()
+      expect(localStorage.length).toBe(0)
+    })
+  })
+
   describe('linkSocialAccount', () => {
     it('should link social account to existing member', async () => {
       mockFetch.mockResolvedValueOnce({

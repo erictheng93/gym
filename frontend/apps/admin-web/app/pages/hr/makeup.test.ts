@@ -7,7 +7,7 @@ import MakeupPage from './makeup.vue'
 const fixture = { id: 'request', employee: { full_name: '員工' }, makeup_type: 'CHECK_IN',
   request_status: 'PENDING', target_date: '2026-03-10', requested_check_in: '08:00' }
 const actions = {
-  reviewMakeup: vi.fn(), cancelMakeup: vi.fn(), fetchMakeupRequests: vi.fn(), fetchPendingMakeupApprovals: vi.fn(),
+  applyMakeup: vi.fn(), reviewMakeup: vi.fn(), cancelMakeup: vi.fn(), fetchMakeupRequests: vi.fn(), fetchPendingMakeupApprovals: vi.fn(),
   makeupRequests: ref([fixture]), pendingMakeupApprovals: ref([fixture]), makeupTotalCount: ref(1), isMakeupLoading: ref(false)
 }
 vi.mock('~/composables/hr', () => ({ useMakeupRequests: () => actions }))
@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   for (const [key, value] of Object.entries({ computed, ref, onMounted, watch })) vi.stubGlobal(key, value)
   vi.stubGlobal('definePageMeta', vi.fn())
-  vi.stubGlobal('useAuth', () => ({ currentEmployee: ref({ id: 'actor' }), checkAuth: vi.fn() }))
+  vi.stubGlobal('useAuth', () => ({ currentEmployee: ref({ id: 'actor', branch_id: 'b1' }), checkAuth: vi.fn() }))
   vi.stubGlobal('useToast', () => toast)
   vi.stubGlobal('useConfirm', () => ({ confirm }))
 })
@@ -94,6 +94,13 @@ it('labels an overnight make-up shift instead of rejecting it', async () => {
   Object.assign(vm.applyForm, { requestedCheckIn: '22:00', requestedCheckOut: '06:00' })
   await flushPromises()
   expect(wrapper.text()).toContain('下班時間為隔天')
+  Object.assign(vm.applyForm, { targetDate: '2026-03-10', reason: '夜班' })
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '提交申請')!.trigger('click')
+  await flushPromises()
+  expect(actions.applyMakeup).toHaveBeenCalledWith(expect.objectContaining({ requestedCheckIn: '22:00', requestedCheckOut: '06:00', branchId: 'b1' }))
+  vm.showApplyModal = true
+  Object.assign(vm.applyForm, { requestedCheckIn: '22:00' })
   vm.applyForm.requestedCheckOut = '23:00'
   await flushPromises()
   expect(wrapper.text()).not.toContain('下班時間為隔天')

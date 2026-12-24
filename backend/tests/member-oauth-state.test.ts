@@ -119,6 +119,25 @@ describe('POST /api/member/oauth/link state', () => {
   });
 });
 
+describe('linked social accounts belong to one member', () => {
+  it('neither links nor unlinks another member\'s account', async () => {
+    mockProvider(`g-owned-${suffix}`);
+    expect((await link(tokenV, { state: await getState('google', tokenV) })).status).toBe(200);
+    const rows = () => db.select({ memberId: memberSocialAccounts.memberId }).from(memberSocialAccounts)
+      .where(inArray(memberSocialAccounts.memberId, [A, V]));
+
+    const taken = await link(tokenA, { state: await getState('google', tokenA) });
+    expect(taken.status).toBe(400);
+    expect((await taken.json()).code).toBe('LINKED_TO_OTHER');
+
+    const unlink = (token: string) => app.request('/api/member/oauth/google', { method: 'DELETE', headers: { 'X-Member-Token': token } });
+    expect((await unlink(tokenA)).status).toBe(404);
+    expect(await rows()).toEqual([{ memberId: V }]);
+    expect((await unlink(tokenV)).status).toBe(200);
+    expect(await rows()).toEqual([]);
+  });
+});
+
 describe('POST /api/member/oauth/:provider/callback state', () => {
   const callback = (body: Record<string, unknown>) =>
     app.request('/api/member/oauth/google/callback', {
@@ -146,7 +165,9 @@ describe('POST /api/member/oauth/:provider/callback state', () => {
   it('does not accept a state issued for another provider', async () => {
     mockProvider(`g-cb3-${suffix}`);
     const { state, browserVerifier } = await init('line');
-    expect((await callback({ state, browserVerifier })).status).toBe(400);
+    const res = await callback({ state, browserVerifier });
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('INVALID_STATE');
   });
 
   it('accepts only the initiating browser and consumes once even under concurrent callbacks', async () => {
@@ -207,6 +228,7 @@ it('unlinks the last social account of a member without a phone only when a pass
     const refused = await unlink();
     expect(refused.status).toBe(400);
     expect((await refused.json()).code).toBe('NO_OTHER_LOGIN_METHOD');
+    expect(await db.select().from(memberSocialAccounts).where(eq(memberSocialAccounts.memberId, A))).toHaveLength(1);
 
     await db.insert(memberCredentials).values({ memberId: A, passwordHash: 'x' });
     expect((await unlink()).status).toBe(200);

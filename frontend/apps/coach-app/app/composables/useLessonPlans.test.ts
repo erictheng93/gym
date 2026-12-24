@@ -333,6 +333,7 @@ describe('useLessonPlans', () => {
         'http://localhost:8056/api/coach/lesson-plans/plan-2/copy',
         expect.objectContaining({
           method: 'POST',
+          body: {},
         })
       )
     })

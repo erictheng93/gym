@@ -50,14 +50,6 @@ describe('Payment Service', () => {
   // ---------------------------------------------------------------------------
 
   describe('initPaymentService', () => {
-    it('應該成功初始化並返回 true', () => {
-      const result = initPaymentService({
-        stripe: { secretKey: 'sk_test_123' },
-      });
-
-      expect(result).toBe(true);
-    });
-
     it('應該支援只初始化部分閘道', () => {
       initPaymentService({
         stripe: { secretKey: 'sk_test_123' },
@@ -160,13 +152,6 @@ describe('Payment Service', () => {
       expect(verifyStripeWebhook(payload, signature)).toBe(true);
     });
 
-    it('應該拒絕無效的簽名', () => {
-      const payload = '{"type":"checkout.session.completed"}';
-      const signature = 't=123456,v1=invalidsignature';
-
-      expect(verifyStripeWebhook(payload, signature)).toBe(false);
-    });
-
     function signStripe(payload: string, timestamp: string, secret = webhookSecret) {
       return crypto.createHmac('sha256', secret).update(`${timestamp}.${payload}`).digest('hex');
     }
@@ -246,7 +231,11 @@ describe('Payment Service', () => {
         stripe: { secretKey: 'sk_test', webhookSecret: '' },
       });
 
-      expect(verifyStripeWebhook('{}', 't=123,v1=abc')).toBe(false);
+      // A current timestamp signed with the empty key: anyone could compute this
+      const t = Math.floor(Date.now() / 1000).toString();
+      const forged = crypto.createHmac('sha256', '').update(`${t}.{}`).digest('hex');
+
+      expect(verifyStripeWebhook('{}', `t=${t},v1=${forged}`)).toBe(false);
     });
   });
 
@@ -363,7 +352,9 @@ describe('Payment Service', () => {
         linepay: { channelId: 'ch123', channelSecret: '' },
       });
 
-      expect(verifyLinePayWebhook('sig', 'body')).toBe(false);
+      const forged = crypto.createHmac('sha256', '').update('body').digest('base64');
+
+      expect(verifyLinePayWebhook(forged, 'body')).toBe(false);
     });
   });
 
@@ -462,6 +453,10 @@ describe('Payment Service', () => {
       );
       const [, init] = mockFetch.mock.calls[0]!;
       expect(JSON.parse(init.body)).toEqual({ amount: 5000, currency: 'TWD' });
+      // LINE Pay v3 rejects the call unless it is signed: HMAC(secret, secret + uri + body + nonce)
+      const nonce = init.headers['X-LINE-Authorization-Nonce'];
+      expect(init.headers['X-LINE-Authorization']).toBe(crypto.createHmac('sha256', 'secret')
+        .update('secret/v3/payments/2023042201206549310/confirm' + init.body + nonce).digest('base64'));
     });
 
     it('paidAmount 應該加總 payInfo 並回傳 orderId', async () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import app from '../src/app.js';
 
 describe('CORS Configuration Tests', () => {
@@ -65,16 +65,23 @@ describe('CORS Configuration Tests', () => {
       expect(res.headers.get('access-control-allow-credentials')).toBe('true');
     });
 
-    it('should disallow unauthorized origins that are not localhost/127.0.0.1', async () => {
-      const res = await app.request('/api/member/auth/login', {
-        method: 'OPTIONS',
-        headers: {
-          'Origin': 'http://malicious-website.com',
-          'Access-Control-Request-Method': 'POST',
-        },
-      });
+    const preflight = (origin: string) => app.request('/api/member/auth/login', {
+      method: 'OPTIONS', headers: { 'Origin': origin, 'Access-Control-Request-Method': 'POST' },
+    });
 
-      expect(res.headers.get('access-control-allow-origin')).toBeNull();
+    it.each(['http://malicious-website.com', 'http://localhost.malicious-website.com', 'http://localhost:3001.malicious-website.com',
+      'http://malicious-website.com/?http://localhost:3001'])('should disallow %s', async origin => {
+      expect((await preflight(origin)).headers.get('access-control-allow-origin')).toBeNull();
+    });
+
+    it('allows only the configured localhost ports in production', async () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      try {
+        expect((await preflight('http://localhost:5173')).headers.get('access-control-allow-origin')).toBeNull();
+        expect((await preflight('http://localhost:3001')).headers.get('access-control-allow-origin')).toBe('http://localhost:3001');
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   });
 
@@ -124,6 +131,15 @@ describe('staff cookie write origins', () => {
     const res = await app.request('/api/leads', { method: 'POST', headers });
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: '不允許的請求來源' });
+  });
+});
+
+describe('security headers', () => {
+  it('are set on API responses', async () => {
+    const res = await app.request('/');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(res.headers.get('strict-transport-security')).toContain('max-age=');
   });
 });
 

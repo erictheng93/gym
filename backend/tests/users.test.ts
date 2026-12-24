@@ -442,8 +442,15 @@ describe('Users API', () => {
       expect(data.pagination).toBeDefined();
       expect(data.pagination.page).toBe(1);
       expect(data.pagination.limit).toBe(10);
-      expect(typeof data.pagination.total).toBe('number');
-      expect(typeof data.pagination.totalPages).toBe('number');
+      expect(data.pagination.total).toBe(data.data.length);
+      expect(data.pagination.totalPages).toBe(1);
+
+      const read = async (page: number) => (await (await authRequest(`/api/users?page=${page}&limit=1`, { token: adminToken })).json());
+      const [first, second] = [await read(1), await read(2)];
+      expect(first.data).toHaveLength(1);
+      expect(second.data).toHaveLength(1);
+      expect(second.data[0].id).not.toBe(first.data[0].id);
+      expect(first.pagination).toMatchObject({ total: data.pagination.total, totalPages: data.pagination.total });
     });
 
     it('should filter by search query', async () => {
@@ -456,8 +463,8 @@ describe('Users API', () => {
       const data = await response.json();
 
       expect(data.success).toBe(true);
-      expect(data.data.length).toBeGreaterThan(0);
-      expect(data.data.some((u: any) => u.email === TEST_USER_EMAIL)).toBe(true);
+      expect(data.data.map((u: any) => u.email)).toEqual([TEST_USER_EMAIL]);
+      expect(data.pagination.total).toBe(1);
     });
 
     it('should filter by role', async () => {
@@ -470,24 +477,21 @@ describe('Users API', () => {
       const data = await response.json();
 
       expect(data.success).toBe(true);
-      data.data.forEach((user: any) => {
-        expect(user.role).toBe('admin');
-      });
+      expect(data.data.map((u: any) => u.id)).toContain(TEST_USER_ID);
+      expect(data.data.every((u: any) => u.role === 'admin')).toBe(true);
     });
 
     it('should filter by active status', async () => {
-      const response = await authRequest('/api/users?isActive=true', {
-        method: 'GET',
-        token: adminToken,
-      });
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-
-      expect(data.success).toBe(true);
-      data.data.forEach((user: any) => {
-        expect(user.isActive).toBe(true);
-      });
+      const ids = async (isActive: boolean) => (await (await authRequest(`/api/users?isActive=${isActive}`, { token: adminToken })).json())
+        .data.map((u: any) => u.id);
+      await db.update(users).set({ isActive: false }).where(eq(users.id, TEST_STAFF_USER_ID));
+      try {
+        expect(await ids(true)).toContain(TEST_USER_ID);
+        expect(await ids(true)).not.toContain(TEST_STAFF_USER_ID);
+        expect(await ids(false)).toEqual([TEST_STAFF_USER_ID]);
+      } finally {
+        await db.update(users).set({ isActive: true }).where(eq(users.id, TEST_STAFF_USER_ID));
+      }
     });
 
     it('should include employee info when linked', async () => {
@@ -537,8 +541,8 @@ describe('Users API', () => {
 
       expect(data.data.employee).toBeDefined();
       expect(data.data.employee.fullName).toBe('Test Admin');
-      expect(data.data.employee.branch).toBeDefined();
-      expect(data.data.employee.jobTitle).toBeDefined();
+      expect(data.data.employee.branch).toMatchObject({ id: TEST_BRANCH_ID });
+      expect(data.data.employee.jobTitle).toMatchObject({ id: TEST_JOB_TITLE_ID });
     });
 
     it('should return 404 for non-existent user', async () => {
@@ -876,6 +880,9 @@ describe('Users API', () => {
         }),
       });
 
+      // the session row is removed, not just refused because the account is inactive
+      expect(await db.select().from(sessions).where(eq(sessions.userId, testUserId))).toEqual([]);
+
       // Verify token is now invalid
       const afterDeactivateResponse = await app.request('/api/auth/me', {
         method: 'GET',
@@ -1121,6 +1128,8 @@ describe('Users API', () => {
         }),
       });
 
+      expect(await db.select().from(sessions).where(eq(sessions.userId, testUserId))).toEqual([]);
+
       // Verify old token is invalidated
       const afterResetResponse = await app.request('/api/auth/me', {
         method: 'GET',
@@ -1194,16 +1203,14 @@ describe('Users API', () => {
     });
 
     it('should only include active employees', async () => {
-      const response = await authRequest('/api/users/available-employees', {
-        method: 'GET',
-        token: adminToken,
-      });
-
-      expect(response.status).toBe(200);
-      const data = await response.json();
-
-      // All returned employees should be active (verified by query logic)
-      expect(data.success).toBe(true);
+      await db.update(employees).set({ status: 'RESIGNED' }).where(eq(employees.id, TEST_UNLINKED_EMPLOYEE_ID));
+      try {
+        const response = await authRequest('/api/users/available-employees', { token: adminToken });
+        expect(response.status).toBe(200);
+        expect((await response.json()).data.map((e: any) => e.id)).not.toContain(TEST_UNLINKED_EMPLOYEE_ID);
+      } finally {
+        await db.update(employees).set({ status: 'ACTIVE' }).where(eq(employees.id, TEST_UNLINKED_EMPLOYEE_ID));
+      }
     });
   });
 

@@ -285,6 +285,7 @@ describe('useCoachClasses', () => {
 
       expect(result.success).toBe(true)
       expect(result.status).toBe('NO_SHOW')
+      expect(mockFetch.mock.calls[0]![1].body).toEqual({ attended: false })
     })
 
     it('should include notes when provided', async () => {
@@ -322,7 +323,10 @@ describe('useCoachClasses', () => {
       // Network error triggers offline queue fallback
       expect(result.success).toBe(true)
       expect(result.message).toBe('網路異常，點名已排入待同步清單')
-      expect(mockQueueMarkAttendance).toHaveBeenCalled()
+      // Same key as the failed request, so a punch that did reach the server is not counted twice
+      const key = mockFetch.mock.calls[0]![1].headers['Idempotency-Key']
+      expect(key).toBeTruthy()
+      expect(mockQueueMarkAttendance).toHaveBeenCalledWith('class-1', { attended: true }, key)
     })
 
     it('should return error when both network and queue fail', async () => {
@@ -370,7 +374,9 @@ describe('useCoachClasses', () => {
       // Network error triggers offline queue fallback
       expect(result.success).toBe(true)
       expect(result.message).toBe('網路異常，取消請求已排入待同步清單')
-      expect(mockQueueCancelClass).toHaveBeenCalled()
+      const key = mockFetch.mock.calls[0]![1].headers['Idempotency-Key']
+      expect(key).toBeTruthy()
+      expect(mockQueueCancelClass).toHaveBeenCalledWith('class-1', 'reason', key)
     })
 
     it('should return error when both network and queue fail', async () => {
@@ -385,5 +391,16 @@ describe('useCoachClasses', () => {
       expect(result.success).toBe(false)
       expect(result.message).toBe('取消課程失敗')
     })
+  })
+
+  it('reports a server refusal and does not queue it for retry', async () => {
+    const refusal = { statusCode: 409, data: { success: false, error: '請先完成所有已確認預約的點名' } }
+    mockFetch.mockRejectedValue(refusal)
+    const { markAttendance, cancelClass } = useCoachClasses()
+
+    expect(await markAttendance('class-1', { attended: true })).toEqual({ success: false, message: refusal.data.error })
+    expect(await cancelClass('class-1', 'reason')).toEqual({ success: false, message: refusal.data.error })
+    expect(mockQueueMarkAttendance).not.toHaveBeenCalled()
+    expect(mockQueueCancelClass).not.toHaveBeenCalled()
   })
 })

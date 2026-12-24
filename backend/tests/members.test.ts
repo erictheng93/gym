@@ -14,13 +14,16 @@ import {
   TEST_JOB_TITLE_ID,
 } from './helpers.js';
 import { eq, sql } from 'drizzle-orm';
-import { bookings, db, users, members, memberCredentials, employees } from '../src/db/index.js';
+import { bookings, branches, db, users, members, memberCredentials, employees } from '../src/db/index.js';
+
+const SECOND_BRANCH_ID = '00000000-0000-4000-8000-0000000000c9';
 
 describe('Members API', () => {
   let authToken: string;
 
   beforeAll(async () => {
     await createTestFixtures();
+    await db.insert(branches).values({ id: SECOND_BRANCH_ID, name: 'Second Branch', code: 'TST002', tenantId: TEST_TENANT_ID }).onConflictDoNothing();
     authToken = await getAuthToken();
   });
 
@@ -39,7 +42,9 @@ describe('Members API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
+      const ids = data.data.map((member: { id: string }) => member.id);
+      expect(ids).toContain(TEST_MEMBER_ID);
+      expect(ids).not.toContain(TEST_MEMBER_B_ID);
       expect(data).toHaveProperty('pagination');
     });
 
@@ -65,12 +70,27 @@ describe('Members API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       // All returned members should belong to the specified branch
+      expect(data.data.map((member: { id: string }) => member.id)).toContain(TEST_MEMBER_ID);
       data.data.forEach((member: { branchId: string }) => {
         expect(member.branchId).toBe(TEST_BRANCH_ID);
       });
+      const empty = await authRequest(`/api/members?branchId=${SECOND_BRANCH_ID}`, { token: authToken });
+      expect((await empty.json()).data).toEqual([]);
     });
 
     it('should paginate results', async () => {
+      const [extra] = await db.insert(members).values({
+        fullName: 'Second Page', memberCode: 'PAGE-2', phone: '', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, joinDate: '2020-01-01',
+      }).returning({ id: members.id });
+      const page = async (n: number) => (await (await authRequest(`/api/members?page=${n}&limit=1`, { token: authToken })).json()).data;
+      try {
+        const [first, second] = [await page(1), await page(2)];
+        expect([first.length, second.length]).toEqual([1, 1]);
+        expect(second[0].id).not.toBe(first[0].id);
+      } finally {
+        await db.delete(members).where(eq(members.id, extra.id));
+      }
+
       const response = await authRequest('/api/members?page=1&limit=5', {
         method: 'GET',
         token: authToken,
@@ -198,7 +218,7 @@ describe('Members API', () => {
         token: authToken,
         body: JSON.stringify({
           // Missing fullName
-          phone: '0912345678',
+          branchId: TEST_BRANCH_ID,
         }),
       });
 
@@ -353,20 +373,24 @@ describe('Members API', () => {
     });
 
     it('should update member branch (transfer)', async () => {
-      // Transfer member to same branch (valid branchId for tenant)
-      const response = await authRequest(`/api/members/${TEST_MEMBER_ID}`, {
-        method: 'PATCH',
-        token: authToken,
-        body: JSON.stringify({
-          branchId: TEST_BRANCH_ID,
-        }),
-      });
+      try {
+        const response = await authRequest(`/api/members/${TEST_MEMBER_ID}`, {
+          method: 'PATCH',
+          token: authToken,
+          body: JSON.stringify({
+            branchId: SECOND_BRANCH_ID,
+          }),
+        });
 
-      expect(response.status).toBe(200);
+        expect(response.status).toBe(200);
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(data.data.branchId).toBe(TEST_BRANCH_ID);
+        const data = await response.json();
+        expect(data.success).toBe(true);
+        const [row] = await db.select({ branchId: members.branchId }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+        expect(row!.branchId).toBe(SECOND_BRANCH_ID);
+      } finally {
+        await db.update(members).set({ branchId: TEST_BRANCH_ID }).where(eq(members.id, TEST_MEMBER_ID));
+      }
     });
 
     it('should return 400 when transferring to invalid branch', async () => {
@@ -442,6 +466,9 @@ describe('Members API', () => {
       const data = await response.json();
       expect(data.success).toBe(true);
       expect(data.data.length).toBeGreaterThanOrEqual(1);
+      expect(data.data.every((m: { fullName: string; email: string | null }) => /test/i.test(`${m.fullName} ${m.email}`))).toBe(true);
+      const none = await authRequest('/api/members?search=no-such-member', { token: authToken });
+      expect((await none.json()).data).toEqual([]);
     });
 
     it('should filter by status', async () => {
@@ -454,21 +481,29 @@ describe('Members API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect(data.data.map((member: { id: string }) => member.id)).toContain(TEST_MEMBER_ID);
       data.data.forEach((member: { status: string }) => {
         expect(member.status).toBe('ACTIVE');
       });
+      const banned = await authRequest('/api/members?status=BANNED', { token: authToken });
+      expect((await banned.json()).data).toEqual([]);
     });
 
     it('should sort by fullName ascending', async () => {
+      const [extra] = await db.insert(members).values({
+        fullName: 'Aaron First', memberCode: 'SORT-1', phone: '', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, joinDate: '2020-01-01',
+      }).returning({ id: members.id });
       const response = await authRequest('/api/members?sortBy=fullName&sortOrder=asc', {
         method: 'GET',
         token: authToken,
       });
+      await db.delete(members).where(eq(members.id, extra.id));
 
       expect(response.status).toBe(200);
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect(data.data.length).toBeGreaterThan(1);
       // Verify sorted order
       for (let i = 1; i < data.data.length; i++) {
         expect(data.data[i].fullName.localeCompare(data.data[i - 1].fullName)).toBeGreaterThanOrEqual(0);

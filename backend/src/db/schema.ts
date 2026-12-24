@@ -104,6 +104,7 @@ export const tenants = pgTable('tenants', {
   email: varchar('email', { length: 255 }).notNull(),
   phone: varchar('phone', { length: 20 }),
   planType: varchar('plan_type', { length: 50 }).default('starter').$type<typeof TENANT_PLAN[number]>(),
+  // Unused: gyms have no size limits (decision 113). Kept so old values and audit records stay readable.
   maxBranches: integer('max_branches').default(1),
   maxMembers: integer('max_members').default(100),
   maxEmployees: integer('max_employees').default(10),

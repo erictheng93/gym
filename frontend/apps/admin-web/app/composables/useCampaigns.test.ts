@@ -82,6 +82,8 @@ describe('useCampaigns', () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('HTTP 500'))
 
       const { fetchCampaigns, campaigns, totalCount, isLoading } = useCampaigns()
+      campaigns.value = [makeCampaign()]
+      totalCount.value = 1
       await fetchCampaigns({}, true)
 
       expect(campaigns.value).toEqual([])

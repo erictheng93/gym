@@ -45,19 +45,31 @@ describe('Bookings API', () => {
   // =========================================================================
 
   describe('GET /api/bookings', () => {
-    it('should list bookings', async () => {
-      const response = await authRequest('/api/bookings', {
-        method: 'GET',
-        token: authToken,
-      });
+    it('lists only bookings held at this tenant', async () => {
+      const [session] = await db.insert(classSessions).values({
+        classId: TEST_CLASS_ID, branchId: TEST_BRANCH_B_ID, sessionDate: addDays(localToday(), 1),
+        startTime: '07:00', endTime: '08:00', maxCapacity: 5,
+      }).returning();
+      const [own, foreign] = await db.insert(bookings).values([
+        { sessionId: TEST_SESSION_ID, memberId: TEST_MEMBER_ID, bookingStatus: 'CONFIRMED' },
+        { sessionId: session.id, memberId: TEST_MEMBER_B_ID, bookingStatus: 'CONFIRMED' },
+      ]).returning();
 
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(Array.isArray(data.data)).toBe(true);
-      expect(data).toHaveProperty('meta');
-      expect(data.meta).toHaveProperty('total');
+      try {
+        const response = await authRequest('/api/bookings?limit=100', { method: 'GET', token: authToken });
+        expect(response.status).toBe(200);
+        const body = await response.json();
+        const ids = body.data.map((b: { id: string }) => b.id);
+        expect(ids).toContain(own.id);
+        expect(ids).not.toContain(foreign.id);
+        expect(body.meta.total).toBe(ids.length);
+        const probe = await authRequest(`/api/bookings?sessionId=${foreign.sessionId}`, { token: authToken });
+        expect((await probe.json()).data).toEqual([]);
+      } finally {
+        await db.delete(bookings).where(eq(bookings.sessionId, session.id));
+        await db.delete(bookings).where(eq(bookings.id, own.id));
+        await db.delete(classSessions).where(eq(classSessions.id, session.id));
+      }
     });
 
     it('should filter by memberId', async () => {
@@ -223,7 +235,7 @@ describe('Bookings API', () => {
           .select()
           .from(classSessions)
           .where(eq(classSessions.id, TEST_SESSION_ID));
-        expect(session.currentCount).toBeGreaterThanOrEqual(1);
+        expect(session).toMatchObject({ currentCount: 1, waitlistCount: 0 });
       } finally {
         if (createdBookingId) {
           await db.delete(bookings).where(eq(bookings.id, createdBookingId));
@@ -255,6 +267,8 @@ describe('Bookings API', () => {
         });
 
         expect(response.status).toBe(400);
+        expect((await response.json()).error).toBe('您已預約此課程');
+        expect(await db.select().from(bookings).where(eq(bookings.sessionId, TEST_SESSION_ID))).toHaveLength(1);
       } finally {
         await db.delete(bookings).where(eq(bookings.id, existing.id));
       }
@@ -542,6 +556,7 @@ describe('Bookings API', () => {
       });
 
       expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('無法預約過去的課程');
     });
   });
 
@@ -749,6 +764,9 @@ describe('Bookings API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0])
+        .toMatchObject({ bookingStatus: 'CANCELLED', cancelReason: 'Test cancellation' });
+      expect((await db.select().from(classSessions).where(eq(classSessions.id, futureSession.id)))[0].currentCount).toBe(0);
     });
 
     it('cancels ineligible waitlist entries, notifies their member once and promotes the next eligible booking', async () => {
@@ -892,6 +910,7 @@ describe('Bookings API', () => {
       });
 
       expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('此預約無法取消');
     });
   });
 
@@ -1060,7 +1079,7 @@ describe('Bookings API', () => {
       expect(response.status).toBe(400);
 
       const data = await response.json();
-      expect(data.success).toBe(false);
+      expect(data.error).toBe('只有已確認的預約才能簽到');
     });
 
     it('rejects a correction for a session outside the staff tenant branches', async () => {
@@ -1108,7 +1127,7 @@ describe('Bookings API', () => {
       expect(response.status).toBe(400);
 
       const data = await response.json();
-      expect(data.success).toBe(false);
+      expect(data.error).toContain('點名開放時間');
     });
 
     it('should reject attend with insufficient remaining counts', async () => {
@@ -1171,7 +1190,10 @@ describe('Bookings API', () => {
       expect(response.status).toBe(400);
 
       const data = await response.json();
-      expect(data.success).toBe(false);
+      expect(data.error).toBe('剩餘次數不足');
+      expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0])
+        .toMatchObject({ bookingStatus: 'CONFIRMED', countDeducted: false });
+      expect((await db.select().from(contracts).where(eq(contracts.id, zeroContract.id)))[0].remainingCounts).toBe(0);
     });
 
     it('should return 404 for non-existent booking', async () => {
@@ -1288,6 +1310,7 @@ describe('Bookings API', () => {
       const sessionId = await newSession(tomorrow());
       const response = await book(authToken, { sessionId, memberId: TEST_MEMBER_B_ID, override: { reason: '體驗課' } });
       expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('會員不存在或狀態無效');
       expect(await db.select().from(bookings).where(eq(bookings.sessionId, sessionId))).toHaveLength(0);
     });
 
@@ -1344,7 +1367,9 @@ describe('Bookings API', () => {
     it('still applies the duplicate-booking rule', async () => {
       const sessionId = await newSession(tomorrow());
       expect((await book(authToken, { sessionId, memberId: leadId, override: { reason: '體驗課' } })).status).toBe(201);
-      expect((await book(authToken, { sessionId, memberId: leadId, override: { reason: '體驗課' } })).status).toBe(400);
+      const again = await book(authToken, { sessionId, memberId: leadId, override: { reason: '體驗課' } });
+      expect(again.status).toBe(400);
+      expect((await again.json()).error).toBe('您已預約此課程');
     });
 
     it('appends an override booking after the last waitlist position even when the queue has gaps', async () => {

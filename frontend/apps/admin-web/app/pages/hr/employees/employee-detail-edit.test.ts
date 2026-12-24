@@ -271,6 +271,13 @@ describe('hr/employees/[employeeId]/index.vue', () => {
     mockGetEmployee.mockResolvedValue(employee)
   })
 
+  it('offers no delete button to a manager', async () => {
+    mockUser.value = { role: 'manager', employeeId: 'other-employee' }
+    const wrapper = await mountPage(EmployeeDetail)
+    expect(wrapper.text()).toContain('張三')
+    expect(wrapper.find('.page-header__actions .btn-danger').exists()).toBe(false)
+  })
+
   const confirmDelete = async (w: VueWrapper) => {
     await w.find('.page-header__actions .btn-danger').trigger('click')
     await w.find('[role="dialog"] .btn-solid-danger').trigger('click')

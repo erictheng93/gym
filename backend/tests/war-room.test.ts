@@ -96,7 +96,7 @@ beforeAll(async () => {
   await db.insert(jobTitles).values({
     id: MANAGER_TITLE, name: '店長', code: 'MANAGER', tenantId: W,
     permissionsConfig: {
-      members: { read: true, update: true }, contracts: { read: true }, payments: { read: true },
+      members: { read: true, create: true, update: true }, contracts: { read: true, create: true, update: true }, payments: { read: true },
       employees: { read: true }, hr: { read: true, update: true }, reports: { read: true }, checkin: { read: true },
     },
   });
@@ -504,8 +504,9 @@ it.each([
 ] as const)('protects same-tenant records from another branch manager at %s', async (path, changes) => {
   const before = await getJson(path);
   const headers = { Authorization: `Bearer ${managerToken}`, 'X-Branch-Id': W2, 'Content-Type': 'application/json' };
-  expect([403, 404]).toContain((await app.request(path, { headers })).status);
-  expect([403, 404]).toContain((await app.request(path, { method: 'PATCH', headers, body: JSON.stringify(changes) })).status);
+  // The manager holds the module permission, so only the branch rule can answer "not found"
+  expect((await app.request(path, { headers })).status).toBe(404);
+  expect((await app.request(path, { method: 'PATCH', headers, body: JSON.stringify(changes) })).status).toBe(404);
   expect(await getJson(path)).toEqual(before);
 });
 
@@ -515,7 +516,8 @@ it.each([
   ['POST', '/api/contracts', { branchId: W2, memberId: M1, planId: PLAN_TIME, totalAmount: 1000, startDate: today }],
 ] as const)('rejects a manager assigning another branch on %s %s', async (method, path, data) => {
   const headers = { Authorization: `Bearer ${managerToken}`, 'X-Branch-Id': W2, 'Content-Type': 'application/json' };
-  expect((await app.request(path, { method, headers, body: JSON.stringify(data) })).status).toBe(403);
+  const response = await app.request(path, { method, headers, body: JSON.stringify(data) });
+  expect([response.status, (await response.json()).error]).toEqual([403, '無法存取此分店']);
 });
 
 it('applies the manager branch to documents, reports, exports and contract history', async () => {
@@ -527,9 +529,11 @@ it('applies the manager branch to documents, reports, exports and contract histo
     for (const path of [
       `pdf/contracts/${C2}/pdf`, `pdf/invoices/${foreignPayment.id}/pdf`,
       `contract-logs/${log.id}`, `contract-logs/contract/${C2}`,
+    ]) expect((await request(path)).status, path).toBe(404);
+    for (const path of [
       `reports/revenue?branch_id=${W2}`, `reports/revenue/export?branchId=${W2}`,
       `contracts/export?branchId=${W2}`, `members/export?branchId=${W2}`,
-    ]) expect([403, 404], path).toContain((await request(path)).status);
+    ]) expect((await request(path)).status, path).toBe(403);
     for (const path of ['reports/contract-expiry', 'reports/contract-expiry/export', 'members/export', 'contracts/export']) {
       const response = await request(path);
       expect(response.status).toBe(200);

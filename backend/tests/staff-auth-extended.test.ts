@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
-import { hash } from '@node-rs/argon2';
+import { hash, verify } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, users } from '../src/db/index.js';
+import { db, jobTitles, users } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
   getAuthToken,
+  TEST_JOB_TITLE_ID,
   TEST_USER_ID,
   TEST_USER_PASSWORD,
 } from './helpers.js';
@@ -71,6 +72,11 @@ describe('Staff Auth - Extended', () => {
       await cleanupTestFixtures();
     });
 
+    const passwordIs = async (password: string) => {
+      const [{ passwordHash }] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, TEST_USER_ID));
+      return verify(passwordHash!, password);
+    };
+
     describe('POST /api/auth/change-password', () => {
       it('should reject wrong current password', async () => {
 
@@ -87,8 +93,8 @@ describe('Staff Auth - Extended', () => {
         });
 
         expect(res.status).toBe(401);
-        const data = await res.json();
-        expect(data.success).toBe(false);
+        expect(await res.json()).toEqual({ success: false, error: '目前密碼錯誤' });
+        expect(await passwordIs(TEST_USER_PASSWORD)).toBe(true);
       });
 
       it('should validate request body', async () => {
@@ -106,6 +112,8 @@ describe('Staff Auth - Extended', () => {
         });
 
         expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
+        expect(await passwordIs(TEST_USER_PASSWORD)).toBe(true);
       });
 
       it('should change password successfully', async () => {
@@ -125,6 +133,8 @@ describe('Staff Auth - Extended', () => {
           expect(res.status).toBe(200);
           const data = await res.json();
           expect(data.success).toBe(true);
+          expect(await passwordIs('BrandNew123!')).toBe(true);
+          expect(await passwordIs(TEST_USER_PASSWORD)).toBe(false);
         } finally {
           // Restore password for subsequent tests
           const passwordHash = await hash(TEST_USER_PASSWORD);
@@ -163,9 +173,9 @@ describe('Staff Auth - Extended', () => {
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
-        expect(data.data).toHaveProperty('employeeStatus');
-        expect(data.data).toHaveProperty('permissions');
         expect(data.data.employeeStatus).toBe('active');
+        const [title] = await db.select().from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+        expect(data.data.permissions).toEqual(title!.permissionsConfig);
       });
     });
   });

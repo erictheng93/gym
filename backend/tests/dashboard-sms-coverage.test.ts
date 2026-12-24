@@ -94,6 +94,11 @@ describe('GET /api/dashboard/sms-coverage', () => {
 
     const coverage = await coverageOf(adminToken);
     expect(coverage.branchesWithoutSms.map((b: { id: string }) => b.id)).toEqual([TEST_BRANCH_ID]);
+
+    // Full credentials but switched off
+    await db.update(branchNotificationConfig).set({ smsEnabled: false, mitakePassword: 'pass' })
+      .where(eq(branchNotificationConfig.branchId, TEST_BRANCH_ID));
+    expect((await coverageOf(adminToken)).branchesWithoutSms.map((b: { id: string }) => b.id)).toEqual([TEST_BRANCH_ID]);
   });
 
   it('is complete when every active branch has its own SMS account', async () => {

@@ -27,10 +27,9 @@ test.describe('Lessons List', () => {
     await expect(page.getByPlaceholder('搜尋教案標題...')).toBeVisible()
   })
 
-  test('should show plan items or empty state', async ({ page }) => {
-    await expect(
-      page.getByRole('button', { name: '刪除教案' }).first().or(page.getByText('尚未建立教案')),
-    ).toBeVisible()
+  // Seed: coach.chen owns lesson plans, one of them a template
+  test('should show the coach\'s seeded lesson plans', async ({ page }) => {
+    await expect(page.getByText('下肢力量基礎課')).toBeVisible()
   })
 
   test('should switch to templates view', async ({ page }) => {
@@ -39,9 +38,8 @@ test.describe('Lessons List', () => {
 
     await expect(templatesTab).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByRole('button', { name: '我的教案' })).toHaveAttribute('aria-pressed', 'false')
-    await expect(
-      page.getByRole('button', { name: '複製此範本' }).first().or(page.getByText('沒有可用的範本')),
-    ).toBeVisible()
+    await expect(page.getByText('上肢推拉模板')).toBeVisible()
+    await expect(page.getByRole('button', { name: '複製此範本' }).first()).toBeVisible()
   })
 })
 

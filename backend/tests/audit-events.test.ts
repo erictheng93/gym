@@ -6,10 +6,10 @@ import { hash } from '@node-rs/argon2';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import app from '../src/app.js';
-import { auditLogs, db, memberCredentials, users } from '../src/db/index.js';
+import { auditLogs, db, leads, memberCredentials, payments, salaryRecords, users } from '../src/db/index.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, getAuthToken, TEST_BRANCH_ID, TEST_TENANT_ID,
   TEST_MEMBER_ID, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD, TEST_COACH_EMPLOYEE_ID,
-  TEST_COACH_EMAIL, TEST_COACH_PASSWORD, TEST_STAFF_USER_ID, TEST_COACH_USER_ID } from './helpers.js';
+  TEST_COACH_EMAIL, TEST_COACH_PASSWORD, TEST_CONTRACT_ID, TEST_STAFF_USER_ID, TEST_COACH_USER_ID } from './helpers.js';
 import { memberJwtService } from '../src/services/member-jwt.js';
 
 const memberPassword = randomUUID();
@@ -19,8 +19,16 @@ beforeAll(async () => {
   memberPasswordHash = await hash(memberPassword);
   await db.insert(users).values({ id: TEST_STAFF_USER_ID, email: 'audit-reset@example.test', tenantId: TEST_TENANT_ID, role: 'staff' });
   await db.insert(memberCredentials).values({ memberId: TEST_MEMBER_ID, passwordHash: memberPasswordHash });
+  await db.insert(leads).values({ branchId: TEST_BRANCH_ID, fullName: 'export lead' });
+  await db.insert(payments).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, contractId: TEST_CONTRACT_ID, memberId: TEST_MEMBER_ID,
+    paymentMethod: 'CASH', amount: '1' });
+  await db.insert(salaryRecords).values({ employeeId: TEST_COACH_EMPLOYEE_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+    period: '2026-12', baseSalary: '1', netSalary: '1' });
 });
 afterAll(async () => {
+  await db.delete(leads).where(eq(leads.branchId, TEST_BRANCH_ID));
+  await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+  await db.delete(salaryRecords).where(eq(salaryRecords.tenantId, TEST_TENANT_ID));
   await db.delete(users).where(eq(users.id, TEST_STAFF_USER_ID));
   await db.delete(memberCredentials).where(eq(memberCredentials.memberId, TEST_MEMBER_ID));
   await cleanupCoachTestFixtures();
@@ -72,6 +80,7 @@ it.each(['members', 'contracts', 'payments', 'leads'])('records the actual %s ex
   });
   expect(res.status).toBe(200);
   const count = (await res.text()).trim().split(/\r?\n/).length - 1;
+  expect(count).toBeGreaterThan(0); // a zero would match a hard-coded count
   expect(await events(path, marker)).toMatchObject([{ action: 'export', resourceType: resource, userId: TEST_USER_ID,
     tenantId: TEST_TENANT_ID, metadata: { filters: { branchId: TEST_BRANCH_ID }, count } }]);
 });
@@ -135,7 +144,7 @@ it('records payroll export filters and actual row count', async () => {
   });
   expect(res.status).toBe(200);
   expect(await events(path, marker)).toMatchObject([{ action: 'export', resourceType: 'salary_records', branchId: TEST_BRANCH_ID,
-    metadata: { count: 0, filters: { period: '2026-12', branchId: TEST_BRANCH_ID } } }]);
+    metadata: { count: 1, filters: { period: '2026-12', branchId: TEST_BRANCH_ID } } }]);
 });
 
 it('records a staff password change and a member password reset without the passwords', async () => {

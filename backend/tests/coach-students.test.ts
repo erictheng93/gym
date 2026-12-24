@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
-import { db, members, coachMemberAssignments, coachNotes } from '../src/db/index.js';
+import { db, members, coachMemberAssignments, coachNotes, bookings } from '../src/db/index.js';
 import {
   TEST_EMPLOYEE_ID,
   createCoachIsolationFixtures,
@@ -16,6 +16,8 @@ import {
   TEST_BRANCH_ID,
   TEST_BRANCH_B_ID,
   TEST_EMPLOYEE_B_ID,
+  TEST_SESSION_ID,
+  TEST_BOOKING_ID,
 } from './helpers.js';
 import { localToday } from '../src/utils/report-dates.js';
 
@@ -31,9 +33,6 @@ import { localToday } from '../src/utils/report-dates.js';
 // =============================================================================
 
 const UNKNOWN_ID = '00000000-0000-4000-8000-ffffffffffff';
-// A second coach in the SAME tenant who has no assignments
-
-
 /**
  * Helper to make authenticated coach requests with X-Coach-Token and X-Tenant-Id.
  */
@@ -257,10 +256,18 @@ describe('Coach Students API', () => {
     });
 
     it('includes only class history with this coach', async () => {
-      const data = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`)).json();
+      // A booking of the same student in a class another coach instructs must stay out
+      const [elsewhere] = await db.insert(bookings).values({ sessionId: TEST_SESSION_ID, memberId: TEST_MEMBER_ID,
+        bookingStatus: 'CONFIRMED' }).returning();
+      let data;
+      try {
+        data = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`)).json();
+      } finally {
+        await db.delete(bookings).where(eq(bookings.id, elsewhere.id));
+      }
 
       // Fixture: one booking for the member on this coach's session
-      expect(data.data.class_history).toHaveLength(1);
+      expect(data.data.class_history.map((h: { id: string }) => h.id)).toEqual([TEST_BOOKING_ID]);
       expect(data.data.class_history[0].status).toBe('CONFIRMED');
       // NOTE: API returns this EXTRACT() result as a numeric string (e.g. "60.0000000000000000")
       expect(Number(data.data.class_history[0].duration_minutes)).toBe(60);

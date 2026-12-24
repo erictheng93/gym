@@ -71,27 +71,38 @@ describe('Employees API', () => {
     });
 
     it('should filter by branchId', async () => {
-      const response = await authRequest(`/api/employees?branchId=${TEST_BRANCH_ID}`, {
-        method: 'GET',
-        token: authToken,
-      });
-
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      data.data.forEach((emp: { branchId: string }) => {
-        expect(emp.branchId).toBe(TEST_BRANCH_ID);
-      });
+      const [other] = await db.insert(branches).values({ name: 'Filter Branch', code: 'FLT', tenantId: TEST_TENANT_ID }).returning();
+      invalidateTenantBranchesCache(TEST_TENANT_ID);
+      try {
+        const elsewhere = await createEmployee({ branchId: other.id });
+        const list = async (branchId: string) => {
+          const response = await authRequest(`/api/employees?branchId=${branchId}`, { method: 'GET', token: authToken });
+          expect(response.status).toBe(200);
+          return (await response.json()).data.map((e: { id: string }) => e.id);
+        };
+        expect(await list(other.id)).toEqual([elsewhere]);
+        const home = await list(TEST_BRANCH_ID);
+        expect(home).toContain(TEST_EMPLOYEE_ID);
+        expect(home).not.toContain(elsewhere);
+        expect(await list(TEST_BRANCH_B_ID)).toEqual([]);
+        await db.delete(employees).where(eq(employees.id, elsewhere));
+      } finally {
+        await db.delete(branches).where(eq(branches.id, other.id));
+        invalidateTenantBranchesCache(TEST_TENANT_ID);
+      }
     });
   });
 
   describe('GET /api/employees filters', () => {
     it('should filter by status', async () => {
+      const resigned = await createEmployee();
+      expect((await authRequest(`/api/employees/${resigned}`, { method: 'DELETE', token: authToken })).status).toBe(200);
+
       const response = await authRequest('/api/employees?status=RESIGNED', { method: 'GET', token: authToken });
       expect(response.status).toBe(200);
       const data = await response.json();
       data.data.forEach((emp: { status: string }) => expect(emp.status).toBe('RESIGNED'));
+      expect(data.data.map((e: { id: string }) => e.id)).toContain(resigned);
       expect(data.data.map((e: { id: string }) => e.id)).not.toContain(TEST_EMPLOYEE_ID);
     });
 

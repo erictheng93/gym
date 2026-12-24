@@ -162,22 +162,36 @@ it('applies all filters to visible changes, using Taipei calendar days', async (
   const id = await operation([{ resourceId, action: 'delete', createdAt: new Date('2026-12-09T16:00:00Z') }]);
   const filters = '&from=2026-12-10&to=2026-12-10&actorType=staff&action=delete&branchId=' + branchId + '&resourceId=' + resourceId;
   expect((await (await page(admin, filters)).json()).data).toMatchObject([{ operationId: id }]);
-  expect((await (await page(admin, filters.replace('to=2026-12-10', 'to=2026-12-09'))).json()).data).toEqual([]);
+  // Each filter on its own excludes the row.
+  for (const [match, miss] of [['to=2026-12-10', 'to=2026-12-09'], ['from=2026-12-10', 'from=2026-12-11'], ['actorType=staff', 'actorType=member'],
+    ['action=delete', 'action=create'], [branchId, randomUUID()], [resourceId, randomUUID()]] as const) {
+    const res = await page(admin, filters.replace(match, miss));
+    expect([miss, (await res.json()).data ?? []]).toEqual([miss, []]);
+  }
 });
 
 it('redacts historical snapshots and rejects mixed-tenant or gateway operations', async () => {
   const id = await operation([{ newValues: { id_number: 'private', full_name: 'Test' }, oldValues: { id_number: 'former' } }]);
   const body = await (await detail(admin, id)).json();
   expect(body.changes).toMatchObject([{ newValues: { full_name: 'Test' }, oldValues: {}, redacted: ['id_number'] }]);
-  expect(body.revert.revertible).toBe(false);
+  expect(body.revert).toMatchObject({ revertible: false, reason: '缺少還原所需的原始值' });
   const mixed = await operation([{}, { tenantId: TEST_TENANT_B_ID }]);
-  expect((await (await detail(admin, mixed)).json()).revert.revertible).toBe(false);
-  const gateway = await operation([{
-    resourceType: 'payments', action: 'create', requestMethod: 'POST', requestPath: '/api/payments',
-    newValues: { type: 'INCOME', receipt_no: 'gateway-receipt' }
-  }]);
-  expect((await revert(admin, gateway)).status).toBe(400);
-  expect((await (await detail(admin, gateway)).json()).revert.revertible).toBe(false);
+  expect((await (await detail(admin, mixed)).json()).revert).toMatchObject({ revertible: false, reason: '含有其他分店或受限資料的變更' });
+  const [receipt] = await db.insert(payments).values({ tenantId, branchId, contractId: TEST_CONTRACT_ID, memberId: TEST_MEMBER_ID,
+    paymentMethod: 'CASH', amount: '1', receiptNo: 'gateway-receipt' }).returning({ id: payments.id });
+  try {
+    const gateway = await operation([{
+      resourceType: 'payments', resourceId: receipt.id, action: 'create', requestMethod: 'POST', requestPath: '/api/payments',
+      newValues: { type: 'INCOME', contract_id: TEST_CONTRACT_ID, receipt_no: 'gateway-receipt' }
+    }]);
+    const reason = '已開立收據的收款無法作廢，請改辦退款';
+    const response = await revert(admin, gateway);
+    expect([response.status, (await response.json()).error]).toEqual([400, reason]);
+    expect((await (await detail(admin, gateway)).json()).revert).toMatchObject({ revertible: false, reason });
+    expect((await db.select().from(payments).where(eq(payments.id, receipt.id)))[0].status).toBe('COMPLETED');
+  } finally {
+    await db.delete(payments).where(eq(payments.id, receipt.id));
+  }
 });
 
 it('requires manual handling when the contract already has a completed refund', async () => {
@@ -247,7 +261,7 @@ it('refuses a suspended gym and a deactivated admin', async () => {
   }
   await db.update(users).set({ isActive: false }).where(eq(users.id, u.id));
   await invalidateAuthChecks();
-  expect([401, 403]).toContain((await page(token)).status);
+  expect((await page(token)).status).toBe(403);
 });
 
 it('names the subject of a change and finds an employee as staff or coach', async () => {
@@ -305,19 +319,19 @@ it('keeps a gym admin from undoing what the platform set', async () => {
   const { token } = (await createStaffSession(root))!;
   const [before] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
   try {
-    const changed = await authRequest('/api/admin/tenants/' + tenantId, { token, method: 'PATCH', body: JSON.stringify({ max_members: 7 }) });
+    const changed = await authRequest('/api/admin/tenants/' + tenantId, { token, method: 'PATCH', body: JSON.stringify({ billing_cycle: 'yearly' }) });
     expect(changed.status).toBe(200);
     const [log] = await db.select().from(auditLogs).where(eq(auditLogs.userId, root.id)).orderBy(desc(auditLogs.createdAt)).limit(1);
     const reason = '平台管理員的操作無法由場館還原';
     expect((await (await detail(admin, log.operationId!)).json()).revert).toMatchObject({ revertible: false, reason });
     const response = await revert(admin, log.operationId!);
     expect([response.status, (await response.json()).error]).toEqual([400, reason]);
-    expect((await db.select().from(tenants).where(eq(tenants.id, tenantId)))[0].maxMembers).toBe(7);
+    expect((await db.select().from(tenants).where(eq(tenants.id, tenantId)))[0].billingCycle).toBe('yearly');
     // A change made straight in the database is not the gym's to undo either.
-    const direct = await operation([{ resourceType: 'tenants', resourceId: tenantId, branchId: null, oldValues: { max_members: 100 }, newValues: { max_members: 7 } }]);
+    const direct = await operation([{ resourceType: 'tenants', resourceId: tenantId, branchId: null, oldValues: { billing_cycle: 'monthly' }, newValues: { billing_cycle: 'yearly' } }]);
     expect((await (await revert(admin, direct)).json()).error).toBe(reason);
   } finally {
-    await db.update(tenants).set({ maxMembers: before.maxMembers }).where(eq(tenants.id, tenantId));
+    await db.update(tenants).set({ billingCycle: before.billingCycle }).where(eq(tenants.id, tenantId));
     await db.delete(users).where(eq(users.id, root.id));
   }
 });

@@ -183,15 +183,20 @@ describe('Member Goals Routes', () => {
 
     it('should support status filter', async () => {
       const goalId = await createIsolatedGoal('Status filter isolated');
+      const achievedId = await createIsolatedGoal('Status filter achieved');
+      await db.update(memberGoals).set({ status: 'ACHIEVED' }).where(eq(memberGoals.id, achievedId));
       try {
         const res = await memberRequest('/api/member/goals?status=IN_PROGRESS');
 
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
-        expect(data.data.goals.length).toBeGreaterThanOrEqual(1);
+        const ids = data.data.goals.map((g: { id: string }) => g.id);
+        expect(ids).toContain(goalId);
+        expect(ids).not.toContain(achievedId);
       } finally {
         await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
+        await db.delete(memberGoals).where(eq(memberGoals.id, achievedId));
       }
     });
   });
@@ -244,6 +249,8 @@ describe('Member Goals Routes', () => {
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
+        const [row] = await db.select().from(memberGoals).where(eq(memberGoals.id, goalId));
+        expect(row).toMatchObject({ currentValue: { value: 75, unit: 'kg' }, notes: 'Updated goal progress' });
       } finally {
         await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
       }
@@ -297,6 +304,7 @@ describe('Member Goals Routes', () => {
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.success).toBe(true);
+        expect(await db.select().from(memberGoals).where(eq(memberGoals.id, goalId))).toEqual([]);
       } finally {
         await db.delete(memberGoals).where(eq(memberGoals.id, goalId));
       }

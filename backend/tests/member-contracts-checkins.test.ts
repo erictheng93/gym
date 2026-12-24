@@ -93,9 +93,7 @@ describe('member contracts + check-in history/detail', () => {
       expect(data.contracts).toHaveLength(1);
       const c = data.contracts[0];
       expect(c).toMatchObject({ id: TEST_CONTRACT_ID, contractNo: 'C000001', availableCounts: null, status: 'ACTIVE', paymentStatus: 'PAID' });
-      expect(typeof c.planName).toBe('string');
-      expect(['TIME_BASED', 'COUNT_BASED']).toContain(c.planType);
-      expect(typeof c.totalAmount).toBe('number');
+      expect(c).toMatchObject({ planName: 'Test Monthly Plan', planType: 'TIME_BASED', totalAmount: 1000, paidAmount: 1000 });
       for (const key of ['notes', 'tenantId', 'branchId', 'memberId', 'createdBy']) {
         expect(c).not.toHaveProperty(key);
       }
@@ -142,8 +140,10 @@ describe('member contracts + check-in history/detail', () => {
     });
 
     it('has no member self-service pause/resume routes', async () => {
-      const pause = await memberAuthRequest(`/api/member/contracts/${TEST_CONTRACT_ID}/pause`, { method: 'POST', body: '{}' });
-      expect(pause.status).toBe(404);
+      for (const action of ['pause', 'resume']) {
+        const res = await memberAuthRequest(`/api/member/contracts/${TEST_CONTRACT_ID}/${action}`, { method: 'POST', body: '{}' });
+        expect(res.status, action).toBe(404);
+      }
     });
   });
 

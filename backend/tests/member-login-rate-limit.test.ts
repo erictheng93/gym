@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import app from '../src/app.js';
 
-// Member login / password-reset limiters key on the client address. A rotating
+// Staff login, member login / password-reset limiters key on the client address. A rotating
 // X-Forwarded-For must not give the same client a fresh budget unless a trusted
 // proxy (TRUST_PROXY) appended it. Under NODE_ENV=test the budget is 100.
 const BUDGET = 100;
@@ -23,7 +23,7 @@ async function exhaust(path: string, peer: string, xff: (i: number) => string) {
   }
 }
 
-describe.each(['/api/member/auth/login', '/api/member/auth/forgot-password'])('%s rate limit', (path) => {
+describe.each(['/api/auth/login', '/api/member/auth/login', '/api/member/auth/forgot-password'])('%s rate limit', (path) => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

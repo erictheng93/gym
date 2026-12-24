@@ -28,9 +28,6 @@ const router = useRouter()
 const { createMember } = useMembers()
 const { branches, fetchBranches } = useBranches()
 
-// 租戶配額管理
-const { canCreate, fetchTenantInfo, fetchTenantQuota, isQuotaNearLimit, getQuotaUsagePercent } = useTenant()
-
 // Form state with Zod validation
 const initialData: CreateMemberInput = {
   full_name: '',
@@ -71,11 +68,7 @@ const genderValue = computed({
 
 // Initial load
 onMounted(async () => {
-  await Promise.all([
-    fetchBranches(),
-    fetchTenantInfo(),
-    fetchTenantQuota()
-  ])
+  await fetchBranches()
 
   const firstBranch = branches.value[0]
   if (firstBranch && !form.branch_id) {
@@ -87,13 +80,6 @@ onMounted(async () => {
 // Form submission
 const handleSubmit = async () => {
   clearErrors()
-
-  // 檢查配額
-  if (!canCreate('members')) {
-    useToast().error('會員配額已達上限，無法新增會員')
-    setError('submit', '會員配額已達上限，請聯繫管理員升級套餐')
-    return
-  }
 
   // 使用 Zod schema 驗證
   if (!validate()) return
@@ -135,11 +121,6 @@ const handleSubmit = async () => {
         <p class="page-header__subtitle">{{ PAGES.MEMBERS.FILL_BASIC_INFO }}</p>
       </div>
     </header>
-
-    <!-- 配額警告 -->
-    <div v-if="isQuotaNearLimit('members')" class="alert alert--warning rise quota-alert" role="status">
-      <span>會員配額使用率已達 {{ getQuotaUsagePercent('members') }}%，即將達到上限</span>
-    </div>
 
     <!-- Form -->
     <form class="card card--flush rise" style="--i: 2" @submit.prevent="handleSubmit">
@@ -265,7 +246,6 @@ const handleSubmit = async () => {
 .page--narrow { max-width: 880px; }
 .back { display: inline-flex; align-items: center; gap: 2px; margin: 0 0 6px -6px; padding: 4px 10px 4px 4px; border: 0; background: transparent; border-radius: var(--radius-full); color: var(--color-accent); font-size: 14px; font-weight: 500; cursor: pointer; }
 .back:hover { background: var(--color-accent-light); }
-.quota-alert { margin-bottom: 16px; }
 .submit-error { margin: 0 var(--space-lg) var(--space-md); }
 .btn-spinner { animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

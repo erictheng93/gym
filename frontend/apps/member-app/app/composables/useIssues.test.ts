@@ -161,27 +161,6 @@ describe('useIssues', () => {
       expect(i.issues.value).toEqual([])
     })
 
-    it('should expose all required methods', () => {
-      const i = useIssues()
-
-      expect(typeof i.fetchIssues).toBe('function')
-      expect(typeof i.getIssue).toBe('function')
-      expect(typeof i.createIssue).toBe('function')
-      expect(typeof i.updateIssue).toBe('function')
-      expect(typeof i.getStatusLabel).toBe('function')
-      expect(typeof i.getStatusColor).toBe('function')
-      expect(typeof i.getTypeLabel).toBe('function')
-      expect(typeof i.getTypeIcon).toBe('function')
-      expect(typeof i.canEdit).toBe('function')
-      expect(typeof i.formatDate).toBe('function')
-    })
-
-    it('should expose computed properties', () => {
-      const i = useIssues()
-
-      expect(i.pendingIssues).toBeDefined()
-      expect(i.resolvedIssues).toBeDefined()
-    })
   })
 
   describe('fetchIssues', () => {
@@ -330,7 +309,7 @@ describe('useIssues', () => {
     })
 
     it('should fetch a single issue', async () => {
-      mockFetch.mockResolvedValueOnce({ success: true, data: mockIssueSubmitted })
+      mockFetch.mockResolvedValueOnce({ success: true, data: { issue: mockIssueSubmitted } })
 
       const { getIssue } = useIssues()
       const result = await getIssue('issue-1')
@@ -379,7 +358,7 @@ describe('useIssues', () => {
       mockFetch.mockResolvedValueOnce({
         success: true,
         message: 'Created',
-        data: mockIssueSubmitted,
+        data: { issue: mockIssueSubmitted },
       })
 
       const { createIssue, issues } = useIssues()
@@ -387,7 +366,6 @@ describe('useIssues', () => {
         type: 'EQUIPMENT',
         title: '跑步機故障',
         content: '3號跑步機無法啟動',
-        attachments: [{ id: 'file-1', filename: 'photo.jpg' }],
       })
 
       expect(result.success).toBe(true)
@@ -430,7 +408,7 @@ describe('useIssues', () => {
     })
 
     it('should handle create error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Server error'))
+      mockFetch.mockRejectedValueOnce({ statusCode: 400, data: { success: false, error: '問題已在處理中，無法修改' } })
 
       const { createIssue } = useIssues()
       const result = await createIssue({
@@ -439,8 +417,7 @@ describe('useIssues', () => {
         content: 'Test',
       })
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: '問題已在處理中，無法修改' })
     })
   })
 
@@ -459,7 +436,7 @@ describe('useIssues', () => {
       mockFetch.mockResolvedValueOnce({
         success: true,
         message: 'Updated',
-        data: updatedIssue,
+        data: { issue: updatedIssue },
       })
 
       stateStore.set('member_issues', { value: [mockIssueSubmitted] })
@@ -496,13 +473,12 @@ describe('useIssues', () => {
     })
 
     it('should handle update error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('Update failed'))
+      mockFetch.mockRejectedValueOnce({ statusCode: 400, data: { success: false, error: '問題已在處理中，無法修改' } })
 
       const { updateIssue } = useIssues()
       const result = await updateIssue('issue-1', { title: 'Updated' })
 
-      expect(result.success).toBe(false)
-      expect(result.message).toBeTruthy()
+      expect(result).toEqual({ success: false, message: '問題已在處理中，無法修改' })
     })
   })
 
@@ -575,10 +551,8 @@ describe('useIssues', () => {
   describe('formatDate', () => {
     it('should format date in zh-TW locale with time', () => {
       const { formatDate } = useIssues()
-      const result = formatDate('2024-01-15T10:00:00Z')
-
-      expect(result).toBeTruthy()
-      expect(typeof result).toBe('string')
+      expect(formatDate('2024-01-15T10:00:00Z')).toMatch(/^2024年1月15日.*\d{2}:00$/)
+      expect(formatDate('not-a-date')).toBe('—')
     })
   })
 

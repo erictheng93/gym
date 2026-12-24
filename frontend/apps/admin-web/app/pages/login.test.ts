@@ -91,22 +91,24 @@ describe('login.vue', () => {
       expect(mockNavigateTo).not.toHaveBeenCalled()
     })
 
-    it('defaults to the light theme via useTheme', async () => {
+    it('follows the system theme when nothing is saved', async () => {
+      vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList)
       mountLogin()
       await flushPromises()
-      expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+      vi.mocked(window.matchMedia).mockRestore()
     })
 
-    it('applies a saved light theme, and the toggle persists the choice via useTheme', async () => {
-      localStorage.setItem(STORAGE_KEYS.THEME, 'light')
+    it('applies a saved theme, and the toggle persists the choice via useTheme', async () => {
+      localStorage.setItem(STORAGE_KEYS.THEME, 'dark')
       const wrapper = mountLogin()
       await flushPromises()
-      expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
 
       await wrapper.find('.theme-toggle').trigger('click')
       await flushPromises()
-      expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
-      expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe('dark')
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+      expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe('light')
     })
 
     it('mounts cleanly when localStorage throws SecurityError', async () => {

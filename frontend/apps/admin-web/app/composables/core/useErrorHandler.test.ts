@@ -358,14 +358,6 @@ describe('useErrorHandler', () => {
   })
 
   describe('createErrorBoundary - 錯誤邊界創建', () => {
-    it('應該創建帶有 catch 方法的邊界', () => {
-      const { createErrorBoundary } = useErrorHandler()
-      const boundary = createErrorBoundary('TestBoundary')
-
-      expect(boundary.catch).toBeInstanceOf(Function)
-      expect(boundary.catchSilent).toBeInstanceOf(Function)
-    })
-
     it('catch 應該處理錯誤並顯示 Toast', () => {
       const { createErrorBoundary } = useErrorHandler()
       const boundary = createErrorBoundary('TestBoundary')

@@ -3,25 +3,6 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Mock ../utils/apiHelpers module
-vi.mock('../utils/apiHelpers', () => ({
-  extractErrorMessage: (error: unknown, fallback: string) => {
-    if (!error) return fallback
-    if (error instanceof Error) {
-      return error.message || fallback
-    }
-    if (typeof error === 'object' && error !== null) {
-      const err = error as Record<string, unknown>
-      if ('data' in err && typeof err.data === 'object' && err.data !== null) {
-        const data = err.data as Record<string, unknown>
-        if ('message' in data) return String(data.message)
-      }
-      if ('message' in err) return String(err.message)
-    }
-    return fallback
-  },
-}))
-
 // Create mock state and cookie storage
 const stateStore = new Map<string, { value: unknown }>()
 const cookieStore = new Map<string, { value: string | null | undefined }>()
@@ -67,6 +48,7 @@ vi.stubGlobal('reloadNuxtApp', mockReloadNuxtApp)
 
 // Mock useAuthTokens
 vi.stubGlobal('useAuthTokens', () => ({
+  refreshToken: { get value() { return cookieStore.get('member_refresh_token')?.value } },
   setTokens: mockSetTokens,
   clearTokens: mockClearTokens,
   getAuthHeader: () => {
@@ -215,7 +197,8 @@ describe('useAuthMethods', () => {
 
     it('should handle send OTP error', async () => {
       mockFetch.mockRejectedValueOnce({
-        data: { message: '發送太頻繁，請稍後再試' },
+        statusCode: 429,
+        data: { success: false, error: '發送太頻繁，請稍後再試' },
       })
 
       const { sendOtp } = useAuthMethods()
@@ -301,6 +284,7 @@ describe('useAuthMethods', () => {
       const result = await loginWithOtp('0912345678', '123456')
 
       expect(result.success).toBe(true)
+      expect(mockSetTokens).toHaveBeenCalledWith('token', 'refresh')
     })
   })
 
@@ -333,9 +317,9 @@ describe('useAuthMethods', () => {
     })
 
     it('should handle invalid credentials', async () => {
-      mockFetch.mockResolvedValueOnce({
-        success: false,
-        message: '帳號或密碼錯誤',
+      mockFetch.mockRejectedValueOnce({
+        statusCode: 401,
+        data: { success: false, error: '帳號或密碼錯誤' },
       })
 
       const { login } = useAuthMethods()
@@ -343,6 +327,8 @@ describe('useAuthMethods', () => {
 
       expect(result.success).toBe(false)
       expect(result.message).toBe('帳號或密碼錯誤')
+      expect(mockSetTokens).not.toHaveBeenCalled()
+      expect(mockFetchMember).not.toHaveBeenCalled()
     })
 
     it('shows the account lockout message from a rejected login request', async () => {
@@ -358,7 +344,8 @@ describe('useAuthMethods', () => {
 
     it('should handle login network error', async () => {
       mockFetch.mockRejectedValueOnce({
-        data: { message: '伺服器錯誤' },
+        statusCode: 400,
+        data: { success: false, error: '伺服器錯誤' },
       })
 
       const { login } = useAuthMethods()
@@ -431,7 +418,8 @@ describe('useAuthMethods', () => {
 
     it('should handle invalid reset token', async () => {
       mockFetch.mockRejectedValueOnce({
-        data: { message: '重設連結已過期' },
+        statusCode: 400,
+        data: { success: false, error: '重設連結已過期' },
       })
 
       const { resetPassword } = useAuthMethods()
@@ -449,6 +437,7 @@ describe('useAuthMethods', () => {
       mockFetch.mockResolvedValueOnce({
         success: true,
         message: '密碼已變更',
+        data: { accessToken: 'rotated-access', refreshToken: 'rotated-refresh' },
       })
 
       const { changePassword } = useAuthMethods()
@@ -467,6 +456,9 @@ describe('useAuthMethods', () => {
         }
       )
       expect(result.success).toBe(true)
+      // the backend revokes the old tokens, so the new pair must be stored or the member is signed out
+      expect(cookieStore.get('member_access_token')?.value).toBe('rotated-access')
+      expect(cookieStore.get('member_refresh_token')?.value).toBe('rotated-refresh')
     })
 
     it('should fail when not authenticated', async () => {
@@ -482,7 +474,8 @@ describe('useAuthMethods', () => {
       cookieStore.set('member_access_token', { value: 'valid-token' })
 
       mockFetch.mockRejectedValueOnce({
-        data: { message: '目前密碼錯誤' },
+        statusCode: 400,
+        data: { success: false, error: '目前密碼錯誤' },
       })
 
       const { changePassword } = useAuthMethods()
@@ -611,15 +604,36 @@ describe('useAuthMethods', () => {
 
   describe('logout', () => {
     it('should clear tokens, session, and reload to login', async () => {
+      cookieStore.set('member_access_token', { value: 'valid-token' })
+      cookieStore.set('member_refresh_token', { value: 'valid-refresh' })
       const { logout } = useAuthMethods()
       await logout()
 
+      // the server session is revoked with the tokens, before they are cleared
+      expect(mockFetch).toHaveBeenCalledWith('http://localhost:8056/api/member/auth/logout', {
+        method: 'POST',
+        timeout: 5000,
+        headers: { 'X-Member-Token': 'valid-token' },
+        body: { refreshToken: 'valid-refresh' },
+      })
+      expect(cookieStore.get('member_access_token')?.value).toBeNull()
       expect(mockClearTokens).toHaveBeenCalled()
       // offline data must be flushed/wiped while the member's token is still set
       expect(mockResetForLogout.mock.invocationCallOrder[0]).toBeLessThan(mockClearTokens.mock.invocationCallOrder[0]!)
       expect(mockClearSession).toHaveBeenCalled()
       expect(mockReloadNuxtApp).toHaveBeenCalledWith({ path: '/login', force: true })
       expect(mockClearTokens.mock.invocationCallOrder[0]).toBeLessThan(mockReloadNuxtApp.mock.invocationCallOrder[0]!)
+    })
+  })
+
+  describe('completeOAuthLogin', () => {
+    it('stores the callback tokens and loads the member with the new access token', async () => {
+      const result = await useAuthMethods().completeOAuthLogin('oauth-access', 'oauth-refresh')
+
+      expect(result).toEqual({ success: true })
+      expect(cookieStore.get('member_access_token')?.value).toBe('oauth-access')
+      expect(cookieStore.get('member_refresh_token')?.value).toBe('oauth-refresh')
+      expect(mockFetchMember).toHaveBeenCalledWith('oauth-access')
     })
   })
 

@@ -17,6 +17,7 @@ import {
   TEST_TENANT_B_ID,
   TEST_MEMBER_B_ID,
   TEST_CONTRACT_B_ID,
+  TEST_BRANCH_B_ID,
 } from './helpers.js';
 import { localToday } from '../src/utils/report-dates.js';
 
@@ -207,6 +208,7 @@ describe('Coupons API', () => {
       ['not yet valid', { validFrom: day(1), validUntil: day(10) }],
       ['below the minimum purchase', { minPurchase: '5000' }],
       ['not applicable to the contract plan', { applicablePlans: [TEST_COUNT_PLAN_ID] }],
+      ['limited to another branch', { branchId: TEST_BRANCH_B_ID }],
     ])('rejects a coupon that is %s', async (_label, overrides) => {
       await resetCoupon(overrides as CouponOverrides);
       const res = await use({ memberId: TEST_MEMBER_ID, contractId: DRAFT_ID });
@@ -255,6 +257,16 @@ describe('Coupons API', () => {
       expect(res.status).toBe(404);
       const rows = await db.select().from(couponUsages).where(eq(couponUsages.couponId, COUPON_B_ID));
       expect(rows).toHaveLength(0);
+    });
+
+    it("does not let another tenant's coupon be read, checked, changed or deleted", async () => {
+      const stored = async () => (await db.select().from(coupons).where(eq(coupons.id, COUPON_B_ID)))[0];
+      const before = await stored();
+      expect((await send(`/api/coupons/${COUPON_B_ID}`, 'GET')).status).toBe(404);
+      expect((await send(`/api/coupons/${COUPON_B_ID}`, 'PATCH', { name: 'Hijacked' })).status).toBe(404);
+      expect((await send(`/api/coupons/${COUPON_B_ID}`, 'DELETE')).status).toBe(404);
+      expect((await send('/api/coupons/validate', 'POST', { code: 'BONLY', amount: 500 })).status).toBe(400);
+      expect(await stored()).toEqual(before);
     });
 
     it('requires memberId and contractId', async () => {

@@ -38,10 +38,10 @@ afterAll(async () => {
 });
 
 it.each([
-  ['members', 'ids=' + TEST_MEMBER_ID],
-  ['contracts', 'ids=' + TEST_CONTRACT_ID],
-  ['payments', 'endDate=2026-01-01'],
-])('rejects oversized %s exports and allows exactly the limit after filtering', async (resource, filter) => {
+  ['members', 'ids=' + TEST_MEMBER_ID, ['M000001', 'Test Member']],
+  ['contracts', 'ids=' + TEST_CONTRACT_ID, ['C000001', 'Test Member', 'Test Monthly Plan', '有效', '1000']],
+  ['payments', 'endDate=2026-01-01', ['Test Member', 'M000001', '500', '現金', '2026-01-01', '收入']],
+])('rejects oversized %s exports and allows exactly the limit after filtering', async (resource, filter, cells) => {
   const path = '/api/' + resource + '/export?branchId=' + TEST_BRANCH_ID;
   for (const format of ['csv', 'xlsx']) {
     const res = await authRequest(path + '&format=' + format, { token });
@@ -50,5 +50,7 @@ it.each([
   }
   const filtered = await authRequest(path + '&' + filter, { token });
   expect(filtered.status).toBe(200);
-  expect((await filtered.text()).trim().split(/\r?\n/)).toHaveLength(2);
+  const lines = (await filtered.text()).trim().split(/\r?\n/);
+  expect(lines).toHaveLength(2);
+  expect(lines[1]!.split(',')).toEqual(expect.arrayContaining(cells));
 });

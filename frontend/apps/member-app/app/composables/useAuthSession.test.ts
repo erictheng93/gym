@@ -210,6 +210,7 @@ describe('useAuthSession', () => {
 
       expect(result).toBe(false)
       expect(member.value).toBeNull()
+      expect(mockFetch).not.toHaveBeenCalled()
     })
 
     // Shape of GET /api/member/me (backend/src/routes/member-profile.ts)
@@ -308,6 +309,12 @@ describe('useAuthSession', () => {
       mockFetch.mockRejectedValueOnce(new TypeError('offline'))
       expect(await fetchMember()).toBe(true)
       expect(member.value).toMatchObject({ id: 'member-1' })
+      // another member signing in on this device must not get member-1's cached profile
+      cookieStore.set('member_access_token', { value: `header.${btoa(JSON.stringify({ sub: 'member-2', exp: Date.now() / 1000 + 3600 }))}.sig` })
+      mockFetch.mockRejectedValueOnce(new TypeError('offline'))
+      expect(await fetchMember()).toBe(false)
+      expect(member.value).toBeNull()
+      cookieStore.set('member_access_token', { value: token })
       mockFetch.mockRejectedValueOnce({ status: 401 })
       expect(await fetchMember()).toBe(false)
       expect(cached.has('member:profile:member-1:0')).toBe(false)

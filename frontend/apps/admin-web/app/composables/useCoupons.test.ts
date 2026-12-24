@@ -275,7 +275,7 @@ describe('useCoupons', () => {
       expect(endpoint).toBe('/coupons/d-1/use')
       expect(options).toEqual({ method: 'POST', body: { memberId: 'm-1', contractId: 'c-1' } })
       expect(options.body).not.toHaveProperty('discountAmount')
-      expect(mockInvalidateCache).toHaveBeenCalled()
+      expect(mockInvalidateCache).toHaveBeenCalledWith(['contracts'])
     })
 
     it('後端拒絕時返回 null、顯示後端原因，且不清合約快取', async () => {

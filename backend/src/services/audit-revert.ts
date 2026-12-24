@@ -47,7 +47,7 @@ function denial({ redacted, operation }: RevertInput) {
   if (operation.partial) return '含有其他分店或受限資料的變更';
   if (operation.legacy) return '舊格式紀錄無法還原';
   if (operation.reverted) return '這次操作已被還原';
-  // Quotas, billing and suspension are set by the platform and logged under the gym, whose own admin must not undo them.
+  // Billing and suspension are set by the platform and logged under the gym, whose own admin must not undo them.
   if (redacted.some(row => row.requestPath?.startsWith('/api/admin/tenants')
     || (row.resourceType === 'tenants' && !row.requestPath?.startsWith('/api/tenant/')))) return '平台管理員的操作無法由場館還原';
   if (redacted.some(row => row.revertsOperationId)) return '還原操作無法再次還原';

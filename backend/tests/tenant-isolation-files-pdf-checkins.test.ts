@@ -117,9 +117,17 @@ describe('Tenant isolation: files, pdf, check-ins, member issues', () => {
     expect(res.status).toBe(404);
   });
 
-  it('returns 404 for a payment PDF that is not in the tenant', async () => {
-    const res = await authRequest('/api/pdf/invoices/00000000-0000-4000-8000-0000000000ff/pdf', { token: authToken });
-    expect(res.status).toBe(404);
+  it('returns 404 for a payment PDF of another tenant', async () => {
+    const [foreign] = await db.insert(payments).values({
+      tenantId: TEST_TENANT_B_ID, branchId: TEST_BRANCH_B_ID, memberId: TEST_MEMBER_B_ID,
+      contractId: TEST_CONTRACT_B_ID, amount: '100', paymentMethod: 'CASH',
+    }).returning({ id: payments.id });
+    try {
+      const res = await authRequest(`/api/pdf/invoices/${foreign!.id}/pdf`, { token: authToken });
+      expect(res.status).toBe(404);
+    } finally {
+      await db.delete(payments).where(eq(payments.id, foreign!.id));
+    }
   });
 
   it('returns 404 when checking in a member of another tenant', async () => {

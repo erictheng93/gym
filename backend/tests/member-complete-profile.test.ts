@@ -89,6 +89,7 @@ describe('Member complete-profile phone verification', () => {
   it('rejects a body without otpCode', async () => {
     const res = await completeProfile({ phone: FREE_PHONE });
     expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('VALIDATION_ERROR');
   });
 
   it('saves the verified phone and profile fields (happy path)', async () => {

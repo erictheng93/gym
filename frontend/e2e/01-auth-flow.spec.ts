@@ -23,11 +23,11 @@ test.describe('登入流程', () => {
 
   test('錯誤帳密顯示錯誤並停留在登入頁', async ({ page }) => {
     await goto(page, '/login')
-    await page.locator('#email').fill('wrong@example.com')
+    await page.locator('#email').fill(`wrong-${Date.now()}@example.com`) // fresh: repeated failures lock the address
     await page.locator('#password').fill('wrongpassword')
     await page.locator('button[type="submit"]').click()
 
-    await expect(page.locator('.error-banner')).toBeVisible()
+    await expect(page.locator('.error-banner')).toContainText('帳號或密碼錯誤')
     await expect(page).toHaveURL('/login')
   })
 
@@ -36,9 +36,12 @@ test.describe('登入流程', () => {
     const email = page.locator('#email')
     await email.fill('invalid-email')
     await page.locator('#password').fill('password123')
+    // Native validation blocks the submit event; `novalidate` or a text input would let it through
+    await page.locator('form').evaluate(form => form.addEventListener('submit', () => { form.dataset.submitted = 'true' }))
     await page.locator('button[type="submit"]').click()
 
     expect(await email.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(false)
+    await expect(page.locator('form')).not.toHaveAttribute('data-submitted')
     await expect(page).toHaveURL('/login')
   })
 

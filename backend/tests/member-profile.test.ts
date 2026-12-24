@@ -121,6 +121,8 @@ describe('Member Profile Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      const stored = await (await memberRequest('/api/member/me')).json();
+      expect(stored.data.member.fullName).toBe('Updated Name');
     });
 
     it('rejects an all-whitespace name with a readable message', async () => {
@@ -150,14 +152,16 @@ describe('Member Profile Routes', () => {
 
     it('should reject invalid email format', async () => {
 
-      const res = await memberRequest('/api/member/me', {
-        method: 'PUT',
+      // PUT /me refuses every email, so the format is checked where an email can be set
+      const res = await memberRequest('/api/member/me/email/otp', {
+        method: 'POST',
         body: JSON.stringify({
           email: 'not-an-email',
         }),
       });
 
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('VALIDATION_ERROR');
     });
 
     it('should accept valid profile update fields', async () => {
@@ -174,6 +178,8 @@ describe('Member Profile Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      const stored = await (await memberRequest('/api/member/me')).json();
+      expect(stored.data.member).toMatchObject({ fullName: 'Test Member', gender: 'MALE', height: 175 });
     });
   });
 
@@ -186,20 +192,22 @@ describe('Member Profile Routes', () => {
 
       const res = await memberRequest('/api/member/complete-profile', {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({ otpCode: '123456' }),
       });
 
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('VALIDATION_ERROR');
     });
 
     it('should reject invalid phone format', async () => {
 
       const res = await memberRequest('/api/member/complete-profile', {
         method: 'POST',
-        body: JSON.stringify({ phone: '12345' }),
+        body: JSON.stringify({ phone: '12345', otpCode: '123456' }),
       });
 
       expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('VALIDATION_ERROR');
     });
   });
 });

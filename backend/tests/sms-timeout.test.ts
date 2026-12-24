@@ -16,6 +16,8 @@ it('aborts unresponsive Mitake send and balance requests', async () => {
     expect(await checkBalance()).toMatchObject({ success: false });
     expect(gateway).toHaveBeenCalledTimes(2);
     expect(deadline.mock.calls).toEqual([[10_000], [10_000]]);
+    // both requests must carry the deadline, not merely create it
+    expect(gateway.mock.calls.map(([, options]) => options?.signal?.aborted)).toEqual([true, true]);
   } finally {
     deadline.mockRestore();
     gateway.mockRestore();

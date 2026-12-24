@@ -31,6 +31,7 @@ async function holdFirst(page: Page, pattern: string) {
   let release!: () => void
   const released = new Promise<void>(resolve => { release = resolve })
   let count = 0
+  let delivered = false
   await page.route(pattern, async (route: Route) => {
     count++
     if (count !== 1) return route.continue()
@@ -39,8 +40,15 @@ async function holdFirst(page: Page, pattern: string) {
     const body = await res.json()
     await released
     await route.fulfill({ response: res, json: body }).catch(() => undefined)
+    delivered = true
   })
-  return { release, count: () => count }
+  // The assertions that follow are negative: without this they run before A's response arrives
+  const deliver = async () => {
+    release()
+    await expect.poll(() => delivered).toBe(true)
+    await page.waitForTimeout(500)
+  }
+  return { deliver, count: () => count }
 }
 
 test.describe('Cross-member data isolation on logout', () => {
@@ -56,7 +64,7 @@ test.describe('Cross-member data isolation on logout', () => {
     await nav(page, '/profile/notifications')
     await page.getByRole('button', { name: '歷史紀錄' }).click()
     await page.waitForTimeout(500)
-    hold.release()
+    await hold.deliver()
 
     await expect(page.locator('.loading-state')).toHaveCount(0)
     await expect(page.getByText('尚無通知紀錄')).toBeVisible()
@@ -73,7 +81,7 @@ test.describe('Cross-member data isolation on logout', () => {
     await spaLogin(page, memberB)
     await nav(page, '/profile/notifications')
     await page.waitForTimeout(500)
-    hold.release()
+    await hold.deliver()
 
     await expect(page.locator('.chc__status.ok', { hasText: '0933***333' })).toBeVisible()
     await expect(page.getByText('0911***111')).toHaveCount(0)

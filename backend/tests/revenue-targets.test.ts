@@ -156,6 +156,7 @@ describe('PUT /revenue-targets', () => {
   it('accepts year + month integers (admin-web composable shape)', async () => {
     const res = await put({ branch_id: W2, year: Number(month.slice(0, 4)), month: Number(month.slice(5)), target_amount: 3000 });
     expect(res.status).toBe(200);
+    expect((await res.json()).target).toMatchObject({ branch_id: W2, year: Number(month.slice(0, 4)), month: Number(month.slice(5)), target_amount: 3000 });
   });
 
   it('404s a branch of another tenant', async () => {

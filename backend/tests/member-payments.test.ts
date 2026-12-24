@@ -123,7 +123,7 @@ describe('GET /api/member/payments', () => {
     const { payments: list } = (await res.json()).data;
     expect(list.map((p: { status: string }) => p.status)).toEqual(['PENDING', 'FAILED', 'COMPLETED', 'COMPLETED']);
     expect(list[0].contractNo).toBe('C000001');
-    expect(typeof list[0].planName).toBe('string');
+    expect(list[0].planName).toBe('Test Monthly Plan');
     expect(typeof list[0].amount).toBe('number');
     for (const p of list) {
       for (const key of ['notes', 'receiptNo', 'createdBy', 'tenantId', 'branchId', 'memberId']) {

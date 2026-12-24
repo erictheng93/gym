@@ -224,6 +224,20 @@ describe('useClasses', () => {
     })
   })
 
+  describe('attendClass', () => {
+    it('posts the scanned class QR token as the member', async () => {
+      mockFetch.mockResolvedValueOnce({ success: true })
+
+      await useClasses().attendClass('class-qr-token')
+
+      expect(mockFetch).toHaveBeenCalledWith('http://localhost:8056/api/member/classes/attend', {
+        method: 'POST',
+        headers: { 'X-Member-Token': 'mock-token' },
+        body: { token: 'class-qr-token' },
+      })
+    })
+  })
+
   describe('getSessionsByDate', () => {
     it('should filter sessions by date and sort by start time', () => {
       const { getSessionsByDate, upcomingSessions } = useClasses()

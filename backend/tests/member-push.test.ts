@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import app from '../src/app.js';
 import { pushService } from '../src/services/push.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
@@ -56,14 +56,26 @@ function memberRequest(path: string, options: RequestInit = {}) {
   return app.request(path, { ...options, headers });
 }
 
+const OWN_ENDPOINT = 'https://fcm.googleapis.com/fcm/send/test-endpoint-1';
+const OTHER_ENDPOINT = 'https://fcm.googleapis.com/fcm/send/other-member';
+const otherSubscription = async () =>
+  (await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, OTHER_ENDPOINT)))[0];
+
 describe('Member Push Routes', () => {
   beforeAll(async () => {
     await createTestFixtures();
+    await db.insert(pushSubscriptions).values({ endpoint: OTHER_ENDPOINT, memberId: TEST_MEMBER_B_ID, p256dh: 'test', auth: 'test' });
+  });
+
+  beforeEach(async () => {
+    await db.delete(pushSubscriptions).where(eq(pushSubscriptions.memberId, TEST_MEMBER_ID));
+    await db.insert(pushSubscriptions).values({ endpoint: OWN_ENDPOINT, memberId: TEST_MEMBER_ID, tenantId: TEST_TENANT_ID, p256dh: 'test', auth: 'test' });
   });
 
   afterAll(async () => {
     vi.unstubAllEnvs();
     await db.delete(pushSubscriptions).where(eq(pushSubscriptions.memberId, TEST_MEMBER_ID));
+    await db.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, OTHER_ENDPOINT));
     await cleanupTestFixtures();
   });
 
@@ -169,6 +181,7 @@ describe('Member Push Routes', () => {
     });
 
     it('should subscribe successfully with valid data', async () => {
+      await db.delete(pushSubscriptions).where(eq(pushSubscriptions.memberId, TEST_MEMBER_ID));
 
       const res = await memberRequest('/api/member/push/subscribe', {
         method: 'POST',
@@ -185,6 +198,9 @@ describe('Member Push Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      const rows = await db.select().from(pushSubscriptions)
+        .where(eq(pushSubscriptions.endpoint, 'https://fcm.googleapis.com/fcm/send/test-endpoint-1'));
+      expect(rows).toEqual([expect.objectContaining({ memberId: TEST_MEMBER_ID, tenantId: TEST_TENANT_ID, isActive: true })]);
     });
   });
 
@@ -200,8 +216,8 @@ describe('Member Push Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
-      expect(data.data).toHaveProperty('subscriptions');
-      expect(Array.isArray(data.data.subscriptions)).toBe(true);
+      // Only the own row, and only the provider origin, never the secret endpoint path
+      expect(data.data.subscriptions.map((s: { endpoint: string }) => s.endpoint)).toEqual(['https://fcm.googleapis.com']);
     });
   });
 
@@ -224,6 +240,9 @@ describe('Member Push Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      const own = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.memberId, TEST_MEMBER_ID));
+      expect(own[0]).toMatchObject({ notifyBookingReminder: false, notifyClassCancelled: true });
+      expect((await otherSubscription()).notifyBookingReminder).toBe(true);
     });
   });
 
@@ -242,6 +261,15 @@ describe('Member Push Routes', () => {
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.success).toBe(true);
+      expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.memberId, TEST_MEMBER_ID))).toEqual([]);
+    });
+
+    it("cannot see or remove another member's subscription", async () => {
+      const status = await memberRequest('/api/member/push/status', { method: 'POST', body: JSON.stringify({ endpoint: OTHER_ENDPOINT }) });
+      expect(await status.json()).toEqual({ active: false });
+      expect((await memberRequest(`/api/member/push/unsubscribe?endpoint=${OTHER_ENDPOINT}`, { method: 'DELETE' })).status).toBe(200);
+      expect((await memberRequest('/api/member/push/unsubscribe', { method: 'DELETE' })).status).toBe(200);
+      expect((await otherSubscription()).endpoint).toBe(OTHER_ENDPOINT);
     });
   });
 
