@@ -279,6 +279,22 @@ describe('useContracts', () => {
       expect(next).not.toBe(lost)
     })
 
+    it('重新整理頁面後重送仍沿用同一把 key', async () => {
+      const api = mockFetchInstance.apiFetch
+      const lost = { ...input, notes: '重新整理' }
+      api.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ success: true, data: apiContract })
+      const from = api.mock.calls.length
+
+      await useContracts().createContract(lost)
+      vi.resetModules()
+      const reloaded = await import('./useContracts')
+      await reloaded.useContracts().createContract(lost)
+
+      const [first, retried] = api.mock.calls.slice(from).map(call => call[1].headers['Idempotency-Key'])
+      expect(first).toBeTruthy()
+      expect(retried).toBe(first)
+    })
+
     it('後端 400 時回傳 null、顯示原因，且不清除快取', async () => {
       mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error('無效的分店'))
       const { createContract } = useContracts()

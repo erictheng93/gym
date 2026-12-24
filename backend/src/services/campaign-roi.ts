@@ -37,8 +37,8 @@ export interface RoiInput {
   netByContract: Map<string, number>;
 }
 
-// Net revenue per attributed contract of each row, so the summary counts a shared contract once without exposing ids
-const attributedRevenue = new WeakMap<CampaignRoi, [string, number][]>();
+// What each row was attributed, so the summary counts a shared contract or member once without exposing ids
+const attribution = new WeakMap<CampaignRoi, { revenue: [string, number][]; members: Set<string> }>();
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const ratio = (num: number, den: number) => (den > 0 ? num / den : null);
@@ -90,20 +90,20 @@ export function aggregateCampaignRoi(i: RoiInput): CampaignRoi {
     // leads that became members; coupon redeemers were never leads, so they stay out of the rate
     conversionRate: ratio(new Set(i.convertedLeads.map((l) => l.memberId)).size, i.leadCount),
   };
-  attributedRevenue.set(row, perContract);
+  attribution.set(row, { revenue: perContract, members });
   return row;
 }
 
 export function summarize(rows: CampaignRoi[]): RoiReport {
   const totalCost = round2(rows.reduce((s, r) => s + r.cost, 0));
-  const perContract = new Map(rows.flatMap((r) => attributedRevenue.get(r)!));
+  const perContract = new Map(rows.flatMap((r) => attribution.get(r)!.revenue));
   const totalRevenue = round2([...perContract.values()].reduce((s, n) => s + n, 0));
   return {
     summary: {
       totalCost,
       totalRevenue,
       totalLeads: rows.reduce((s, r) => s + r.leads, 0),
-      totalConversions: rows.reduce((s, r) => s + r.conversions, 0),
+      totalConversions: new Set(rows.flatMap((r) => [...attribution.get(r)!.members])).size,
       roi: computeRoi(totalRevenue, totalCost),
     },
     campaigns: [...rows].sort((a, b) => b.revenue - a.revenue),
