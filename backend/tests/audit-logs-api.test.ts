@@ -319,19 +319,19 @@ it('keeps a gym admin from undoing what the platform set', async () => {
   const { token } = (await createStaffSession(root))!;
   const [before] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
   try {
-    const changed = await authRequest('/api/admin/tenants/' + tenantId, { token, method: 'PATCH', body: JSON.stringify({ max_members: 7 }) });
+    const changed = await authRequest('/api/admin/tenants/' + tenantId, { token, method: 'PATCH', body: JSON.stringify({ billing_cycle: 'yearly' }) });
     expect(changed.status).toBe(200);
     const [log] = await db.select().from(auditLogs).where(eq(auditLogs.userId, root.id)).orderBy(desc(auditLogs.createdAt)).limit(1);
     const reason = '平台管理員的操作無法由場館還原';
     expect((await (await detail(admin, log.operationId!)).json()).revert).toMatchObject({ revertible: false, reason });
     const response = await revert(admin, log.operationId!);
     expect([response.status, (await response.json()).error]).toEqual([400, reason]);
-    expect((await db.select().from(tenants).where(eq(tenants.id, tenantId)))[0].maxMembers).toBe(7);
+    expect((await db.select().from(tenants).where(eq(tenants.id, tenantId)))[0].billingCycle).toBe('yearly');
     // A change made straight in the database is not the gym's to undo either.
-    const direct = await operation([{ resourceType: 'tenants', resourceId: tenantId, branchId: null, oldValues: { max_members: 100 }, newValues: { max_members: 7 } }]);
+    const direct = await operation([{ resourceType: 'tenants', resourceId: tenantId, branchId: null, oldValues: { billing_cycle: 'monthly' }, newValues: { billing_cycle: 'yearly' } }]);
     expect((await (await revert(admin, direct)).json()).error).toBe(reason);
   } finally {
-    await db.update(tenants).set({ maxMembers: before.maxMembers }).where(eq(tenants.id, tenantId));
+    await db.update(tenants).set({ billingCycle: before.billingCycle }).where(eq(tenants.id, tenantId));
     await db.delete(users).where(eq(users.id, root.id));
   }
 });

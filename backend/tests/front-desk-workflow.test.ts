@@ -70,7 +70,6 @@ it('front desk loads the form options, creates a member, signs and activates a c
       for (const field of ['phone', 'email', 'basicSalary', 'customPermissions']) expect(data[0]).not.toHaveProperty(field);
     }
   }
-  for (const path of ['tenant', 'tenant/quota']) expect((await api.get('/api/' + path)).status).toBe(200);
   const info = (await (await api.get('/api/tenant')).json()).data;
   expect(info.id).toBe(TEST_TENANT_ID);
   for (const field of ['settings', 'nextBillingDate', 'billingCycle']) expect(info).not.toHaveProperty(field);

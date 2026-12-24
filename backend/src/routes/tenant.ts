@@ -2,8 +2,8 @@ import { readSystemSettings, validateSystemPatch } from '../services/system-sett
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../utils/member-validator.js';
-import { db, tenants, members, employees, branches } from '../db/index.js';
-import { eq, count, sql } from 'drizzle-orm';
+import { db, tenants } from '../db/index.js';
+import { eq, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { validateBranding, mergeBranding } from '../types/branding.js';
@@ -16,27 +16,10 @@ const TENANT_DETAIL_SELECT = {
   slug: tenants.slug,
   planType: tenants.planType,
   status: tenants.tenantStatus,
-  maxBranches: tenants.maxBranches,
-  maxMembers: tenants.maxMembers,
-  maxEmployees: tenants.maxEmployees,
-  maxStorageMb: tenants.maxStorageMb,
   trialEndsAt: tenants.trialEndsAt,
   billingCycle: tenants.billingCycle,
   nextBillingDate: tenants.nextBillingDate,
   settings: tenants.settings,
-};
-
-const TENANT_LIMITS_SELECT = {
-  maxMembers: tenants.maxMembers,
-  maxEmployees: tenants.maxEmployees,
-  maxBranches: tenants.maxBranches,
-  maxStorageMb: tenants.maxStorageMb,
-};
-
-const TENANT_CHECK_LIMITS_SELECT = {
-  maxMembers: tenants.maxMembers,
-  maxEmployees: tenants.maxEmployees,
-  maxBranches: tenants.maxBranches,
 };
 
 const TENANT_SETTINGS_SELECT = {
@@ -46,10 +29,6 @@ const TENANT_SETTINGS_SELECT = {
 
 const TENANT_BRANDING_SELECT = {
   settings: tenants.settings,
-};
-
-const COUNT_SELECT = {
-  count: count(),
 };
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -87,135 +66,6 @@ app.get('/', async (c) => {
   return c.json({
     success: true,
     data: { ...tenant, settings: { ...(tenant.settings as Record<string, unknown>), system: readSystemSettings(tenant.settings) } },
-  });
-});
-
-/**
- * GET /api/tenant/quota
- * Get current tenant quota usage
- */
-app.get('/quota', async (c) => {
-  const tenantId = c.get('tenantId');
-
-  if (!tenantId) {
-    return c.json({ success: false, error: '無租戶上下文' }, 400);
-  }
-
-  // Fetch tenant limits and current usage in parallel
-  const [[tenant], memberRows, employeeRows, branchRows] = await Promise.all([
-    db
-      .select(TENANT_LIMITS_SELECT)
-      .from(tenants)
-      .where(eq(tenants.id, tenantId))
-      .limit(1),
-    db
-      .select(COUNT_SELECT)
-      .from(members)
-      .where(eq(members.tenantId, tenantId)),
-    db
-      .select(COUNT_SELECT)
-      .from(employees)
-      .where(eq(employees.tenantId, tenantId)),
-    db
-      .select(COUNT_SELECT)
-      .from(branches)
-      .where(eq(branches.tenantId, tenantId)),
-  ]);
-
-  if (!tenant) {
-    return c.json({ success: false, error: '找不到租戶' }, 404);
-  }
-
-  const memberCount = memberRows[0]?.count || 0;
-  const employeeCount = employeeRows[0]?.count || 0;
-  const branchCount = branchRows[0]?.count || 0;
-
-  // TODO: Calculate actual storage usage from files table
-  const storageUsedMb = 0;
-
-  const quota = {
-    members: {
-      current: Number(memberCount),
-      limit: tenant.maxMembers || 100,
-      available: Math.max(0, (tenant.maxMembers || 100) - Number(memberCount)),
-    },
-    employees: {
-      current: Number(employeeCount),
-      limit: tenant.maxEmployees || 10,
-      available: Math.max(0, (tenant.maxEmployees || 10) - Number(employeeCount)),
-    },
-    branches: {
-      current: Number(branchCount),
-      limit: tenant.maxBranches || 1,
-      available: Math.max(0, (tenant.maxBranches || 1) - Number(branchCount)),
-    },
-    storage: {
-      current: storageUsedMb,
-      limit: tenant.maxStorageMb || 1024,
-      available: Math.max(0, (tenant.maxStorageMb || 1024) - storageUsedMb),
-    },
-  };
-
-  return c.json({
-    success: true,
-    data: quota,
-  });
-});
-
-/**
- * GET /api/tenant/quota/check/:resource
- * Check if a resource can be created (quota not exceeded)
- */
-app.get('/quota/check/:resource', async (c) => {
-  const tenantId = c.get('tenantId');
-  const resource = c.req.param('resource') as 'members' | 'employees' | 'branches';
-
-  if (!tenantId) {
-    return c.json({ success: false, error: '無租戶上下文' }, 400);
-  }
-
-  if (!['members', 'employees', 'branches'].includes(resource)) {
-    return c.json({ success: false, error: '無效的資源類型' }, 400);
-  }
-
-  const countQuery = resource === 'members'
-    ? db.select(COUNT_SELECT).from(members).where(eq(members.tenantId, tenantId))
-    : resource === 'employees'
-    ? db.select(COUNT_SELECT).from(employees).where(eq(employees.tenantId, tenantId))
-    : db.select(COUNT_SELECT).from(branches).where(eq(branches.tenantId, tenantId));
-
-  // Get tenant limits and resource count in parallel
-  const [[tenant], countRows] = await Promise.all([
-    db
-      .select(TENANT_CHECK_LIMITS_SELECT)
-      .from(tenants)
-      .where(eq(tenants.id, tenantId))
-      .limit(1),
-    countQuery,
-  ]);
-
-  if (!tenant) {
-    return c.json({ success: false, error: '找不到租戶' }, 404);
-  }
-
-  const currentCount = Number(countRows[0]?.count || 0);
-  const limit = resource === 'members'
-    ? (tenant.maxMembers || 100)
-    : resource === 'employees'
-    ? (tenant.maxEmployees || 10)
-    : (tenant.maxBranches || 1);
-
-  const canCreate = currentCount < limit;
-
-  return c.json({
-    success: true,
-    data: {
-      resource,
-      canCreate,
-      current: currentCount,
-      limit,
-      available: Math.max(0, limit - currentCount),
-    },
   });
 });
 

@@ -22,7 +22,7 @@ const call = (path: string, method: string, token?: string, body?: unknown) =>
 
 const newTenant = (slug: string, email = `${slug}@at.test`) => ({
   name: `AT ${slug}`, slug, email, plan_type: 'starter', billing_cycle: 'monthly',
-  max_members: 100, max_employees: 10, max_branches: 1, trial_days: 14,
+  trial_days: 14,
 });
 
 describe('Admin Tenants Routes', () => {
@@ -66,7 +66,7 @@ describe('Admin Tenants Routes', () => {
     const res = await call('', 'POST', superToken, newTenant('at-create'));
     expect(res.status).toBe(201);
     const body = await res.json() as any;
-    expect(body.tenant).toMatchObject({ slug: 'at-create', plan_type: 'starter', tenant_status: 'trial', max_members: 100 });
+    expect(body.tenant).toMatchObject({ slug: 'at-create', plan_type: 'starter', tenant_status: 'trial' });
     expect(body.tenant.trial_ends_at).toBeTruthy();
     const bs = await db.select().from(branches).where(eq(branches.tenantId, body.tenant.id));
     expect(bs).toHaveLength(1);
@@ -87,11 +87,11 @@ describe('Admin Tenants Routes', () => {
   it('patches editable fields only and 404s on missing tenant', async () => {
     const created = (await (await call('', 'POST', superToken, newTenant('at-patch'))).json()) as any;
     const id = created.tenant.id;
-    const res = await call(`/${id}`, 'PATCH', superToken, { name: 'Renamed', max_members: 250, slug: 'hacked' });
+    const res = await call(`/${id}`, 'PATCH', superToken, { name: 'Renamed', billing_cycle: 'yearly', slug: 'hacked' });
     expect(res.status).toBe(200);
     const [row] = await db.select().from(tenants).where(eq(tenants.id, id));
-    expect(row).toMatchObject({ name: 'Renamed', maxMembers: 250, slug: 'at-patch' });
-    expect((await call(`/${id}`, 'PATCH', superToken, { max_members: 0 })).status).toBe(400);
+    expect(row).toMatchObject({ name: 'Renamed', billingCycle: 'yearly', slug: 'at-patch' });
+    expect((await call(`/${id}`, 'PATCH', superToken, { billing_cycle: 'weekly' })).status).toBe(400);
     expect((await call(`/${missing}`, 'PATCH', superToken, { name: 'x' })).status).toBe(404);
   });
 

@@ -1,10 +1,8 @@
 /**
- * useTenant - Tenant information and quota management
+ * useTenant - Tenant information
  *
  * Provides tenant context including:
  * - Tenant information (name, plan, status)
- * - Quota usage (members, employees, branches, storage)
- * - Quota checking utilities
  */
 
 export interface TenantInfo {
@@ -13,10 +11,6 @@ export interface TenantInfo {
   slug: string
   planType: 'starter' | 'professional' | 'enterprise' | 'custom'
   status: 'trial' | 'active' | 'suspended' | 'cancelled'
-  maxBranches: number
-  maxMembers: number
-  maxEmployees: number
-  maxStorageMb: number
   trialEndsAt: string | null
   billingCycle: 'monthly' | 'yearly'
   nextBillingDate: string | null
@@ -24,31 +18,14 @@ export interface TenantInfo {
   settings?: Record<string, any>
 }
 
-export interface QuotaItem {
-  current: number
-  limit: number
-  available: number
-}
-
-export interface TenantQuota {
-  members: QuotaItem
-  employees: QuotaItem
-  branches: QuotaItem
-  storage: QuotaItem
-}
-
 let inFlightTenantInfoPromise: Promise<void> | null = null
-let inFlightTenantQuotaPromise: Promise<void> | null = null
 
 export const useTenant = () => {
   const config = useRuntimeConfig()
   const apiBaseUrl = config.public.apiBaseUrl || 'http://localhost:8056'
 
   const tenantInfo = useState<TenantInfo | null>('tenant_info', () => null)
-  const tenantQuota = useState<TenantQuota | null>('tenant_quota', () => null)
-  const isLoadingInfo = useState('tenant_loading_info', () => false)
-  const isLoadingQuota = useState('tenant_loading_quota', () => false)
-  const isLoading = computed(() => isLoadingInfo.value || isLoadingQuota.value)
+  const isLoading = useState('tenant_loading_info', () => false)
   const error = useState<string | null>('tenant_error', () => null)
 
   /**
@@ -60,7 +37,7 @@ export const useTenant = () => {
     }
 
     const promise = (async () => {
-      isLoadingInfo.value = true
+      isLoading.value = true
       error.value = null
 
       try {
@@ -81,59 +58,12 @@ export const useTenant = () => {
     })().finally(() => {
       if (inFlightTenantInfoPromise === promise) {
         inFlightTenantInfoPromise = null
-        isLoadingInfo.value = false
+        isLoading.value = false
       }
     })
 
     inFlightTenantInfoPromise = promise
     return promise
-  }
-
-  /**
-   * Fetch tenant quota usage from backend-v2
-   */
-  const fetchTenantQuota = async (force = false) => {
-    if (!force && inFlightTenantQuotaPromise) {
-      return inFlightTenantQuotaPromise
-    }
-
-    const promise = (async () => {
-      isLoadingQuota.value = true
-      error.value = null
-
-      try {
-        const response = await $fetch<{ success: boolean; data: TenantQuota; error?: string }>(
-          `${apiBaseUrl}/api/tenant/quota`,
-          { credentials: 'include' }
-        )
-
-        if (response.success && response.data) {
-          tenantQuota.value = response.data
-        } else {
-          error.value = response.error || '無法載入配額資訊'
-        }
-      } catch (e: any) {
-        console.error('[useTenant] Failed to fetch tenant quota:', e)
-        error.value = e.message || '無法載入配額資訊'
-      }
-    })().finally(() => {
-      if (inFlightTenantQuotaPromise === promise) {
-        inFlightTenantQuotaPromise = null
-        isLoadingQuota.value = false
-      }
-    })
-
-    inFlightTenantQuotaPromise = promise
-    return promise
-  }
-
-  /**
-   * Check if a resource can be created (quota not exceeded)
-   */
-  const canCreate = (resource: 'members' | 'employees' | 'branches'): boolean => {
-    if (!tenantQuota.value) return true // Allow if quota not loaded yet
-    const quota = tenantQuota.value[resource]
-    return quota.current < quota.limit
   }
 
   /**
@@ -180,44 +110,18 @@ export const useTenant = () => {
     }
   })
 
-  /**
-   * Get quota usage percentage
-   */
-  const getQuotaUsagePercent = (resource: 'members' | 'employees' | 'branches' | 'storage'): number => {
-    if (!tenantQuota.value) return 0
-    const quota = tenantQuota.value[resource]
-    if (quota.limit === 0) return 0
-    return Math.round((quota.current / quota.limit) * 100)
-  }
-
-  /**
-   * Check if quota is near limit (default 80%)
-   */
-  const isQuotaNearLimit = (
-    resource: 'members' | 'employees' | 'branches' | 'storage',
-    threshold: number = 80
-  ): boolean => {
-    return getQuotaUsagePercent(resource) >= threshold
-  }
-
   return {
     // State
     tenantInfo,
-    tenantQuota,
     groupClassesEnabled: computed(() => (tenantInfo.value?.settings?.system?.bookingSettings?.groupClassesEnabled ?? tenantInfo.value?.groupClassesEnabled) === true),
     isLoading,
     error,
     // Actions
     fetchTenantInfo,
-    fetchTenantQuota,
-    canCreate,
     // Computed
     isTenantActive,
     isTrialExpired,
     tenantStatusText,
     planTypeText,
-    // Utilities
-    getQuotaUsagePercent,
-    isQuotaNearLimit,
   }
 }
