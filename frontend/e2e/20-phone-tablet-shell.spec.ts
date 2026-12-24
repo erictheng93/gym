@@ -65,3 +65,23 @@ for (const [name, width, height] of [['phone', 390, 844], ['tablet', 820, 1180]]
     await expect(save).toBeHidden()
   })
 }
+
+// Read-only: looks at a seeded pending request.
+for (const [name, width, height] of [['phone', 390, 844], ['tablet', 820, 1180]] as const) {
+  test(`${name}: make-up punch reviews show both buttons without sideways scroll`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await login(page)
+    await goto(page, '/hr/makeup')
+    await page.getByRole('button', { name: /待審核/ }).click()
+    const request = page.locator('.approval-card').filter({ hasText: '陳建宏' }).first()
+    for (const name of ['駁回', '核准']) {
+      const button = request.getByRole('button', { name })
+      await button.scrollIntoViewIfNeeded()
+      const box = (await button.boundingBox())!
+      const table = (await page.locator('.table-scroll').boundingBox())!
+      expect(box.x, `${name} starts inside the table`).toBeGreaterThanOrEqual(table.x)
+      expect(box.x + box.width, `${name} ends inside the table`).toBeLessThanOrEqual(table.x + table.width)
+    }
+    expect(await page.locator('.table-scroll').evaluate(el => el.scrollWidth <= el.clientWidth), 'no sideways scroll').toBe(true)
+  })
+}
