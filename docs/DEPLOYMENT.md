@@ -90,6 +90,7 @@ cp .env.production.example .env
 # - APP_DB_PASSWORD=<another-strong-password>（API 使用的受限帳號）
 # - MEMBER_APP_URL=<會員 App 網址>（未設定時 API 拒絕啟動）
 # - JWT_SECRET, SESSION_SECRET 等
+# - MITAKE_*、SMTP_*、R2_*、VAPID_*、BACKUP_*（缺少時的影響見 deployment-runbook.md）
 nano .env
 
 # 啟動服務（db-setup 會先安裝稽核觸發器與受限帳號，完成後 API 才啟動）
@@ -105,6 +106,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-de
 docker compose ps
 docker compose logs -f api
 ```
+
+輸入真實資料之前，先完成[異地備份設定](disaster-recovery.md#setup)，並確認備份日誌出現「stored off-site」與「restores」。沒有設定時，備份只留在這台主機上。
 
 ### Step 5: 驗證 API
 
@@ -164,6 +167,9 @@ bun add -g wrangler
 
 # 登入
 wrangler login
+
+# 建構時讀入；未設定 API_BASE_URL 時，App 會連到 http://localhost:8056
+export API_BASE_URL=https://api.example.com TENANT_SLUG=<gym-slug>
 
 # 建構並部署 Admin Web
 cd frontend
@@ -240,7 +246,7 @@ MEMBER_APP_URL=https://app.example.com
 | `TENANT_SLUG` | 場館的 `tenants.slug`（三個 App 都要設定） |
 | `NODE_ENV` | `production` |
 
-`TENANT_SLUG` 在建構時讀入（用 CLI 部署時，建構前先 `export TENANT_SLUG=<gym-slug>`）。未設定時：
+`TENANT_SLUG` 在建構時讀入（用 CLI 部署時，建構前先 `export`，見方法 B）。未設定時：
 
 - 三個 App 的品牌設定（名稱、配色）都改抓 slug 為 `gym-nexus` 的場館。
 - Coach App 以 `gym-nexus` 作為登入場館，其他場館的教練無法登入。
@@ -260,11 +266,8 @@ docker compose logs -f api
 # 重啟服務
 docker compose restart api
 
-# 更新部署
-# 若這次更新在 drizzle/migrations/ 新增了檔案，先以擁有者帳號套用，否則 API 會拒絕啟動並指出缺少的欄位：
-#   docker compose exec -T database psql -U gym_nexus -d gym_nexus -v ON_ERROR_STOP=1 < ../drizzle/migrations/<檔名>.sql
-git pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# 更新部署與回滾：依 deployment-runbook.md 的「Later releases」與「Rollback Procedures」
+# （順序是 git pull → 列出新的 migration → 備份 → 套用 → 保留舊映像 → 重建）
 
 # 立即備份（平時每小時自動執行；首次設定見 docs/disaster-recovery.md 的 Setup）
 docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup backup.sh run
@@ -276,7 +279,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backup back
 # 手動重新部署 (Cloudflare Dashboard)
 # 或觸發 Git push 自動部署
 
-# CLI 部署（在 frontend/ 執行）
+# CLI 部署（在 frontend/ 執行，先 export API_BASE_URL 與 TENANT_SLUG，見 Part 2 方法 B）
 bun run build:admin && cd apps/admin-web && bunx wrangler pages deploy dist --project-name=gym-admin
 ```
 
