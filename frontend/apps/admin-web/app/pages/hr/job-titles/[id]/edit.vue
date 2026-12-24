@@ -25,6 +25,7 @@ const isLoading = ref(true)
 const isSubmitting = ref(false)
 const form = reactive({
   name: '',
+  level: null as number | null,
   permissions_config: createEmptyPermissions()
 })
 
@@ -40,6 +41,7 @@ const loadJobTitle = async () => {
       throw new Error('Job title not found')
     }
     form.name = jobTitle.name
+    form.level = jobTitle.level
     // the API sends camelCase `permissionsConfig`; overlay it on the full module list so every checkbox has a slot
     const saved = jobTitle.permissionsConfig ?? {}
     form.permissions_config = editablePermissions(saved)
@@ -115,7 +117,8 @@ const handleSubmit = async () => {
   clearErrors()
 
   const isValid = validate(form, {
-    name: [required('請輸入職位名稱')]
+    name: [required('請輸入職位名稱')],
+    level: [required('請輸入職級'), between(0, 100, '職級必須介於 0 至 100')]
   })
 
   if (!isValid) return
@@ -125,6 +128,7 @@ const handleSubmit = async () => {
     // updateJobTitle toasts the backend's reason and returns null on failure
     const updated = await updateJobTitle(jobTitleId.value, {
       name: form.name.trim(),
+      level: form.level!,
       permissionsConfig: form.permissions_config
     })
     if (!updated) return
@@ -213,6 +217,17 @@ const selectedCount = computed(() =>
               placeholder="例：店長、教練、櫃檯人員"
               :required="true"
               :error="errors.name"
+            />
+            <FormInput
+              v-model="form.level"
+              type="number"
+              label="職級"
+              :min="0"
+              :max="100"
+              :step="1"
+              hint="0–100，數字越大職級越高。店長看不到職級高於自己的薪資，也不能管理其帳號。參考：總經理 100、店長 80、教練 40、櫃檯 30"
+              :required="true"
+              :error="errors.level"
             />
           </div>
         </section>

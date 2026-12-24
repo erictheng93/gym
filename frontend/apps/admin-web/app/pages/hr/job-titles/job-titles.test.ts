@@ -62,7 +62,7 @@ const stored = {
   name: '店長',
   code: 'MANAGER',
   description: null,
-  level: null,
+  level: 80,
   sort: null,
   permissionsConfig: { [firstModule.key]: { [firstAction.key]: true } },
   tenantId: 't0000000-0000-4000-8000-000000000001'
@@ -77,16 +77,17 @@ describe('hr/job-titles/new.vue', () => {
 
   it('sends the required `code` and camelCase permissionsConfig, then redirects', async () => {
     const wrapper = await mountForm(JobTitleNew)
-    const [name, code] = wrapper.findAll('input')
+    const [name, code, level] = wrapper.findAll('input')
     await name!.setValue(' 店長 ')
     await code!.setValue('MANAGER')
+    await level!.setValue('80')
     // tick the first permission checkbox
     await wrapper.find('input[data-testid="action-checkbox"]').setValue(true)
     await submit(wrapper)
 
     expect(mockCreateJobTitle).toHaveBeenCalledTimes(1)
     const body = mockCreateJobTitle.mock.calls[0]![0]
-    expect(body).toMatchObject({ name: '店長', code: 'MANAGER' })
+    expect(body).toMatchObject({ name: '店長', code: 'MANAGER', level: 80 })
     expect(body).not.toHaveProperty('permissions_config')
     expect(body.permissionsConfig[firstModule.key][firstAction.key]).toBe(true)
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.JOB_TITLE_CREATED)
@@ -107,12 +108,24 @@ describe('hr/job-titles/new.vue', () => {
     expect(mockCreateJobTitle).not.toHaveBeenCalled()
   })
 
+  it.each([[''], ['101']])('requires a level from 0 to 100 (%s)', async (value) => {
+    const wrapper = await mountForm(JobTitleNew)
+    const [name, code, level] = wrapper.findAll('input')
+    await name!.setValue('店長')
+    await code!.setValue('MANAGER')
+    await level!.setValue(value)
+    await submit(wrapper)
+
+    expect(mockCreateJobTitle).not.toHaveBeenCalled()
+  })
+
   it('shows no success toast and does not redirect when the create fails', async () => {
     mockCreateJobTitle.mockResolvedValue(null)
     const wrapper = await mountForm(JobTitleNew)
-    const [name, code] = wrapper.findAll('input')
+    const [name, code, level] = wrapper.findAll('input')
     await name!.setValue('店長')
     await code!.setValue('MANAGER')
+    await level!.setValue('80')
     await submit(wrapper)
 
     expect(mockCreateJobTitle).toHaveBeenCalled()
@@ -153,6 +166,16 @@ describe('hr/job-titles/[id]/edit.vue', () => {
     expect(body.permissionsConfig[firstModule.key]).toMatchObject({ [firstAction.key]: true, [secondAction.key]: true })
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.JOB_TITLE_UPDATED)
     expect(mockPush).toHaveBeenCalledWith('/hr/job-titles')
+  })
+
+  it('loads and saves the level', async () => {
+    const wrapper = await mountForm(JobTitleEdit)
+    const level = wrapper.find('input[type="number"]')
+    expect((level.element as HTMLInputElement).value).toBe('80')
+    await level.setValue('70')
+    await submit(wrapper)
+
+    expect(mockUpdateJobTitle.mock.calls[0]![1]).toMatchObject({ level: 70 })
   })
 
   it('hides the edit form from deputy managers', async () => {
