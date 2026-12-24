@@ -251,6 +251,102 @@ it('undoes a rejection and both kinds of cancellation, refusing overlaps and sho
   expect(await balance()).toMatchObject({ pendingDays: '0', usedDays: '1' });
 });
 
+/** Approves leave from `start` to `end`, which may lie in the past; returns its id and the approval's operation. */
+async function takenLeave(start: string, end: string, type: 'ANNUAL' | 'PERSONAL' = 'ANNUAL', half = false) {
+  const allocations: { year: number; days: number }[] = [];
+  for (let day = start; type === 'ANNUAL' && day <= end; day = addDays(day, 1)) {
+    const year = Number(day.slice(0, 4));
+    if (allocations.at(-1)?.year === year) allocations.at(-1)!.days++;
+    else allocations.push({ year, days: half ? 0.5 : 1 });
+  }
+  for (const { year, days } of allocations) {
+    await db.insert(leaveBalances).values({ employeeId: staffId, year, leaveType: type, totalDays: '10' }).onConflictDoNothing();
+    await db.update(leaveBalances).set({ pendingDays: String(days) }).where(and(eq(leaveBalances.employeeId, staffId), eq(leaveBalances.year, year)));
+  }
+  const days = half ? 0.5 : (Date.parse(end) - Date.parse(start)) / 86400000 + 1;
+  const [row] = await db.insert(leaveRequests).values({ employeeId: staffId, leaveType: type, startDate: at(start, '00:00'), endDate: at(end, '00:00'),
+    daysRequested: String(days), isHalfDay: half, halfDayType: half ? 'AM' : null, leaveStatus: 'PENDING', balanceAllocations: allocations }).returning();
+  return { id: row!.id, approval: (await decide('leave', row!.id, 'APPROVE')).operation };
+}
+const returnPath = (id: string) => `/api/leave_requests/${id}/early-return`;
+const comeBack = (id: string, day: string, token = manager) =>
+  authRequest(returnPath(id), { token, method: 'POST', body: JSON.stringify({ return_date: day }) });
+
+it('ends leave early, gives back only the days not taken, and undoes that', async () => {
+  const start = addDays(today, -3), end = addDays(today, 1);
+  const { id, approval } = await takenLeave(start, end);
+  const used = async () => (await db.select().from(leaveBalances).where(eq(leaveBalances.employeeId, staffId)))
+    .reduce((sum, row) => sum + Number(row.usedDays), 0);
+  expect(await used()).toBe(5);
+
+  expect((await comeBack(id, today, staff)).status).toBe(403);
+  expect((await comeBack(id, addDays(start, -1))).status).toBe(400);
+  expect((await comeBack(id, addDays(end, 1))).status).toBe(400);
+  const listed = async (token: string) => (await (await authRequest('/api/leave_requests?early_return=true&reviewable=true', { token })).json())
+    .data.map((row: { id: string }) => row.id);
+  expect(await listed(manager)).toContain(id);
+  expect(await listed(staff)).not.toContain(id);
+
+  const early = await act(manager, 'POST', returnPath(id), { return_date: today, notes: '提早回來支援' });
+  expect(await leave(id)).toMatchObject({ leaveStatus: 'APPROVED', daysRequested: '3.00', endDate: at(addDays(today, -1), '00:00') });
+  expect(await used()).toBe(3);
+  // A second click finds the leave already ended
+  expect((await comeBack(id, today)).status).toBe(400);
+  // Undoing the approval now would give the two returned days back twice
+  await refuses(approval, 409, /先還原提早銷假/);
+
+  const [other] = await db.insert(leaveRequests).values({ employeeId: staffId, leaveType: 'PERSONAL', startDate: at(end, '00:00'), endDate: at(end, '00:00'),
+    daysRequested: '1', leaveStatus: 'PENDING' }).returning();
+  await refuses(early.operation, 409, /其他請假申請/);
+  await db.delete(leaveRequests).where(eq(leaveRequests.id, other!.id));
+  await succeeds(early.operation);
+  expect(await leave(id)).toMatchObject({ leaveStatus: 'APPROVED', daysRequested: '5.00', endDate: at(end, '00:00') });
+  expect(await used()).toBe(5);
+  expect(await logs(id)).toEqual(['APPROVE', 'END_EARLY', 'REVOKE']);
+  await succeeds(approval);
+  expect(await used()).toBe(0);
+});
+
+it('gives days back to the year they were charged to', async () => {
+  const year = Number(today.slice(0, 4));
+  const { id } = await takenLeave(`${year - 1}-12-30`, `${year}-01-03`);
+  await act(manager, 'POST', returnPath(id), { return_date: `${year}-01-02` });
+  expect((await balance(`${year - 1}-12-31`)).usedDays).toBe('2');
+  expect((await balance(today)).usedDays).toBe('1');
+  await act(manager, 'POST', returnPath(id), { return_date: `${year - 1}-12-31` });
+  expect((await balance(`${year - 1}-12-31`)).usedDays).toBe('1');
+  expect((await balance(today)).usedDays).toBe('0');
+  expect((await leave(id)).balanceAllocations).toEqual([{ year: year - 1, days: 1 }]);
+});
+
+it.each([[false, 2], [true, 0.5]])('cancels leave when the employee is back on its first day (half day: %s)', async (half, days) => {
+  const { id } = await takenLeave(today, half ? today : addDays(today, 1), 'ANNUAL', half);
+  expect(Number((await leave(id)).daysRequested)).toBe(days);
+  const early = await act(manager, 'POST', returnPath(id), { return_date: today });
+  expect((await leave(id)).leaveStatus).toBe('CANCELLED');
+  expect((await balance(today)).usedDays).toMatch(/^0(\.0)?$/);
+  await succeeds(early.operation);
+  expect((await leave(id)).leaveStatus).toBe('APPROVED');
+  expect(Number((await balance(today)).usedDays)).toBe(half || today.slice(5) === '12-31' ? days / (half ? 1 : 2) : days);
+});
+
+it('refuses to end leave that has not started, and checks payroll only for the days given back', async () => {
+  const coming = (await applyLeave()).data.id as string;
+  expect((await comeBack(coming, future)).status).toBe(409);
+  await decide('leave', coming, 'APPROVE');
+  expect((await comeBack(coming, future)).status).toBe(409);
+
+  const { id } = await takenLeave(`${first}-27`, `${last}-05`, 'PERSONAL');
+  await slip(last);
+  expect((await comeBack(id, `${last}-03`)).status).toBe(409);
+  await unslip();
+  await slip(first);
+  expect((await comeBack(id, `${last}-03`)).status).toBe(200);
+  expect((await leave(id)).endDate).toEqual(at(`${last}-02`, '00:00'));
+  expect((await comeBack(id, `${first}-28`)).status).toBe(409);
+  await unslip();
+});
+
 it('moves every year of a leave that spans two years and checks each month', async () => {
   const year = Number(today.slice(0, 4)) + 1;
   await db.insert(leaveBalances).values([year, year + 1].map(y => ({ employeeId: staffId, year: y, leaveType: 'ANNUAL', totalDays: '10' })))

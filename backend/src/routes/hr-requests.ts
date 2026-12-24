@@ -8,7 +8,7 @@ import { db, LEAVE_STATUS, LEAVE_TYPE } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables, requireAuth, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { closedPayrollError, closedPayrollMonth } from '../services/payroll-base.js';
 import { attendanceTiming } from '../services/attendance-timing.js';
-import { localToday } from '../utils/report-dates.js';
+import { addDays, localToday } from '../utils/report-dates.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables & CoachVariables }>();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -19,6 +19,8 @@ const listQuery = z.object({
   reviewable: z.enum(['true', 'false']).optional(),
   leave_status: z.enum(LEAVE_STATUS).optional(),
   request_status: z.enum(LEAVE_STATUS).optional(),
+  /** Approved leave a reviewer can still end early: started, and over for at most 31 days */
+  early_return: z.enum(['true']).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().min(1).max(1000).default(20),
 });
@@ -131,6 +133,57 @@ app.post('/leave_requests', requireAuth, requireTenant, zValidator('json', leave
   return c.json({ success: true, data: row }, 201);
 });
 
+const calendarDays = (start: string, end: string) => Math.max(0, (Date.parse(end) - Date.parse(start)) / 86400000 + 1);
+
+// Decision 111: the leave ends the day before the employee is back; only the days not taken are given back.
+app.post('/leave_requests/:id/early-return', requireAuth, requireTenant, zValidator('param', idParam),
+  zValidator('json', z.object({ return_date: z.iso.date(), notes: z.string().max(1000).optional() })), async c => {
+    const { id } = c.req.valid('param');
+    const { return_date: returnDate, notes } = c.req.valid('json');
+    const user = c.get('user')!;
+    if (!user.employeeId) reject(403, '帳號未連結員工');
+    const actor = user.employeeId;
+    const row = await db.transaction(async tx => {
+      const [request] = await tx.execute<HRRequest>(sql`SELECT r.id, r.employee_id, r.leave_type, r.leave_status AS state, r.balance_allocations,
+          ${canReview(user)} AS reviewable, extract(year from r.start_date AT TIME ZONE 'Asia/Taipei')::int AS year,
+          (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_day, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_day,
+          coalesce(r.days_requested,(r.end_date AT TIME ZONE 'Asia/Taipei')::date-(r.start_date AT TIME ZONE 'Asia/Taipei')::date+1)::float8 AS days
+        FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN branches b ON b.id=e.branch_id
+        WHERE r.id=${id} AND b.tenant_id=${c.get('tenantId')} AND ${visible(user)} FOR NO KEY UPDATE OF e,r`);
+      if (!request) reject(404, '找不到申請');
+      if (!request.reviewable) reject(403, '權限不足');
+      if (request.state !== 'APPROVED') reject(409, '只有已核准的休假可以提早銷假');
+      const { start_day: start, end_day: end } = request;
+      if (start > localToday()) reject(409, '休假尚未開始，請由員工自行取消');
+      if (returnDate < start || returnDate > end) reject(400, `恢復上班日須介於 ${start} 與 ${end} 之間`);
+      // Only the months of the days given back change; an earlier month may already be paid.
+      const closed = await closedPayrollMonth(tx, request.employee_id, returnDate, end);
+      if (closed) reject(409, closedPayrollError(closed));
+
+      const lastDay = addDays(returnDate, -1);
+      const taken = calendarDays(start, lastDay);
+      const allocations = (request.balance_allocations ?? [{ year: request.year, days: request.days }]).map(({ year, days }) => {
+        const from = start > `${year}-01-01` ? start : `${year}-01-01`;
+        const to = lastDay < `${year}-12-31` ? lastDay : `${year}-12-31`;
+        // Leave from before allocations were recorded was charged to its first year as a whole
+        return { year, days: Math.min(days, request.balance_allocations ? calendarDays(from, to) : taken), before: days };
+      });
+      for (const { year, days, before } of allocations) {
+        if (before > days) await adjustBalance(tx, request.employee_id, request.leave_type, year, 0, days - before, request.balance_allocations !== null);
+      }
+      const kept = JSON.stringify(allocations.filter(row => row.days > 0).map(({ year, days }) => ({ year, days })));
+      // Back on the first day: nothing was taken, so the request is cancelled and keeps its dates.
+      const [updated] = await tx.execute(taken === 0
+        ? sql`UPDATE leave_requests SET leave_status='CANCELLED' WHERE id=${id} RETURNING *`
+        : sql`UPDATE leave_requests SET end_date=${lastDay}::date::timestamp AT TIME ZONE 'Asia/Taipei', days_requested=${taken},
+            balance_allocations=${request.balance_allocations ? sql`${kept}::jsonb` : sql`NULL`} WHERE id=${id} RETURNING *`);
+      await logAction(tx, 'leave', id, actor, 'END_EARLY', taken === 0 ? 'CANCELLED' : 'APPROVED',
+        `${returnDate} 恢復上班（原休假至 ${end}）${notes ? `：${notes}` : ''}`, 'APPROVED');
+      return updated;
+    });
+    return c.json({ success: true, data: row });
+  });
+
 async function submitMakeup(input: z.infer<typeof makeupBody>, actorId: string | null, tenantId: string) {
   return db.transaction(async tx => {
     const employee = await lockApplicant(tx, input.employee_id, actorId, tenantId);
@@ -215,6 +268,9 @@ for (const kind of ['leave', 'makeup'] as const) {
     const conditions = [sql`b.tenant_id=${c.get('tenantId')}`, query.reviewable === 'true' ? canReview(user, kind === 'leave') : visible(user)];
     if (query.employee_id) conditions.push(sql`e.id=${query.employee_id}`);
     if (query[spec.status]) conditions.push(sql`r.${status}=${query[spec.status]}`);
+    if (kind === 'leave' && query.early_return) conditions.push(sql`r.leave_status='APPROVED'
+      AND (r.start_date AT TIME ZONE 'Asia/Taipei')::date<=${localToday()}::date
+      AND (r.end_date AT TIME ZONE 'Asia/Taipei')::date>=${addDays(localToday(), -31)}::date`);
     const filter = sql.join(conditions, sql` AND `);
     const fields = kind === 'leave' ? sql`, r.days_requested::float8 AS days_requested,
       (r.start_date AT TIME ZONE 'Asia/Taipei')::date::text AS start_date, (r.end_date AT TIME ZONE 'Asia/Taipei')::date::text AS end_date`
