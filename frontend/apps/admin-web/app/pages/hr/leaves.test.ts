@@ -15,11 +15,11 @@ vi.mock('~/composables/hr', () => ({
   })
 }))
 
-describe('hr/leaves.vue status filter', () => {
-  beforeEach(() => {
-    vi.stubGlobal('useAuth', () => ({ currentEmployee: ref({ id: 'emp-1' }), checkAuth: vi.fn() }))
-  })
+beforeEach(() => {
+  vi.stubGlobal('useAuth', () => ({ currentEmployee: ref({ id: 'emp-1' }), checkAuth: vi.fn() }))
+})
 
+describe('hr/leaves.vue status filter', () => {
   it('returns to page 1 and fetches exactly once', async () => {
     const vm = shallowMount(Page).vm as any
     await flushPromises()
