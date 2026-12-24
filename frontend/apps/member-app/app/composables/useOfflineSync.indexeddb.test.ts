@@ -2,7 +2,7 @@
  * Comprehensive tests for useOfflineSync composable with real IndexedDB
  * Uses fake-indexeddb to test actual IndexedDB operations
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import { reactive } from 'vue'
 
@@ -41,6 +41,8 @@ import { useOfflineSync } from './useOfflineSync'
 import { createOfflineSync } from '@shared/composables/useOfflineSyncCore'
 
 describe('useOfflineSync with IndexedDB', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
   beforeEach(async () => {
     vi.clearAllMocks()
     // Create fresh state store for each test
