@@ -443,6 +443,8 @@ describe('Reports API', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(`${today}T07:00:00+08:00`));
     try {
+      // Its own session: this clock would cut the shared one to end at 15:00, failing every later test in the afternoon
+      const token = await getAuthToken();
       const list = await (await authRequest('/api/reports/contract-expiry', { token })).json();
       expect(list.data.find((r: { id: string }) => r.id === TEST_CONTRACT_ID).daysUntilExpiry).toBe(5);
       const csv = await (await authRequest('/api/reports/contract-expiry/export', { token })).text();
