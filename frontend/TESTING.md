@@ -84,7 +84,7 @@ cd frontend && bun run lint-staged
 ## CI/CD
 
 CI 設定於 `.github/workflows/ci.yml`（PR 與 push 時執行）：lint、typecheck、`bunx vitest run`、build，
-PR 另外會執行 Playwright E2E（見 `frontend/e2e/README.md`）。
+以及 Playwright E2E（見 `frontend/e2e/README.md`）。
 
 ## E2E 測試
 
