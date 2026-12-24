@@ -51,7 +51,7 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
       basicSalary: '40000',
       status: 'ACTIVE',
       employmentType: 'FULL_TIME',
-      hireDate: today,
+      hireDate: '2020-01-01',
       tenantId: TEST_TENANT_ID,
     }).onConflictDoNothing();
     await db.insert(performanceReviews).values([

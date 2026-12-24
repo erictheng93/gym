@@ -546,7 +546,8 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
 
   return employeeList.map(emp => {
     const base = baseSalaryFor(emp, period);
-    const deduction = personalLeaveDeduction(base, emp.leaveDays);
+    // Decision 67: a day costs 1/30 of the full monthly salary, also in a month whose base is prorated
+    const deduction = Math.min(base, personalLeaveDeduction(Number(emp.basicSalary ?? 0), emp.leaveDays));
     const bonus = Number(emp.ptBonus) + rates.groupBonus * emp.groupCount;
     const { months } = emp.sales;
     let debt = emp.sales.carry;
@@ -795,7 +796,7 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
       if (row && row.calculatedCommission === slip.calculatedCommission
         && row.calculatedBonus === slip.calculatedBonus && row.commissionCarry === slip.commissionCarry) {
         if (row.baseSalary !== slip.baseSalary) {
-          skipped.push({ ...slip, reason: '底薪或離職日有變動，請先重新計算再核准' });
+          skipped.push({ ...slip, reason: '底薪、到職日或離職日有變動，請先重新計算再核准' });
           continue;
         }
         if (Number(row.personalLeaveDeduction) !== Number(slip.personalLeaveDeduction ?? 0)) {

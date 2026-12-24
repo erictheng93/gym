@@ -329,7 +329,7 @@ it('decision 93: a pending slip takes the new resign date on recalculation and c
   await db.update(employees).set({ status: 'RESIGNED', resignDate: last + '-15' }).where(eq(employees.id, coach));
   const res = await api.post(`/api/payroll/salary-records/${slip.id}/approve`, {});
   expect(res.status).toBe(409);
-  expect((await res.json()).error).toBe('底薪或離職日有變動，請先重新計算再核准');
+  expect((await res.json()).error).toBe('底薪、到職日或離職日有變動，請先重新計算再核准');
   expect((await generate(month)).baseSalary).toBe('0.00');
   expect((await api.post(`/api/payroll/salary-records/${slip.id}/approve`, {})).status).toBe(200);
 });
