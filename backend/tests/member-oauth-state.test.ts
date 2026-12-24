@@ -230,7 +230,11 @@ it('unlinks the last social account of a member without a phone only when a pass
     expect((await refused.json()).code).toBe('NO_OTHER_LOGIN_METHOD');
     expect(await db.select().from(memberSocialAccounts).where(eq(memberSocialAccounts.memberId, A))).toHaveLength(1);
 
-    await db.insert(memberCredentials).values({ memberId: A, passwordHash: 'x' });
+    // What /forgot-password leaves behind until the reset is completed
+    await db.insert(memberCredentials).values({ memberId: A, passwordHash: '', passwordResetTokenHash: `reset-${suffix}` });
+    expect((await unlink()).status).toBe(400);
+
+    await db.update(memberCredentials).set({ passwordHash: 'x' }).where(eq(memberCredentials.memberId, A));
     expect((await unlink()).status).toBe(200);
     expect(await db.select().from(memberSocialAccounts).where(eq(memberSocialAccounts.memberId, A))).toEqual([]);
   } finally {
