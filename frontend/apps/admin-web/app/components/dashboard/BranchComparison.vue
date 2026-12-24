@@ -26,7 +26,8 @@ const emit = defineEmits<{
 
 // 目標編輯狀態
 const editingBranchId = ref<string | null>(null)
-const editingAmount = ref('')
+// v-model on type="number" writes a number back once the user types
+const editingAmount = ref<string | number>('')
 
 const startEdit = (branchId: string, current: number) => {
   editingBranchId.value = branchId
@@ -39,7 +40,7 @@ const cancelEdit = () => {
 
 const submitEdit = (branchId: string) => {
   const amount = Number(editingAmount.value)
-  if (editingAmount.value.trim() === '' || !Number.isFinite(amount) || amount < 0) return
+  if (String(editingAmount.value).trim() === '' || !Number.isFinite(amount) || amount < 0) return
   emit('save-target', branchId, amount)
   editingBranchId.value = null
 }

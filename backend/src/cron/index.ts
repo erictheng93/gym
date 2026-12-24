@@ -1,3 +1,4 @@
+import { errorForLog } from '../utils/error-log.js';
 import { runAsSystem } from '../services/audit-context.js';
 import postgres from 'postgres';
 import { connectionString } from '../db/index.js';
@@ -17,6 +18,8 @@ const leaders = postgres(connectionString, { max: 5, idle_timeout: 30 });
 
 export async function runAsLeader(name: string, run: () => Promise<unknown>, slot: string) {
   await leaders.begin(async tx => {
+    // This transaction sits idle while the job runs on the pool; the server's 30 s limit would drop the lock mid-job.
+    await tx.unsafe('set local idle_in_transaction_session_timeout = 0');
     const [lock] = await tx.unsafe('select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as acquired', ['gym.cron.' + name]);
     if (!lock.acquired) {
       console.info(`[Cron] ${name} skipped at ${slot}: already running`);
@@ -39,7 +42,7 @@ export async function runAsLeader(name: string, run: () => Promise<unknown>, slo
 export function initCronJobs() {
   const schedule = (name: string, expression: string, run: () => Promise<unknown>) =>
     cron.schedule(expression, ({ dateLocalIso }) => runAsLeader(name, run, dateLocalIso.slice(0, 16)).catch(error => {
-      console.error(`[Cron] ${name} failed`, error);
+      console.error(`[Cron] ${name} failed`, errorForLog(error));
     }), { timezone: 'Asia/Taipei' });
 
   schedule('billing', '0 3 * * *', runBillingTasks);
@@ -86,6 +89,6 @@ async function runHourlyCleanup() {
 
     console.log('[Cleanup] Hourly cleanup completed');
   } catch (error) {
-    console.error('[Cleanup] Error running hourly cleanup:', error);
+    console.error('[Cleanup] Error running hourly cleanup:', errorForLog(error));
   }
 }
