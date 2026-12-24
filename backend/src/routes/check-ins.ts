@@ -17,6 +17,7 @@ import {
   releaseCheckInQrJti,
 } from '../services/checkin-qr.js';
 import type { CheckInQrPayload } from '../services/checkin-qr.js';
+import { lockMemberBookings } from '../services/booking-reservations.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -352,6 +353,8 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
   const restrictToBranch = !businessSettings.allowCrossBranchEntry;
   const contractScope = restrictToBranch ? inArray(contracts.branchId, tenantBranchIds) : undefined;
   return db.transaction(async tx => {
+    // Booking takes the member before the contract; this lock keeps the two from deadlocking.
+    await lockMemberBookings(tx, data.memberId);
     // Calculate today bounds
     const checkInTime = new Date();
     const today = localToday(checkInTime);

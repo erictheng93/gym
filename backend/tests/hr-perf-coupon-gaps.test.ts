@@ -217,8 +217,10 @@ describe('HR performance / payroll / coupon follow-up gaps', () => {
       const period = addMonths(localToday(), -1).slice(0, 7);
       const [colleague] = await db.insert(employees).values({
         fullName: 'Payroll Colleague', employeeCode: 'R3-PAY', tenantId: TEST_TENANT_ID,
-        branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: localToday(),
+        branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: '2020-01-01',
       }).returning();
+      // Generation skips people hired after the period; the fixtures hire everyone today
+      await db.update(employees).set({ hireDate: '2020-01-01' }).where(eq(employees.id, TEST_EMPLOYEE_ID));
       const [foreign] = await db.insert(salaryRecords).values({
         employeeId: EMPLOYEE_2_ID, branchId: BRANCH_2_ID, tenantId: TEST_TENANT_ID,
         baseSalary: '40000', netSalary: '40000', period,

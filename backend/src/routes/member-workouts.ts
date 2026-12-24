@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { localToday, periodWindow } from '../utils/report-dates.js';
+import { addDays, localToday, periodWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -411,6 +411,7 @@ app.get('/stats/summary', async (c) => {
   const memberInfo = c.get('member')!;
   const period = c.req.query('period') || '30'; // days
 
+  const today = localToday();
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - parseInt(period));
   const startDateStr = localToday(startDate);
@@ -425,36 +426,32 @@ app.get('/stats/summary', async (c) => {
         gte(workoutLogs.date, startDateStr),
       )),
     db
-      .select(WORKOUT_RECENT_DATE_SELECT)
+      .selectDistinct(WORKOUT_RECENT_DATE_SELECT)
       .from(workoutLogs)
-      .where(eq(workoutLogs.memberId, memberInfo.id))
+      .where(and(eq(workoutLogs.memberId, memberInfo.id), lte(workoutLogs.date, today)))
       .orderBy(desc(workoutLogs.date))
       .limit(60),
   ]);
 
+  // recentWorkouts holds distinct days, newest first
   let currentStreak = 0;
   let maxStreak = 0;
   let streak = 0;
-  let prevDate: Date | null = null;
+  // The newest run is current only while it reaches today or yesterday
+  let inCurrentRun = (recentWorkouts[0]?.date ?? '') >= addDays(today, -1);
+  let prevDay: string | null = null;
 
-  for (const w of recentWorkouts) {
-    const date = new Date(w.date);
-    if (!prevDate) {
-      streak = 1;
+  for (const { date } of recentWorkouts) {
+    if (prevDay && addDays(prevDay, -1) === date) {
+      streak++;
     } else {
-      const diffDays = Math.floor((prevDate.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
-      if (diffDays === 1) {
-        streak++;
-      } else {
-        if (currentStreak === 0) currentStreak = streak;
-        maxStreak = Math.max(maxStreak, streak);
-        streak = 1;
-      }
+      if (prevDay) inCurrentRun = false;
+      streak = 1;
     }
-    prevDate = date;
+    if (inCurrentRun) currentStreak = streak;
+    maxStreak = Math.max(maxStreak, streak);
+    prevDay = date;
   }
-  maxStreak = Math.max(maxStreak, streak);
-  if (currentStreak === 0) currentStreak = streak;
 
   return c.json({
     success: true,

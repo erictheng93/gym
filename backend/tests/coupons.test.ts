@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { eq, inArray } from 'drizzle-orm';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db, coupons, couponUsages, contracts, employees, payments, users } from '../src/db/index.js';
 import { createStaffSession } from '../src/auth/staff-session.js';
@@ -180,7 +180,7 @@ describe('Coupons API', () => {
       }).returning();
       const [user] = await db.insert(users).values({ email: `${randomUUID()}@test.test`, role: 'staff', tenantId: TEST_TENANT_ID, employeeId: desk!.id }).returning();
       try {
-        const as = (await createStaffSession(user!)).token;
+        const as = (await createStaffSession(user!))!.token;
         const post = (path: string, body: object) => authRequest(path, { method: 'POST', token: as, body: JSON.stringify(body) });
         expect((await post('/api/coupons/validate', { code: 'SAVE20', amount: 1000, memberId: TEST_MEMBER_ID })).status).toBe(200);
         expect((await post(`/api/coupons/${COUPON_ID}/use`, { memberId: TEST_MEMBER_ID, contractId: DRAFT_ID })).status).toBe(200);
@@ -281,6 +281,28 @@ describe('Coupons API', () => {
     it('rejects a request without an amount', async () => {
       const res = await send('/api/coupons/validate', 'POST', { code: 'SAVE20' });
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe('DELETE /api/coupons/:id', () => {
+    it('waits for a redemption in progress and then keeps the used coupon', async () => {
+      let removal!: Promise<Response>;
+      try {
+        await db.transaction(async tx => {
+          // Stands in for /use: the coupon row is locked and the usage is not committed yet.
+          const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid from coupons where id = ${COUPON_ID} for update`);
+          await tx.insert(couponUsages).values({ couponId: COUPON_ID, memberId: TEST_MEMBER_ID, contractId: DRAFT_ID, discountAmount: '100' });
+          removal = send(`/api/coupons/${COUPON_ID}`, 'DELETE');
+          await vi.waitFor(async () => {
+            const [waiter] = await db.execute(sql`select pid from pg_locks where not granted and ${holder!.pid}::int = any(pg_blocking_pids(pid))`);
+            expect(waiter).toBeDefined();
+          }, { timeout: 5000 });
+        });
+      } finally {
+        await Promise.allSettled([removal]);
+      }
+      expect((await removal).status).toBe(409);
+      expect(await db.select().from(couponUsages).where(eq(couponUsages.couponId, COUPON_ID))).toHaveLength(1);
     });
   });
 

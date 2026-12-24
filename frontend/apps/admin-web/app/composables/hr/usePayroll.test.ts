@@ -90,6 +90,22 @@ describe('usePayroll', () => {
     })
   })
 
+  it('較舊月份的回應較晚到時，不覆蓋目前月份的列表', async () => {
+    let resolveOld!: (value: unknown) => void
+    mockFetchInstance.apiFetch
+      .mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
+      .mockResolvedValueOnce({ success: true, data: [makeRecord({ period: '2026-02' })], meta: { total: 1 } })
+
+    const { fetchSalaryRecords, salaryRecords, totalCount } = usePayroll()
+    const older = fetchSalaryRecords({ period: '2026-01' })
+    await fetchSalaryRecords({ period: '2026-02' })
+    resolveOld({ success: true, data: [makeRecord()], meta: { total: 9 } })
+    await older
+
+    expect(salaryRecords.value.map(r => r.period)).toEqual(['2026-02'])
+    expect(totalCount.value).toBe(1)
+  })
+
   describe('fetchSalaryRecord', () => {
     it('讀取單筆薪資', async () => {
       const row = makeRecord()

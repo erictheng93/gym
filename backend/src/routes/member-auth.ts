@@ -103,6 +103,13 @@ const loginRateLimiter = rateLimiter({
   message: '登入嘗試過於頻繁，請稍後再試',
 });
 
+const changePasswordRateLimiter = rateLimiter({
+  windowMs: 15 * 60_000,
+  max: limitMax(10),
+  keyGenerator: (c) => `member:change-password:${c.get('member')!.id}`,
+  message: '密碼變更嘗試過於頻繁，請稍後再試',
+});
+
 const passwordResetRateLimiter = rateLimiter({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: limitMax(3),
@@ -367,7 +374,7 @@ app.post(
         lastPasswordChangeAt: new Date(),
       }).onConflictDoUpdate({
         target: memberCredentials.memberId,
-        set: { passwordHash, lastPasswordChangeAt: new Date(), updatedAt: new Date() },
+        set: { passwordHash, passwordResetTokenHash: null, passwordResetExpiresAt: null, lastPasswordChangeAt: new Date(), updatedAt: new Date() },
         setWhere: eq(memberCredentials.passwordHash, ''), // never over a password set meanwhile
       });
       await tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, member.id));
@@ -390,6 +397,7 @@ app.post(
   memberAuthMiddleware,
   requireMember,
   zValidator('json', changePasswordSchema),
+  changePasswordRateLimiter,
   async (c) => {
     const member = c.get('member')!;
     const { currentPassword, newPassword } = c.req.valid('json');
@@ -430,18 +438,24 @@ app.post(
     const newPasswordHash = await hash(newPassword, ARGON2_OPTIONS);
 
     const [updated] = await db.transaction(async (tx) => {
-      await tx
+      const changed = await tx
         .update(memberCredentials)
         .set({
           passwordHash: newPasswordHash,
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
           lastPasswordChangeAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(memberCredentials.id, credentials.id));
+        // Only over the hash verified above, never over a reset committed meanwhile.
+        .where(and(eq(memberCredentials.id, credentials.id), eq(memberCredentials.passwordHash, credentials.passwordHash!)))
+        .returning({ id: memberCredentials.id });
+      if (!changed.length) return [];
       await recordAuditEvent(tx, { action: 'password_change', resourceType: 'members', resourceId: member.id, branchId: member.branchId });
       return tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, member.id)).returning({ tokenVersion: members.tokenVersion });
     });
 
+    if (!updated) return c.json({ success: false, error: '密碼已被變更，請重新登入', code: 'PASSWORD_CHANGED' }, 401);
     await invalidateAuthChecks();
     return c.json({
       success: true,
@@ -597,8 +611,8 @@ app.post(
     if (passwordError) return c.json({ success: false, error: passwordError }, 400);
     const passwordHash = await hash(password, ARGON2_OPTIONS);
 
-    await db.transaction(async (tx) => {
-      await tx
+    const reset = await db.transaction(async (tx) => {
+      const consumed = await tx
         .update(memberCredentials)
         .set({
           passwordHash,
@@ -609,11 +623,16 @@ app.post(
           lastPasswordChangeAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(memberCredentials.id, credentials.id));
+        // Single use: a concurrent reset, password change or email change has already cleared the hash.
+        .where(and(eq(memberCredentials.id, credentials.id), eq(memberCredentials.passwordResetTokenHash, expectedHash)))
+        .returning({ id: memberCredentials.id });
+      if (!consumed.length) return false;
       await recordAuditEvent(tx, { action: 'password_reset', resourceType: 'members', resourceId: tokenData.memberId,
         tenantId: credentials.tenantId, branchId: credentials.branchId, actor: { actorType: 'member', userId: tokenData.memberId } });
       await tx.update(members).set({ tokenVersion: sql`${members.tokenVersion} + 1` }).where(eq(members.id, tokenData.memberId));
+      return true;
     });
+    if (!reset) return c.json({ success: false, error: '重設連結無效或已過期', code: 'INVALID_TOKEN' }, 400);
 
     await invalidateAuthChecks();
     return c.json({

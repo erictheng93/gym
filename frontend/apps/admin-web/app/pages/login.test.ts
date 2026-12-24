@@ -155,6 +155,12 @@ describe('login.vue', () => {
       expect(banner(wrapper).exists()).toBe(false)
     })
 
+    it('sends the password exactly as typed, spaces included', async () => {
+      mockLogin.mockResolvedValue({ success: true })
+      await submitWith(mountLogin(), 'test@example.com', ' password123 ')
+      expect(mockLogin).toHaveBeenCalledWith('test@example.com', ' password123 ', undefined)
+    })
+
     it('shows the error returned by login', async () => {
       mockLogin.mockResolvedValue({ success: false, error: '帳號或密碼錯誤' })
       const wrapper = mountLogin()

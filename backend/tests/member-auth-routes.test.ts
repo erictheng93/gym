@@ -15,6 +15,7 @@ import {
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
+import { whileUncommitted } from './blocked-by.js';
 import { localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
@@ -725,6 +726,39 @@ describe('Member Auth Routes', () => {
       }
     });
 
+    const changePassword = (currentPassword: string) => app.request('/api/member/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [MEMBER_TOKEN_HEADER]: getMemberAccessToken() },
+      body: JSON.stringify({ currentPassword, newPassword: 'ChangedPass1', confirmPassword: 'ChangedPass1' }),
+    });
+    const freshTokenVersion = async () => {
+      await db.update(members).set({ tokenVersion: 0 }).where(eq(members.id, TEST_MEMBER_ID));
+      await invalidateAuthChecks();
+    };
+    const ownCredentials = eq(memberCredentials.memberId, TEST_MEMBER_ID);
+
+    it('change-password never overwrites a password reset committed meanwhile', async () => {
+      await freshTokenVersion();
+      const reset = await hash('OtherReset1', ARGON2_OPTIONS);
+      try {
+        const res = await whileUncommitted(
+          tx => tx.update(memberCredentials).set({ passwordHash: reset }).where(ownCredentials),
+          () => changePassword(TEST_MEMBER_PASSWORD));
+        expect(res.status).toBe(401);
+        const [row] = await db.select().from(memberCredentials).where(ownCredentials);
+        expect(row!.passwordHash).toBe(reset);
+      } finally {
+        await resetMemberPassword(TEST_MEMBER_ID, TEST_MEMBER_PASSWORD);
+      }
+    });
+
+    it('counts change-password guesses per account', async () => {
+      await freshTokenVersion();
+      const first = await changePassword('WrongCurrent1');
+      const second = await changePassword('WrongCurrent2');
+      expect(Number(second.headers.get('X-RateLimit-Remaining'))).toBe(Number(first.headers.get('X-RateLimit-Remaining')) - 1);
+    });
+
     describe('POST /reset-password with a recovery token', () => {
       async function storeRecoveryToken(expiresAt: Date) {
         const { token, hash: tokenHash } = generateRecoveryToken(TEST_MEMBER_ID);
@@ -765,6 +799,27 @@ describe('Member Auth Routes', () => {
           const replay = await reset(token, 'AnotherPass1');
           expect(replay.status).toBe(400);
           expect((await replay.json()).code).toBe('INVALID_TOKEN');
+        } finally {
+          await resetMemberPassword(TEST_MEMBER_ID, TEST_MEMBER_PASSWORD);
+        }
+      });
+
+      it('dies when the member changes the password', async () => {
+        await freshTokenVersion();
+        const token = await storeRecoveryToken(new Date(Date.now() + 60 * 60 * 1000));
+        try {
+          expect((await changePassword(TEST_MEMBER_PASSWORD)).status).toBe(200);
+          expect((await reset(token)).status).toBe(400);
+        } finally {
+          await resetMemberPassword(TEST_MEMBER_ID, TEST_MEMBER_PASSWORD);
+        }
+      });
+
+      it('lets only one of two concurrent resets succeed', async () => {
+        const token = await storeRecoveryToken(new Date(Date.now() + 60 * 60 * 1000));
+        try {
+          const replies = await Promise.all([reset(token, 'FirstPass1'), reset(token, 'SecondPass1')]);
+          expect(replies.map(r => r.status).sort()).toEqual([200, 400]);
         } finally {
           await resetMemberPassword(TEST_MEMBER_ID, TEST_MEMBER_PASSWORD);
         }

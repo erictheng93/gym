@@ -156,7 +156,7 @@ beforeAll(async () => {
   ]);
 
   adminToken = await login(`wr-admin-${suffix}@test.test`);
-  coachToken = (await createStaffSession({ id: COACH, tenantId: null })).token;
+  coachToken = (await createStaffSession({ id: COACH, tenantId: null, tokenVersion: 0 }))!.token;
   staffToken = await login(`wr-staff-${suffix}@test.test`);
   managerToken = await login(`wr-manager-${suffix}@test.test`);
 });
@@ -542,13 +542,14 @@ it('applies the manager branch to documents, reports, exports and contract histo
     await db.update(members).set({ branchId: W2 }).where(eq(members.id, M1));
     expect((await request(`pdf/contracts/${C1}/pdf`)).status).toBe(404);
     for (const path of ['reports/contract-expiry', 'reports/contract-expiry/export', 'contracts/export', `contracts/${C1}`, 'payments', 'payments/export',
-      'admin/dashboard/contract-alerts', 'admin/dashboard/export?type=revenue&format=json', 'dashboard/recent-activities']) {
+      'admin/dashboard/contract-alerts', 'admin/dashboard/export?type=revenue&format=json']) {
       const response = await request(path);
       expect(response.status).toBe(200);
       expect(await response.text(), path).not.toContain('王小明');
     }
     // Decision 64: the visited branch's check-in list names a member whose own branch is another
     expect(await (await request('check-ins')).text()).toContain('王小明');
+    expect(await (await request('dashboard/recent-activities')).text()).toContain('王小明');
   } finally {
     await db.update(members).set({ branchId: W1 }).where(eq(members.id, M1));
     await db.delete(contractLogs).where(eq(contractLogs.id, log.id));
@@ -587,3 +588,16 @@ it.each([{ targetMemberId: M3 }, { targetEmployeeId: OTHER_EMPLOYEE }, { targetM
     expect(response.status).toBe(404);
   },
 );
+
+it('names a visiting member from another branch to the receiving branch (decision 64)', async () => {
+  const [visit] = await db.insert(checkIns)
+    .values({ memberId: M3, branchId: W1, checkInTime: at(today, '20:00'), checkInMethod: 'MANUAL' }).returning();
+  try {
+    const activities = await getJson('/api/dashboard/recent-activities', managerToken);
+    expect(activities.data.map((a: { description: string }) => a.description)).toContain('林小美 入場 - W 台北店');
+    const exported = await getJson('/api/admin/dashboard/export?type=checkins&format=json&days=1', managerToken);
+    expect(exported.data.find((r: { time: string }) => r.time === '20:00')).toMatchObject({ memberName: '林小美' });
+  } finally {
+    await db.delete(checkIns).where(eq(checkIns.id, visit.id));
+  }
+});

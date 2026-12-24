@@ -2,7 +2,7 @@
  * Comprehensive tests for useOfflineSync composable with real IndexedDB
  * Uses fake-indexeddb to test actual IndexedDB operations
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import { reactive } from 'vue'
 
@@ -41,6 +41,8 @@ import { useOfflineSync } from './useOfflineSync'
 import { createOfflineSync } from '@shared/composables/useOfflineSyncCore'
 
 describe('useOfflineSync with IndexedDB', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
   beforeEach(async () => {
     vi.clearAllMocks()
     // Create fresh state store for each test
@@ -458,7 +460,7 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(keys).toEqual([pending[0]!.id, pending[0]!.id])
     })
 
-    it('should remove request after max retries', async () => {
+    it('gives up only after max retries AND 24 hours in the queue', async () => {
       const { queueRequest, syncPendingRequests, getPendingRequests, isOnline } = useOfflineSync()
 
       isOnline.value = true
@@ -479,7 +481,11 @@ describe('useOfflineSync with IndexedDB', () => {
       expect(pending).toHaveLength(1)
       expect(pending[0]!.retryCount).toBe(1)
 
-      // Second sync - should be removed due to max retries reached
+      // At the limit but still young (e.g. a deploy): kept and retried
+      await syncPendingRequests()
+      expect(await getPendingRequests()).toHaveLength(1)
+
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 3600_000)
       const result = await syncPendingRequests()
       expect(result.failed).toBe(1)
 
@@ -615,6 +621,7 @@ describe('useOfflineSync with IndexedDB', () => {
       const child = await queueRequest({ url: base + '/notes', body: { workout: 'pending-' + create }, method: 'POST', maxRetries: 3, type: 'note' })
       await queueRequest({ url: base + '/notes/' + child, method: 'DELETE', maxRetries: 3, type: 'note' })
       await queueRequest({ url: base + '/bookings/other', method: 'DELETE', maxRetries: 3, type: 'booking' })
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 3600_000)
       mockFetch.mockImplementation(async (url: string) => {
         if (url.endsWith('/workouts')) throw Object.assign(new Error('invalid'), { statusCode: 422 })
         return { success: true }

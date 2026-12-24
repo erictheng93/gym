@@ -20,6 +20,7 @@ import {
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
 } from './helpers.js';
+import { whileUncommitted } from './blocked-by.js';
 
 // =============================================================================
 // Coach Auth Route Tests
@@ -446,6 +447,27 @@ describe('Coach Auth API', () => {
 
       expect(response.status).toBe(400);
       expect((await login({ email: TEST_COACH_EMAIL, password: TEST_COACH_PASSWORD })).status).toBe(200);
+    });
+
+    it('counts guesses per account and never overwrites a reset committed meanwhile', async () => {
+      const token = await getCoachToken();
+      const change = (current_password: string) => postJson('/api/coach/auth/change-password',
+        { current_password, new_password: 'NewCoachPass456!' }, { [COACH_TOKEN_HEADER]: token });
+      const first = await change('WrongGuess1!');
+      const second = await change('WrongGuess2!');
+      expect(Number(second.headers.get('X-RateLimit-Remaining'))).toBe(Number(first.headers.get('X-RateLimit-Remaining')) - 1);
+
+      const [before] = await db.select().from(users).where(eq(users.id, TEST_COACH_USER_ID));
+      try {
+        const res = await whileUncommitted(
+          tx => tx.update(users).set({ passwordHash: 'reset-meanwhile' }).where(eq(users.id, TEST_COACH_USER_ID)),
+          () => change(TEST_COACH_PASSWORD));
+        expect(res.status).toBe(401);
+        const [after] = await db.select().from(users).where(eq(users.id, TEST_COACH_USER_ID));
+        expect(after!.passwordHash).toBe('reset-meanwhile');
+      } finally {
+        await db.update(users).set({ passwordHash: before!.passwordHash }).where(eq(users.id, TEST_COACH_USER_ID));
+      }
     });
 
     it('requires a valid coach token', async () => {

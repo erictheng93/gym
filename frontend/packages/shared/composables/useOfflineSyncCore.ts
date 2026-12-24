@@ -12,6 +12,8 @@ const operationLabels: Record<string, string> = {
 }
 
 const DB_VERSION = 1
+// Retryable failures are dropped only past maxRetries AND this age, so an outage or deploy cannot discard work
+const MIN_GIVE_UP_AGE_MS = 24 * 60 * 60 * 1000
 const STORES = {
   cache: 'cache',
   queue: 'pending_requests',
@@ -431,8 +433,8 @@ export const createOfflineSync = (config: OfflineSyncConfig) => {
           for (const request of batch.values()) {
             signal.throwIfAborted()
             if (terminalIds.has(request.id)) continue
-            if (request.retryCount >= request.maxRetries) {
-              await rejectChain(request, '已達最大重試次數，請重新操作')
+            if (request.retryCount >= request.maxRetries && Date.now() - request.timestamp > MIN_GIVE_UP_AGE_MS) {
+              await rejectChain(request, '超過 24 小時仍無法同步，請重新操作')
               continue
             }
             const path = getPath(request.url)

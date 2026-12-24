@@ -136,6 +136,25 @@ describe('Coach Teaching Materials API', () => {
   // 1. List Materials - GET /api/coach/teaching-materials
   // ===========================================================================
 
+  it('filters by muscle group and equipment before paginating and counting', async () => {
+    const base = { type: 'EXERCISE' as const, category: '測試分頁', tenantId: TEST_TENANT_ID, isPublic: true };
+    const rows = await db.insert(teachingMaterials).values([
+      { ...base, name: 'AAA 不符', muscleGroups: ['legs'], equipment: ['mat'] },
+      { ...base, name: 'ZZZ 符合', muscleGroups: ["o'brien_muscle"], equipment: ['sled'] },
+    ]).returning({ id: teachingMaterials.id });
+    try {
+      for (const query of ["muscle_groups=none,o'brien_muscle", 'equipment=sled']) {
+        const list = await (await makeCoachRequest(`/api/coach/teaching-materials?limit=1&category=測試分頁&${query}`)).json();
+        expect(ids(list)).toEqual([rows[1].id]);
+        expect(list.meta.total).toBe(1);
+        const search = await (await makeCoachRequest(`/api/coach/teaching-materials/search?limit=1&${query}`)).json();
+        expect(ids(search)).toEqual([rows[1].id]);
+      }
+    } finally {
+      for (const row of rows) await db.delete(teachingMaterials).where(eq(teachingMaterials.id, row.id));
+    }
+  });
+
   describe('GET /api/coach/teaching-materials', () => {
     it('lists the tenant materials and includes the test material with its values', async () => {
       const response = await makeCoachRequest('/api/coach/teaching-materials');

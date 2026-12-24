@@ -266,6 +266,37 @@ describe('usePayments', () => {
     })
   })
 
+  describe('createPayment 的 Idempotency-Key', () => {
+    const input = {
+      contractId: completedIncome.contractId,
+      memberId: completedIncome.memberId,
+      branchId: completedIncome.branchId,
+      amount: 777,
+      paymentMethod: 'CASH' as const,
+      paymentType: 'INCOME' as const
+    }
+    const sentKeys = () => mockFetchInstance.apiFetch.mock.calls.map(call => call[1].headers['Idempotency-Key'])
+
+    it('回應遺失後重送沿用同一把 key；內容改變或成功之後換新的', async () => {
+      const api = mockFetchInstance.apiFetch
+      api.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValue({ success: true, data: completedIncome })
+
+      await usePayments().createPayment(input)
+      await usePayments().createPayment({ ...input, amount: 778 })
+      // 重新建立的 composable（表單仍開著）沿用第一次的 key
+      await usePayments().createPayment(input)
+      await usePayments().createPayment(input)
+
+      const [first, changed, retried, again] = sentKeys()
+      expect(first).toBeTruthy()
+      expect(changed).not.toBe(first)
+      expect(retried).toBe(first)
+      expect(again).not.toBe(first)
+    })
+  })
+
   describe('getPaymentStats', () => {
     it('使用 GET /payments/summary（只計入 COMPLETED），不在前端加總列表', async () => {
       mockFetchInstance.apiFetch.mockResolvedValueOnce({

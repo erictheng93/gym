@@ -1,7 +1,7 @@
 import { recordAuditEvent, runAsSystem } from '../services/audit-context.js';
 import { and, eq, lte, sql } from 'drizzle-orm';
 import { db, bookings, branches, classSessions, tenants } from '../db/index.js';
-import { classEndTime, completeClassSession, markBookingAttendance } from '../services/booking.js';
+import { classEndTime, completeClassSession, lockBookingContracts, markBookingAttendance } from '../services/booking.js';
 import { readSystemSettings } from '../services/system-settings.js';
 import { localToday } from '../utils/report-dates.js';
 
@@ -35,6 +35,7 @@ export async function closeOverdueClasses(now = new Date()) {
         const pending = await tx.select({ id: bookings.id, contractId: bookings.contractId }).from(bookings)
           .where(and(eq(bookings.sessionId, id), eq(bookings.bookingStatus, 'CONFIRMED')))
           .orderBy(bookings.contractId, bookings.id);
+        await lockBookingContracts(tx, pending.map(b => b.contractId));
         for (const booking of pending) {
           const result = await markBookingAttendance(tx, booking.id, { attended: false, now });
           if (result.ok) continue;

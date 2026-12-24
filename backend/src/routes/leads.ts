@@ -9,6 +9,7 @@ import { Hono, type Context } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, leads, leadActivities, campaigns, branches, employees, members } from '../db/index.js';
+import type { DbTransaction } from '../services/contract-payment.js';
 import { diffLeadChanges, type LeadActivityDraft } from '../services/lead-activity.js';
 import { eq, and, sql, desc, ilike, or, inArray, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -154,10 +155,10 @@ function activityRows(leadId: string, tenantId: string, actorId: string | null |
   return drafts.map((d) => ({ leadId, tenantId, createdBy: actorId ?? null, activityType: d.type, content: d.content ?? null, oldValue: d.oldValue ?? null, newValue: d.newValue ?? null }));
 }
 
-async function employeeNames(ids: (string | null | undefined)[], branchIds: string[]) {
+async function employeeNames(tx: DbTransaction, ids: (string | null | undefined)[], branchIds: string[]) {
   const wanted = [...new Set(ids.filter((x): x is string => !!x))];
   if (!wanted.length) return new Map<string, string>();
-  const rows = await db.select({ id: employees.id, fullName: employees.fullName }).from(employees).where(and(inArray(employees.id, wanted), inArray(employees.branchId, branchIds)));
+  const rows = await tx.select({ id: employees.id, fullName: employees.fullName }).from(employees).where(and(inArray(employees.id, wanted), inArray(employees.branchId, branchIds)));
   return new Map(rows.map((r) => [r.id, r.fullName]));
 }
 
@@ -382,7 +383,7 @@ app.patch('/:id', zValidator('json', updateLeadSchema), async (c) => {
     const [before] = await tx.select(LEAD_SELECT).from(leads).where(and(eq(leads.id, id), branchCondition)).for('update').limit(1);
     if (!before) return null;
     const [row] = await tx.update(leads).set(updateData).where(eq(leads.id, id)).returning(LEAD_RETURNING);
-    const names = await employeeNames([before.assignedToId, row.assignedToId], branchIds);
+    const names = await employeeNames(tx, [before.assignedToId, row.assignedToId], branchIds);
     const drafts = diffLeadChanges(before, row, names);
     if (drafts.length) await tx.insert(leadActivities).values(activityRows(id, tenantId, actorId, drafts));
     return row;

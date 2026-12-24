@@ -15,6 +15,7 @@ import { MESSAGES, PAGINATION } from '~/constants'
 import { usePayroll, useHrAccess } from '~/composables/hr'
 import { apiErrorMessage } from '~/utils/api-error'
 import { useFetch } from '~/composables/core/useFetch'
+import { createLatestListRequest } from '~/utils/latest-list-request'
 
 definePageMeta({
   middleware: 'auth'
@@ -144,16 +145,18 @@ const handleBatchApprove = async () => {
 const { apiFetch } = useFetch()
 // shortcut: limit 1000 (one period+branch fits), no server-side summary; upgrade when a period can exceed 1000 records or the API gains a summary endpoint
 const statRows = ref<{ status: string, net_salary?: number | null }[]>([])
+const statRequests = createLatestListRequest<string>()
 const loadStats = async () => {
   if (!canViewPayroll.value) return
-  try {
-    const res = await apiFetch<typeof statRows.value>('/payroll/salary-records', {
-      params: { period: selectedPeriod.value || undefined, branch_id: selectedBranch.value || undefined, limit: 1000, offset: 0 }
-    }) as unknown as { data?: typeof statRows.value }
-    statRows.value = res.data || []
-  } catch {
-    statRows.value = salaryRecords.value
-  }
+  const params = { period: selectedPeriod.value || undefined, branch_id: selectedBranch.value || undefined, limit: 1000, offset: 0 }
+  await statRequests.run(JSON.stringify(params), true, async (isCurrent) => {
+    try {
+      const res = await apiFetch<typeof statRows.value>('/payroll/salary-records', { params }) as unknown as { data?: typeof statRows.value }
+      if (isCurrent()) statRows.value = res.data || []
+    } catch {
+      if (isCurrent()) statRows.value = salaryRecords.value
+    }
+  })
 }
 watch([selectedPeriod, selectedBranch], loadStats)
 const summaryStats = computed(() => {

@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
-import { db, auditLogs, classSessions, contracts, employees, jobTitles, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
+import { db, auditLogs, classSessions, contracts, employees, jobTitles, leaveRequests, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, createAuthClient, getAuthToken,
   TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_SESSION_ID,
@@ -16,6 +16,8 @@ let api: ReturnType<typeof createAuthClient>;
 beforeEach(async () => {
   await createCoachTestFixtures();
   api = createAuthClient(await getAuthToken());
+  // The fixtures hire everyone today; these tests pay earlier months
+  await db.update(employees).set({ hireDate: '2020-01-01' });
 });
 afterEach(async () => {
   await db.delete(salaryRecords).where(eq(salaryRecords.tenantId, TEST_TENANT_ID));
@@ -154,4 +156,87 @@ it('pays a lesson taught between a mistaken promotion and its undo at the real t
     { ...change, operationId: crypto.randomUUID(), revertsOperationId: promotion, oldValues: { job_title_id: senior }, newValues: { job_title_id: TEST_COACH_JOB_TITLE_ID }, createdAt: new Date(last + '-15T12:00:00+08:00') },
   ]);
   expect((await generate(last)).bonus).toBe('300.00');
+});
+
+const bare = { branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, period: month, baseSalary: '0', netSalary: '0' };
+
+it('pays no base before the hire month, and only refreshes a slip that already exists there', async () => {
+  await db.update(employees).set({ basicSalary: '31000', hireDate: month + '-01' }).where(eq(employees.id, coach));
+  expect(await generate(last)).toBeUndefined();
+  await db.insert(salaryRecords).values({ ...bare, employeeId: coach, period: last, baseSalary: '31000', netSalary: '31000' });
+  expect(await generate(last)).toMatchObject({ baseSalary: '0.00', netSalary: '0.00' });
+  expect(await generate(month)).toMatchObject({ baseSalary: '31000.00' });
+});
+
+it('never turns deductions negative when a leave is cancelled after they were lowered by hand', async () => {
+  await db.update(employees).set({ basicSalary: '30000' }).where(eq(employees.id, coach));
+  const day = new Date(month + '-01T00:00:00+08:00');
+  await db.insert(leaveRequests).values({ employeeId: coach, leaveType: 'PERSONAL', startDate: day, endDate: day, leaveStatus: 'APPROVED' });
+  try {
+    const row = await generate(month);
+    expect(row.deductions).toBe('1000.00');
+    expect((await api.patch('/api/payroll/salary-records/' + row.id, { deductions: 0 })).status).toBe(200);
+  } finally {
+    await db.delete(leaveRequests).where(eq(leaveRequests.employeeId, coach));
+  }
+  expect(await generate(month)).toMatchObject({ deductions: '0.00', netSalary: '30000.00' });
+});
+
+it('refreshes the pending slip of an employee on leave without creating new ones', async () => {
+  await db.update(employees).set({ basicSalary: '30000' }).where(eq(employees.id, coach));
+  await db.insert(salaryRecords).values({ ...bare, employeeId: coach });
+  await db.update(employees).set({ status: 'LEAVE' }).where(eq(employees.id, coach));
+  try {
+    expect(await generate(month)).toMatchObject({ baseSalary: '30000.00' });
+    expect(await generate(last)).toBeUndefined();
+  } finally {
+    await db.update(employees).set({ status: 'ACTIVE' }).where(eq(employees.id, coach));
+  }
+});
+
+it('batch approval locks one period in employee order, as generation does, so they cannot deadlock', async () => {
+  const other = crypto.randomUUID();
+  await db.insert(employees).values({ id: other, fullName: 'Lock Order', employeeCode: 'LOCK-1', branchId: TEST_BRANCH_ID,
+    jobTitleId: TEST_COACH_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: first + '-01' });
+  try {
+    const [low, high] = [coach, other].sort();
+    // Stored in the opposite order to the employee ids
+    const ids: string[] = [];
+    for (const employeeId of [high, low]) ids.push((await db.insert(salaryRecords).values({ ...bare, employeeId }).returning())[0]!.id);
+    const lock = (employeeId: string) => sql`select pg_backend_pid() as pid from salary_records where employee_id=${employeeId} for update nowait`;
+    let approval!: ReturnType<typeof api.post>;
+    await db.transaction(async holder => {
+      const [{ pid }] = await holder.execute(lock(low!));
+      approval = api.post('/api/payroll/batch-approve', { ids });
+      await vi.waitFor(async () => {
+        const [waiter] = await db.execute(sql`select 1 from pg_locks where not granted and ${pid}::int = any(pg_blocking_pids(pid))`);
+        expect(waiter).toBeDefined();
+      }, { timeout: 5000 });
+      // Waiting for the first employee, it must not already hold the second
+      await db.transaction(async tx => { expect(await tx.execute(lock(high!))).toHaveLength(1); });
+    });
+    expect((await approval).status).toBe(200);
+  } finally {
+    await db.delete(salaryRecords).where(eq(salaryRecords.employeeId, other));
+    await db.delete(employees).where(eq(employees.id, other));
+  }
+});
+
+it('approves with only one pool connection free', async () => {
+  const row = await generate(month);
+  let release!: () => void;
+  const released = new Promise<void>(resolve => { release = resolve; });
+  let held = 0;
+  const holders = Array.from({ length: (Number(process.env.DB_MAX_CONNECTIONS) || 20) - 1 }, () =>
+    db.transaction(async tx => { await tx.execute(sql`select 1`); held++; await released; }));
+  let approval: ReturnType<typeof api.post> | undefined;
+  try {
+    await vi.waitFor(() => expect(held).toBe(holders.length), { timeout: 5000 });
+    approval = api.post('/api/payroll/batch-approve', { ids: [row.id] });
+    const result = await Promise.race([approval, new Promise<null>(resolve => setTimeout(() => resolve(null), 3000))]);
+    expect(result?.status).toBe(200);
+  } finally {
+    release();
+    await Promise.all([...holders, approval]);
+  }
 });

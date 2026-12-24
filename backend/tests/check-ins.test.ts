@@ -1,9 +1,10 @@
 import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { localToday } from '../src/utils/report-dates.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { db, branches, tenants, checkIns, contracts, members, bookings, classSessions, users, employees } from '../src/db/index.js';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { lockMemberBookings } from '../src/services/booking-reservations.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -32,6 +33,26 @@ describe('Check-ins API', () => {
 
   beforeEach(async () => {
     await db.delete(checkIns).where(eq(checkIns.memberId, TEST_MEMBER_ID));
+  });
+
+  it('does not deadlock with a booking that holds the member and then takes the contract', async () => {
+    let checkIn!: Promise<Response>;
+    try {
+      await db.transaction(async tx => {
+        await lockMemberBookings(tx, TEST_MEMBER_ID);
+        const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid from members where id = ${TEST_MEMBER_ID} for share`);
+        checkIn = authRequest('/api/check-ins', { method: 'POST', token: authToken,
+          body: JSON.stringify({ memberId: TEST_MEMBER_ID, branchId: TEST_BRANCH_ID }) });
+        await vi.waitFor(async () => {
+          const [waiter] = await db.execute(sql`select pid from pg_locks where not granted and ${holder!.pid}::int = any(pg_blocking_pids(pid))`);
+          expect(waiter).toBeDefined();
+        }, { timeout: 5000 });
+        await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.memberId, TEST_MEMBER_ID)).for('no key update');
+      });
+    } finally {
+      await Promise.allSettled([checkIn]);
+    }
+    expect((await checkIn).status).toBe(201);
   });
 
   it('counts recent and older check-ins in the member statistics', async () => {

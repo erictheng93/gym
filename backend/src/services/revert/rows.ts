@@ -1,5 +1,5 @@
-import { and, eq, sql } from 'drizzle-orm';
-import { contracts } from '../../db/index.js';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { contracts, memberCredentials } from '../../db/index.js';
 import { AUDITED_TABLES } from '../../db/audit-tables.js';
 import { cancelFutureGroupBookings, lockGroupBookingSessions } from '../booking.js';
 import { lockMemberBookings } from '../booking-reservations.js';
@@ -90,6 +90,11 @@ export async function restoreGeneric(tx: DbTransaction, changes: Change[], tenan
     await lockMemberBookings(tx, row.resourceId!);
     await lockGroupBookingSessions(tx, { tenantId, memberId: row.resourceId! });
   }
+  // A reset link sent to the email being undone dies with it. Credentials before member, the reset-password lock order.
+  const emailed = changes.filter(row => row.resourceType === 'members' && row.action === 'update'
+    && (row.oldValues as { email?: string | null } | null)?.email !== undefined);
+  if (emailed.length) await tx.update(memberCredentials).set({ passwordResetTokenHash: null, passwordResetExpiresAt: null })
+    .where(and(inArray(memberCredentials.memberId, emailed.map(row => row.resourceId!)), isNotNull(memberCredentials.passwordResetTokenHash)));
   await restoreRows(tx, changes);
   for (const row of expiring) await cancelFutureGroupBookings(tx, { tenantId, memberId: row.resourceId! });
 }

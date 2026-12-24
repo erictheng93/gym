@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { db, auditLogs, branches, contracts, contractLogs, classSessions, members, leads, leadActivities, payments, bookings } from '../src/db/index.js';
+import { db, auditLogs, branches, contracts, contractLogs, classSessions, members, memberCredentials, leads, leadActivities, payments, bookings } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import {
   authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken,
@@ -66,6 +66,16 @@ it('rolls back all inverse writes and reports only conflicting fields', async ()
   expect((await res.json()).conflicts).toContainEqual({ resourceType: 'leads', resourceId: a.id, fields: ['notes'] });
   expect((await db.select().from(leads).where(eq(leads.id, b.id)))[0].fullName).toBe('Changed');
   expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, op))).toHaveLength(0);
+});
+
+it('kills a reset link sent to the member email being undone', async () => {
+  const marker = randomUUID();
+  const changed = await authRequest('/api/members/' + memberId, { token, method: 'PATCH', headers: { 'User-Agent': marker }, body: JSON.stringify({ email: `${marker}@gym.test` }) });
+  expect(changed.status).toBe(200);
+  await db.insert(memberCredentials).values({ memberId, passwordHash: '', passwordResetTokenHash: 'a'.repeat(64), passwordResetExpiresAt: new Date(Date.now() + 3600_000) })
+    .onConflictDoUpdate({ target: memberCredentials.memberId, set: { passwordResetTokenHash: 'a'.repeat(64) } });
+  expect((await revert(await markedOperation(marker))).status).toBe(200);
+  expect((await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, memberId)))[0].passwordResetTokenHash).toBeNull();
 });
 
 it('restores follow-up history with a deleted lead', async () => {

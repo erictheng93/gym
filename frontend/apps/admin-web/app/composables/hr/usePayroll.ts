@@ -5,6 +5,7 @@
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
 import { useFetch } from '~/composables/core/useFetch'
 import { apiErrorMessage } from '~/utils/api-error'
+import { createLatestListRequest } from '~/utils/latest-list-request'
 import { formatCurrency } from '@shared/utils/formatters'
 
 // =============================================================================
@@ -127,7 +128,7 @@ interface ListResponse<T> {
   meta?: { total: number }
 }
 
-const inFlightSalaryRecordsMap = new Map<string, Promise<void>>()
+const salaryListRequests = createLatestListRequest<string>()
 const inFlightSingleSalaryRecordMap = new Map<string, Promise<void>>()
 const inFlightPromotionsMap = new Map<string, Promise<void>>()
 // Bumped by every successful payroll/promotion write: a read started before it must not write its result
@@ -167,7 +168,7 @@ export const usePayroll = () => {
   /** After a successful write: the next read sends a fresh GET and reads already in flight are discarded */
   const invalidatePayrollReads = () => {
     payrollGeneration++
-    inFlightSalaryRecordsMap.clear()
+    salaryListRequests.clear()
     inFlightSingleSalaryRecordMap.clear()
     inFlightPromotionsMap.clear()
     isLoading.value = false
@@ -186,14 +187,8 @@ export const usePayroll = () => {
     limit?: number
   }, force = false) => {
     const key = JSON.stringify(options || {})
-    if (!force) {
-      const existing = inFlightSalaryRecordsMap.get(key)
-      if (existing) return existing
-    }
-
-    const generation = payrollGeneration
-    const promise = (async () => {
-      isLoading.value = true
+    isLoading.value = true
+    return salaryListRequests.run(key, force, async (isCurrent) => {
       const { page = 1, limit = 20, ...filters } = options || {}
 
       try {
@@ -201,11 +196,11 @@ export const usePayroll = () => {
           params: { ...filters, limit, offset: (page - 1) * limit }
         }) as unknown as ListResponse<SalaryRecord>
 
-        if (generation !== payrollGeneration) return // started before a write: stale
+        if (!isCurrent()) return // superseded by a newer filter or a write
         salaryRecords.value = response.data || []
         totalCount.value = Number(response.meta?.total ?? salaryRecords.value.length)
       } catch (error) {
-        if (generation !== payrollGeneration) return
+        if (!isCurrent()) return
         handleError(error, {
           context: 'usePayroll.fetchSalaryRecords',
           customMessage: apiErrorMessage(error, '取得薪資紀錄失敗')
@@ -213,15 +208,9 @@ export const usePayroll = () => {
         salaryRecords.value = []
         totalCount.value = 0
       } finally {
-        if (generation === payrollGeneration) {
-          isLoading.value = false
-          inFlightSalaryRecordsMap.delete(key)
-        }
+        if (isCurrent()) isLoading.value = false
       }
-    })()
-
-    inFlightSalaryRecordsMap.set(key, promise)
-    return promise
+    })
   }
 
   /**

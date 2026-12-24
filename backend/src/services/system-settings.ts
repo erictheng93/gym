@@ -2,6 +2,7 @@ import { addMonths, localToday } from '../utils/report-dates.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, tenants } from '../db/index.js';
+import type { DbTransaction } from './contract-payment.js';
 
 const integer = (min: number, max: number, fallback: number) => z.number().int().min(min).max(max).default(fallback);
 const offsets = (max: number, limit: number, fallback: number[]) =>
@@ -64,7 +65,8 @@ export function validateSystemPatch(current: unknown, patch: unknown) {
   return result;
 }
 
-export async function getSystemSettings(tenantId: string) {
-  const [tenant] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+/** Inside a transaction pass it: asking the pool for a second connection there can exhaust it */
+export async function getSystemSettings(tenantId: string, exec: typeof db | DbTransaction = db) {
+  const [tenant] = await exec.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
   return readSystemSettings(tenant?.settings);
 }

@@ -105,15 +105,24 @@ const otpSendIpBucket = rateLimiter({
 // chain: every member would share one bucket and 30 sends would lock out
 // everyone for an hour. Skip the IP cap then; the identifier caps still hold.
 let warnedProxyMisconfig = false;
-const otpSendIpRateLimiter: MiddlewareHandler = async (c, next) => {
+const perPublicIp = (bucket: MiddlewareHandler): MiddlewareHandler => async (c, next) => {
   const ip = getClientIp(c);
-  if (isPublicAddress(ip)) return otpSendIpBucket(c, next);
+  if (isPublicAddress(ip)) return bucket(c, next);
   if (!warnedProxyMisconfig && process.env.NODE_ENV === 'production') {
     warnedProxyMisconfig = true;
-    console.warn(`[member-otp] client address "${ip}" is not public; per-IP OTP limit disabled. Check TRUST_PROXY (docs/deployment-runbook.md).`);
+    console.warn(`[member-otp] client address "${ip}" is not public; per-IP OTP limits disabled. Check TRUST_PROXY (docs/deployment-runbook.md).`);
   }
   await next();
 };
+const otpSendIpRateLimiter = perPublicIp(otpSendIpBucket);
+
+// Runs before the identifier key exists, so one client cannot fill the limiter store with new identifiers.
+const otpVerifyIpRateLimiter = perPublicIp(rateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: limitMax(100),
+  keyGenerator: (c) => `otp:verify:ip:${getClientIp(c)}`,
+  message: '驗證次數過多，請 15 分鐘後再試',
+}));
 
 // 5 verify attempts per 15 minutes per identifier
 const otpVerifyRateLimiter = rateLimiter({
@@ -358,6 +367,7 @@ app.post(
 app.post(
   '/verify',
   zValidator('json', verifyOtpSchema),
+  otpVerifyIpRateLimiter,
   setOtpRateKey,
   otpVerifyRateLimiter,
   auditLoginFailure('members'),

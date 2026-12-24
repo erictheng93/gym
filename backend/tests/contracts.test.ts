@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createStaffSession } from '../src/auth/staff-session.js';
 import app from '../src/app.js';
-import { db, contracts, contractLogs, tenants, users } from '../src/db/index.js';
+import { db, contracts, contractLogs, tenants, users, membershipPlans } from '../src/db/index.js';
 import {
   createTestFixtures,
   cleanupTestFixtures,
@@ -119,7 +119,7 @@ describe('Contracts API', () => {
     it('allocates globally unique contract numbers across tenants creating simultaneously', async () => {
       const [admin] = await db.insert(users).values({ email: 'numbering-b@gym.test',
         role: 'admin', tenantId: TEST_TENANT_B_ID }).returning();
-      const other = await createStaffSession({ id: admin.id, tenantId: null });
+      const other = (await createStaffSession({ id: admin.id, tenantId: null, tokenVersion: admin.tokenVersion }))!;
       const create = (token: string, branchId: string, memberId: string, planId: string) => app.request('/api/contracts', {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ branchId, memberId, planId, startDate: '2027-01-01', totalAmount: 1000 }),
@@ -130,6 +130,20 @@ describe('Contracts API', () => {
       const [first, second] = await Promise.all(results.map(r => r.json()));
       expect(first.data.contractNo).not.toBe(second.data.contractNo);
       expect(second.data.branchId).toBe(TEST_BRANCH_B_ID);
+    });
+
+    it('refuses a deactivated plan', async () => {
+      await db.update(membershipPlans).set({ isActive: false }).where(eq(membershipPlans.id, TEST_PLAN_ID));
+      try {
+        const response = await authRequest('/api/contracts', {
+          method: 'POST', token: authToken,
+          body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID, startDate: '2027-01-01', totalAmount: 1000 }),
+        });
+        expect(response.status).toBe(400);
+        expect((await response.json()).error).toContain('停用');
+      } finally {
+        await db.update(membershipPlans).set({ isActive: true }).where(eq(membershipPlans.id, TEST_PLAN_ID));
+      }
     });
 
     it('clamps a month-end start date to the last day of a shorter month', async () => {

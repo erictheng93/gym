@@ -9,7 +9,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, salaryRecords, promotionRecords, employees, jobTitles, branches } from '../db/index.js';
-import { eq, ne, and, desc, sql, inArray, notInArray } from 'drizzle-orm';
+import { eq, ne, and, or, desc, sql, inArray, notInArray } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { salaryLevelCap, employeesAboveLevel, HR_READ_ROLES, payrollScope } from '../services/salary-visibility.js';
@@ -450,6 +450,7 @@ async function calculateSalaries(exec: typeof db | DbTransaction, tenantId: stri
       ...EMPLOYEE_GENERATE_SELECT,
       basicSalary: basicSalaryAt(period),
       status: employees.status,
+      hireDate: employees.hireDate,
       resignedOn: sql<string | null>`to_char(${resignedOn}, 'YYYY-MM-DD')`,
       commissionStart: sql<string>`to_char(${startDate}, 'YYYY-MM-DD')`,
       // A pending slip keeps its percent (decision 80), also across the rate being turned off and on again
@@ -589,7 +590,10 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   }
 
   // Get employees to generate records for: never outside the caller's tenant
-  const conditions = [inArray(employees.status, ['ACTIVE', 'RESIGNED']), inArray(employees.branchId, branchIds)];
+  // A pending slip stays recalculable whatever happened to its employee since, or it could never be approved
+  const pendingSlip = sql`exists (select 1 from salary_records s where s.employee_id=employees.id
+    and s.tenant_id=${tenantId} and s.period=${period} and s.status='PENDING')`;
+  const conditions = [or(inArray(employees.status, ['ACTIVE', 'RESIGNED']), pendingSlip)!, inArray(employees.branchId, branchIds)];
   const cap = await salaryLevelCap(c.get('user')!);
   if (cap !== null) conditions.push(notInArray(employees.id, employeesAboveLevel(cap)));
   if (branch_id) conditions.push(eq(employees.branchId, branch_id));
@@ -608,9 +612,10 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
 
   const rates = (await getSystemSettings(tenantId)).payrollSettings;
   conditions.push(sql`(employees.status='ACTIVE' or ${resignedOn} >= ${period + '-01'}::date
-    or ${commissionActivity(tenantId, period, rates)}
-    or exists (select 1 from salary_records s where s.employee_id=employees.id
-    and s.tenant_id=${tenantId} and s.period=${period} and s.status='PENDING'))`);
+    or ${commissionActivity(tenantId, period, rates)} or ${pendingSlip})`);
+  // Commission activity still needs a slip (a rehire's claw-back), or later months could not be approved
+  conditions.push(sql`(employees.hire_date < ${period + '-01'}::date + interval '1 month'
+    or ${commissionActivity(tenantId, period, rates)} or ${pendingSlip})`);
   const rows = await calculateSalaries(db, tenantId, period, rates, and(...conditions)!);
   if (!rows.length) {
     return c.json({ success: true, data: { generated: 0, recalculated: 0, skipped: 0 } });
@@ -634,17 +639,19 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     };
     const bonus = automatic('bonus');
     const commission = automatic('commission');
+    // A manually lowered total must not go below zero when the leave charge is taken back
+    const deductions = sql`greatest(${salaryRecords.deductions} + ${personalLeaveDeltaSql}, 0)`;
     const refreshed = await tx.insert(salaryRecords).values(existing).onConflictDoUpdate({
       target: [salaryRecords.employeeId, salaryRecords.period],
       set: {
         overtimeHours: sql`excluded.overtime_hours`, workDays: sql`excluded.work_days`,
         leaveDays: sql`excluded.leave_days`, updatedAt: new Date(), baseSalary: sql`excluded.base_salary`,
         personalLeaveDeduction: sql`excluded.personal_leave_deduction`,
-        deductions: sql`${salaryRecords.deductions} + ${personalLeaveDeltaSql}`,
+        deductions,
         commissionPercent: sql`excluded.commission_percent`, commissionStartDate: sql`excluded.commission_start_date`,
         bonus, commission, commissionCarry: sql`excluded.commission_carry`,
         calculatedBonus: sql`excluded.calculated_bonus`, calculatedCommission: sql`excluded.calculated_commission`,
-        netSalary: sql`${salaryRecords.netSalary} - (${personalLeaveDeltaSql}) + excluded.base_salary - ${salaryRecords.baseSalary}
+        netSalary: sql`${salaryRecords.netSalary} - (${deductions} - ${salaryRecords.deductions}) + excluded.base_salary - ${salaryRecords.baseSalary}
           + (${bonus}) - ${salaryRecords.bonus} + (${commission}) - ${salaryRecords.commission}`,
       },
       setWhere: and(eq(salaryRecords.status, 'PENDING'), salaryScope),
@@ -765,8 +772,8 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
       calculatedCommission: salaryRecords.calculatedCommission, calculatedBonus: salaryRecords.calculatedBonus,
       baseSalary: salaryRecords.baseSalary, commissionCarry: salaryRecords.commissionCarry,
       personalLeaveDeduction: salaryRecords.personalLeaveDeduction,
-    }).from(salaryRecords).where(filter).orderBy(salaryRecords.period).for('update');
-    const rates = (await getSystemSettings(tenantId)).payrollSettings;
+    }).from(salaryRecords).where(filter).orderBy(salaryRecords.period, salaryRecords.employeeId).for('update');
+    const rates = (await getSystemSettings(tenantId, tx)).payrollSettings;
     const approved: { id: string }[] = [];
     const skipped: (typeof slips[number] & { reason: string })[] = [];
     // Earlier periods first, so approving Oct and Nov together lets Nov see Oct approved
@@ -1051,8 +1058,10 @@ const promotionSchema = z.object({
 app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promotionSchema), async (c) => {
   const data = c.req.valid('json');
   const user = c.get('user');
-  if (data.to_job_title_id && user?.role !== 'admin') {
-    return c.json({ success: false, error: '無權限變更此職稱' }, 403);
+  // Decision 62: title, salary and branch changes need an admin
+  const changesEmployee = !!(data.to_job_title_id || data.to_branch_id || data.new_base_salary != null);
+  if (changesEmployee && user?.role !== 'admin') {
+    return c.json({ success: false, error: '僅管理員可變更職稱、底薪或分店' }, 403);
   }
   const tenantId = c.get('tenantId')!;
   const branchIds = await getStaffBranchIds(c);
@@ -1081,7 +1090,10 @@ app.post('/promotions', requireRole(...HR_ADMIN_ROLES), zValidator('json', promo
     if (!jobTitle) {
       return c.json({ success: false, error: '無效的職稱' }, 400);
     }
-    if (data.employee_id.toLowerCase() === user?.employeeId) return c.json({ success: false, error: '不可修改自己的職稱' }, 403);
+  }
+
+  if (changesEmployee && data.employee_id.toLowerCase() === user?.employeeId) {
+    return c.json({ success: false, error: '不可修改自己的職稱、底薪或分店' }, 403);
   }
 
   // Create promotion record

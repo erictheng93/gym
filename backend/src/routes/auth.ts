@@ -1,7 +1,7 @@
 import { auditLoginFailure, recordAuthentication, recordAuditEvent, type LoginAuditVariables } from '../services/audit-context.js';
 import { loginFeedback, newPasswordSchema, passwordLengthError, verifyLoginPassword } from '../services/login-policy.js';
 import { isCoachStaffAccount } from '../middleware/auth.js';
-import { accountLoginLimiter } from '../middleware/rate-limiter.js';
+import { accountLoginLimiter, limitMax, rateLimiter } from '../middleware/rate-limiter.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { Hono } from 'hono';
 import { isTenantBlocked, TENANT_BLOCKED_RESPONSE } from '../utils/tenant-status.js';
@@ -33,6 +33,7 @@ const AUTH_USER_SELECT = {
   passwordHash: users.passwordHash,
   employeeId: users.employeeId,
   tenantId: users.tenantId,
+  tokenVersion: users.tokenVersion,
 };
 
 const PASSWORD_HASH_SELECT = {
@@ -62,6 +63,16 @@ async function getEmployeeWithRelations(employeeId: string) {
 }
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables & LoginAuditVariables }>();
+
+// Keyed by account: a stolen session must not get unlimited guesses at the current password.
+const changePasswordLimiter = rateLimiter({
+  windowMs: 15 * 60_000,
+  max: limitMax(10),
+  keyGenerator: c => c.get('user')!.id,
+  message: '密碼變更嘗試過於頻繁，請稍後再試',
+});
+
+const SESSION_REJECTED = { success: false, error: '登入狀態已失效，請重新登入' } as const;
 
 const loginSchema = z.object({
   tenantSlug: z.string().trim().min(1).max(100).optional(),
@@ -115,6 +126,7 @@ app.post('/login', authRateLimiter, zValidator('json', loginSchema),
     db.transaction(async tx => tx.update(users).set({ lastLoginAt: new Date(), lockedUntil: null, failedAttempts: 0 }).where(eq(users.id, user.id))),
     user.employeeId ? getEmployeeWithRelations(user.employeeId) : Promise.resolve(null),
   ]);
+  if (!session) return c.json(SESSION_REJECTED, 401);
 
   await recordAuthentication('login', 'users', user);
   c.header('Set-Cookie', sessionCookie(session.token));
@@ -196,7 +208,7 @@ app.get('/me', requireAuth, async (c) => {
   });
 });
 
-app.post('/change-password', requireAuth, zValidator('json', changePasswordSchema), async (c) => {
+app.post('/change-password', requireAuth, zValidator('json', changePasswordSchema), changePasswordLimiter, async (c) => {
   const user = c.get('user');
   const { currentPassword, newPassword } = c.req.valid('json');
 
@@ -228,20 +240,24 @@ app.post('/change-password', requireAuth, zValidator('json', changePasswordSchem
     parallelism: 1,
   });
 
-  await db.transaction(async tx => {
-    await recordAuditEvent(tx, { action: 'password_change', resourceType: 'users', resourceId: user.id });
-    await tx.update(users).set({
+  const updated = await db.transaction(async tx => {
+    // Only over the hash verified above, never over a reset committed meanwhile.
+    const [row] = await tx.update(users).set({
       tokenVersion: sql`${users.tokenVersion} + 1`,
       passwordHash: newPasswordHash,
       updatedAt: new Date(),
-    }).where(eq(users.id, user.id));
+    }).where(and(eq(users.id, user.id), eq(users.passwordHash, dbUser.passwordHash!))).returning({ tokenVersion: users.tokenVersion });
+    if (row) await recordAuditEvent(tx, { action: 'password_change', resourceType: 'users', resourceId: user.id });
+    return row;
   });
+  if (!updated) return c.json(SESSION_REJECTED, 401);
 
   await invalidateAuthChecks();
   await invalidateUserSessions(user.id);
 
-  const session = await createStaffSession(user);
-  c.header('Set-Cookie', sessionCookie(session.token));
+  const session = await createStaffSession({ ...user, tokenVersion: updated.tokenVersion });
+  // Null only if the account changed again already: the password is saved, the user signs in anew.
+  c.header('Set-Cookie', sessionCookie(session?.token ?? ''));
 
   return c.json({ success: true, message: '密碼已變更' });
 });
@@ -254,10 +270,10 @@ app.post('/refresh', async (c) => {
     return c.json({ success: false, error: '未授權' }, 401);
   }
 
-  const newSession = await createStaffSession(user);
+  const newSession = await createStaffSession(user, session.id);
+  // No cookie change here: a concurrent refresh that won has already set the new one.
+  if (!newSession) return c.json(SESSION_REJECTED, 401);
   c.header('Set-Cookie', sessionCookie(newSession.token));
-
-  await invalidateSession(session.id);
 
   return c.json({
     success: true,

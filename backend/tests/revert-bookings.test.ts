@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import app from '../src/app.js';
 import { auditLogs, bookings, branches, checkIns, classRecords, classSchedules, classSessions, coachAvailability, coachMemberAssignments,
   coachTimeOff, contractLogs, contracts, db, employees, jobTitles, members, notifications, ptSessions, salaryRecords, tenants,
@@ -349,6 +349,34 @@ it('corrects the no-shows the class job marked', async () => {
   await undo(mark!.operationId!, /更正為出席/);
   expect((await getBooking(id)).bookingStatus).toBe('ATTENDED');
   expect(await credits()).toBe(5);
+});
+
+it('locks the contracts latest expiry first when undoing several marks', async () => {
+  await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true, deductNoShow: true } } } })
+    .where(eq(tenants.id, TEST_TENANT_ID));
+  const [first, last] = [contractId, otherContract].sort();
+  await db.update(contracts).set({ endDate: addDays(today, 90) }).where(eq(contracts.id, last!));
+  const [session] = await db.insert(classSessions).values({ classId, branchId, sessionDate: past, startTime: '10:00', endTime: '11:00',
+    maxCapacity: 10, currentCount: 2 }).returning();
+  const [seat] = await db.insert(bookings).values([{ sessionId: session!.id, memberId, contractId, bookingStatus: 'CONFIRMED' as const },
+    { sessionId: session!.id, memberId: other, contractId: otherContract, bookingStatus: 'CONFIRMED' as const }]).returning();
+  await runAsSystem('cron:class-attendance', () => closeOverdueClasses(new Date()));
+  const [mark] = await db.select({ id: auditLogs.operationId }).from(auditLogs).where(and(eq(auditLogs.resourceId, seat!.id), eq(auditLogs.actorType, 'system')));
+  let run!: ReturnType<typeof revert>;
+  try {
+    await db.transaction(async tx => {
+      const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid from contracts where id = ${last} for no key update`);
+      run = revert(mark!.id!);
+      await vi.waitFor(async () => {
+        const [waiter] = await db.execute(sql`select pid from pg_locks where not granted and ${holder!.pid}::int = any(pg_blocking_pids(pid))`);
+        expect(waiter).toBeDefined();
+      }, { timeout: 5000 });
+      await tx.execute(sql`select id from contracts where id = ${first} for no key update nowait`);
+    });
+  } finally {
+    await Promise.allSettled([run]);
+  }
+  expect((await run).status).toBe(200);
 });
 
 it('denies reverting a coach completing a class', async () => {

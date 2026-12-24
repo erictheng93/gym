@@ -170,7 +170,7 @@ onBeforeUnmount(() => {
 const handleLogin = async () => {
   error.value = ''
 
-  const result = await login(identifier.value.trim(), password.value.trim(), gymSlug.value || undefined)
+  const result = await login(identifier.value.trim(), password.value, gymSlug.value || undefined)
 
   if (result.success) {
     await router.push('/')

@@ -617,7 +617,7 @@ const KPI_EXPORT_COLUMNS: ExportColumn[] = [
   { header: '數值', key: 'value' },
 ];
 
-async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantBranchInfo[], window: ReportWindow, today: string) {
+async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantBranchInfo[], window: ReportWindow, today: string, tenantId: string) {
   const { start, end } = window;
   switch (type) {
     case 'revenue': {
@@ -668,7 +668,7 @@ async function exportRows(type: Exclude<ExportType, 'kpis'>, branchList: TenantB
         method: checkIns.checkInMethod,
       })
         .from(checkIns)
-        .leftJoin(members, and(eq(checkIns.memberId, members.id), inBranches(members.branchId, branchList)))
+        .leftJoin(members, and(eq(checkIns.memberId, members.id), eq(members.tenantId, tenantId)))
         .innerJoin(branches, eq(checkIns.branchId, branches.id))
         .where(and(inBranches(checkIns.branchId, branchList), timestampInDays(checkIns.checkInTime, start, end)))
         .orderBy(checkIns.checkInTime)
@@ -748,7 +748,7 @@ adminDashboardRoutes.get('/export', async (c) => {
     return attachment(new Uint8Array(csv.buffer), 'text/csv; charset=utf-8', filename);
   }
 
-  const data = await exportRows(type, branchList, window, today);
+  const data = await exportRows(type, branchList, window, today, c.get('tenantId')!);
   if (data.length > EXPORT_ROW_LIMIT) {
     return c.json({ success: false, error: `資料超過 ${EXPORT_ROW_LIMIT.toLocaleString()} 筆，請縮小日期範圍或選擇單一分店後再匯出` }, 413);
   }

@@ -20,11 +20,11 @@ const send = (token: string, path: string, method = 'GET', body?: unknown) =>
 beforeAll(async () => {
   await createTestFixtures();
   await db.insert(users).values({ id: manager, email: 'hr-reviewer@example.test', passwordHash: 'unused', role: 'manager', tenantId: TEST_TENANT_ID, employeeId: TEST_EMPLOYEE_ID });
-  reviewer = (await createStaffSession({ id: manager, tenantId: null })).token;
+  reviewer = (await createStaffSession({ id: manager, tenantId: null, tokenVersion: 0 }))!.token;
   await db.insert(employees).values({ id: employee, fullName: 'HR Applicant', employeeCode: 'HR-REQ',
     branchId: TEST_BRANCH_ID, jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: localToday() });
   await db.insert(users).values({ id: account, email: 'hr-request@example.test', passwordHash: 'unused', role: 'staff', tenantId: TEST_TENANT_ID, employeeId: employee });
-  applicant = (await createStaffSession({ id: account, tenantId: null })).token;
+  applicant = (await createStaffSession({ id: account, tenantId: null, tokenVersion: 0 }))!.token;
   await db.insert(leaveBalances).values({ employeeId: employee, year: Number(day.slice(0,4)), leaveType: 'ANNUAL', totalDays: '1' });
 });
 
@@ -176,7 +176,7 @@ it.each([
   ['CHECK_IN', undefined, undefined],
   ['CHECK_OUT', undefined, undefined],
   ['BOTH', '08:00', undefined],
-  ['BOTH', '09:00', '08:00'],
+  ['BOTH', '09:00', '09:00:00'],
   ['CHECK_IN', '25:00', undefined],
 ])('rejects incomplete or invalid %s corrections (%s, %s)', async (type, start, end) => {
   expect((await requestMakeup(type!, start, end)).status).toBe(400);
@@ -195,7 +195,7 @@ it('preserves the other punch on a one-sided correction and rolls back a conflic
   const checkIn = await id('CHECK_IN', '11:00');
   expect((await changeMakeup(reviewer, checkIn, 'APPROVE')).status).toBe(200);
 
-  const conflict = await id('CHECK_OUT', undefined, '10:00');
+  const conflict = await id('CHECK_OUT', undefined, '11:00');
   expect((await changeMakeup(reviewer, conflict, 'APPROVE')).status).toBe(409);
   const [pending] = await db.select().from(makeupRequests).where(eq(makeupRequests.id, conflict));
   expect(pending?.requestStatus).toBe('PENDING');
@@ -342,4 +342,30 @@ it('refuses to approve or take back time in a month whose payroll is closed', as
   } finally {
     await db.delete(salaryRecords).where(eq(salaryRecords.employeeId, employee));
   }
+});
+
+it('reads an earlier check-out as the next day, for both punches or a forgotten clock-out', async () => {
+  const submit = (type: string, start?: string, end?: string, target = makeupDate) => send(applicant, 'makeup_requests', 'POST', {
+    employee_id: employee, branch_id: TEST_BRANCH_ID, target_date: target, makeup_type: type,
+    requested_check_in: start, requested_check_out: end, reason: '夜班',
+  });
+  const approve = async (response: Response) => {
+    expect(response.status).toBe(201);
+    return changeMakeup(reviewer, (await response.json()).data.id, 'APPROVE');
+  };
+  const punch = async () => (await db.select().from(attendances).where(eq(attendances.employeeId, employee)))[0]!;
+
+  expect((await approve(await submit('BOTH', '22:00', '06:00'))).status).toBe(200);
+  expect(Number((await punch()).workHours)).toBe(8);
+  await db.delete(attendances).where(eq(attendances.employeeId, employee));
+
+  await db.insert(attendances).values({ employeeId: employee, branchId: TEST_BRANCH_ID, checkIn: new Date(makeupDate + 'T22:00:37+08:00') });
+  expect((await approve(await submit('CHECK_OUT', undefined, '22:00'))).status).toBe(409);
+  expect((await approve(await submit('CHECK_OUT', undefined, '06:00'))).status).toBe(200);
+  expect((await punch()).checkOut?.toISOString()).toBe(new Date(addDays(makeupDate, 1) + 'T06:00:00+08:00').toISOString());
+  await db.delete(attendances).where(eq(attendances.employeeId, employee));
+
+  const yesterday = addDays(localToday(), -1);
+  expect((await approve(await submit('BOTH', '23:59', '23:58', yesterday))).status).toBe(409);
+  expect(await punch()).toBeUndefined();
 });

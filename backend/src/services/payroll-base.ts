@@ -31,8 +31,9 @@ export function basicSalaryAt(period: string): SQL<string | null> {
     order by a.created_at limit 1), jsonb_build_object('basic_salary', employees.basic_salary))->>'basic_salary'`;
 }
 
-/** Decision 85: the resignation month pays the calendar days employed; later months pay no base */
-export function baseSalaryFor(emp: { status: string | null; basicSalary: string | null; resignedOn: string | null }, period: string) {
+/** Decision 85: the resignation month pays the calendar days employed; later months, and months before hiring, pay no base */
+export function baseSalaryFor(emp: { status: string | null; basicSalary: string | null; hireDate: string; resignedOn: string | null }, period: string) {
+  if (emp.hireDate.slice(0, 7) > period) return 0;
   const full = Number(emp.basicSalary ?? 0);
   if (emp.status !== 'RESIGNED') return full;
   if (!emp.resignedOn || emp.resignedOn < period + '-01') return 0;
@@ -43,7 +44,7 @@ export function baseSalaryFor(emp: { status: string | null; basicSalary: string 
 
 export async function overpaidSalaries(exec: typeof db | DbTransaction, employeeId: string, tenantId: string, scope: SQL) {
   const [emp] = await exec.select({
-    status: employees.status, basicSalary: employees.basicSalary,
+    status: employees.status, basicSalary: employees.basicSalary, hireDate: employees.hireDate,
     resignedOn: sql<string | null>`to_char(${resignedOn}, 'YYYY-MM-DD')`,
   }).from(employees).where(eq(employees.id, employeeId));
   if (emp?.status !== 'RESIGNED' || !emp.resignedOn) return [];

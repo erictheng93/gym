@@ -55,7 +55,7 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 | Member | 自簽 HS256 JWT（access 1 小時、refresh 7 天，含 `sid` 裝置 session 與 `tokenVersion`） | `X-Member-Token` | `services/member-jwt.ts`、`middleware/member-auth.ts` |
 | Coach | 同 Member 機制（`COACH_JWT_SECRET`），且須為有效教練職稱的在職員工 | `X-Coach-Token` | `services/coach-jwt.ts`、`middleware/coach-auth.ts` |
 
-- **Staff：** 密碼以 argon2 雜湊；登入失敗統一回覆「電子郵件或密碼錯誤」。`POST /api/auth/refresh` 建立新 session 並作廢舊的；`POST /api/auth/change-password` 遞增 `users.tokenVersion`、作廢該使用者所有 session 並呼叫 `invalidateAuthChecks()`。`requireAuth` 拒絕停用帳號（403 `ACCOUNT_DISABLED`）；`requireRole(...roles)` 檢查 `user.role`。
+- **Staff：** 密碼以 argon2 雜湊；登入失敗統一回覆「電子郵件或密碼錯誤」。`POST /api/auth/refresh` 在同一 transaction 內刪除舊 session 並建立新的（舊的已不存在則 401，併發 refresh 只有一個成功）；`POST /api/auth/change-password` 遞增 `users.tokenVersion`、作廢該使用者所有 session 並呼叫 `invalidateAuthChecks()`。`requireAuth` 拒絕停用帳號（403 `ACCOUNT_DISABLED`）；`requireRole(...roles)` 檢查 `user.role`。
 - **Member / Coach：** 中介層驗證 JWT 簽章後，再檢查 (a) 裝置 session 未被撤銷（`isDeviceActive`）、(b) 資料庫中的 `tokenVersion` 相符且帳號有效（會員未 `BANNED`；教練帳號啟用、在職、職稱為教練）。`requireMember` / `requireCoach` 在無有效身分時回 401。
 - **正式環境密鑰檢查：** `MEMBER_JWT_SECRET`、`COACH_JWT_SECRET`、`CHECKIN_QR_SECRET` 在 production 必須設定、長度至少 32 且不得為已知預設值；`CHECKIN_QR_SECRET` 另不得與其他 JWT / session 密鑰相同，否則啟動即失敗。
 
@@ -64,6 +64,8 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 - **Token：** 登入時以 `crypto.randomBytes(32)` 產生 base64url 不透明 token，交給 cookie 及登入 / refresh 回應的 `token`。資料庫 `sessions.id` 只存 token 的 SHA-256（hex），不存 token 本身；以雜湊值當 token 送出會被拒絕。
 - **效期：** 依租戶 `sessionTimeout`。每次驗證時，已過期（現在 ≥ `expires_at`）即刪除該列並回 401；剩餘效期不足一半時延長為完整效期並重發 cookie（滑動續期，沿用 Lucia v3 規則）；租戶縮短逾時後，超出新上限的既有 session 會被壓回上限。
 - **Cookie：** `gym_session=<token>; HttpOnly; Max-Age=34560000; Path=/; SameSite=Lax`，正式環境另加 `Secure`；登出或無效時回 `Max-Age=0` 的空值 cookie。Cookie 本身 400 天，實際效期由資料庫 `expires_at` 控制。
+- **建立：** 寫入 session 前在同一 transaction 以 `FOR SHARE` 鎖住使用者列，帳號須啟用且 `tokenVersion` 與呼叫端驗證時相同，否則回 401；與此同時進行的停用或重設密碼不會留下可用的 session。
+- **改密碼：** 員工、教練、會員只在密碼雜湊仍是剛驗證過的那一個時寫入，不會覆蓋同時完成的重設。
 - **撤銷：** 登出刪除該筆；改密碼、管理員停用或重設密碼刪除該使用者全部 session；轉任教練的帳號在下次請求時刪除該筆。
 - 2026-12 由 Lucia v3 換成自有模組時一次切換，舊格式 session 由 migration `0025_hashed_staff_sessions.sql` 清除，員工須重新登入。
 
@@ -91,6 +93,8 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 - `consumeOtp` 先以原子 `UPDATE` 累計嘗試次數（預設最多 3 次）再比對，並以條件更新確保驗證碼只能被消耗一次（防併發繞過）。
 - 變更手機 / Email 的驗證碼綁定會員 id（`member:<id>:...`），與登入驗證碼分開。
 - 簡訊未設定時 production 會失敗（`SMS_UNAVAILABLE`）；僅 development / test 會在回應中回傳驗證碼。
+- `/api/member/otp/verify` 在建立識別碼計數前先套用每 IP 每 15 分鐘 100 次的上限（內網或未知位址略過，與 `/send` 相同）。
+- 密碼重設連結只能使用一次；會員設定或變更密碼、Email 異動時一併作廢。
 - 社群登入（Google / LINE / Apple）只綁定既有會員，不自助註冊（`docs/product-decisions.md` #8）。
 
 ### 6. 冪等性（`services/idempotency.ts`）
@@ -100,7 +104,7 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 ### 7. 速率限制（`middleware/rate-limiter.ts`、`middleware/client-ip.ts`）
 
 - **記憶體內** fixed-window 計數（非 Redis），單一行程有效；key 數量上限預設 100,000（`RATE_LIMIT_MAX_KEYS`），滿載時對新 key 拒絕（429），不驅逐既有計數。回應含 `X-RateLimit-*` 與 `Retry-After`。
-- 各限流器有獨立計數。員工、教練與會員密碼登入分別計算 IP 與正規化帳號的上限。`authRateLimiter`（Staff 登入）為每 15 分鐘 5 次。會員 / 教練登入、OTP 發送（每分鐘 1 次、每小時 5 次，另有 IP 層級限制）、驗證、重設密碼、OAuth、入場、推播、評價、問題回報等路由各有自己的限制（`limitMax()` 在 test / `RELAX_RATE_LIMITS` 非 production 時放寬為 100）。
+- 各限流器有獨立計數。員工、教練與會員密碼登入分別計算 IP 與正規化帳號的上限。`authRateLimiter`（Staff 登入）為每 IP 每分鐘 30 次。員工、教練與會員變更密碼依帳號 id 限制每 15 分鐘 10 次。會員 / 教練登入、OTP 發送（每分鐘 1 次、每小時 5 次，另有 IP 層級限制）、驗證、重設密碼、OAuth、入場、推播、評價、問題回報等路由各有自己的限制（`limitMax()` 在 test / `RELAX_RATE_LIMITS` 非 production 時放寬為 100）。
 - **客戶端 IP：** `getClientIp` 預設使用 TCP 對端位址，忽略 `X-Forwarded-For`；只有設定 `TRUST_PROXY=<跳數>`（`true` 視為 1）時，才取 `X-Forwarded-For` 由右數第 n 個值（正式環境：Cloudflare edge → cloudflared → API，`TRUST_PROXY=1`）。`isPublicAddress` 用來偵測設定與代理鏈不符。
 - 多個 API 實例時計數不共享（程式碼內已標註）。
 

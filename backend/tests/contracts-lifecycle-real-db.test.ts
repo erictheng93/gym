@@ -17,6 +17,7 @@ import {
   TEST_CONTRACT_B_ID,
   TEST_MEMBER_B_ID,
 } from './helpers.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // CONTRACT LIFECYCLE AGAINST A REAL DATABASE
@@ -426,6 +427,25 @@ describe('Contract lifecycle (real DB)', () => {
 
       expect(res.status).toBe(200);
       expect((await getContract(id)).endDate).toBe('2027-01-20');
+    });
+  });
+
+  describe('POST /api/contracts/:id/pause start date', () => {
+    it('refuses days before the contract or before the last resume, so no day is credited twice', async () => {
+      const id = await createContract({ endDate: addDays(localToday(), 100) });
+      const pause = (from: number) => post(`/api/contracts/${id}/pause`,
+        { startDate: addDays(localToday(), from), endDate: addDays(localToday(), from + 10) });
+      const beforeStart = await post(`/api/contracts/${id}/pause`, { startDate: '2025-12-31', endDate: '2026-01-10' });
+      expect(beforeStart.status).toBe(400);
+      expect((await pause(-20)).status).toBe(200);
+      expect((await post(`/api/contracts/${id}/resume`)).status).toBe(200);
+      const credited = (await getContract(id)).endDate;
+
+      const again = await pause(-20);
+      expect(again.status).toBe(400);
+      expect((await again.json()).error).toContain(localToday());
+      expect(await getContract(id)).toMatchObject({ status: 'ACTIVE', endDate: credited });
+      expect((await pause(0)).status).toBe(200);
     });
   });
 

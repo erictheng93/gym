@@ -176,6 +176,19 @@ describe('Member email: verified change, scoped login, escaped templates', () =>
       expect(await emailOf()).toBe(MEMBER_A_EMAIL);
     });
 
+    it('voids a password reset link sent to the old address', async () => {
+      const own = eq(memberCredentials.memberId, TEST_MEMBER_ID);
+      await db.insert(memberCredentials).values({ memberId: TEST_MEMBER_ID, passwordHash: '', passwordResetTokenHash: 'pending', passwordResetExpiresAt: new Date(Date.now() + 60_000) });
+      try {
+        const { body } = await requestEmailCode(NEW_EMAIL);
+        expect((await post('/api/member/me/email', { email: NEW_EMAIL, otpCode: body.data.otp }, token())).status).toBe(200);
+        const [row] = await db.select().from(memberCredentials).where(own);
+        expect(row!.passwordResetTokenHash).toBeNull();
+      } finally {
+        await db.delete(memberCredentials).where(own);
+      }
+    });
+
     it('refuses a wrong code, and a code issued for another address', async () => {
       const { body } = await requestEmailCode(NEW_EMAIL);
       const code = body.data.otp as string;

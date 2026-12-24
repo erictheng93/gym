@@ -58,7 +58,7 @@ const accountLocked = ref(false)
 // Email 登入處理
 const handleEmailLogin = async () => {
   accountLocked.value = false
-  const result = emailForm.validate({ email: email.value.trim(), password: password.value.trim() })
+  const result = emailForm.validate({ email: email.value.trim(), password: password.value })
 
   if (!result.success) {
     // Show first validation error

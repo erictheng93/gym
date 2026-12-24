@@ -44,6 +44,13 @@ const loginRateLimiter = rateLimiter({
   message: '登入嘗試過於頻繁，請稍後再試',
 });
 
+const changePasswordRateLimiter = rateLimiter({
+  windowMs: 15 * 60_000,
+  max: limitMax(10),
+  keyGenerator: (c) => `coach:change-password:${c.get('coach')!.id}`,
+  message: '密碼變更嘗試過於頻繁，請稍後再試',
+});
+
 // -----------------------------------------------------------------------------
 // Validation Schemas
 // -----------------------------------------------------------------------------
@@ -312,6 +319,7 @@ app.post(
   coachAuthMiddleware,
   requireCoach,
   zValidator('json', changePasswordSchema),
+  changePasswordRateLimiter,
   async (c) => {
     const coach = c.get('coach')!;
     const { current_password, new_password } = c.req.valid('json');
@@ -365,17 +373,20 @@ app.post(
     if (passwordError) return c.json({ success: false, message: passwordError }, 400);
     const newPasswordHash = await hash(new_password, ARGON2_OPTIONS);
 
-    const [updated] = await db.transaction(async tx => {
-      await recordAuditEvent(tx, { action: 'password_change', resourceType: 'users', resourceId: user.id, branchId: coach.branchId });
-      return tx
+    const updated = await db.transaction(async tx => {
+      // Only over the hash verified above, never over a reset committed meanwhile.
+      const [row] = await tx
         .update(users)
         .set({
           tokenVersion: sql`${users.tokenVersion} + 1`,
           passwordHash: newPasswordHash,
           updatedAt: new Date(),
         })
-        .where(eq(users.id, user.id)).returning({ tokenVersion: users.tokenVersion });
+        .where(and(eq(users.id, user.id), eq(users.passwordHash, user.passwordHash!))).returning({ tokenVersion: users.tokenVersion });
+      if (row) await recordAuditEvent(tx, { action: 'password_change', resourceType: 'users', resourceId: user.id, branchId: coach.branchId });
+      return row;
     });
+    if (!updated) return c.json({ success: false, message: '密碼已被變更，請重新登入', code: 'PASSWORD_CHANGED' }, 401);
     await invalidateAuthChecks();
     const pair = coachJwtService.generateTokens({ ...coach, sessionId: undefined, tokenVersion: updated.tokenVersion });
 

@@ -404,9 +404,7 @@ app.get('/contract-expiry', async (c) => {
       ...c.contract,
       member: c.member,
       branch: c.branch,
-      daysUntilExpiry: Math.ceil(
-        (new Date(c.contract.endDate!).getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-      ),
+      daysUntilExpiry: (Date.parse(c.contract.endDate!) - Date.parse(localToday(today))) / 86_400_000,
     })),
   });
 });
@@ -687,9 +685,7 @@ app.get('/contract-expiry/export', async (c) => {
     memberPhone: c.member.phone || '',
     branchName: c.branch.name || '',
     endDate: c.contract.endDate || '',
-    daysUntilExpiry: Math.ceil(
-      (new Date(c.contract.endDate!).getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-    ),
+    daysUntilExpiry: (Date.parse(c.contract.endDate!) - Date.parse(localToday(today))) / 86_400_000,
     status: translateStatus(c.contract.status),
   }));
 

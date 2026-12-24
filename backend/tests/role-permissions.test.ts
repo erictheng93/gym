@@ -70,13 +70,13 @@ describe('Role permissions', () => {
     const [employee] = await db.insert(employees).values({ fullName: 'Clerk', employeeCode: 'CLERK1', branchId: TEST_BRANCH_ID,
       jobTitleId: title.id, tenantId: TEST_TENANT_ID, employmentType: 'FULL_TIME', hireDate: '2026-01-01' }).returning();
     const [clerk] = await db.insert(users).values({ email: 'role-clerk@gym-nexus.test', role: 'staff', tenantId: TEST_TENANT_ID, employeeId: employee.id }).returning();
-    let { token } = await createStaffSession(clerk);
+    let { token } = (await createStaffSession(clerk))!;
     const patch = (body: object, path = '/api/tenant/commission') => authRequest(path, { token, method: 'PATCH', body: JSON.stringify(body) });
     // Changing what a title grants signs its accounts out.
     const change = async (values: Partial<typeof jobTitles.$inferInsert>) => {
       await db.update(jobTitles).set(values).where(eq(jobTitles.id, title.id));
       const [current] = await db.select().from(users).where(eq(users.id, clerk.id));
-      ({ token } = await createStaffSession(current));
+      ({ token } = (await createStaffSession(current))!);
     };
     const grant = (rules: object) => change({ permissionsConfig: { settings: rules } });
     try {

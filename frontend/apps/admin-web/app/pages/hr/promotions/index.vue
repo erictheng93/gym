@@ -56,7 +56,7 @@ const {
   getPromotionTypeLabel,
   formatCurrency
 } = usePayroll()
-const { canViewHr, canManagePayroll } = useHrAccess()
+const { canViewHr, canManagePromotions } = useHrAccess()
 const { branches, fetchBranches } = useBranches()
 const { jobTitles, fetchJobTitles } = useJobTitles()
 
@@ -99,7 +99,7 @@ onMounted(async () => {
     <PageHeader
       title="員工異動紀錄"
       description="管理員工升遷、調動、降職等異動"
-      :action-label="canManagePayroll ? '新增異動' : undefined"
+      :action-label="canManagePromotions ? '新增異動' : undefined"
       action-to="/hr/promotions/new"
       action-icon="user-plus"
     />
@@ -135,7 +135,7 @@ onMounted(async () => {
         empty-title="暫無異動紀錄"
         empty-description="點擊上方按鈕新增第一筆異動"
         empty-icon="users"
-        :empty-action-label="canManagePayroll ? '新增異動' : undefined"
+        :empty-action-label="canManagePromotions ? '新增異動' : undefined"
         empty-action-to="/hr/promotions/new"
       >
         <!-- Employee Cell -->

@@ -11,9 +11,10 @@ import {
   TEST_MEMBER_B_ID,
   TEST_USER_ID,
   TEST_TENANT_ID,
+  TEST_JOB_TITLE_ID,
 } from './helpers.js';
 import { eq, sql } from 'drizzle-orm';
-import { bookings, db, users, members } from '../src/db/index.js';
+import { bookings, db, users, members, memberCredentials, employees } from '../src/db/index.js';
 
 describe('Members API', () => {
   let authToken: string;
@@ -248,6 +249,42 @@ describe('Members API', () => {
         await expiry;
         await db.delete(bookings).where(eq(bookings.id, booking!.id));
         await db.update(members).set({ status: 'ACTIVE' }).where(eq(members.id, TEST_MEMBER_ID));
+      }
+    });
+
+    it('voids a pending password reset link only when the email really changes', async () => {
+      const own = eq(memberCredentials.memberId, TEST_MEMBER_ID);
+      const [before] = await db.select({ email: members.email }).from(members).where(eq(members.id, TEST_MEMBER_ID));
+      const patch = async (email: string | null) => expect((await authRequest(`/api/members/${TEST_MEMBER_ID}`, {
+        method: 'PATCH', token: authToken, body: JSON.stringify({ email }),
+      })).status).toBe(200);
+      const pending = async () => (await db.select().from(memberCredentials).where(own))[0]!.passwordResetTokenHash;
+      await db.delete(memberCredentials).where(own);
+      await db.insert(memberCredentials).values({ memberId: TEST_MEMBER_ID, passwordHash: '', passwordResetTokenHash: 'pending', passwordResetExpiresAt: new Date(Date.now() + 60_000) });
+      try {
+        await patch(before!.email);
+        expect(await pending()).toBe('pending');
+        await patch('moved@test.test');
+        expect(await pending()).toBeNull();
+      } finally {
+        await db.delete(memberCredentials).where(own);
+        await db.update(members).set({ email: before!.email }).where(eq(members.id, TEST_MEMBER_ID));
+      }
+    });
+
+    it('checks the salesperson only when it changes', async () => {
+      const [departed] = await db.insert(employees).values({ fullName: 'Departed Sales', employeeCode: 'GONE01', branchId: TEST_BRANCH_ID,
+        jobTitleId: TEST_JOB_TITLE_ID, tenantId: TEST_TENANT_ID, employmentType: 'FULL_TIME', hireDate: '2026-01-01', status: 'RESIGNED' }).returning();
+      const send = (path: string, method: string, body: object) => authRequest(path, { method, token: authToken, body: JSON.stringify(body) });
+      const patch = (salesPersonId: string) => send(`/api/members/${TEST_MEMBER_ID}`, 'PATCH', { fullName: 'Test Member', salesPersonId });
+      try {
+        expect((await send('/api/members', 'POST', { fullName: 'No Sale', branchId: TEST_BRANCH_ID, salesPersonId: departed!.id })).status).toBe(400);
+        expect((await patch(departed!.id)).status).toBe(400);
+        await db.update(members).set({ salesPersonId: departed!.id }).where(eq(members.id, TEST_MEMBER_ID));
+        expect((await patch(departed!.id)).status).toBe(200);
+      } finally {
+        await db.update(members).set({ salesPersonId: null }).where(eq(members.id, TEST_MEMBER_ID));
+        await db.delete(employees).where(eq(employees.id, departed!.id));
       }
     });
 

@@ -37,6 +37,9 @@ export interface RoiInput {
   netByContract: Map<string, number>;
 }
 
+// Net revenue per attributed contract of each row, so the summary counts a shared contract once without exposing ids
+const attributedRevenue = new WeakMap<CampaignRoi, [string, number][]>();
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const ratio = (num: number, den: number) => (den > 0 ? num / den : null);
 
@@ -59,16 +62,15 @@ export function aggregateCampaignRoi(i: RoiInput): CampaignRoi {
     const at = convertedAt.get(c.memberId);
     if (at && c.createdAt && c.createdAt >= at) attributed.add(c.id);
   }
-  let revenue = 0;
-  for (const id of attributed) revenue += i.netByContract.get(id) ?? 0;
-  revenue = round2(revenue);
+  const perContract = [...attributed].map((id): [string, number] => [id, i.netByContract.get(id) ?? 0]);
+  const revenue = round2(perContract.reduce((s, [, net]) => s + net, 0));
 
   const budget = i.campaign.budget === null ? null : Number(i.campaign.budget);
   const actualCost = i.campaign.actualCost === null ? null : Number(i.campaign.actualCost);
   const cost = actualCost ?? budget ?? 0;
   const conversions = members.size;
   const per = (n: number | null) => (n === null ? null : round2(n));
-  return {
+  const row: CampaignRoi = {
     campaignId: i.campaign.id,
     name: i.campaign.name,
     campaignType: i.campaign.campaignType,
@@ -88,11 +90,14 @@ export function aggregateCampaignRoi(i: RoiInput): CampaignRoi {
     // leads that became members; coupon redeemers were never leads, so they stay out of the rate
     conversionRate: ratio(new Set(i.convertedLeads.map((l) => l.memberId)).size, i.leadCount),
   };
+  attributedRevenue.set(row, perContract);
+  return row;
 }
 
 export function summarize(rows: CampaignRoi[]): RoiReport {
   const totalCost = round2(rows.reduce((s, r) => s + r.cost, 0));
-  const totalRevenue = round2(rows.reduce((s, r) => s + r.revenue, 0));
+  const perContract = new Map(rows.flatMap((r) => attributedRevenue.get(r)!));
+  const totalRevenue = round2([...perContract.values()].reduce((s, n) => s + n, 0));
   return {
     summary: {
       totalCost,

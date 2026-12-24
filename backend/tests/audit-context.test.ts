@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { attendances, auditLogs, branches, classSessions, contracts, contractLogs, db, issueReports, payments } from '../src/db/index.js';
 import { authRequest, coachRequest, memberAuthRequest, createCoachTestFixtures, cleanupCoachTestFixtures, TEST_BRANCH_ID,
   TEST_CLASS_ID, TEST_COACH_EMPLOYEE_ID, TEST_CONTRACT_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID } from './helpers.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 import { closeOverdueClasses } from '../src/cron/class-attendance.js';
 import { auditContext, auditMiddleware, runAsSystem } from '../src/services/audit-context.js';
@@ -31,7 +32,7 @@ it.each(['member', 'coach'] as const)('recognizes the exact %s API root and caps
 
 it('attributes the pause log to the contract branch and resolves absent branch columns from parents', async () => {
   const response = await authRequest(`/api/contracts/${TEST_CONTRACT_ID}/pause`, {
-    method: 'POST', body: JSON.stringify({ startDate: '2026-12-10', endDate: '2026-12-12' }),
+    method: 'POST', body: JSON.stringify({ startDate: localToday(), endDate: addDays(localToday(), 2) }),
   });
   expect(response.status).toBe(200);
   const [pause] = await db.select().from(contractLogs).where(and(eq(contractLogs.contractId, TEST_CONTRACT_ID), eq(contractLogs.logType, 'PAUSE')));

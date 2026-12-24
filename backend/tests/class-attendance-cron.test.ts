@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { auditLogs, bookings, classSessions, contractLogs, contracts, db, members, membershipPlans, notifications, tenants } from '../src/db/index.js';
 import { closeOverdueClasses } from '../src/cron/class-attendance.js';
-import { markBookingAttendance } from '../src/services/booking.js';
+import { cancelClassSession, markBookingAttendance } from '../src/services/booking.js';
 import { createTestFixtures, cleanupTestFixtures, TEST_BRANCH_ID, TEST_CLASS_ID, TEST_COUNT_PLAN_ID,
   TEST_MEMBER_ID, TEST_PLAN_ID, TEST_TENANT_ID } from './helpers.js';
 
@@ -143,5 +144,43 @@ describe('automatic class completion', () => {
     expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, contract.id))).toHaveLength(0);
     const [audit] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, booking.id), eq(auditLogs.category, 'attendance')));
     expect(audit.description).toContain('剩餘次數不足');
+  });
+
+  // promoteWaitlist and booking lock contracts latest expiry first; charging and refunding several must match.
+  it.each(['close', 'cancel'] as const)('%s locks the session contracts latest expiry first', async (operation) => {
+    await db.update(tenants).set({ settings: { system: { bookingSettings: { deductNoShow: true } } } }).where(eq(tenants.id, TEST_TENANT_ID));
+    const day = operation === 'close' ? '2020-05-01' : '2020-05-02';
+    const [session] = await db.insert(classSessions).values({ classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID, sessionDate: day,
+      startTime: '10:00', endTime: '11:00', maxCapacity: 10, currentCount: 2 }).returning();
+    // id order is the opposite of the expiry order
+    const [first, last] = [randomUUID(), randomUUID()].sort();
+    for (const [id, endDate] of [[first!, day], [last!, '2030-01-01']] as const) {
+      const [member] = await db.insert(members).values({ memberCode: 'LK' + id.slice(0, 8), fullName: 'Lock', phone: '09' + id.slice(0, 8),
+        tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, joinDate: day }).returning();
+      await db.insert(contracts).values({ id, memberId: member!.id, tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
+        planId: TEST_COUNT_PLAN_ID, contractNo: 'LK' + id.slice(0, 8), startDate: day, endDate, originalEndDate: endDate,
+        status: 'ACTIVE', totalAmount: '500', remainingCounts: 1 });
+      await db.insert(bookings).values({ sessionId: session!.id, memberId: member!.id, contractId: id,
+        ...(operation === 'close' ? { bookingStatus: 'CONFIRMED' as const }
+          : { bookingStatus: 'ATTENDED' as const, countDeducted: true, deductedCounts: 1 }) });
+    }
+    let run!: Promise<unknown>;
+    try {
+      await db.transaction(async tx => {
+        const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid from contracts where id = ${last} for no key update`);
+        run = operation === 'close' ? closeOverdueClasses(new Date(day + 'T23:00:00+08:00'))
+          : db.transaction(other => cancelClassSession(other, session!, TEST_TENANT_ID, null, '測試'));
+        await vi.waitFor(async () => {
+          const [waiter] = await db.execute(sql`select pid from pg_locks where not granted and ${holder!.pid}::int = any(pg_blocking_pids(pid))`);
+          expect(waiter).toBeDefined();
+        }, { timeout: 5000 });
+        await tx.execute(sql`select id from contracts where id = ${first} for no key update nowait`);
+      });
+    } finally {
+      await Promise.allSettled([run]);
+    }
+    await run;
+    const rows = await db.select({ left: contracts.remainingCounts }).from(contracts).where(inArray(contracts.id, [first!, last!]));
+    expect(rows.map(row => row.left)).toEqual(operation === 'close' ? [0, 0] : [2, 2]);
   });
 });

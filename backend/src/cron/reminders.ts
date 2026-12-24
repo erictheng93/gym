@@ -74,6 +74,7 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
       SELECT b.id, b.member_id, b.booked_at, 'booking' AS reference_type, s.branch_id, c.name, s.session_date, s.start_time
       FROM bookings b JOIN class_sessions s ON s.id = b.session_id JOIN classes c ON c.id = s.class_id
       WHERE b.booking_status = 'CONFIRMED' AND s.session_status = 'SCHEDULED'
+        AND s.branch_id IN (SELECT id FROM branches WHERE tenant_id = ${tenantId})
       UNION ALL
       SELECT p.id, p.member_id, p.created_at, 'pt_session', p.branch_id, '教練課', p.session_date, p.start_time
       FROM pt_sessions p WHERE p.tenant_id = ${tenantId} AND p.status = 'BOOKED'
