@@ -53,6 +53,7 @@ async function submit() {
       </select></label>
       <label v-if="form.makeup_type !== 'CHECK_OUT'" class="list-row">上班時間<input v-model="form.requested_check_in" type="time" required></label>
       <label v-if="form.makeup_type !== 'CHECK_IN'" class="list-row">下班時間<input v-model="form.requested_check_out" type="time" required></label>
+      <p v-if="form.makeup_type === 'BOTH' && form.requested_check_out && form.requested_check_out < form.requested_check_in" role="status">下班時間為隔天</p>
       <label class="list-row">原因<textarea v-model="form.reason" required maxlength="2000" /></label>
       <button class="btn btn-primary" :disabled="busy || !coach">送出申請</button>
     </form>

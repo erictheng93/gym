@@ -636,6 +636,7 @@ const getActionLabel = (action: string) => {
                     />
                   </div>
                 </div>
+                <p v-if="applyForm.makeupType === 'BOTH' && applyForm.requestedCheckOut && applyForm.requestedCheckOut < applyForm.requestedCheckIn" class="form-hint" role="status">下班時間為隔天</p>
               </div>
 
               <!-- Reason -->

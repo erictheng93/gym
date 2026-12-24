@@ -26,8 +26,10 @@ export const useHrAccess = () => {
   const canWritePayroll = computed(() => mounted.value && (user.value?.role === 'admin' ||
     (['manager', 'hr'].includes(user.value?.role ?? '') && user.value?.permissions?.hr?.update === true)))
   const canPay = computed(() => canWritePayroll.value && user.value?.role !== 'hr')
+  /** Promotions change salary, branch or title, which the backend allows admins only */
+  const canManagePromotions = computed(() => !mounted.value || user.value?.role === 'admin')
   const canManageTitles = computed(() => mounted.value && ['admin', 'manager'].includes(user.value?.role ?? ''))
-  return { canViewHr, canViewPayroll, canManagePayroll, canDecideReviews, canWritePayroll, canPay, canManageTitles }
+  return { canViewHr, canViewPayroll, canManagePayroll, canDecideReviews, canWritePayroll, canPay, canManageTitles, canManagePromotions }
 }
 
 export default useHrAccess

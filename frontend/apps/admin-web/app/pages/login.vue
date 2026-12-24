@@ -46,7 +46,7 @@ const handleSubmit = async () => {
   }
 
   try {
-    const result = await login(form.email.trim(), form.password.trim(), gymSlug.value || undefined)
+    const result = await login(form.email.trim(), form.password, gymSlug.value || undefined)
 
     if (result.success) {
       await navigateTo(homePath.value, { replace: true })

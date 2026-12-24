@@ -85,3 +85,17 @@ it('returns to page 1 and fetches exactly once when the status filter changes', 
   expect(actions.fetchMakeupRequests).toHaveBeenCalledWith(expect.objectContaining({ status: 'PENDING', page: 1 }))
   wrapper.unmount()
 })
+
+it('labels an overnight make-up shift instead of rejecting it', async () => {
+  const wrapper = mountPage()
+  await flushPromises()
+  const vm = wrapper.vm as any
+  vm.showApplyModal = true
+  Object.assign(vm.applyForm, { requestedCheckIn: '22:00', requestedCheckOut: '06:00' })
+  await flushPromises()
+  expect(wrapper.text()).toContain('下班時間為隔天')
+  vm.applyForm.requestedCheckOut = '23:00'
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('下班時間為隔天')
+  wrapper.unmount()
+})

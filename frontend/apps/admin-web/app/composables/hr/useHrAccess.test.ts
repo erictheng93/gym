@@ -36,6 +36,11 @@ describe('useHrAccess', () => {
     expect(canPay.value).toBe(pay)
   })
 
+  it.each(['super_admin', 'admin', 'hr', 'manager'])('%s may create promotions only as admin', (role) => {
+    setRole(role)
+    expect(useHrAccess().canManagePromotions.value).toBe(role === 'admin')
+  })
+
   it('未登入時沒有任何權限', () => {
     setRole(null)
     const { canViewHr, canViewPayroll, canManagePayroll } = useHrAccess()
