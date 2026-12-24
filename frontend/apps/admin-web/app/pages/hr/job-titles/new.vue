@@ -22,6 +22,7 @@ const isSubmitting = ref(false)
 const form = reactive({
   name: '',
   code: '',
+  level: null as number | null,
   permissions_config: createEmptyPermissions()
 })
 
@@ -92,7 +93,8 @@ const handleSubmit = async () => {
 
   const isValid = validate(form, {
     name: [required('請輸入職位名稱')],
-    code: [required('請輸入職位代碼'), maxLength(20, '職位代碼不可超過 20 個字元')]
+    code: [required('請輸入職位代碼'), maxLength(20, '職位代碼不可超過 20 個字元')],
+    level: [required('請輸入職級'), between(0, 100, '職級必須介於 0 至 100')]
   })
 
   if (!isValid) return
@@ -103,6 +105,7 @@ const handleSubmit = async () => {
     const created = await createJobTitle({
       name: form.name.trim(),
       code: form.code.trim(),
+      level: form.level!,
       permissionsConfig: form.permissions_config
     })
     if (!created) return
@@ -178,6 +181,17 @@ const selectedCount = computed(() =>
             :maxlength="20"
             :required="true"
             :error="errors.code"
+          />
+          <FormInput
+            v-model="form.level"
+            type="number"
+            label="職級"
+            :min="0"
+            :max="100"
+            :step="1"
+            hint="0–100，數字越大職級越高。店長看不到職級高於自己的薪資，也不能管理其帳號。參考：總經理 100、店長 80、教練 40、櫃檯 30"
+            :required="true"
+            :error="errors.level"
           />
         </div>
       </section>

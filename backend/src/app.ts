@@ -35,6 +35,7 @@ import leadsRoutes from './routes/leads.js';
 import campaignsRoutes from './routes/campaigns.js';
 import issueReportsRoutes from './routes/issue-reports.js';
 import { isInvalidInputError } from './utils/pg-error.js';
+import { errorForLog } from './utils/error-log.js';
 import memberFitnessRoutes from './routes/member-fitness.js';
 import couponsRoutes from './routes/coupons.js';
 import notificationsRoutes from './routes/notifications.js';
@@ -326,7 +327,7 @@ app.onError((err, c) => {
   if (isInvalidInputError(err)) {
     return c.json({ success: false, error: '無效的參數' }, 400);
   }
-  console.error('[Error]', c.req.method, c.req.path, err.name);
+  console.error('[Error]', c.req.method, c.req.path, errorForLog(err));
   return c.json({
     success: false,
     error: '伺服器錯誤',

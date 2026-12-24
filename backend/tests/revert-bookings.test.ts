@@ -358,12 +358,10 @@ it('locks the contracts latest expiry first when undoing several marks', async (
   await db.update(contracts).set({ endDate: addDays(today, 90) }).where(eq(contracts.id, last!));
   const [session] = await db.insert(classSessions).values({ classId, branchId, sessionDate: past, startTime: '10:00', endTime: '11:00',
     maxCapacity: 10, currentCount: 2 }).returning();
-  await db.insert(bookings).values([{ sessionId: session!.id, memberId, contractId, bookingStatus: 'CONFIRMED' as const },
-    { sessionId: session!.id, memberId: other, contractId: otherContract, bookingStatus: 'CONFIRMED' as const }]);
-  const since = new Date();
+  const [seat] = await db.insert(bookings).values([{ sessionId: session!.id, memberId, contractId, bookingStatus: 'CONFIRMED' as const },
+    { sessionId: session!.id, memberId: other, contractId: otherContract, bookingStatus: 'CONFIRMED' as const }]).returning();
   await runAsSystem('cron:class-attendance', () => closeOverdueClasses(new Date()));
-  const [mark] = await db.select({ id: auditLogs.operationId }).from(auditLogs).where(and(eq(auditLogs.tenantId, TEST_TENANT_ID),
-    eq(auditLogs.resourceType, 'bookings'), sql`${auditLogs.createdAt} >= ${since.toISOString()}::timestamptz`)).limit(1);
+  const [mark] = await db.select({ id: auditLogs.operationId }).from(auditLogs).where(and(eq(auditLogs.resourceId, seat!.id), eq(auditLogs.actorType, 'system')));
   let run!: ReturnType<typeof revert>;
   try {
     await db.transaction(async tx => {

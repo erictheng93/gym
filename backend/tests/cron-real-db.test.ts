@@ -158,7 +158,7 @@ describe('cron jobs against the real database', () => {
       const dateLocalIso = '2026-12-01T03:00:00.000+08:00';
       const tick = { date: new Date(dateLocalIso), dateLocalIso, triggeredAt: new Date() };
       await callback(tick);
-      expect(log).toHaveBeenCalledWith('[Cron] billing failed', failure);
+      expect(log).toHaveBeenCalledWith('[Cron] billing failed', expect.objectContaining({ message: 'billing unavailable' }));
       await callback(tick);
       await callback({ ...tick, dateLocalIso: '2026-12-01T03:00:15.000+08:00' });
       expect(job).toHaveBeenCalledTimes(2);
@@ -202,6 +202,29 @@ describe('cron jobs against the real database', () => {
     expect(runs).toBe(3);
     log.mockRestore();
     await db.delete(cronJobSlots).where(eq(cronJobSlots.name, name));
+  });
+
+  it('keeps the lock while a job outlasts the idle-in-transaction limit', async () => {
+    const name = 'test-idle-' + crypto.randomUUID();
+    const url = new URL(process.env.DATABASE_URL!);
+    url.searchParams.set('idle_in_transaction_session_timeout', '200');
+    vi.stubEnv('DATABASE_URL', url.href);
+    vi.resetModules();
+    try {
+      const strict = await import('../src/cron/index.js');
+      let overlapped = false;
+      await strict.runAsLeader(name, async () => {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        await runAsLeader(name, async () => { overlapped = true; }, '2026-12-01T03:05');
+      }, '2026-12-01T03:00');
+      expect(overlapped).toBe(false);
+      const [slot] = await db.select().from(cronJobSlots).where(eq(cronJobSlots.name, name));
+      expect(slot?.lastSlot).toContain('03:00');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+      await db.delete(cronJobSlots).where(eq(cronJobSlots.name, name));
+    }
   });
 
   it('RFM segmentation runs and rewrites changed tags via the batched UPDATE', async () => {

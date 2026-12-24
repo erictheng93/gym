@@ -57,7 +57,8 @@ for (const [name, width, height] of [['phone', 390, 844], ['tablet', 820, 1180]]
     const cancel = dialog.getByRole('button', { name: '取消' })
     for (const control of [dialog.getByLabel('更正下班時間（台灣時間）'), save, cancel]) {
       await expect(control).toBeInViewport({ ratio: 1 })
-      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      // Polled: the dialog scales up while it opens
+      await expect.poll(async () => (await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     }
     expect(await dialog.locator('.detail-table-wrapper').evaluate(el => el.scrollWidth <= el.clientWidth), 'no sideways scroll').toBe(true)
     await cancel.click()
