@@ -9,6 +9,7 @@ import { auditLogs, bookings, branches, checkIns, classRecords, classSchedules, 
 import { closeOverdueClasses } from '../src/cron/class-attendance.js';
 import { closeOverduePtSessions } from '../src/cron/pt-attendance.js';
 import { runAsSystem } from '../src/services/audit-context.js';
+import { recordAttendance } from '../src/services/personal-training.js';
 import { signClassQrToken, signPtQrToken } from '../src/services/checkin-qr.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
@@ -468,6 +469,36 @@ it('corrects the no-shows the PT job marked', async () => {
   await undo(mark!.operationId!, /更正為出席，扣 1 堂/);
   expect((await getPt(row!.id)).status).toBe('COMPLETED');
   expect(await credits()).toBe(5);
+});
+
+it('locks the contracts of several PT marks latest expiry first', async () => {
+  await db.update(contracts).set({ endDate: addDays(today, 30) }).where(eq(contracts.id, otherContract));
+  // Lesson id order is the opposite of the expiry order
+  const [firstLesson, lastLesson] = [randomUUID(), randomUUID()].sort();
+  const lessons = await db.insert(ptSessions).values([
+    { id: firstLesson, memberId: other, contractId: otherContract, startTime: '14:00', endTime: '15:00' },
+    { id: lastLesson, memberId, contractId, startTime: '15:00', endTime: '16:00' },
+  ].map(row => ({ ...row, tenantId: TEST_TENANT_ID, branchId, coachId, sessionDate: past, bookedBy: 'COACH' as const }))).returning();
+  await runAsSystem('cron:pt-attendance', () => db.transaction(async tx => {
+    for (const lesson of lessons) await recordAttendance(tx, lesson, true, false, new Date());
+  }));
+  const [mark] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, lessons[0]!.id), eq(auditLogs.actorType, 'system')));
+  let run: ReturnType<typeof revert> | undefined;
+  try {
+    await db.transaction(async tx => {
+      const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid from contracts where id = ${contractId} for no key update`);
+      run = revert(mark!.operationId!);
+      await vi.waitFor(async () => {
+        const [waiter] = await db.execute(sql`select pid from pg_locks where not granted and ${holder!.pid}::int = any(pg_blocking_pids(pid))`);
+        expect(waiter).toBeDefined();
+      }, { timeout: 5000 });
+      await tx.execute(sql`select id from contracts where id = ${otherContract} for no key update nowait`);
+    });
+  } finally {
+    await Promise.allSettled([run]);
+  }
+  expect((await run!).status).toBe(200);
+  for (const lesson of lessons) expect((await getPt(lesson.id)).status).toBe('NO_SHOW');
 });
 
 // --- check-ins --------------------------------------------------------------
