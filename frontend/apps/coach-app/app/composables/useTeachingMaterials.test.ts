@@ -464,7 +464,7 @@ describe('useTeachingMaterials', () => {
 
     it('should handle create error', async () => {
       mockFetch.mockRejectedValueOnce({
-        data: { message: '名稱已存在' },
+        data: { error: '後端說明：名稱已存在' },
       })
 
       const { createMaterial } = useTeachingMaterials()
@@ -474,7 +474,7 @@ describe('useTeachingMaterials', () => {
       })
 
       expect(result.success).toBe(false)
-      expect(result.message).toBe('名稱已存在')
+      expect(result.message).toBe('後端說明：名稱已存在')
     })
 
     it('should use default error message when no specific message', async () => {
@@ -522,14 +522,14 @@ describe('useTeachingMaterials', () => {
 
     it('should handle update error', async () => {
       mockFetch.mockRejectedValueOnce({
-        data: { message: '更新失敗' },
+        data: { error: '後端說明：更新失敗' },
       })
 
       const { updateMaterial } = useTeachingMaterials()
       const result = await updateMaterial('mat-1', { name: 'Updated' })
 
       expect(result.success).toBe(false)
-      expect(result.message).toBe('更新失敗')
+      expect(result.message).toBe('後端說明：更新失敗')
     })
 
     it('should use default error message on unknown error', async () => {
@@ -565,14 +565,14 @@ describe('useTeachingMaterials', () => {
 
     it('should handle delete error', async () => {
       mockFetch.mockRejectedValueOnce({
-        data: { message: '無權限刪除' },
+        data: { error: '後端說明：無權限刪除' },
       })
 
       const { deleteMaterial } = useTeachingMaterials()
       const result = await deleteMaterial('mat-1')
 
       expect(result.success).toBe(false)
-      expect(result.message).toBe('無權限刪除')
+      expect(result.message).toBe('後端說明：無權限刪除')
     })
 
     it('should use default error message on unknown error', async () => {

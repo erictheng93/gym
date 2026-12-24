@@ -71,10 +71,9 @@ describe('useReviews', () => {
       mockFetch.mockResolvedValueOnce({
         success: true,
         data: {
-          can_review: true,
-          reason: '可以評價',
-          days_since_session: 2,
-          existing_review: null,
+          eligible: false,
+          reason: '已評價過此課程',
+          existingReview: { id: 'review-1', rating: 4, comment: '很棒' },
         },
       })
 
@@ -84,8 +83,11 @@ describe('useReviews', () => {
         'http://localhost:8056/api/member/reviews/eligibility/booking-123',
         { headers: { 'X-Member-Token': 'mock-token' } }
       )
-      expect(result.can_review).toBe(true)
-      expect(result.reason).toBe('可以評價')
+      expect(result).toMatchObject({
+        can_review: false,
+        reason: '已評價過此課程',
+        existing_review: { id: 'review-1', rating: 4, comment: '很棒' },
+      })
     })
 
     it('should return default eligibility on error', async () => {

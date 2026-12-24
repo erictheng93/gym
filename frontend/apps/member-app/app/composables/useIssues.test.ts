@@ -478,6 +478,23 @@ describe('useIssues', () => {
       )
     })
 
+    it('keeps the fields the short update reply leaves out', async () => {
+      mockFetch.mockResolvedValueOnce({
+        success: true,
+        message: '問題回報已更新',
+        data: { issue: { id: 'issue-1', type: 'EQUIPMENT', title: '新標題', status: 'SUBMITTED' } },
+      })
+      stateStore.set('member_issues', { value: [mockIssueSubmitted] })
+
+      const { updateIssue, issues } = useIssues()
+      const body = { title: '新標題', content: '更新後的詳細說明內容' }
+      const result = await updateIssue('issue-1', body)
+
+      expect(issues.value[0]).toEqual({ ...mockIssueSubmitted, ...body })
+      // The detail page spreads this over the issue it shows
+      expect({ ...mockIssueSubmitted, ...result.data }).toEqual({ ...mockIssueSubmitted, ...body })
+    })
+
     it('should handle update error', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Update failed'))
 

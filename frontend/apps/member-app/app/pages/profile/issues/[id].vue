@@ -62,8 +62,8 @@ const saveEdit = async () => {
     return
   }
 
-  if (!editForm.content.trim()) {
-    toast.error('請輸入內容')
+  if (editForm.content.trim().length < 10) {
+    toast.error('請詳細描述問題（至少 10 字）')
     return
   }
 
