@@ -61,13 +61,19 @@ describe('automatic class completion', () => {
   it('closes the remaining classes when one fails, and retries it on the next run', async () => {
     const [failing, next] = [await schedule('2020-07-01', 1), await schedule('2020-07-02', 1)];
     const status = async (id: string) => (await db.select().from(classSessions).where(eq(classSessions.id, id)))[0].sessionStatus;
-    const complete = vi.spyOn(bookingService, 'completeClassSession').mockRejectedValueOnce(new Error('broken class'));
+    const original = bookingService.completeClassSession;
+    let broken = true;
+    const complete = vi.spyOn(bookingService, 'completeClassSession').mockImplementation(async (...args) => {
+      if (broken && args[1].id === failing.session.id) throw new Error('broken class');
+      return original(...args);
+    });
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const now = new Date('2020-07-03T13:00:00+08:00');
       await closeOverdueClasses(now);
       expect([await status(failing.session.id), await status(next.session.id)]).toEqual(['SCHEDULED', 'COMPLETED']);
       expect(log).toHaveBeenCalledWith(expect.stringContaining('class-attendance failed'), failing.session.id, expect.anything());
+      broken = false;
       await closeOverdueClasses(now);
       expect(await status(failing.session.id)).toBe('COMPLETED');
     } finally {
