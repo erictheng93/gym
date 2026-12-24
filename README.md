@@ -307,8 +307,9 @@ bun run lighthouse:member
 | Job | 內容 |
 |-----|------|
 | `backend` | PostGIS 17 測試資料庫、`bun install --frozen-lockfile`、Lint、`tsc`、Schema 推播、全套測試 |
+| `backend-shuffled` | 以 3 個固定 seed 平行執行亂序後端測試 |
 | `frontend` | Lint、三端 App 型別檢查、全套測試、正式建置 |
-| `e2e` | 僅 Pull Request 執行：依 admin-web / coach-app / member-app 分別啟動後端與 Seed 資料並跑 Playwright |
+| `e2e` | 依 admin-web / coach-app / member-app 分別啟動後端與 Seed 資料並跑 Playwright |
 | `docker` | 建置正式映像並啟動，確認健康檢查端點回應 |
 
 另有 CodeQL 安全掃描與 GitGuardian 機密掃描。
