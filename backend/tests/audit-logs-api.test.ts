@@ -35,7 +35,7 @@ beforeAll(async () => {
       email: randomUUID() + '@test.test', role, tenantId,
       employeeId: role === 'manager' ? TEST_EMPLOYEE_ID : null
     }).returning();
-    const session = await createStaffSession(u);
+    const session = (await createStaffSession(u))!;
     if (role === 'manager') manager = session.token;
     else if (role === 'staff') staff = session.token;
     else viceManager = session.token;
@@ -235,7 +235,7 @@ it('limits a manager to account changes and sign-ins of their own branch staff',
 
 it('refuses a suspended gym and a deactivated admin', async () => {
   const [u] = await db.insert(users).values({ email: randomUUID() + '@test.test', role: 'admin', tenantId }).returning();
-  const { token } = await createStaffSession(u);
+  const { token } = (await createStaffSession(u))!;
   expect((await page(token)).status).toBe(200);
   try {
     await db.update(tenants).set({ tenantStatus: 'suspended' }).where(eq(tenants.id, tenantId));
@@ -302,7 +302,7 @@ it('keeps a manager from undoing an admin change of branch type or status', asyn
 
 it('keeps a gym admin from undoing what the platform set', async () => {
   const [root] = await db.insert(users).values({ email: randomUUID() + '@test.test', role: 'super_admin', tenantId: null }).returning();
-  const { token } = await createStaffSession(root);
+  const { token } = (await createStaffSession(root))!;
   const [before] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
   try {
     const changed = await authRequest('/api/admin/tenants/' + tenantId, { token, method: 'PATCH', body: JSON.stringify({ max_members: 7 }) });

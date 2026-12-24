@@ -238,6 +238,25 @@ describe('Member OTP Routes', () => {
       }
     });
 
+    it('caps verifies per client IP before an identifier key is created', async () => {
+      vi.stubEnv('TRUST_PROXY', '1');
+      const verify = (identifier: string, ip: string) => app.request('/api/member/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip },
+        body: JSON.stringify({ identifier, type: 'email', code: '000000' }),
+      });
+      try {
+        // limitMax gives tests a budget of 100 (production: 100)
+        for (let n = 0; n < 100; n++) expect((await verify(`verify-cap-${n}@nowhere.test`, '203.0.113.20')).status).toBe(400);
+        expect((await verify('verify-cap-victim@nowhere.test', '203.0.113.20')).status).toBe(429);
+        // The refused request created no identifier key: this is the identifier's first counted attempt.
+        const other = await verify('verify-cap-victim@nowhere.test', '203.0.113.21');
+        expect(other.headers.get('X-RateLimit-Remaining')).toBe('99');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it('POST /send should accept valid email OTP request', async () => {
 
       const res = await app.request('/api/member/otp/send', {

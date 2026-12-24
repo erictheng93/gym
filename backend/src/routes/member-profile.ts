@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
 import { db, members, branches, tenants, contracts, membershipPlans, memberCredentials, memberSocialAccounts, otpTokens, otpSendLogs } from '../db/index.js';
-import { eq, and, ne, desc, inArray, sql } from 'drizzle-orm';
+import { eq, and, ne, desc, inArray, isNotNull, sql } from 'drizzle-orm';
 import { memberAuthMiddleware, requireMember, rateLimiter, limitMax, getClientIp } from '../middleware/index.js';
 import type { MemberVariables } from '../middleware/index.js';
 import { emailService } from '../services/email.js';
@@ -759,6 +759,11 @@ async function saveVerifiedEmail(
       );
       // Returning (not throwing) commits the counted attempt
       if (!otp.ok) return { ok: false as const, failure: otp.failure };
+
+      // A reset link sent to the old address dies with it. Credentials before member, the reset-password lock order.
+      await tx.update(memberCredentials)
+        .set({ passwordResetTokenHash: null, passwordResetExpiresAt: null })
+        .where(and(eq(memberCredentials.memberId, memberInfo.id), isNotNull(memberCredentials.passwordResetTokenHash)));
 
       const [updatedMember] = await tx
         .update(members)

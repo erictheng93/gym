@@ -10,11 +10,12 @@ import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, members, contracts, membershipPlans, employees, jobTitles, coachMemberAssignments, MEMBER_STATUS } from '../db/index.js';
-import { eq, and, or, ilike, sql, desc, asc, inArray, isNull } from 'drizzle-orm';
+import { db, members, memberCredentials, contracts, membershipPlans, employees, jobTitles, coachMemberAssignments, MEMBER_STATUS } from '../db/index.js';
+import { eq, and, or, ilike, sql, desc, asc, inArray, isNull, isNotNull } from 'drizzle-orm';
 import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
+import { validSalesPerson } from './contracts.js';
 import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -124,6 +125,8 @@ const createMemberSchema = z.object({
   tags: z.array(z.string()).optional(),
   notes: z.string().optional().nullable(),
 });
+
+const INVALID_SALES_PERSON = { success: false, error: '請選擇可管理分店的在職銷售人員' } as const;
 
 const restrictedStatus = (status: string | undefined) => status === 'BANNED' || status === 'SUSPENDED';
 
@@ -330,6 +333,9 @@ app.post('/', zValidator('json', createMemberSchema), async (c) => {
   if (!branchIds.includes(data.branchId)) {
     return invalidStaffBranch(c);
   }
+  if (data.salesPersonId && !await validSalesPerson(data.salesPersonId, tenantId, branchIds)) {
+    return c.json(INVALID_SALES_PERSON, 400);
+  }
 
   try {
     const [newMember] = await db.transaction(async tx => {
@@ -360,14 +366,27 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
   }
 
   const branchCondition = branchIds.length === 1 ? eq(members.branchId, branchIds[0]) : inArray(members.branchId, branchIds);
+  // Only a new value is checked, so a member whose salesperson has left can still be saved.
+  if (data.salesPersonId) {
+    const [current] = await db.select({ salesPersonId: members.salesPersonId }).from(members)
+      .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition)).limit(1);
+    if (current && current.salesPersonId !== data.salesPersonId && !await validSalesPerson(data.salesPersonId, tenantId, branchIds)) {
+      return c.json(INVALID_SALES_PERSON, 400);
+    }
+  }
+
   const [updatedMember] = await db.transaction(async tx => {
-    if (data.phone !== undefined || data.status !== undefined) {
+    if (data.phone !== undefined || data.status !== undefined || data.email !== undefined) {
       if (data.status !== undefined) {
         await lockMemberBookings(tx, id);
         // Lifting a restriction can also resolve to EXPIRED without an active contract.
         if (!restrictedStatus(data.status)) await lockGroupBookingSessions(tx, { tenantId, memberId: id });
       }
-      const [own] = await tx.select({ status: members.status }).from(members)
+      // Credentials before member, the lock order reset-password uses.
+      if (data.email !== undefined) {
+        await tx.select({ id: memberCredentials.id }).from(memberCredentials).where(eq(memberCredentials.memberId, id)).for('update');
+      }
+      const [own] = await tx.select({ status: members.status, email: members.email }).from(members)
         .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition)).limit(1).for('update');
       if (!own) return [];
       if (data.status !== undefined) {
@@ -381,6 +400,11 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
         }
       }
       if (data.phone) await claimMemberPhone(tx, tenantId, data.phone, id);
+      // A reset link sent to the old address dies with it.
+      if (data.email !== undefined && data.email !== own.email) {
+        await tx.update(memberCredentials).set({ passwordResetTokenHash: null, passwordResetExpiresAt: null })
+          .where(and(eq(memberCredentials.memberId, id), isNotNull(memberCredentials.passwordResetTokenHash)));
+      }
     }
     const updated = await tx.update(members).set({ ...data, phone: data.phone === null ? '' : data.phone, updatedAt: new Date() })
       .where(and(eq(members.id, id), eq(members.tenantId, tenantId), branchCondition))

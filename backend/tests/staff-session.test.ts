@@ -4,6 +4,8 @@ import { hash } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, users, sessions, tenants } from '../src/db/index.js';
+import { createStaffSession } from '../src/auth/staff-session.js';
+import { whileUncommitted } from './blocked-by.js';
 import { createTestFixtures, cleanupTestFixtures, TEST_USER_ID, TEST_USER_EMAIL, TEST_USER_PASSWORD, TEST_TENANT_ID } from './helpers.js';
 
 // Contract for staff sessions: cookie format, Bearer fallback, expiry, sliding renewal, tenant clamp and rotation.
@@ -159,5 +161,69 @@ describe('Staff session contract', () => {
     expect((await byBearer(token)).status).toBe(401);
     expect((await byBearer(data.token)).status).toBe(200);
     await onlyRow();
+  });
+
+  const account = async () => (await db.select().from(users).where(eq(users.id, TEST_USER_ID)))[0]!;
+  const rowCount = async () => (await db.select().from(sessions).where(eq(sessions.userId, TEST_USER_ID))).length;
+  const changePassword = (token: string, currentPassword: string) => app.request('/api/auth/change-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ currentPassword, newPassword: 'Another123!' }),
+  });
+
+  it('issues no session for a deactivated account', async () => {
+    const user = await account();
+    await db.update(users).set({ isActive: false }).where(eq(users.id, TEST_USER_ID));
+    try {
+      expect(await createStaffSession(user)).toBeNull();
+      expect(await rowCount()).toBe(0);
+    } finally {
+      await db.update(users).set({ isActive: true }).where(eq(users.id, TEST_USER_ID));
+    }
+  });
+
+  it('waits for a password reset in progress and then issues no session', async () => {
+    const user = await account();
+    const session = await whileUncommitted(
+      tx => tx.update(users).set({ tokenVersion: user.tokenVersion + 1 }).where(eq(users.id, TEST_USER_ID)),
+      () => createStaffSession(user));
+    expect(session).toBeNull();
+    expect(await rowCount()).toBe(0);
+  });
+
+  it('two concurrent refreshes give one new session', async () => {
+    const { token } = await login();
+    const refresh = () => app.request('/api/auth/refresh', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    // The row lock holds both requests until each has validated the old session.
+    const replies = await whileUncommitted(
+      tx => tx.update(users).set({ updatedAt: new Date() }).where(eq(users.id, TEST_USER_ID)),
+      async () => {
+        const both = [refresh(), refresh()];
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return both;
+      }).then(both => Promise.all(both));
+    expect(replies.map(r => r.status).sort()).toEqual([200, 401]);
+    await onlyRow();
+  });
+
+  it('change-password never overwrites a reset committed after the current password was checked', async () => {
+    const { token } = await login();
+    const before = await account();
+    const reset = await hash('AdminReset123!');
+    try {
+      const res = await whileUncommitted(
+        tx => tx.update(users).set({ passwordHash: reset }).where(eq(users.id, TEST_USER_ID)),
+        () => changePassword(token, TEST_USER_PASSWORD));
+      expect(res.status).toBe(401);
+      expect((await account()).passwordHash).toBe(reset);
+    } finally {
+      await db.update(users).set({ passwordHash: before.passwordHash }).where(eq(users.id, TEST_USER_ID));
+    }
+  });
+
+  it('counts change-password guesses per account, whatever the client address', async () => {
+    const { token } = await login();
+    const first = await changePassword(token, 'Wrong-guess1');
+    const second = await changePassword(token, 'Wrong-guess2');
+    expect(Number(second.headers.get('X-RateLimit-Remaining'))).toBe(Number(first.headers.get('X-RateLimit-Remaining')) - 1);
   });
 });
