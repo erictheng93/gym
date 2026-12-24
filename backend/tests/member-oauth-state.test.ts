@@ -2,9 +2,9 @@ import { digest, jwk, key, mockProvider } from './oauth-provider-fixture.js';
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { generateKeyPair, SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, tenants, branches, members, memberSocialAccounts } from '../src/db/index.js';
+import { db, tenants, branches, members, memberCredentials, memberSocialAccounts } from '../src/db/index.js';
 import { generateMemberTokens, oauthCodeVerifier } from '../src/services/member-jwt.js';
 
 // OAuth state: link states are bound to the authenticated member, provider,
@@ -197,4 +197,22 @@ describe('POST /api/member/oauth/:provider/callback state', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe('REDIRECT_MISMATCH');
   });
+});
+
+it('unlinks the last social account of a member without a phone only when a password is set', async () => {
+  const unlink = () => app.request('/api/member/oauth/google', { method: 'DELETE', headers: { 'X-Member-Token': tokenA } });
+  await db.update(members).set({ phone: '' }).where(eq(members.id, A));
+  await db.insert(memberSocialAccounts).values({ memberId: A, provider: 'google', providerUserId: `g-unlink-${suffix}` });
+  try {
+    const refused = await unlink();
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).code).toBe('NO_OTHER_LOGIN_METHOD');
+
+    await db.insert(memberCredentials).values({ memberId: A, passwordHash: 'x' });
+    expect((await unlink()).status).toBe(200);
+    expect(await db.select().from(memberSocialAccounts).where(eq(memberSocialAccounts.memberId, A))).toEqual([]);
+  } finally {
+    await db.delete(memberCredentials).where(eq(memberCredentials.memberId, A));
+    await db.update(members).set({ phone: '0933300001' }).where(eq(members.id, A));
+  }
 });

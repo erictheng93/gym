@@ -175,6 +175,18 @@ describe('Member Reviews API', () => {
       });
     });
 
+    it('returns the saved review of a booking already reviewed', async () => {
+      const saved = await seedOwnReview();
+      const response = await review(`/api/member/reviews/eligibility/${attendedBookingId}`, memberToken);
+
+      expect((await response.json()).data).toEqual({
+        eligible: false,
+        reason: '已評價過此課程',
+        existingReviewId: saved.id,
+        existingReview: { id: saved.id, rating: 4, comment: 'Great class!' },
+      });
+    });
+
     it('should reject non-attended booking with the reason', async () => {
       const response = await review(`/api/member/reviews/eligibility/${confirmedBookingId}`, memberToken);
 
