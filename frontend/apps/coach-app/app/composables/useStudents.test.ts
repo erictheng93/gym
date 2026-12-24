@@ -288,7 +288,7 @@ describe('useStudents', () => {
 
     it('should handle create error', async () => {
       mockFetch.mockRejectedValueOnce({
-        data: { message: '建立筆記失敗' },
+        data: { error: '後端說明：建立筆記失敗' },
       })
 
       const { createNote } = useStudents()
@@ -298,7 +298,7 @@ describe('useStudents', () => {
       })
 
       expect(result.success).toBe(false)
-      expect(result.message).toBe('建立筆記失敗')
+      expect(result.message).toBe('後端說明：建立筆記失敗')
     })
   })
 

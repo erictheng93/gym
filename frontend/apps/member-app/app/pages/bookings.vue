@@ -49,6 +49,7 @@ async function loadPtBookings() {
 }
 const { contracts, fetchContracts } = useMemberContracts()
 const { checkEligibility } = useReviews()
+const toast = useToast()
 const { lastSyncAt } = useOfflineSync()
 watch(lastSyncAt, () => fetchMyBookings())
 
@@ -275,6 +276,11 @@ const handleReview = async (booking: Booking) => {
   reviewBooking.value = booking
   const eligibility = await checkEligibility(booking.id)
   if (seq !== reviewSeq) return
+  // Without the saved review the form would open empty, as if none had been written
+  if (booking.has_review && !eligibility.existing_review) {
+    toast.error('無法載入評價，請稍後再試')
+    return
+  }
   reviewEligibility.value = eligibility
   showReviewModal.value = true
 }

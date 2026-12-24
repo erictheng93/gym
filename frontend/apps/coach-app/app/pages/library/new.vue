@@ -29,8 +29,8 @@
             <input id="n-n" v-model="form.name" class="input" type="text" required placeholder="例如：槓鈴深蹲" />
           </div>
           <div class="field">
-            <label class="field__label" for="n-c">分類</label>
-            <input id="n-c" v-model="form.category" class="input" type="text" placeholder="例如：下肢訓練" />
+            <label class="field__label" for="n-c">分類 <span class="req">*</span></label>
+            <input id="n-c" v-model.trim="form.category" class="input" type="text" required maxlength="50" placeholder="例如：下肢訓練" />
           </div>
           <div class="field">
             <span class="field__label">難度（再點一次可取消）</span>
@@ -113,7 +113,7 @@
         </div>
       </section>
       <div class="form-actions">
-        <button type="submit" class="btn btn-primary btn-xl" :disabled="submitting || !form.name">
+        <button type="submit" class="btn btn-primary btn-xl" :disabled="submitting || !form.name || !form.category">
           <span v-if="submitting" class="spin" />
           {{ submitting ? '儲存中...' : '儲存資源' }}
         </button>
@@ -155,7 +155,7 @@ const handleSubmit = async () => {
     const data = {
       name: form.value.name,
       type: form.value.type,
-      category: form.value.category || undefined,
+      category: form.value.category,
       difficulty: form.value.difficulty || undefined,
       muscle_groups: form.value.muscle_groups.filter(m => m.trim()),
       equipment: form.value.equipment.filter(e => e.trim()),
