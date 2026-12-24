@@ -194,11 +194,10 @@ export const normalizeContractDetail = (detail: ApiContractDetail): ContractDeta
 
 import { apiErrorMessage } from '~/utils/api-error'
 import { compactQuery } from '~/utils/query'
+import { unconfirmedRequest } from '~/utils/unconfirmed-request'
 
 type ListResponse = { data?: ApiContractListRow[]; pagination?: { total?: number }; meta?: { total?: number } }
 
-// body -> Idempotency-Key of attempts not yet confirmed; module scope outlives the composable and the form
-const unconfirmedContractKeys = new Map<string, string>()
 const listRequests = createLatestListRequest<string>()
 const inFlightSingleContractMap = new Map<string, Promise<ContractDetail | null>>()
 const inFlightContractStatsMap = new Map<string, Promise<{ active: number; expired: number; draft: number }>>()
@@ -314,12 +313,9 @@ export const useContracts = () => {
       ...(input.salesPersonId ? { salesPersonId: input.salesPersonId } : {}),
       notes: input.notes || null
     }
-    // The server stores only successful responses, so keeping the key after a refusal is harmless
-    const fingerprint = JSON.stringify(body)
-    const key = unconfirmedContractKeys.get(fingerprint) ?? crypto.randomUUID()
-    unconfirmedContractKeys.set(fingerprint, key)
+    const { key, confirm } = await unconfirmedRequest('/contracts', body)
     const data = await runAction<ApiContract>('/contracts', body, 'useContracts.createContract', MESSAGES.ERRORS.CONTRACT_CREATE_FAILED, { 'Idempotency-Key': key })
-    if (data) unconfirmedContractKeys.delete(fingerprint)
+    if (data) confirm()
     return data ? normalizeContract(data) : null
   }
 
