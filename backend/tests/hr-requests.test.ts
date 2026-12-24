@@ -162,6 +162,16 @@ it('allocates cross-year leave atomically and releases the same balances on canc
   expect(history.data.at(-1)).toMatchObject({action:'CANCEL', previous_status:'APPROVED'});
 });
 
+it('lets staff cancel approved leave up to its last day, not once it is over', async () => {
+  const at = (offset: number) => new Date(addDays(localToday(), offset) + 'T00:00:00+08:00');
+  const rows = await db.insert(leaveRequests).values([[-2, -1], [-1, 0]].map(([start, end]) => ({ employeeId: employee,
+    leaveType: 'PERSONAL' as const, startDate: at(start!), endDate: at(end!), leaveStatus: 'APPROVED' as const }))).returning();
+  const cancel = (id: string) => send(applicant, 'leave_requests/' + id, 'PATCH', { action: 'CANCEL' });
+  const over = await cancel(rows[0]!.id);
+  expect([over.status, (await over.json()).error]).toEqual([409, '此休假已結束，無法自行取消']);
+  expect((await cancel(rows[1]!.id)).status).toBe(200);
+});
+
 const makeupDate = addDays(localToday(), -10);
 function requestMakeup(type: string, start?: string, end?: string) {
   return send(applicant, 'makeup_requests', 'POST', {
