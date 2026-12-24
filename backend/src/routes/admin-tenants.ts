@@ -17,9 +17,6 @@ const TENANT_LIST_SELECT = {
   email: tenants.email,
   planType: tenants.planType,
   tenantStatus: tenants.tenantStatus,
-  maxMembers: tenants.maxMembers,
-  maxEmployees: tenants.maxEmployees,
-  maxBranches: tenants.maxBranches,
   trialEndsAt: tenants.trialEndsAt,
   createdAt: tenants.createdAt,
 };
@@ -34,10 +31,6 @@ const TENANT_DETAIL_SELECT = {
   email: tenants.email,
   phone: tenants.phone,
   planType: tenants.planType,
-  maxBranches: tenants.maxBranches,
-  maxMembers: tenants.maxMembers,
-  maxEmployees: tenants.maxEmployees,
-  maxStorageMb: tenants.maxStorageMb,
   tenantStatus: tenants.tenantStatus,
   trialEndsAt: tenants.trialEndsAt,
   billingCycle: tenants.billingCycle,
@@ -78,9 +71,6 @@ const createTenantSchema = z.object({
   phone: z.string().trim().max(20).optional().nullable(),
   plan_type: z.enum(TENANT_PLAN).default('starter'),
   billing_cycle: z.enum(BILLING_CYCLE).default('monthly'),
-  max_members: z.number().int().min(1),
-  max_employees: z.number().int().min(1),
-  max_branches: z.number().int().min(1),
   trial_days: z.number().int().min(0).max(365).default(14),
 });
 
@@ -89,9 +79,6 @@ const updateTenantSchema = z.object({
   email: z.string().trim().email('電子郵件格式不正確').max(255),
   phone: z.string().trim().max(20).nullable(),
   billing_cycle: z.enum(BILLING_CYCLE),
-  max_members: z.number().int().min(1),
-  max_employees: z.number().int().min(1),
-  max_branches: z.number().int().min(1),
 }).partial();
 
 const statusSchema = z.object({ status: z.enum(TENANT_STATUS) });
@@ -109,9 +96,6 @@ const toListShape = (t: typeof tenants.$inferSelect) => ({
   plan_type: t.planType,
   billing_cycle: t.billingCycle,
   tenant_status: t.tenantStatus,
-  max_members: t.maxMembers,
-  max_employees: t.maxEmployees,
-  max_branches: t.maxBranches,
   trial_ends_at: t.trialEndsAt?.toISOString() ?? null,
   date_created: t.createdAt?.toISOString() ?? null,
 });
@@ -134,9 +118,6 @@ app.post('/', zValidator('json', createTenantSchema), async (c) => {
         phone: b.phone || null,
         planType: b.plan_type,
         billingCycle: b.billing_cycle,
-        maxMembers: b.max_members,
-        maxEmployees: b.max_employees,
-        maxBranches: b.max_branches,
         tenantStatus: b.trial_days > 0 ? 'trial' : 'active',
         trialEndsAt: b.trial_days > 0 ? new Date(Date.now() + b.trial_days * 86_400_000) : null,
         createdBy: c.get('user')?.id,
@@ -171,9 +152,6 @@ app.patch('/:id', zValidator('json', updateTenantSchema), async (c) => {
     ...(b.email !== undefined && { email: b.email }),
     ...(b.phone !== undefined && { phone: b.phone || null }),
     ...(b.billing_cycle !== undefined && { billingCycle: b.billing_cycle }),
-    ...(b.max_members !== undefined && { maxMembers: b.max_members }),
-    ...(b.max_employees !== undefined && { maxEmployees: b.max_employees }),
-    ...(b.max_branches !== undefined && { maxBranches: b.max_branches }),
     updatedAt: new Date(),
   };
   try {
@@ -247,7 +225,6 @@ app.get('/', async (c) => {
     let activeTenants = 0;
     let trialTenants = 0;
     let suspendedTenants = 0;
-    let tenantsAtRisk = 0;
     let totalMembers = 0;
     let totalEmployees = 0;
     let totalBranches = 0;
@@ -259,22 +236,10 @@ app.get('/', async (c) => {
       const employeeCount = employeeMap.get(tenant.id) || 0;
       const branchCount = branchMap.get(tenant.id) || 0;
 
-      const maxMembers = tenant.maxMembers || 100;
-      const maxEmployees = tenant.maxEmployees || 10;
-      const maxBranches = tenant.maxBranches || 1;
-
-      const membersUsagePercent = Math.round((memberCount / maxMembers) * 100);
-      const employeesUsagePercent = Math.round((employeeCount / maxEmployees) * 100);
-      const branchesUsagePercent = Math.round((branchCount / maxBranches) * 100);
-
       const status = tenant.tenantStatus || 'active';
       if (status === 'active') activeTenants++;
       else if (status === 'trial') trialTenants++;
       else if (status === 'suspended') suspendedTenants++;
-
-      if (membersUsagePercent >= 90 || employeesUsagePercent >= 90 || branchesUsagePercent >= 90) {
-        tenantsAtRisk++;
-      }
 
       totalMembers += memberCount;
       totalEmployees += employeeCount;
@@ -287,15 +252,9 @@ app.get('/', async (c) => {
         email: tenant.email || '',
         plan_type: tenant.planType || 'starter',
         tenant_status: status,
-        max_members: maxMembers,
-        max_employees: maxEmployees,
-        max_branches: maxBranches,
         current_members: memberCount,
         current_employees: employeeCount,
         current_branches: branchCount,
-        members_usage_percent: membersUsagePercent,
-        employees_usage_percent: employeesUsagePercent,
-        branches_usage_percent: branchesUsagePercent,
         active_contracts: 0, // TODO: Calculate active contracts
         trial_ends_at: tenant.trialEndsAt?.toISOString() || null,
         date_created: tenant.createdAt?.toISOString() || new Date().toISOString(),
@@ -311,7 +270,6 @@ app.get('/', async (c) => {
         activeTenants,
         trialTenants,
         suspendedTenants,
-        tenantsAtRisk,
         totalMembers,
         totalEmployees,
         totalBranches,

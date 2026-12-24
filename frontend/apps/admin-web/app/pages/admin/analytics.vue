@@ -1,7 +1,3 @@
-<script lang="ts">
-const analyticsNumberFormatter = new Intl.NumberFormat('zh-TW')
-</script>
-
 <script setup lang="ts">
 import { useAuth } from '~/composables/useAuth'
 
@@ -23,13 +19,9 @@ const hasAccess = computed(() => {
 
 const {
   tenantInfo,
-  tenantQuota,
   planTypeText,
   tenantStatusText,
-  fetchTenantInfo,
-  fetchTenantQuota,
-  getQuotaUsagePercent,
-  isQuotaNearLimit
+  fetchTenantInfo
 } = useTenant()
 
 const isLoading = ref(true)
@@ -38,10 +30,7 @@ const isLoading = ref(true)
 onMounted(async () => {
   isLoading.value = true
   try {
-    await Promise.all([
-      fetchTenantInfo(),
-      fetchTenantQuota()
-    ])
+    await fetchTenantInfo()
   } catch (error) {
     console.error('[Analytics] Error loading data:', error)
   } finally {
@@ -49,30 +38,6 @@ onMounted(async () => {
   }
 })
 
-const quotaCards = computed(() => {
-  const q = tenantQuota.value
-  if (!q) return []
-  const items = [
-    { key: 'members', label: '會員數', current: q.members.current, limit: q.members.limit, unit: '' },
-    { key: 'employees', label: '員工數', current: q.employees.current, limit: q.employees.limit, unit: '' },
-    { key: 'branches', label: '分店數', current: q.branches.current, limit: q.branches.limit, unit: '' },
-    { key: 'storage', label: '存儲空間', current: Math.round(q.storage.current), limit: q.storage.limit, unit: ' MB' }
-  ] as const
-  return items.map(i => ({
-    ...i,
-    percent: getQuotaUsagePercent(i.key),
-    near: isQuotaNearLimit(i.key)
-  }))
-})
-const nearCards = computed(() => quotaCards.value.filter(c => c.near))
-
-const RING_C = 2 * Math.PI * 36
-const ringOffset = (percent: number) => RING_C * (1 - Math.min(Math.max(percent, 0), 100) / 100)
-
-// 格式化數字
-const formatNumber = (num: number) => {
-  return analyticsNumberFormatter.format(num)
-}
 </script>
 <template>
   <div class="page">
@@ -95,7 +60,7 @@ const formatNumber = (num: number) => {
         <div>
           <p class="eyebrow">僅限管理員與店長</p>
           <h1 class="page-header__title">系統分析</h1>
-          <p class="page-header__subtitle">配額使用情況與 API 使用統計</p>
+          <p class="page-header__subtitle">方案狀態與 API 使用統計</p>
         </div>
       </header>
 
@@ -120,78 +85,8 @@ const formatNumber = (num: number) => {
           </div>
         </section>
 
-        <!-- 配額圓環 -->
-        <div v-if="quotaCards.length" class="span-8 quotas">
-          <section
-            v-for="(c, i) in quotaCards"
-            :key="c.key"
-            class="card card-pad rise"
-            :class="{ 'card--warn': c.near }"
-            :style="{ '--i': i + 2 }"
-          >
-            <div class="cap-row">
-              <span class="stat__label">{{ c.label }}</span>
-              <span v-if="c.near" class="badge badge-warning badge--dot">即將用完</span>
-            </div>
-            <div class="quota-body">
-              <div class="ring-center">
-                <svg class="ring" viewBox="0 0 84 84" style="--size: 84px; --stroke: 9px" aria-hidden="true">
-                  <circle class="ring-track" cx="42" cy="42" r="36" />
-                  <circle
-                    class="ring-fill"
-                    cx="42"
-                    cy="42"
-                    r="36"
-                    transform="rotate(-90 42 42)"
-                    :stroke="c.near ? 'var(--color-warning)' : 'var(--color-accent)'"
-                    :stroke-dasharray="RING_C"
-                    :stroke-dashoffset="ringOffset(c.percent)"
-                    style="animation: none"
-                  />
-                </svg>
-                <span>{{ c.percent }}%</span>
-              </div>
-              <div>
-                <div class="stat__value">{{ formatNumber(c.current) }}</div>
-                <span class="caption">/ {{ formatNumber(c.limit) }}{{ c.unit }}</span>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <!-- 配額警告 -->
-        <section v-if="tenantQuota" class="card card-pad span-7 rise" style="--i: 6">
-          <div class="card__header">
-            <h2 class="card__title">配額警告</h2>
-            <span v-if="nearCards.length" class="badge badge-warning">{{ nearCards.length }} 項</span>
-          </div>
-          <div v-for="c in nearCards" :key="c.key" class="warnrow">
-            <span class="ico">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                <path d="M12 9v4" />
-                <path d="M12 17h.01" />
-              </svg>
-            </span>
-            <div class="warnrow__text">
-              <div class="warnrow__title">{{ c.label }}即將達到上限</div>
-              <div class="footnote">
-                目前使用 {{ c.percent }}%（{{ formatNumber(c.current) }} / {{ formatNumber(c.limit) }}{{ c.unit }}）
-              </div>
-            </div>
-            <button class="btn btn-small btn-secondary">升級方案</button>
-          </div>
-          <div v-if="!nearCards.length" class="no-warnings">
-            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
-            <p>目前沒有配額警告，一切正常</p>
-          </div>
-        </section>
-
         <!-- API 使用統計 (no backend endpoint yet; never show placeholder zeros as data) -->
-        <section class="card card-pad span-5 rise" style="--i: 7">
+        <section class="card card-pad span-8 rise" style="--i: 2">
           <div class="card__header">
             <h2 class="card__title">API 使用統計</h2>
           </div>
@@ -305,105 +200,12 @@ const formatNumber = (num: number) => {
   font-weight: 600;
 }
 
-.quotas {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--card-gap);
-}
-
-.card--warn {
-  background: linear-gradient(180deg, var(--color-bg-primary), var(--color-warning-light));
-}
-
-.cap-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.quota-body {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-top: 12px;
-}
-
-.ring-center {
-  position: relative;
-  flex-shrink: 0;
-  width: 84px;
-  height: 84px;
-}
-
-.ring-center span {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 20px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.ring-fill {
-  transition: stroke-dashoffset 600ms var(--ease-out);
-}
-
-.warnrow {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 0;
-}
-
-.warnrow + .warnrow {
-  border-top: 1px solid var(--color-divider);
-}
-
-.warnrow .ico {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  background: var(--pastel-peach);
-  color: var(--pastel-peach-ink);
-  flex-shrink: 0;
-}
-
-.warnrow__text {
-  flex: 1;
-  min-width: 0;
-}
-
-.warnrow__title {
-  font-weight: 600;
-}
-
-.no-warnings {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: var(--space-2xl);
-  gap: var(--space-md);
-  color: var(--color-success-ink);
-}
-
-.no-warnings p {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-}
-
 .compact {
   padding: 12px 8px;
 }
 
 @media (max-width: 1024px) {
-  .hero,
-  .quotas {
+  .hero {
     grid-column: 1 / -1;
   }
 }

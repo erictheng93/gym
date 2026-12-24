@@ -35,7 +35,7 @@ export async function staffMayAccess(user: User | null, method: string, path: st
   const tenantSummary = read && resource === 'tenant' && !id && ['vice_manager', 'staff'].includes(user.role);
   if (allowed && !allowed.includes(resource) && !tenantSummary) return false;
   const commission = resource === 'tenant' && id === 'commission' && !operation;
-  if (user.role === 'staff' && resource === 'tenant' && !commission && (!read || (id && id !== 'quota') || operation)) return false;
+  if (user.role === 'staff' && resource === 'tenant' && !commission && (!read || id || operation)) return false;
   if (user.role === 'staff' && resource === 'bookings' && !read && id && operation !== 'cancel') return false;
   if (user.role === 'marketing' && ((resource === 'members' && (!read || id)) || (resource === 'branches' && !read))) return false;
   // Unassigning a coach ends an assignment and deletes nothing: it needs the same right as assigning one.

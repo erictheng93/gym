@@ -22,7 +22,7 @@
 - **Staff 認證：** 後端員工 session cookie（`gym_session`），所有請求 `credentials: 'include'`，不使用 JWT。
 - `useAuth()` 即 `useAuthV2`：`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/refresh`（`/me` 失敗時嘗試刷新後重試）、`POST /api/auth/logout`、`POST /api/auth/change-password`。
 - `middleware/auth.ts`：僅在 client 執行；`/login` 直接放行，其餘路由先用 `utils/session-storage.ts`（localStorage 備份，24 小時 TTL）還原使用者，再背景呼叫 `checkAuth()`，未通過則導向 `/login`。SSR 階段不驗證。
-- `usePermissions()` 讀取 `/api/auth/me/permissions` 的有效權限；`useTenant()` 提供租戶資訊與配額。
+- `usePermissions()` 讀取 `/api/auth/me/permissions` 的有效權限；`useTenant()` 提供租戶資訊。
 - CSRF 與 Cookie 機制詳見 `docs/SECURITY.md`。
 
 ## 2. 核心功能模組 (Core Modules)
@@ -127,9 +127,9 @@
 - **角色權限** (`/admin/roles`)
 - **品牌設定** (`/admin/branding`)
 - **系統設定** (`/admin/settings`)
-- **API 使用統計** (`/admin/analytics`)：API 請求量、錯誤率、配額使用狀況
+- **API 使用統計** (`/admin/analytics`)：方案狀態；API 請求量與錯誤率尚未開放
 - **會員分析** (`/admin/member-analytics`)：成長趨勢、狀態/年齡/合約類型分佈、流失率
-- **租戶管理** (`/admin/tenants`, `/admin/tenants/new`, `/admin/tenants/[tenantId]`)：租戶列表與配額
+- **租戶管理** (`/admin/tenants`, `/admin/tenants/new`, `/admin/tenants/[tenantId]`)：租戶列表與使用情況
 - **戰情室** (`/dashboard/war-room`)：即時營運總覽
 
 > SaaS 訂閱與帳單目前沒有前端頁面（`/admin/subscriptions`、`/admin/invoices` 不存在）。
@@ -144,10 +144,8 @@
 | `SignaturePad.vue` | 電子簽名元件 |
 | `VerificationMethodSelector.vue` | 身份驗證方式選擇器 |
 | `NoEmployeeWarning.vue` | 員工資料缺失警告 |
-| `TenantQuotaCard.vue` | 租戶配額顯示卡片 |
 | `PlanForm.vue` | 方案表單 |
 | `LaunchScreenPreview.vue` | 啟動畫面預覽 |
-| `admin/HealthBadge.vue`, `admin/QuotaBar.vue` | 健康狀態徽章、配額進度條 |
 | `classes/*` | `ClassForm`、`BookSessionPanel` 等課程元件 |
 | `dashboard/*` | `KpiCard`/`KpiGrid`、`RevenueChart`、`CheckinHeatmap`、`ContractAlerts`、`BranchComparison`、`LiveFeed` |
 
@@ -162,7 +160,7 @@
 |------------|------|
 | `useAuth()` | 認證與使用者資料（= `useAuthV2`，員工 session cookie） |
 | `usePermissions()` | 權限檢查 |
-| `useTenant()` | 租戶資訊與配額 |
+| `useTenant()` | 租戶資訊 |
 | `useToast()` / `useConfirm()` / `useTheme()` | Toast、確認對話框、主題 |
 | `useFormSubmit()` / `useMemberPicker()` | 表單送出、會員選擇器 |
 | `core/useApi()` / `core/useFetch()` | API 請求封裝（去重、重試、快取） |

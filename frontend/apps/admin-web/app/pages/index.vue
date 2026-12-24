@@ -32,7 +32,6 @@ const MEMBER_STATUS_BADGE_MAP: Record<string, { label: string; class: string }> 
 <script setup lang="ts">
 import { formatCurrency } from '@gym-nexus/shared/utils'
 import { MESSAGES, PAGES } from '~/constants'
-import { useTenant } from '~/composables/useTenant'
 import { useHomeDashboard, EMPTY_HOME_DASHBOARD, type HomeDashboard, type SmsCoverage } from '~/composables/useHomeDashboard'
 
 definePageMeta({
@@ -41,20 +40,9 @@ definePageMeta({
 
 const { user, currentEmployee } = useAuth()
 const { fetchHomeDashboard, fetchSmsCoverage } = useHomeDashboard()
-const { tenantQuota, fetchTenantQuota } = useTenant()
 const showOverview = computed(() => !!user.value && user.value.role !== 'staff')
-const isAdminOrManager = computed(() => user.value?.role === 'admin' || user.value?.role === 'manager')
 const isAdmin = computed(() => user.value?.role === 'admin' || user.value?.role === 'super_admin')
 const smsCoverage = ref<SmsCoverage | null>(null)
-const quotaRows = computed(() => {
-  const q = tenantQuota.value
-  if (!q) return []
-  return [
-    { key: 'members', label: '會員額度', ...q.members },
-    { key: 'branches', label: '分店', ...q.branches }
-  ].map(r => ({ ...r, percent: r.limit ? Math.min(100, Math.round(r.current / r.limit * 100)) : 0 }))
-})
-
 const dashboard = ref<HomeDashboard>(EMPTY_HOME_DASHBOARD)
 const stats = computed(() => dashboard.value)
 const recentMembers = computed(() => dashboard.value.recentMembers.slice(0, 4))
@@ -86,7 +74,6 @@ const fetchDashboardData = async () => {
 
 onMounted(() => {
   fetchDashboardData()
-  if (isAdminOrManager.value) fetchTenantQuota()
   if (isAdmin.value) fetchSmsCoverage().then(coverage => { smsCoverage.value = coverage })
 })
 
@@ -155,7 +142,7 @@ const getStatusBadge = (status: string, member = false) => {
         </div>
         <div class="member-split">
           <div class="progress"><span :style="{ width: `${100 - newShare}%` }" /></div>
-          <div class="caption quota-caption"><span>既有 {{ stats.members.total - stats.members.newThisMonth }}</span><span>本月新增 {{ stats.members.newThisMonth }}</span></div>
+          <div class="caption split-caption"><span>既有 {{ stats.members.total - stats.members.newThisMonth }}</span><span>本月新增 {{ stats.members.newThisMonth }}</span></div>
         </div>
       </section>
 
@@ -190,12 +177,6 @@ const getStatusBadge = (status: string, member = false) => {
             <span class="todo-count">{{ stats.contracts.draft }}</span>
             <svg class="list-row__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6" /></svg>
           </NuxtLink>
-        </div>
-        <div v-if="isAdminOrManager && quotaRows.length" class="quota-row">
-          <div v-for="r in quotaRows" :key="r.key">
-            <div class="caption quota-caption"><span>{{ r.label }}</span><span class="num">{{ r.current }} / {{ r.limit }}</span></div>
-            <div class="progress"><span :style="{ width: `${r.percent}%`, background: r.percent >= 90 ? 'var(--color-error)' : r.percent >= 80 ? 'var(--color-warning)' : 'var(--color-accent)' }" /></div>
-          </div>
         </div>
       </section>
 
@@ -243,7 +224,6 @@ const getStatusBadge = (status: string, member = false) => {
 .stat-card { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
 .member-split { display: flex; flex-direction: column; gap: 6px; }
 .todo-card { display: flex; flex-direction: column; }
-.todo-card .quota-row { margin-top: auto; padding-top: 16px; }
 .hero-revenue { display: flex; flex-direction: column; justify-content: space-between; min-height: 200px; padding: var(--space-xl); }
 .hero-icon { background: rgba(255, 255, 255, 0.12); color: #fff; } /* on the ink card, intentionally light */
 .success-icon { background: var(--color-success-light); color: var(--color-success-ink); }
@@ -267,8 +247,7 @@ const getStatusBadge = (status: string, member = false) => {
 .feed .amount { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
 .badge-chip { height: 18px; }
 .feed-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.quota-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 16px; }
-.quota-caption { display: flex; justify-content: space-between; margin-bottom: 6px; }
+.split-caption { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .loading-state, .empty-state { display: flex; align-items: center; justify-content: center; padding: var(--space-2xl); }
 .loading-spinner-large { width: 32px; height: 32px; border: 3px solid var(--color-border); border-top-color: var(--color-accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
 </style>

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
-import { db, tenants, users, members, employees, branches } from '../src/db/index.js';
+import { db, tenants, users } from '../src/db/index.js';
 import { getSystemSettings, readSystemSettings } from '../src/services/system-settings.js';
 import {
   createTestFixtures,
@@ -16,8 +16,6 @@ import {
 // Tenant Route Tests
 // Endpoints:
 //   GET /api/tenant
-//   GET /api/tenant/quota
-//   GET /api/tenant/quota/check/:resource
 // =============================================================================
 
 describe('Tenant Routes', () => {
@@ -28,16 +26,6 @@ describe('Tenant Routes', () => {
   describe('auth rejection', () => {
     it('GET /api/tenant should reject unauthenticated request', async () => {
       const res = await app.request('/api/tenant', { method: 'GET' });
-      expect(res.status).toBe(401);
-    });
-
-    it('GET /api/tenant/quota should reject unauthenticated request', async () => {
-      const res = await app.request('/api/tenant/quota', { method: 'GET' });
-      expect(res.status).toBe(401);
-    });
-
-    it('GET /api/tenant/quota/check/members should reject unauthenticated request', async () => {
-      const res = await app.request('/api/tenant/quota/check/members', { method: 'GET' });
       expect(res.status).toBe(401);
     });
   });
@@ -124,64 +112,6 @@ describe('Tenant Routes', () => {
         await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
         await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, TEST_TENANT_ID));
       }
-    });
-
-    describe('quota', () => {
-      const get = async (path: string) => {
-        const res = await app.request(`/api/tenant/quota${path}`, { headers: { Authorization: `Bearer ${token}` } });
-        expect(res.status).toBe(200);
-        return (await res.json()).data;
-      };
-      // fixtures give the other gym a member, employee and branch of its own, which must not be counted
-      const counts = async () => ({
-        members: await db.$count(members, eq(members.tenantId, TEST_TENANT_ID)),
-        employees: await db.$count(employees, eq(employees.tenantId, TEST_TENANT_ID)),
-        branches: await db.$count(branches, eq(branches.tenantId, TEST_TENANT_ID)),
-      });
-      let limits: { maxMembers: number | null; maxEmployees: number | null; maxBranches: number | null };
-
-      beforeAll(async () => {
-        [limits] = await db.select({ maxMembers: tenants.maxMembers, maxEmployees: tenants.maxEmployees, maxBranches: tenants.maxBranches })
-          .from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
-        const used = await counts();
-        // members and employees full, branches with room
-        await db.update(tenants).set({ maxMembers: used.members, maxEmployees: used.employees, maxBranches: used.branches + 2 })
-          .where(eq(tenants.id, TEST_TENANT_ID));
-      });
-      afterAll(async () => {
-        await db.update(tenants).set(limits).where(eq(tenants.id, TEST_TENANT_ID));
-      });
-
-      it('should return quota usage of this gym only', async () => {
-        const used = await counts();
-        const data = await get('');
-        expect(data.members).toEqual({ current: used.members, limit: used.members, available: 0 });
-        expect(data.employees).toEqual({ current: used.employees, limit: used.employees, available: 0 });
-        expect(data.branches).toEqual({ current: used.branches, limit: used.branches + 2, available: 2 });
-      });
-
-      it.each(['members', 'employees', 'branches'] as const)('should check %s quota against the limit', async (resource) => {
-        const used = (await counts())[resource];
-        const data = await get(`/check/${resource}`);
-        expect(data).toMatchObject({ resource, current: used, canCreate: resource === 'branches' });
-      });
-    });
-
-    describe('GET /api/tenant/quota/check/:resource', () => {
-      it('should reject invalid resource type', async () => {
-
-        const res = await app.request('/api/tenant/quota/check/invalid', {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'X-Tenant-Id': TEST_TENANT_ID,
-          },
-        });
-
-        expect(res.status).toBe(400);
-        const data = await res.json();
-        expect(data.success).toBe(false);
-      });
     });
   });
 });
