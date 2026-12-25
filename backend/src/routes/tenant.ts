@@ -195,12 +195,12 @@ app.get('/support', requireRole('admin', 'manager', 'staff'), async (c) => {
 });
 
 app.patch('/support', requireRole('admin', 'manager', 'staff'),
-  zValidator('json', z.strictObject({ lineId: z.string(), email: z.string() })), async (c) => {
+  zValidator('json', z.strictObject({ lineId: z.string(), email: z.string(), faq: z.array(z.unknown()).optional() })), async (c) => {
     return db.transaction(async tx => {
       const target = eq(tenants.id, c.get('tenantId')!);
       const [tenant] = await tx.select(TENANT_BRANDING_SELECT).from(tenants).where(target).limit(1).for('update');
       const system = validateSystemPatch(tenant?.settings, { supportSettings: c.req.valid('json') });
-      if (!system.success) return c.json({ success: false, error: 'LINE 官方帳號 ID 須以 @ 開頭，Email 須為有效格式' }, 400);
+      if (!system.success) return c.json({ success: false, error: 'LINE 官方帳號 ID 須以 @ 開頭，Email 須為有效格式；常見問題最多 20 題，問題（100 字內）與答案（500 字內）都要填寫' }, 400);
       await tx.update(tenants).set({
         settings: sql`coalesce(${tenants.settings}, '{}'::jsonb) || ${JSON.stringify({ system: system.data })}::jsonb`,
         updatedAt: new Date(),

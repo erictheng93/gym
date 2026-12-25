@@ -61,7 +61,26 @@ it('shows front desk only the commission rate and the support contacts and saves
   await page.get('form').trigger('submit')
   await flushPromises()
   expect(apiFetch).toHaveBeenCalledWith('/tenant/commission', { method: 'PATCH', body: { commissionPercent: 3 } })
-  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/support', { method: 'PATCH', body: { lineId: '@old', email: 'help@gym.test' } })
+  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/support', { method: 'PATCH', body: { lineId: '@old', email: 'help@gym.test', faq: [] } })
+  page.unmount()
+  viewer.role = 'admin'
+})
+
+it('adds, reorders and deletes the questions members see', async () => {
+  viewer.role = 'staff'
+  viewer.permissions = { support: { update: true } }
+  const [a, b] = [{ question: 'A', answer: 'a' }, { question: 'B', answer: 'b' }]
+  apiFetch.mockReset().mockResolvedValue({ data: { lineId: '', email: '', faq: [a, b] } })
+  const page = mount(SettingsPage)
+  await flushPromises()
+  await page.get('[aria-label="上移第 2 題"]').trigger('click')
+  await page.get('[aria-label="刪除第 2 題"]').trigger('click')
+  await page.findAll('button').find(button => button.text() === '新增問題')!.trigger('click')
+  await page.get('[aria-label="第 2 題問題"]').setValue('C')
+  await page.get('[aria-label="第 2 題答案"]').setValue('c')
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/support', { method: 'PATCH', body: { lineId: '', email: '', faq: [b, { question: 'C', answer: 'c' }] } })
   page.unmount()
   viewer.role = 'admin'
 })

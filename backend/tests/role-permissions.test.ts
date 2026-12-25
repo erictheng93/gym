@@ -116,7 +116,16 @@ describe('Role permissions', () => {
       expect((await authRequest('/api/tenant/commission', { token })).status).toBe(403);
       expect((await patch({ system: { supportSettings: contacts } }, '/api/tenant/settings')).status).toBe(403);
       expect((await patch(contacts, '/api/tenant/support')).status).toBe(200);
-      expect((await (await authRequest('/api/tenant/support', { token })).json()).data).toEqual(contacts);
+      expect((await (await authRequest('/api/tenant/support', { token })).json()).data).toEqual({ ...contacts, faq: [] });
+      const faq = [{ question: '如何退費？', answer: '請洽櫃檯。\n需攜帶證件。' }];
+      expect((await patch({ ...contacts, faq }, '/api/tenant/support')).status).toBe(200);
+      // A page opened before this field existed leaves it alone
+      expect((await patch(contacts, '/api/tenant/support')).status).toBe(200);
+      expect((await getSystemSettings(TEST_TENANT_ID)).supportSettings.faq).toEqual(faq);
+      for (const bad of [[{ question: ' ', answer: 'a' }], [{ question: 'q', answer: '' }], [{ question: 'q', answer: 'a'.repeat(501) }],
+        [{ ...faq[0], html: 'x' }], Array(21).fill(faq[0])]) {
+        expect((await patch({ ...contacts, faq: bad }, '/api/tenant/support')).status).toBe(400);
+      }
       for (const body of [{ ...contacts, lineId: 'gym' }, { ...contacts, lineId: '@a/../b' }, { ...contacts, email: 'nope' }, { ...contacts, coachBonus: 1 }]) {
         expect((await patch(body, '/api/tenant/support')).status, JSON.stringify(body)).toBe(400);
       }
