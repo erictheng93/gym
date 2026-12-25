@@ -6,8 +6,6 @@
  *  - one type scale, one radius scale, one motion curve; reduced-motion respected
  * Token names match packages/ui/assets/css/main.css so pages keep working when this replaces it.
  */
-@import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&family=Noto+Sans+TC:wght@400;500;600;700&display=swap');
-
 :root {
   color-scheme: light; /* native date pickers, selects and scrollbars follow the theme */
   /* Type — SF on Apple, Inter + Noto Sans TC elsewhere (previously no CJK fallback: Windows fell back to 新細明體/JhengHei) */
@@ -622,6 +620,9 @@ h1, h2, h3, h4 { font-family: var(--font-display); margin: 0; color: var(--color
   transition: opacity var(--duration-slow) var(--ease-out),
               transform var(--duration-slow) var(--ease-out);
 }
+
+/* The next page loads its data only after the old one has left: keep this short */
+.page-leave-active { transition-duration: 80ms; }
 
 .page-enter-from {
   opacity: 0;
