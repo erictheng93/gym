@@ -188,6 +188,27 @@ app.patch('/commission', requireRole('admin', 'manager', 'staff'),
     });
   });
 
+// The support contacts alone, for front-desk job titles that may edit them (decision 114, staff-permissions.ts)
+app.get('/support', requireRole('admin', 'manager', 'staff'), async (c) => {
+  const [tenant] = await db.select(TENANT_BRANDING_SELECT).from(tenants).where(eq(tenants.id, c.get('tenantId')!)).limit(1);
+  return c.json({ success: true, data: readSystemSettings(tenant?.settings).supportSettings });
+});
+
+app.patch('/support', requireRole('admin', 'manager', 'staff'),
+  zValidator('json', z.strictObject({ lineId: z.string(), email: z.string() })), async (c) => {
+    return db.transaction(async tx => {
+      const target = eq(tenants.id, c.get('tenantId')!);
+      const [tenant] = await tx.select(TENANT_BRANDING_SELECT).from(tenants).where(target).limit(1).for('update');
+      const system = validateSystemPatch(tenant?.settings, { supportSettings: c.req.valid('json') });
+      if (!system.success) return c.json({ success: false, error: 'LINE 官方帳號 ID 須以 @ 開頭，Email 須為有效格式' }, 400);
+      await tx.update(tenants).set({
+        settings: sql`coalesce(${tenants.settings}, '{}'::jsonb) || ${JSON.stringify({ system: system.data })}::jsonb`,
+        updatedAt: new Date(),
+      }).where(target);
+      return c.json({ success: true, data: system.data.supportSettings });
+    });
+  });
+
 /**
  * GET /api/tenant/settings/branding
  * Get current tenant branding configuration

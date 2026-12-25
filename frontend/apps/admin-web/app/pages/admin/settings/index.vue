@@ -18,8 +18,9 @@ const { apiFetch } = useFetch()
 const { fetchTenantInfo } = useTenant()
 const { user } = useAuthV2()
 const canSave = computed(() => ['admin', 'super_admin', 'manager', 'staff'].includes(user.value?.role ?? ''))
-// 決策 106：行政／櫃檯只能修改佣金比例
-const commissionOnly = computed(() => user.value?.role === 'staff')
+// 決策 106、114：行政／櫃檯只能修改佣金比例與客服資訊，各需職稱授權
+const limited = computed(() => user.value?.role === 'staff')
+const mayEdit = (key: 'settings' | 'support') => !limited.value || user.value?.permissions?.[key]?.update === true
 const settingsLoaded = ref(false)
 
 const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sessionTimeout: 480, passwordMinLength: 8 })
@@ -30,15 +31,20 @@ const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, s
 const [thisYear, thisMonth] = taipeiDate.format(new Date()).split('-').map(Number) as [number, number]
 const latestCommissionStart = thisMonth === 12 ? `${thisYear + 1}-01-01` : `${thisYear}-${String(thisMonth + 1).padStart(2, '0')}-01`
 const payrollSettings = reactive({ coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0, commissionPercent: 0, commissionStartDate: null as string | null })
-const system = { payrollSettings, securitySettings, bookingSettings, businessSettings, notificationSettings }
+const supportSettings = reactive({ lineId: '', email: '' })
+const system = { supportSettings, payrollSettings, securitySettings, bookingSettings, businessSettings, notificationSettings }
 const reminders = reactive({ contractExpiryDays: '', classReminderHours: '' })
 
 onMounted(async () => {
   try {
-    if (commissionOnly.value) {
-      const { data } = await apiFetch<{ commissionPercent: number }>('/tenant/commission')
-      if (!data) throw new Error('無法載入佣金比例')
-      payrollSettings.commissionPercent = data.commissionPercent
+    if (limited.value) {
+      const [commission, support] = await Promise.all([
+        mayEdit('settings') ? apiFetch<{ commissionPercent: number }>('/tenant/commission') : null,
+        mayEdit('support') ? apiFetch<typeof supportSettings>('/tenant/support') : null
+      ])
+      if ((commission && !commission.data) || (support && !support.data)) throw new Error('無法載入設定')
+      if (commission?.data) payrollSettings.commissionPercent = commission.data.commissionPercent
+      if (support?.data) Object.assign(supportSettings, support.data)
       settingsLoaded.value = true
       return
     }
@@ -60,8 +66,9 @@ const handleSave = async () => {
   if (!canSave.value || !settingsLoaded.value || isSaving.value) return
   isSaving.value = true
   try {
-    if (commissionOnly.value) {
-      await apiFetch('/tenant/commission', { method: 'PATCH', body: { commissionPercent: payrollSettings.commissionPercent } })
+    if (limited.value) {
+      if (mayEdit('settings')) await apiFetch('/tenant/commission', { method: 'PATCH', body: { commissionPercent: payrollSettings.commissionPercent } })
+      if (mayEdit('support')) await apiFetch('/tenant/support', { method: 'PATCH', body: { ...supportSettings } })
       toast.success('設定已儲存')
       return
     }
@@ -84,7 +91,7 @@ const handleSave = async () => {
 
 type RowNumberModel = Record<string, number | boolean | string | null>
 type Row =
-  | { type: 'text', label: string, model: Record<string, string>, key: string }
+  | { type: 'text' | 'email', label: string, model: Record<string, string>, key: string, pattern?: string, placeholder?: string }
   | { type: 'number', label: string, model: RowNumberModel, key: string, min: number, max: number, unit: string }
   | { type: 'switch', label: string, model: Record<string, any>, key: string }
 
@@ -93,6 +100,7 @@ const ICONS = {
   payroll: '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/>',
   notify: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
   security: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/>',
+  support: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
   business: '<rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'
 }
 
@@ -129,10 +137,14 @@ const groups = [
     { type: 'text', label: '課前提醒（提前 1–72 小時，以逗號分隔，最多 2 個）', model: reminders, key: 'classReminderHours' },
     sw('啟用 Email', notificationSettings, 'emailEnabled'), sw('啟用推播', notificationSettings, 'pushEnabled'),
     sw('啟用簡訊', notificationSettings, 'smsEnabled')
+  ] as Row[] },
+  { id: 'support', tile: 'sky', title: '客服資訊', desc: '顯示在會員端客服中心，留空不顯示。電話與營業時間在分店管理設定。', rows: [
+    { type: 'text', label: 'LINE 官方帳號 ID（以 @ 開頭）', model: supportSettings, key: 'lineId', pattern: '@[A-Za-z0-9._\\-]{1,30}', placeholder: '@yourgym' },
+    { type: 'email', label: '客服 Email', model: supportSettings, key: 'email', placeholder: 'service@example.com' }
   ] as Row[] }
 ]
-const visibleGroups = computed(() => commissionOnly.value
-  ? groups.filter(g => g.id === 'payroll').map(g => ({ ...g, title: '銷售佣金', desc: '全場館共用。設定為 0 時不自動計算佣金。',
+const visibleGroups = computed(() => limited.value
+  ? groups.filter(g => (g.id === 'payroll' && mayEdit('settings')) || (g.id === 'support' && mayEdit('support'))).map(g => g.id === 'support' ? g : ({ ...g, title: '銷售佣金', desc: '全場館共用。設定為 0 時不自動計算佣金。',
       rows: g.rows.filter(row => row.key === 'commissionPercent') }))
   : groups)
 const activeGroup = ref('security')
@@ -152,8 +164,8 @@ const activeGroup = ref('security')
       </div>
     </header>
 
-    <div v-if="settingsLoaded" class="set-layout" :class="{ 'set-layout--single': commissionOnly }">
-      <nav v-if="!commissionOnly" class="rail rise" style="--i: 1" aria-label="設定分類">
+    <div v-if="settingsLoaded" class="set-layout" :class="{ 'set-layout--single': limited }">
+      <nav v-if="!limited" class="rail rise" style="--i: 1" aria-label="設定分類">
         <div class="list">
           <a
             v-for="g in groups"
@@ -187,12 +199,12 @@ const activeGroup = ref('security')
             </div>
           </header>
           <div class="list">
-            <label v-for="row in g.rows" :key="row.label" class="list-row">
+            <label v-for="row in g.rows" :key="row.label" class="list-row" :class="{ 'row--text': row.type === 'text' || row.type === 'email' }">
               <span class="list-row__main">
                 <span class="list-row__title">{{ row.label }}</span>
                 <span v-if="row.type === 'number'" class="list-row__sub rail__sum">可設定 {{ row.min }}–{{ row.max }} {{ row.unit.replace('前', '') }}</span>
               </span>
-              <input v-if="row.type === 'text'" v-model="row.model[row.key]" type="text" class="input ctl ctl--text">
+              <input v-if="row.type === 'text' || row.type === 'email'" v-model.trim="row.model[row.key]" :type="row.type" :pattern="row.pattern" :placeholder="row.placeholder" :aria-label="row.label" class="input ctl ctl--text">
               <span v-else-if="row.type === 'number'" class="numctl">
                 <input v-model.number="row.model[row.key]" required type="number" class="input ctl ctl--num" :step="row.key === 'commissionPercent' ? 0.01 : 1" :min="row.min" :max="row.max" :aria-label="row.label">
                 <span class="unit">{{ row.unit }}</span>
@@ -207,7 +219,7 @@ const activeGroup = ref('security')
                 @click="row.model[row.key] = !row.model[row.key]"
               />
             </label>
-            <label v-if="g.id === 'payroll' && !commissionOnly" class="list-row">
+            <label v-if="g.id === 'payroll' && !limited" class="list-row">
               <span class="list-row__main">
                 <span class="list-row__title">佣金起算日</span>
                 <span class="list-row__sub">預設為首次啟用佣金的當月 1 日。之前的收款與退款不計。</span>
@@ -252,5 +264,12 @@ select.ctl, .input.ctl--text { width: 210px; }
 @media (max-width: 900px) {
   .set-layout, .set-layout--single { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .rail { position: static; }
+}
+/* Phone: a text field goes under its label instead of over it */
+@media (max-width: 600px) {
+  .row--text { flex-wrap: wrap; }
+  .row--text .list-row__main { flex-basis: 100%; }
+  .row--text .list-row__title { white-space: normal; }
+  .row--text .ctl--text { width: 100%; text-align: left; }
 }
 </style>

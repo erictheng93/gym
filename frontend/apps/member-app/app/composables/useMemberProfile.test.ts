@@ -82,7 +82,8 @@ describe('useMemberProfile', () => {
       member_status: 'ACTIVE',
       join_date: '2024-03-01',
       avatar: null,
-      branch: { id: 'branch-1', name: '台北總店' },
+      branch: { id: 'branch-1', name: '台北總店', address: null, phone: null },
+      support: { lineId: '', email: '' },
     })
     expect(isLoading.value).toBe(false)
   })

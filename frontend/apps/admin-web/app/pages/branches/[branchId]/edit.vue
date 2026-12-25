@@ -12,11 +12,18 @@ const branchTypeOptions = [
   { value: 'HEADQUARTER', label: LABELS.BRANCH_TYPE.HEADQUARTER },
   { value: 'BRANCH', label: LABELS.BRANCH_TYPE.BRANCH }
 ]
+
+const HOURS_ROWS = [
+  { key: 'hours_weekday', label: '週一至週五營業時間' },
+  { key: 'hours_weekend', label: '週六、週日營業時間' },
+  { key: 'hours_holiday', label: '國定假日營業時間' }
+] as const
 </script>
 
 <script setup lang="ts">
 import { MESSAGES, PAGES } from '~/constants'
 import type { ApiBranch } from '~/composables/useBranches'
+import { openingHoursShape, toOpeningHours } from '~/schemas/branch.schema'
 import { HR_ADMIN_ROLES } from '~/composables/hr/useHrAccess'
 
 definePageMeta({
@@ -47,7 +54,10 @@ const form = reactive({
   address: '',
   phone: '',
   tax_id: '',
-  status: 'published' as 'published' | 'archived'
+  status: 'published' as 'published' | 'archived',
+  hours_weekday: '',
+  hours_weekend: '',
+  hours_holiday: ''
 })
 
 const loadBranch = async () => {
@@ -65,6 +75,10 @@ const loadBranch = async () => {
     form.phone = data.phone || ''
     form.tax_id = data.taxId || ''
     form.status = data.status === 'archived' ? 'archived' : 'published'
+    const hours = data.settings?.openingHours
+    form.hours_weekday = hours?.weekday ?? ''
+    form.hours_weekend = hours?.weekend ?? ''
+    form.hours_holiday = hours?.holiday ?? ''
   } catch (error) {
     console.error('Failed to load branch:', error)
     useToast().error(MESSAGES.ERRORS.BRANCH_LOAD_FAILED)
@@ -86,6 +100,11 @@ const validate = () => {
     errors.value.type = PAGES.BRANCHES.ERROR_TYPE_REQUIRED
   }
 
+  for (const { key } of HOURS_ROWS) {
+    const result = openingHoursShape[key].safeParse(form[key])
+    if (!result.success) errors.value[key] = result.error.issues[0]!.message
+  }
+
   return Object.keys(errors.value).length === 0
 }
 
@@ -99,7 +118,8 @@ const handleSubmit = async () => {
       ...(isAdmin.value ? { type: form.type, status: form.status } : {}),
       address: form.address.trim() || null,
       phone: form.phone.trim() || null,
-      taxId: form.tax_id.trim() || null
+      taxId: form.tax_id.trim() || null,
+      openingHours: toOpeningHours(form)
     }
 
     // updateBranch toasts the backend's reason and returns null on failure
@@ -226,6 +246,16 @@ const handleSubmit = async () => {
               :maxlength="8"
               hint="8 碼數字"
               :error="errors.tax_id"
+            />
+            <FormInput
+              v-for="row in HOURS_ROWS"
+              :key="row.key"
+              v-model="form[row.key]"
+              :label="row.label"
+              :aria-label="row.label"
+              placeholder="09:00-22:00"
+              hint="留空不顯示；沒營業填「公休」"
+              :error="errors[row.key]"
             />
           </div>
         </div>

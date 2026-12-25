@@ -31,7 +31,12 @@ const payroll = z.strictObject({
   commissionStartDate: z.iso.date().refine(date => date <= addMonths(localToday().slice(0, 7) + '-01', 1)).nullable().default(null),
   commissionPercent: z.number().min(0).max(100).multipleOf(0.01).default(0),
 });
-const groups = { payrollSettings: payroll, securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
+// Shown on the member app's support page; an empty value is not shown
+const support = z.strictObject({
+  lineId: z.string().trim().regex(/^(@[A-Za-z0-9._-]{1,30})?$/).default(''),
+  email: z.union([z.literal(''), z.string().trim().max(255).pipe(z.email())]).default(''),
+});
+const groups = { supportSettings: support, payrollSettings: payroll, securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
 export const systemSettingsSchema = z.strictObject(groups);
 export type SystemSettings = z.infer<typeof systemSettingsSchema>;
 

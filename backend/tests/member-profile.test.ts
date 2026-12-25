@@ -92,6 +92,8 @@ describe('Member Profile Routes', () => {
       expect(data.data).toHaveProperty('branch');
       expect(data.data.branch.id).toBe(TEST_BRANCH_ID);
       expect(data.data.branch).toHaveProperty('name');
+      expect(data.data.branch).toHaveProperty('openingHours');
+      expect(data.data.support).toEqual({ lineId: '', email: '' });
     });
 
     it('should include contracts array', async () => {

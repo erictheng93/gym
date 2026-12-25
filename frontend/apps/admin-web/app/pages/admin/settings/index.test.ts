@@ -4,7 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import SettingsPage from './index.vue'
 
 const apiFetch = vi.hoisted(() => vi.fn())
-const viewer = vi.hoisted(() => ({ role: 'admin' }))
+const viewer = vi.hoisted(() => ({ role: 'admin', permissions: {} as Record<string, Record<string, boolean>> }))
 vi.mock('~/composables/core/useFetch', () => ({ useFetch: () => ({ apiFetch }) }))
 vi.mock('~/composables/useAuthV2', () => ({ useAuthV2: () => ({ user: ref(viewer) }) }))
 vi.stubGlobal('definePageMeta', vi.fn())
@@ -45,20 +45,41 @@ it('loads the effective settings and saves reminder offsets as numbers with the 
   page.unmount()
 })
 
-it('shows front desk only the commission rate and saves only that', async () => {
+it('shows front desk only the commission rate and the support contacts and saves only those', async () => {
   viewer.role = 'staff'
-  apiFetch.mockReset().mockResolvedValueOnce({ data: { commissionPercent: 2.5 } }).mockResolvedValueOnce({ data: { commissionPercent: 3 } })
+  viewer.permissions = { settings: { update: true }, support: { update: true } }
+  apiFetch.mockReset().mockResolvedValueOnce({ data: { commissionPercent: 2.5 } }).mockResolvedValueOnce({ data: { lineId: '@old', email: '' } }).mockResolvedValue({ data: {} })
   const page = mount(SettingsPage)
   await flushPromises()
   expect(apiFetch).toHaveBeenCalledWith('/tenant/commission')
-  expect(page.findAll('input')).toHaveLength(1)
+  expect(page.findAll('input')).toHaveLength(3)
   expect(page.findAll('[role="switch"], nav')).toHaveLength(0)
   const rate = page.get('input[aria-label="銷售佣金比例"]')
   expect(rate.element).toHaveProperty('value', '2.5')
   await rate.setValue('3')
+  await page.get('input[type="email"]').setValue('help@gym.test')
   await page.get('form').trigger('submit')
   await flushPromises()
-  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/commission', { method: 'PATCH', body: { commissionPercent: 3 } })
+  expect(apiFetch).toHaveBeenCalledWith('/tenant/commission', { method: 'PATCH', body: { commissionPercent: 3 } })
+  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/support', { method: 'PATCH', body: { lineId: '@old', email: 'help@gym.test' } })
+  page.unmount()
+  viewer.role = 'admin'
+})
+
+it.each([
+  ['support', '/tenant/support', '/tenant/commission', 2],
+  ['settings', '/tenant/commission', '/tenant/support', 1]
+])('front desk granted only %s sees and saves only %s', async (key, allowed, refused, fields) => {
+  viewer.role = 'staff'
+  viewer.permissions = { [key]: { update: true } }
+  apiFetch.mockReset().mockResolvedValue({ data: { commissionPercent: 2.5, lineId: '', email: '' } })
+  const page = mount(SettingsPage)
+  await flushPromises()
+  expect(page.findAll('input')).toHaveLength(fields)
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(apiFetch.mock.calls.map(([path]) => path)).toEqual([allowed, allowed])
+  expect(apiFetch).not.toHaveBeenCalledWith(refused, expect.anything())
   page.unmount()
   viewer.role = 'admin'
 })
