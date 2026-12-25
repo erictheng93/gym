@@ -100,7 +100,7 @@
 }
 
 .page-leave-active {
-  animation: fadeOutDown 0.3s var(--ease-apple);
+  animation: fadeOutDown 80ms var(--ease-apple); /* the next page loads its data only after the old one has left */
 }
 
 @keyframes fadeInUp {

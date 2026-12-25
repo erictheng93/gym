@@ -7,13 +7,14 @@
  * - Escapes `<` in JSON script payload to prevent </script> XSS
  */
 
-import { generateAppCriticalCSS, DEFAULT_BRANDING } from './branding-css'
+import { generateAppCriticalCSS, getFullBrandName, DEFAULT_BRANDING } from './branding-css'
 import type { AppType, TenantBranding } from './branding-css'
 
 interface CachedHeadTags {
   branding: TenantBranding
   styleTag: string
   brandingScript: string
+  launchName: string
   expiresAt: number
 }
 
@@ -30,6 +31,7 @@ function buildHeadTags(branding: TenantBranding, appType: AppType, ttlMs: number
     branding,
     styleTag: `<style>${criticalCSS}</style>`,
     brandingScript: `<script>window.__BRANDING__=${safeJson};</script>`,
+    launchName: getFullBrandName(branding, appType).replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`),
     expiresAt: Date.now() + ttlMs,
   }
 }
@@ -38,7 +40,7 @@ export async function getBrandingHeadTags(
   apiBaseUrl: string,
   slug: string | undefined,
   appType: AppType
-): Promise<{ styleTag: string; brandingScript: string }> {
+): Promise<{ styleTag: string; brandingScript: string; launchName: string }> {
   const cacheKey = `${appType}:${apiBaseUrl}:${slug || ''}`
   const now = Date.now()
   const existing = cache.get(cacheKey)
