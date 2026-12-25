@@ -18,8 +18,9 @@ const { apiFetch } = useFetch()
 const { fetchTenantInfo } = useTenant()
 const { user } = useAuthV2()
 const canSave = computed(() => ['admin', 'super_admin', 'manager', 'staff'].includes(user.value?.role ?? ''))
-// 決策 106、114：行政／櫃檯只能修改佣金比例與客服資訊
+// 決策 106、114：行政／櫃檯只能修改佣金比例與客服資訊，各需職稱授權
 const limited = computed(() => user.value?.role === 'staff')
+const mayEdit = (key: 'settings' | 'support') => !limited.value || user.value?.permissions?.[key]?.update === true
 const settingsLoaded = ref(false)
 
 const securitySettings = reactive({ maxLoginAttempts: 5, lockoutMinutes: 5, sessionTimeout: 480, passwordMinLength: 8 })
@@ -38,12 +39,12 @@ onMounted(async () => {
   try {
     if (limited.value) {
       const [commission, support] = await Promise.all([
-        apiFetch<{ commissionPercent: number }>('/tenant/commission'),
-        apiFetch<typeof supportSettings>('/tenant/support')
+        mayEdit('settings') ? apiFetch<{ commissionPercent: number }>('/tenant/commission') : null,
+        mayEdit('support') ? apiFetch<typeof supportSettings>('/tenant/support') : null
       ])
-      if (!commission.data || !support.data) throw new Error('無法載入設定')
-      payrollSettings.commissionPercent = commission.data.commissionPercent
-      Object.assign(supportSettings, support.data)
+      if ((commission && !commission.data) || (support && !support.data)) throw new Error('無法載入設定')
+      if (commission?.data) payrollSettings.commissionPercent = commission.data.commissionPercent
+      if (support?.data) Object.assign(supportSettings, support.data)
       settingsLoaded.value = true
       return
     }
@@ -66,8 +67,8 @@ const handleSave = async () => {
   isSaving.value = true
   try {
     if (limited.value) {
-      await apiFetch('/tenant/commission', { method: 'PATCH', body: { commissionPercent: payrollSettings.commissionPercent } })
-      await apiFetch('/tenant/support', { method: 'PATCH', body: { ...supportSettings } })
+      if (mayEdit('settings')) await apiFetch('/tenant/commission', { method: 'PATCH', body: { commissionPercent: payrollSettings.commissionPercent } })
+      if (mayEdit('support')) await apiFetch('/tenant/support', { method: 'PATCH', body: { ...supportSettings } })
       toast.success('設定已儲存')
       return
     }
@@ -143,7 +144,7 @@ const groups = [
   ] as Row[] }
 ]
 const visibleGroups = computed(() => limited.value
-  ? groups.filter(g => g.id === 'payroll' || g.id === 'support').map(g => g.id === 'support' ? g : ({ ...g, title: '銷售佣金', desc: '全場館共用。設定為 0 時不自動計算佣金。',
+  ? groups.filter(g => (g.id === 'payroll' && mayEdit('settings')) || (g.id === 'support' && mayEdit('support'))).map(g => g.id === 'support' ? g : ({ ...g, title: '銷售佣金', desc: '全場館共用。設定為 0 時不自動計算佣金。',
       rows: g.rows.filter(row => row.key === 'commissionPercent') }))
   : groups)
 const activeGroup = ref('security')

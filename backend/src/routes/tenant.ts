@@ -188,7 +188,7 @@ app.patch('/commission', requireRole('admin', 'manager', 'staff'),
     });
   });
 
-// The support contacts alone, for the same front-desk job titles as the commission rate (decision 114)
+// The support contacts alone, for front-desk job titles that may edit them (decision 114, staff-permissions.ts)
 app.get('/support', requireRole('admin', 'manager', 'staff'), async (c) => {
   const [tenant] = await db.select(TENANT_BRANDING_SELECT).from(tenants).where(eq(tenants.id, c.get('tenantId')!)).limit(1);
   return c.json({ success: true, data: readSystemSettings(tenant?.settings).supportSettings });

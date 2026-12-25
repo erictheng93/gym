@@ -67,8 +67,9 @@ it('opens public teaching materials to managers only, whether or not group class
   }
 })
 
-it('opens system settings to front desk only when the job title may edit settings', () => {
+it('opens system settings to front desk only when the job title may edit the commission rate or the support contacts', () => {
   expect(canOpenStaffPage({ role: 'staff', permissions: { settings: { update: true } } }, '/admin/settings')).toBe(true)
+  expect(canOpenStaffPage({ role: 'staff', permissions: { support: { update: true } } }, '/admin/settings')).toBe(true)
   expect(canOpenStaffPage({ role: 'staff', permissions: { settings: { read: true } } }, '/admin/settings')).toBe(false)
   expect(canOpenStaffPage({ role: 'staff', permissions: { settings: { update: true } } }, '/admin/users')).toBe(false)
   expect(canOpenStaffPage({ role: 'vice_manager', permissions: { settings: { update: true } } }, '/admin/settings')).toBe(false)

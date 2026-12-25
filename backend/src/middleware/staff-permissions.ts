@@ -66,8 +66,8 @@ export async function staffMayAccess(user: User | null, method: string, path: st
   const rules = resource === 'bookings' ? policy?.bookings ?? policy?.classes : policy?.[module];
   if (tenantSummary && (policy?.classes?.read || (user.role === 'staff' && policy?.members?.read))) return true;
   if (tenantSummary) return false;
-  // Decisions 106 and 114: front-desk accounts set the commission rate and the support contacts only when their job title grants editing settings.
-  if (user.role === 'staff' && ownSetting) return policy?.settings?.update === true;
+  // Decisions 106 and 114: front-desk accounts need a separate grant for the commission rate and for the support contacts.
+  if (user.role === 'staff' && ownSetting) return policy?.[id === 'support' ? 'support' : 'settings']?.update === true;
   const configured = rules?.[action];
   const issuingContract = method === 'POST' && resource === 'contracts'
     && (operation === 'signature' || operation === 'activate' || redeeming) && rules?.create === true;
