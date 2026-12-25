@@ -289,7 +289,7 @@ const descriptionLength = computed(() => reportForm.description.length)
           </svg>
         </span>
         <h2>問題已提交</h2>
-        <p>我們會在 1-2 個工作天內回覆您</p>
+        <p>我們會盡快回覆您</p>
         <button type="button" class="btn btn-tinted-gray btn-large" @click="submitSuccess = false">提交新問題</button>
       </div>
 
