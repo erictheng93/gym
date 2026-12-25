@@ -148,7 +148,7 @@ export const PERMISSION_MODULES: PermissionModule[] = [
   {
     key: 'support',
     label: '客服資訊',
-    description: '行政／櫃檯勾選後，可在系統設定修改會員端的 LINE 與客服 Email',
+    description: '行政／櫃檯勾選後，可在系統設定修改會員端的 LINE、客服 Email 與常見問題',
     actions: [
       { key: 'update', label: '編輯客服資訊' }
     ]

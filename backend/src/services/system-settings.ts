@@ -35,6 +35,8 @@ const payroll = z.strictObject({
 const support = z.strictObject({
   lineId: z.string().trim().regex(/^(@[A-Za-z0-9._-]{1,30})?$/).default(''),
   email: z.union([z.literal(''), z.string().trim().max(255).pipe(z.email())]).default(''),
+  // Sent with every member profile, so kept short
+  faq: z.array(z.strictObject({ question: z.string().trim().min(1).max(100), answer: z.string().trim().min(1).max(500) })).max(20).default([]),
 });
 const groups = { supportSettings: support, payrollSettings: payroll, securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
 export const systemSettingsSchema = z.strictObject(groups);

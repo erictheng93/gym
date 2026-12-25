@@ -34,7 +34,7 @@ export interface MemberMeResponse {
     }
     branch: { id: string; name: string; address: string | null; phone: string | null; openingHours?: OpeningHours | null } | null
     /** Missing from a backend older than decision 114 */
-    support?: { lineId: string; email: string }
+    support?: { lineId: string; email: string; faq?: Array<{ question: string; answer: string }> }
     contracts: Array<{
       id: string
       contractNo: string

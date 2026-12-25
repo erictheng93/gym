@@ -8,37 +8,6 @@ const reportCategories = [
   { value: 'service', label: '服務品質' },
   { value: 'other', label: '其他問題' },
 ]
-
-const faqItems = [
-  {
-    question: '如何暫停合約？',
-    answer: '合約暫停需由櫃台人員協助辦理，App 內目前無法自行申請。請洽櫃台或客服，告知預計暫停的起訖日期，暫停期間合約到期日會自動順延相同天數；若提前恢復使用，到期日會依實際暫停天數調整。'
-  },
-  {
-    question: '入場 QR Code 無法使用怎麼辦？',
-    answer: '請先確認：1. 您的合約狀態為有效 2. 網路連線正常 3. 螢幕亮度足夠。若仍無法使用，請至櫃台出示會員編號，由服務人員協助入場並排除問題。'
-  },
-  {
-    question: '如何取消課程預約？',
-    answer: '請至「課程預約」的「我的預約」取消已確認的預約或退出候補。取消不扣堂。'
-  },
-  {
-    question: '如何轉讓合約給他人？',
-    answer: '合約轉讓需至現場櫃台辦理，請攜帶雙方身份證件。轉讓時需支付 NT$500 行政手續費，且受讓人需通過會籍資格審查。部分促銷合約不適用轉讓。'
-  },
-  {
-    question: '忘記密碼怎麼辦？',
-    answer: '請在登入頁點選「忘記密碼？」，輸入註冊的 Email，系統會寄送密碼重設連結（1 小時內有效）。新密碼的長度以重設頁顯示的場館規則為準，並須包含大寫字母、小寫字母與數字。也可改用手機驗證碼登入；若收不到信件或手機號碼已變更，請攜帶身份證件至櫃台更新資料。'
-  },
-  {
-    question: '如何申請退費？',
-    answer: '依據消費者保護法，新購合約於 7 天內可申請無條件退費。超過 7 天的退費申請需扣除已使用天數費用及手續費。請至櫃台填寫退費申請表單。'
-  },
-  {
-    question: '可以跨分店使用嗎？',
-    answer: '視您的合約類型而定。單店會籍僅限該分店使用；多店會籍可於指定分店群組內使用；全館會籍則可於全台分店使用。詳情請查看您的合約內容。'
-  }
-]
 </script>
 
 <script setup lang="ts">
@@ -102,7 +71,7 @@ const loadContacts = async () => {
 }
 onMounted(loadContacts)
 
-// Set by the gym in admin-web: phone and hours per branch, LINE and Email in 系統設定. Empty ones are not shown.
+// Set by the gym in admin-web: phone and hours per branch, LINE, Email and 常見問題 in 系統設定. Empty ones are not shown.
 const contactOptions = computed(() => {
   const { branch, support } = profile.value ?? {}
   return [
@@ -118,6 +87,7 @@ const hoursRows = computed(() => {
 })
 const isOpenNow = computed(() => isOpenAt(profile.value?.branch?.openingHours))
 
+const faqItems = computed(() => profile.value?.support.faq ?? [])
 const toggleFaq = (index: number) => {
   expandedFaq.value = expandedFaq.value === index ? null : index
 }
@@ -271,7 +241,17 @@ const descriptionLength = computed(() => reportForm.description.length)
 
     <!-- FAQ -->
     <section v-show="activeTab === 'faq'">
-      <div class="list faq">
+      <div v-if="loadState === 'loading' && !profile" class="card" role="status" aria-label="載入中">
+        <div class="skeleton" style="height: 44px" />
+      </div>
+      <div v-else-if="loadState === 'error'" class="card state" role="alert">
+        <p>常見問題載入失敗</p>
+        <button type="button" class="btn btn-secondary" @click="loadContacts">重試</button>
+      </div>
+      <div v-else-if="!faqItems.length" class="card state">
+        <p>目前沒有常見問題</p>
+      </div>
+      <div v-else class="list faq">
         <div v-for="(item, index) in faqItems" :key="index" class="item">
           <button
             type="button"
@@ -400,7 +380,7 @@ const descriptionLength = computed(() => reportForm.description.length)
 .q__head b { flex: 1; font-size: 16px; font-weight: 600; line-height: 1.4; }
 .q__head svg { color: var(--color-text-secondary); transition: transform var(--duration-normal) var(--ease-out); }
 .q.open .q__head svg { transform: rotate(180deg); color: var(--color-accent); }
-.a { margin: 0 12px 12px; padding: 14px 16px; border-radius: 14px; background: var(--color-bg-quaternary); font-size: 15px; line-height: 1.65; color: var(--color-text-secondary); }
+.a { white-space: pre-line; overflow-wrap: anywhere; margin: 0 12px 12px; padding: 14px 16px; border-radius: 14px; background: var(--color-bg-quaternary); font-size: 15px; line-height: 1.65; color: var(--color-text-secondary); }
 .faq-footer { text-align: center; margin-top: 22px; }
 .faq-footer p { margin: 0 0 8px; color: var(--color-text-secondary); font-size: 13px; }
 

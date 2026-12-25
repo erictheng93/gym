@@ -31,7 +31,9 @@ const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, s
 const [thisYear, thisMonth] = taipeiDate.format(new Date()).split('-').map(Number) as [number, number]
 const latestCommissionStart = thisMonth === 12 ? `${thisYear + 1}-01-01` : `${thisYear}-${String(thisMonth + 1).padStart(2, '0')}-01`
 const payrollSettings = reactive({ coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0, commissionPercent: 0, commissionStartDate: null as string | null })
-const supportSettings = reactive({ lineId: '', email: '' })
+const FAQ_LIMIT = 20
+const supportSettings = reactive({ lineId: '', email: '', faq: [] as Array<{ question: string, answer: string }> })
+const moveFaqUp = (index: number) => supportSettings.faq.splice(index - 1, 0, ...supportSettings.faq.splice(index, 1))
 const system = { supportSettings, payrollSettings, securitySettings, bookingSettings, businessSettings, notificationSettings }
 const reminders = reactive({ contractExpiryDays: '', classReminderHours: '' })
 
@@ -91,7 +93,7 @@ const handleSave = async () => {
 
 type RowNumberModel = Record<string, number | boolean | string | null>
 type Row =
-  | { type: 'text' | 'email', label: string, model: Record<string, string>, key: string, pattern?: string, placeholder?: string }
+  | { type: 'text' | 'email', label: string, model: Record<string, any>, key: string, pattern?: string, placeholder?: string }
   | { type: 'number', label: string, model: RowNumberModel, key: string, min: number, max: number, unit: string }
   | { type: 'switch', label: string, model: Record<string, any>, key: string }
 
@@ -230,6 +232,21 @@ const activeGroup = ref('security')
               >
             </label>
           </div>
+          <div v-if="g.id === 'support'" class="faq">
+            <h3 class="faq__title">常見問題</h3>
+            <p class="group__desc">依序顯示在會員端客服中心，儲存後會員才看得到。退費、轉讓等規定請與合約內容一致。</p>
+            <fieldset v-for="(item, index) in supportSettings.faq" :key="index" class="card faq__item" :aria-label="`第 ${index + 1} 題`">
+              <input v-model="item.question" required maxlength="100" type="text" class="input" placeholder="問題" :aria-label="`第 ${index + 1} 題問題`">
+              <textarea v-model="item.answer" required maxlength="500" rows="3" class="textarea" placeholder="答案" :aria-label="`第 ${index + 1} 題答案`" />
+              <div class="faq__actions">
+                <button v-if="index" type="button" class="btn btn-secondary btn-small" :aria-label="`上移第 ${index + 1} 題`" @click="moveFaqUp(index)">上移</button>
+                <button type="button" class="btn btn-secondary btn-small faq__delete" :aria-label="`刪除第 ${index + 1} 題`" @click="supportSettings.faq.splice(index, 1)">刪除</button>
+              </div>
+            </fieldset>
+            <button type="button" class="btn btn-secondary" :disabled="supportSettings.faq.length >= FAQ_LIMIT" @click="supportSettings.faq.push({ question: '', answer: '' })">
+              {{ supportSettings.faq.length >= FAQ_LIMIT ? `最多 ${FAQ_LIMIT} 題` : '新增問題' }}
+            </button>
+          </div>
         </section>
       </div>
     </div>
@@ -259,6 +276,12 @@ select.ctl, .input.ctl--text { width: 210px; }
 .input.ctl--text { text-align: right; }
 .numctl { display: flex; align-items: center; gap: 8px; }
 .ctl--num { width: 88px; text-align: right; padding: 0 12px; }
+.faq { margin-top: 20px; display: grid; gap: 12px; justify-items: start; }
+.faq__title { margin: 0 4px -8px; font-size: 17px; font-weight: 600; }
+.faq > .group__desc { margin: 0 4px; }
+.faq__item { width: 100%; min-width: 0; margin: 0; border: 0; padding: 16px; display: grid; gap: 10px; }
+.faq__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.faq__delete { color: var(--color-error-ink); }
 .unit { font-size: 13px; color: var(--color-text-secondary); min-width: 28px; }
 
 @media (max-width: 900px) {
