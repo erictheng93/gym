@@ -60,7 +60,8 @@ describe('branches/new.vue', () => {
       address: null,
       phone: null,
       taxId: null,
-      status: 'published'
+      status: 'published',
+      openingHours: { weekday: '', weekend: '', holiday: '' }
     })
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.BRANCH_CREATED)
     expect(mockPush).toHaveBeenCalledWith('/branches')
@@ -84,8 +85,25 @@ describe('branches/new.vue', () => {
       address: '台北市信義區',
       phone: '02-12345678',
       taxId: '12345678',
-      status: 'archived'
+      status: 'archived',
+      openingHours: { weekday: '', weekend: '', holiday: '' }
     })
+  })
+
+  it('tidies typed opening hours and refuses ones it cannot read', async () => {
+    const wrapper = mountPage()
+    await inputs(wrapper).name.setValue('信義店')
+    const [weekday, weekend, holiday] = wrapper.findAll('input').slice(4)
+    await weekday!.setValue('9:00 – 22：00')
+    await weekend!.setValue('22:00-09:00')
+    await holiday!.setValue('公休')
+    await submit(wrapper)
+    expect(mockCreateBranch).not.toHaveBeenCalled()
+    expect(fieldErrors(wrapper)).toHaveLength(1)
+
+    await weekend!.setValue('00:00-24:00')
+    await submit(wrapper)
+    expect(mockCreateBranch.mock.calls[0]![0].openingHours).toEqual({ weekday: '09:00-22:00', weekend: '00:00-24:00', holiday: '公休' })
   })
 
   it('requires a name', async () => {

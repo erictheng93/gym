@@ -70,7 +70,7 @@ describe('Role permissions', () => {
     employmentType: 'FULL_TIME',
   });
 
-  it('lets front desk set only the commission rate, and only when the job title may edit settings', async () => {
+  it('lets front desk set only the commission rate and the support contacts, and only when the job title may edit settings', async () => {
     const [before] = await db.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, TEST_TENANT_ID));
     const [title] = await db.insert(jobTitles).values({ code: 'CLERK', name: '行政', level: 30, tenantId: TEST_TENANT_ID, permissionsConfig: {} }).returning();
     const [employee] = await db.insert(employees).values({ fullName: 'Clerk', employeeCode: 'CLERK1', branchId: TEST_BRANCH_ID,
@@ -91,6 +91,9 @@ describe('Role permissions', () => {
       expect((await patch({ commissionPercent: 3 })).status).toBe(403);
       expect((await authRequest('/api/tenant/commission', { token })).status).toBe(403);
 
+      expect((await patch({ lineId: '@gym', email: '' }, '/api/tenant/support')).status).toBe(403);
+      expect((await authRequest('/api/tenant/support', { token })).status).toBe(403);
+
       await grant({ update: true });
       const coachBonus = 321;
       expect((await authRequest('/api/tenant/settings', { method: 'PATCH', body: JSON.stringify({ system: { payrollSettings: { coachBonus } } }) })).status).toBe(200);
@@ -104,6 +107,13 @@ describe('Role permissions', () => {
         expect((await patch(body)).status, JSON.stringify(body)).toBe(400);
       }
       expect((await patch({ system: { payrollSettings: { coachBonus: 1 } } }, '/api/tenant/settings')).status).toBe(403);
+      const contacts = { lineId: '@gym.tw', email: 'help@gym.test' };
+      expect((await patch(contacts, '/api/tenant/support')).status).toBe(200);
+      expect((await (await authRequest('/api/tenant/support', { token })).json()).data).toEqual(contacts);
+      for (const body of [{ ...contacts, lineId: 'gym' }, { ...contacts, lineId: '@a/../b' }, { ...contacts, email: 'nope' }, { ...contacts, coachBonus: 1 }]) {
+        expect((await patch(body, '/api/tenant/support')).status, JSON.stringify(body)).toBe(400);
+      }
+      expect((await getSystemSettings(TEST_TENANT_ID)).payrollSettings).toMatchObject({ commissionPercent: 3.25, coachBonus });
       expect((await authRequest('/api/tenant/commission', { token: managerToken })).status).toBe(200);
 
       // A coach cannot use a staff account at all, whatever the title grants.

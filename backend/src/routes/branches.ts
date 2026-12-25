@@ -13,6 +13,9 @@ const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 app.use('*', requireAuth);
 app.use('*', requireTenant);
 
+const openingHours = z.string().regex(/^(公休|([01]\d|2[0-3]):[0-5]\d-(([01]\d|2[0-3]):[0-5]\d|24:00))?$/)
+  .refine(value => !value.includes('-') || value.slice(0, 5) < value.slice(6), '打烊時間須晚於開始時間');
+
 const createBranchSchema = z.object({
   name: z.string().min(1, '請輸入分店名稱'),
   type: z.enum(['HEADQUARTER', 'BRANCH']),
@@ -22,6 +25,8 @@ const createBranchSchema = z.object({
   // 'published' is the column default (a live branch); the DELETE route sets 'archived'
   status: z.enum(['published', 'archived']).optional(),
   settings: z.record(z.string(), z.unknown()).optional(),
+  // Stored in settings.openingHours; an empty value is not shown to members
+  openingHours: z.strictObject({ weekday: openingHours, weekend: openingHours, holiday: openingHours }).optional(),
 });
 
 const updateBranchSchema = createBranchSchema.partial();
@@ -179,7 +184,7 @@ app.get('/:id', async (c) => {
 
 app.post('/', requireRole('super_admin', 'admin'), zValidator('json', createBranchSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
-  const data = c.req.valid('json');
+  const { openingHours, ...data } = c.req.valid('json');
 
   // Generate branch code from name
   const branchCode = data.name
@@ -189,6 +194,7 @@ app.post('/', requireRole('super_admin', 'admin'), zValidator('json', createBran
 
   const [newBranch] = await db.transaction(async tx => tx.insert(branches).values({
     ...data,
+    ...(openingHours && { settings: { ...data.settings, openingHours } }),
     code: branchCode,
     tenantId,
   }).returning(BRANCH_RETURNING));
@@ -201,7 +207,7 @@ app.post('/', requireRole('super_admin', 'admin'), zValidator('json', createBran
 app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('json', updateBranchSchema), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
-  const data = c.req.valid('json');
+  const { openingHours, ...data } = c.req.valid('json');
 
   if (!(await getStaffBranchIds(c)).includes(id)) return c.json({ success: false, error: '分店不存在' }, 404);
 
@@ -218,6 +224,8 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
     .update(branches)
     .set({
       ...data,
+      ...(openingHours && { settings: data.settings ? { ...data.settings, openingHours }
+        : sql`coalesce(${branches.settings}, '{}'::jsonb) || ${JSON.stringify({ openingHours })}::jsonb` }),
       updatedAt: new Date(),
     })
     .where(and(eq(branches.id, id), eq(branches.tenantId, tenantId)))

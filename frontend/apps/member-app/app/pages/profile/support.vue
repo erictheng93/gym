@@ -9,30 +9,6 @@ const reportCategories = [
   { value: 'other', label: '其他問題' },
 ]
 
-const contactOptions = [
-  {
-    icon: 'phone',
-    label: '客服電話',
-    value: '02-1234-5678',
-    description: '週一至週五 09:00-21:00',
-    action: 'tel:02-1234-5678'
-  },
-  {
-    icon: 'line',
-    label: 'LINE 客服',
-    value: '@gymnexus',
-    description: '24 小時智能客服',
-    action: 'https://line.me/R/ti/p/@gymnexus'
-  },
-  {
-    icon: 'email',
-    label: 'Email 客服',
-    value: 'support@gymnexus.com',
-    description: '1-2 個工作天內回覆',
-    action: 'mailto:support@gymnexus.com'
-  }
-]
-
 const faqItems = [
   {
     question: '如何暫停合約？',
@@ -67,6 +43,7 @@ const faqItems = [
 
 <script setup lang="ts">
 import { supportCategoryToIssueType } from '../../schemas/issue.schema'
+import { isOpenAt } from '../../utils/opening-hours'
 
 /**
  * 客服支援頁面
@@ -112,13 +89,34 @@ onBeforeUnmount(() => {
 
 const expandedFaq = ref<number | null>(null)
 
-// shortcut: ignores 國定假日 hours, upgrade when holiday calendar exists
-const isOpenNow = computed(() => {
-  const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' }))
-  const weekend = t.getDay() === 0 || t.getDay() === 6
-  const h = t.getHours() + t.getMinutes() / 60
-  return weekend ? h >= 10 && h < 20 : h >= 9 && h < 22
+const { profile, fetchProfile } = useMemberProfile()
+const loadState = ref<'loading' | 'ready' | 'error'>('loading')
+const loadContacts = async () => {
+  loadState.value = 'loading'
+  try {
+    await fetchProfile()
+    loadState.value = 'ready'
+  } catch {
+    loadState.value = 'error'
+  }
+}
+onMounted(loadContacts)
+
+// Set by the gym in admin-web: phone and hours per branch, LINE and Email in 系統設定. Empty ones are not shown.
+const contactOptions = computed(() => {
+  const { branch, support } = profile.value ?? {}
+  return [
+    { icon: 'phone', label: '客服電話', value: branch?.phone, description: branch?.name, action: `tel:${branch?.phone}` },
+    { icon: 'line', label: 'LINE 客服', value: support?.lineId, description: '', action: `https://line.me/R/ti/p/${encodeURIComponent(support?.lineId ?? '')}` },
+    { icon: 'email', label: 'Email 客服', value: support?.email, description: '', action: `mailto:${support?.email}` },
+  ].filter(contact => contact.value)
 })
+const hoursRows = computed(() => {
+  const hours = profile.value?.branch?.openingHours
+  return [['週一至週五', hours?.weekday], ['週六、週日', hours?.weekend], ['國定假日', hours?.holiday]]
+    .filter(([, value]) => value).map(([label, value]) => ({ label, value: value!.replace('-', ' – ') }))
+})
+const isOpenNow = computed(() => isOpenAt(profile.value?.branch?.openingHours))
 
 const toggleFaq = (index: number) => {
   expandedFaq.value = expandedFaq.value === index ? null : index
@@ -216,7 +214,17 @@ const descriptionLength = computed(() => reportForm.description.length)
 
     <!-- Contact -->
     <section v-show="activeTab === 'contact'">
-      <div class="list cl">
+      <div v-if="loadState === 'loading' && !profile" class="card" role="status" aria-label="載入中">
+        <div class="skeleton" style="height: 44px" />
+      </div>
+      <div v-else-if="loadState === 'error'" class="card state" role="alert">
+        <p>聯絡方式載入失敗</p>
+        <button type="button" class="btn btn-secondary" @click="loadContacts">重試</button>
+      </div>
+      <div v-else-if="!contactOptions.length" class="card state">
+        <p>請直接洽詢櫃台，或使用「問題回報」留言給我們</p>
+      </div>
+      <div v-else class="list cl">
         <button
           v-for="contact in contactOptions"
           :key="contact.label"
@@ -239,26 +247,25 @@ const descriptionLength = computed(() => reportForm.description.length)
           <span class="list-row__main contact-main">
             <span class="l">{{ contact.label }}</span>
             <span class="v">{{ contact.value }}</span>
-            <span class="d">{{ contact.description }}</span>
+            <span v-if="contact.description" class="d">{{ contact.description }}</span>
           </span>
           <span class="list-row__chevron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg></span>
         </button>
       </div>
 
-      <section class="card hours">
+      <section v-if="loadState !== 'error' && hoursRows.length" class="card hours">
         <div class="hours__top">
           <h3>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10" />
               <polyline points="12 6 12 12 16 14" />
             </svg>
-            服務時間
+            營業時間
           </h3>
-          <span class="badge badge--dot" :class="isOpenNow ? 'badge-success' : 'badge-warning'">{{ isOpenNow ? '現在營業中' : '目前休息中' }}</span>
+          <span v-if="isOpenNow !== null" class="badge badge--dot" :class="isOpenNow ? 'badge-success' : 'badge-warning'">{{ isOpenNow ? '現在營業中' : '目前休息中' }}</span>
         </div>
-        <div class="hr"><span>週一至週五</span><span>09:00 – 22:00</span></div>
-        <div class="hr"><span>週六、週日</span><span>10:00 – 20:00</span></div>
-        <div class="hr"><span>國定假日</span><span>10:00 – 18:00</span></div>
+        <p class="hours__where">{{ profile?.branch?.name }}<template v-if="profile?.branch?.address">・{{ profile.branch.address }}</template></p>
+        <div v-for="row in hoursRows" :key="row.label" class="hr"><span>{{ row.label }}</span><span>{{ row.value }}</span></div>
       </section>
     </section>
 
@@ -380,6 +387,7 @@ const descriptionLength = computed(() => reportForm.description.length)
 .hours { padding: 20px; margin-top: 16px; }
 .hours__top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .hours__top h3 { font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.hours__where { margin: 0 0 6px; font-size: 14px; color: var(--color-text-secondary); }
 .hr { display: flex; justify-content: space-between; padding: 10px 0; font-size: 15px; }
 .hr + .hr { border-top: 1px solid var(--color-divider); }
 .hr span:first-child { color: var(--color-text-secondary); }

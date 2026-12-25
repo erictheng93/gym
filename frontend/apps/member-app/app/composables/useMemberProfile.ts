@@ -19,7 +19,8 @@ export interface MemberProfile {
   member_status: string
   join_date: string | null
   avatar: string | null
-  branch: { id: string; name: string } | null
+  branch: MemberMeResponse['data']['branch']
+  support: { lineId: string; email: string }
 }
 
 /**
@@ -54,7 +55,8 @@ export function toMemberProfile(data: MemberMeResponse['data']): MemberProfile {
     member_status: m.status,
     join_date: m.joinDate,
     avatar: m.avatar,
-    branch: data.branch ? { id: data.branch.id, name: data.branch.name } : null,
+    branch: data.branch,
+    support: data.support ?? { lineId: '', email: '' },
   }
 }
 

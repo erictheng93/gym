@@ -13,6 +13,8 @@ import type { ApiEmployee } from '~/composables/useEmployees'
 
 export type BranchStatus = 'published' | 'archived'
 
+export interface OpeningHours { weekday: string; weekend: string; holiday: string }
+
 export interface ApiBranch {
   id: string
   status: BranchStatus | null
@@ -24,7 +26,7 @@ export interface ApiBranch {
   address: string | null
   phone: string | null
   taxId: string | null
-  settings: Record<string, unknown> | null
+  settings: { openingHours?: Partial<OpeningHours>; [key: string]: unknown } | null
   tenantId: string
   stats?: { employeeCount: number; memberCount: number }
 }
@@ -37,6 +39,7 @@ export interface CreateBranchInput {
   phone?: string | null
   taxId?: string | null
   status?: BranchStatus
+  openingHours?: OpeningHours
 }
 
 export type UpdateBranchInput = Partial<CreateBranchInput>

@@ -7,6 +7,7 @@ import { isRetryableError } from '@shared/composables/useOfflineSyncCore'
  */
 
 import { toLocalDateString } from '@gym-nexus/shared/utils'
+import type { OpeningHours } from '../utils/opening-hours'
 import type { ActiveContractSummary, CurrentMember } from '../types/auth'
 
 /** GET /api/member/me (backend/src/routes/member-profile.ts) */
@@ -31,7 +32,9 @@ export interface MemberMeResponse {
       height: number | null
       hasPassword: boolean
     }
-    branch: { id: string; name: string; address: string | null; phone: string | null } | null
+    branch: { id: string; name: string; address: string | null; phone: string | null; openingHours?: OpeningHours | null } | null
+    /** Missing from a backend older than decision 114 */
+    support?: { lineId: string; email: string }
     contracts: Array<{
       id: string
       contractNo: string

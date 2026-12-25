@@ -10,6 +10,12 @@ const statusOptions = [
   { value: 'published', label: STATUS.OPERATING },
   { value: 'archived', label: STATUS.DISABLED }
 ]
+
+const HOURS_ROWS = [
+  { key: 'hours_weekday', label: '週一至週五營業時間' },
+  { key: 'hours_weekend', label: '週六、週日營業時間' },
+  { key: 'hours_holiday', label: '國定假日營業時間' }
+] as const
 </script>
 
 <script setup lang="ts">
@@ -19,7 +25,7 @@ const statusOptions = [
  * 使用 Zod schema 驗證和 @gym-nexus/ui 表單組件
  */
 import { MESSAGES, PAGES } from '~/constants'
-import { createBranchSchema, type CreateBranchInput } from '~/schemas/branch.schema'
+import { createBranchSchema, toOpeningHours, type CreateBranchInput } from '~/schemas/branch.schema'
 import { useZodFormValidation } from '~/composables/core/useZodFormValidation'
 import { useFormSubmit } from '~/composables/useFormSubmit'
 
@@ -37,7 +43,10 @@ const initialData: CreateBranchInput = {
   address: '',
   phone: '',
   tax_id: '',
-  status: 'published'
+  status: 'published',
+  hours_weekday: '',
+  hours_weekend: '',
+  hours_holiday: ''
 }
 
 const {
@@ -66,7 +75,8 @@ const handleSubmit = async () => {
         address: form.address?.trim() || null,
         phone: form.phone?.trim() || null,
         taxId: form.tax_id?.trim() || null,
-        status: form.status
+        status: form.status,
+        openingHours: toOpeningHours(form)
       }
 
       const result = await createBranch(branchData)
@@ -179,6 +189,16 @@ const handleSubmit = async () => {
             :maxlength="8"
             hint="8 碼數字"
             :error="errors.tax_id"
+          />
+          <FormInput
+            v-for="row in HOURS_ROWS"
+            :key="row.key"
+            v-model="form[row.key]"
+            :label="row.label"
+            :aria-label="row.label"
+            placeholder="09:00-22:00"
+            hint="留空不顯示；沒營業填「公休」"
+            :error="errors[row.key]"
           />
         </div>
       </div>

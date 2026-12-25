@@ -118,6 +118,7 @@ const MEMBER_PROFILE_FULL_SELECT = {
   branch_name: branches.name,
   branch_address: branches.address,
   branch_phone: branches.phone,
+  branch_settings: branches.settings,
 };
 
 const MEMBER_ACTIVE_CONTRACTS_SELECT = {
@@ -277,7 +278,9 @@ async function getMemberProfile(c: Context<{ Variables: MemberVariables }>) {
         name: memberResult.branch_name,
         address: memberResult.branch_address,
         phone: memberResult.branch_phone,
+        openingHours: (memberResult.branch_settings as { openingHours?: Record<string, string> } | null)?.openingHours ?? null,
       } : null,
+      support: readSystemSettings(memberResult.settings).supportSettings,
       contracts: formattedContracts,
     },
   });

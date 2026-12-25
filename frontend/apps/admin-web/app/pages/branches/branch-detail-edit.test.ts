@@ -37,7 +37,7 @@ const branch = {
   address: '台北市信義區',
   phone: '02-12345678',
   taxId: '12345678',
-  settings: null,
+  settings: { openingHours: { weekday: '09:00-22:00', holiday: '公休' } },
   tenantId: 't0000000-0000-4000-8000-000000000001',
   stats: { employeeCount: 1, memberCount: 10 }
 }
@@ -161,7 +161,8 @@ describe('branches/[branchId]/edit.vue', () => {
       address: '台北市信義區',
       phone: '02-12345678',
       taxId: '12345678',
-      status: 'published'
+      status: 'published',
+      openingHours: { weekday: '09:00-22:00', weekend: '', holiday: '公休' }
     })
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.BRANCH_UPDATED)
     expect(mockPush).toHaveBeenCalledWith(`/branches/${BRANCH_ID}`)

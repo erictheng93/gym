@@ -185,6 +185,23 @@ describe('Branches API', () => {
     });
   });
 
+  describe('openingHours', () => {
+    it('keeps the other branch settings and refuses unreadable hours', async () => {
+      const id = await createBranch('Branch With Hours');
+      await db.update(branches).set({ settings: { keep: 1 } }).where(eq(branches.id, id));
+      const patch = (openingHours: object) => authRequest(`/api/branches/${id}`, {
+        method: 'PATCH', token: authToken, body: JSON.stringify({ openingHours }),
+      });
+      const openingHours = { weekday: '09:00-24:00', weekend: '公休', holiday: '' };
+      expect((await patch(openingHours)).status).toBe(200);
+      for (const weekday of ['9-22', '22:00-09:00', '25:00-26:00', '<b>']) {
+        expect((await patch({ ...openingHours, weekday })).status, weekday).toBe(400);
+      }
+      const [stored] = await db.select().from(branches).where(eq(branches.id, id));
+      expect(stored.settings).toEqual({ keep: 1, openingHours });
+    });
+  });
+
   describe('PATCH status / type', () => {
     it('lets only an admin change them, while a manager may resend unchanged values', async () => {
       const patch = (body: object) => authRequest(`/api/branches/${TEST_BRANCH_ID}`, {

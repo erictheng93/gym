@@ -171,6 +171,9 @@ const handleDelete = async () => {
           <dl class="dl dl--stack">
             <dt>{{ PAGES.BRANCHES.ADDRESS }}</dt><dd>{{ branch.address || '—' }}</dd>
             <dt>{{ PAGES.BRANCHES.PHONE }}</dt><dd class="num">{{ branch.phone || '—' }}</dd>
+            <dt>週一至週五</dt><dd class="num">{{ branch.settings?.openingHours?.weekday || '—' }}</dd>
+            <dt>週六、週日</dt><dd class="num">{{ branch.settings?.openingHours?.weekend || '—' }}</dd>
+            <dt>國定假日</dt><dd class="num">{{ branch.settings?.openingHours?.holiday || '—' }}</dd>
           </dl>
         </section>
 

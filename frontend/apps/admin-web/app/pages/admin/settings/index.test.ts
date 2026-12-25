@@ -45,20 +45,22 @@ it('loads the effective settings and saves reminder offsets as numbers with the 
   page.unmount()
 })
 
-it('shows front desk only the commission rate and saves only that', async () => {
+it('shows front desk only the commission rate and the support contacts and saves only those', async () => {
   viewer.role = 'staff'
-  apiFetch.mockReset().mockResolvedValueOnce({ data: { commissionPercent: 2.5 } }).mockResolvedValueOnce({ data: { commissionPercent: 3 } })
+  apiFetch.mockReset().mockResolvedValueOnce({ data: { commissionPercent: 2.5 } }).mockResolvedValueOnce({ data: { lineId: '@old', email: '' } }).mockResolvedValue({ data: {} })
   const page = mount(SettingsPage)
   await flushPromises()
   expect(apiFetch).toHaveBeenCalledWith('/tenant/commission')
-  expect(page.findAll('input')).toHaveLength(1)
+  expect(page.findAll('input')).toHaveLength(3)
   expect(page.findAll('[role="switch"], nav')).toHaveLength(0)
   const rate = page.get('input[aria-label="銷售佣金比例"]')
   expect(rate.element).toHaveProperty('value', '2.5')
   await rate.setValue('3')
+  await page.get('input[type="email"]').setValue('help@gym.test')
   await page.get('form').trigger('submit')
   await flushPromises()
-  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/commission', { method: 'PATCH', body: { commissionPercent: 3 } })
+  expect(apiFetch).toHaveBeenCalledWith('/tenant/commission', { method: 'PATCH', body: { commissionPercent: 3 } })
+  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/support', { method: 'PATCH', body: { lineId: '@old', email: 'help@gym.test' } })
   page.unmount()
   viewer.role = 'admin'
 })
