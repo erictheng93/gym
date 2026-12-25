@@ -505,6 +505,7 @@ export const classSessions = pgTable('class_sessions', {
   cancelledBy: uuid('cancelled_by'),
 }, (table) => [
   index('idx_sessions_date').on(table.branchId, table.sessionDate, table.startTime),
+  index('idx_sessions_scheduled').on(table.sessionDate).where(sql`${table.sessionStatus} = 'SCHEDULED'`),
   uniqueIndex('uq_session').on(table.classId, table.branchId, table.sessionDate, table.startTime),
 ]);
 
@@ -731,6 +732,8 @@ export const notifications = pgTable('notifications', {
   index('idx_notifications_tenant').on(table.tenantId),
   index('idx_notifications_recipient').on(table.recipientType, table.recipientId),
   index('idx_notifications_target_member').on(table.targetMemberId, table.createdAt),
+  index('idx_notifications_reference').on(table.referenceId),
+  index('idx_notifications_pending').on(table.tenantId).where(sql`${table.status} = 'pending'`),
 ]);
 
 export const pushSubscriptions = pgTable('push_subscriptions', {
