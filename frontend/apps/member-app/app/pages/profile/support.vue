@@ -253,14 +253,14 @@ const descriptionLength = computed(() => reportForm.description.length)
         </button>
       </div>
 
-      <section v-if="loadState !== 'error' && hoursRows.length" class="card hours">
+      <section v-if="loadState !== 'error' && (hoursRows.length || profile?.branch?.address)" class="card hours">
         <div class="hours__top">
           <h3>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg v-if="hoursRows.length" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10" />
               <polyline points="12 6 12 12 16 14" />
             </svg>
-            營業時間
+            {{ hoursRows.length ? '營業時間' : '分店地址' }}
           </h3>
           <span v-if="isOpenNow !== null" class="badge badge--dot" :class="isOpenNow ? 'badge-success' : 'badge-warning'">{{ isOpenNow ? '現在營業中' : '目前休息中' }}</span>
         </div>

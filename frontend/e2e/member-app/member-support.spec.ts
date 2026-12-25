@@ -6,12 +6,13 @@ test.use({ serviceWorkers: 'block' })
 
 test('the support page shows only what the gym has set', async ({ page }) => {
   let contacts = { lineId: '@e2e.gym', email: '' }
+  let openingHours = { weekday: '09:00-22:00', weekend: '公休', holiday: '' }
   await page.route('**/api/member/me', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     const response = await route.fetch(), body = await response.json()
     if (body.data) {
       body.data.support = contacts
-      body.data.branch = { ...body.data.branch, phone: '02-8765-0000', openingHours: { weekday: '09:00-22:00', weekend: '公休', holiday: '' } }
+      body.data.branch = { ...body.data.branch, phone: '02-8765-0000', address: '測試路 1 號', openingHours }
     }
     await route.fulfill({ response, json: body })
   })
@@ -26,7 +27,10 @@ test('the support page shows only what the gym has set', async ({ page }) => {
   await expect(main.getByText('國定假日')).toHaveCount(0)
 
   contacts = { lineId: '', email: 'help@e2e.test' }
+  openingHours = { weekday: '', weekend: '', holiday: '' }
   await page.reload()
   await expect(main.getByText('help@e2e.test')).toBeVisible()
   await expect(main.getByText('LINE 客服')).toHaveCount(0)
+  await expect(main.getByText('測試路 1 號')).toBeVisible()
+  await expect(main.getByText('營業時間')).toHaveCount(0)
 })
