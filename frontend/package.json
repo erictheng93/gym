@@ -40,7 +40,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10",
-    "@lhci/cli": "^0.16.0",
+    "@lhci/cli": "^0.18.0",
     "@nuxt/eslint": "^1.12.1",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
