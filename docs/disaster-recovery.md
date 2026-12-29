@@ -83,6 +83,10 @@ docker compose exec backup backup.sh check && echo healthy
 
 Other commands: `docker compose exec backup backup.sh run` (back up now, for example before a migration) and `backup.sh verify` (test a restore now).
 
+### Member ID recovery
+
+Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. A lost key makes the corresponding ID numbers permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
+
 ### Configuration Backups
 
 All configuration is version controlled in Git:
@@ -288,7 +292,9 @@ What each step ends:
 | New `COACH_JWT_SECRET` | all coach access and refresh tokens | staff and member logins |
 | New `CHECKIN_QR_SECRET` | check-in QR codes currently on screen (they expire in 30 s anyway) | any login |
 
-`SESSION_SECRET` signs nothing; rotating it ends no session.
+`SESSION_SECRET` signs nothing. Rotating it ends no session.
+
+**Keep `PERSONAL_DATA_KEY` unchanged during signing key rotation.** If it was exposed, pause writes and arrange a controlled migration. Decrypt each ID with the original key, encrypt with a fresh key bound to the same member, verify the results, and switch all hosts together. Retain the old key separately for older backups. Changing the environment variable alone makes existing IDs unreadable.
 
 Immediate actions (within 15 minutes), from `backend/`:
 

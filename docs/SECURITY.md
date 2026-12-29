@@ -58,6 +58,8 @@ admin-web、member-app、coach-app 皆在 `nuxt.config.ts` 的 `routeRules`（�
 - **Staff：** 密碼以 argon2 雜湊；登入失敗統一回覆「電子郵件或密碼錯誤」。`POST /api/auth/refresh` 在同一 transaction 內刪除舊 session 並建立新的（舊的已不存在則 401，併發 refresh 只有一個成功）；`POST /api/auth/change-password` 遞增 `users.tokenVersion`、作廢該使用者所有 session 並呼叫 `invalidateAuthChecks()`。`requireAuth` 拒絕停用帳號（403 `ACCOUNT_DISABLED`）；`requireRole(...roles)` 檢查 `user.role`。
 - **Member / Coach：** 中介層驗證 JWT 簽章後，再檢查 (a) 裝置 session 未被撤銷（`isDeviceActive`）、(b) 資料庫中的 `tokenVersion` 相符且帳號有效（會員未 `BANNED`；教練帳號啟用、在職、職稱為教練）。`requireMember` / `requireCoach` 在無有效身分時回 401。
 - **正式環境密鑰檢查：** `MEMBER_JWT_SECRET`、`COACH_JWT_SECRET`、`CHECKIN_QR_SECRET` 在 production 必須設定、長度至少 32 且不得為已知預設值；`CHECKIN_QR_SECRET` 另不得與其他 JWT / session 密鑰相同，否則啟動即失敗。
+- **會員證號加密**。API 以 AES-256-GCM 加密，每次產生新的 12 位元組 IV，驗證資料綁定會員 ID。資料庫只接受符合密文格式的值或 NULL。證號不供搜尋或查重，稽核紀錄不保存原值或密文。管理員與店長可在明細、新增及修改回應讀取全碼，清單一律遮罩。
+- **證號金鑰**。用 `openssl rand -hex 32` 產生獨立的 `PERSONAL_DATA_KEY`，保存在密碼管理器，與備份分開。正式環境會檢查格式與共用密鑰，最多試解五筆非空證號，取樣全部失敗就停止啟動。這項保護無法抵禦持有金鑰與資料或可讀全碼帳號的人。
 
 #### 員工 session（`auth/staff-session.ts`）
 
@@ -162,7 +164,7 @@ Dependency audit 在 PR、推送到 main 與每日排程逐一檢查兩份 Bun �
 ### 部署階段
 
 1. **HTTPS**：正式環境必須使用 HTTPS（Cloudflare），cookie 的 `Secure` 屬性依 `NODE_ENV=production` 啟用。
-2. **環境變數**：正式環境使用強密鑰（JWT / QR 密鑰 ≥ 32 字元且互不相同），並設定 `TRUST_PROXY` 與 `CORS_ORIGIN`；定期輪換密鑰。
+2. **環境變數**：正式環境使用強密鑰（JWT / QR 密鑰 ≥ 32 字元且互不相同），並設定 `TRUST_PROXY` 與 `CORS_ORIGIN`；定期輪換簽章密鑰。證號金鑰須依[災難復原程序](disaster-recovery.md)處理。
 3. **資料庫**：強密碼、限制網路存取、定期備份（見 `docs/disaster-recovery.md`）。
 
 ## 配置檢查清單

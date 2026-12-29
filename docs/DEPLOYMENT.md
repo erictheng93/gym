@@ -234,6 +234,10 @@ MEMBER_JWT_SECRET=<SECRET>
 COACH_JWT_SECRET=<SECRET>
 CHECKIN_QR_SECRET=<SECRET>
 
+# 會員證號加密，首次以 openssl rand -hex 32 產生。先存入密碼管理器，與資料庫備份分開保管。
+# 所有 API 主機與備份還原都要用同一把金鑰。遺失後無法復原證號。
+PERSONAL_DATA_KEY=<64_HEX_CHARACTERS>
+
 # 會員 App 的公開網址（必填，未設定時 API 拒絕啟動）
 MEMBER_APP_URL=https://app.example.com
 ```

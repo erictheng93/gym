@@ -66,10 +66,12 @@ NODE_ENV=production
 ENABLE_CRON=true
 
 # Auth Secrets (Required - generate with: openssl rand -hex 32)
+JWT_SECRET=<64-char-random-string>
 SESSION_SECRET=<64-char-random-string>
 MEMBER_JWT_SECRET=<64-char-random-string>
 COACH_JWT_SECRET=<64-char-random-string>
 CHECKIN_QR_SECRET=<64-char-random-string>
+PERSONAL_DATA_KEY=<64-hex-digits>
 
 # CORS (Required - your production domains)
 CORS_ORIGIN=https://admin.example.com,https://app.example.com,https://coach.example.com
@@ -162,6 +164,8 @@ still log in.
 
 ### Generate Secrets
 
+Generate a distinct value for each secret. For member IDs, generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` in a private terminal. Save it in a password manager separate from database backups, then configure it in each API host’s `.env`. Reuse that key for upgrades and restores. Losing the key permanently loses access to the ID numbers. Never print the key in deployment logs.
+
 ```bash
 # Generate random secrets
 openssl rand -hex 32
@@ -180,7 +184,7 @@ Before starting this version against an existing Hono database, apply the [datab
 
 This sequence was rehearsed end to end on 2026-12-24, including an update and a rollback, with the production Compose files and an empty volume.
 
-1. In `backend/`, copy `.env.production.example` to `.env` and set at least `DB_PASSWORD`, `APP_DB_PASSWORD`, the five secrets, `MEMBER_APP_URL`, `CORS_ORIGIN` and `TUNNEL_TOKEN`. Compose stops if `APP_DB_PASSWORD` is missing; the API exits if `MEMBER_APP_URL` is missing. The API starts without the following, but each one missing switches a function off:
+1. In `backend/`, copy `.env.production.example` to `.env` and set at least `DB_PASSWORD`, `APP_DB_PASSWORD`, the six secrets, `MEMBER_APP_URL`, `CORS_ORIGIN` and `TUNNEL_TOKEN`. Compose stops if `APP_DB_PASSWORD` is missing; the API exits if `MEMBER_APP_URL` is missing. The API starts without the following, but each one missing switches a function off:
 
    | Setting | Without it |
    |---|---|
@@ -507,6 +511,14 @@ SQL
 # No new tables, so 0047 alone needs no db-setup. Rolling the API back will treat
 # hours at other branches as hours at the coach's main branch.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0047_teaching_branch.sql
+# First upgrade to encrypted member IDs (decision 119). Check before applying 0048.
+# If the count is nonzero, stop. Arrange encryption of any existing plaintext before proceeding.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM members WHERE id_number IS NOT NULL;'
+# After confirming zero, provision PERSONAL_DATA_KEY as above and back up the database.
+# Apply 0048 before the API. No db-setup rerun is needed for this migration.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0048_encrypted_id_number.sql
+# Deploy the API before admin-web. The old API silently ignores ID input.
+# On rollback keep 0048 and the key. The old API leaves this field untouched.
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

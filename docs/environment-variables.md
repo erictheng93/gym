@@ -23,6 +23,10 @@ MEMBER_JWT_SECRET=your-member-jwt-secret-min-32-chars
 COACH_JWT_SECRET=your-coach-jwt-secret-min-32-chars
 CHECKIN_QR_SECRET=your-checkin-qr-secret-min-32-chars
 
+# Member ID encryption. Required in production. Generate once with openssl rand -hex 32.
+# Keep in a password manager separate from database backups. Reuse the same key on restore.
+PERSONAL_DATA_KEY=
+
 # CORS
 CORS_ORIGIN=http://localhost:3001,http://localhost:3002,http://localhost:3003
 ```
@@ -62,10 +66,11 @@ Set `TENANT_SLUG` to the deployment’s `tenants.slug` for the coach and admin a
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `SESSION_SECRET` | No | - | Signs nothing today: staff sessions are random tokens stored (as SHA-256) in the `sessions` table, so rotating this does not log anyone out. The API only checks that `CHECKIN_QR_SECRET` differs from it. To end staff sessions see [disaster-recovery.md](./disaster-recovery.md#procedure-5-security-breach-response). |
+| `SESSION_SECRET` | No | - | Signs nothing today: staff sessions are random tokens stored (as SHA-256) in the `sessions` table, so rotating this does not log anyone out. The API checks that `CHECKIN_QR_SECRET` and `PERSONAL_DATA_KEY` differ from it. To end staff sessions see [disaster-recovery.md](./disaster-recovery.md#procedure-5-security-breach-response). |
 | `MEMBER_JWT_SECRET` | **Yes** | - | Member app JWT secret (min 32 chars) |
 | `COACH_JWT_SECRET` | **Yes** | - | Coach app JWT secret (min 32 chars) |
 | `CHECKIN_QR_SECRET` | **Yes** (production) | dev fallback outside production | HMAC key for the signed 30 s member check-in QR (min 32 chars; must differ from `MEMBER_JWT_SECRET`, `COACH_JWT_SECRET`, `SESSION_SECRET`; the API refuses to start in production otherwise). Rotating it only invalidates QR codes already on screen. |
+| `PERSONAL_DATA_KEY` | **Yes** (production) | development key outside production | 64 hex digits for AES-256-GCM member ID encryption. Generate once with `openssl rand -hex 32`. Keep separate from signing secrets and backups. Losing it makes stored IDs unrecoverable. |
 
 **Generate secrets:**
 ```bash

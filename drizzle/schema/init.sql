@@ -761,7 +761,7 @@ CREATE TABLE "members" (
 	"email" varchar(255),
 	"gender" varchar(10),
 	"birthday" date,
-	"id_number" varchar(20),
+	"id_number" text,
 	"address" text,
 	"emergency_contact" varchar(100),
 	"emergency_phone" varchar(50),
@@ -778,6 +778,7 @@ CREATE TABLE "members" (
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid NOT NULL,
 	CONSTRAINT "members_member_code_unique" UNIQUE("member_code"),
+	CONSTRAINT "members_id_number_encrypted" CHECK ("members"."id_number" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'),
 	CONSTRAINT "members_phone_valid_tw_mobile" CHECK ("members"."normalized_phone" !~ '^([+]|00)?8860?9')
 );
 
