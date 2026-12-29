@@ -99,7 +99,7 @@
                   <button v-if="session.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, true)">{{ session.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
                   <button v-if="session.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(session.id, false)">{{ session.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
                 </template>
-                <button v-if="session.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="updatePt(session.id, 'cancel')">取消預約</button>
+                <button v-if="session.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="openCancelModal(session)">取消預約</button>
               </div>
             </details>
           </template>
@@ -107,6 +107,55 @@
         </div>
       </div>
     </template>
+
+    <AppModal
+      :model-value="!!cancelTarget"
+      title="取消教練課預約"
+      max-width="md"
+      @update:model-value="v => { if (!v && !ptBusy) closeCancelModal() }"
+    >
+      <div v-if="cancelTarget" class="cancel-modal-body">
+        <p>{{ cancelTarget.memberName }} · {{ cancelTarget.sessionDate }} {{ cancelTarget.startTime.slice(0, 5) }}</p>
+        <div class="cancel-radios">
+          <label>
+            <input v-model="cancelFollowing" type="radio" :value="false" :disabled="ptBusy">
+            只取消這堂
+          </label>
+          <label v-if="!cancelTargetStarted">
+            <input v-model="cancelFollowing" type="radio" :value="true" :disabled="ptBusy">
+            這堂與之後的同一時段
+          </label>
+        </div>
+
+        <div v-if="cancelFollowing" class="cancel-preview">
+          <p v-if="cancelPreviewLoading" role="status">查詢可取消的日期中…</p>
+          <p v-else-if="cancelPreviewError" role="alert" class="cancel-error">{{ cancelPreviewError }}</p>
+          <div v-else-if="cancelPreviewDates.length">
+            <p>將取消以下 {{ cancelPreviewDates.length }} 堂：</p>
+            <ul>
+              <li v-for="d in cancelPreviewDates" :key="d">{{ d }}</li>
+            </ul>
+          </div>
+        </div>
+
+        <label class="cancel-reason">
+          取消原因（選填）
+          <input v-model="cancelReason" type="text" class="input" maxlength="500" :disabled="ptBusy" placeholder="例如：學員改期">
+        </label>
+
+        <div class="cancel-actions">
+          <button type="button" class="btn btn-secondary" :disabled="ptBusy" @click="closeCancelModal">返回</button>
+          <button
+            type="button"
+            class="btn btn-danger"
+            :disabled="ptBusy || (cancelFollowing && (cancelPreviewLoading || !!cancelPreviewError || !cancelPreviewDates.length))"
+            @click="confirmCancelPt"
+          >
+            {{ ptBusy ? '處理中…' : (cancelFollowing ? `確認取消 ${cancelPreviewDates.length} 堂` : '確認取消') }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
 
     <Teleport to="body">
       <div v-if="qrSession" class="qr-overlay" role="dialog" aria-modal="true" aria-label="教練課簽到 QR" @keydown.esc="closeQr">
@@ -161,6 +210,7 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import AppModal from '@ui/components/feedback/AppModal.vue'
 import { useCoachPt, type CoachPtSession } from '~/composables/useCoachPt'
 import { toLocalDateString, taipeiDate } from '@gym-nexus/shared/utils'
 import type { CoachSession } from '~/types/coach'
@@ -327,17 +377,76 @@ async function loadSchedule() {
   ])
 }
 
-async function updatePt(id: string, action: boolean | 'cancel') {
+async function updatePt(id: string, attended: boolean) {
   if (ptBusy.value) return
-  const reason = action === 'cancel' ? window.prompt('確定取消這堂教練課？可填寫取消原因。', '') : ''
-  if (reason === null) return
   ptBusy.value = true
   try {
-    if (action === 'cancel') await pt.cancel(id, reason)
-    else await pt.attendance(id, action)
-    toast.success(action === 'cancel' ? '已取消教練課' : '已儲存點名')
+    await pt.attendance(id, attended)
+    toast.success('已儲存點名')
     await loadSchedule()
   } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error || '更新教練課失敗') }
+  finally { ptBusy.value = false }
+}
+
+const cancelTarget = ref<CoachPtSession | null>(null)
+const cancelFollowing = ref(false)
+const cancelReason = ref('')
+const cancelPreviewDates = ref<string[]>([])
+const cancelPreviewLoading = ref(false)
+const cancelPreviewError = ref('')
+let cancelPreviewSeq = 0
+
+const cancelTargetStarted = computed(() => {
+  if (!cancelTarget.value) return false
+  return Date.parse(`${cancelTarget.value.sessionDate}T${cancelTarget.value.startTime.slice(0, 5)}+08:00`) <= Date.now()
+})
+
+function openCancelModal(session: CoachPtSession) {
+  cancelTarget.value = session
+  cancelFollowing.value = false
+  cancelReason.value = ''
+  cancelPreviewDates.value = []
+  cancelPreviewError.value = ''
+  cancelPreviewLoading.value = false
+}
+
+function closeCancelModal() {
+  cancelPreviewSeq++
+  cancelTarget.value = null
+}
+
+watch(cancelFollowing, async (following) => {
+  const target = cancelTarget.value
+  cancelPreviewDates.value = []
+  cancelPreviewError.value = ''
+  if (!following || !target) {
+    cancelPreviewLoading.value = false
+    return
+  }
+  const seq = ++cancelPreviewSeq
+  cancelPreviewLoading.value = true
+  try {
+    const res = await pt.cancel(target.id, '', { following: true, preview: true })
+    if (seq === cancelPreviewSeq) cancelPreviewDates.value = res.dates
+  } catch (e) {
+    if (seq === cancelPreviewSeq) {
+      cancelPreviewError.value = (e as { data?: { error?: string } }).data?.error || '無法載入後續課程'
+    }
+  } finally {
+    if (seq === cancelPreviewSeq) cancelPreviewLoading.value = false
+  }
+})
+
+async function confirmCancelPt() {
+  const target = cancelTarget.value
+  if (!target || ptBusy.value) return
+  ptBusy.value = true
+  try {
+    const res = await pt.cancel(target.id, cancelReason.value, { following: cancelFollowing.value, preview: false })
+    toast.success(cancelFollowing.value ? `已取消 ${res.dates.length} 堂教練課` : '已取消教練課')
+    closeCancelModal()
+    await loadSchedule()
+  } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error || '取消教練課失敗') }
   finally { ptBusy.value = false }
 }
 

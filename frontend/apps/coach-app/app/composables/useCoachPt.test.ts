@@ -39,3 +39,19 @@ it('records attendance and cancellation against the chosen session', async () =>
   ])
   vi.unstubAllGlobals()
 })
+
+it('sends recurring booking and bulk cancellation requests with preview and following flags', async () => {
+  const fetch = vi.fn().mockResolvedValue({ data: { created: [], skipped: [], dates: [] } })
+  vi.stubGlobal('useSessionFetch', () => fetch)
+  vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: '' } }))
+  vi.stubGlobal('useCoachAuth', () => ({ getAuthHeader: () => ({ 'X-Coach-Token': 'coach' }) }))
+  const pt = useCoachPt()
+  const body = { memberId: 'm1', startTime: '19:00', dates: ['2027-01-05', '2027-01-12'] }
+  await pt.bookRecurring(body, true)
+  await pt.cancel('s3', '改期', { following: true, preview: true })
+  expect(fetch.mock.calls).toEqual([
+    ['/api/coach/pt/sessions/recurring', { method: 'POST', body: { ...body, preview: true }, headers: { 'X-Coach-Token': 'coach' } }],
+    ['/api/coach/pt/sessions/s3/cancel', { method: 'POST', body: { reason: '改期', following: true, preview: true }, headers: { 'X-Coach-Token': 'coach' } }],
+  ])
+  vi.unstubAllGlobals()
+})

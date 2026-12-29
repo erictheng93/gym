@@ -73,11 +73,24 @@
                   <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
                 </select>
               </label>
+              <label>重複
+                <div class="pt-repeat-radios">
+                  <label><input v-model="ptRepeat" type="radio" value="single" :disabled="ptSaving"> 只排這堂</label>
+                  <label><input v-model="ptRepeat" type="radio" value="recurring" :disabled="ptSaving"> 每週同一時段</label>
+                </div>
+              </label>
               <label>扣堂合約<select v-model="ptContract" class="input" :disabled="ptSaving">
                 <option value="">自動選擇</option>
-                <option v-for="c in ptContracts" :key="c.id" :value="c.id">{{ c.plan_name }} · {{ c.contract_no }} · 剩 {{ c.remaining_counts }} 堂</option>
+                <option v-for="c in ptContracts" :key="c.id" :value="c.id">{{ c.plan_name }} · {{ c.contract_no }} · 剩 {{ c.remaining_counts }} 堂{{ c.reserved_counts != null ? `，已排 ${c.reserved_counts} 堂` : '' }}</option>
               </select></label>
-              <button class="btn btn-primary" :disabled="!ptStart || ptSaving">確認代訂</button>
+              <RecurringPtPreview
+                v-if="ptRepeat === 'recurring' && ptStart"
+                :request="{ memberId: student.id, startTime: ptStart, branchId: ptBranch || undefined, contractId: ptContract || undefined }"
+                :first-date="ptDate"
+                :disabled="ptSaving"
+                @booked="onRecurringBooked"
+              />
+              <button v-else class="btn btn-primary" :disabled="!ptStart || ptSaving">確認代訂</button>
             </template>
           </form>
         </details>
@@ -283,6 +296,7 @@ const STUDENT_TABS = [
 </script>
 
 <script setup lang="ts">
+import RecurringPtPreview from '~/components/RecurringPtPreview.vue'
 import { useCoachPt, type TeachingBranch } from '~/composables/useCoachPt'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 import { STUDENT_NOTE_TYPES, type StudentNote } from '~/types/coach'
@@ -302,6 +316,7 @@ const training = useCoachPt()
 const ptDate = ref('')
 const ptStart = ref('')
 const ptContract = ref('')
+const ptRepeat = ref<'single' | 'recurring'>('single')
 const ptSaving = ref(false)
 const slotsBusy = ref(false)
 const slotsError = ref(false)
@@ -337,8 +352,13 @@ async function bookPt() {
     await training.book({ memberId: student.value.id, sessionDate: ptDate.value, startTime: ptStart.value, branchId: ptBranch.value,
       ...(ptContract.value && { contractId: ptContract.value }) })
     success('已安排教練課並通知學員')
+    await loadDetails()
   } catch (e) { showError((e as { data?: { error?: string } }).data?.error || '代訂失敗，請重試。') }
   finally { await loadSlots(); ptSaving.value = false }
+}
+async function onRecurringBooked() {
+  ptRepeat.value = 'single'
+  await Promise.all([loadDetails(), loadSlots()])
 }
 
 const tabs = STUDENT_TABS
