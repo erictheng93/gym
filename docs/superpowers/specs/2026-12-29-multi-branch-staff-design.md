@@ -152,7 +152,8 @@
 | `PUT /api/employees/:id/branches` | 管理員 | `{ branches: [{ branchId, canTeach }] }`，整組取代。只寫入有差異的列；含主店、重複或他租戶分店時回 400 |
 | `GET /api/members/:id/branches` | 能看該會員的人 | 主店與其他分店 |
 | `PUT /api/members/:id/branches` | 管理員 | `{ branchIds: [] }`，規則同上 |
-| `GET /api/classes/instructors` | 能讀課程的人，限自己可存取的分店或會員 | 傳 `branchId` 時回傳可在該店授課的在職教練。傳 `memberId` 時回傳可在該會員任一所屬分店授課者，供指派教練使用。只含 ID、姓名、職稱。須註冊在 `/:id` 之前 |
+| `GET /api/classes/instructors` | 能讀課程的人，限自己可存取的分店 | `branchId` 必填，回傳可在該店授課的在職教練。只含 ID、姓名、職稱。須註冊在 `/:id` 之前 |
+| `GET /api/members/:id/instructors` | 能看該會員的人 | 可在該會員任一所屬分店授課的在職教練，供指派教練使用。欄位同上 |
 | `GET /api/classes/pending-lessons` | 管理員、店長 | 待處理課程（5.3），依上課分店限制範圍，可用 `coachId` 篩選。同樣須在 `/:id` 之前 |
 | `GET /api/members/:id/medical` | 見 5.5 | 健康資料 |
 | `GET /api/coach/pt/availability` | 教練 | 每段多回傳 `branchId`，另附可授課分店清單 |
@@ -161,7 +162,7 @@
 | `POST /api/coach/pt/sessions` | 教練 | 新增可選的 `branchId` |
 | 教練端與會員端教練課清單 | 不變 | 多回傳 `branchName` |
 
-需要 `instructors` 是因為 B 店店長看不到主店在 A 的員工，現有的教練選單會少掉跨店教練。
+需要 `instructors` 是因為 B 店店長看不到主店在 A 的員工，現有的教練選單會少掉跨店教練。會員頁另用一個路由，是因為預設的「教練主管」能修改會員並指派教練，卻沒有課程權限；若共用課程的路由，選單會是空的（業主 2026-12-29 核可）。
 
 **還原**：兩張分店表加入 `GENERIC_TABLES`（`backend/src/services/audit-revert.ts`），但不加入 `MANAGER_REVERT`，所以只有管理員能還原。`member_medical_records` 只由匯入寫入，不開放還原。
 
