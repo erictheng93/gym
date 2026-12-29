@@ -3,6 +3,7 @@ import type { Booking } from './useBookings'
 interface PtSession {
   id: string
   coachName: string
+  branchName: string
   status: 'BOOKED' | 'CANCELLED' | 'COMPLETED' | 'NO_SHOW'
   sessionDate: string
   startTime: string
@@ -11,7 +12,7 @@ interface PtSession {
   cancelBeforeHours: number
 }
 export interface PtCoach { id: string; name: string }
-export interface PtSlot { date: string; startTime: string }
+export interface PtSlot { date: string; startTime: string; branchId: string; branchName: string }
 export interface PtAttendance {
   status: 'COMPLETED'
   alreadyAttended: boolean
@@ -24,7 +25,7 @@ export function toPtBooking(s: PtSession, memberId: string): Booking {
     kind: 'pt', id: s.id, session_id: s.id, member_id: memberId, booked_at: s.createdAt,
     session_date: s.sessionDate, start_time: s.startTime.slice(0, 5), end_time: s.endTime.slice(0, 5),
     booking_status: s.status === 'BOOKED' ? 'CONFIRMED' : s.status === 'COMPLETED' ? 'ATTENDED' : s.status,
-    instructor_name: s.coachName, class_name: '一對一教練課', cancel_before_hours: s.cancelBeforeHours,
+    branch_name: s.branchName, instructor_name: s.coachName, class_name: '一對一教練課', cancel_before_hours: s.cancelBeforeHours,
   }
 }
 
