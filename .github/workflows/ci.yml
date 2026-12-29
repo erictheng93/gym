@@ -188,7 +188,14 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run db:push --force < /dev/null
-          bun run db:seed
+          # Exercise both entry paths. A skipped seed can still exit successfully.
+          if [ "${{ matrix.app }}" = admin-web ]; then
+            ln -s "$PWD/src" "$RUNNER_TEMP/seed-src"
+            bun run tsx "$RUNNER_TEMP/seed-src/db/seed.ts"
+          else
+            bun run db:seed
+          fi
+          test "$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM tenants WHERE slug = 'gym-nexus'")" = 1
           # The existing group-class browser scenarios run against an explicitly enabled test tenant.
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE tenants SET settings = settings || '{\"system\":{\"bookingSettings\":{\"groupClassesEnabled\":true}}}'::jsonb WHERE slug = 'gym-nexus'"
       - name: Start S3-compatible storage for contract signatures

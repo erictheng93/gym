@@ -1,4 +1,4 @@
-import { pathToFileURL } from 'node:url';
+import { realpathSync } from 'node:fs';
 import { runAsSystem } from '../services/audit-context.js';
 import { normalizeMemberPhone } from '../utils/phone.js';
 import { localToday } from '../utils/report-dates.js';
@@ -380,7 +380,7 @@ async function seed(tx: DbTransaction) {
   console.log('═'.repeat(50));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   runAsSystem('seed', () => db.transaction(seed))
     .then(() => {
       console.log('\n✅ Seed 完成');
