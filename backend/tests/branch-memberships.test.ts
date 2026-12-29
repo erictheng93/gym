@@ -96,7 +96,9 @@ describe('Employee branches', () => {
   });
 
   it('rejects duplicate branch IDs regardless of case without writing any rows', async () => {
-    expect((await put([teaching, { ...teaching, branchId: other.toUpperCase() }])).status).toBe(400);
+    const response = await put([teaching, { ...teaching, branchId: other.toUpperCase() }]);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe('其他分店不可重複');
     expect(await rows()).toHaveLength(0);
   });
 
@@ -138,6 +140,23 @@ describe('Employee branches', () => {
   it('hides employees from other tenants for both operations', async () => {
     expect((await get(TEST_EMPLOYEE_B_ID)).status).toBe(404);
     expect((await put([teaching], TEST_EMPLOYEE_B_ID)).status).toBe(404);
+  });
+
+  it.each([extra, teaching])('validates $branchId against the main branch after a concurrent transfer', async item => {
+    const response = await whileUncommitted(
+      tx => tx.update(employees).set({ branchId: other }).where(eq(employees.id, TEST_EMPLOYEE_ID)),
+      () => put([item]),
+    );
+    if (item.branchId === other) {
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('主店不需重複加入');
+      expect(await rows()).toHaveLength(0);
+    } else {
+      expect(response.status).toBe(200);
+      expect((await response.json()).data).toEqual({
+        mainBranch: { id: other, name: 'Other' }, branches: [{ ...extra, name: 'Another' }],
+      });
+    }
   });
 
   it('serializes two concurrent requests adding the same branch', async () => {

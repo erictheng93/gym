@@ -352,7 +352,12 @@ app.put('/:id/branches', requireRole('admin'), zValidator('param', employeeBranc
     const { id } = c.req.valid('param');
     const wanted = c.req.valid('json').branches;
     return db.transaction(async tx => {
-      const [mainBranch] = await employeeMainBranch(tx, tenantId, id).for('update', { of: employees });
+      // A concurrent transfer can change the join key while we wait. Read the branch after locking.
+      const [locked] = await tx.select({ id: employees.id }).from(employees)
+        .where(and(eq(employees.id, id), or(eq(employees.tenantId, tenantId), isNull(employees.tenantId))))
+        .for('update');
+      if (!locked) return c.json({ success: false, error: '員工不存在' }, 404);
+      const [mainBranch] = await employeeMainBranch(tx, tenantId, id);
       if (!mainBranch) return c.json({ success: false, error: '員工不存在' }, 404);
 
       // Keep a hidden membership intact if a transfer made it the current main branch.
