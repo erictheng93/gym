@@ -382,6 +382,23 @@ describe('contracts/[contractId].vue', () => {
     expect(confirm().attributes('disabled')).toBeDefined()
   })
 
+  it('disables confirm pause while the PT cancellation preview is still loading', async () => {
+    let resolvePreview!: (value: { cancelledPtDates: string[] }) => void
+    contractsApi.pauseContract.mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve }))
+
+    const wrapper = await mountPage()
+    await headerButton(wrapper, PAGES.CONTRACTS.PAUSE_CONTRACT)!.trigger('click')
+    const [, end] = wrapper.findAll('.modal-content input[type="date"]')
+    const confirm = () => wrapper.findAll('.modal-actions button').find(b => b.text() === PAGES.CONTRACTS.CONFIRM_PAUSE)!
+
+    await end!.setValue(dateFromToday(10))
+    expect(confirm().attributes('disabled')).toBeDefined()
+
+    resolvePreview({ cancelledPtDates: [dateFromToday(2)] })
+    await flushPromises()
+    expect(confirm().attributes('disabled')).toBeUndefined()
+  })
+
   describe('coupon', () => {
     const draft = { status: 'DRAFT', paidAmount: '0.00', paymentStatus: 'UNPAID' as const }
 

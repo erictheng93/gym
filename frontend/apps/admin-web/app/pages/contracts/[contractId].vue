@@ -251,7 +251,7 @@ watch([showPauseModal, () => pauseForm.startDate, () => pauseForm.endDate], asyn
 })
 
 const handlePause = async () => {
-  if (!contract.value || !isPauseRangeValid.value || pausePreviewError.value) return
+  if (!contract.value || !isPauseRangeValid.value || pausePreviewLoading.value || pausePreviewError.value) return
   const id = contract.value.id
   await runAction(
     () => pauseContract(id, {
@@ -825,7 +825,7 @@ const openTerminateModal = () => {
 
           <div class="modal-actions">
             <button class="btn btn-secondary" @click="showPauseModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
-            <button class="btn btn-warning" :disabled="isProcessing || !isPauseRangeValid || !!pausePreviewError" @click="handlePause">
+            <button class="btn btn-warning" :disabled="isProcessing || !isPauseRangeValid || pausePreviewLoading || !!pausePreviewError" @click="handlePause">
               {{ isProcessing ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.CONFIRM_PAUSE }}
             </button>
           </div>

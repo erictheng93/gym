@@ -105,6 +105,49 @@ it('previews and cancels following sessions in bulk', async () => {
   page.unmount()
 })
 
+it('disables confirm while following preview is loading, and hides following option for started sessions', async () => {
+  vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
+  vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
+  let resolvePreview!: (value: { data: { dates: string[] } }) => void
+  const cancel = vi.fn().mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve }))
+  vi.stubGlobal('usePtSessions', () => ({
+    list: vi.fn().mockResolvedValue({
+      data: [
+        { id: 'future', sessionDate: '2030-02-01', startTime: '12:00', endTime: '13:00', status: 'BOOKED', memberName: '未來學員', coachName: '林教練' },
+        { id: 'started', sessionDate: '2020-01-01', startTime: '09:00', endTime: '10:00', status: 'BOOKED', memberName: '已開始學員', coachName: '林教練' },
+      ],
+      pagination: { totalPages: 1 }
+    }),
+    cancel
+  }))
+  vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+  const page = mount(Page, mountOptions)
+  await flushPromises()
+
+  const buttons = page.findAll('button').filter(b => b.text() === '取消預約')
+  expect(buttons).toHaveLength(2)
+
+  // Future session: confirm disabled while following preview is pending
+  await buttons[0]!.trigger('click')
+  await flushPromises()
+  const modal = () => page.get('[data-testid="cancel-modal"]')
+  await modal().findAll('input[type="radio"]')[1]!.setValue(true)
+  expect(modal().get('button.btn-danger').attributes('disabled')).toBeDefined()
+
+  resolvePreview({ data: { dates: ['2030-02-01', '2030-02-08'] } })
+  await flushPromises()
+  expect(modal().get('button.btn-danger').attributes('disabled')).toBeUndefined()
+  await modal().findAll('button').find(b => b.text() === '返回')!.trigger('click')
+
+  // Started session: only single-cancel radio is shown
+  await buttons[1]!.trigger('click')
+  await flushPromises()
+  expect(modal().findAll('input[type="radio"]')).toHaveLength(1)
+  expect(modal().text()).not.toContain('這堂與之後的同一時段')
+  page.unmount()
+})
+
 it('returns to the previous page after cancelling the last booking on a page', async () => {
   vi.stubGlobal('definePageMeta', vi.fn())
   vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
