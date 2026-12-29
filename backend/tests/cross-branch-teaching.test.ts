@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import { auditLogs, branches, classes, classSchedules, classSessions, coachAvailability, contractLogs, contracts, db, employeeBranches, employees,
-  memberBranches, notifications, ptSessions } from '../src/db/index.js';
+  memberBranches, members, notifications, ptSessions } from '../src/db/index.js';
 import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { markPtAttendance } from '../src/services/personal-training.js';
@@ -327,6 +327,18 @@ describe('Personal training across branches', () => {
       await tx.update(employeeBranches).set({ canTeach: false }).where(link);
     }, () => book());
     expect(response.status).toBe(400);
+    expect(await booked()).toEqual([]);
+  });
+
+  it('rechecks member branch access after a concurrent removal', async () => {
+    await save([afternoon]);
+    await forMember();
+    const response = await whileUncommitted(async tx => {
+      await tx.select().from(members).where(eq(members.id, memberId)).for('update');
+      await tx.delete(memberBranches).where(and(eq(memberBranches.memberId, memberId), eq(memberBranches.otherBranchId, other)));
+    }, () => book());
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'INVALID_COACH', error: '只能預約所屬分店的教練' });
     expect(await booked()).toEqual([]);
   });
 
