@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useCoachPt, type CoachWeeklyHours } from '~/composables/useCoachPt'
+import { useCoachPt, type CoachWeeklyHours, type TeachingBranch } from '~/composables/useCoachPt'
 
 definePageMeta({ middleware: 'auth' })
 const pt = useCoachPt()
@@ -9,6 +9,15 @@ const times = Array.from({ length: 49 }, (_, i) => String(Math.floor(i / 2)).pad
 const startTimes = times.slice(0, -1)
 const endTimes = times.slice(1)
 const weekly = ref<CoachWeeklyHours[]>([])
+const branches = ref<TeachingBranch[]>([])
+const canTeach = (id: string) => branches.value.some(branch => branch.id === id)
+const showBranches = computed(() => branches.value.length > 1 || weekly.value.some(hour => !canTeach(hour.branchId)))
+
+function addHours(dayOfWeek: number) {
+  const main = branches.value[0]
+  if (main) weekly.value.push({ dayOfWeek, startTime: '09:00', endTime: '10:00', branchId: main.id, branchName: main.name })
+}
+
 const weeklyByDay = computed(() => {
   const map = new Map<number, CoachWeeklyHours[]>()
   for (const hour of weekly.value) {
@@ -28,6 +37,7 @@ async function load() {
   message.value = ''
   try {
     const data = await pt.availability()
+    branches.value = data.branches
     weekly.value = data.weekly
     timeOff.value = data.timeOff
     ready.value = true
@@ -71,9 +81,13 @@ onMounted(load)
             <select v-model="hour.startTime" :aria-label="day + '開始時間'"><option v-for="t in startTimes" :key="t">{{ t }}</option></select>
             至
             <select v-model="hour.endTime" :aria-label="day + '結束時間'"><option v-for="t in endTimes" :key="t">{{ t }}</option></select>
+            <select v-if="showBranches" v-model="hour.branchId" class="branch" :aria-label="day + '分店'">
+              <option v-if="!canTeach(hour.branchId)" :value="hour.branchId" disabled>{{ hour.branchName }}（已不可授課）</option>
+              <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
+            </select>
             <button type="button" class="btn btn-secondary btn-small" @click="weekly.splice(weekly.indexOf(hour), 1)">移除</button>
           </div>
-          <button type="button" class="btn btn-secondary btn-small" @click="weekly.push({ dayOfWeek, startTime: '09:00', endTime: '10:00' })">新增時段</button>
+          <button type="button" class="btn btn-secondary btn-small" @click="addHours(dayOfWeek)">新增時段</button>
         </fieldset>
         <button class="btn btn-primary" :disabled="busy">儲存每週時段</button>
       </form>
@@ -102,6 +116,8 @@ onMounted(load)
   .pt-title { padding-top: 26px; }
   .pt-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
 }
+.pt-grid, .pt-grid > *, fieldset { min-width: 0; }
+.branch { flex: 1 1 9rem; min-width: 0; max-width: 100%; }
 fieldset { border: 0; margin: 16px 0; padding: 0; }
 legend { font-weight: 600; margin-bottom: 6px; }
 .hours-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }

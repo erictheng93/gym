@@ -81,6 +81,7 @@
               <span class="blk__t">{{ formatTime(session.scheduled_at) }}<small>{{ session.duration_minutes }} 分</small></span>
               <span class="blk__m">
                 <b>{{ session.class_name }}</b>
+                <span v-if="session.branch_name">{{ session.branch_name }}</span>
                 <span>{{ session.bookings.map(b => b.member_name).join('、') || '尚無學員' }}</span>
               </span>
               <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
@@ -88,7 +89,7 @@
             <details v-else :open="session.id === route.query.pt" class="card pt-detail">
               <summary class="blk" :class="getTone(session.status)">
                 <span class="blk__t">{{ session.startTime.slice(0, 5) }}<small>60 分</small></span>
-                <span class="blk__m"><b>教練課</b><span>{{ session.memberName }}</span></span>
+                <span class="blk__m"><b>教練課</b><span>{{ session.branchName }}</span><span>{{ session.memberName }}</span></span>
                 <span v-if="session.attendanceMethod === 'MANUAL'" class="badge">手動</span>
                 <span class="badge badge--dot">{{ getStatusText(session.status) }}</span>
               </summary>
