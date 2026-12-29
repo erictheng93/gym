@@ -1,4 +1,5 @@
 import { overpaidSalaries } from '../services/payroll-base.js';
+import { otherBranchError } from '../services/branch-memberships.js';
 import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
 import { HR_READ_ROLES, payrollScope, salaryLevelCap } from '../services/salary-visibility.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
@@ -8,8 +9,8 @@ import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, employees, branches, jobTitles, users, attendances } from '../db/index.js';
-import { eq, and, or, ilike, sql, desc, inArray, type SQL } from 'drizzle-orm';
+import { db, employees, employeeBranches, branches, jobTitles, users, attendances } from '../db/index.js';
+import { eq, ne, and, or, ilike, sql, desc, inArray, isNull, type SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -314,6 +315,76 @@ app.get('/', async (c) => {
     ...(paginated ? { meta: { total, page, limit, totalPages: Math.ceil(total / limit) }, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } } : {}),
   });
 });
+
+const employeeBranchParams = z.object({ id: z.uuid().toLowerCase() });
+const employeeBranchInput = z.object({
+  branches: z.array(z.object({ branchId: z.uuid().toLowerCase(), canTeach: z.boolean() })).max(100),
+});
+
+function employeeMainBranch(exec: Executor, tenantId: string, id: string, scope?: string[]) {
+  return exec.select({ id: branches.id, name: branches.name }).from(employees)
+    .innerJoin(branches, eq(branches.id, employees.branchId))
+    .where(and(eq(employees.id, id), eq(branches.tenantId, tenantId),
+      or(eq(employees.tenantId, tenantId), isNull(employees.tenantId)),
+      scope && inArray(employees.branchId, scope)));
+}
+
+function otherEmployeeBranches(exec: Executor, tenantId: string, employeeId: string, mainBranchId: string) {
+  return exec.select({ branchId: branches.id, name: branches.name, canTeach: employeeBranches.canTeach })
+    .from(employeeBranches).innerJoin(branches, eq(branches.id, employeeBranches.otherBranchId))
+    .where(and(eq(employeeBranches.employeeId, employeeId), eq(employeeBranches.tenantId, tenantId),
+      eq(branches.tenantId, tenantId), ne(branches.id, mainBranchId)))
+    .orderBy(branches.name, branches.id);
+}
+
+app.get('/:id/branches', requireRole('admin', 'manager'), zValidator('param', employeeBranchParams), async (c) => {
+  const tenantId = c.get('tenantId')!;
+  const { id } = c.req.valid('param');
+  const [mainBranch] = await employeeMainBranch(db, tenantId, id, await getStaffBranchIds(c));
+  if (!mainBranch) return c.json({ success: false, error: '員工不存在' }, 404);
+  const others = await otherEmployeeBranches(db, tenantId, id, mainBranch.id);
+  return c.json({ success: true, data: { mainBranch, branches: others } });
+});
+
+app.put('/:id/branches', requireRole('admin'), zValidator('param', employeeBranchParams),
+  zValidator('json', employeeBranchInput), async (c) => {
+    const tenantId = c.get('tenantId')!;
+    const { id } = c.req.valid('param');
+    const wanted = c.req.valid('json').branches;
+    return db.transaction(async tx => {
+      const [mainBranch] = await employeeMainBranch(tx, tenantId, id).for('update', { of: employees });
+      if (!mainBranch) return c.json({ success: false, error: '員工不存在' }, 404);
+
+      // Keep a hidden membership intact if a transfer made it the current main branch.
+      const current = await otherEmployeeBranches(tx, tenantId, id, mainBranch.id);
+      const existing = new Map(current.map(b => [b.branchId, b.canTeach]));
+      const branchIds = wanted.map(b => b.branchId);
+      const error = await otherBranchError(tx, {
+        tenantId, mainBranchId: mainBranch.id, wanted: branchIds, existing: [...existing.keys()],
+      });
+      if (error) return c.json({ success: false, error }, 400);
+
+      const owner = and(eq(employeeBranches.tenantId, tenantId), eq(employeeBranches.employeeId, id));
+      const removed = current.filter(b => !branchIds.includes(b.branchId)).map(b => b.branchId);
+      if (removed.length) {
+        await tx.delete(employeeBranches).where(and(owner, inArray(employeeBranches.otherBranchId, removed)));
+      }
+      const added = wanted.filter(b => !existing.has(b.branchId));
+      if (added.length) {
+        await tx.insert(employeeBranches).values(added.map(({ branchId, canTeach }) =>
+          ({ tenantId, employeeId: id, otherBranchId: branchId, canTeach })));
+      }
+      for (const canTeach of [true, false]) {
+        const changed = wanted.filter(b => b.canTeach === canTeach && existing.get(b.branchId) === !canTeach);
+        if (changed.length) {
+          await tx.update(employeeBranches).set({ canTeach })
+            .where(and(owner, inArray(employeeBranches.otherBranchId, changed.map(b => b.branchId))));
+        }
+      }
+      const others = await otherEmployeeBranches(tx, tenantId, id, mainBranch.id);
+      return c.json({ success: true, data: { mainBranch, branches: others } });
+    });
+  });
 
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
