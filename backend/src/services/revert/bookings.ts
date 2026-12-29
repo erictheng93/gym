@@ -221,7 +221,7 @@ const undoPtCancellation: RevertFlow = { async run(ctx) {
   if (session.status !== 'CANCELLED') blocked('教練課紀錄已變更');
   await assertUnchanged(of(ctx, id), 'pt_sessions');
   const result = await bookPtSession(ctx.tx, { tenantId: ctx.tenantId, coachId: session.coachId, memberId: session.memberId,
-    sessionDate: session.sessionDate, startTime: hhmm(session.startTime), contractId: session.contractId, bookedBy: session.bookedBy });
+    sessionDate: session.sessionDate, startTime: hhmm(session.startTime), branchId: session.branchId, contractId: session.contractId, bookedBy: session.bookedBy });
   if (!result.ok) blocked(result.error);
   inBranch(ctx, result.session.branchId);
   return { effects: [`重新預約 ${label}，沿用原合約`, '會通知相關的會員與教練'] };

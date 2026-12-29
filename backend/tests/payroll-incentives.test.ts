@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { db, auditLogs, classSessions, contracts, employees, jobTitles, leaveRequests, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
+import { db, auditLogs, branches, classSessions, contractLogs, contracts, employeeBranches, employees, jobTitles, leaveRequests, payments, promotionRecords, ptSessions, salaryRecords } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
+import { markPtAttendance } from '../src/services/personal-training.js';
 import { baseSalaryFor } from '../src/services/payroll-base.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, createAuthClient, getAuthToken,
-  TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_SESSION_ID,
+  TEST_COUNT_PLAN_ID, TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_SESSION_ID,
   TEST_COACH_EMPLOYEE_ID, TEST_COACH_JOB_TITLE_ID, TEST_EMPLOYEE_ID, TEST_EMPLOYEE_B_ID } from './helpers.js';
 
 const senior = crypto.randomUUID();
@@ -36,6 +37,28 @@ async function generate(period: string, id = coach) {
   const [row] = await db.select().from(salaryRecords).where(and(eq(salaryRecords.employeeId, id), eq(salaryRecords.period, period)));
   return row;
 }
+
+it('counts a visiting coach’s group and PT once each and debits one PT credit', async () => {
+  const other = crypto.randomUUID();
+  await db.insert(branches).values({ id: other, tenantId: TEST_TENANT_ID, name: 'Other', code: 'OTHER' });
+  await db.insert(employeeBranches).values({ tenantId: TEST_TENANT_ID, employeeId: coach, otherBranchId: other, canTeach: true });
+  expect((await api.patch('/api/tenant/settings', {
+    system: { payrollSettings: { coachBonus: 300, groupBonus: 600 } },
+  })).status).toBe(200);
+  await db.update(contracts).set({ planId: TEST_COUNT_PLAN_ID, remainingCounts: 5 }).where(eq(contracts.id, TEST_CONTRACT_ID));
+  await db.update(classSessions).set({ branchId: other, sessionStatus: 'COMPLETED', currentCount: 1 })
+    .where(eq(classSessions.id, TEST_COACH_SESSION_ID));
+  const [pt] = await db.insert(ptSessions).values({ ...identity, branchId: other, coachId: coach, bookedBy: 'MEMBER',
+    sessionDate: localToday(), startTime: '13:00', endTime: '14:00' }).returning();
+  const mark = await db.transaction(tx => markPtAttendance(tx, pt!.id, {
+    coachId: coach, attended: true, now: new Date(pt!.sessionDate + 'T13:00:00+08:00'),
+  }));
+  expect(mark.ok).toBe(true);
+  const [contract] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+  expect(contract!.remainingCounts).toBe(4);
+  expect(await db.select().from(contractLogs).where(eq(contractLogs.contractId, TEST_CONTRACT_ID))).toMatchObject([{ branchId: other }]);
+  expect((await generate(month)).bonus).toBe('900.00');
+});
 
 it('pays only charged PT and completed groups, carries refund debt and keeps manual changes and approvals', async () => {
   const settings = { coachBonus: 300, seniorCoachBonus: 500, groupBonus: 600, commissionPercent: 2.5, commissionStartDate: first + '-01' };
