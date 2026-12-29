@@ -29,6 +29,11 @@ export const TestEnv = {
       email: env.TEST_ADMIN_EMAIL || 'admin@gym.com',
       password: env.TEST_ADMIN_PASSWORD || 'admin',
     },
+    /** Seeded front desk employee (EMP007) */
+    frontDesk: {
+      email: env.TEST_FRONTDESK_EMAIL || 'frontdesk@gym.com',
+      password: env.TEST_FRONTDESK_PASSWORD || 'staff123',
+    },
     /** Branch manager (role: manager) */
     manager: {
       email: env.TEST_MANAGER_EMAIL || 'manager.taipei@gym.com',

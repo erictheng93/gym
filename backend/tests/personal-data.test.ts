@@ -1,0 +1,105 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { eq, inArray } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { db, members } from '../src/db/index.js';
+import { assertPersonalDataKey, decryptField, encryptField } from '../src/services/personal-data.js';
+import { cleanupTestFixtures, createTestFixtures, TEST_BRANCH_ID, TEST_TENANT_ID } from './helpers.js';
+
+const value = 'A123456789';
+const context = 'members.id_number:' + randomUUID();
+const load = () => import('../src/services/personal-data.js');
+const ids = Array.from({ length: 5 }, () => randomUUID());
+beforeAll(async () => { await createTestFixtures(); });
+afterAll(async () => { await cleanupTestFixtures(); });
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+  await db.delete(members).where(inArray(members.id, ids));
+});
+
+it('uses a fresh IV, a 16-byte tag and unpadded base64url for each v1 envelope', () => {
+  const stored = encryptField(context, value);
+  expect(stored).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+  expect(Buffer.from(stored.slice(3), 'base64url')).toHaveLength(12 + 16 + value.length);
+  expect(stored).not.toContain(value);
+  expect(encryptField(context, value)).not.toBe(stored);
+  expect(decryptField(context, stored)).toBe(value);
+});
+
+it('rejects changes to the IV, tag, ciphertext, format, member or key without echoing data', async () => {
+  const stored = encryptField(context, value);
+  const key = randomBytes(32).toString('hex');
+  vi.stubEnv('PERSONAL_DATA_KEY', key);
+  vi.resetModules();
+  const other = await load();
+  const invalid = [value, 'v2' + stored.slice(2), stored + '=', 'v1.AA'];
+  for (const offset of [0, 12, 28]) {
+    const bytes = Buffer.from(stored.slice(3), 'base64url');
+    bytes[offset] = bytes[offset]! ^ 1;
+    invalid.push('v1.' + bytes.toString('base64url'));
+  }
+  for (const bad of invalid) expect(() => decryptField(context, bad)).toThrow(/^Cannot decrypt personal data$/);
+  expect(() => decryptField(context + '1', stored)).toThrow(/^Cannot decrypt personal data$/);
+  expect(() => other.decryptField(context, stored)).toThrow(/^Cannot decrypt personal data$/);
+});
+
+it('requires a distinct 32-byte production key before loading the module', async () => {
+  vi.stubEnv('NODE_ENV', 'production');
+  for (const bad of [undefined, '', 'abc', 'g'.repeat(64), '0'.repeat(64), 'change-me-in-production', 'a'.repeat(65)]) {
+    vi.stubEnv('PERSONAL_DATA_KEY', bad);
+    vi.resetModules();
+    await expect(load()).rejects.toThrow('PERSONAL_DATA_KEY');
+  }
+  const key = randomBytes(32).toString('hex');
+  vi.stubEnv('PERSONAL_DATA_KEY', key);
+  for (const name of ['JWT_SECRET', 'MEMBER_JWT_SECRET', 'COACH_JWT_SECRET', 'CHECKIN_QR_SECRET', 'SESSION_SECRET']) {
+    vi.stubEnv(name, key.toUpperCase());
+    vi.resetModules();
+    await expect(load()).rejects.toThrow('PERSONAL_DATA_KEY');
+    vi.stubEnv(name, undefined);
+  }
+  vi.resetModules();
+  await expect(load()).resolves.toBeDefined();
+});
+
+const row = (id: string, idNumber: string) => ({
+  id, idNumber, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, fullName: 'Test',
+  memberCode: id.slice(0, 18), phone: '', joinDate: '2026-01-01',
+});
+
+it('rejects a plaintext ID at the database boundary', async () => {
+  await expect(db.insert(members).values(row(ids[0]!, value))).rejects.toMatchObject({
+    cause: { constraint_name: 'members_id_number_encrypted' },
+  });
+});
+
+it('permits an empty database and a damaged row but rejects a mismatched restore key', async () => {
+  await assertPersonalDataKey();
+  await db.insert(members).values(ids.map(id => row(id, encryptField('members.id_number:' + id, value))));
+  await assertPersonalDataKey();
+  await db.update(members).set({ idNumber: encryptField(context, value) }).where(eq(members.id, ids[0]!));
+  await assertPersonalDataKey();
+  vi.stubEnv('PERSONAL_DATA_KEY', randomBytes(32).toString('hex'));
+  vi.resetModules();
+  await expect((await load()).assertPersonalDataKey()).rejects.toThrow('PERSONAL_DATA_KEY');
+});
+
+it('refuses to listen in production when existing IDs use a different key', async () => {
+  const id = ids[0]!;
+  await db.insert(members).values(row(id, encryptField('members.id_number:' + id, value)));
+  const serve = vi.fn();
+  vi.doMock('@hono/node-server', () => ({ serve }));
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('ENABLE_CRON', 'false');
+  vi.stubEnv('MEMBER_APP_URL', 'https://members.example.test');
+  for (const name of ['PERSONAL_DATA_KEY', 'MEMBER_JWT_SECRET', 'COACH_JWT_SECRET', 'CHECKIN_QR_SECRET']) {
+    vi.stubEnv(name, randomBytes(32).toString('hex'));
+  }
+  try {
+    vi.resetModules();
+    await expect(import('../src/app.js')).rejects.toThrow('PERSONAL_DATA_KEY');
+    expect(serve).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock('@hono/node-server');
+  }
+});

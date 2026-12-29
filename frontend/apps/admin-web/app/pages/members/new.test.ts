@@ -3,6 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, watch, onMounted } from 'vue'
 import MembersNew from './new.vue'
 import FormField from '../../../../../packages/ui/components/form/FormField.vue'
+import FormTextarea from '../../../../../packages/ui/components/form/FormTextarea.vue'
 import FormInput from '../../../../../packages/ui/components/form/FormInput.vue'
 import FormRadioGroup from '../../../../../packages/ui/components/form/FormRadioGroup.vue'
 import FormDatePicker from '../../../../../packages/ui/components/form/FormDatePicker.vue'
@@ -41,7 +42,7 @@ vi.stubGlobal('useToast', () => toast)
 async function mountPage() {
   const wrapper = mount(MembersNew, {
     global: {
-      components: { FormField, FormInput, FormRadioGroup, FormDatePicker, FormSelect, FormTagInput }
+      components: { FormField, FormInput, FormTextarea, FormRadioGroup, FormDatePicker, FormSelect, FormTagInput }
     }
   })
   await flushPromises()
@@ -99,12 +100,15 @@ describe('members/new.vue', () => {
       gender: 'FEMALE',
       birthday: '1990-05-01',
       height: 168,
+      address: null,
+      notes: null,
       branchId: BRANCH_2,
       emergencyContact: '王媽媽',
       emergencyPhone: null,
       tags: [],
       joinDate: '2024-11-15'
     })
+    expect(mockCreateMember.mock.calls[0]![0]).not.toHaveProperty('idNumber')
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.MEMBER_CREATED)
     expect(mockPush).toHaveBeenCalledWith('/members')
   })
@@ -120,6 +124,21 @@ describe('members/new.vue', () => {
       birthday: null,
       emergencyContact: null,
       emergencyPhone: null
+    }))
+  })
+
+  it('sends optional ID, address and internal notes, but never a blank ID', async () => {
+    const page = await mountPage()
+    await fillRequired(page)
+    const id = page.get('input[aria-label="身分證號"]')
+    expect(id.attributes('autocomplete')).toBe('off')
+    await id.setValue('A123456789')
+    await page.get('input[aria-label="地址"]').setValue('測試路 3 號')
+    await page.get('textarea').setValue('僅供櫃檯')
+    expect(page.text()).toContain('僅供內部參考，會員與教練看不到')
+    await submit(page)
+    expect(mockCreateMember).toHaveBeenCalledWith(expect.objectContaining({
+      idNumber: 'A123456789', address: '測試路 3 號', notes: '僅供櫃檯'
     }))
   })
 

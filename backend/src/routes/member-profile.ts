@@ -101,7 +101,6 @@ const MEMBER_PROFILE_FULL_SELECT = {
   email: members.email,
   gender: members.gender,
   birthday: members.birthday,
-  idNumber: members.idNumber,
   address: members.address,
   emergencyContact: members.emergencyContact,
   emergencyPhone: members.emergencyPhone,

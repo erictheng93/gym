@@ -64,11 +64,9 @@ const COACH_STUDENT_DETAIL_SELECT = {
   status: members.status,
   avatar: members.avatar,
   joinDate: members.joinDate,
-  address: members.address,
   emergencyContact: members.emergencyContact,
   emergencyPhone: members.emergencyPhone,
   height: members.height,
-  notes: members.notes,
   role: coachMemberAssignments.role,
   assignedAt: coachMemberAssignments.assignedAt,
 };
@@ -422,11 +420,9 @@ app.get('/:id', async (c) => {
       status: member.status,
       avatar: member.avatar,
       join_date: member.joinDate,
-      address: member.address,
       emergency_contact: member.emergencyContact,
       emergency_phone: member.emergencyPhone,
       height: member.height,
-      member_notes: member.notes,
       role: member.role,
       assigned_at: member.assignedAt,
       contracts: contractsData.map(c => ({

@@ -4,12 +4,6 @@ import { createStaffBookingSession } from '../../backend/tests/e2e-staff-booking
 import { goto, login, TEST_USERS } from './fixtures/auth'
 import { apiData } from './fixtures/api'
 
-// The seed gives the front desk employee (EMP007) her own login (decision 62)
-const frontDesk = {
-  email: process.env.TEST_FRONTDESK_EMAIL || 'frontdesk@gym.com',
-  password: process.env.TEST_FRONTDESK_PASSWORD || 'staff123',
-}
-
 function posted(page: Page, path: string | RegExp) {
   return page.waitForResponse(response => {
     const pathname = new URL(response.url()).pathname
@@ -22,7 +16,7 @@ test('front desk signs and activates a new member contract, collects payment, an
   if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL to the seeded E2E database')
   const homeRequests: string[] = []
   page.on('request', request => homeRequests.push(new URL(request.url()).pathname))
-  await login(page, frontDesk)
+  await login(page, TEST_USERS.frontDesk)
   await expect(page.locator('.feed-row').first()).toBeVisible()
   await expect(page.locator('.hero-revenue')).toHaveCount(0)
   expect(homeRequests).not.toContain('/api/dashboard/overview')

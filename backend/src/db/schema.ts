@@ -218,7 +218,7 @@ export const members = pgTable('members', {
   email: varchar('email', { length: 255 }),
   gender: varchar('gender', { length: 10 }).$type<typeof GENDER[number]>(),
   birthday: date('birthday'),
-  idNumber: varchar('id_number', { length: 20 }),
+  idNumber: text('id_number'),
   address: text('address'),
   emergencyContact: varchar('emergency_contact', { length: 100 }),
   emergencyPhone: varchar('emergency_phone', { length: 50 }),
@@ -237,6 +237,7 @@ export const members = pgTable('members', {
 }, (table) => [
   index('idx_members_fullname_trgm').using('gin', table.fullName.op('gin_trgm_ops')),
   index('idx_members_membercode_trgm').using('gin', table.memberCode.op('gin_trgm_ops')),
+  check('members_id_number_encrypted', sql`${table.idNumber} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
   check('members_phone_valid_tw_mobile', sql`${table.normalizedPhone} !~ '^([+]|00)?8860?9'`),
   uniqueIndex('members_tenant_normalized_phone_uidx').on(table.tenantId, table.normalizedPhone),
   index('idx_members_phone_trgm').using('gin', table.phone.op('gin_trgm_ops')),

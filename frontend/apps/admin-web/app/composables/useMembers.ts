@@ -47,6 +47,7 @@ export interface MemberInput {
   salesPersonId?: string | null
   gender?: MemberGender | null
   birthday?: string | null
+  idNumber?: string | null
   address?: string | null
   emergencyContact?: string | null
   emergencyPhone?: string | null
@@ -73,6 +74,7 @@ export interface MemberListFilters {
   search?: string
   branchId?: string
   status?: MemberStatus | ''
+  missingPhone?: '1'
 }
 
 type ListResponse = { data?: ApiMember[]; pagination?: { total?: number } }

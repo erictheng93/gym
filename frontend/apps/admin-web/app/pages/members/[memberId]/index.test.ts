@@ -53,6 +53,19 @@ describe('members/[memberId]/index.vue coach card', () => {
     membersApi.fetchMemberInstructors.mockResolvedValue([{ id: COACH_A, fullName: '林教練' }, { id: COACH_B, fullName: '陳教練' }])
   })
 
+  it.each(['****6789', 'A123456789'])('displays the ID as supplied, address and multiline notes (%s)', async idNumber => {
+    membersApi.getMember.mockResolvedValueOnce({ id: MEMBER_ID, fullName: '測試會員', status: 'ACTIVE',
+      idNumber, address: '測試路 3 號', notes: '第一行\n第二行' })
+    const page = await mountPage()
+    expect(page.text()).toContain(idNumber)
+    expect(page.text()).toContain('測試路 3 號')
+    expect(page.get('.member-notes').text()).toContain('第一行\n第二行')
+  })
+
+  it('omits the notes section when empty', async () => {
+    expect((await mountPage()).find('.member-notes').exists()).toBe(false)
+  })
+
   it('shows memberships to staff who can view the member', async () => {
     membersApi.getMemberBranches.mockResolvedValueOnce({ mainBranch: { name: '甲店' }, branches: [{ name: '乙店' }] })
     const page = await mountPage()

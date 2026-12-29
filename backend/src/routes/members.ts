@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { recordExport } from '../services/audit-context.js';
+import { idNumberSchema, maskIdNumber } from '../services/member-id-number.js';
+import { decryptField, encryptField } from '../services/personal-data.js';
 import { instructorsAt, memberBranchIds, otherBranchError } from '../services/branch-memberships.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { cancelFutureGroupBookings, lockGroupBookingSessions } from '../services/booking.js';
@@ -46,6 +49,17 @@ const MEMBER_RETURNING = {
   updatedAt: members.updatedAt,
   tenantId: members.tenantId,
 };
+
+function memberResponse<T extends { id: string; idNumber: string | null }>(member: T, role?: string) {
+  if (member.idNumber === null) return member;
+  try {
+    const value = decryptField('members.id_number:' + member.id, member.idNumber);
+    return { ...member, idNumber: role === 'admin' || role === 'manager' ? value : maskIdNumber(value) };
+  } catch {
+    console.warn('[Members] Cannot decrypt ID number', member.id);
+    return { ...member, idNumber: '****' };
+  }
+}
 
 const MEMBER_CONTRACT_SELECT = {
   id: contracts.id,
@@ -110,7 +124,9 @@ const MEMBER_CONTRACT_WITH_PLAN_SELECT = {
 app.use('*', requireAuth);
 app.use('*', requireTenant, requireNonCoachStaff);
 
+const memberParams = z.object({ id: z.uuid().toLowerCase() });
 const createMemberSchema = z.object({
+  idNumber: idNumberSchema,
   fullName: z.string().trim().min(2, '姓名至少 2 個字元').max(100, '姓名最多 100 個字元'),
   phone: contactPhoneSchema.or(z.literal('')).nullable().optional(),
   email: z.string().email().optional().nullable(),
@@ -138,17 +154,21 @@ const querySchema = z.object({
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),
   search: z.string().optional(),
+  missingPhone: z.literal('1').optional(),
   branchId: z.string().uuid().optional(),
   status: z.enum(MEMBER_STATUS).optional(),
   sortBy: z.enum(['fullName', 'memberCode', 'joinDate', 'dateCreated']).default('dateCreated'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 
-function memberFilter(branchIds: string[], branchId?: string, status?: string, search?: string) {
+function memberFilter(tenantId: string, branchIds: string[], branchId?: string, status?: string, search?: string, missingPhone?: '1') {
   const pattern = `%${search}%`;
   const phone = search ? normalizeMemberPhone(search) : '';
   return and(
+    eq(members.tenantId, tenantId),
     branchId ? eq(members.branchId, branchId) : inArray(members.branchId, branchIds),
+    // Older imports may contain punctuation that phone normalization preserves, e.g. '+./'.
+    missingPhone ? or(isNull(members.normalizedPhone), sql`${members.normalizedPhone} ~ '^[[:punct:]]+$'`) : undefined,
     status ? eq(members.status, status.toUpperCase() as typeof MEMBER_STATUS[number]) : undefined,
     search ? or(ilike(members.fullName, pattern), ilike(members.memberCode, pattern),
       ilike(members.phone, pattern), /^\+?\d+$/.test(phone) ? ilike(normalizedPhoneColumn, `%${phone}%`) : undefined,
@@ -157,7 +177,7 @@ function memberFilter(branchIds: string[], branchId?: string, status?: string, s
 }
 
 app.get('/', zValidator('query', querySchema), async (c) => {
-  const { page, limit, search, branchId, status, sortBy, sortOrder } = c.req.valid('query');
+  const { page, limit, search, branchId, status, missingPhone, sortBy, sortOrder } = c.req.valid('query');
   const offset = (page - 1) * limit;
 
   const branchIds = await getStaffBranchIds(c);
@@ -170,7 +190,7 @@ app.get('/', zValidator('query', querySchema), async (c) => {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit, totalPages: 0 } });
   }
 
-  const baseCondition = memberFilter(branchIds, branchId, status, search);
+  const baseCondition = memberFilter(c.get('tenantId')!, branchIds, branchId, status, search, missingPhone);
 
   const sortColumn = {
     fullName: members.fullName,
@@ -199,7 +219,9 @@ app.get('/', zValidator('query', querySchema), async (c) => {
 
   return c.json({
     success: true,
-    data: c.get('user')?.role === 'marketing' ? result.map(({ id, memberCode, branchId, status, joinDate }) => ({ id, memberCode, branchId, status, joinDate })) : result,
+    data: c.get('user')?.role === 'marketing'
+      ? result.map(({ id, memberCode, branchId, status, joinDate }) => ({ id, memberCode, branchId, status, joinDate }))
+      : result.map(member => memberResponse(member)),
     pagination: {
       total,
       page,
@@ -213,7 +235,8 @@ app.get('/', zValidator('query', querySchema), async (c) => {
 // GET /api/members/export - Export Members List
 // -----------------------------------------------------------------------------
 
-app.get('/export', requireRole('admin', 'manager'), async (c) => {
+app.get('/export', requireRole('admin', 'manager'), zValidator('query', querySchema.pick({ missingPhone: true })), async (c) => {
+  const { missingPhone } = c.req.valid('query');
   const ids = exportIds.safeParse(c.req.query('ids'));
   if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
   const { branchId, status, search, format = 'csv' } = c.req.query();
@@ -222,7 +245,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
   const branchIds = tenantBranches.map(b => b.id);
   const branchMap = new Map(tenantBranches.map(b => [b.id, b.name]));
 
-  const auditExport = (count: number) => recordExport(c, 'members', { branchId, status, search, ids: ids.data }, count, branchIds);
+  const auditExport = (count: number) => recordExport(c, 'members', { branchId, status, search, missingPhone, ids: ids.data }, count, branchIds);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId.toLowerCase()))) {
     const result = generateCsv(membersColumns, []);
@@ -235,7 +258,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     });
   }
 
-  const baseCondition = and(memberFilter(branchIds, branchId, status, search),
+  const baseCondition = and(memberFilter(c.get('tenantId')!, branchIds, branchId, status, search, missingPhone),
     ids.data ? inArray(members.id, ids.data) : undefined);
 
   const result = await db
@@ -301,7 +324,7 @@ app.get('/:id', async (c) => {
     db
       .select(MEMBER_RETURNING)
       .from(members)
-      .where(eq(members.id, id))
+      .where(and(eq(members.id, id), eq(members.tenantId, c.get('tenantId')!)))
       .limit(1),
     db
       .select(MEMBER_CONTRACT_SELECT)
@@ -317,7 +340,7 @@ app.get('/:id', async (c) => {
   return c.json({
     success: true,
     data: {
-      ...member,
+      ...memberResponse(member, c.get('user')?.role),
       contracts: memberContracts,
     },
   });
@@ -339,24 +362,27 @@ app.post('/', zValidator('json', createMemberSchema), async (c) => {
     return c.json(INVALID_SALES_PERSON, 400);
   }
 
+  const id = randomUUID();
+  if (data.idNumber) data.idNumber = encryptField('members.id_number:' + id, data.idNumber);
   try {
     const [newMember] = await db.transaction(async tx => {
       if (data.phone) await claimMemberPhone(tx, tenantId, data.phone);
       return tx.insert(members).values({
-        ...data, status: data.status ?? NEW_MEMBER_STATUS, phone: data.phone ?? '', memberCode: await nextMemberCode(tx), joinDate: data.joinDate || localToday(), tenantId,
+        ...data, id, status: data.status ?? NEW_MEMBER_STATUS, phone: data.phone ?? '', memberCode: await nextMemberCode(tx), joinDate: data.joinDate || localToday(), tenantId,
       }).returning(MEMBER_RETURNING);
     });
-    return c.json({ success: true, data: newMember }, 201);
+    return c.json({ success: true, data: memberResponse(newMember!, c.get('user')?.role) }, 201);
   } catch (error) {
     if (isPhoneTakenError(error)) return c.json({ success: false, error: '此電話已由其他會員使用' }, 409);
     throw error;
   }
 });
 
-app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
-  const id = c.req.param('id');
+app.patch('/:id', zValidator('param', memberParams), zValidator('json', updateMemberSchema), async (c) => {
+  const { id } = c.req.valid('param');
   const tenantId = c.get('tenantId')!;
   const data = c.req.valid('json');
+  if (data.idNumber) data.idNumber = encryptField('members.id_number:' + id, data.idNumber);
 
   const branchIds = await getStaffBranchIds(c);
   if (branchIds.length === 0) {
@@ -427,7 +453,7 @@ app.patch('/:id', zValidator('json', updateMemberSchema), async (c) => {
   }
 
   if (data.status !== undefined) await invalidateAuthChecks();
-  return c.json({ success: true, data: updatedMember });
+  return c.json({ success: true, data: memberResponse(updatedMember, c.get('user')?.role) });
 });
 
 // Suspends the member; front-desk and coach roles may not
@@ -516,7 +542,6 @@ async function memberInScope(c: Parameters<typeof getStaffBranchIds>[0], id: str
   return Boolean(member);
 }
 
-const memberBranchParams = z.object({ id: z.uuid().toLowerCase() });
 const memberBranchInput = z.object({ branchIds: z.array(z.uuid().toLowerCase()).max(100) });
 
 async function memberBranchData(exec: typeof db | DbTransaction, tenantId: string, memberId: string, mainId: string) {
@@ -531,7 +556,7 @@ async function memberBranchData(exec: typeof db | DbTransaction, tenantId: strin
   return { mainBranch, branches: others };
 }
 
-app.get('/:id/branches', zValidator('param', memberBranchParams), async (c) => {
+app.get('/:id/branches', zValidator('param', memberParams), async (c) => {
   const { id } = c.req.valid('param');
   const condition = await scopedMemberCondition(c, id);
   const [member] = condition ? await db.select({ branchId: members.branchId }).from(members).where(condition) : [];
@@ -540,7 +565,7 @@ app.get('/:id/branches', zValidator('param', memberBranchParams), async (c) => {
   return c.json({ success: true, data });
 });
 
-app.put('/:id/branches', requireRole('admin'), zValidator('param', memberBranchParams),
+app.put('/:id/branches', requireRole('admin'), zValidator('param', memberParams),
   zValidator('json', memberBranchInput), async (c) => {
     const tenantId = c.get('tenantId')!;
     const { id } = c.req.valid('param');
@@ -569,7 +594,7 @@ app.put('/:id/branches', requireRole('admin'), zValidator('param', memberBranchP
     });
   });
 
-app.get('/:id/instructors', zValidator('param', memberBranchParams), async c => {
+app.get('/:id/instructors', zValidator('param', memberParams), async c => {
   const { id } = c.req.valid('param');
   if (!await memberInScope(c, id)) return c.json({ success: false, error: '會員不存在' }, 404);
   const tenantId = c.get('tenantId')!;

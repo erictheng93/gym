@@ -32,13 +32,14 @@ const base: ApiMember = {
 }
 const rows: ApiMember[] = [base, { ...base, id: 'm-2', memberCode: 'M000002', fullName: '李小華' }]
 
+const totalCount = ref(2)
 const memberRows = ref(rows)
 const mockFetchMembers = vi.fn()
 const mockUpdateMembersStatus = vi.fn()
 const mockDeleteMember = vi.fn()
 vi.stubGlobal('useMembers', () => ({
   members: memberRows,
-  totalCount: ref(2),
+  totalCount,
   isLoading: ref(false),
   fetchMembers: mockFetchMembers,
   updateMembersStatus: mockUpdateMembersStatus,
@@ -85,9 +86,43 @@ describe('members/index.vue batch actions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     actor.value = { role: 'manager' }
+    totalCount.value = 2
     memberRows.value = rows
     mockFetchMembers.mockResolvedValue(undefined)
     mockConfirm.mockResolvedValue(true)
+  })
+
+  it('combines missing phone with the other filters, resets pagination and selection, and exports the same scope', async () => {
+    totalCount.value = 100
+    const page = await mountPage()
+    const button = (name: string) => page.findAll('button').find(b => b.text() === name)!
+    await page.get('select.filter-select').setValue('branch-1')
+    await page.get('input[aria-label="搜尋會員"]').setValue('小明')
+    await button('有效').trigger('click')
+    await button('下一頁').trigger('click')
+    expect(mockFetchMembers).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+    await selectBoth(page)
+    expect(page.find('.batch-bar').exists()).toBe(true)
+    const missing = button('缺電話')
+    expect(missing.attributes('aria-pressed')).toBe('false')
+    await missing.trigger('click')
+    expect(page.find('.batch-bar').exists()).toBe(false)
+    expect(missing.attributes('aria-pressed')).toBe('true')
+    const filters = { search: '小明', branchId: 'branch-1', status: 'ACTIVE', missingPhone: '1' }
+    expect(mockFetchMembers).toHaveBeenLastCalledWith(expect.objectContaining({ ...filters, page: 1 }))
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }))
+    try {
+      await button('匯出全部篩選結果').trigger('click')
+      const url = new URL(String(request.mock.calls[0]![0]), 'http://localhost')
+      expect(url.pathname).toBe('/api/members/export')
+      expect(Object.fromEntries(url.searchParams)).toEqual(filters)
+    } finally {
+      request.mockRestore()
+    }
+    await missing.trigger('click')
+    expect(missing.attributes('aria-pressed')).toBe('false')
+    expect(mockFetchMembers.mock.calls.at(-1)![0].missingPhone).toBeUndefined()
+    page.unmount()
   })
 
   it('clears checked members when the branch changes on page one', async () => {

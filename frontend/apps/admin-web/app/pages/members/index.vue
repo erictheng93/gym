@@ -60,6 +60,7 @@ const { confirm } = useConfirm()
 // Filter state
 const search = ref('')
 const selectedBranch = ref('')
+const missingPhone = ref(false)
 const selectedStatus = ref<MemberStatus | ''>('')
 const currentPage = ref(1)
 const pageSize = PAGINATION.DEFAULT_PAGE_SIZE
@@ -86,7 +87,8 @@ const loadMembers = async () => {
     limit: pageSize,
     search: search.value || undefined,
     branchId: selectedBranch.value || undefined,
-    status: selectedStatus.value || undefined
+    status: selectedStatus.value || undefined,
+    missingPhone: missingPhone.value ? '1' : undefined
   })
 }
 
@@ -101,7 +103,7 @@ const handleSearch = () => {
 }
 
 // Watch filters
-watch([selectedBranch, selectedStatus], () => {
+watch([selectedBranch, selectedStatus, missingPhone], () => {
   if (currentPage.value === 1) loadMembers()
   else currentPage.value = 1
 })
@@ -187,6 +189,7 @@ const handleExport = async (selected = false) => {
   try {
     await exportList(exportBaseUrl, 'members', {
       search: search.value, branchId: selectedBranch.value, status: selectedStatus.value,
+      missingPhone: missingPhone.value ? '1' : '',
       ids: selected ? selectedIds.value.join(',') : ''
     })
   } catch {
@@ -194,7 +197,7 @@ const handleExport = async (selected = false) => {
   }
 }
 
-watch([currentPage, search, selectedBranch, selectedStatus], () => {
+watch([currentPage, search, selectedBranch, selectedStatus, missingPhone], () => {
   selectedIds.value = []
 })
 
@@ -264,6 +267,9 @@ const getBranchName = (branchId: string | null | undefined) => {
           >
             {{ opt.label }}
           </button>
+        </div>
+        <div class="chips phone-filter" role="group" aria-label="聯絡資料篩選">
+          <button type="button" class="chip" :aria-pressed="missingPhone" @click="missingPhone = !missingPhone">缺電話</button>
         </div>
       </div>
 
@@ -484,11 +490,15 @@ const getBranchName = (branchId: string | null | undefined) => {
 <style scoped>
 .mono { font-variant-numeric: tabular-nums; }
 .grow { flex: 1; }
-.search-box { flex: 1; max-width: 420px; }
+.search-box { flex: 1 1 220px; max-width: 420px; }
+.table-toolbar { flex-wrap: wrap; }
+.table-card .btn, .table-toolbar .branch-select { min-height: 44px; }
 .branch-select { width: auto; height: 40px; border-radius: var(--radius-full); font-size: 14px; min-width: 132px; }
 .count { color: var(--color-text-secondary); white-space: nowrap; }
 .count b { color: var(--color-text-primary); font-size: 15px; }
-.toolbar-sub { padding: 0 20px 16px; }
+.toolbar-sub { display: flex; align-items: center; gap: var(--space-md); padding: 0 20px 16px; }
+.toolbar-sub .chip { min-height: 44px; }
+.phone-filter { flex: none; padding-left: var(--space-md); border-left: 1px solid var(--color-divider); }
 .batchbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 10px 12px 10px 16px; margin: 0 20px 8px; border-radius: var(--radius-full); background: var(--color-accent-light); }
 .batchbar b { color: var(--color-accent); }
 .grp { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -782,6 +792,31 @@ const getBranchName = (branchId: string | null | undefined) => {
 
 /* Responsive */
 @media (max-width: 768px) {
+  .table-toolbar .grow { display: none; }
+  .search-box { flex-basis: 100%; max-width: none; }
+  .branch-select { flex: 1; }
+  .toolbar-sub { flex-wrap: wrap; }
+  .toolbar-sub .chips { flex-wrap: wrap; }
+  .phone-filter { padding-left: 0; border-left: 0; }
+  .table, .table tbody { display: block; }
+  .table thead { position: absolute; clip-path: inset(50%); }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-xs) var(--space-sm);
+    padding: var(--space-md);
+    border-top: 1px solid var(--color-divider);
+  }
+  .table tbody td { width: auto; height: auto; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  .table .col-check { justify-self: center; }
+  .table td:nth-child(3), .table td:nth-child(4) { grid-column: 2 / -1; font-size: var(--fs-footnote); }
+  .table td:nth-child(3)::before { content: '電話'; margin-right: 1em; color: var(--color-text-secondary); }
+  .table td:nth-child(4)::before { content: '分店'; margin-right: 1em; color: var(--color-text-secondary); }
+  .table td:last-child { grid-area: 1 / 3; }
+  .cbx { position: relative; }
+  .cbx::before { content: ''; position: absolute; inset: -11px; }
+  .table-footer { flex-wrap: wrap; justify-content: center; gap: var(--space-sm); }
   .hide-mobile {
     display: none;
   }

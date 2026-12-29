@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getTableName, is, Table } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, expect, it } from 'vitest';
+import { encryptField } from '../src/services/personal-data.js';
 import { connectionString } from '../src/db/index.js';
 import * as schema from '../src/db/schema.js';
 import { AUDITED_TABLES, UNAUDITED_TABLES } from '../src/db/audit-tables.js';
@@ -25,10 +26,10 @@ it('records direct changes, skips noise and preserves history after branch delet
   await sql.begin(async tx => {
     await tx`insert into branches(id,name,code) values (${branch},'audit','audit')`;
     await tx`insert into members(id,member_code,full_name,phone,branch_id,tenant_id,join_date,id_number)
-      values (${id},${id.slice(0,18)},'A','0912345678',${branch},${tenant},current_date,'A123456789')`;
+      values (${id},${id.slice(0,18)},'A','0912345678',${branch},${tenant},current_date,${encryptField('members.id_number:' + id, 'A123456789')})`;
     await tx`update members set updated_at=clock_timestamp() where id=${id}`;
     expect(await tx`select id from audit_logs where resource_id=${id} and action='update'`).toHaveLength(0);
-    await tx`update members set full_name='B', id_number='B123456789' where id=${id}`;
+    await tx`update members set full_name='B', id_number=${encryptField('members.id_number:' + id, 'B123456789')} where id=${id}`;
     await tx`delete from members where id=${id}`;
     await tx`delete from branches where id=${branch}`;
   });

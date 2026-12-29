@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { generateCsv, type ExportColumn } from '../src/services/export.js';
 import { generateOtp } from '../src/services/otp.js';
@@ -7,6 +8,7 @@ it('requires MEMBER_APP_URL before the production API listens', async () => {
   vi.doMock('@hono/node-server', () => ({ serve }));
   vi.stubEnv('NODE_ENV', 'production');
   vi.stubEnv('ENABLE_CRON', 'false');
+  vi.stubEnv('PERSONAL_DATA_KEY', randomBytes(32).toString('hex'));
   vi.stubEnv('MEMBER_JWT_SECRET', 'm'.repeat(40));
   vi.stubEnv('COACH_JWT_SECRET', 'c'.repeat(40));
   vi.stubEnv('CHECKIN_QR_SECRET', 'q'.repeat(40));

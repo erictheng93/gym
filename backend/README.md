@@ -213,6 +213,7 @@ See `.env.example` for all available options. Key variables:
 | `MEMBER_JWT_SECRET` | Member app JWT secret |
 | `COACH_JWT_SECRET` | Coach app JWT secret |
 | `CHECKIN_QR_SECRET` | Signing key for the member check-in QR (distinct from the JWT secrets) |
+| `PERSONAL_DATA_KEY` | Required in production for member ID encryption. Generate once with `openssl rand -hex 32`. Keep in a password manager separate from backups. Restores need the original key. |
 | `SMTP_*` | SMTP configuration (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`, `SMTP_FROM`) |
 | `VAPID_*` | Web push notification keys |
 | `LINE_CHANNEL_ID` / `LINE_CHANNEL_SECRET` | LINE Login keys |

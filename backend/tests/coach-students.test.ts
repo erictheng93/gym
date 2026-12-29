@@ -222,6 +222,21 @@ describe('Coach Students API', () => {
   // ===========================================================================
 
   describe('GET /api/coach/students/:id', () => {
+    it('keeps emergency contacts but excludes the home address and internal member notes', async () => {
+      const contact = { emergencyContact: 'Emergency', emergencyPhone: '0900000001' };
+      await db.update(members).set({ ...contact, address: 'Private address', notes: 'Private desk note' })
+        .where(eq(members.id, TEST_MEMBER_ID));
+      const response = await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`);
+      expect(response.status).toBe(200);
+      const body = await response.text();
+      expect(body).not.toContain('Private address');
+      expect(body).not.toContain('Private desk note');
+      const { data } = JSON.parse(body);
+      expect(data).not.toHaveProperty('address');
+      expect(data).not.toHaveProperty('member_notes');
+      expect(data).toMatchObject({ emergency_contact: contact.emergencyContact, emergency_phone: contact.emergencyPhone });
+    });
+
     it('returns student details for an assigned member', async () => {
       const response = await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`);
 
