@@ -26,6 +26,7 @@ This document provides step-by-step procedures for deploying Gym Nexus to produc
 - [ ] Backend builds successfully (`cd backend && bun run build`)
 
 ### Database
+- [ ] Before deploying the coach login change, run the [login impact query before migration 0047](#upgrading-from-an-older-version-in-order) on production. Hold deployment until the query succeeds and each affected gym confirms how to handle its accounts.
 - [ ] Database migrations reviewed and tested locally
 - [ ] Production database backup taken (within last hour)
 - [ ] Migration rollback scripts prepared (if applicable)
