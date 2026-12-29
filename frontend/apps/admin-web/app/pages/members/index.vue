@@ -490,7 +490,9 @@ const getBranchName = (branchId: string | null | undefined) => {
 <style scoped>
 .mono { font-variant-numeric: tabular-nums; }
 .grow { flex: 1; }
-.search-box { flex: 1; max-width: 420px; }
+.search-box { flex: 1 1 220px; max-width: 420px; }
+.table-toolbar { flex-wrap: wrap; }
+.table-card .btn, .table-toolbar .branch-select { min-height: 44px; }
 .branch-select { width: auto; height: 40px; border-radius: var(--radius-full); font-size: 14px; min-width: 132px; }
 .count { color: var(--color-text-secondary); white-space: nowrap; }
 .count b { color: var(--color-text-primary); font-size: 15px; }
@@ -790,6 +792,31 @@ const getBranchName = (branchId: string | null | undefined) => {
 
 /* Responsive */
 @media (max-width: 768px) {
+  .table-toolbar .grow { display: none; }
+  .search-box { flex-basis: 100%; max-width: none; }
+  .branch-select { flex: 1; }
+  .toolbar-sub { flex-wrap: wrap; }
+  .toolbar-sub .chips { flex-wrap: wrap; }
+  .phone-filter { padding-left: 0; border-left: 0; }
+  .table, .table tbody { display: block; }
+  .table thead { position: absolute; clip-path: inset(50%); }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-xs) var(--space-sm);
+    padding: var(--space-md);
+    border-top: 1px solid var(--color-divider);
+  }
+  .table tbody td { width: auto; height: auto; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  .table .col-check { justify-self: center; }
+  .table td:nth-child(3), .table td:nth-child(4) { grid-column: 2 / -1; font-size: var(--fs-footnote); }
+  .table td:nth-child(3)::before { content: '電話'; margin-right: 1em; color: var(--color-text-secondary); }
+  .table td:nth-child(4)::before { content: '分店'; margin-right: 1em; color: var(--color-text-secondary); }
+  .table td:last-child { grid-area: 1 / 3; }
+  .cbx { position: relative; }
+  .cbx::before { content: ''; position: absolute; inset: -11px; }
+  .table-footer { flex-wrap: wrap; justify-content: center; gap: var(--space-sm); }
   .hide-mobile {
     display: none;
   }
