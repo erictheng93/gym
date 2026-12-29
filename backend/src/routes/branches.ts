@@ -1,5 +1,5 @@
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
-import { archiveBranchError } from '../services/branch-memberships.js';
+import { archiveBranchError, lockBranchForUpdate } from '../services/branch-memberships.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -206,19 +206,20 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
 
   if (!(await getStaffBranchIds(c)).includes(id)) return c.json({ success: false, error: '分店不存在' }, 404);
 
-  // Archiving and retyping are admin-only, like DELETE; forms may resend the stored values.
-  if (!['super_admin', 'admin'].includes(c.get('user')!.role) && (data.status || data.type)) {
-    const [current] = await db.select({ status: branches.status, type: branches.type }).from(branches)
-      .where(and(eq(branches.id, id), eq(branches.tenantId, tenantId))).limit(1);
-    if (current && ((data.status && data.status !== current.status) || (data.type && data.type !== current.type))) {
-      return c.json({ success: false, error: '僅管理員可變更分店狀態或類型' }, 403);
-    }
-  }
-
   const result = await db.transaction(async tx => {
-    if (data.status === 'archived') {
-      const denied = await archiveBranchError(tx, tenantId, id);
-      if (denied) return denied;
+    // Forms resend status and type. Check for real changes against the locked row.
+    if (data.status || data.type) {
+      const current = await lockBranchForUpdate(tx, tenantId, id);
+      if (!current) return { status: 404 as const, error: '分店不存在' };
+      const statusChanged = data.status && data.status !== current.status;
+      const typeChanged = data.type && data.type !== current.type;
+      if ((statusChanged || typeChanged) && !['super_admin', 'admin'].includes(c.get('user')!.role)) {
+        return { status: 403 as const, error: '僅管理員可變更分店狀態或類型' };
+      }
+      if (statusChanged && data.status === 'archived') {
+        const denied = await archiveBranchError(tx, current);
+        if (denied) return denied;
+      }
     }
     const [updated] = await tx.update(branches).set({
       ...data,
@@ -240,7 +241,8 @@ app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
   const tenantId = c.get('tenantId')!;
 
   const denied = await db.transaction(async tx => {
-    const error = await archiveBranchError(tx, tenantId, id);
+    const current = await lockBranchForUpdate(tx, tenantId, id);
+    const error = await archiveBranchError(tx, current);
     if (error) return error;
     await tx.update(branches).set({ status: 'archived', updatedAt: new Date() })
       .where(and(eq(branches.id, id), eq(branches.tenantId, tenantId)));

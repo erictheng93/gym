@@ -366,6 +366,32 @@ describe('Branch archive and membership revert', () => {
     expect(await db.select().from(employeeBranches).where(eq(employeeBranches.employeeId, TEST_EMPLOYEE_ID))).toHaveLength(0);
   });
 
+  it('rechecks a resent archived status after waiting for a concurrent publish', async () => {
+    await db.update(branches).set({ status: 'archived' }).where(eq(branches.id, other));
+    await db.insert(employeeBranches).values(membership);
+    const response = await whileUncommitted(
+      tx => tx.update(branches).set({ status: 'published' }).where(eq(branches.id, other)),
+      () => archive('PATCH'),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe(branchError);
+    expect(await status()).toBe('published');
+  });
+
+  it('can revert a phone edit without re-archiving a branch that still has staff', async () => {
+    await db.update(branches).set({ status: 'archived', phone: null }).where(eq(branches.id, other));
+    await db.insert(employeeBranches).values(membership);
+    const marker = crypto.randomUUID();
+    const response = await authRequest(`/api/branches/${other}`, {
+      token, method: 'PATCH', headers: { 'User-Agent': marker },
+      body: JSON.stringify({ phone: '0223456781', status: 'archived' }),
+    });
+    expect(response.status).toBe(200);
+    expect((await revert(await operation(marker))).status).toBe(200);
+    const [stored] = await db.select().from(branches).where(eq(branches.id, other));
+    expect(stored).toMatchObject({ status: 'archived', phone: null });
+  });
+
   it('allows only admins to revert a mixed employee membership change as one operation', async () => {
     const [third] = await db.insert(branches).values({ tenantId: TEST_TENANT_ID, name: 'Third', code: 'THIRD' }).returning();
     const read = async () => (await (await authRequest(employeePath, { token })).json()).data;

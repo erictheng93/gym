@@ -203,6 +203,33 @@ describe('Branches API', () => {
   });
 
   describe('PATCH status / type', () => {
+    it.each([
+      ['BRANCH', '此分店仍有員工，請先轉移員工'],
+      ['HEADQUARTER', '無法刪除總店'],
+    ] as const)('allows editing an archived %s with employees, but blocks re-archiving', async (type, error) => {
+      const patch = (body: object) => authRequest(`/api/branches/${TEST_BRANCH_ID}`, {
+        method: 'PATCH', token: authToken, body: JSON.stringify(body),
+      });
+      const target = eq(branches.id, TEST_BRANCH_ID);
+      const [original] = await db.select({ type: branches.type, status: branches.status, phone: branches.phone })
+        .from(branches).where(target);
+      try {
+        await db.update(branches).set({ type, status: 'archived' }).where(target);
+        const edit = { phone: '0223456781', status: 'archived' };
+        const response = await patch(edit);
+        expect(response.status).toBe(200);
+        expect((await response.json()).data).toMatchObject(edit);
+
+        expect((await patch({ status: 'published' })).status).toBe(200);
+        const denied = await patch({ status: 'archived' });
+        expect(denied.status).toBe(400);
+        expect((await denied.json()).error).toBe(error);
+        expect((await db.select().from(branches).where(target))[0]).toMatchObject({ phone: edit.phone, status: 'published' });
+      } finally {
+        await db.update(branches).set(original!).where(target);
+      }
+    });
+
     it('lets only an admin change them, while a manager may resend unchanged values', async () => {
       const patch = (body: object) => authRequest(`/api/branches/${TEST_BRANCH_ID}`, {
         method: 'PATCH', token: authToken, body: JSON.stringify(body),
