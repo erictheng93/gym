@@ -1,5 +1,6 @@
 import { db, branches, branchNotificationConfig, smsLogs } from '../db/index.js';
 import { eq, and, asc, sql, gte, lte } from 'drizzle-orm';
+import { decryptField } from './personal-data.js';
 
 // =============================================================================
 // SMS SERVICE - Mitake (三竹簡訊) Integration
@@ -139,6 +140,7 @@ export function isSmsEnabled(): boolean {
 // -----------------------------------------------------------------------------
 
 const BRANCH_SMS_CONFIG_SELECT = {
+  branchId: branchNotificationConfig.branchId,
   mitakeUsername: branchNotificationConfig.mitakeUsername,
   mitakePassword: branchNotificationConfig.mitakePassword,
   mitakeApiUrl: branchNotificationConfig.mitakeApiUrl,
@@ -174,7 +176,7 @@ export async function getConfigForBranch(branchId?: string): Promise<SmsConfig> 
     if (row?.mitakeUsername && row?.mitakePassword) {
       return {
         username: row.mitakeUsername,
-        password: row.mitakePassword,
+        password: decryptField(`branch_notification_config.mitake_password:${row.branchId}`, row.mitakePassword),
         apiUrl: row.mitakeApiUrl || config.apiUrl,
         costPerSegment: row.smsCostPerMessage ? parseFloat(row.smsCostPerMessage) : config.costPerSegment,
       };

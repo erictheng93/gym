@@ -265,6 +265,10 @@ export function phoneLogIdentifier(phone: string) {
   return createHmac('sha256', JWT_SECRET).update('otp-log:' + phone).digest('hex');
 }
 
+export function otpCodeHash(identifier: string, code: string): string {
+  return createHmac('sha256', JWT_SECRET).update(`otp-code:${identifier}:${code}`).digest('hex');
+}
+
 // Backwards compatibility aliases
 export const generatePasswordResetToken = generateRecoveryToken;
 export const verifyPasswordResetToken = verifyRecoveryToken;

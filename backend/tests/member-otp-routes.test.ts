@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import app from '../src/app.js';
+import { otpCodeHash } from '../src/services/member-jwt.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import {
   createTestFixtures,
@@ -205,16 +206,33 @@ describe('Member OTP Routes', () => {
 
       const { db, otpTokens } = await import('../src/db/index.js');
       const { eq } = await import('drizzle-orm');
+      const devCode = (await dashed.json())._devCode as string;
       const tokens = await db.select({ code: otpTokens.code }).from(otpTokens)
         .where(eq(otpTokens.identifier, '0912345678'));
-      expect(tokens).toEqual([{ code: (await dashed.json())._devCode }]);
+      expect(tokens).toEqual([{ code: otpCodeHash('0912345678', devCode) }]);
+      expect(tokens[0].code).not.toBe(devCode);
+
+      const storedHashAsCode = await request('verify', '0912345678', tokens[0].code);
+      expect(storedHashAsCode.status).toBe(400);
 
       const wrong = await request('verify', '0912-345-678', '000000');
-      const verified = await request('verify', '0912345678', tokens[0].code);
+      const verified = await request('verify', '0912345678', devCode);
       expect(wrong.status).toBe(400);
       expect(verified.status).toBe(200);
       expect(Number(verified.headers.get('X-RateLimit-Remaining')))
         .toBe(Number(wrong.headers.get('X-RateLimit-Remaining')) - 1);
+    });
+
+    it('rejects a raw 6-digit OTP at the database boundary', async () => {
+      const { db, otpTokens } = await import('../src/db/index.js');
+      await expect(db.insert(otpTokens).values({
+        identifier: '0912345678',
+        identifierType: 'phone',
+        code: '123456',
+        expiresAt: new Date(Date.now() + 60_000),
+      })).rejects.toMatchObject({
+        cause: { constraint_name: 'otp_tokens_code_hashed' },
+      });
     });
 
     it('caps sends per client IP even when every identifier is new', async () => {

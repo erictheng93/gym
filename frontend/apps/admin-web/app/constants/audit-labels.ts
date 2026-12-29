@@ -71,7 +71,7 @@ export const fieldLabels: Record<string, string> = {
   custom_permissions: '自訂權限', permissions_config: '權限設定', level: '職級', role: '角色', email_verified: '電子郵件已驗證', last_login_at: '最近登入時間',
   password_hash: '密碼', failed_attempts: '登入失敗次數', locked_until: '鎖定至', password_reset_token_hash: '重設密碼憑證',
   password_reset_expires_at: '重設密碼期限', last_password_change_at: '最近變更密碼時間', provider: '登入平台', provider_user_id: '平台帳號編號',
-  display_name: '顯示名稱', avatar_url: '頭像網址', raw_profile: '平台個人資料',
+  display_name: '顯示名稱', avatar_url: '頭像網址',
   period: '月份', base_salary: '底薪', overtime_hours: '加班時數', overtime_pay: '加班費', commission_percent: '佣金比例',
   commission_start_date: '佣金起算日', manual_fields: '手動調整欄位', deductions: '扣款', net_salary: '實發薪資', hourly_rate: '時薪', work_days: '出勤天數',
   personal_leave_deduction: '事假扣款', leave_days: '請假天數', approved_by: '核准人編號', approved_by_user_id: '核准帳號編號', paid_at: '付款時間',

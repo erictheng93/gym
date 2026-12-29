@@ -1,5 +1,5 @@
 import { readSystemSettings } from '../services/system-settings.js';
-import { phoneLogIdentifier } from '../services/member-jwt.js';
+import { otpCodeHash, phoneLogIdentifier } from '../services/member-jwt.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, mobilePhoneSchema, phoneTakenByOther } from '../services/member-phone.js';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -426,7 +426,7 @@ app.post(
     await db.transaction(async tx => tx.insert(otpTokens).values({
       identifier,
       identifierType: 'phone',
-      code,
+      code: otpCodeHash(identifier, code),
       expiresAt: new Date(Date.now() + OTP_TTL_MS),
       ipAddress,
       userAgent: c.req.header('user-agent') || '',
@@ -686,7 +686,7 @@ app.post(
     await db.transaction(async tx => tx.insert(otpTokens).values({
       identifier,
       identifierType: 'email',
-      code,
+      code: otpCodeHash(identifier, code),
       expiresAt: new Date(Date.now() + OTP_TTL_MS),
       ipAddress,
       userAgent: c.req.header('user-agent') || '',

@@ -130,8 +130,8 @@ it('redacts Mitake passwords on insert, rotation and delete', async () => {
     const branch = randomUUID(), id = randomUUID();
     await tx`insert into branches(id,name,code) values (${branch},'Audit','audit')`;
     await tx`insert into branch_notification_config(id,branch_id,mitake_password)
-      values (${id},${branch},'test-password-one')`;
-    await tx`update branch_notification_config set mitake_password='test-password-two' where id=${id}`;
+      values (${id},${branch},${encryptField('branch_notification_config.mitake_password:' + branch, 'test-password-one')})`;
+    await tx`update branch_notification_config set mitake_password=${encryptField('branch_notification_config.mitake_password:' + branch, 'test-password-two')} where id=${id}`;
     await tx`delete from branches where id=${branch}`;
     const rows = await tx`select action,old_values,new_values,metadata from audit_logs where resource_id=${id}`;
     expect(rows).toHaveLength(3);

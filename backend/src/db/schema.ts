@@ -782,7 +782,7 @@ export const otpTokens = pgTable('otp_tokens', {
   id: uuid('id').primaryKey().defaultRandom(),
   identifier: varchar('identifier', { length: 255 }).notNull(),
   identifierType: varchar('identifier_type', { length: 20 }).notNull().$type<typeof OTP_TYPE[number]>(),
-  code: varchar('code', { length: 6 }).notNull(),
+  code: varchar('code', { length: 64 }).notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   attempts: integer('attempts').default(0),
   maxAttempts: integer('max_attempts').default(3),
@@ -791,7 +791,9 @@ export const otpTokens = pgTable('otp_tokens', {
   ipAddress: inet('ip_address'),
   userAgent: text('user_agent'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
-});
+}, (table) => [
+  check('otp_tokens_code_hashed', sql`${table.code} ~ '^[0-9a-f]{64}$'`),
+]);
 
 export const otpSendLogs = pgTable('otp_send_logs', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1161,7 +1163,6 @@ export const memberSocialAccounts = pgTable('member_social_accounts', {
   email: varchar('email', { length: 255 }),
   displayName: varchar('display_name', { length: 255 }),
   avatarUrl: varchar('avatar_url', { length: 500 }),
-  rawProfile: jsonb('raw_profile'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }),
 }, (table) => [
@@ -1587,7 +1588,7 @@ export const branchNotificationConfig = pgTable('branch_notification_config', {
   // SMS Configuration (Mitake)
   smsEnabled: boolean('sms_enabled').default(false),
   mitakeUsername: varchar('mitake_username', { length: 100 }),
-  mitakePassword: varchar('mitake_password', { length: 100 }),
+  mitakePassword: varchar('mitake_password', { length: 255 }),
   mitakeApiUrl: varchar('mitake_api_url', { length: 255 }),
   smsCostPerMessage: decimal('sms_cost_per_message', { precision: 6, scale: 2 }).default('0.50'),
   // Timestamps
@@ -1597,6 +1598,7 @@ export const branchNotificationConfig = pgTable('branch_notification_config', {
 }, (table) => [
   uniqueIndex('uq_branch_notification_config_branch').on(table.branchId),
   index('idx_branch_notification_config_tenant').on(table.tenantId),
+  check('branch_notification_config_mitake_password_encrypted', sql`${table.mitakePassword} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
 ]);
 
 export const branchNotificationConfigRelations = relations(branchNotificationConfig, ({ one }) => ({

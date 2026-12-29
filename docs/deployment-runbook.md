@@ -114,9 +114,8 @@ STRIPE_WEBHOOK_SECRET=whsec_xxx
 Member phone codes (OTP login `POST /api/member/otp/send`, phone verification
 `POST /api/member/me/phone/otp`) go out by Mitake SMS. In production:
 
-- `MITAKE_USERNAME` / `MITAKE_PASSWORD` are **required** (or per-branch Mitake
-  credentials with SMS enabled in `branch_notification_config`; a branch's own
-  account is used for its members, the env account otherwise). Without any SMS
+- `MITAKE_USERNAME` / `MITAKE_PASSWORD` are **required** (per-branch SMS
+  accounts await a settings UI). Without any SMS
   account these endpoints answer `503 SMS_UNAVAILABLE` and record
   `success=false` in `otp_send_logs`; a Mitake error does the same. Codes are
   never written to the application log or to `sms_logs`.
