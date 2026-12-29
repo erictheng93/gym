@@ -401,6 +401,11 @@ app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string(
         return c.json({ success: false, error: '排程時間或有效期間無效' }, 400);
       }
       const tenantId = c.get('tenantId')!;
+      // Match single-session substitutions: lock sessions before the instructor.
+      const future = await tx.select().from(classSessions).where(and(eq(classSessions.scheduleId, id),
+        eq(classSessions.sessionStatus, 'SCHEDULED'),
+        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) > (now() at time zone 'Asia/Taipei')`))
+        .orderBy(classSessions.sessionDate).for('no key update');
       const coach = next.instructorId ?? slot.defaultCoach;
       if (coach && (data.instructorId || next.status === 'active') && !await validInstructor(tx, tenantId, slot.branchId, coach)) {
         return c.json({ success: false, error: INVALID_INSTRUCTOR }, 400);
@@ -409,10 +414,6 @@ app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string(
         .where(eq(classSchedules.id, id)).returning(CLASS_SCHEDULE_RETURNING);
 
       // Decision 87: unbooked future sessions follow the schedule, booked ones stay and are listed, conflicting dates are skipped.
-      const future = await tx.select().from(classSessions).where(and(eq(classSessions.scheduleId, id),
-        eq(classSessions.sessionStatus, 'SCHEDULED'),
-        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) > (now() at time zone 'Asia/Taipei')`))
-        .orderBy(classSessions.sessionDate).for('no key update');
       const counts = future.length ? await tx.select({ sessionId: bookings.sessionId,
         booked: sql<number>`count(*) filter (where ${bookings.bookingStatus} <> 'WAITLIST')`.mapWith(Number),
         waitlist: sql<number>`count(*) filter (where ${bookings.bookingStatus} = 'WAITLIST')`.mapWith(Number) })
