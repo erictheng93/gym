@@ -249,6 +249,11 @@ const selectStatus = (status: typeof form.employment_status) => {
   if (status === 'RESIGNED' && !form.resign_date) form.resign_date = todayTaipei()
 }
 
+const acknowledgeOverpaid = () => {
+  overpaid.value = []
+  if (!errors.value.submit) router.push(`/hr/employees/${employeeId.value}`)
+}
+
 const handleSubmit = async () => {
   if (!validate()) return
 
@@ -286,18 +291,20 @@ const handleSubmit = async () => {
     }
     const ids = changedIds(form.branch_id)
     if (ids) {
-      const saved = await updateEmployeeBranches(employeeId.value, ids.map(branchId => ({
-        branchId, canTeach: original.value?.branches.find(b => b.branchId === branchId)?.canTeach ?? false
+      // Only after a transfer can GET reveal a hidden canTeach flag for the former main branch.
+      const source = original.value && ids.includes(original.value.mainBranch.id)
+        ? await getEmployeeBranches(employeeId.value)
+        : original.value
+      const saved = source && await updateEmployeeBranches(employeeId.value, ids.map(branchId => ({
+        branchId, canTeach: source.branches.find(b => b.branchId === branchId)?.canTeach ?? false
       })))
-      if (!saved) {
-        errors.value.submit = BRANCH_SAVE_ERROR
-        return
-      }
+      if (!saved) errors.value.submit = BRANCH_SAVE_ERROR
     }
     if (updated.overpaidSalaries?.length) {
       overpaid.value = updated.overpaidSalaries
       return
     }
+    if (errors.value.submit) return
     useToast().success(MESSAGES.SUCCESS.EMPLOYEE_UPDATED)
     router.push(`/hr/employees/${employeeId.value}`)
   } finally {
@@ -521,7 +528,7 @@ const handleSubmit = async () => {
         </div>
       </form>
     </div>
-    <OverpaidSalariesDialog :slips="overpaid" @acknowledge="router.push(`/hr/employees/${employeeId}`)" />
+    <OverpaidSalariesDialog :slips="overpaid" @acknowledge="acknowledgeOverpaid" />
   </div>
 </template>
 

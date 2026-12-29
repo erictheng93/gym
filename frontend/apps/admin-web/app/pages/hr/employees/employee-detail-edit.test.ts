@@ -97,11 +97,48 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     vi.clearAllMocks()
     mockUser.value = { role: 'admin', employeeId: 'other-employee' }
     mockGetEmployee.mockResolvedValue(employee)
-    getEmployeeBranches.mockResolvedValue({ branches: [other] })
+    getEmployeeBranches.mockResolvedValue({ mainBranch: employee.branch, branches: [other] })
     updateEmployeeBranches.mockResolvedValue({ branches: [] })
     mockUpdateEmployee.mockResolvedValue(employee)
   })
 
+  it.each([true, false])('reads the former main branch before retaining it (read succeeds: %s)', async (succeeds) => {
+    const page = await mountPage(EmployeeEdit)
+    await page.get('#emp-branch').setValue('other')
+    await page.get(`input[value="${BRANCH_ID}"]`).setValue(true)
+    getEmployeeBranches.mockResolvedValue(succeeds ? {
+      mainBranch: { id: 'other' }, branches: [{ branchId: BRANCH_ID, canTeach: true }]
+    } : null)
+    await submit(page)
+    expect(getEmployeeBranches.mock.invocationCallOrder[1]).toBeGreaterThan(mockUpdateEmployee.mock.invocationCallOrder[0]!)
+    if (succeeds) {
+      expect(updateEmployeeBranches).toHaveBeenCalledWith(EMPLOYEE_ID, [{ branchId: BRANCH_ID, canTeach: true }])
+    } else {
+      expect(updateEmployeeBranches).not.toHaveBeenCalled()
+      expect(mockPush).not.toHaveBeenCalled()
+      expect(page.text()).toContain('基本資料已儲存，但其他分店未更新，請再試一次')
+    }
+  })
+
+  it('shows the one-time salary warning after a failed PUT and stays to retry', async () => {
+    mockUpdateEmployee.mockResolvedValueOnce({ ...employee, overpaidSalaries: [
+      { period: '2026-10', status: 'APPROVED', baseSalary: 30000, expectedBaseSalary: 12000 }
+    ] })
+    const pending = Promise.withResolvers<null>()
+    updateEmployeeBranches.mockReturnValueOnce(pending.promise)
+    const page = await mountPage(EmployeeEdit)
+    await page.get('input[value="new"]').setValue(true)
+    await submit(page)
+    expect(updateEmployeeBranches).toHaveBeenCalled()
+    expect(page.find('[role="dialog"]').exists()).toBe(false)
+    pending.resolve(null)
+    await flushPromises()
+    await page.get('[role="dialog"] button').trigger('click')
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(page.text()).toContain('基本資料已儲存，但其他分店未更新，請再試一次')
+    await submit(page)
+    expect(mockPush).toHaveBeenCalledWith(`/hr/employees/${EMPLOYEE_ID}`)
+  })
 
   it('updates memberships only after PATCH, preserving canTeach', async () => {
     const page = await mountPage(EmployeeEdit)
