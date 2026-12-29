@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { canTeachAt, lockCoach, memberBranchIds, teachableBranches } from './branch-memberships.js';
 import { recordAuditEvent } from '../services/audit-context.js';
 import { and, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
@@ -99,8 +100,14 @@ export async function notifyPtScheduleChanged(tx: DbTransaction, sessions: Sessi
   return sessions.length;
 }
 
+// A member confirms the slot they saw, never a client-selected teaching branch.
+// Recompute from the effective location so a transfer also invalidates main-branch slots.
+export function slotRevision(coachId: string, slot: { date: string; startTime: string; branchId: string }) {
+  return createHash('sha256').update([coachId.toLowerCase(), slot.date, slot.startTime, slot.branchId].join('|')).digest('hex');
+}
+
 export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId: string; sessionDate: string; startTime: string;
-  branchId?: string; contractId?: string; bookedBy: 'MEMBER' | 'COACH'; now?: Date }) {
+  branchId?: string; slotRevision?: string; contractId?: string; bookedBy: 'MEMBER' | 'COACH'; now?: Date }) {
   const { tenantId, coachId, memberId, sessionDate, startTime, bookedBy } = input;
   await lockMemberBookings(tx, memberId);
   // Availability edits take the same employee lock; adjacent half-hour starts can overlap.
@@ -127,6 +134,9 @@ export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId
   const branchId = input.branchId ?? slot.branchId;
   if (bookedBy === 'MEMBER' && !(await memberBranchIds(tx, tenantId, memberId)).includes(branchId)) {
     return failure(400, 'INVALID_COACH', '只能預約所屬分店的教練');
+  }
+  if (input.slotRevision && input.slotRevision !== slotRevision(coachId, slot)) {
+    return failure(409, 'SLOT_CHANGED', '上課分店已變更，請重新選擇時段');
   }
   const endTime = clock(minutes(startTime) + 60);
   const occupied = await tx.select({ coachId: ptSessions.coachId, memberId: ptSessions.memberId }).from(ptSessions)

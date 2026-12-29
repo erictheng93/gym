@@ -12,7 +12,7 @@ interface PtSession {
   cancelBeforeHours: number
 }
 export interface PtCoach { id: string; name: string }
-export interface PtSlot { date: string; startTime: string; branchId: string; branchName: string }
+export interface PtSlot { date: string; startTime: string; branchId: string; branchName: string; slotRevision: string }
 export interface PtAttendance {
   status: 'COMPLETED'
   alreadyAttended: boolean
@@ -41,7 +41,7 @@ export function useMemberPt() {
     coaches: () => request<PtCoach[]>('/coaches'),
     slots: (coachId: string, date: string) => request<PtSlot[]>('/coaches/' + coachId + '/slots', { query: { from: date, to: date } }),
     sessions: () => request<PtSession[]>('/sessions'),
-    book: (body: { coachId: string; sessionDate: string; startTime: string; contractId?: string }) =>
+    book: (body: { coachId: string; sessionDate: string; startTime: string; slotRevision?: string; contractId?: string }) =>
       request('/sessions', { method: 'POST', body }),
     cancel: (id: string) => request('/sessions/' + id + '/cancel', { method: 'POST' }),
     attend: (token: string) => request<PtAttendance>('/attend', { method: 'POST', body: { token } }),

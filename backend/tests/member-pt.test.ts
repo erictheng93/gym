@@ -38,7 +38,7 @@ it('only lists in-branch active coaches with availability and validates the incl
   expect((await (await req('/coaches')).json()).data).toEqual([{ id: coachId, name: expect.any(String) }]);
   const slots = (id: string, to = date) => req('/coaches/' + id + '/slots?from=' + date + '&to=' + to);
   expect((await (await slots(coachId)).json()).data).toEqual(['09:00','09:30','10:00','10:30','11:00'].map(startTime => ({
-    date, startTime, branchId: TEST_BRANCH_ID, branchName: 'Test Branch',
+    date, startTime, branchId: TEST_BRANCH_ID, branchName: 'Test Branch', slotRevision: expect.any(String),
   })));
   expect((await slots(coachId, addDays(date, 14))).status).toBe(400);
   expect((await slots(coachId, addDays(date, -1))).status).toBe(400);

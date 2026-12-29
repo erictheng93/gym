@@ -55,11 +55,12 @@ async function fetchSlots() {
 watch([coachId, sessionDate, () => props.availabilityRevision, () => dayContracts.value.length > 0], () => { error.value = ''; void fetchSlots() })
 
 async function confirmBooking() {
-  if (submitting.value || !startTime.value || !dayContracts.value.length) return
+  const selected = slots.value.find(slot => slot.startTime === startTime.value)
+  if (submitting.value || !selected || !dayContracts.value.length) return
   submitting.value = true
   error.value = ''
   try {
-    await pt.book({ coachId: coachId.value, sessionDate: sessionDate.value, startTime: startTime.value,
+    await pt.book({ coachId: coachId.value, sessionDate: sessionDate.value, startTime: selected.startTime, slotRevision: selected.slotRevision,
       ...(contractId.value && { contractId: contractId.value }) })
     emit('booked')
   } catch (cause) {

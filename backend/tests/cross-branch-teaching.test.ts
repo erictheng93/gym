@@ -232,15 +232,15 @@ describe('Personal training across branches', () => {
     const coachSlots = async () => (await (await coach('/slots' + period)).json()).data;
     const memberSlots = async () => (await (await member(slots)).json()).data;
     expect(await coachSlots()).toEqual([local, remote]);
-    expect(await memberSlots()).toEqual([local]);
+    expect(await memberSlots()).toMatchObject([local]);
     const denied = await book({ branchId: main });
     expect(denied.status).toBe(400);
     expect((await denied.json()).error).toBe('只能預約所屬分店的教練');
     await forMember();
-    expect(await memberSlots()).toEqual([local, remote]);
+    expect(await memberSlots()).toMatchObject([local, remote]);
     await revoke();
     expect(await coachSlots()).toEqual([local]);
-    expect(await memberSlots()).toEqual([local]);
+    expect(await memberSlots()).toMatchObject([local]);
     await db.update(employeeBranches).set({ canTeach: true }).where(link);
     expect(await coachSlots()).toEqual([local, remote]);
   });
@@ -254,6 +254,22 @@ describe('Personal training across branches', () => {
     expect(await list()).toMatchObject([{ id: coachId }]);
     await revoke();
     expect(await list()).toEqual([]);
+  });
+
+  it('requires a new selection when the same start moved between two member branches', async () => {
+    await forMember();
+    await save([afternoon]);
+    const selected = (await (await member(slots)).json()).data[0];
+    expect(selected.branchId).toBe(other);
+    await save([{ ...afternoon, branchId: main }]);
+    const response = await book({ slotRevision: selected.slotRevision });
+    expect(response.status).toBe(409);
+    expect((await response.json()).code).toBe('SLOT_CHANGED');
+    expect(await booked()).toEqual([]);
+    const current = (await (await member(slots)).json()).data[0];
+    expect(current.branchId).toBe(main);
+    expect((await book({ slotRevision: current.slotRevision })).status).toBe(201);
+    expect(await booked()).toMatchObject([{ branchId: main }]);
   });
 
   it('uses the slot for member bookings even when a different branch is sent and notifies both parties on a move', async () => {

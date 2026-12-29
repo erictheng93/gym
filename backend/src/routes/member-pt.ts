@@ -5,7 +5,7 @@ import { db, branches, coachAvailability, contracts, employees, jobTitles, ptSes
 import { memberAuthMiddleware, requireMember, rateLimiter, type MemberVariables } from '../middleware/index.js';
 import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
 import { canTeachAt, memberBranchIds } from '../services/branch-memberships.js';
-import { teachingBranch, bookPtSession, cancelPtSession, openSlots, scanPtAttendance } from '../services/personal-training.js';
+import { teachingBranch, bookPtSession, cancelPtSession, openSlots, slotRevision, scanPtAttendance } from '../services/personal-training.js';
 import { verifyPtQrToken } from '../services/checkin-qr.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { addDays, localToday } from '../utils/report-dates.js';
@@ -40,7 +40,8 @@ app.get('/coaches/:coachId/slots', zValidator('param', z.object({ coachId: z.uui
   const ids = await memberBranchIds(db, member.tenantId, member.id);
   if (!(await availableCoaches(member.tenantId, ids, coachId)).length) return c.json({ success: false, error: '找不到可預約的教練' }, 404);
   const slots = await openSlots(db, { coachId, tenantId: member.tenantId, ...c.req.valid('query') });
-  return c.json({ success: true, data: slots.filter(slot => ids.includes(slot.branchId)) });
+  const data = slots.filter(slot => ids.includes(slot.branchId)).map(slot => ({ ...slot, slotRevision: slotRevision(coachId, slot) }));
+  return c.json({ success: true, data });
 });
 
 app.get('/sessions', async c => {
@@ -59,7 +60,7 @@ app.get('/sessions', async c => {
 
 app.post('/sessions', rateLimiter({ windowMs: 60_000, max: 10, keyGenerator: c => c.get('member').id }),
   zValidator('json', z.object({ coachId: z.uuid(), sessionDate: z.iso.date(), startTime: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/),
-    contractId: z.uuid().optional() })), async c => {
+    slotRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(), contractId: z.uuid().optional() })), async c => {
     const member = c.get('member')!;
     const result = await db.transaction(tx => bookPtSession(tx, {
       ...c.req.valid('json'), tenantId: member.tenantId, memberId: member.id, bookedBy: 'MEMBER',

@@ -123,8 +123,13 @@ it('lists only unresolved lessons in date order for the teaching branch, and dro
 });
 
 it('keeps a transferred coach’s lessons in the original manager’s queue', async () => {
+  const [pt] = await db.insert(ptSessions).values({ tenantId, memberId, contractId, branchId: main, coachId,
+    sessionDate: tomorrow, startTime: '09:00', endTime: '10:00', bookedBy: 'MEMBER' }).returning();
   await db.update(employees).set({ branchId: other }).where(eq(employees.id, coachId));
-  expect(await list(manager, pending)).toMatchObject([{ id: TEST_COACH_SESSION_ID, branchId: main }]);
+  expect(await list(manager, pending)).toMatchObject([
+    { id: TEST_COACH_SESSION_ID, branchId: main, type: 'GROUP' },
+    { id: pt.id, branchId: main, type: 'PT' },
+  ]);
   expect(await list(visiting, pending)).toEqual([]);
 });
 
