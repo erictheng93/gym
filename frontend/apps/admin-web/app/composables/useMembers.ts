@@ -74,6 +74,7 @@ export interface MemberListFilters {
   search?: string
   branchId?: string
   status?: MemberStatus | ''
+  missingPhone?: '1'
 }
 
 type ListResponse = { data?: ApiMember[]; pagination?: { total?: number } }
