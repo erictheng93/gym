@@ -246,6 +246,29 @@ export const members = pgTable('members', {
   index('idx_members_tenant').on(table.tenantId),
 ]);
 
+// Keep branch_id on the person as the sole source of staff access and audit scope.
+export const employeeBranches = pgTable('employee_branches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  employeeId: uuid('employee_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+  otherBranchId: uuid('other_branch_id').notNull().references(() => branches.id),
+  canTeach: boolean('can_teach').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_employee_branches').on(table.employeeId, table.otherBranchId),
+  index('idx_employee_branches_branch').on(table.otherBranchId),
+]);
+
+export const memberBranches = pgTable('member_branches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  memberId: uuid('member_id').notNull().references(() => members.id, { onDelete: 'cascade' }),
+  otherBranchId: uuid('other_branch_id').notNull().references(() => branches.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_member_branches').on(table.memberId, table.otherBranchId),
+]);
+
 export const contracts = pgTable('contracts', {
   id: uuid('id').primaryKey().defaultRandom(),
   contractNo: varchar('contract_no', { length: 30 }).notNull().unique(),

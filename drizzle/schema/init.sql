@@ -383,6 +383,15 @@ CREATE TABLE "cron_job_slots" (
 	"last_slot" varchar(16) NOT NULL
 );
 
+CREATE TABLE "employee_branches" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"employee_id" uuid NOT NULL,
+	"other_branch_id" uuid NOT NULL,
+	"can_teach" boolean DEFAULT false NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "employee_shifts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now(),
@@ -665,6 +674,14 @@ CREATE TABLE "makeup_requests" (
 	"approval_notes" text,
 	"approved_at" timestamp with time zone,
 	"submitted_at" timestamp with time zone DEFAULT now()
+);
+
+CREATE TABLE "member_branches" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"member_id" uuid NOT NULL,
+	"other_branch_id" uuid NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE "member_credentials" (
@@ -1213,6 +1230,9 @@ ALTER TABLE "coupon_usages" ADD CONSTRAINT "coupon_usages_contract_id_contracts_
 ALTER TABLE "coupons" ADD CONSTRAINT "coupons_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "coupons" ADD CONSTRAINT "coupons_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "coupons" ADD CONSTRAINT "coupons_campaign_id_campaigns_id_fk" FOREIGN KEY ("campaign_id") REFERENCES "public"."campaigns"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "employee_branches" ADD CONSTRAINT "employee_branches_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "employee_branches" ADD CONSTRAINT "employee_branches_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "employee_branches" ADD CONSTRAINT "employee_branches_other_branch_id_branches_id_fk" FOREIGN KEY ("other_branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "employee_shifts" ADD CONSTRAINT "employee_shifts_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "employee_shifts" ADD CONSTRAINT "employee_shifts_shift_schedule_id_shift_schedules_id_fk" FOREIGN KEY ("shift_schedule_id") REFERENCES "public"."shift_schedules"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "employee_shifts" ADD CONSTRAINT "employee_shifts_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
@@ -1256,6 +1276,9 @@ ALTER TABLE "makeup_approval_logs" ADD CONSTRAINT "makeup_approval_logs_makeup_r
 ALTER TABLE "makeup_requests" ADD CONSTRAINT "makeup_requests_employee_id_employees_id_fk" FOREIGN KEY ("employee_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "makeup_requests" ADD CONSTRAINT "makeup_requests_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "makeup_requests" ADD CONSTRAINT "makeup_requests_approver_id_employees_id_fk" FOREIGN KEY ("approver_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "member_branches" ADD CONSTRAINT "member_branches_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "member_branches" ADD CONSTRAINT "member_branches_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "member_branches" ADD CONSTRAINT "member_branches_other_branch_id_branches_id_fk" FOREIGN KEY ("other_branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "member_credentials" ADD CONSTRAINT "member_credentials_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "member_goals" ADD CONSTRAINT "member_goals_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "member_social_accounts" ADD CONSTRAINT "member_social_accounts_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
@@ -1378,6 +1401,8 @@ CREATE INDEX "idx_coupon_usages_member" ON "coupon_usages" USING btree ("member_
 CREATE INDEX "idx_coupons_tenant" ON "coupons" USING btree ("tenant_id");
 CREATE INDEX "idx_coupons_code" ON "coupons" USING btree ("code");
 CREATE UNIQUE INDEX "uq_coupons_code_tenant" ON "coupons" USING btree ("code","tenant_id");
+CREATE UNIQUE INDEX "uq_employee_branches" ON "employee_branches" USING btree ("employee_id","other_branch_id");
+CREATE INDEX "idx_employee_branches_branch" ON "employee_branches" USING btree ("other_branch_id");
 CREATE INDEX "idx_employee_shifts_employee" ON "employee_shifts" USING btree ("employee_id");
 CREATE INDEX "idx_employee_shifts_shift" ON "employee_shifts" USING btree ("shift_schedule_id");
 CREATE INDEX "idx_employee_shifts_effective" ON "employee_shifts" USING btree ("effective_date");
@@ -1411,6 +1436,7 @@ CREATE INDEX "idx_lesson_plans_coach" ON "lesson_plans" USING btree ("coach_id")
 CREATE INDEX "idx_lesson_plans_session" ON "lesson_plans" USING btree ("session_id");
 CREATE INDEX "idx_lesson_plans_template" ON "lesson_plans" USING btree ("is_template","template_category");
 CREATE INDEX "login_failures_expiry" ON "login_failures" USING btree ("expires_at");
+CREATE UNIQUE INDEX "uq_member_branches" ON "member_branches" USING btree ("member_id","other_branch_id");
 CREATE INDEX "idx_member_credentials_member" ON "member_credentials" USING btree ("member_id");
 CREATE INDEX "idx_member_goals_member" ON "member_goals" USING btree ("member_id");
 CREATE INDEX "idx_member_goals_status" ON "member_goals" USING btree ("status");
