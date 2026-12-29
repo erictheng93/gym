@@ -330,4 +330,25 @@ jobs:
           docker run --rm --network host \
             -e PGHOST=localhost -e PGPORT=15432 -e PGUSER=gym_nexus -e PGDATABASE=gym_nexus \
             -e BACKUP_S3_BUCKET=ci -e RCLONE_CONFIG_BACKUP_TYPE=alias -e RCLONE_CONFIG_BACKUP_REMOTE=/tmp/offsite \
-            gym-backup:ci sh -ec 'backup.sh run; backup.sh verify; backup.sh check'
+            -e RCLONE_CONFIG_FILES_TYPE=alias -e RCLONE_CONFIG_FILES_REMOTE=/tmp/source \
+            -e RCLONE_CONFIG_FILES_ACCESS_KEY_ID=fixture -e FILES_BUCKET=files \
+            gym-backup:ci sh -ec '
+              mkdir -p /tmp/offsite /tmp/source/files
+              echo fixture > /tmp/source/files/sample
+              for key in "" abc; do
+                if BACKUP_ENCRYPTION_KEY="$key" backup.sh run; then exit 1; fi
+                test -z "$(find /tmp/offsite -type f)"
+              done
+              export BACKUP_ENCRYPTION_KEY="$(printf %064d 1)"
+              backup.sh run
+              backup.sh verify
+              backup.sh check
+              test -f /tmp/offsite/ci/files/sample.bin
+              test -f /tmp/offsite/ci/database/daily/*.dump.bin
+              for file in $(find /tmp/offsite -type f); do
+                test "$(head -c 6 "$file")" = RCLONE
+              done
+              if grep -rl PGDMP /tmp/offsite; then exit 1; fi
+              test "$(backup.sh rclone cat secure:files/sample)" = fixture
+              if BACKUP_ENCRYPTION_KEY="$(printf %064d 2)" backup.sh verify; then exit 1; fi
+            '

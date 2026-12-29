@@ -78,6 +78,7 @@ services:
       BACKUP_PING_URL: "${BACKUP_PING_URL:-}"
       # Destination: a private bucket with its own key, never the API's bucket or key
       BACKUP_S3_BUCKET: "${BACKUP_S3_BUCKET:-}"
+      BACKUP_ENCRYPTION_KEY: "${BACKUP_ENCRYPTION_KEY:-}"
       RCLONE_CONFIG_BACKUP_TYPE: s3
       RCLONE_CONFIG_BACKUP_PROVIDER: "${BACKUP_S3_PROVIDER:-Cloudflare}"
       RCLONE_CONFIG_BACKUP_REGION: "${BACKUP_S3_REGION:-auto}"

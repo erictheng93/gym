@@ -72,6 +72,9 @@ COACH_JWT_SECRET=<64-char-random-string>
 CHECKIN_QR_SECRET=<64-char-random-string>
 PERSONAL_DATA_KEY=<64-hex-digits>
 
+# Off-site backups (backup service only)
+BACKUP_ENCRYPTION_KEY=<different-64-hex-digits>
+
 # CORS (Required - your production domains)
 CORS_ORIGIN=https://admin.example.com,https://app.example.com,https://coach.example.com
 
@@ -165,6 +168,8 @@ still log in.
 
 Generate a distinct value for each secret. For member IDs, generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` in a private terminal. Save it in a password manager separate from database backups, then configure it in each API host’s `.env`. Reuse that key for upgrades and restores. Losing the key permanently loses access to the ID numbers. Never print the key in deployment logs.
 
+Run `openssl rand -hex 32` separately for `BACKUP_ENCRYPTION_KEY`. Give it only to the backup service. Keep it in a password manager outside the backup bucket. Without this key you cannot restore any off-site backup encrypted with it.
+
 ```bash
 # Generate random secrets
 openssl rand -hex 32
@@ -189,7 +194,8 @@ This sequence was rehearsed end to end on 2026-12-24, including an update and a 
    | `SMTP_*` | No password reset, email code or reminder is delivered |
    | `R2_*` | File uploads fail. Contract signatures and PDFs still work: they are kept in PostgreSQL |
    | `VAPID_*` | No push notifications |
-   | `BACKUP_S3_*`, `BACKUP_PING_URL` | Backups stay on this server and failures alert no one |
+   | `BACKUP_S3_*`, `BACKUP_ENCRYPTION_KEY` | Only two days of local database dumps are kept. R2 files have no off-site copy. |
+   | `BACKUP_PING_URL` | Backup failures send no alert |
 
 2. Start the stack. The order is automatic: the database builds its schema from `drizzle/schema/init.sql`, `db-setup` installs the audit triggers and the API's restricted login, then the API starts.
    ```bash

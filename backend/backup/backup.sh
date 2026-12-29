@@ -5,17 +5,27 @@
 #   backup.sh run      back up once, now
 #   backup.sh verify   restore the newest off-site dump into a scratch database
 #   backup.sh check    container health: are the last backup and restore test recent?
+#   backup.sh rclone   use the same encrypted remote for manual recovery
 set -eu
 umask 077
 
 DIR=/backups
 INTERVAL=${BACKUP_INTERVAL_MINUTES:-60}
-REMOTE="backup:${BACKUP_S3_BUCKET:-}"
 
 log() { echo "$(date '+%F %T') $*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
 need_remote() {
   [ -n "${BACKUP_S3_BUCKET:-}" ] || die "BACKUP_S3_BUCKET is not set: dumps exist only on this host"
+  # rclone accepts an empty password. Check the length too, since grep matches individual lines.
+  key=${BACKUP_ENCRYPTION_KEY:-}
+  [ "${#key}" -eq 64 ] && printf %s "$key" | grep -Eq '^[0-9a-fA-F]{64}$' ||
+    die "BACKUP_ENCRYPTION_KEY must be 64 hex digits: nothing was uploaded"
+  RCLONE_CONFIG_SECURE_PASSWORD=$(printf %s "$key" | rclone obscure -)
+  export RCLONE_CONFIG_SECURE_PASSWORD
+  export RCLONE_CONFIG_SECURE_TYPE=crypt
+  export RCLONE_CONFIG_SECURE_REMOTE="backup:$BACKUP_S3_BUCKET"
+  export RCLONE_CONFIG_SECURE_FILENAME_ENCRYPTION=off
+  export RCLONE_CONFIG_SECURE_DIRECTORY_NAME_ENCRYPTION=false
 }
 # Dead man's switch (healthchecks.io style): no ping, or /fail, raises the alert
 ping_monitor() {
@@ -33,14 +43,14 @@ run() {
   find "$DIR" -name '*.dump' -mmin +2880 -delete
 
   need_remote
-  rclone copy "$file" "$REMOTE/database/hourly/"
-  rclone copyto --ignore-existing "$file" "$REMOTE/database/daily/gym_nexus_$(date +%Y%m%d).dump"
-  rclone delete --min-age 3d "$REMOTE/database/hourly/"
-  rclone delete --min-age 90d "$REMOTE/database/daily/"
+  rclone copy "$file" secure:database/hourly/
+  rclone copyto --ignore-existing "$file" "secure:database/daily/gym_nexus_$(date +%Y%m%d).dump"
+  rclone delete --min-age 3d secure:database/hourly/
+  rclone delete --min-age 90d secure:database/daily/
 
   # Uploads have random names and never change: copy new ones, never overwrite or delete
   if [ -n "${RCLONE_CONFIG_FILES_ACCESS_KEY_ID:-}" ]; then
-    rclone copy --ignore-existing "files:$FILES_BUCKET" "$REMOTE/files/"
+    rclone copy --ignore-existing "files:$FILES_BUCKET" secure:files/
   fi
   touch "$DIR/last_backup"
   log "OK: $(basename "$file") ($(du -h "$file" | cut -f1)) stored off-site"
@@ -49,11 +59,11 @@ run() {
 verify() {
   need_remote
   scratch="${PGDATABASE}_restore_test"
-  newest=$(rclone lsf "$REMOTE/database/hourly/" | sort | tail -n 1)
+  newest=$(rclone lsf secure:database/hourly/ | sort | tail -n 1)
   [ -n "$newest" ] || die "no off-site dump to test"
   trap 'rm -f "$DIR/restore.part"; dropdb --if-exists --force "$scratch"' EXIT
 
-  rclone copyto "$REMOTE/database/hourly/$newest" "$DIR/restore.part"
+  rclone copyto "secure:database/hourly/$newest" "$DIR/restore.part"
   dropdb --if-exists --force "$scratch"
   createdb -T template0 "$scratch"
   pg_restore --exit-on-error -d "$scratch" "$DIR/restore.part"
@@ -94,5 +104,9 @@ case "${1:-}" in
   check)
     recent last_backup $((INTERVAL * 3)) || die "no off-site backup in the last $((INTERVAL * 3)) minutes"
     recent last_verify 11520 || die "no successful restore test in the last 8 days" ;;
-  *) die "usage: backup.sh loop|run|verify|check" ;;
+  rclone)
+    need_remote
+    shift
+    exec rclone "$@" ;;
+  *) die "usage: backup.sh loop|run|verify|check|rclone" ;;
 esac

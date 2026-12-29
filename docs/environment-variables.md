@@ -170,6 +170,7 @@ Read by the `backup` service in `docker-compose.prod.yml`; setup is in [disaster
 | `BACKUP_S3_ENDPOINT` | Production | - | S3 endpoint URL of that bucket |
 | `BACKUP_S3_ACCESS_KEY_ID` | Production | - | Key limited to that bucket |
 | `BACKUP_S3_SECRET_ACCESS_KEY` | Production | - | Its secret |
+| `BACKUP_ENCRYPTION_KEY` | Off-site backups | - | 64 hex digits for encrypting database dumps and file copies before upload. Generate separately with `openssl rand -hex 32`. Never reuse `PERSONAL_DATA_KEY`. Save in a password manager outside the bucket and keep old keys for at least 90 days after rotation. |
 | `BACKUP_S3_PROVIDER` | No | `Cloudflare` | rclone provider name, or `Other` |
 | `BACKUP_S3_REGION` | No | `auto` | Bucket region |
 | `BACKUP_PING_URL` | Recommended | - | Monitoring URL pinged after each backup |
