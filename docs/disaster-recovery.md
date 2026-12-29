@@ -91,7 +91,7 @@ Other commands: `docker compose exec backup backup.sh run` (back up now, for exa
 
 ### Member ID recovery
 
-Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. A lost key makes the corresponding ID numbers permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
+Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. Losing this key makes member ID numbers, coach notes and class health text encrypted with it permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
 
 ### Configuration Backups
 
@@ -302,7 +302,9 @@ What each step ends:
 
 `SESSION_SECRET` signs nothing. Rotating it ends no session.
 
-**Keep `PERSONAL_DATA_KEY` unchanged during signing key rotation.** If it was exposed, pause writes and arrange a controlled migration. Decrypt each ID with the original key, encrypt with a fresh key bound to the same member, verify the results, and switch all hosts together. Retain the old key separately for older backups. Changing the environment variable alone makes existing IDs unreadable.
+**Keep `PERSONAL_DATA_KEY` unchanged during signing key rotation.** Changing it alone can block API startup and makes existing encrypted values unreadable.
+
+If the key was exposed, pause writes and arrange a controlled migration of `members.id_number`, `coach_notes.content`, `class_records.member_condition` and `class_records.coach_notes`. Re-encrypt each value with the new key using the same table, column and row ID. Audit history can restore ciphertext written with the old key. Before switching all hosts together, verify reads and ensure undo cannot write unreadable values back into live records. Retain the original key separately for older backups and audit history.
 
 Immediate actions (within 15 minutes), from `backend/`:
 

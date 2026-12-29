@@ -158,7 +158,9 @@ CREATE TABLE "class_records" (
 	"coach_notes" text,
 	"next_plan" text,
 	"created_at" timestamp with time zone DEFAULT now(),
-	"updated_at" timestamp with time zone
+	"updated_at" timestamp with time zone,
+	CONSTRAINT "class_records_member_condition_encrypted" CHECK ("class_records"."member_condition" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'),
+	CONSTRAINT "class_records_coach_notes_encrypted" CHECK ("class_records"."coach_notes" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$')
 );
 
 CREATE TABLE "class_reviews" (
@@ -271,7 +273,8 @@ CREATE TABLE "coach_notes" (
 	"is_private" boolean DEFAULT false,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
-	"tenant_id" uuid
+	"tenant_id" uuid,
+	CONSTRAINT "coach_notes_content_encrypted" CHECK ("coach_notes"."content" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$')
 );
 
 CREATE TABLE "coach_time_off" (

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { decryptField, encryptField } from '../services/personal-data.js';
 import type { coachSessionSchema, coachSessionDetailSchema } from '../api-contracts/coach-session.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { signClassQrToken } from '../services/checkin-qr.js';
@@ -349,8 +351,8 @@ app.get('/:id', async (c) => {
         warmupContent: r.warmupContent,
         mainContent: r.mainContent,
         cooldownContent: r.cooldownContent,
-        memberCondition: r.memberCondition,
-        coachNotes: r.coachNotes,
+        memberCondition: r.memberCondition === null ? null : decryptField('class_records.member_condition:' + r.id, r.memberCondition),
+        coachNotes: r.coachNotes === null ? null : decryptField('class_records.coach_notes:' + r.id, r.coachNotes),
         nextPlan: r.nextPlan,
       };
       return acc;
@@ -434,22 +436,26 @@ app.post(
       if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
       const now = new Date();
       if (class_record || notes !== undefined) {
+        const [existing] = await tx.select(CLASS_RECORD_ID_SELECT)
+          .from(classRecords).where(eq(classRecords.bookingId, id)).limit(1);
+        const recordId = existing?.id ?? randomUUID();
+        // Drizzle skips undefined on update. An explicit empty string clears the field.
+        const healthText = (column: string, value: string | undefined) =>
+          value === undefined ? undefined : value === '' ? null : encryptField(`class_records.${column}:${recordId}`, value);
         const fields = {
           warmupContent: class_record?.warmup,
           mainContent: class_record?.main,
           cooldownContent: class_record?.cooldown,
-          memberCondition: class_record?.member_condition,
-          coachNotes: class_record?.coach_notes || notes,
+          memberCondition: healthText('member_condition', class_record?.member_condition),
+          coachNotes: healthText('coach_notes', class_record?.coach_notes ?? notes),
           nextPlan: class_record?.next_plan,
         };
-        const [existing] = await tx.select(CLASS_RECORD_ID_SELECT)
-          .from(classRecords).where(eq(classRecords.bookingId, id)).limit(1);
         if (existing) {
           await tx.update(classRecords).set({ ...fields, updatedAt: now })
             .where(eq(classRecords.id, existing.id));
         } else {
           await tx.insert(classRecords).values({
-            ...fields, bookingId: id, coachId: coach.id, classDate: result.sessionDate,
+            ...fields, id: recordId, bookingId: id, coachId: coach.id, classDate: result.sessionDate,
           });
         }
       }

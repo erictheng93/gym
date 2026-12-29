@@ -1,5 +1,7 @@
+import 'dotenv/config';
 import { realpathSync } from 'node:fs';
 import { runAsSystem } from '../services/audit-context.js';
+import { errorForLog } from '../utils/error-log.js';
 import { normalizeMemberPhone } from '../utils/phone.js';
 import { localToday } from '../utils/report-dates.js';
 import { db } from './index.js';
@@ -387,7 +389,7 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
       process.exit(0);
     })
     .catch((error) => {
-      console.error('\n❌ Seed 失敗:', error);
+      console.error('\n❌ Seed 失敗:', errorForLog(error));
       process.exit(1);
     });
 }

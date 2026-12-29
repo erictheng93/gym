@@ -53,6 +53,21 @@ it('pages, previews the inverse, preserves conflicts and marks the successful op
   expect(fetcher.mock.lastCall?.[1]).toMatchObject({method:'POST',body:{reason:'訂正電話'}})
   expect(w.get('.records tbody tr').text()).toContain('已還原')
 })
+it('hides encrypted coach notes in the change and revert preview', async () => {
+  const w = await page()
+  const oldValues = { content: 'v1.' + 'a'.repeat(39) }
+  const newValues = { content: 'v1.' + 'b'.repeat(42) }
+  fetcher.mockResolvedValueOnce({ ...detail, changes: [{ ...change, resourceType: 'coach_notes', oldValues, newValues }] })
+  const click = (label: string) => w.findAll('button').find(b => b.text().includes(label))!.trigger('click')
+  await click(row.subject)
+  await flushPromises()
+  await click('還原此操作')
+  const dialogs = w.findAll('[role=dialog]')
+  expect(dialogs).toHaveLength(2)
+  for (const dialog of dialogs) expect(dialog.text()).toMatch(/已加密.*已加密/s)
+  expect(w.text()).not.toContain('v1.')
+})
+
 it('shows class changes and the reason in place of a revert button', async () => {
   const w = await page()
   const reason = '課堂請從編輯畫面修改，以便檢查預約與名額'

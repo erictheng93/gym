@@ -1439,6 +1439,7 @@ export const coachNotes = pgTable('coach_notes', {
   index('idx_coach_notes_coach').on(table.coachId),
   index('idx_coach_notes_member').on(table.memberId),
   index('idx_coach_notes_type').on(table.noteType),
+  check('coach_notes_content_encrypted', sql`${table.content} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
 ]);
 
 // Lesson Plans
@@ -1511,6 +1512,8 @@ export const classRecords = pgTable('class_records', {
   index('idx_class_records_booking').on(table.bookingId),
   index('idx_class_records_coach').on(table.coachId),
   uniqueIndex('uq_class_record_booking').on(table.bookingId),
+  check('class_records_member_condition_encrypted', sql`${table.memberCondition} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
+  check('class_records_coach_notes_encrypted', sql`${table.coachNotes} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
 ]);
 
 // =============================================================================

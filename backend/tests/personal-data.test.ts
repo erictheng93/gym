@@ -1,19 +1,24 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { db, members } from '../src/db/index.js';
+import { classRecords, coachNotes, db, members } from '../src/db/index.js';
 import { assertPersonalDataKey, decryptField, encryptField } from '../src/services/personal-data.js';
-import { cleanupTestFixtures, createTestFixtures, TEST_BRANCH_ID, TEST_TENANT_ID } from './helpers.js';
+import {
+  cleanupCoachTestFixtures, createCoachTestFixtures, TEST_BOOKING_ID, TEST_BRANCH_ID,
+  TEST_COACH_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_TENANT_ID,
+} from './helpers.js';
 
 const value = 'A123456789';
 const context = 'members.id_number:' + randomUUID();
 const load = () => import('../src/services/personal-data.js');
 const ids = Array.from({ length: 5 }, () => randomUUID());
-beforeAll(async () => { await createTestFixtures(); });
-afterAll(async () => { await cleanupTestFixtures(); });
+beforeAll(createCoachTestFixtures);
+afterAll(cleanupCoachTestFixtures);
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.resetModules();
+  await db.delete(coachNotes).where(eq(coachNotes.memberId, TEST_MEMBER_ID));
+  await db.delete(classRecords).where(eq(classRecords.bookingId, TEST_BOOKING_ID));
   await db.delete(members).where(inArray(members.id, ids));
 });
 
@@ -71,6 +76,41 @@ it('rejects a plaintext ID at the database boundary', async () => {
   await expect(db.insert(members).values(row(ids[0]!, value))).rejects.toMatchObject({
     cause: { constraint_name: 'members_id_number_encrypted' },
   });
+});
+
+const note = { coachId: TEST_COACH_EMPLOYEE_ID, memberId: TEST_MEMBER_ID, noteType: 'PROGRESS' as const };
+const record = { coachId: TEST_COACH_EMPLOYEE_ID, bookingId: TEST_BOOKING_ID, classDate: '2026-01-01' };
+
+it('rejects plaintext in each protected coaching column', async () => {
+  await expect(db.insert(coachNotes).values({ ...note, content: 'plaintext' })).rejects.toMatchObject({
+    cause: { constraint_name: 'coach_notes_content_encrypted' },
+  });
+  await expect(db.insert(classRecords).values({ ...record, memberCondition: 'plaintext' })).rejects.toMatchObject({
+    cause: { constraint_name: 'class_records_member_condition_encrypted' },
+  });
+  await expect(db.insert(classRecords).values({ ...record, coachNotes: 'plaintext' })).rejects.toMatchObject({
+    cause: { constraint_name: 'class_records_coach_notes_encrypted' },
+  });
+});
+
+it('detects a wrong key from notes alone when there are no member ID numbers', async () => {
+  const id = randomUUID();
+  await db.insert(coachNotes).values({ ...note, id, content: encryptField('coach_notes.content:' + id, 'test') });
+  await assertPersonalDataKey();
+  vi.stubEnv('PERSONAL_DATA_KEY', randomBytes(32).toString('hex'));
+  vi.resetModules();
+  await expect((await load()).assertPersonalDataKey()).rejects.toThrow('coach_notes.content');
+});
+
+it('checks both class fields independently even when a member ID decrypts', async () => {
+  const id = ids[0]!;
+  await db.insert(members).values(row(id, encryptField('members.id_number:' + id, value)));
+  const invalid = encryptField(context, 'test');
+  await db.insert(classRecords).values({ ...record, id, memberCondition: invalid, coachNotes: invalid });
+  await expect(assertPersonalDataKey()).rejects.toThrow('class_records.member_condition');
+  await db.update(classRecords).set({ memberCondition: encryptField('class_records.member_condition:' + id, 'test') })
+    .where(eq(classRecords.id, id));
+  await expect(assertPersonalDataKey()).rejects.toThrow('class_records.coach_notes');
 });
 
 it('permits an empty database and a damaged row but rejects a mismatched restore key', async () => {

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
+import { decryptField } from '../src/services/personal-data.js';
 import { db, members, coachMemberAssignments, coachNotes, bookings } from '../src/db/index.js';
 import {
   TEST_EMPLOYEE_ID,
@@ -337,6 +338,11 @@ describe('Coach Students API', () => {
   // ===========================================================================
 
   describe('Notes CRUD', () => {
+    async function storedNote(id: string) {
+      const [row] = await db.select().from(coachNotes).where(eq(coachNotes.id, id));
+      return row;
+    }
+
     async function createNote(body: { note_type: string; content: string; is_private?: boolean }) {
       const res = await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}/notes`, {
         method: 'POST',
@@ -385,10 +391,16 @@ describe('Coach Students API', () => {
         const noteId = data.data.id;
 
         // Persisted against the right coach, member and tenant
-        const [row] = await db.select().from(coachNotes).where(eq(coachNotes.id, noteId));
+        const row = await storedNote(noteId);
         expect(row.coachId).toBe(TEST_COACH_EMPLOYEE_ID);
         expect(row.memberId).toBe(TEST_MEMBER_ID);
         expect(row.tenantId).toBe(TEST_TENANT_ID);
+        expect(row.content).toMatch(/^v1\./);
+        expect(row.content).not.toContain(data.data.content);
+        expect(decryptField('coach_notes.content:' + row.id, row.content)).toBe(data.data.content);
+
+        const student = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`)).json();
+        expect(student.data.notes[0]).toMatchObject({ id: noteId, content: data.data.content });
       });
 
       it('should create a private note', async () => {
@@ -578,10 +590,10 @@ describe('Coach Students API', () => {
     // -------------------------------------------------------------------------
 
     describe('PATCH /api/coach/students/:id/notes/:noteId', () => {
-      it('should update note content and leave other fields unchanged', async () => {
+      it('updates and reads a note addressed by an uppercase ID without changing other fields', async () => {
         const noteId = await createProgressNote();
         const response = await makeCoachRequest(
-          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
+          `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId.toUpperCase()}`,
           {
             method: 'PATCH',
             body: JSON.stringify({
@@ -598,6 +610,9 @@ describe('Coach Students API', () => {
         expect(data.data.content).toBe('Updated: Excellent progress on bench press.');
         expect(data.data.note_type).toBe('PROGRESS'); // unchanged
         expect(data.data.is_private).toBe(false); // unchanged
+        const list = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}/notes`)).json();
+        expect(list.data[0]).toMatchObject({ id: noteId, content: data.data.content });
+        expect(decryptField('coach_notes.content:' + noteId, (await storedNote(noteId)).content)).toBe(data.data.content);
       });
 
       it('should update note_type', async () => {
@@ -622,6 +637,7 @@ describe('Coach Students API', () => {
 
       it('should update is_private flag', async () => {
         const noteId = await createProgressNote();
+        const before = await storedNote(noteId);
         const response = await makeCoachRequest(
           `/api/coach/students/${TEST_MEMBER_ID}/notes/${noteId}`,
           {
@@ -637,6 +653,8 @@ describe('Coach Students API', () => {
         const data = await response.json();
         expect(data.success).toBe(true);
         expect(data.data.is_private).toBe(true);
+        expect(data.data.content).toBe('Student is making great progress on upper body strength.');
+        expect((await storedNote(noteId)).content).toBe(before.content);
       });
 
       it('should reject an empty content update with 400', async () => {
@@ -669,6 +687,7 @@ describe('Coach Students API', () => {
 
       it("should not let another coach edit this coach's note", async () => {
         const noteId = await createProgressNote();
+        const before = await storedNote(noteId);
         for (const coach of [sameTenantOtherCoach, otherTenantCoach]) {
           const response = await requestAs(
             coach,
@@ -678,8 +697,9 @@ describe('Coach Students API', () => {
           expect(response.status).toBe(404);
         }
 
-        const [row] = await db.select().from(coachNotes).where(eq(coachNotes.id, noteId));
-        expect(row.content).toBe('Student is making great progress on upper body strength.');
+        const row = await storedNote(noteId);
+        expect(row.content).toBe(before.content);
+        expect(decryptField('coach_notes.content:' + noteId, row.content)).toBe('Student is making great progress on upper body strength.');
       });
 
       it('should not update a note through a different member id in the path', async () => {

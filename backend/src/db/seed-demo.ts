@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { encryptField } from '../services/personal-data.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import {
   branches, employees, members, membershipPlans, contracts, payments, campaigns, coupons, couponUsages,
@@ -449,13 +451,14 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     const s = sess(name, day);
     if (s.instructorId !== coachChen.id) continue;
     const i = ri++;
+    const id = randomUUID();
     await tx.insert(classRecords).values({
-      bookingId: b.id, coachId: coachChen.id, classDate: day,
+      id, bookingId: b.id, coachId: coachChen.id, classDate: day,
       warmupContent: '動態伸展 5 分鐘、關節活動',
       mainContent: exerciseSets[i % exerciseSets.length],
       cooldownContent: '靜態伸展 5 分鐘、呼吸放鬆',
-      memberCondition: ['良好', '稍感疲勞', '精神佳', '肩頸緊繃'][i % 4],
-      coachNotes: `${m(Number(n)).fullName}：${exerciseNotes[i % exerciseNotes.length]}`,
+      memberCondition: encryptField('class_records.member_condition:' + id, ['良好', '稍感疲勞', '精神佳', '肩頸緊繃'][i % 4]),
+      coachNotes: encryptField('class_records.coach_notes:' + id, `${m(Number(n)).fullName}：${exerciseNotes[i % exerciseNotes.length]}`),
       nextPlan: ['下次增加重量 5%', '加強核心穩定', '維持目前強度', '加入單腳動作'][i % 4],
       createdAt: at(`${day}T${s.endTime.slice(0, 5)}`),
     });
@@ -504,9 +507,13 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     [coachLin, 10, 'PREFERENCE', '2026-11-30T20:15', '偏好安靜、慢節奏的流動練習，對音量敏感。', false],
     [coachLin, 12, 'OTHER', '2026-11-28T11:15', '瑜珈初學者，需示範替代動作與使用瑜珈磚。', false],
   ];
-  await tx.insert(coachNotes).values(noteSpecs.map(([coach, n, noteType, ts, content, isPrivate]) => ({
-    coachId: coach.id, memberId: m(n).id, noteType, content, isPrivate, createdAt: at(ts), updatedAt: at(ts), tenantId,
-  })));
+  await tx.insert(coachNotes).values(noteSpecs.map(([coach, n, noteType, ts, content, isPrivate]) => {
+    const id = randomUUID();
+    return {
+      id, coachId: coach.id, memberId: m(n).id, noteType, isPrivate, createdAt: at(ts), updatedAt: at(ts), tenantId,
+      content: encryptField('coach_notes.content:' + id, content),
+    };
+  }));
 
   // ---- teaching materials + lesson plans (coach.chen) ----
   const materialSpecs = [
