@@ -71,6 +71,7 @@
 #### 員工管理 (`/hr/employees`)
 - 員工列表、新增、編輯、詳情頁 (`/hr/employees`, `/hr/employees/new`, `/hr/employees/[employeeId]`, `/hr/employees/[employeeId]/edit`)
 - 員工檔案與職位資訊
+- 管理員可編輯員工的其他分店，店長可在明細查看。資料存取範圍仍依主店決定。
 
 #### 職位管理 (`/hr/job-titles`)
 - 職位列表、新增、編輯 (`/hr/job-titles`, `/hr/job-titles/new`, `/hr/job-titles/[id]/edit`)

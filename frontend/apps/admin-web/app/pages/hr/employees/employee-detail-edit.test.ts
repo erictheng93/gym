@@ -52,16 +52,20 @@ const employee = {
   branch: { id: BRANCH_ID, name: '信義店' }
 }
 
+const getEmployeeBranches = vi.fn()
+const updateEmployeeBranches = vi.fn()
+const other = { branchId: 'other', name: '乙店', canTeach: true }
 const mockGetEmployee = vi.fn()
 const mockUpdateEmployee = vi.fn()
 const mockDeleteEmployee = vi.fn()
 vi.stubGlobal('useEmployees', () => ({
   getEmployee: mockGetEmployee,
+  getEmployeeBranches, updateEmployeeBranches,
   updateEmployee: mockUpdateEmployee,
   deleteEmployee: mockDeleteEmployee
 }))
 vi.stubGlobal('useBranches', () => ({
-  branches: ref([{ id: BRANCH_ID, name: '信義店' }]),
+  branches: ref([{ id: BRANCH_ID, name: '信義店' }, { id: 'other', name: '乙店' }, { id: 'new', name: '丙店' }]),
   fetchBranches: vi.fn().mockResolvedValue(undefined)
 }))
 vi.stubGlobal('useJobTitles', () => ({
@@ -93,7 +97,62 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     vi.clearAllMocks()
     mockUser.value = { role: 'admin', employeeId: 'other-employee' }
     mockGetEmployee.mockResolvedValue(employee)
+    getEmployeeBranches.mockResolvedValue({ branches: [other] })
+    updateEmployeeBranches.mockResolvedValue({ branches: [] })
     mockUpdateEmployee.mockResolvedValue(employee)
+  })
+
+
+  it('updates memberships only after PATCH, preserving canTeach', async () => {
+    const page = await mountPage(EmployeeEdit)
+    await page.get('input[value="new"]').setValue(true)
+    await submit(page)
+    expect(mockUpdateEmployee).toHaveBeenCalledBefore(updateEmployeeBranches)
+    expect(updateEmployeeBranches).toHaveBeenCalledWith(EMPLOYEE_ID, [
+      { branchId: 'other', canTeach: true }, { branchId: 'new', canTeach: false }
+    ])
+  })
+
+  it('skips unchanged memberships', async () => {
+    await submit(await mountPage(EmployeeEdit))
+    expect(updateEmployeeBranches).not.toHaveBeenCalled()
+  })
+
+  it('removes the new main branch from the PUT', async () => {
+    const page = await mountPage(EmployeeEdit)
+    await page.get('#emp-branch').setValue('other')
+    await submit(page)
+    expect(updateEmployeeBranches).toHaveBeenCalledWith(EMPLOYEE_ID, [])
+  })
+
+  it.each(['failed read', 'manager'])('protects other branches on %s', async (scenario) => {
+    if (scenario === 'manager') mockUser.value.role = 'manager'
+    else getEmployeeBranches.mockResolvedValue(null)
+    const page = await mountPage(EmployeeEdit)
+    expect(page.find('input[value="other"]').exists()).toBe(false)
+    await submit(page)
+    expect(mockUpdateEmployee).toHaveBeenCalled()
+    expect(updateEmployeeBranches).not.toHaveBeenCalled()
+  })
+
+  it('keeps edits on partial failure and skips PUT on PATCH failure', async () => {
+    mockUpdateEmployee.mockResolvedValueOnce(null)
+    updateEmployeeBranches.mockResolvedValue(null)
+    const page = await mountPage(EmployeeEdit)
+    await page.get('input[value="new"]').setValue(true)
+    await submit(page)
+    expect(updateEmployeeBranches).not.toHaveBeenCalled()
+    await submit(page)
+    expect(page.text()).toContain('基本資料已儲存，但其他分店未更新，請再試一次')
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it.each(['admin', 'manager', 'hr'])('limits branch detail for %s', async (role) => {
+    mockUser.value.role = role
+    const page = await mountPage(EmployeeDetail)
+    expect(page.text()).toContain('主店')
+    expect(getEmployeeBranches).toHaveBeenCalledTimes(role === 'hr' ? 0 : 1)
+    expect(page.text().includes('其他分店乙店')).toBe(role !== 'hr')
   })
 
   it('waits for acknowledgement of the overpaid amounts before leaving', async () => {
@@ -101,7 +160,9 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
       { period: '2026-10', status: 'APPROVED', baseSalary: 30000, expectedBaseSalary: 12000 }
     ] })
     const wrapper = await mountPage(EmployeeEdit)
+    await wrapper.get('input[value="new"]').setValue(true)
     await submit(wrapper)
+    expect(updateEmployeeBranches).toHaveBeenCalled()
     expect(mockPush).not.toHaveBeenCalled()
     const dialog = wrapper.get('[role="dialog"]')
     expect(dialog.text()).toContain('2026-10（已核准）')
@@ -269,6 +330,8 @@ describe('hr/employees/[employeeId]/index.vue', () => {
     vi.clearAllMocks()
     mockUser.value = { role: 'admin', employeeId: 'other-employee' }
     mockGetEmployee.mockResolvedValue(employee)
+    getEmployeeBranches.mockResolvedValue({ branches: [other] })
+    updateEmployeeBranches.mockResolvedValue({ branches: [] })
   })
 
   it('offers no delete button to a manager', async () => {

@@ -15,7 +15,7 @@ export interface ApiResponse<T> {
 }
 
 export interface FetchOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   params?: Record<string, string | number | boolean | undefined>
   headers?: Record<string, string>

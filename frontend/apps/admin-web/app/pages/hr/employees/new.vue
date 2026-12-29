@@ -76,7 +76,7 @@ const handleSubmit = async () => {
 
   const isValid = validate(form, {
     full_name: [required('請輸入員工姓名'), minLength(2, '姓名至少 2 個字元')],
-    branch_id: [required('請選擇所屬分店')],
+    branch_id: [required('請選擇主店')],
     job_title_id: [required('請選擇職位')]
   })
 
@@ -141,11 +141,11 @@ const handleSubmit = async () => {
             <span class="sec-no">2</span>
             <div>
               <h2 class="form-section__title">組織架構</h2>
-              <p class="form-section__desc">決定此員工的所屬分店與預設權限</p>
+              <p class="form-section__desc">決定此員工的主店與預設權限</p>
             </div>
           </div>
           <div class="form-grid">
-            <FormSelect v-model="form.branch_id" label="所屬分店" :options="branchOptions" placeholder="請選擇分店" :required="true" :error="errors.branch_id" />
+            <FormSelect v-model="form.branch_id" label="主店" :options="branchOptions" placeholder="請選擇分店" :required="true" :error="errors.branch_id" />
             <FormSelect v-model="form.job_title_id" label="職位" :options="jobTitleOptions" placeholder="請選擇職位" :required="true" :error="errors.job_title_id" hint="職位決定預設權限，可於編輯頁自訂" />
           </div>
         </section>

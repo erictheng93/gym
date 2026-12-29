@@ -1,3 +1,4 @@
+import { useBranchRequest, type BranchMemberships } from '~/composables/useOtherBranches'
 import { createLatestListRequest } from '~/utils/latest-list-request'
 import { useFetch } from '~/composables/core/useFetch'
 import { MESSAGES } from '~/constants'
@@ -87,7 +88,12 @@ const inFlightAllEmployeesMap = new Map<boolean, Promise<ApiEmployee[]>>()
 // Bumped by every successful employee write: a list read started before it must not write its result
 let employeesGeneration = 0
 
+export interface EmployeeBranches extends BranchMemberships {
+  branches: { branchId: string; name: string; canTeach: boolean }[]
+}
+
 export const useEmployees = () => {
+  const requestBranches = useBranchRequest<EmployeeBranches>('employees')
   const { apiFetch } = useFetch()
   const { handleError } = useErrorHandler()
   const employees = useState<EmployeeListItem[]>('employees', () => [])
@@ -261,6 +267,8 @@ export const useEmployees = () => {
     getEmployee,
     createEmployee,
     updateEmployee,
+    getEmployeeBranches: (id: string) => requestBranches(id),
+    updateEmployeeBranches: (id: string, branches: { branchId: string; canTeach: boolean }[]) => requestBranches(id, { branches }),
     deleteEmployee,
     fetchAllEmployees
   }
