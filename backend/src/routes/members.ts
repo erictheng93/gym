@@ -167,7 +167,8 @@ function memberFilter(tenantId: string, branchIds: string[], branchId?: string, 
   return and(
     eq(members.tenantId, tenantId),
     branchId ? eq(members.branchId, branchId) : inArray(members.branchId, branchIds),
-    missingPhone ? isNull(members.normalizedPhone) : undefined,
+    // Older imports may contain punctuation that phone normalization preserves, e.g. '+./'.
+    missingPhone ? or(isNull(members.normalizedPhone), sql`${members.normalizedPhone} ~ '^[[:punct:]]+$'`) : undefined,
     status ? eq(members.status, status.toUpperCase() as typeof MEMBER_STATUS[number]) : undefined,
     search ? or(ilike(members.fullName, pattern), ilike(members.memberCode, pattern),
       ilike(members.phone, pattern), /^\+?\d+$/.test(phone) ? ilike(normalizedPhoneColumn, `%${phone}%`) : undefined,

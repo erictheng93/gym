@@ -168,14 +168,15 @@ it('filters missing normalized phones in the list, count and audited export with
     { ...base, fullName: prefix + ' Empty', memberCode: prefix + 'A', phone: '' },
     { ...base, fullName: prefix + ' Dash', memberCode: prefix + 'B', phone: ' - ', status: 'INACTIVE' },
     { ...base, fullName: prefix + ' Filled', memberCode: prefix + 'C', phone: '0912345601' },
+    { ...base, fullName: prefix + ' Symbols', memberCode: prefix + 'E', phone: '+./', status: 'INACTIVE' },
     { ...base, fullName: prefix + ' Away', memberCode: prefix + 'D', phone: '', branchId: other },
   ]).returning();
   const filter = '?missingPhone=1&search=' + prefix;
   const list = async (query = filter) => (await manager.get(path + query)).json();
-  expect((await list('?search=' + prefix)).pagination.total).toBe(3);
+  expect((await list('?search=' + prefix)).pagination.total).toBe(4);
   const result = await list();
-  expect(result.pagination.total).toBe(2);
-  expect(result.data.map((m: { fullName: string }) => m.fullName).sort()).toEqual([prefix + ' Dash', prefix + ' Empty']);
+  expect(result.pagination.total).toBe(3);
+  expect(result.data.map((m: { fullName: string }) => m.fullName).sort()).toEqual([prefix + ' Dash', prefix + ' Empty', prefix + ' Symbols']);
   expect((await list(filter + '&status=ACTIVE')).data).toMatchObject([{ id: empty!.id }]);
   expect((await list(filter + '%20Filled')).pagination.total).toBe(0);
   const csv = await manager.get(path + '/export' + filter);
@@ -183,15 +184,16 @@ it('filters missing normalized phones in the list, count and audited export with
   const text = await csv.text();
   expect(text).toContain(prefix + ' Empty');
   expect(text).toContain(prefix + ' Dash');
+  expect(text).toContain(prefix + ' Symbols');
   expect(text).not.toContain(prefix + ' Filled');
   expect(text).not.toContain(prefix + ' Away');
   const events = await db.select({ metadata: auditLogs.metadata }).from(auditLogs)
     .where(and(eq(auditLogs.action, 'export'), eq(auditLogs.tenantId, tenantId), eq(auditLogs.resourceType, 'members')));
   expect(events.map(e => e.metadata)).toContainEqual(expect.objectContaining({
-    filters: expect.objectContaining({ missingPhone: '1', search: prefix }), count: 2,
+    filters: expect.objectContaining({ missingPhone: '1', search: prefix }), count: 3,
   }));
   expect((await manager.patch(path + '/' + empty!.id, { phone: '0912345602' })).status).toBe(200);
-  expect((await list()).data).toMatchObject([{ fullName: prefix + ' Dash' }]);
+  expect((await list()).data.map((m: { fullName: string }) => m.fullName).sort()).toEqual([prefix + ' Dash', prefix + ' Symbols']);
 });
 
 it.each(['', '/export'])('rejects invalid missingPhone on members%s', async suffix => {
