@@ -619,6 +619,17 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       expect((await second.json()).data.id).toBe(first.data.id);
     });
 
+    it('returns 409 when renewing a 0-credit contract again on a later day while its earlier renewal draft is still DRAFT', async () => {
+      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, endDate: futureEnd, remainingCounts: 0 });
+      const first = await (await post(`/api/contracts/${id}/renew`)).json();
+      // Simulate the draft having been created yesterday with yesterday's startDate
+      await db.update(contracts).set({ startDate: addDays(today(), -1) }).where(eq(contracts.id, first.data.id));
+
+      const second = await post(`/api/contracts/${id}/renew`);
+      expect(second.status).toBe(409);
+      expect((await second.json()).data.id).toBe(first.data.id);
+    });
+
     it.each(['DRAFT', 'PAUSED', 'CANCELLED'] as const)('rejects a %s contract with 400', async (status) => {
       const id = await createContract({ status });
       const res = await post(`/api/contracts/${id}/renew`);

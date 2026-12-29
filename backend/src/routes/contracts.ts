@@ -1236,6 +1236,23 @@ app.post('/:id/renew', async (c) => {
       planType: plan.planType,
     });
 
+    const renewalSource = `續約自合約 ${old.contractNo}`;
+    const [existingRenewal] = await tx
+      .select({ id: contracts.id })
+      .from(contractLogs)
+      .innerJoin(contracts, eq(contracts.id, contractLogs.contractId))
+      .where(and(
+        eq(contractLogs.tenantId, tenantId),
+        eq(contractLogs.logType, 'RENEWAL'),
+        eq(contractLogs.reason, renewalSource),
+        eq(contracts.memberId, old.memberId),
+        eq(contracts.status, 'DRAFT'),
+      ))
+      .limit(1);
+    if (existingRenewal) {
+      return { ok: false, status: 409, error: '此合約已有待處理的續約草稿', existingId: existingRenewal.id } satisfies RenewFailure;
+    }
+
     const [existingDraft] = await tx
       .select(CONTRACT_BRANCH_CHECK_SELECT)
       .from(contracts)
@@ -1268,7 +1285,7 @@ app.post('/:id/renew', async (c) => {
       remainingCounts,
       totalAmount: plan.price,
       paymentStatus: 'UNPAID',
-      notes: `續約自合約 ${old.contractNo}`,
+      notes: renewalSource,
       createdBy: employeeId,
       tenantId,
     }).returning(CONTRACT_RETURNING);
@@ -1279,7 +1296,7 @@ app.post('/:id/renew', async (c) => {
       startDate,
       endDate,
       daysAffected: 0,
-      reason: `續約自合約 ${old.contractNo}`,
+      reason: renewalSource,
       originalMemberId: old.memberId,
       createdByEmployee: employeeId,
       branchId: old.branchId,
