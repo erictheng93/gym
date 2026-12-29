@@ -254,6 +254,7 @@ const handleDelete = async () => {
           <dl class="kv">
             <div><dt>電話</dt><dd class="mono">{{ member.phone || '—' }}</dd></div>
             <div><dt>Email</dt><dd>{{ member.email || '—' }}</dd></div>
+            <div class="member-address"><dt>{{ MESSAGES.FORM.ADDRESS }}</dt><dd>{{ member.address || '—' }}</dd></div>
             <div><dt>緊急聯絡人</dt><dd>{{ member.emergencyContact || '—' }}</dd></div>
             <div><dt>緊急聯絡電話</dt><dd class="mono">{{ member.emergencyPhone || '—' }}</dd></div>
           </dl>
@@ -267,6 +268,7 @@ const handleDelete = async () => {
           <dl class="kv">
             <div><dt>主店</dt><dd>{{ branchName }}</dd></div>
             <div v-if="memberships?.branches.length"><dt>其他分店</dt><dd>{{ memberships.branches.map(b => b.name).join('、') }}</dd></div>
+            <div><dt>{{ MESSAGES.FORM.ID_NUMBER }}</dt><dd class="mono">{{ member.idNumber || '—' }}</dd></div>
             <div><dt>性別</dt><dd>{{ getGenderLabel(member.gender) }}</dd></div>
             <div><dt>生日</dt><dd class="mono">{{ formatDate(member.birthday) }}</dd></div>
             <div><dt>身高</dt><dd class="mono">{{ member.height ? `${member.height} cm` : '—' }}</dd></div>
@@ -278,6 +280,11 @@ const handleDelete = async () => {
               <span v-for="tag in member.tags" :key="tag" class="badge badge-accent tag">{{ tag }}</span>
             </div>
           </div>
+        </section>
+
+        <section v-if="member.notes" class="card card-pad span-12 rise member-notes">
+          <div class="card-title-row"><h2>{{ MESSAGES.FORM.NOTES }}</h2></div>
+          <p>{{ member.notes }}</p>
         </section>
 
         <section class="card card-pad span-12 rise" style="--i: 4" data-test="member-coaches">
@@ -849,6 +856,8 @@ const handleDelete = async () => {
 .coach-add { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; padding-top: 16px; border-top: 1px solid var(--color-divider); }
 .coach-add .btn { min-height: 44px; }
 .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; margin: 0; }
+.member-address { grid-column: 1 / -1; }
+.member-notes p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .kv dt { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 3px; }
 .kv dd { margin: 0; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
 .tags-block { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-divider); }

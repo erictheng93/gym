@@ -47,6 +47,7 @@ export interface MemberInput {
   salesPersonId?: string | null
   gender?: MemberGender | null
   birthday?: string | null
+  idNumber?: string | null
   address?: string | null
   emergencyContact?: string | null
   emergencyPhone?: string | null

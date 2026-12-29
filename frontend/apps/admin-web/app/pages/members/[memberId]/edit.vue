@@ -19,7 +19,7 @@ import OtherBranchesField from '~/components/OtherBranchesField.vue'
 import { useOtherBranches, BRANCH_SAVE_ERROR } from '~/composables/useOtherBranches'
 import { useStoreManager } from '~/composables/useStoreManager'
 import { validateUUIDParam } from '~/utils/validation'
-import { MESSAGES } from '~/constants'
+import { MESSAGES, PAGES } from '~/constants'
 import { updateMemberSchema, memberFormToInput, memberToForm, type UpdateMemberInput } from '~/schemas/member.schema'
 import { useZodFormValidation } from '~/composables/core/useZodFormValidation'
 import { useFormSubmit } from '~/composables/useFormSubmit'
@@ -45,6 +45,9 @@ const memberId = computed(() => route.params.memberId as string)
 // Use null for optional fields that have regex validation (branch_id, emergency_phone)
 const initialData: UpdateMemberInput = {
   full_name: '',
+  id_number: '',
+  address: '',
+  notes: '',
   phone: '',
   email: '',
   gender: null,
@@ -77,6 +80,10 @@ const branchOptions = computed(() =>
 )
 
 const savedStatus = ref('')
+const loadedIdNumber = ref<string>()
+const idHint = computed(() => loadedIdNumber.value?.includes('*')
+  ? `目前為 ${loadedIdNumber.value}，留空表示不變更`
+  : undefined)
 
 const loadMember = async () => {
   isLoading.value = true
@@ -84,6 +91,7 @@ const loadMember = async () => {
     const member = await getMember(memberId.value)
     // getMember already showed the backend's reason
     if (!member) return
+    loadedIdNumber.value = member.idNumber ?? ''
     savedStatus.value = member.status
     setFormData(memberToForm(member))
   } finally {
@@ -96,6 +104,7 @@ onMounted(async () => {
 })
 
 const handleSubmit = async () => {
+  if (loadedIdNumber.value === undefined) return
   clearErrors()
 
   // 使用 Zod schema 驗證
@@ -103,7 +112,10 @@ const handleSubmit = async () => {
 
   await submit(
     async () => {
-      const { branchId, ...rest } = memberFormToInput({ ...form, member_status: isStoreManager.value && savedStatus.value !== form.member_status ? form.member_status : undefined })
+      const statusChanged = isStoreManager.value && savedStatus.value !== form.member_status
+      const { branchId, ...rest } = memberFormToInput({
+        ...form, member_status: statusChanged ? form.member_status : undefined
+      }, loadedIdNumber.value)
       // branchId is a required uuid on the backend; omit it rather than send ''
       const memberData = branchId ? { ...rest, branchId } : rest
 
@@ -136,6 +148,11 @@ const handleSubmit = async () => {
       <p class="text-secondary mt-md">載入中...</p>
     </div>
 
+    <div v-else-if="loadedIdNumber === undefined" class="empty-state" role="alert">
+      <h2>無法載入會員資料</h2>
+      <button type="button" class="btn btn-primary" @click="loadMember">重試</button>
+    </div>
+
     <template v-else>
       <button type="button" class="back" @click="router.back()">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -164,6 +181,15 @@ const handleSubmit = async () => {
               placeholder="請輸入會員姓名"
               :required="true"
               :error="errors.full_name"
+            />
+
+            <FormInput
+              v-model="form.id_number"
+              :label="MESSAGES.FORM.ID_NUMBER"
+              :aria-label="MESSAGES.FORM.ID_NUMBER"
+              autocomplete="off"
+              :hint="idHint"
+              :error="errors.id_number"
             />
 
             <FormSelect
@@ -244,7 +270,25 @@ const handleSubmit = async () => {
               placeholder="0912-345-678"
               :error="errors.emergency_phone"
             />
+
+            <FormInput
+              v-model="form.address"
+              class="member-address"
+              :label="MESSAGES.FORM.ADDRESS"
+              :aria-label="MESSAGES.FORM.ADDRESS"
+              :error="errors.address"
+            />
           </div>
+        </section>
+
+        <section class="form-section">
+          <FormTextarea
+            v-model="form.notes"
+            :label="MESSAGES.FORM.NOTES"
+            :hint="PAGES.MEMBERS.NOTES_HINT"
+            :maxlength="2000"
+            :error="errors.notes"
+          />
         </section>
 
         <!-- Tags Section -->
@@ -281,6 +325,7 @@ const handleSubmit = async () => {
 </template>
 
 <style scoped>
+.member-address { grid-column: 1 / -1; }
 .page--narrow { max-width: 880px; }
 .loading-container { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-3xl); }
 .loading-spinner-large { width: 40px; height: 40px; border: 3px solid var(--color-border); border-top-color: var(--color-accent); border-radius: 50%; animation: spin 0.8s linear infinite; }

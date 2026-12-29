@@ -26,6 +26,10 @@ export const memberBaseSchema = z.object({
     .trim().min(2, VALIDATION.NAME_MIN)
     .max(50, VALIDATION.NAME_MAX),
 
+  id_number: z.string().max(20, VALIDATION.ID_NUMBER_MAX).regex(/^[A-Za-z0-9]*$/, VALIDATION.ID_NUMBER_INVALID),
+  address: z.string().max(200, VALIDATION.MEMBER_ADDRESS_MAX),
+  notes: z.string().max(2000, VALIDATION.MEMBER_NOTES_MAX),
+
   phone: z
     .string()
     .trim()
@@ -142,12 +146,18 @@ const orNull = (value: string | null | undefined) => {
   return trimmed ? trimmed : null
 }
 
+// A masked ID is a hint only. A blank field can clear a previously visible ID.
+const editableId = (value?: string | null) => value && !value.includes('*') ? value : ''
+
 /**
  * Body for POST/PATCH /api/members. Empty optional fields are sent as null so an edit can
  * clear them (the backend accepts null for every optional field it stores).
  */
-export const memberFormToInput = (form: UpdateMemberInput): MemberInput => ({
+export const memberFormToInput = (form: UpdateMemberInput, loadedIdNumber = ''): MemberInput => ({
   fullName: form.full_name.trim(),
+  ...(form.id_number !== editableId(loadedIdNumber) ? { idNumber: form.id_number || null } : {}),
+  address: form.address || null,
+  notes: form.notes || null,
   phone: form.phone.trim(),
   branchId: form.branch_id || '',
   email: orNull(form.email),
@@ -163,6 +173,9 @@ export const memberFormToInput = (form: UpdateMemberInput): MemberInput => ({
 /** Edit-form values from a member as GET /api/members/:id returns it */
 export const memberToForm = (member: ApiMember): UpdateMemberInput => ({
   full_name: member.fullName || '',
+  id_number: editableId(member.idNumber),
+  address: member.address ?? '',
+  notes: member.notes ?? '',
   phone: member.phone || '',
   email: member.email || '',
   gender: member.gender ? GENDER_FROM_API[member.gender] ?? null : null,

@@ -31,6 +31,9 @@ const { branches, fetchBranches } = useBranches()
 // Form state with Zod validation
 const initialData: CreateMemberInput = {
   full_name: '',
+  id_number: '',
+  address: '',
+  notes: '',
   phone: '',
   email: '',
   gender: null,
@@ -137,6 +140,14 @@ const handleSubmit = async () => {
             :error="errors.full_name"
           />
 
+          <FormInput
+            v-model="form.id_number"
+            :label="MESSAGES.FORM.ID_NUMBER"
+            :aria-label="MESSAGES.FORM.ID_NUMBER"
+            autocomplete="off"
+            :error="errors.id_number"
+          />
+
           <FormRadioGroup
             v-model="genderValue"
             :label="MESSAGES.FORM.GENDER"
@@ -204,7 +215,25 @@ const handleSubmit = async () => {
             placeholder="0912-345-678"
             :error="errors.emergency_phone"
           />
+
+          <FormInput
+            v-model="form.address"
+            class="member-address"
+            :label="MESSAGES.FORM.ADDRESS"
+            :aria-label="MESSAGES.FORM.ADDRESS"
+            :error="errors.address"
+          />
         </div>
+      </section>
+
+      <section class="form-section">
+        <FormTextarea
+          v-model="form.notes"
+          :label="MESSAGES.FORM.NOTES"
+          :hint="PAGES.MEMBERS.NOTES_HINT"
+          :maxlength="2000"
+          :error="errors.notes"
+        />
       </section>
 
       <!-- Tags Section -->
@@ -243,6 +272,7 @@ const handleSubmit = async () => {
 </template>
 
 <style scoped>
+.member-address { grid-column: 1 / -1; }
 .page--narrow { max-width: 880px; }
 .back { display: inline-flex; align-items: center; gap: 2px; margin: 0 0 6px -6px; padding: 4px 10px 4px 4px; border: 0; background: transparent; border-radius: var(--radius-full); color: var(--color-accent); font-size: 14px; font-weight: 500; cursor: pointer; }
 .back:hover { background: var(--color-accent-light); }

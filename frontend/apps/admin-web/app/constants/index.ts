@@ -181,6 +181,7 @@ export const MESSAGES = {
     SEARCH_PLACEHOLDER: '搜尋...',
     NAME: '姓名',
     PHONE: '電話',
+    ID_NUMBER: '身分證號',
     ADDRESS: '地址',
     BIRTHDAY: '生日',
     GENDER: '性別',
@@ -488,6 +489,7 @@ export const PAGES = {
     VIEW_MEMBER: '查看會員',
     DELETE_WARNING: '刪除後會員將被封存（狀態改為暫停），資料與合約紀錄會保留。會員：',
     NAME_PLACEHOLDER: '請輸入會員姓名',
+    NOTES_HINT: '僅供內部參考，會員與教練看不到',
     CONTRACT_HISTORY: '合約紀錄',
     NO_CONTRACTS: '尚無合約紀錄',
     FILL_BASIC_INFO: '填寫會員基本資料',
@@ -1173,6 +1175,10 @@ export const VALIDATION = {
 
   // Member
   MEMBER_REQUIRED: '請選擇會員',
+  ID_NUMBER_MAX: '身分證號最多 20 個字元',
+  ID_NUMBER_INVALID: '身分證號只能包含英文字母和數字',
+  MEMBER_ADDRESS_MAX: '地址最多 200 個字元',
+  MEMBER_NOTES_MAX: '備註最多 2000 個字元',
   EMERGENCY_CONTACT_MAX: '緊急聯絡人姓名不能超過 50 個字',
 
   // Description
