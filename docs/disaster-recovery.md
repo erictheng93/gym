@@ -89,9 +89,9 @@ docker compose exec backup backup.sh check && echo healthy
 
 Other commands: `docker compose exec backup backup.sh run` (back up now, for example before a migration) and `backup.sh verify` (test a restore now).
 
-### Member ID recovery
+### Encrypted personal data recovery
 
-Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. Losing this key makes member ID numbers, coach notes and class health text encrypted with it permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
+Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. Losing this key makes member ID numbers, coach notes, class health text, and signed contracts (signatures and PDFs) stored in the database permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
 
 ### Configuration Backups
 

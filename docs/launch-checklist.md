@@ -15,7 +15,7 @@
 
 - [ ] 兩組資料庫密碼：`DB_PASSWORD`、`APP_DB_PASSWORD`
 - [ ] 六組密鑰，每組都不同：`JWT_SECRET`、`SESSION_SECRET`、`MEMBER_JWT_SECRET`、`COACH_JWT_SECRET`、`CHECKIN_QR_SECRET`、`PERSONAL_DATA_KEY`
-- [ ] 用 `openssl rand -hex 32` 產生證號金鑰，先存進密碼管理器，再設定到所有 API 主機。與資料庫備份分開保管，遺失即無法復原證號。
+- [ ] 用 `openssl rand -hex 32` 產生資料加密金鑰（`PERSONAL_DATA_KEY`），先存進密碼管理器，再設定到所有 API 主機。與資料庫備份分開保管，金鑰遺失將無法復原證號、教練筆記、上課紀錄，以及存在資料庫的已簽合約（簽名與 PDF）。
 - [ ] `MEMBER_APP_URL`、`CORS_ORIGIN`、`TUNNEL_TOKEN`
 - [ ] 網域：API 和管理後台要用同一個主網域（例如 `api.example.com`、`admin.example.com`）。管理後台不能用 `*.pages.dev`，否則員工無法保持登入
 
