@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
-import { branches, employeeBranches, employees, memberBranches, members } from '../db/index.js';
+import { branches, employeeBranches, employees, jobTitles, memberBranches, members } from '../db/index.js';
+import { COACH_JOB_TITLES } from './coach-jwt.js';
 import type { DbTransaction } from './contract-payment.js';
 
 type Reader = Pick<DbTransaction, 'select'>;
@@ -12,6 +13,14 @@ export function canTeachAt(branch: string | SQLWrapper): SQL {
       AND ${employeeBranches.otherBranchId} = ${branch}
       AND ${employeeBranches.canTeach}
   ))`;
+}
+
+export function instructorsAt(reader: Reader, tenantId: string, branchIds: string[]) {
+  return reader.select({ id: employees.id, fullName: employees.fullName, jobTitle: jobTitles.name }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+    .where(and(eq(employees.tenantId, tenantId), eq(employees.status, 'ACTIVE'), inArray(jobTitles.code, COACH_JOB_TITLES),
+      branchIds.length ? or(...branchIds.map(id => canTeachAt(id))) : sql`false`))
+    .orderBy(employees.fullName, employees.id);
 }
 
 export function teachableBranches(reader: Reader, tenantId: string, coachId: string) {

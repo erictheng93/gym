@@ -1,3 +1,4 @@
+import { canTeachAt, instructorsAt } from '../services/branch-memberships.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { validInstructor, INVALID_INSTRUCTOR, availableInstructor, cancelClassSession, CancelAttendanceError, changeSessionInstructor, RESERVED_REASON_ERROR,
@@ -6,8 +7,8 @@ import { localToday, addDays, eachDay } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, classes, classSchedules, classSessions, branches, employees, bookings } from '../db/index.js';
-import { eq, and, or, gte, lte, ne, inArray, sql } from 'drizzle-orm';
+import { db, classes, classSchedules, classSessions, branches, employees, bookings, ptSessions, members } from '../db/index.js';
+import { eq, and, or, gte, lte, ne, not, inArray, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -196,6 +197,43 @@ app.get('/', async (c) => {
   });
 });
 
+const manage = requireRole('admin', 'manager');
+
+app.get('/instructors', zValidator('query', z.object({ branchId: z.uuid().toLowerCase() })), async c => {
+  const { branchId } = c.req.valid('query');
+  if (!(await getStaffBranchIds(c)).includes(branchId)) return c.json({ success: false, error: '無效的分店' }, 400);
+  return c.json({ success: true, data: await instructorsAt(db, c.get('tenantId')!, [branchId]) });
+});
+
+app.get('/pending-lessons', manage, zValidator('query', z.object({ coachId: z.uuid().optional() })), async c => {
+  const { coachId } = c.req.valid('query');
+  const tenantId = c.get('tenantId')!;
+  const ids = await getStaffBranchIds(c);
+  const today = localToday();
+  const coach = { coachId: employees.id, coachName: employees.fullName, branchId: branches.id, branchName: branches.name };
+  const pending = and(eq(employees.tenantId, tenantId), eq(branches.tenantId, tenantId), inArray(branches.id, ids),
+    coachId ? eq(employees.id, coachId) : undefined, not(canTeachAt(branches.id)));
+  const [groups, personal] = await Promise.all([
+    db.select({ ...coach, id: classSessions.id, classId: classes.id, title: classes.name,
+      sessionDate: classSessions.sessionDate, startTime: classSessions.startTime, endTime: classSessions.endTime })
+      .from(classSessions).innerJoin(classes, eq(classes.id, classSessions.classId))
+      .innerJoin(branches, eq(branches.id, classSessions.branchId))
+      .innerJoin(employees, eq(employees.id, classSessions.instructorId))
+      .where(and(pending, gte(classSessions.sessionDate, today), eq(classSessions.sessionStatus, 'SCHEDULED'))),
+    db.select({ ...coach, id: ptSessions.id, memberName: members.fullName,
+      sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime, endTime: ptSessions.endTime })
+      .from(ptSessions).innerJoin(members, and(eq(members.id, ptSessions.memberId), eq(members.tenantId, tenantId)))
+      .innerJoin(branches, eq(branches.id, ptSessions.branchId))
+      .innerJoin(employees, eq(employees.id, ptSessions.coachId))
+      .where(and(pending, eq(ptSessions.tenantId, tenantId), gte(ptSessions.sessionDate, today), eq(ptSessions.status, 'BOOKED'))),
+  ]);
+  const data = [
+    ...groups.map(row => ({ ...row, type: 'GROUP', memberName: null })),
+    ...personal.map(row => ({ ...row, type: 'PT', classId: null, title: '教練課' })),
+  ].sort((a, b) => a.sessionDate.localeCompare(b.sessionDate) || a.startTime.localeCompare(b.startTime));
+  return c.json({ success: true, data });
+});
+
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
 
@@ -346,7 +384,6 @@ app.get('/:id/sessions', async (c) => {
   });
 });
 
-const manage = requireRole('admin', 'manager');
 app.post('/schedules', manage, zValidator('json', createScheduleSchema), async (c) => {
   const data = c.req.valid('json');
 
