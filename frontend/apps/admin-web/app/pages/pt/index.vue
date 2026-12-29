@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { taipeiDate } from '@gym-nexus/shared/utils'
+import AppModal from '@ui/components/feedback/AppModal.vue'
 import type { StaffPtSession } from '~/composables/usePtSessions'
 
 definePageMeta({ middleware: 'auth' })
 const { list, cancel } = usePtSessions()
 const { user } = useAuth()
 const { branches, fetchBranches } = useBranches()
-const { confirm } = useConfirm()
 const toast = useToast()
 const labels = { BOOKED: '已預約', COMPLETED: '已到', NO_SHOW: '未到', CANCELLED: '已取消' }
 const canCancel = computed(() => ['admin', 'manager'].includes(user.value?.role ?? ''))
-const filters = reactive({ from: '', to: '', branchId: '', status: '' })
+
+function addDays(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+const today = taipeiDate.format(new Date())
+const filters = reactive({ from: today, to: addDays(today, 6), branchId: '', status: '' })
 const rows = ref<StaffPtSession[]>([])
 const page = ref(1)
 const pages = ref(1)
@@ -37,15 +46,72 @@ watch(filters, () => { if (page.value === 1) load(); else page.value = 1 })
 watch(page, load)
 onMounted(() => { fetchBranches(); load() })
 
-async function cancelRow(row: StaffPtSession) {
-  if (!await confirm({ title: '取消教練課', message: `確定取消${row.memberName}在 ${row.sessionDate} ${row.startTime.slice(0, 5)} 的教練課？`,
-    confirmText: '取消預約', confirmVariant: 'danger' })) return
+const cancelTarget = ref<StaffPtSession | null>(null)
+const cancelFollowing = ref(false)
+const cancelReason = ref('')
+const cancelPreviewDates = ref<string[]>([])
+const cancelPreviewLoading = ref(false)
+const cancelPreviewError = ref('')
+const cancelBusy = ref(false)
+let cancelPreviewSeq = 0
+
+const cancelTargetStarted = computed(() => {
+  if (!cancelTarget.value) return false
+  return Date.parse(`${cancelTarget.value.sessionDate}T${cancelTarget.value.startTime.slice(0, 5)}+08:00`) <= Date.now()
+})
+
+function openCancelModal(row: StaffPtSession) {
+  cancelTarget.value = row
+  cancelFollowing.value = false
+  cancelReason.value = ''
+  cancelPreviewDates.value = []
+  cancelPreviewError.value = ''
+  cancelPreviewLoading.value = false
+}
+
+function closeCancelModal() {
+  cancelPreviewSeq++
+  cancelTarget.value = null
+}
+
+watch(cancelFollowing, async (following) => {
+  const target = cancelTarget.value
+  cancelPreviewDates.value = []
+  cancelPreviewError.value = ''
+  if (!following || !target) {
+    cancelPreviewLoading.value = false
+    return
+  }
+  const seq = ++cancelPreviewSeq
+  cancelPreviewLoading.value = true
   try {
-    await cancel(row.id)
-    toast.success('已取消預約')
+    const res = await cancel(target.id, { following: true, preview: true })
+    if (seq === cancelPreviewSeq) cancelPreviewDates.value = res.data?.dates ?? []
+  } catch (e) {
+    if (seq === cancelPreviewSeq) {
+      cancelPreviewError.value = (e as { data?: { error?: string } }).data?.error
+        || (e instanceof Error ? e.message : '無法載入後續課程')
+    }
+  } finally {
+    if (seq === cancelPreviewSeq) cancelPreviewLoading.value = false
+  }
+})
+
+async function confirmCancel() {
+  const target = cancelTarget.value
+  if (!target || cancelBusy.value) return
+  cancelBusy.value = true
+  try {
+    const reason = cancelReason.value.trim() || undefined
+    const res = await cancel(target.id, { reason, following: cancelFollowing.value, preview: false })
+    const count = res?.data?.dates?.length ?? 1
+    toast.success(cancelFollowing.value ? `已取消 ${count} 堂預約` : '已取消預約')
+    closeCancelModal()
     await load()
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : '取消失敗')
+    toast.error((e as { data?: { error?: string } }).data?.error || (e instanceof Error ? e.message : '取消失敗'))
+  } finally {
+    cancelBusy.value = false
   }
 }
 </script>
@@ -70,7 +136,7 @@ async function cancelRow(row: StaffPtSession) {
             <td>{{ row.sessionDate }} {{ row.startTime.slice(0, 5) }}–{{ row.endTime.slice(0, 5) }}</td>
             <td>{{ row.branchName }}</td><td>{{ row.coachName }}</td><td>{{ row.memberName }}</td>
             <td>{{ labels[row.status] }}<span v-if="row.attendanceMethod" class="badge method">{{ row.attendanceMethod === 'QR' ? 'QR' : '手動' }}</span><span v-else-if="row.status === 'COMPLETED' || row.status === 'NO_SHOW'" class="badge method">未記錄</span><small v-if="row.cancelReason">（{{ row.cancelReason }}）</small></td>
-            <td v-if="canCancel"><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="cancelRow(row)">取消預約</button></td>
+            <td v-if="canCancel"><button v-if="row.status === 'BOOKED'" class="btn btn-secondary" @click="openCancelModal(row)">取消預約</button></td>
           </tr>
         </tbody>
       </table>
@@ -79,6 +145,55 @@ async function cancelRow(row: StaffPtSession) {
       <button class="btn" :disabled="page <= 1" @click="page--">上一頁</button>{{ page }} / {{ pages }}
       <button class="btn" :disabled="page >= pages" @click="page++">下一頁</button>
     </nav>
+
+    <AppModal
+      :model-value="!!cancelTarget"
+      title="取消教練課預約"
+      max-width="md"
+      @update:model-value="v => { if (!v && !cancelBusy) closeCancelModal() }"
+    >
+      <div v-if="cancelTarget" class="cancel-modal-body">
+        <p>{{ cancelTarget.memberName }} · {{ cancelTarget.sessionDate }} {{ cancelTarget.startTime.slice(0, 5) }}</p>
+        <div class="cancel-radios">
+          <label>
+            <input v-model="cancelFollowing" type="radio" :value="false" :disabled="cancelBusy">
+            只取消這堂
+          </label>
+          <label v-if="!cancelTargetStarted">
+            <input v-model="cancelFollowing" type="radio" :value="true" :disabled="cancelBusy">
+            這堂與之後的同一時段
+          </label>
+        </div>
+
+        <div v-if="cancelFollowing" class="cancel-preview">
+          <p v-if="cancelPreviewLoading" role="status">查詢可取消的日期中…</p>
+          <p v-else-if="cancelPreviewError" role="alert" class="cancel-error">{{ cancelPreviewError }}</p>
+          <div v-else-if="cancelPreviewDates.length">
+            <p>將取消以下 {{ cancelPreviewDates.length }} 堂：</p>
+            <ul>
+              <li v-for="d in cancelPreviewDates" :key="d">{{ d }}</li>
+            </ul>
+          </div>
+        </div>
+
+        <label class="cancel-reason">
+          取消原因（選填）
+          <input v-model="cancelReason" type="text" class="input" maxlength="500" :disabled="cancelBusy" placeholder="例如：學員改期">
+        </label>
+
+        <div class="cancel-actions">
+          <button type="button" class="btn btn-secondary" :disabled="cancelBusy" @click="closeCancelModal">返回</button>
+          <button
+            type="button"
+            class="btn btn-danger"
+            :disabled="cancelBusy || (cancelFollowing && (cancelPreviewLoading || !!cancelPreviewError || !cancelPreviewDates.length))"
+            @click="confirmCancel"
+          >
+            {{ cancelBusy ? '處理中…' : (cancelFollowing ? `確認取消 ${cancelPreviewDates.length} 堂` : '確認取消') }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
   </main>
 </template>
 
@@ -89,4 +204,11 @@ async function cancelRow(row: StaffPtSession) {
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .75rem 1rem; text-align: start; }
 .method { margin-inline-start: .5rem; }
+.cancel-modal-body { display: grid; gap: 1rem; }
+.cancel-radios { display: grid; gap: .5rem; }
+.cancel-radios label { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.cancel-preview ul { margin: .5rem 0 0; padding-inline-start: 1.25rem; display: grid; gap: .25rem; max-height: 12rem; overflow-y: auto; }
+.cancel-error { color: var(--color-error, #dc2626); }
+.cancel-reason { display: grid; gap: .375rem; }
+.cancel-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: .5rem; }
 </style>

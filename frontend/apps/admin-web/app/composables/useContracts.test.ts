@@ -332,6 +332,13 @@ describe('useContracts', () => {
       ok(); await pauseContract('c-1', { startDate: '2026-12-01', endDate: '2026-12-08' })
       expect(lastCall()).toEqual(['/contracts/c-1/pause', { method: 'POST', body: { startDate: '2026-12-01', endDate: '2026-12-08' } }])
 
+      mockInvalidateCache.mockClear()
+      ok({ ...apiContract, cancelledPtDates: ['2026-12-02', '2026-12-05'] })
+      const previewed = await pauseContract('c-1', { startDate: '2026-12-01', endDate: '2026-12-08', preview: true })
+      expect(lastCall()).toEqual(['/contracts/c-1/pause', { method: 'POST', body: { startDate: '2026-12-01', endDate: '2026-12-08', preview: true } }])
+      expect(previewed?.cancelledPtDates).toEqual(['2026-12-02', '2026-12-05'])
+      expect(mockInvalidateCache).not.toHaveBeenCalled()
+
       ok(); await resumeContract('c-1')
       expect(lastCall()).toEqual(['/contracts/c-1/resume', { method: 'POST' }])
 

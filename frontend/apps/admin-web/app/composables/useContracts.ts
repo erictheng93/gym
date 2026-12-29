@@ -327,8 +327,11 @@ export const useContracts = () => {
     runAction<ApiContract>(`/contracts/${id}/activate`, undefined, 'useContracts.activateContract', MESSAGES.ERRORS.CONTRACT_ACTIVATE_FAILED)
 
   // 暫停合約：由後端驗證日期、計算天數並延長到期日（同一 transaction 寫入異動紀錄）
-  const pauseContract = (id: string, pause: { startDate: string; endDate: string; reason?: string }) =>
-    runAction<ApiContract>(`/contracts/${id}/pause`, pause, 'useContracts.pauseContract', MESSAGES.ERRORS.CONTRACT_PAUSE_FAILED)
+  const pauseContract = (id: string, pause: { startDate: string; endDate: string; reason?: string; preview?: boolean }) =>
+    pause.preview
+      ? apiFetch<ApiContract & { cancelledPtDates: string[] }>(`/contracts/${id}/pause`, { method: 'POST', body: pause })
+          .then(({ data }) => data ?? null)
+      : runAction<ApiContract & { cancelledPtDates?: string[] }>(`/contracts/${id}/pause`, pause, 'useContracts.pauseContract', MESSAGES.ERRORS.CONTRACT_PAUSE_FAILED)
 
   // 恢復合約（PAUSED → ACTIVE，同一 transaction 寫入異動紀錄）
   const resumeContract = (id: string) =>

@@ -350,6 +350,38 @@ describe('contracts/[contractId].vue', () => {
     expect(contractsApi.pauseContract).toHaveBeenCalledWith(CONTRACT_ID, { startDate: dateFromToday(0), endDate: dateFromToday(10), reason: undefined })
   })
 
+  it('previews affected PT sessions on pause: lists 4 dates, hides when 0, and shows error on failure', async () => {
+    const dates = [dateFromToday(1), dateFromToday(3), dateFromToday(5), dateFromToday(7)]
+    contractsApi.pauseContract
+      .mockResolvedValueOnce({ cancelledPtDates: dates })
+      .mockResolvedValueOnce({ cancelledPtDates: [] })
+      .mockRejectedValueOnce(new Error('暫停起始日不可早於上次恢復日'))
+
+    const wrapper = await mountPage()
+    await headerButton(wrapper, PAGES.CONTRACTS.PAUSE_CONTRACT)!.trigger('click')
+    const [, end] = wrapper.findAll('.modal-content input[type="date"]')
+    const confirm = () => wrapper.findAll('.modal-actions button').find(b => b.text() === PAGES.CONTRACTS.CONFIRM_PAUSE)!
+
+    await end!.setValue(dateFromToday(10))
+    await flushPromises()
+    expect(contractsApi.pauseContract).toHaveBeenCalledWith(CONTRACT_ID, {
+      startDate: dateFromToday(0), endDate: dateFromToday(10), preview: true
+    })
+    const previewList = wrapper.get('[data-testid="pause-preview-list"]')
+    expect(previewList.text()).toContain('暫停期間的 4 堂教練課會取消')
+    for (const d of dates) expect(previewList.text()).toContain(d)
+
+    await end!.setValue(dateFromToday(12))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pause-preview-list"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pause-preview-error"]').exists()).toBe(false)
+
+    await end!.setValue(dateFromToday(14))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="pause-preview-error"]').text()).toContain('暫停起始日不可早於上次恢復日')
+    expect(confirm().attributes('disabled')).toBeDefined()
+  })
+
   describe('coupon', () => {
     const draft = { status: 'DRAFT', paidAmount: '0.00', paymentStatus: 'UNPAID' as const }
 

@@ -223,8 +223,35 @@ const isPauseRangeValid = computed(() =>
   !!pauseForm.startDate && pauseForm.startDate <= toLocalDateString() && pauseForm.endDate > pauseForm.startDate
 )
 
+const pausePreviewDates = ref<string[]>([])
+const pausePreviewLoading = ref(false)
+const pausePreviewError = ref('')
+let pausePreviewSeq = 0
+
+watch([showPauseModal, () => pauseForm.startDate, () => pauseForm.endDate], async ([open, startDate, endDate]) => {
+  const seq = ++pausePreviewSeq
+  pausePreviewDates.value = []
+  pausePreviewError.value = ''
+  if (!open || !contract.value || !isPauseRangeValid.value) {
+    pausePreviewLoading.value = false
+    return
+  }
+  pausePreviewLoading.value = true
+  try {
+    const res = await pauseContract(contract.value.id, { startDate, endDate, preview: true })
+    if (seq === pausePreviewSeq) pausePreviewDates.value = res?.cancelledPtDates ?? []
+  } catch (e) {
+    if (seq === pausePreviewSeq) {
+      pausePreviewError.value = (e as { data?: { error?: string } }).data?.error
+        || (e instanceof Error ? e.message : '無法查詢暫停期間的教練課')
+    }
+  } finally {
+    if (seq === pausePreviewSeq) pausePreviewLoading.value = false
+  }
+})
+
 const handlePause = async () => {
-  if (!contract.value || !isPauseRangeValid.value) return
+  if (!contract.value || !isPauseRangeValid.value || pausePreviewError.value) return
   const id = contract.value.id
   await runAction(
     () => pauseContract(id, {
@@ -786,11 +813,19 @@ const openTerminateModal = () => {
               <label class="input-label">{{ MESSAGES.FORM.REASON }}</label>
               <textarea v-model="pauseForm.reason" class="input" rows="3" :placeholder="PAGES.CONTRACTS.PAUSE_REASON_PLACEHOLDER"></textarea>
             </div>
+            <p v-if="pausePreviewLoading" class="text-secondary" role="status">查詢暫停期間的教練課中…</p>
+            <p v-else-if="pausePreviewError" class="text-error" role="alert" data-testid="pause-preview-error">{{ pausePreviewError }}</p>
+            <div v-else-if="pausePreviewDates.length > 0" class="pause-preview" data-testid="pause-preview-list">
+              <p class="pause-preview__title">暫停期間的 {{ pausePreviewDates.length }} 堂教練課會取消</p>
+              <ul class="pause-preview__dates">
+                <li v-for="d in pausePreviewDates" :key="d">{{ d }}</li>
+              </ul>
+            </div>
           </div>
 
           <div class="modal-actions">
             <button class="btn btn-secondary" @click="showPauseModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
-            <button class="btn btn-warning" :disabled="isProcessing || !isPauseRangeValid" @click="handlePause">
+            <button class="btn btn-warning" :disabled="isProcessing || !isPauseRangeValid || !!pausePreviewError" @click="handlePause">
               {{ isProcessing ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.CONFIRM_PAUSE }}
             </button>
           </div>
@@ -1817,6 +1852,26 @@ const openTerminateModal = () => {
 
 .input-hint {
   font-size: 13px;
+}
+
+.pause-preview {
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-tertiary);
+}
+
+.pause-preview__title {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.pause-preview__dates {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: 4px;
+  max-height: 160px;
+  overflow-y: auto;
 }
 
 .modal-wide {
