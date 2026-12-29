@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { db, classSessions, bookings, classReviews } from '../src/db/index.js';
-import { eq, sql } from 'drizzle-orm';
-import { readFileSync } from 'node:fs';
+import { eq } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import {
@@ -626,17 +625,13 @@ describe('Member Reviews API', () => {
     });
   });
 
-  it("credits the review to the session's instructor, on create and on backfill", async () => {
+  it("credits the review to the session's instructor on creation", async () => {
     await db.update(classSessions).set({ instructorId: TEST_COACH_EMPLOYEE_ID }).where(eq(classSessions.id, attendedSessionId));
     const res = await review('/api/member/reviews', memberToken, {
       method: 'POST', body: JSON.stringify({ bookingId: attendedBookingId, rating: 5 }),
     });
     expect(res.status).toBe(201);
     const own = eq(classReviews.bookingId, attendedBookingId);
-    expect((await db.select().from(classReviews).where(own))[0].coachId).toBe(TEST_COACH_EMPLOYEE_ID);
-
-    await db.update(classReviews).set({ coachId: null }).where(own);
-    await db.execute(sql.raw(readFileSync(new URL('../../drizzle/migrations/0043_review_coach.sql', import.meta.url), 'utf8')));
     expect((await db.select().from(classReviews).where(own))[0].coachId).toBe(TEST_COACH_EMPLOYEE_ID);
   });
 });

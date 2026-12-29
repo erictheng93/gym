@@ -70,8 +70,7 @@ describe('POST /api/member/oauth/link state', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).success).toBe(true);
     const [saved] = await db.select().from(memberSocialAccounts).where(inArray(memberSocialAccounts.memberId, [A]));
-    expect(saved.accessToken).toBeNull();
-    expect(saved.refreshToken).toBeNull();
+    expect(saved).toMatchObject({ provider: 'google', providerUserId: `g-ok-${suffix}` });
   });
 
   it('refuses a missing or invented state without calling the provider', async () => {

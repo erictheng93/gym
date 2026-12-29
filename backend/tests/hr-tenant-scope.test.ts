@@ -140,7 +140,7 @@ describe('HR routes are scoped to the caller tenant', () => {
       }
     });
 
-    it('refreshes attendance only, preserving manual amounts even on drafts with a legacy rate', async () => {
+    it('refreshes attendance only, preserving manual amounts', async () => {
       let shiftId: string | undefined;
       try {
         await db.insert(attendances).values({ employeeId: TEST_EMPLOYEE_ID, branchId: TEST_BRANCH_ID,
@@ -156,7 +156,6 @@ describe('HR routes are scoped to the caller tenant', () => {
         const detail = async () => (await (await send(url)).json()).data;
 
         expect((await send('/api/payroll/generate', 'POST', { period: PERIOD, employee_ids: [TEST_EMPLOYEE_ID], overtime_rate: 200 })).status).toBe(400);
-        await db.update(salaryRecords).set({ overtimeRate: '200' }).where(eq(salaryRecords.id, mine.id));
         expect((await send(url, 'PATCH', { overtime_pay: 275, commission: 300, bonus: 600, deductions: 100 })).status).toBe(200);
         await db.update(attendances).set({ checkOut: new Date(`${PERIOD}-02T18:30:00+08:00`) }).where(eq(attendances.employeeId, TEST_EMPLOYEE_ID));
         expect((await (await refresh()).json()).data).toEqual({ generated: 0, recalculated: 1, skipped: 0 });

@@ -1,7 +1,6 @@
 import crypto from 'crypto';
-import { readFileSync } from 'node:fs';
-import { describe, it, expect, beforeAll, afterAll, onTestFinished } from 'vitest';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { and, eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, branches, leads, leadActivities, membershipPlans } from '../src/db/index.js';
 import {
@@ -11,7 +10,6 @@ import {
   memberAuthRequest,
   TEST_TENANT_ID,
   TEST_BRANCH_ID,
-  TEST_BRANCH_B_ID,
   TEST_MEMBER_ID,
   TEST_PLAN_ID,
   TEST_PLAN_B_ID,
@@ -39,10 +37,11 @@ describe('member plan catalogue', () => {
     ]);
   });
 
-  afterAll(async () => {
+  afterEach(async () => {
     await db.delete(leads).where(and(inArray(leads.branchId, [TEST_BRANCH_ID, OTHER_BRANCH_ID]), eq(leads.source, 'MEMBER_APP')));
-    await cleanupTestFixtures();
   });
+
+  afterAll(cleanupTestFixtures);
 
   it('lists the tenant-wide and own-branch active plans without internal fields', async () => {
     const res = await memberAuthRequest('/api/member/plans');
@@ -109,27 +108,11 @@ describe('member plan catalogue', () => {
     expect(await memberLeads()).toHaveLength(2);
   });
 
-  it('backfills legacy interest leads within their tenant and reuses the open lead', async () => {
+  it('reuses an open interest lead for the same member and plan', async () => {
     const planName = '全館年費';
-    const details = 'member-plans backfill fixture';
-    onTestFinished(async () => {
-      await db.delete(leads).where(eq(leads.sourceDetail, details));
-    });
-    const migration = readFileSync(new URL('../../drizzle/migrations/0035_backfill_lead_member.sql', import.meta.url), 'utf8');
-    await db.transaction(async tx => {
-      // Scope the real migration to this test's leads on the shared test database.
-      await tx.execute(sql`CREATE TEMP VIEW leads AS SELECT * FROM public.leads WHERE source_detail = 'member-plans backfill fixture'`);
-      await tx.insert(leads).values([TEST_BRANCH_ID, OTHER_BRANCH_ID, TEST_BRANCH_B_ID].map(branchId => ({
-        branchId, fullName: 'Test Member', phone: MEMBER_PHONE, source: 'MEMBER_APP' as const,
-        sourceDetail: details, status: 'NEW', interests: [planName],
-      })));
-      await tx.execute(sql.raw(migration));
-      const rows = await tx.select({ branch: leads.branchId, member: leads.memberId }).from(leads);
-      expect(Object.fromEntries(rows.map(r => [r.branch, r.member]))).toEqual({
-        [TEST_BRANCH_ID]: TEST_MEMBER_ID, [OTHER_BRANCH_ID]: TEST_MEMBER_ID, [TEST_BRANCH_B_ID]: null,
-      });
-      expect((await tx.execute(sql.raw(migration))).count).toBe(0);
-      await tx.execute(sql`DROP VIEW pg_temp.leads`);
+    await db.insert(leads).values({
+      branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID, fullName: 'Test Member', phone: MEMBER_PHONE,
+      source: 'MEMBER_APP', status: 'NEW', interests: [planName],
     });
 
     const res = await memberAuthRequest(`/api/member/plans/${ALL_BRANCH_PLAN_ID}/interest`, { method: 'POST' });

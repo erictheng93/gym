@@ -29,7 +29,7 @@
 
 ## 3. 部署
 
-- [ ] 用 Docker Compose 啟動後端。全新部署**不執行** `drizzle/migrations/` 的任何檔案
+- [ ] 用 Docker Compose 啟動後端。全新資料庫只用 `drizzle/schema/init.sql` 建立。正式環境寫入真實資料後，結構變更須依[部署手冊](deployment-runbook.md#database-migrations)套用 `drizzle/migrations/` 的新增檔案。
 - [ ] 執行 `create-first-admin` 建立第一組帳號。兩組密碼只顯示一次，登入後立刻更改
 - [ ] 部署三個前端，建置時設定 `API_BASE_URL` 和 `TENANT_SLUG`
 - [ ] `/health` 回應正常
