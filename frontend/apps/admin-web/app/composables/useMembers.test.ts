@@ -304,3 +304,9 @@ describe('useMembers', () => {
     expect(b.totalCount.value).toBe(100)
   })
 })
+
+it('reports the server reason and returns an empty list for fetchMemberInstructors', async () => {
+  mockFetchInstance.apiFetch.mockRejectedValueOnce(Object.assign(new Error('選單讀取失敗'), { status: 400 }))
+  expect(await useMembers().fetchMemberInstructors('id')).toEqual([])
+  expect(mockHandleError).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ customMessage: '選單讀取失敗' }))
+})

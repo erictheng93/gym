@@ -21,9 +21,8 @@ definePageMeta({
 
 const route = useRoute()
 const toast = useToast()
-const { getClass, fetchSessions, saveSchedule, saveSessions } = useClasses()
+const { getClass, fetchInstructors, fetchSessions, saveSchedule, saveSessions } = useClasses()
 const { isStoreManager } = useStoreManager()
-const { fetchAllEmployees } = useEmployees()
 const coaches = ref<Array<{ id: string; fullName: string }>>([])
 const weeks = ref(4)
 const skipped = ref<import('~/composables/useClasses').SkippedSession[]>([])
@@ -48,14 +47,9 @@ const load = async () => {
 }
 
 onMounted(async () => {
-  const [, allEmployees] = await Promise.all([
-    load(),
-    isStoreManager.value ? fetchAllEmployees() : Promise.resolve([])
-  ])
+  await load()
   isLoading.value = false
-  if (isStoreManager.value) {
-    coaches.value = allEmployees.filter(e => e.branchId === classItem.value?.branchId && ['COACH', 'SRCOACH'].includes(e.jobTitle?.code ?? ''))
-  }
+  if (isStoreManager.value && classItem.value) coaches.value = await fetchInstructors(classItem.value.branchId)
 })
 
 // --- Add weekly schedule -----------------------------------------------------

@@ -36,7 +36,7 @@ const route = useRoute()
 const router = useRouter()
 const overpaid = ref<OverpaidSalary[]>([])
 const { getEmployee, updateEmployee, getEmployeeBranches, updateEmployeeBranches } = useEmployees()
-const { canEdit, original, selected, loadBranches, changedIds } = useOtherBranches(getEmployeeBranches)
+const { canEdit, original, selected, teachable, loadBranches, changedIds } = useOtherBranches(getEmployeeBranches)
 const { branches, fetchBranches } = useBranches()
 const { jobTitles, fetchJobTitles, getJobTitle } = useJobTitles()
 
@@ -291,12 +291,8 @@ const handleSubmit = async () => {
     }
     const ids = changedIds(form.branch_id)
     if (ids) {
-      // Only after a transfer can GET reveal a hidden canTeach flag for the former main branch.
-      const source = original.value && ids.includes(original.value.mainBranch.id)
-        ? await getEmployeeBranches(employeeId.value)
-        : original.value
-      const saved = source && await updateEmployeeBranches(employeeId.value, ids.map(branchId => ({
-        branchId, canTeach: source.branches.find(b => b.branchId === branchId)?.canTeach ?? false
+      const saved = await updateEmployeeBranches(employeeId.value, ids.map(branchId => ({
+        branchId, canTeach: teachable.value.includes(branchId)
       })))
       if (!saved) errors.value.submit = BRANCH_SAVE_ERROR
     }
@@ -383,7 +379,7 @@ const handleSubmit = async () => {
               <span v-if="isSelf" class="field__hint">不可修改自己的薪資、職稱或權限</span>
             </div>
           </div>
-          <OtherBranchesField v-if="canEdit && original" v-model="selected" :branches="branches" :main-branch-id="form.branch_id" />
+          <OtherBranchesField v-if="canEdit && original" v-model="selected" v-model:teachable="teachable" :branches="branches" :main-branch-id="form.branch_id" />
         </section>
 
         <section class="form-section">

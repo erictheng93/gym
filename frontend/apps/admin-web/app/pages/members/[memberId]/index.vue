@@ -56,10 +56,9 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { getMember, getMemberBranches, deleteMember, fetchMemberCoaches, assignCoach, unassignCoach } = useMembers()
+const { getMember, getMemberBranches, deleteMember, fetchMemberInstructors, fetchMemberCoaches, assignCoach, unassignCoach } = useMembers()
 const { fetchContracts, contracts: memberContracts } = useContracts()
 const { branches, fetchBranches } = useBranches()
-const { fetchAllEmployees } = useEmployees()
 
 const member = ref<Awaited<ReturnType<typeof getMember>> | null>(null)
 const isLoading = ref(true)
@@ -82,9 +81,8 @@ const loadCoaches = async () => {
   coachAssignments.value = await fetchMemberCoaches(memberId.value)
 }
 
-// The backend refuses employees who are not active coaches, so the list is the same one ClassForm offers.
 const loadCoachOptions = async () => {
-  coaches.value = (await fetchAllEmployees()) as unknown as Array<{ id: string; fullName: string }>
+  coaches.value = await fetchMemberInstructors(memberId.value)
 }
 
 const handleAssignCoach = async () => {

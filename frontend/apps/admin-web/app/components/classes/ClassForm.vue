@@ -31,8 +31,8 @@ const props = defineProps<{
 const emit = defineEmits<{ submit: [input: ClassInput] }>()
 
 const { branches, fetchBranches } = useBranches()
-const { fetchAllEmployees } = useEmployees()
-const instructors = ref<Array<{ id: string; fullName: string; branchId: string | null }>>([])
+const { fetchInstructors } = useClasses()
+const instructors = ref<Array<{ id: string; fullName: string }>>([])
 
 const form = ref({
   name: props.initial?.name ?? '',
@@ -83,10 +83,21 @@ const handleSubmit = () => {
   })
 }
 
-onMounted(async () => {
-  const [employees] = await Promise.all([fetchAllEmployees(), fetchBranches()])
-  instructors.value = employees.filter(e => ['COACH', 'SRCOACH'].includes(e.jobTitle?.code ?? ''))
-})
+onMounted(() => fetchBranches())
+watch(() => form.value.branchId, async (id, previous, onCleanup) => {
+  if (previous !== undefined) form.value.instructorId = ''
+  instructors.value = []
+  if (!id) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  const options = await fetchInstructors(id)
+  if (stale) return
+  const current = props.initial
+  if (current?.branchId === id && current.instructorId && form.value.instructorId === current.instructorId &&
+      !options.some(option => option.id === current.instructorId)) {
+    instructors.value = [...options, { id: current.instructorId, fullName: (current.instructor?.fullName || '原教練') + '（已不可在本店授課）' }]
+  } else instructors.value = options
+}, { immediate: true })
 </script>
 
 <template>
@@ -106,7 +117,6 @@ onMounted(async () => {
             placeholder="選擇分店"
             :error="errors.branchId"
             :options="branches.map(branch => ({ value: branch.id, label: branch.name }))"
-            @update:model-value="form.instructorId = ''"
           />
         </FormField>
 
@@ -116,7 +126,7 @@ onMounted(async () => {
             :placeholder="PAGES.CLASSES.SELECT_INSTRUCTOR"
             :options="[
               { value: '', label: '未指定' },
-              ...instructors.filter(e => e.branchId === form.branchId).map(instructor => ({ value: instructor.id, label: instructor.fullName }))
+              ...instructors.map(instructor => ({ value: instructor.id, label: instructor.fullName }))
             ]"
           />
         </FormField>

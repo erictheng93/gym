@@ -77,6 +77,7 @@ export interface MemberListFilters {
 
 type ListResponse = { data?: ApiMember[]; pagination?: { total?: number } }
 
+import type { Instructor } from './useClasses'
 import { apiErrorMessage } from '~/utils/api-error'
 import { compactQuery } from '~/utils/query'
 
@@ -270,6 +271,16 @@ export const useMembers = () => {
     }
   }
 
+  const fetchMemberInstructors = async (memberId: string): Promise<Instructor[]> => {
+    try {
+      const { data } = await apiFetch<Instructor[]>(`/members/${memberId}/instructors`)
+      return data || []
+    } catch (error) {
+      handleError(error, { context: 'useMembers.fetchMemberInstructors', customMessage: apiErrorMessage(error, '無法載入教練名單') })
+      return []
+    }
+  }
+
   const fetchMemberCoaches = async (memberId: string): Promise<ApiCoachAssignment[]> => {
     try {
       const { data } = await apiFetch<ApiCoachAssignment[]>(`/members/${memberId}/coaches`)
@@ -316,6 +327,7 @@ export const useMembers = () => {
     updateMemberBranches: (id: string, branchIds: string[]) => requestBranches(id, { branchIds }),
     updateMembersStatus,
     deleteMember,
+    fetchMemberInstructors,
     fetchMemberCoaches,
     assignCoach,
     unassignCoach

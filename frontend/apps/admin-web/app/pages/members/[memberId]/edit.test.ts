@@ -48,6 +48,7 @@ describe('member branch editing', () => {
 
   it('saves a new selection after PATCH', async () => {
     const page = await mountPage()
+    expect(page.text()).not.toContain('可授課')
     await page.get('input[type="checkbox"]').setValue(true)
     await submit(page)
     expect(api.updateMember).toHaveBeenCalledBefore(api.updateMemberBranches)

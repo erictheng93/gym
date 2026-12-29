@@ -11,6 +11,7 @@ const difficultyOptions = [
 </script>
 
 <script setup lang="ts">
+import PendingLessons from '~/components/classes/PendingLessons.vue'
 /**
  * 課程管理頁面
  *
@@ -105,6 +106,8 @@ const handleRowClick = (classItem: ApiClass) => {
         </NuxtLink>
       </div>
     </header>
+
+    <PendingLessons v-if="isStoreManager" />
 
     <section class="table-card rise" style="--i: 1">
       <div class="toolbar">
