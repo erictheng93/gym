@@ -502,6 +502,10 @@ WHERE u.is_active AND u.role NOT IN ('admin', 'super_admin', 'coach', 'staff')
   AND j.code IN ('COACH', 'SRCOACH')
 GROUP BY 1, 2;
 SQL
+# Teaching branches (decision 116). Run BEFORE the new API starts. Safe to repeat.
+# No new tables, so 0047 alone needs no db-setup. Rolling the API back will treat
+# hours at other branches as hours at the coach's main branch.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0047_teaching_branch.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

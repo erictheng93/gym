@@ -25,7 +25,7 @@ export const fieldLabels: Record<string, string> = {
   id: '編號', full_name: '姓名', phone: '電話', birthday: '生日', birth_date: '生日', email: '電子郵件',
   status: '狀態', name: '名稱', amount: '金額', payment_date: '付款日期', end_date: '結束日',
   branch_id: '分店編號', tenant_id: '租戶編號', max_capacity: '名額', notes: '備註',
-  other_branch_id: '其他分店編號', can_teach: '可授課',
+  other_branch_id: '其他分店編號', can_teach: '可授課', teaching_branch_id: '授課分店編號',
   created_at: '建立時間', updated_at: '更新時間', created_by: '建立人員編號',
   token_version: '登入憑證版本', member_code: '會員代碼', normalized_phone: '標準化電話', gender: '性別', id_number: '身分證字號',
   address: '地址', emergency_contact: '緊急聯絡人', emergency_phone: '緊急聯絡電話',

@@ -1,6 +1,29 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { branches, employeeBranches, employees } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
+
+type Reader = Pick<DbTransaction, 'select'>;
+
+export function canTeachAt(branch: string | SQLWrapper): SQL {
+  return sql`(${employees.branchId} = ${branch} OR EXISTS (
+    SELECT 1 FROM ${employeeBranches}
+    WHERE ${employeeBranches.employeeId} = ${employees.id}
+      AND ${employeeBranches.tenantId} = ${employees.tenantId}
+      AND ${employeeBranches.otherBranchId} = ${branch}
+      AND ${employeeBranches.canTeach}
+  ))`;
+}
+
+export function teachableBranches(reader: Reader, tenantId: string, coachId: string) {
+  return reader.select({ id: branches.id, name: branches.name }).from(employees)
+    .innerJoin(branches, and(eq(branches.tenantId, tenantId), canTeachAt(branches.id)))
+    .where(and(eq(employees.tenantId, tenantId), eq(employees.id, coachId)))
+    .orderBy(desc(eq(branches.id, employees.branchId)), branches.name, branches.id);
+}
+
+// The next statement must see changes committed while waiting for a transfer or revocation.
+export const lockCoach = (tx: DbTransaction, coachId: string) => tx.select({ id: employees.id })
+  .from(employees).where(eq(employees.id, coachId)).for('no key update');
 
 // Serialize archiving with membership validation, then check links in a fresh statement.
 export async function lockBranchForUpdate(tx: DbTransaction, tenantId: string, id: string) {

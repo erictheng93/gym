@@ -263,6 +263,7 @@ CREATE TABLE "coach_availability" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"tenant_id" uuid NOT NULL,
 	"coach_id" uuid NOT NULL,
+	"teaching_branch_id" uuid,
 	"day_of_week" integer NOT NULL,
 	"start_time" time NOT NULL,
 	"end_time" time NOT NULL,
@@ -1204,6 +1205,7 @@ ALTER TABLE "classes" ADD CONSTRAINT "classes_instructor_id_employees_id_fk" FOR
 ALTER TABLE "classes" ADD CONSTRAINT "classes_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "coach_availability" ADD CONSTRAINT "coach_availability_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "coach_availability" ADD CONSTRAINT "coach_availability_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "coach_availability" ADD CONSTRAINT "coach_availability_teaching_branch_id_branches_id_fk" FOREIGN KEY ("teaching_branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "coach_member_assignments" ADD CONSTRAINT "coach_member_assignments_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "coach_member_assignments" ADD CONSTRAINT "coach_member_assignments_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "coach_member_assignments" ADD CONSTRAINT "coach_member_assignments_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;

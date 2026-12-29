@@ -1384,6 +1384,7 @@ export const coachAvailability = pgTable('coach_availability', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   coachId: uuid('coach_id').notNull().references(() => employees.id, { onDelete: 'cascade' }),
+  teachingBranchId: uuid('teaching_branch_id').references(() => branches.id),
   dayOfWeek: integer('day_of_week').notNull(),
   startTime: time('start_time').notNull(),
   endTime: time('end_time').notNull(),
