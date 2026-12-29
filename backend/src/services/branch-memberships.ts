@@ -1,6 +1,20 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { branches } from '../db/index.js';
+import { branches, employeeBranches, employees } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
+
+// Serialize archiving with membership validation, then check links in a fresh statement.
+export async function archiveBranchError(tx: DbTransaction, tenantId: string, id: string) {
+  const [branch] = await tx.select({ type: branches.type }).from(branches)
+    .where(and(eq(branches.id, id), eq(branches.tenantId, tenantId))).for('update');
+  if (!branch) return { status: 404 as const, error: '分店不存在' };
+  if (branch.type === 'HEADQUARTER') return { status: 400 as const, error: '無法刪除總店' };
+  const [employee] = await tx.select({ id: employees.id }).from(employees).where(eq(employees.branchId, id)).limit(1);
+  if (employee) return { status: 400 as const, error: '此分店仍有員工，請先轉移員工' };
+  const [link] = await tx.select({ id: employeeBranches.id }).from(employeeBranches)
+    .where(eq(employeeBranches.otherBranchId, id)).limit(1);
+  if (link) return { status: 400 as const, error: '此分店仍有員工列為其他分店，請先移除' };
+  return null;
+}
 
 export async function otherBranchError(tx: DbTransaction, input: {
   tenantId: string; mainBranchId: string; wanted: string[]; existing: string[];

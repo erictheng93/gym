@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { auditLogs, branches, db, employeeBranches, employees, memberBranches, members, users } from '../src/db/index.js';
+import { auditLogs, branches, contracts, db, employeeBranches, employees, memberBranches, members, payments, users } from '../src/db/index.js';
 import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { whileUncommitted } from './blocked-by.js';
 import {
-  authRequest, cleanupTestFixtures, createTestFixtures, getAuthToken, TEST_BRANCH_B_ID, TEST_BRANCH_ID,
+  authRequest, cleanupTestFixtures, createTestFixtures, getAuthToken, TEST_BRANCH_B_ID, TEST_BRANCH_ID, TEST_CONTRACT_ID, TEST_PLAN_ID,
   TEST_EMPLOYEE_B_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_B_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID,
 } from './helpers.js';
 
@@ -26,7 +26,7 @@ afterEach(async () => {
   await db.delete(employeeBranches).where(eq(employeeBranches.tenantId, TEST_TENANT_ID));
   await db.delete(memberBranches).where(eq(memberBranches.tenantId, TEST_TENANT_ID));
   await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
-  await db.update(employees).set({ branchId: TEST_BRANCH_ID }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+  await db.update(employees).set({ branchId: TEST_BRANCH_ID, customPermissions: null }).where(eq(employees.id, TEST_EMPLOYEE_ID));
   await db.update(members).set({ branchId: TEST_BRANCH_ID }).where(eq(members.id, TEST_MEMBER_ID));
   await db.update(branches).set({ status: 'published' }).where(eq(branches.id, other));
 });
@@ -175,11 +175,12 @@ describe('Employee branches', () => {
     expect(await rows()).toMatchObject([{ otherBranchId: other, canTeach: true }]);
   });
 
-  it('allows a manager to read only employees based at their own branch and never write', async () => {
+  it('allows a manager to read only employees based at their own branch and never write', async ({ onTestFinished }) => {
     const [target] = await db.insert(employees).values({
       tenantId: TEST_TENANT_ID, branchId: other, employeeCode: 'OTHER', fullName: 'Other employee',
       jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: '2026-01-01',
     }).returning();
+    onTestFinished(async () => { await db.delete(employees).where(eq(employees.id, target!.id)); });
     expect((await put([{ branchId: TEST_BRANCH_ID, canTeach: false }], target!.id)).status).toBe(200);
     await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
     expect((await get()).status).toBe(200);
@@ -313,5 +314,163 @@ describe('Member branches', () => {
       expect(response.status).toBe(200);
       expect((await response.json()).data.mainBranch.id).toBe(other);
     }
+  });
+});
+
+describe('Branch archive and membership revert', () => {
+  const employeePath = `/api/employees/${TEST_EMPLOYEE_ID}/branches`;
+  const memberPath = `/api/members/${TEST_MEMBER_ID}/branches`;
+  const put = (path: string, body: object, marker = crypto.randomUUID()) => authRequest(path, {
+    token, method: 'PUT', headers: { 'User-Agent': marker }, body: JSON.stringify(body),
+  });
+  const archive = (method = 'DELETE') => authRequest(`/api/branches/${other}`, {
+    token, method, body: method === 'PATCH' ? JSON.stringify({ status: 'archived' }) : undefined,
+  });
+  const membership = { tenantId: TEST_TENANT_ID, employeeId: TEST_EMPLOYEE_ID, otherBranchId: other };
+  const branchError = '此分店仍有員工列為其他分店，請先移除';
+  const status = async () => (await db.select().from(branches).where(eq(branches.id, other)))[0]!.status;
+  const operation = async (marker: string) =>
+    (await db.select().from(auditLogs).where(eq(auditLogs.userAgent, marker)))[0]!.operationId!;
+  const revert = (id: string) => authRequest(`/api/audit-logs/operations/${id}/revert`, {
+    token, method: 'POST', body: JSON.stringify({ reason: '誤設分店' }),
+  });
+
+  it.each(['DELETE', 'PATCH'])('blocks %s archiving until the last employee membership is removed', async method => {
+    await db.insert(employeeBranches).values(membership);
+    const response = await archive(method);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe(branchError);
+    expect(await status()).toBe('published');
+    expect((await put(employeePath, { branches: [] })).status).toBe(200);
+    expect((await archive(method)).status).toBe(200);
+    expect(await status()).toBe('archived');
+  });
+
+  it('checks employees only after the competing membership transaction commits', async () => {
+    const response = await whileUncommitted(async tx => {
+      await tx.select().from(branches).where(eq(branches.id, other)).for('share');
+      await tx.insert(employeeBranches).values(membership);
+    }, () => archive());
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe(branchError);
+    expect(await status()).toBe('published');
+  });
+
+  it('rejects a concurrent addition when the archive obtains the lock first', async () => {
+    const response = await whileUncommitted(
+      tx => tx.update(branches).set({ status: 'archived' }).where(eq(branches.id, other)),
+      () => put(employeePath, { branches: [{ branchId: other, canTeach: false }] }),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe('無效的分店');
+    expect(await db.select().from(employeeBranches).where(eq(employeeBranches.employeeId, TEST_EMPLOYEE_ID))).toHaveLength(0);
+  });
+
+  it('allows only admins to revert a mixed employee membership change as one operation', async () => {
+    const [third] = await db.insert(branches).values({ tenantId: TEST_TENANT_ID, name: 'Third', code: 'THIRD' }).returning();
+    const read = async () => (await (await authRequest(employeePath, { token })).json()).data;
+    await db.insert(employeeBranches).values([membership, { ...membership, otherBranchId: second }]);
+    const before = await read();
+    const marker = crypto.randomUUID();
+    expect((await put(employeePath, { branches: [
+      { branchId: second, canTeach: true }, { branchId: third!.id, canTeach: false },
+    ] }, marker)).status).toBe(200);
+    const after = await read();
+    const id = await operation(marker);
+    expect(await db.select().from(auditLogs).where(eq(auditLogs.operationId, id))).toHaveLength(3);
+    await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+    expect((await revert(id)).status).toBe(403);
+    expect(await read()).toEqual(after);
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    expect((await revert(id)).status).toBe(200);
+    expect(await read()).toEqual(before);
+  });
+
+  it('reverts member memberships only as admin and hides the audit operation from the other manager', async () => {
+    const marker = crypto.randomUUID();
+    expect((await put(memberPath, { branchIds: [other] }, marker)).status).toBe(200);
+    const id = await operation(marker);
+    await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+    expect((await revert(id)).status).toBe(403);
+    await db.update(employees).set({ branchId: other }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+    expect((await authRequest(`/api/audit-logs/operations/${id}`, { token })).status).toBe(404);
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    expect((await revert(id)).status).toBe(200);
+    expect(await db.select().from(memberBranches).where(eq(memberBranches.memberId, TEST_MEMBER_ID))).toHaveLength(0);
+  });
+
+  it('cannot undo a removal by adding an employee back to a now archived branch', async () => {
+    await db.insert(employeeBranches).values(membership);
+    const marker = crypto.randomUUID();
+    expect((await put(employeePath, { branches: [] }, marker)).status).toBe(200);
+    expect((await archive()).status).toBe(200);
+    expect((await revert(await operation(marker))).status).toBe(409);
+  });
+
+  it('cannot revert publishing a branch once an employee has joined', async () => {
+    await db.update(branches).set({ status: 'archived' }).where(eq(branches.id, other));
+    const marker = crypto.randomUUID();
+    const response = await authRequest(`/api/branches/${other}`, {
+      token, method: 'PATCH', headers: { 'User-Agent': marker }, body: JSON.stringify({ status: 'published' }),
+    });
+    expect(response.status).toBe(200);
+    await db.insert(employeeBranches).values(membership);
+    expect((await revert(await operation(marker))).status).toBe(409);
+    expect(await status()).toBe('published');
+  });
+});
+
+it('keeps the original contract branch when the member moves', async () => {
+  const response = await authRequest(`/api/members/${TEST_MEMBER_ID}`, {
+    token, method: 'PATCH', body: JSON.stringify({ branchId: other }),
+  });
+  expect(response.status).toBe(200);
+  expect((await response.json()).data.branchId).toBe(other);
+  const [contract] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+  expect(contract!.branchId).toBe(TEST_BRANCH_ID);
+});
+
+describe('Other branches grant no staff access', () => {
+  const tenantId = TEST_TENANT_ID;
+  const memberId = crypto.randomUUID(), contractId = crypto.randomUUID();
+  const paymentId = crypto.randomUUID(), employeeId = crypto.randomUUID();
+
+  beforeAll(async () => {
+    await db.insert(members).values({
+      id: memberId, tenantId, branchId: other, fullName: 'Elsewhere', memberCode: 'ELSE', joinDate: '2026-01-01', phone: '',
+    });
+    await db.insert(contracts).values({
+      id: contractId, tenantId, branchId: other, memberId, planId: TEST_PLAN_ID, contractNo: 'ELSE',
+      startDate: '2026-01-01', endDate: '2026-12-31', originalEndDate: '2026-12-31', totalAmount: '10', status: 'ACTIVE',
+    });
+    await db.insert(payments).values({
+      id: paymentId, tenantId, branchId: other, memberId, contractId, amount: '10', paymentMethod: 'CASH',
+    });
+    await db.insert(employees).values({
+      id: employeeId, tenantId, branchId: other, employeeCode: 'ELSE', fullName: 'Other staff',
+      jobTitleId: TEST_JOB_TITLE_ID, employmentType: 'FULL_TIME', hireDate: '2026-01-01',
+    });
+  });
+
+  afterAll(async () => { await db.delete(payments).where(eq(payments.id, paymentId)); });
+
+  it.each(['manager', 'staff'] as const)('keeps %s scoped to the main branch even with canTeach', async role => {
+    await db.insert(employeeBranches).values({ tenantId, employeeId: TEST_EMPLOYEE_ID, otherBranchId: other, canTeach: true });
+    await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+    for (const [resource, id] of Object.entries({ members: memberId, contracts: contractId, payments: paymentId, employees: employeeId })) {
+      const path = '/api/' + resource;
+      expect([403, 404]).toContain((await authRequest(path + '/' + id, { token })).status);
+      const list = await authRequest(path, { token });
+      expect(list.status).toBe(200);
+      const body = await list.text();
+      expect(body).not.toContain(other);
+      expect(body).not.toContain(id);
+    }
+    const create = await authRequest('/api/members', {
+      token, method: 'POST', body: JSON.stringify({ fullName: 'Elsewhere', branchId: other }),
+    });
+    expect(create.status).toBe(403);
+    await db.update(employees).set({ customPermissions: { members: { read: false } } }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+    expect((await authRequest('/api/members', { token })).status).toBe(403);
   });
 });

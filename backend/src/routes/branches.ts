@@ -1,4 +1,5 @@
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
+import { archiveBranchError } from '../services/branch-memberships.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
@@ -80,12 +81,6 @@ const BRANCH_EMPLOYEE_LIST_SELECT = {
 
 const COUNT_SELECT = {
   count: sql<number>`count(*)`,
-};
-
-const BRANCH_DELETE_CHECK_SELECT = {
-  id: branches.id,
-  tenantId: branches.tenantId,
-  type: branches.type,
 };
 
 app.get('/', async (c) => {
@@ -220,58 +215,38 @@ app.patch('/:id', requireRole('super_admin', 'admin', 'manager'), zValidator('js
     }
   }
 
-  const [updatedBranch] = await db.transaction(async tx => tx
-    .update(branches)
-    .set({
+  const result = await db.transaction(async tx => {
+    if (data.status === 'archived') {
+      const denied = await archiveBranchError(tx, tenantId, id);
+      if (denied) return denied;
+    }
+    const [updated] = await tx.update(branches).set({
       ...data,
       ...(openingHours && { settings: data.settings ? { ...data.settings, openingHours }
         : sql`coalesce(${branches.settings}, '{}'::jsonb) || ${JSON.stringify({ openingHours })}::jsonb` }),
       updatedAt: new Date(),
-    })
-    .where(and(eq(branches.id, id), eq(branches.tenantId, tenantId)))
-    .returning(BRANCH_RETURNING));
-
-  if (!updatedBranch) {
-    return c.json({ success: false, error: '分店不存在' }, 404);
-  }
+    }).where(and(eq(branches.id, id), eq(branches.tenantId, tenantId))).returning(BRANCH_RETURNING);
+    return updated ? { updated } : { status: 404 as const, error: '分店不存在' };
+  });
+  if ('error' in result) return c.json({ success: false, error: result.error }, result.status);
 
   invalidateTenantBranchesCache(tenantId);
 
-  return c.json({ success: true, data: updatedBranch });
+  return c.json({ success: true, data: result.updated });
 });
 
 app.delete('/:id', requireRole('super_admin', 'admin'), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
 
-  const [[branch], [employeeCount]] = await Promise.all([
-    db
-      .select(BRANCH_DELETE_CHECK_SELECT)
-      .from(branches)
-      .where(eq(branches.id, id))
-      .limit(1),
-    db
-      .select(COUNT_SELECT)
-      .from(employees)
-      .where(eq(employees.branchId, id)),
-  ]);
-
-  if (!branch || branch.tenantId !== tenantId) {
-    return c.json({ success: false, error: '分店不存在' }, 404);
-  }
-
-  if (branch.type === 'HEADQUARTER') {
-    return c.json({ success: false, error: '無法刪除總店' }, 400);
-  }
-
-  if (Number(employeeCount?.count || 0) > 0) {
-    return c.json({ success: false, error: '此分店仍有員工，請先轉移員工' }, 400);
-  }
-
-  await db.transaction(async tx => tx
-    .update(branches)
-    .set({ status: 'archived', updatedAt: new Date() })
-    .where(eq(branches.id, id)));
+  const denied = await db.transaction(async tx => {
+    const error = await archiveBranchError(tx, tenantId, id);
+    if (error) return error;
+    await tx.update(branches).set({ status: 'archived', updatedAt: new Date() })
+      .where(and(eq(branches.id, id), eq(branches.tenantId, tenantId)));
+    return null;
+  });
+  if (denied) return c.json({ success: false, error: denied.error }, denied.status);
 
   invalidateTenantBranchesCache(tenantId);
 
