@@ -35,7 +35,8 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const overpaid = ref<OverpaidSalary[]>([])
-const { getEmployee, deleteEmployee } = useEmployees()
+const { getEmployee, deleteEmployee, getEmployeeBranches } = useEmployees()
+const otherBranches = ref('')
 const { user } = useAuth()
 // DELETE /api/employees/:id is admin only
 const canDelete = computed(() => HR_ADMIN_ROLES.includes(user.value?.role ?? ''))
@@ -52,11 +53,16 @@ const loadEmployee = async () => {
   isLoading.value = true
   loadError.value = false
   try {
+    otherBranches.value = ''
     employee.value = await getEmployee(employeeId.value)
     if (!employee.value) {
       loadError.value = true
       useToast().error(MESSAGES.ERRORS.GENERIC)
       return
+    }
+    if (user.value?.role === 'admin' || user.value?.role === 'manager') {
+      const result = await getEmployeeBranches(employeeId.value)
+      otherBranches.value = result?.branches.map(b => b.name).join('、') ?? ''
     }
   } catch (error) {
     console.error('Failed to load employee:', error)
@@ -181,7 +187,8 @@ const handleDelete = async () => {
           <dl class="kv-grid">
             <div><dt>任職狀態</dt><dd><span :class="['badge badge--dot', getStatusBadge(employee.status).class]">{{ getStatusBadge(employee.status).label }}</span></dd></div>
             <div><dt>聘用類型</dt><dd><span :class="['badge', getEmploymentTypeBadge(employee.employmentType).class]">{{ getEmploymentTypeBadge(employee.employmentType).label }}</span></dd></div>
-            <div><dt>所屬分店</dt><dd>{{ employee.branch?.name || '—' }}</dd></div>
+            <div><dt>主店</dt><dd>{{ employee.branch?.name || '—' }}</dd></div>
+            <div v-if="otherBranches"><dt>其他分店</dt><dd>{{ otherBranches }}</dd></div>
             <div><dt>職位</dt><dd>{{ employee.jobTitle?.name || '—' }}</dd></div>
           </dl>
         </section>

@@ -487,6 +487,9 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0043_review_coa
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0044_non_cancellable_classes.sql
 # Indexes for the attendance job and the reminders. Builds without blocking writes. Re-run safe.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0045_query_indexes.sql
+# Other branches (decision 116). Run BEFORE the new API starts. It refuses to start with missing columns.
+# Safe to repeat. Re-run db-setup after applying this migration to install the audit triggers.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0046_branch_memberships.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

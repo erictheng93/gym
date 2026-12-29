@@ -56,7 +56,7 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { getMember, deleteMember, fetchMemberCoaches, assignCoach, unassignCoach } = useMembers()
+const { getMember, getMemberBranches, deleteMember, fetchMemberCoaches, assignCoach, unassignCoach } = useMembers()
 const { fetchContracts, contracts: memberContracts } = useContracts()
 const { branches, fetchBranches } = useBranches()
 const { fetchAllEmployees } = useEmployees()
@@ -109,6 +109,7 @@ const handleUnassignCoach = async (assignmentId: string) => {
   }
 }
 
+const memberships = ref<Awaited<ReturnType<typeof getMemberBranches>>>(null)
 const loadMember = async () => {
   isLoading.value = true
   loadError.value = false
@@ -119,7 +120,8 @@ const loadMember = async () => {
       loadError.value = true
       return
     }
-    await Promise.all([fetchContracts({ memberId: memberId.value }, true), fetchBranches(), loadCoaches(), loadCoachOptions()])
+    const [result] = await Promise.all([getMemberBranches(memberId.value), fetchContracts({ memberId: memberId.value }, true), fetchBranches(), loadCoaches(), loadCoachOptions()])
+    memberships.value = result
   } finally {
     isLoading.value = false
   }
@@ -147,7 +149,7 @@ const getGenderLabel = (gender: string | null) => {
 }
 
 const branchName = computed(() =>
-  branches.value.find(b => b.id === member.value?.branchId)?.name ?? '—'
+  memberships.value?.mainBranch?.name ?? branches.value.find(b => b.id === member.value?.branchId)?.name ?? '—'
 )
 const activeContractCount = computed(() => memberContracts.value.filter(c => c.status === 'ACTIVE').length)
 const totalContractAmount = computed(() => memberContracts.value.reduce((sum, c) => sum + (c.totalAmount ?? 0), 0))
@@ -265,6 +267,8 @@ const handleDelete = async () => {
             <h2>{{ MESSAGES.COMMON.PERSONAL_INFO }}</h2>
           </div>
           <dl class="kv">
+            <div><dt>主店</dt><dd>{{ branchName }}</dd></div>
+            <div v-if="memberships?.branches.length"><dt>其他分店</dt><dd>{{ memberships.branches.map(b => b.name).join('、') }}</dd></div>
             <div><dt>性別</dt><dd>{{ getGenderLabel(member.gender) }}</dd></div>
             <div><dt>生日</dt><dd class="mono">{{ formatDate(member.birthday) }}</dd></div>
             <div><dt>身高</dt><dd class="mono">{{ member.height ? `${member.height} cm` : '—' }}</dd></div>

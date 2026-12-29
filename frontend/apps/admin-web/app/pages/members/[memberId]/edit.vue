@@ -15,6 +15,8 @@ const statusOptions = [
 </script>
 
 <script setup lang="ts">
+import OtherBranchesField from '~/components/OtherBranchesField.vue'
+import { useOtherBranches, BRANCH_SAVE_ERROR } from '~/composables/useOtherBranches'
 import { useStoreManager } from '~/composables/useStoreManager'
 import { validateUUIDParam } from '~/utils/validation'
 import { MESSAGES } from '~/constants'
@@ -31,7 +33,8 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { getMember, updateMember } = useMembers()
+const { getMember, updateMember, getMemberBranches, updateMemberBranches } = useMembers()
+const { canEdit, original, selected, loadBranches, changedIds } = useOtherBranches(getMemberBranches)
 const { branches, fetchBranches } = useBranches()
 
 const isLoading = ref(true)
@@ -67,7 +70,7 @@ const {
 const { isSubmitting, submit } = useFormSubmit()
 
 const branchOptions = computed(() =>
-  branches.value.map(branch => ({
+  branches.value.filter(b => b.status !== 'archived' || b.id === form.branch_id).map(branch => ({
     value: branch.id,
     label: branch.name
   }))
@@ -89,7 +92,7 @@ const loadMember = async () => {
 }
 
 onMounted(async () => {
-  await Promise.all([loadMember(), fetchBranches()])
+  await Promise.all([loadMember(), fetchBranches(canEdit.value), loadBranches(memberId.value)])
 })
 
 const handleSubmit = async () => {
@@ -108,6 +111,10 @@ const handleSubmit = async () => {
       // updateMember already showed the backend's reason
       if (!result) {
         throw new Error(MESSAGES.ERRORS.MEMBER_UPDATE_FAILED)
+      }
+      const ids = changedIds(branchId || '')
+      if (ids && !await updateMemberBranches(memberId.value, ids)) {
+        throw new Error(BRANCH_SAVE_ERROR)
       }
       return result
     },
@@ -195,11 +202,12 @@ const handleSubmit = async () => {
 
             <FormSelect
               v-model="form.branch_id"
-              label="所屬分店"
+              label="主店"
               placeholder="請選擇分店"
               :options="branchOptions"
             />
           </div>
+          <OtherBranchesField v-if="canEdit && original" v-model="selected" :branches="branches" :main-branch-id="form.branch_id || ''" />
         </section>
 
         <!-- Contact Section -->

@@ -11,13 +11,14 @@ import { databaseCode, RevertError, type Change, type RevertFlow, type RevertFlo
 import { hrFlows } from './revert/hr.js';
 import { recordFlows } from './revert/records.js';
 import { restoreGeneric } from './revert/rows.js';
+import { archiveBranchError, lockBranchForUpdate, otherBranchError } from './branch-memberships.js';
 
 // Records without side effects elsewhere: writing the old values back is a complete revert.
 const GENERIC_TABLES = new Set(['members', 'leads', 'lead_activities', 'membership_plans', 'classes', 'class_schedules',
   'coupons', 'coupon_usages', 'campaigns', 'branches', 'shift_schedules', 'employee_shifts', 'revenue_targets', 'kpi_templates',
   'branch_notification_config', 'coach_member_assignments', 'coach_notes', 'lesson_plans', 'teaching_materials', 'coach_availability',
   'coach_time_off', 'class_records', 'class_reviews', 'issue_reports', 'issue_status_logs', 'member_goals', 'member_weekly_targets',
-  'body_measurements', 'workout_logs', 'tenants']);
+  'body_measurements', 'workout_logs', 'tenants', 'employee_branches', 'member_branches']);
 // What a manager may change directly through the routes; a revert of anything else, or of a row shared by all branches, is admin-only.
 const MANAGER_REVERT = new Set(['members:update', 'leads:create', 'leads:update', 'leads:delete', 'lead_activities:create', 'lead_activities:delete',
   'membership_plans:update', 'classes:update', 'coupons:update', 'campaigns:update', 'branches:update', 'shift_schedules:create',
@@ -91,6 +92,21 @@ export async function performRevert(tx: DbTransaction, input: RevertInput, visib
     } else {
       const generic = genericDenial(input);
       if (generic) refuse(generic);
+      for (const row of changes) {
+        const old = row.oldValues as { status?: string; other_branch_id?: string } | null;
+        if (row.resourceType === 'branches' && old?.status === 'archived') {
+          const current = await lockBranchForUpdate(tx, tenantId, row.resourceId!);
+          if (current?.status === 'archived') continue;
+          const denied = await archiveBranchError(tx, current);
+          if (denied) throw new RevertError(409, denied.error);
+        }
+        if (row.action === 'delete' && old?.other_branch_id && ['employee_branches', 'member_branches'].includes(row.resourceType)) {
+          const error = await otherBranchError(tx, {
+            tenantId, mainBranchId: row.branchId!, wanted: [old.other_branch_id], existing: [],
+          });
+          if (error) throw new RevertError(409, error);
+        }
+      }
       await restoreGeneric(tx, changes, tenantId);
       if (changes.some(row => row.resourceType === 'branches')) after = async () => invalidateTenantBranchesCache(tenantId);
     }

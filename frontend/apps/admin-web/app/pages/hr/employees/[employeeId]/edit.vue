@@ -14,6 +14,8 @@ const employmentTypeOptions = [
 
 <script setup lang="ts">
 import OverpaidSalariesDialog from '~/components/OverpaidSalariesDialog.vue'
+import OtherBranchesField from '~/components/OtherBranchesField.vue'
+import { useOtherBranches, BRANCH_SAVE_ERROR } from '~/composables/useOtherBranches'
 import type { OverpaidSalary } from '~/composables/useEmployees'
 import { PAYROLL_READ_ROLES } from '~/composables/hr/useHrAccess'
 import { validateUUIDParam } from '~/utils/validation'
@@ -33,7 +35,8 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const overpaid = ref<OverpaidSalary[]>([])
-const { getEmployee, updateEmployee } = useEmployees()
+const { getEmployee, updateEmployee, getEmployeeBranches, updateEmployeeBranches } = useEmployees()
+const { canEdit, original, selected, loadBranches, changedIds } = useOtherBranches(getEmployeeBranches)
 const { branches, fetchBranches } = useBranches()
 const { jobTitles, fetchJobTitles, getJobTitle } = useJobTitles()
 
@@ -90,7 +93,7 @@ const salaryText = computed({
 })
 
 const branchOptions = computed(() =>
-  branches.value.map(b => ({ value: b.id, label: b.name }))
+  branches.value.filter(b => b.status !== 'archived' || b.id === form.branch_id).map(b => ({ value: b.id, label: b.name }))
 )
 
 const jobTitleOptions = computed(() =>
@@ -220,7 +223,8 @@ const toggleCustomPermissions = () => {
 onMounted(async () => {
   await Promise.all([
     loadEmployee(),
-    fetchBranches(),
+    fetchBranches(canEdit.value),
+    loadBranches(employeeId.value),
     fetchJobTitles()
   ])
 })
@@ -243,6 +247,11 @@ const validate = () => {
 const selectStatus = (status: typeof form.employment_status) => {
   form.employment_status = status
   if (status === 'RESIGNED' && !form.resign_date) form.resign_date = todayTaipei()
+}
+
+const acknowledgeOverpaid = () => {
+  overpaid.value = []
+  if (!errors.value.submit) router.push(`/hr/employees/${employeeId.value}`)
 }
 
 const handleSubmit = async () => {
@@ -280,10 +289,22 @@ const handleSubmit = async () => {
       errors.value.submit = '更新員工失敗，請稍後再試'
       return
     }
+    const ids = changedIds(form.branch_id)
+    if (ids) {
+      // Only after a transfer can GET reveal a hidden canTeach flag for the former main branch.
+      const source = original.value && ids.includes(original.value.mainBranch.id)
+        ? await getEmployeeBranches(employeeId.value)
+        : original.value
+      const saved = source && await updateEmployeeBranches(employeeId.value, ids.map(branchId => ({
+        branchId, canTeach: source.branches.find(b => b.branchId === branchId)?.canTeach ?? false
+      })))
+      if (!saved) errors.value.submit = BRANCH_SAVE_ERROR
+    }
     if (updated.overpaidSalaries?.length) {
       overpaid.value = updated.overpaidSalaries
       return
     }
+    if (errors.value.submit) return
     useToast().success(MESSAGES.SUCCESS.EMPLOYEE_UPDATED)
     router.push(`/hr/employees/${employeeId.value}`)
   } finally {
@@ -342,12 +363,12 @@ const handleSubmit = async () => {
             <span class="sec-no">2</span>
             <div>
               <h2 class="form-section__title">組織架構</h2>
-              <p class="form-section__desc">決定此員工的所屬分店與預設權限</p>
+              <p class="form-section__desc">決定此員工的主店與預設權限</p>
             </div>
           </div>
           <div class="form-grid">
             <div class="field">
-              <label class="field__label" for="emp-branch">所屬分店<span class="req"> *</span></label>
+              <label class="field__label" for="emp-branch">主店<span class="req"> *</span></label>
               <select id="emp-branch" v-model="form.branch_id" class="select">
                 <option value="">請選擇分店</option>
                 <option v-for="branch in branchOptions" :key="branch.value" :value="branch.value">{{ branch.label }}</option>
@@ -362,6 +383,7 @@ const handleSubmit = async () => {
               <span v-if="isSelf" class="field__hint">不可修改自己的薪資、職稱或權限</span>
             </div>
           </div>
+          <OtherBranchesField v-if="canEdit && original" v-model="selected" :branches="branches" :main-branch-id="form.branch_id" />
         </section>
 
         <section class="form-section">
@@ -506,7 +528,7 @@ const handleSubmit = async () => {
         </div>
       </form>
     </div>
-    <OverpaidSalariesDialog :slips="overpaid" @acknowledge="router.push(`/hr/employees/${employeeId}`)" />
+    <OverpaidSalariesDialog :slips="overpaid" @acknowledge="acknowledgeOverpaid" />
   </div>
 </template>
 
