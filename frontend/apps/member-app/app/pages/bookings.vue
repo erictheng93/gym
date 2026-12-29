@@ -274,6 +274,11 @@ const getSessionTime = (session: ClassSession | null): string => {
 
 const formatDateLocal = formatDateWithDay
 
+const showAllUpcoming = ref(false)
+const visibleUpcomingBookings = computed(() =>
+  showAllUpcoming.value ? upcomingBookings.value : upcomingBookings.value.slice(0, 5)
+)
+
 const isLoading = computed(() => classesLoading.value || bookingsLoading.value)
 
 // Review handlers
@@ -398,7 +403,7 @@ async function onPtScan(token: string) {
             <div class="sec"><h2>即將到來</h2><span class="footnote">{{ upcomingBookings.length }} 筆</span></div>
             <div class="bks">
               <BookingCard
-                v-for="booking in upcomingBookings"
+                v-for="booking in visibleUpcomingBookings"
                 :key="booking.id"
                 upcoming
                 :booking="booking"
@@ -406,6 +411,16 @@ async function onPtScan(token: string) {
                 @cancel="startCancel(booking)"
               />
             </div>
+            <button
+              v-if="upcomingBookings.length > 5"
+              type="button"
+              class="btn btn-secondary upcoming-toggle"
+              data-test="toggle-upcoming"
+              :aria-expanded="showAllUpcoming"
+              @click="showAllUpcoming = !showAllUpcoming"
+            >
+              {{ showAllUpcoming ? '收合' : `顯示全部 ${upcomingBookings.length} 筆` }}
+            </button>
           </template>
 
           <div v-else class="card state">
@@ -659,6 +674,7 @@ async function onPtScan(token: string) {
 @media (max-width: 1023px) { .pt-scan { flex: 1 0 100%; min-height: 52px; } }
 .pt-scan-error { margin-bottom: 16px; }
 .pt-scanner { width: min(440px, 100%); }
+.upcoming-toggle { width: 100%; margin-top: 12px; }
 
 @media (min-width: 1024px) {
   .page--mobile.bookings { max-width: 1120px; }
