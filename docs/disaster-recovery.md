@@ -97,7 +97,7 @@ backend/.env.example
 backend/docker-compose.yml
 backend/docker-compose.prod.yml
 backend/src/db/schema.ts      # Drizzle schema
-drizzle/                      # init.sql and migration files
+drizzle/schema/init.sql       # Schema for a fresh database
 .github/workflows/
 ```
 
@@ -195,8 +195,8 @@ docker compose run --rm -e FILE=hourly/gym_nexus_YYYYMMDD_HHMMSS.dump backup sh 
   createdb -T template0 "$PGDATABASE"
   pg_restore --exit-on-error --no-acl -d "$PGDATABASE" /tmp/restore.dump'
 
-# 4. Run any pending migrations
-# Follow the Hono upgrade steps in deployment-runbook.md#database-migrations.
+# 4. If the dump predates the deployed schema, apply only the pending migrations
+# documented in deployment-runbook.md#database-migrations. Never replay init.sql.
 
 # 5. Verify restoration
 docker compose exec -T database psql -U gym_nexus -d gym_nexus \
@@ -234,8 +234,7 @@ docker compose up -d database
 
 # 6. Restore: steps 2 and 3 of Procedure 1
 
-# 7. Run migrations to ensure schema is current
-# Follow deployment-runbook.md#database-migrations against the restored database.
+# 7. Check for pending migrations as in step 4 of Procedure 1.
 
 # 8. Start everything
 docker compose up -d --build

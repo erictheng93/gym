@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { beforeAll, afterAll, expect, it, vi } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db, users, files, branches, jobTitles, payments, members, classSessions } from '../src/db/index.js';
+import { jobTitleData } from '../src/db/seed.js';
 import { closeBrowser } from '../src/services/pdf.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { fileService } from '../src/services/files.js';
@@ -14,32 +14,12 @@ import {
 
 vi.hoisted(() => { vi.stubEnv('R2_ACCESS_KEY_ID', '') });
 
-const oldFront = {
-  members: { create: true, read: true, update: true }, contracts: { read: true },
-  payments: { create: true, read: true }, checkin: { create: true, read: true, update: true },
-};
-const oldManager = {
-  ...oldFront, contracts: oldFront.members, payments: oldFront.members, plans: { read: true },
-  employees: oldFront.members, branches: { read: true, update: true }, hr: oldFront.members, reports: { read: true },
-};
-const oldViceManager = {
-  ...oldManager, payments: oldFront.payments, employees: { read: true }, branches: { read: true }, hr: { read: true },
-};
+const policies = Object.fromEntries(jobTitleData.map(j => [j.code, j.permissions]));
 let api: ReturnType<typeof createAuthClient>;
-let policies: Record<string, object>;
 
 beforeAll(async () => {
   await createTestFixtures();
   api = createAuthClient(await getAuthToken());
-  // Exercise the upgrade on temporary rows without changing other tenants' policies.
-  const migration = readFileSync(new URL('../../drizzle/migrations/0014_front_desk_and_manager_permissions.sql', import.meta.url), 'utf8');
-  policies = await db.transaction(async tx => {
-    await tx.execute(sql`CREATE TEMP TABLE job_titles (code text, permissions_config jsonb) ON COMMIT DROP`);
-    await tx.execute(sql`INSERT INTO job_titles VALUES ('FRONT', ${JSON.stringify(oldFront)}::jsonb), ('MGR', ${JSON.stringify(oldManager)}::jsonb), ('AMGR', ${JSON.stringify(oldViceManager)}::jsonb)`);
-    await tx.execute(sql.raw(migration));
-    const rows = await tx.execute<{code: string; permissions_config: object}>(sql`SELECT * FROM job_titles`);
-    return Object.fromEntries(rows.map(row => [row.code, row.permissions_config]));
-  });
 });
 afterAll(async () => {
   await closeBrowser();

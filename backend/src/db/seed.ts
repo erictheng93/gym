@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { runAsSystem } from '../services/audit-context.js';
 import { normalizeMemberPhone } from '../utils/phone.js';
 import { localToday } from '../utils/report-dates.js';
@@ -21,6 +22,17 @@ function perms(spec: Record<string, string>) {
   return Object.fromEntries(Object.entries(spec).map(([mod, letters]) =>
     [mod, Object.fromEntries([...letters].map((l) => [ACTIONS[l as keyof typeof ACTIONS], true]))]));
 }
+
+export const jobTitleData = [
+  { name: '總經理', code: 'GM', level: 100, permissions: perms({ members: 'crud', contracts: 'crud', payments: 'crud', plans: 'crud', employees: 'crud', branches: 'crud', checkin: 'crud', hr: 'crud', reports: 'r', settings: 'ru' }) },
+  { name: '店長', code: 'MGR', level: 80, permissions: perms({ classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cru', payments: 'cru', plans: 'r', employees: 'cru', branches: 'ru', checkin: 'cru', hr: 'cru', reports: 'r' }) },
+  { name: '副店長', code: 'AMGR', level: 70, permissions: perms({ classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cru', payments: 'cr', plans: 'r', employees: 'r', branches: 'r', checkin: 'cru', hr: 'r', reports: 'r' }) },
+  { name: '教練主管', code: 'CMGR', level: 60, permissions: perms({ members: 'ru', contracts: 'r', employees: 'r', checkin: 'cr', hr: 'r' }) },
+  { name: '資深教練', code: 'SRCOACH', level: 50, permissions: perms({ members: 'ru', contracts: 'r', checkin: 'cr' }) },
+  { name: '教練', code: 'COACH', level: 40, permissions: perms({ members: 'r', checkin: 'cr' }) },
+  { name: '櫃檯人員', code: 'FRONT', level: 30, permissions: perms({ branches: 'r', plans: 'r', employees: 'r', classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cr', payments: 'cr', checkin: 'cru' }) },
+  { name: '清潔人員', code: 'CLEAN', level: 10, permissions: perms({ checkin: 'r' }) },
+];
 
 async function seed(tx: DbTransaction) {
   // Demo data with well-known passwords (admin/admin, platform/platform123): never on a live database
@@ -79,17 +91,6 @@ async function seed(tx: DbTransaction) {
 
   // 3. 建立職稱
   console.log('👔 建立職稱...');
-  const jobTitleData = [
-    { name: '總經理', code: 'GM', level: 100, permissions: perms({ members: 'crud', contracts: 'crud', payments: 'crud', plans: 'crud', employees: 'crud', branches: 'crud', checkin: 'crud', hr: 'crud', reports: 'r', settings: 'ru' }) },
-    { name: '店長', code: 'MGR', level: 80, permissions: perms({ classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cru', payments: 'cru', plans: 'r', employees: 'cru', branches: 'ru', checkin: 'cru', hr: 'cru', reports: 'r' }) },
-    { name: '副店長', code: 'AMGR', level: 70, permissions: perms({ classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cru', payments: 'cr', plans: 'r', employees: 'r', branches: 'r', checkin: 'cru', hr: 'r', reports: 'r' }) },
-    { name: '教練主管', code: 'CMGR', level: 60, permissions: perms({ members: 'ru', contracts: 'r', employees: 'r', checkin: 'cr', hr: 'r' }) },
-    { name: '資深教練', code: 'SRCOACH', level: 50, permissions: perms({ members: 'ru', contracts: 'r', checkin: 'cr' }) },
-    { name: '教練', code: 'COACH', level: 40, permissions: perms({ members: 'r', checkin: 'cr' }) },
-    { name: '櫃檯人員', code: 'FRONT', level: 30, permissions: perms({ branches: 'r', plans: 'r', employees: 'r', classes: 'r', bookings: 'cru', members: 'cru', contracts: 'cr', payments: 'cr', checkin: 'cru' }) },
-    { name: '清潔人員', code: 'CLEAN', level: 10, permissions: perms({ checkin: 'r' }) },
-  ];
-
   const createdJobTitles = await tx.insert(jobTitles).values(
     jobTitleData.map(j => ({
       name: j.name,
@@ -379,12 +380,14 @@ async function seed(tx: DbTransaction) {
   console.log('═'.repeat(50));
 }
 
-runAsSystem('seed', () => db.transaction(seed))
-  .then(() => {
-    console.log('\n✅ Seed 完成');
-    process.exit(0);
-  })
-  .catch((error) => {
-    console.error('\n❌ Seed 失敗:', error);
-    process.exit(1);
-  });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runAsSystem('seed', () => db.transaction(seed))
+    .then(() => {
+      console.log('\n✅ Seed 完成');
+      process.exit(0);
+    })
+    .catch((error) => {
+      console.error('\n❌ Seed 失敗:', error);
+      process.exit(1);
+    });
+}

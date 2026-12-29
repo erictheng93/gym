@@ -44,59 +44,10 @@ jobs:
         run: |
           bun run --silent db:bootstrap-sql > /tmp/expected-init.sql
           diff -u ../drizzle/schema/init.sql /tmp/expected-init.sql
-      - name: Replay the SQL bootstrap and legacy upgrades
+      - name: Load the SQL bootstrap
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE gym_bootstrap'
           psql "${DATABASE_URL%/*}/gym_bootstrap" -v ON_ERROR_STOP=1 -f ../drizzle/schema/init.sql >/dev/null
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE gym_upgrade'
-          upgrade_url="${DATABASE_URL%/*}/gym_upgrade"
-          psql "$upgrade_url" -v ON_ERROR_STOP=1 -f ../drizzle/0000_brown_raza.sql -f ../drizzle/migrations/0003_member_app_phase8.sql >/dev/null
-          # The social account fixture uses the 0003 column names that 0004 renames.
-          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
-          WITH member AS (INSERT INTO members(full_name) VALUES ('Migration Fixture') RETURNING id)
-          INSERT INTO member_social_accounts(member_id, provider, provider_user_id, name, raw_data)
-          SELECT id, 'GOOGLE', 'migration-test', 'Original profile', '{"version":1}' FROM member;
-          SQL
-          psql "$upgrade_url" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0004_hr_requests.sql >/dev/null
-          psql "$upgrade_url" -v ON_ERROR_STOP=1 <<'SQL'
-          ALTER TABLE leave_balances DROP CONSTRAINT leave_balances_valid_amounts;
-          WITH emp AS (INSERT INTO employees(full_name) VALUES ('Legacy balance fixture') RETURNING id)
-          INSERT INTO leave_balances(employee_id, year, leave_type, total_days) SELECT id, 2026, 'ANNUAL', -1 FROM emp;
-          SQL
-          for pass in 1 2; do
-            for migration in ../drizzle/migrations/000[4-9]_*.sql ../drizzle/migrations/001[01]_*.sql; do
-              psql "$upgrade_url" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
-            done
-          done
-          count=$(psql "$upgrade_url" -At -c "SELECT count(*) FROM member_social_accounts s JOIN members m ON m.id=s.member_id WHERE m.token_version=0 AND s.provider='google' AND s.display_name='Original profile' AND s.raw_profile->>'version'='1'")
-          test "$count" = 1
-          test "$(psql "$upgrade_url" -At -c 'SELECT count(*) FROM leave_balances WHERE total_days < 0')" = 1
-          if psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'UPDATE leave_balances SET total_days=-2'; then exit 1; fi
-          psql "$upgrade_url" -v ON_ERROR_STOP=1 -c 'ALTER TABLE employees ADD COLUMN IF NOT EXISTS supervisor_id uuid REFERENCES employees(id)' -f ../drizzle/migrations/0033_drop_supervisor.sql
-          test "$(psql "$upgrade_url" -At -c "SELECT count(*) FROM information_schema.columns WHERE table_name='employees' AND column_name='supervisor_id'")" = 0
-          # Recreate the pre-0036 review and booking structures with an existing review.
-          bootstrap_url="${DATABASE_URL%/*}/gym_bootstrap"
-          psql "$bootstrap_url" -v ON_ERROR_STOP=1 <<'SQL'
-          ALTER TABLE performance_reviews DROP COLUMN creator_user_id, DROP COLUMN creator_employee_id;
-          ALTER TABLE bookings DROP COLUMN attendance_method;
-          ALTER TABLE salary_records DROP COLUMN calculated_bonus, DROP COLUMN calculated_commission, DROP COLUMN commission_carry, DROP COLUMN commission_percent, DROP COLUMN commission_start_date, DROP COLUMN manual_fields;
-          ALTER TABLE payments DROP COLUMN commission_employee_id, DROP COLUMN commission_period, DROP COLUMN commission_clawback;
-          WITH branch AS (INSERT INTO branches(name, code) VALUES ('Legacy', 'LEGACY') RETURNING id),
-          job AS (INSERT INTO job_titles(name, code) VALUES ('Legacy', 'LEGACY') RETURNING id),
-          emp AS (INSERT INTO employees(full_name, employee_code, branch_id, job_title_id, employment_type, hire_date)
-            SELECT 'Legacy review', 'LEGACY', branch.id, job.id, 'FULL_TIME', CURRENT_DATE FROM branch, job RETURNING id),
-          review AS (INSERT INTO performance_reviews(employee_id, review_period) SELECT id, '2026-12' FROM emp RETURNING id, employee_id)
-          INSERT INTO audit_logs(resource_type, action, resource_id, user_id, employee_id)
-          SELECT 'performance_reviews', 'create', id, gen_random_uuid(), employee_id FROM review;
-          SQL
-          psql "$bootstrap_url" -v ON_ERROR_STOP=1 -f tests/promotion-migration.sql
-          for pass in 1 2; do
-            for migration in ../drizzle/migrations/001[2-9]_*.sql ../drizzle/migrations/00[2-9]?_*.sql; do
-              psql "$bootstrap_url" -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
-            done
-            test "$(psql "$bootstrap_url" -At -c "SELECT count(*) FROM performance_reviews r JOIN audit_logs a ON a.resource_id=r.id WHERE r.creator_user_id=a.user_id AND r.creator_employee_id=a.employee_id")" = 1
-            psql "$bootstrap_url" -v ON_ERROR_STOP=1 -c 'SELECT attendance_method FROM bookings LIMIT 0; SELECT calculated_bonus, calculated_commission, commission_carry, commission_percent, commission_start_date, manual_fields FROM salary_records LIMIT 0; SELECT commission_employee_id, commission_period, commission_clawback FROM payments LIMIT 0'
-          done
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run typecheck:tests

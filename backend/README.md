@@ -43,14 +43,10 @@ bun run typecheck        # Type check
 bun run lint             # Lint code
 bun run test             # Run tests
 bun run test:coverage    # Run tests with coverage
-bun run db:generate      # Generate migrations
-# Upgrade existing databases using the ordered SQL files and db:push in
-# ../docs/deployment-runbook.md#database-migrations
 bun run db:push          # Push schema changes
 bun run db:studio        # Open Drizzle Studio
 bun run db:seed          # Seed database with test data
 bun run db:bootstrap-sql  # Export extensions + schema as SQL
-bun run db:backfill-tenant # Backfill tenant_id on existing rows
 bun run typecheck:tests   # Type check tests
 ```
 
@@ -66,7 +62,6 @@ src/
 │   ├── schema.ts       # Drizzle schema (65 tables)
 │   ├── seed.ts         # Database seeding
 │   ├── seed-demo.ts    # Demo data seeding
-│   ├── backfill-tenant.ts # Tenant backfill script
 │   └── prepare-extensions.ts # Creates required PG extensions before db:push
 ├── routes/             # API routes (57 route files)
 │   ├── auth.ts         # Staff authentication

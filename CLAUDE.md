@@ -15,7 +15,7 @@ Gym Nexus — multi-branch gym management system (CRM/ERP).
 # Backend (port 8056)
 cd backend && bun install
 bun run dev / build / start
-bun run db:generate / db:push / db:studio / db:seed
+bun run db:push / db:studio / db:seed
 bun run test / test:coverage / lint / typecheck
 bun run test:db   # defaults to gym_nexus_test. Both setup and tests honor DATABASE_URL, so point it only at a test DB.
 
