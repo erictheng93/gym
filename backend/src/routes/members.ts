@@ -154,18 +154,20 @@ const querySchema = z.object({
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),
   search: z.string().optional(),
+  missingPhone: z.literal('1').optional(),
   branchId: z.string().uuid().optional(),
   status: z.enum(MEMBER_STATUS).optional(),
   sortBy: z.enum(['fullName', 'memberCode', 'joinDate', 'dateCreated']).default('dateCreated'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 
-function memberFilter(tenantId: string, branchIds: string[], branchId?: string, status?: string, search?: string) {
+function memberFilter(tenantId: string, branchIds: string[], branchId?: string, status?: string, search?: string, missingPhone?: '1') {
   const pattern = `%${search}%`;
   const phone = search ? normalizeMemberPhone(search) : '';
   return and(
     eq(members.tenantId, tenantId),
     branchId ? eq(members.branchId, branchId) : inArray(members.branchId, branchIds),
+    missingPhone ? isNull(members.normalizedPhone) : undefined,
     status ? eq(members.status, status.toUpperCase() as typeof MEMBER_STATUS[number]) : undefined,
     search ? or(ilike(members.fullName, pattern), ilike(members.memberCode, pattern),
       ilike(members.phone, pattern), /^\+?\d+$/.test(phone) ? ilike(normalizedPhoneColumn, `%${phone}%`) : undefined,
@@ -174,7 +176,7 @@ function memberFilter(tenantId: string, branchIds: string[], branchId?: string, 
 }
 
 app.get('/', zValidator('query', querySchema), async (c) => {
-  const { page, limit, search, branchId, status, sortBy, sortOrder } = c.req.valid('query');
+  const { page, limit, search, branchId, status, missingPhone, sortBy, sortOrder } = c.req.valid('query');
   const offset = (page - 1) * limit;
 
   const branchIds = await getStaffBranchIds(c);
@@ -187,7 +189,7 @@ app.get('/', zValidator('query', querySchema), async (c) => {
     return c.json({ success: true, data: [], meta: { total: 0, page, limit, totalPages: 0 } });
   }
 
-  const baseCondition = memberFilter(c.get('tenantId')!, branchIds, branchId, status, search);
+  const baseCondition = memberFilter(c.get('tenantId')!, branchIds, branchId, status, search, missingPhone);
 
   const sortColumn = {
     fullName: members.fullName,
@@ -232,7 +234,8 @@ app.get('/', zValidator('query', querySchema), async (c) => {
 // GET /api/members/export - Export Members List
 // -----------------------------------------------------------------------------
 
-app.get('/export', requireRole('admin', 'manager'), async (c) => {
+app.get('/export', requireRole('admin', 'manager'), zValidator('query', querySchema.pick({ missingPhone: true })), async (c) => {
+  const { missingPhone } = c.req.valid('query');
   const ids = exportIds.safeParse(c.req.query('ids'));
   if (!ids.success) return c.json({ success: false, error: '選取資料無效' }, 400);
   const { branchId, status, search, format = 'csv' } = c.req.query();
@@ -241,7 +244,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
   const branchIds = tenantBranches.map(b => b.id);
   const branchMap = new Map(tenantBranches.map(b => [b.id, b.name]));
 
-  const auditExport = (count: number) => recordExport(c, 'members', { branchId, status, search, ids: ids.data }, count, branchIds);
+  const auditExport = (count: number) => recordExport(c, 'members', { branchId, status, search, missingPhone, ids: ids.data }, count, branchIds);
 
   if (branchIds.length === 0 || (branchId && !branchIds.includes(branchId.toLowerCase()))) {
     const result = generateCsv(membersColumns, []);
@@ -254,7 +257,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     });
   }
 
-  const baseCondition = and(memberFilter(c.get('tenantId')!, branchIds, branchId, status, search),
+  const baseCondition = and(memberFilter(c.get('tenantId')!, branchIds, branchId, status, search, missingPhone),
     ids.data ? inArray(members.id, ids.data) : undefined);
 
   const result = await db

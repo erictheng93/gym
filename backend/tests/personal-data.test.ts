@@ -83,3 +83,23 @@ it('permits an empty database and a damaged row but rejects a mismatched restore
   vi.resetModules();
   await expect((await load()).assertPersonalDataKey()).rejects.toThrow('PERSONAL_DATA_KEY');
 });
+
+it('refuses to listen in production when existing IDs use a different key', async () => {
+  const id = ids[0]!;
+  await db.insert(members).values(row(id, encryptField('members.id_number:' + id, value)));
+  const serve = vi.fn();
+  vi.doMock('@hono/node-server', () => ({ serve }));
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.stubEnv('ENABLE_CRON', 'false');
+  vi.stubEnv('MEMBER_APP_URL', 'https://members.example.test');
+  for (const name of ['PERSONAL_DATA_KEY', 'MEMBER_JWT_SECRET', 'COACH_JWT_SECRET', 'CHECKIN_QR_SECRET']) {
+    vi.stubEnv(name, randomBytes(32).toString('hex'));
+  }
+  try {
+    vi.resetModules();
+    await expect(import('../src/app.js')).rejects.toThrow('PERSONAL_DATA_KEY');
+    expect(serve).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock('@hono/node-server');
+  }
+});
