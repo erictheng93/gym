@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, max, ne, sql } from 'drizzle-orm';
 import { bookings, classSessions, contracts, ptSessions } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
 
@@ -56,4 +56,17 @@ export async function reservedClassCounts(tx: Pick<DbTransaction, 'select'>, con
   excludingBookingId?: string, excludingPtSessionId?: string) {
   const [row] = await reservedClassCountsQuery(tx, contractId, excludingBookingId, excludingPtSessionId);
   return row!.total;
+}
+
+export async function lastReservedDate(tx: Pick<DbTransaction, 'select'>, contractId: string): Promise<string | null> {
+  const [[pt], [group]] = await Promise.all([
+    tx.select({ date: max(ptSessions.sessionDate) }).from(ptSessions)
+      .where(and(eq(ptSessions.contractId, contractId), eq(ptSessions.status, 'BOOKED'))),
+    tx.select({ date: max(classSessions.sessionDate) }).from(bookings)
+      .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
+      .where(and(eq(bookings.contractId, contractId), eq(classSessions.sessionStatus, 'SCHEDULED'),
+        eq(bookings.bookingStatus, 'CONFIRMED'))),
+  ]);
+  if (pt?.date && group?.date) return pt.date > group.date ? pt.date : group.date;
+  return pt?.date ?? group?.date ?? null;
 }

@@ -20,7 +20,7 @@ import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { cancelBooking, prepareContractBookings, cancelContractBookings, cancelPausedPt } from '../services/booking.js';
-import { lockMemberBookings } from '../services/booking-reservations.js';
+import { lastReservedDate, lockMemberBookings, reservedClassCounts } from '../services/booking-reservations.js';
 import { cancelPtSession, notifyPtGroup } from '../services/personal-training.js';
 import { runPreviewable } from '../services/preview.js';
 
@@ -412,11 +412,22 @@ app.get('/:id', async (c) => {
     ? await fileService.getSignedUrl(contract.contract.digitalSignature, 600, tenantId)
     : null;
 
+  const renewalStart = RENEWABLE_STATUSES.includes(contract.contract.status) && contract.plan?.planType
+    ? await renewalStartDate(db, {
+      id: contract.contract.id,
+      status: contract.contract.status,
+      endDate: contract.contract.endDate,
+      remainingCounts: contract.contract.remainingCounts,
+      planType: contract.plan.planType,
+    })
+    : null;
+
   return c.json({
     success: true,
     data: {
       ...contract,
       signatureUrl,
+      renewalStartDate: renewalStart,
       requireContractSignature: (await getSystemSettings(tenantId)).businessSettings.requireContractSignature,
       logs,
       payments: contractPayments,
@@ -1162,6 +1173,24 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
 
 const RENEWABLE_STATUSES: ReadonlyArray<typeof CONTRACT_STATUS[number]> = ['ACTIVE', 'EXPIRED'];
 
+async function renewalStartDate(
+  tx: Pick<DbTransaction, 'select'>,
+  contract: { id: string; status: string; endDate: string; remainingCounts: number | null; planType: string },
+): Promise<string> {
+  const today = localToday();
+  if (contract.status === 'EXPIRED' || contract.endDate < today) return today;
+  const dayAfterEnd = addDays(contract.endDate, 1);
+  if (contract.planType !== 'COUNT_BASED') return dayAfterEnd;
+  const remaining = contract.remainingCounts ?? 0;
+  if (remaining <= 0) return today;
+  const reserved = await reservedClassCounts(tx, contract.id);
+  if (reserved < remaining) return dayAfterEnd;
+  const last = await lastReservedDate(tx, contract.id);
+  const candidate = last ? addDays(last, 1) : today;
+  if (candidate < today) return today;
+  return candidate > dayAfterEnd ? dayAfterEnd : candidate;
+}
+
 const RENEW_PLAN_SELECT = {
   ...PLAN_CONTRACT_SELECT,
   price: membershipPlans.price,
@@ -1199,8 +1228,13 @@ app.post('/:id/renew', async (c) => {
       return { ok: false, status: 400, error: '此方案已停用，請改以新增合約選擇其他方案' } satisfies RenewFailure;
     }
 
-    const expired = old.status === 'EXPIRED' || old.endDate < today;
-    const startDate = expired ? today : addDays(old.endDate, 1);
+    const startDate = await renewalStartDate(tx, {
+      id: old.id,
+      status: old.status,
+      endDate: old.endDate,
+      remainingCounts: old.remainingCounts,
+      planType: plan.planType,
+    });
 
     const [existingDraft] = await tx
       .select(CONTRACT_BRANCH_CHECK_SELECT)

@@ -90,6 +90,7 @@ export interface ApiContractDetail extends ApiContractListRow {
   /** Short-lived URL of the signature image; null when unsigned or storage is not configured */
   requireContractSignature?: boolean
   signatureUrl?: string | null
+  renewalStartDate?: string | null
   coupon?: ContractCoupon | null
   logs: ApiContractLog[]
 }
@@ -107,6 +108,7 @@ export interface ContractDetail extends ContractView {
   salesPerson: { id: string; fullName: string } | null
   requireContractSignature?: boolean
   signatureUrl: string | null
+  renewalStartDate: string | null
   coupon: ContractCoupon | null
   logs: ApiContractLog[]
 }
@@ -187,6 +189,7 @@ export const normalizeContractDetail = (detail: ApiContractDetail): ContractDeta
   branch: detail.branch ?? null,
   salesPerson: detail.salesPerson ?? null,
   signatureUrl: detail.signatureUrl ?? null,
+  renewalStartDate: detail.renewalStartDate ?? null,
   requireContractSignature: detail.requireContractSignature ?? true,
   coupon: detail.coupon ?? null,
   logs: detail.logs ?? []

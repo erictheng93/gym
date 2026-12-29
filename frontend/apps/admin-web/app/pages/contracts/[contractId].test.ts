@@ -72,9 +72,11 @@ const wire = (overrides: {
   paymentStatus?: ApiContractDetail['contract']['paymentStatus']
   status?: string; allowPause?: boolean; allowTransfer?: boolean; paidAmount?: string
   digitalSignature?: string | null; signatureUrl?: string | null; requireContractSignature?: boolean
+  renewalStartDate?: string | null
   coupon?: ApiContractDetail['coupon']
 } = {}): ApiContractDetail => ({
   requireContractSignature: overrides.requireContractSignature,
+  renewalStartDate: overrides.renewalStartDate !== undefined ? overrides.renewalStartDate : dateFromToday(31),
   coupon: overrides.coupon,
   contract: {
     id: CONTRACT_ID,
@@ -272,6 +274,20 @@ describe('contracts/[contractId].vue', () => {
     expect(contractsApi.renewContract).toHaveBeenCalledWith(CONTRACT_ID)
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_RENEWED)
     expect(mockPush).toHaveBeenCalledWith('/contracts/renewal-draft')
+  })
+
+  it('displays the backend-provided renewalStartDate even when earlier than endDate + 1', async () => {
+    const earlyDate = dateFromToday(5)
+    loadAs({ renewalStartDate: earlyDate })
+    mockConfirm.mockResolvedValue(false)
+    const wrapper = await mountPage()
+
+    await headerButton(wrapper, PAGES.CONTRACTS.RENEW_CONTRACT)!.trigger('click')
+    await flushPromises()
+
+    const { message } = mockConfirm.mock.calls[0]![0]
+    expect(message).toContain(displayDate(earlyDate))
+    expect(message).not.toContain(displayDate(dateFromToday(31)))
   })
 
   it('does not renew when the confirmation is dismissed', async () => {

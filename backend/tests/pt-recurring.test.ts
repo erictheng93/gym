@@ -931,3 +931,152 @@ describe('Task 3: notice consolidation and contract pause', () => {
     expect(await db.select().from(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID))).toHaveLength(0);
   });
 });
+
+describe('Task 4: early renewal start date for count-based contracts', () => {
+  let staffApi: ReturnType<typeof createAuthClient>;
+
+  beforeEach(async () => {
+    await db.delete(contractLogs).where(eq(contractLogs.tenantId, TEST_TENANT_ID));
+    await createCoachTestFixtures();
+    token ??= await getCoachToken();
+    staffApi = createAuthClient(await getAuthToken());
+    await db.update(contracts).set({
+      planId: TEST_COUNT_PLAN_ID,
+      remainingCounts: 4,
+      startDate: addDays(today, -10),
+      endDate: addDays(today, 90),
+      originalEndDate: addDays(today, 90),
+      status: 'ACTIVE',
+    }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    await db.delete(coachAvailability).where(eq(coachAvailability.tenantId, TEST_TENANT_ID));
+    await db.update(bookings).set({ contractId: null }).where(eq(bookings.contractId, TEST_CONTRACT_ID));
+    await db.insert(coachAvailability).values({
+      tenantId: TEST_TENANT_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      dayOfWeek: dow, startTime: '09:00', endTime: '21:00',
+    });
+  });
+
+  afterEach(async () => {
+    await db.delete(notifications).where(eq(notifications.tenantId, TEST_TENANT_ID));
+    await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
+    await db.delete(bookings).where(eq(bookings.contractId, TEST_CONTRACT_ID));
+    await db.delete(contractLogs).where(eq(contractLogs.tenantId, TEST_TENANT_ID));
+    await db.delete(contracts).where(and(eq(contracts.tenantId, TEST_TENANT_ID), sql`${contracts.id} <> ${TEST_CONTRACT_ID}`));
+    await cleanupCoachTestFixtures();
+  });
+
+  it('starts renewal today when count-based contract has 0 remaining counts', async () => {
+    await db.update(contracts).set({ remainingCounts: 0 }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const detail = await (await staffApi.get(`/api/contracts/${TEST_CONTRACT_ID}`)).json();
+    expect(detail.data.renewalStartDate).toBe(today);
+
+    const res = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/renew`, {});
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.data.startDate).toBe(today);
+
+    // Duplicate click returns 409 with existing draft id
+    const dup = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/renew`, {});
+    expect(dup.status).toBe(409);
+    expect((await dup.json()).data.id).toBe(body.data.id);
+  });
+
+  it('starts renewal the day after the last reserved class (PT or group) when all remaining credits are booked, and day after endDate when unbooked credits remain', async () => {
+    await db.update(contracts).set({ remainingCounts: 2 }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const endDate = addDays(today, 90);
+    // 0 booked -> day after endDate
+    expect((await (await staffApi.get(`/api/contracts/${TEST_CONTRACT_ID}`)).json()).data.renewalStartDate)
+      .toBe(addDays(endDate, 1));
+
+    // 1 PT booked (1 remaining unbooked) -> still day after endDate
+    await db.insert(ptSessions).values({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID,
+      sessionDate: addDays(today, 10), startTime: '19:00', endTime: '20:00', status: 'BOOKED', bookedBy: 'COACH',
+    });
+    expect((await (await staffApi.get(`/api/contracts/${TEST_CONTRACT_ID}`)).json()).data.renewalStartDate)
+      .toBe(addDays(endDate, 1));
+
+    // Waitlisted or cancelled group class does not count as reserved
+    const [cancelledSession] = await db.insert(classSessions).values({
+      classId: TEST_CLASS_ID, instructorId: TEST_COACH_EMPLOYEE_ID, branchId: TEST_BRANCH_ID,
+      sessionDate: addDays(today, 20), startTime: '10:00', endTime: '11:00', maxCapacity: 10, sessionStatus: 'CANCELLED',
+    }).returning();
+    const [laterSession] = await db.insert(classSessions).values({
+      classId: TEST_CLASS_ID, instructorId: TEST_COACH_EMPLOYEE_ID, branchId: TEST_BRANCH_ID,
+      sessionDate: addDays(today, 25), startTime: '10:00', endTime: '11:00', maxCapacity: 10, sessionStatus: 'SCHEDULED',
+    }).returning();
+    try {
+      await db.insert(bookings).values([
+        { sessionId: cancelledSession!.id, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, bookingStatus: 'CONFIRMED' },
+        { sessionId: laterSession!.id, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, bookingStatus: 'WAITLIST', waitlistPosition: 1 },
+      ]);
+      expect((await (await staffApi.get(`/api/contracts/${TEST_CONTRACT_ID}`)).json()).data.renewalStartDate)
+        .toBe(addDays(endDate, 1));
+
+      // Confirm the group booking -> now 2/2 credits reserved, latest is day +25 -> renewal starts day +26
+      await db.update(bookings).set({ bookingStatus: 'CONFIRMED', waitlistPosition: null })
+        .where(eq(bookings.sessionId, laterSession!.id));
+      expect((await (await staffApi.get(`/api/contracts/${TEST_CONTRACT_ID}`)).json()).data.renewalStartDate)
+        .toBe(addDays(today, 26));
+
+      const renew = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/renew`, {});
+      expect(renew.status).toBe(201);
+      expect((await renew.json()).data.startDate).toBe(addDays(today, 26));
+    } finally {
+      await db.delete(bookings).where(inArray(bookings.sessionId, [cancelledSession!.id, laterSession!.id]));
+      await db.delete(classSessions).where(inArray(classSessions.id, [cancelledSession!.id, laterSession!.id]));
+    }
+  });
+
+  it('clamps renewal start to today when last reserved session was yesterday, and returns null for DRAFT/PAUSED', async () => {
+    await db.update(contracts).set({ remainingCounts: 1 }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    await db.insert(ptSessions).values({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID,
+      sessionDate: addDays(today, -2), startTime: '10:00', endTime: '11:00', status: 'BOOKED', bookedBy: 'COACH',
+    });
+    expect((await (await staffApi.get(`/api/contracts/${TEST_CONTRACT_ID}`)).json()).data.renewalStartDate).toBe(today);
+
+    for (const status of ['DRAFT', 'PAUSED'] as const) {
+      await db.update(contracts).set({ status }).where(eq(contracts.id, TEST_CONTRACT_ID));
+      expect((await (await staffApi.get(`/api/contracts/${TEST_CONTRACT_ID}`)).json()).data.renewalStartDate).toBeNull();
+    }
+  });
+
+  it('lets a coach book the remaining weeks onto an activated early renewal while an unactivated draft still yields NO_CREDITS', async () => {
+    const dates = weeks(6);
+    const first = await coachApi('/pt/sessions/recurring', 'POST', {
+      memberId: TEST_MEMBER_ID, startTime: '19:00', dates, preview: false,
+    });
+    expect(first.status).toBe(201);
+    const firstData = (await first.json()).data;
+    expect(firstData.created).toHaveLength(4);
+    expect(firstData.skipped).toHaveLength(2);
+
+    // Renew (creates DRAFT starting day after 4th lesson)
+    const renewRes = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/renew`, {});
+    expect(renewRes.status).toBe(201);
+    const draft = (await renewRes.json()).data;
+    expect(draft.startDate).toBe(addDays(dates[3]!, 1));
+
+    // Before activation, booking again still gets NO_CREDITS for the last 2 weeks
+    const beforeAct = await coachApi('/pt/sessions/recurring', 'POST', {
+      memberId: TEST_MEMBER_ID, startTime: '19:00', dates, preview: false,
+    });
+    expect(beforeAct.status).toBe(409);
+    expect((await beforeAct.json()).data.skipped.slice(4).every((s: { code: string }) => s.code === 'NO_CREDITS')).toBe(true);
+
+    // Activate renewal -> booking same 6 weeks creates the remaining 2 on the new contract
+    await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, draft.id));
+    const afterAct = await coachApi('/pt/sessions/recurring', 'POST', {
+      memberId: TEST_MEMBER_ID, startTime: '19:00', dates, preview: false,
+    });
+    expect(afterAct.status).toBe(201);
+    const afterData = (await afterAct.json()).data;
+    expect(afterData.skipped.map((s: { code: string }) => s.code)).toEqual(['ALREADY_BOOKED', 'ALREADY_BOOKED', 'ALREADY_BOOKED', 'ALREADY_BOOKED']);
+    expect(afterData.created.map((c: { date: string }) => c.date)).toEqual(dates.slice(4));
+    const newSessions = await db.select().from(ptSessions).where(inArray(ptSessions.id, afterData.created.map((c: { id: string }) => c.id)));
+    expect(newSessions.every(s => s.contractId === draft.id)).toBe(true);
+  });
+});

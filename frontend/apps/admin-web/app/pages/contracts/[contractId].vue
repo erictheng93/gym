@@ -429,21 +429,12 @@ const handleTransfer = async () => {
   }
 }
 
-// 續約：預覽起始日（以後端為準）＝舊合約到期日隔天；已到期則為今天
-const renewStartDate = computed(() => {
-  const today = toLocalDateString()
-  const end = contract.value?.endDate
-  if (!end || status.value === 'EXPIRED' || end < today) return today
-  const next = new Date(`${end}T00:00:00Z`)
-  next.setUTCDate(next.getUTCDate() + 1)
-  return next.toISOString().slice(0, 10)
-})
-
 const handleRenew = async () => {
   if (!contract.value) return
+  const startLabel = contract.value.renewalStartDate ? formatDate(contract.value.renewalStartDate) : '-'
   const confirmed = await confirm({
     title: PAGES.CONTRACTS.RENEW_CONTRACT,
-    message: `${PAGES.CONTRACTS.RENEW_CONFIRM_MESSAGE}${PAGES.CONTRACTS.RENEW_START_DATE}：${formatDate(renewStartDate.value)}，${PAGES.CONTRACTS.RENEW_AMOUNT}：${formatCurrency(contract.value.plan?.price ?? 0)}`,
+    message: `${PAGES.CONTRACTS.RENEW_CONFIRM_MESSAGE}${PAGES.CONTRACTS.RENEW_START_DATE}：${startLabel}，${PAGES.CONTRACTS.RENEW_AMOUNT}：${formatCurrency(contract.value.plan?.price ?? 0)}`,
     confirmText: PAGES.CONTRACTS.CONFIRM_RENEW,
     type: 'info',
     confirmVariant: 'primary'
