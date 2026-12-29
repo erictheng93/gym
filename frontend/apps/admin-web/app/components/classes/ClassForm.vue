@@ -90,12 +90,14 @@ watch(() => form.value.branchId, async (id, previous, onCleanup) => {
   if (!id) return
   let stale = false
   onCleanup(() => { stale = true })
-  const options = await fetchInstructors(id)
+  let failed = false
+  const options = await fetchInstructors(id, () => { failed = true })
   if (stale) return
   const current = props.initial
   if (current?.branchId === id && current.instructorId && form.value.instructorId === current.instructorId &&
       !options.some(option => option.id === current.instructorId)) {
-    instructors.value = [...options, { id: current.instructorId, fullName: (current.instructor?.fullName || '原教練') + '（已不可在本店授課）' }]
+    const name = current.instructor?.fullName || '原教練'
+    instructors.value = [...options, { id: current.instructorId, fullName: failed ? name : name + '（已不可在本店授課）' }]
   } else instructors.value = options
 }, { immediate: true })
 </script>

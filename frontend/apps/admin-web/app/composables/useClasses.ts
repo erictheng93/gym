@@ -177,10 +177,11 @@ export const useClasses = () => {
   const allClasses = useState<ApiClass[]>('classes_all', () => [])
   const isLoading = useState('classes_loading', () => false)
 
-  async function fetchList<T>(path: string, params: Record<string, string | undefined>, message: string): Promise<T[]> {
+  async function fetchList<T>(path: string, params: Record<string, string | undefined>, message: string, onFailure?: () => void): Promise<T[]> {
     try {
       return (await apiFetch<T[]>(path, { params })).data ?? []
     } catch (error) {
+      onFailure?.()
       handleError(error, { context: path, customMessage: apiErrorMessage(error, message) })
       return []
     }
@@ -260,7 +261,8 @@ export const useClasses = () => {
     allClasses,
     isLoading,
     fetchClasses,
-    fetchInstructors: (branchId: string) => fetchList<Instructor>('/classes/instructors', { branchId }, '無法載入教練名單'),
+    fetchInstructors: (branchId: string, onFailure?: () => void) =>
+      fetchList<Instructor>('/classes/instructors', { branchId }, '無法載入教練名單', onFailure),
     fetchPendingLessons: (coachId?: string) => fetchList<PendingLesson>('/classes/pending-lessons', { coachId }, '無法載入待處理課程'),
     getClass,
     createClass,
