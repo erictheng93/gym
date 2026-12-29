@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { auditLogs, branches, db, employeeBranches, employees, memberBranches, users } from '../src/db/index.js';
+import { auditLogs, branches, db, employeeBranches, employees, memberBranches, members, users } from '../src/db/index.js';
 import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { whileUncommitted } from './blocked-by.js';
 import {
   authRequest, cleanupTestFixtures, createTestFixtures, getAuthToken, TEST_BRANCH_B_ID, TEST_BRANCH_ID,
-  TEST_EMPLOYEE_B_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID,
+  TEST_EMPLOYEE_B_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_B_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID,
 } from './helpers.js';
 
 const other = crypto.randomUUID();
@@ -27,6 +27,7 @@ afterEach(async () => {
   await db.delete(memberBranches).where(eq(memberBranches.tenantId, TEST_TENANT_ID));
   await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
   await db.update(employees).set({ branchId: TEST_BRANCH_ID }).where(eq(employees.id, TEST_EMPLOYEE_ID));
+  await db.update(members).set({ branchId: TEST_BRANCH_ID }).where(eq(members.id, TEST_MEMBER_ID));
   await db.update(branches).set({ status: 'published' }).where(eq(branches.id, other));
 });
 
@@ -203,5 +204,114 @@ describe('Employee branches', () => {
     await move(TEST_BRANCH_ID);
     expect((await (await get()).json()).data.branches).toEqual([{ ...extra, name: 'Another' }, { ...teaching, name: 'Other' }]);
     expect(await rows()).toContainEqual(original);
+  });
+});
+
+describe('Member branches', () => {
+  const get = (id = TEST_MEMBER_ID) => authRequest(`/api/members/${id}/branches`, { token });
+  const put = (branchIds: string[], id = TEST_MEMBER_ID) => authRequest(`/api/members/${id}/branches`, {
+    token, method: 'PUT', body: JSON.stringify({ branchIds }),
+  });
+  const rows = () => db.select().from(memberBranches).where(eq(memberBranches.memberId, TEST_MEMBER_ID));
+  const move = (branchId: string) => db.update(members).set({ branchId }).where(eq(members.id, TEST_MEMBER_ID));
+
+  it('replaces only changed branches, reads them in name order and clears on explicit []', async () => {
+    const expected = {
+      mainBranch: { id: TEST_BRANCH_ID, name: 'Test Branch' },
+      branches: [{ branchId: second, name: 'Another' }, { branchId: other, name: 'Other' }],
+    };
+    const saved = await put([other.toUpperCase(), second]);
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).data).toEqual(expected);
+    expect((await (await get()).json()).data).toEqual(expected);
+    const original = (await rows()).find(r => r.otherBranchId === other)!;
+    expect((await put([second, other])).status).toBe(200);
+    expect((await put([other])).status).toBe(200);
+    expect(await rows()).toEqual([original]);
+    expect(await db.select().from(auditLogs).where(eq(auditLogs.resourceId, original.id))).toHaveLength(1);
+    expect((await put([])).status).toBe(200);
+    expect(await rows()).toHaveLength(0);
+  });
+
+  it.each([
+    [[other, other.toUpperCase()], '其他分店不可重複'],
+    [[TEST_BRANCH_ID], '主店不需重複加入'],
+    [[TEST_BRANCH_B_ID], '無效的分店'],
+  ] as const)('rejects invalid memberships %j without touching existing rows', async (ids, error) => {
+    expect((await put([second])).status).toBe(200);
+    const response = await put([...ids]);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe(error);
+    expect(await rows()).toMatchObject([{ otherBranchId: second }]);
+  });
+
+  it('rejects malformed IDs and lists over 100 before writing', async () => {
+    expect((await get('bad-id')).status).toBe(400);
+    expect((await put(['bad-id'])).status).toBe(400);
+    const response = await put(Array.from({ length: 101 }, () => crypto.randomUUID()));
+    expect(response.status).toBe(400);
+    expect((await response.json()).code).toBe('VALIDATION_ERROR');
+  });
+
+  it('retains an archived membership, but cannot add it again once removed', async () => {
+    expect((await put([other])).status).toBe(200);
+    await db.update(branches).set({ status: 'archived' }).where(eq(branches.id, other));
+    expect((await put([other, second])).status).toBe(200);
+    expect(await rows()).toHaveLength(2);
+    expect((await put([second])).status).toBe(200);
+    const response = await put([other]);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe('無效的分店');
+  });
+
+  it('hides members from other tenants for both operations', async () => {
+    expect((await get(TEST_MEMBER_B_ID)).status).toBe(404);
+    expect((await put([other], TEST_MEMBER_B_ID)).status).toBe(404);
+  });
+
+  it('lets the front desk read local members without changing their branches', async () => {
+    await db.update(users).set({ role: 'staff' }).where(eq(users.id, TEST_USER_ID));
+    expect((await get()).status).toBe(200);
+    expect((await put([other])).status).toBe(403);
+    expect(await rows()).toHaveLength(0);
+  });
+
+  it('does not grant managers access through the member’s other branches', async () => {
+    await move(other);
+    expect((await put([TEST_BRANCH_ID])).status).toBe(200);
+    await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+    expect((await get()).status).toBe(404);
+    expect((await put([])).status).toBe(403);
+  });
+
+  it('hides the new main branch without erasing the original membership on save', async () => {
+    expect((await put([other])).status).toBe(200);
+    const [original] = await rows();
+    await move(other);
+    expect((await (await get()).json()).data.branches).toEqual([]);
+    expect((await put([second])).status).toBe(200);
+    await move(TEST_BRANCH_ID);
+    expect(await rows()).toContainEqual(original);
+    expect((await (await get()).json()).data.branches).toHaveLength(2);
+  });
+
+  it('serializes concurrent requests adding the same branch', async () => {
+    const responses = await Promise.all([put([other]), put([other])]);
+    expect(responses.map(r => r.status)).toEqual([200, 200]);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it.each([other, second])('uses the new main branch after a concurrent transfer to validate %s', async branchId => {
+    const response = await whileUncommitted(
+      tx => tx.update(members).set({ branchId: other }).where(eq(members.id, TEST_MEMBER_ID)),
+      () => put([branchId]),
+    );
+    if (branchId === other) {
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('主店不需重複加入');
+    } else {
+      expect(response.status).toBe(200);
+      expect((await response.json()).data.mainBranch.id).toBe(other);
+    }
   });
 });

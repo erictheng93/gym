@@ -1,4 +1,6 @@
 import { recordExport } from '../services/audit-context.js';
+import { otherBranchError } from '../services/branch-memberships.js';
+import type { DbTransaction } from '../services/contract-payment.js';
 import { cancelFutureGroupBookings, lockGroupBookingSessions } from '../services/booking.js';
 import { lockMemberBookings } from '../services/booking-reservations.js';
 import { NEW_MEMBER_STATUS, MANUAL_ACTIVATION_ERROR } from '../services/member-status.js';
@@ -10,8 +12,8 @@ import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, members, memberCredentials, contracts, membershipPlans, employees, jobTitles, coachMemberAssignments, MEMBER_STATUS } from '../db/index.js';
-import { eq, and, or, ilike, sql, desc, asc, inArray, isNull, isNotNull } from 'drizzle-orm';
+import { db, members, memberBranches, branches, memberCredentials, contracts, membershipPlans, employees, jobTitles, coachMemberAssignments, MEMBER_STATUS } from '../db/index.js';
+import { eq, ne, and, or, ilike, sql, desc, asc, inArray, isNull, isNotNull } from 'drizzle-orm';
 import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -513,6 +515,59 @@ async function memberInScope(c: Parameters<typeof getStaffBranchIds>[0], id: str
   const [member] = await db.select(MEMBER_ID_SELECT).from(members).where(condition).limit(1);
   return Boolean(member);
 }
+
+const memberBranchParams = z.object({ id: z.uuid().toLowerCase() });
+const memberBranchInput = z.object({ branchIds: z.array(z.uuid().toLowerCase()).max(100) });
+
+async function memberBranchData(exec: typeof db | DbTransaction, tenantId: string, memberId: string, mainId: string) {
+  const [mainBranch] = await exec.select({ id: branches.id, name: branches.name }).from(branches)
+    .where(and(eq(branches.id, mainId), eq(branches.tenantId, tenantId)));
+  if (!mainBranch) return null;
+  const others = await exec.select({ branchId: branches.id, name: branches.name }).from(memberBranches)
+    .innerJoin(branches, eq(branches.id, memberBranches.otherBranchId))
+    .where(and(eq(memberBranches.memberId, memberId), eq(memberBranches.tenantId, tenantId),
+      eq(branches.tenantId, tenantId), ne(branches.id, mainId)))
+    .orderBy(branches.name, branches.id);
+  return { mainBranch, branches: others };
+}
+
+app.get('/:id/branches', zValidator('param', memberBranchParams), async (c) => {
+  const { id } = c.req.valid('param');
+  const condition = await scopedMemberCondition(c, id);
+  const [member] = condition ? await db.select({ branchId: members.branchId }).from(members).where(condition) : [];
+  const data = member && await memberBranchData(db, c.get('tenantId')!, id, member.branchId);
+  if (!data) return c.json({ success: false, error: '會員不存在' }, 404);
+  return c.json({ success: true, data });
+});
+
+app.put('/:id/branches', requireRole('admin'), zValidator('param', memberBranchParams),
+  zValidator('json', memberBranchInput), async (c) => {
+    const tenantId = c.get('tenantId')!;
+    const { id } = c.req.valid('param');
+    const { branchIds: wanted } = c.req.valid('json');
+    return db.transaction(async tx => {
+      const [member] = await tx.select({ branchId: members.branchId }).from(members)
+        .where(and(eq(members.id, id), eq(members.tenantId, tenantId))).for('update');
+      if (!member) return c.json({ success: false, error: '會員不存在' }, 404);
+      const current = await memberBranchData(tx, tenantId, id, member.branchId);
+      if (!current) return c.json({ success: false, error: '會員不存在' }, 404);
+      const existing = current.branches.map(b => b.branchId);
+      const error = await otherBranchError(tx, { tenantId, mainBranchId: member.branchId, wanted, existing });
+      if (error) return c.json({ success: false, error }, 400);
+
+      const removed = existing.filter(branchId => !wanted.includes(branchId));
+      const added = wanted.filter(branchId => !existing.includes(branchId));
+      if (removed.length) {
+        await tx.delete(memberBranches).where(and(eq(memberBranches.tenantId, tenantId),
+          eq(memberBranches.memberId, id), inArray(memberBranches.otherBranchId, removed)));
+      }
+      if (added.length) {
+        await tx.insert(memberBranches).values(added.map(otherBranchId => ({ tenantId, memberId: id, otherBranchId })));
+      }
+      const data = added.length || removed.length ? await memberBranchData(tx, tenantId, id, member.branchId) : current;
+      return c.json({ success: true, data });
+    });
+  });
 
 app.get('/:id/coaches', async (c) => {
   const id = c.req.param('id');
