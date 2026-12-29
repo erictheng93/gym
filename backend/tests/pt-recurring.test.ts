@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
-  auditLogs, bookings, classSessions, coachAvailability, coachTimeOff,
-  contracts, members, notifications, ptSessions, tenants,
+  auditLogs, bookings, branches, classSessions, coachAvailability, coachTimeOff,
+  contracts, members, notifications, ptSessions, tenants, users,
 } from '../src/db/index.js';
 import { db } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { whileUncommitted } from './blocked-by.js';
 import {
-  cleanupCoachTestFixtures, coachRequest, createCoachTestFixtures, getCoachToken,
-  memberAuthRequest, TEST_BRANCH_B_ID, TEST_BRANCH_ID, TEST_CLASS_ID, TEST_COACH_EMPLOYEE_ID,
-  TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_EMPLOYEE_ID, TEST_MEMBER_B_ID, TEST_MEMBER_ID,
-  TEST_TENANT_ID,
+  cleanupCoachTestFixtures, coachRequest, createAuthClient, createCoachTestFixtures, getAuthToken,
+  getCoachToken, memberAuthRequest, TEST_BRANCH_B_ID, TEST_BRANCH_ID, TEST_CLASS_ID,
+  TEST_COACH_EMPLOYEE_ID, TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID, TEST_EMPLOYEE_ID,
+  TEST_MEMBER_B_ID, TEST_MEMBER_ID, TEST_TENANT_ID, TEST_USER_ID,
 } from './helpers.js';
 
 const today = localToday();
@@ -414,5 +414,192 @@ describe('Task 1: recurring PT booking', () => {
     const detail = await detailRes.json();
     const contract = detail.data.contracts.find((c: { id: string }) => c.id === TEST_CONTRACT_ID);
     expect(contract.reserved_counts).toBe(2);
+  });
+});
+
+const SIBLING_BRANCH_ID = '00000000-0000-4000-8000-0000000000d5';
+
+describe('Task 2: cancel following PT sessions', () => {
+  let staffApi: ReturnType<typeof createAuthClient>;
+
+  beforeEach(async () => {
+    await createCoachTestFixtures();
+    token ??= await getCoachToken();
+    staffApi = createAuthClient(await getAuthToken());
+    await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+    await db.insert(branches).values({
+      id: SIBLING_BRANCH_ID, name: '他店分店', code: 'PTR002', type: 'BRANCH', tenantId: TEST_TENANT_ID,
+    }).onConflictDoNothing();
+    await db.update(contracts).set({
+      planId: TEST_COUNT_PLAN_ID, remainingCounts: 20,
+      startDate: addDays(today, -30), endDate: addDays(today, 200), originalEndDate: addDays(today, 200),
+      status: 'ACTIVE',
+    }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    await db.delete(coachAvailability).where(eq(coachAvailability.tenantId, TEST_TENANT_ID));
+    await db.update(bookings).set({ contractId: null }).where(eq(bookings.contractId, TEST_CONTRACT_ID));
+    await db.insert(coachAvailability).values({
+      tenantId: TEST_TENANT_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      dayOfWeek: dow, startTime: '09:00', endTime: '21:00',
+    });
+  });
+
+  afterEach(async () => {
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+    await db.delete(notifications).where(eq(notifications.tenantId, TEST_TENANT_ID));
+    await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
+    await db.delete(branches).where(eq(branches.id, SIBLING_BRANCH_ID));
+    await cleanupCoachTestFixtures();
+  });
+
+  const insertSeries = (dates: string[], opts: { startTime?: string; endTime?: string; branchId?: string; status?: 'BOOKED' | 'COMPLETED'; coachId?: string } = {}) =>
+    db.insert(ptSessions).values(dates.map(sessionDate => ({
+      tenantId: TEST_TENANT_ID,
+      branchId: opts.branchId ?? TEST_BRANCH_ID,
+      coachId: opts.coachId ?? TEST_COACH_EMPLOYEE_ID,
+      memberId: TEST_MEMBER_ID,
+      contractId: TEST_CONTRACT_ID,
+      sessionDate,
+      startTime: opts.startTime ?? '19:00',
+      endTime: opts.endTime ?? '20:00',
+      status: opts.status ?? 'BOOKED',
+      bookedBy: 'COACH' as const,
+    }))).returning();
+
+  it('cancels the 4th and following lessons while leaving 3 completed lessons, credits, and other slots untouched', async () => {
+    const dates = weeks(10);
+    const completed = await insertSeries(dates.slice(0, 3), { status: 'COMPLETED' });
+    const booked = await insertSeries(dates.slice(3));
+    // Same day different time (20:00) and different weekday same time (19:00)
+    const [otherTime] = await insertSeries([dates[4]!], { startTime: '20:00', endTime: '21:00' });
+    const [otherDay] = await insertSeries([addDays(dates[4]!, 1)], { startTime: '19:00', endTime: '20:00' });
+
+    const res = await coachApi(`/pt/sessions/${booked[0]!.id}/cancel`, 'POST', {
+      reason: '行程調整', following: true,
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.dates).toEqual(dates.slice(3));
+
+    const all = await db.select().from(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
+    const statusOf = new Map(all.map(s => [s.id, s.status]));
+    for (const s of completed) expect(statusOf.get(s.id)).toBe('COMPLETED');
+    for (const s of booked) expect(statusOf.get(s.id)).toBe('CANCELLED');
+    expect(statusOf.get(otherTime!.id)).toBe('BOOKED');
+    expect(statusOf.get(otherDay!.id)).toBe('BOOKED');
+
+    const [contract] = await db.select({ remainingCounts: contracts.remainingCounts }).from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    expect(contract!.remainingCounts).toBe(20);
+
+    const notices = await db.select().from(notifications).where(and(
+      eq(notifications.tenantId, TEST_TENANT_ID),
+      eq(notifications.notificationType, 'pt_cancelled'),
+    ));
+    expect(notices.filter(n => n.targetMemberId === TEST_MEMBER_ID)).toHaveLength(1);
+    expect(notices.filter(n => n.targetEmployeeId === TEST_COACH_EMPLOYEE_ID)).toHaveLength(0);
+    expect(notices[0]!.message).toContain('共 7 堂');
+  });
+
+  it('cancels only one session with single-session wording when following is omitted', async () => {
+    const dates = weeks(3);
+    const rows = await insertSeries(dates);
+    const res = await coachApi(`/pt/sessions/${rows[0]!.id}/cancel`, 'POST', { reason: '單堂請假' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.dates).toEqual([dates[0]]);
+
+    const stored = await db.select().from(ptSessions).where(inArray(ptSessions.id, rows.map(r => r.id)));
+    expect(stored.filter(s => s.status === 'CANCELLED')).toHaveLength(1);
+    expect(stored.filter(s => s.status === 'BOOKED')).toHaveLength(2);
+
+    const [notice] = await db.select().from(notifications).where(eq(notifications.referenceId, rows[0]!.id));
+    expect(notice!.message).toBe(`${dates[0]} 19:00 的教練課已取消。單堂請假`);
+  });
+
+  it('scopes manager bulk cancel to manager branches, blocks staff role (403), and notifies member + coach with member name', async () => {
+    const dates = weeks(8);
+    const own = await insertSeries(dates.slice(0, 6), { branchId: TEST_BRANCH_ID });
+    const sibling = await insertSeries(dates.slice(6), { branchId: SIBLING_BRANCH_ID });
+
+    // Staff role gets 403
+    await db.update(users).set({ role: 'staff' }).where(eq(users.id, TEST_USER_ID));
+    expect((await staffApi.post(`/api/pt-sessions/${own[0]!.id}/cancel`, { following: true })).status).toBe(403);
+
+    // Manager cancelling a sibling-branch session gets 404
+    await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
+    expect((await staffApi.post(`/api/pt-sessions/${sibling[0]!.id}/cancel`, { following: true })).status).toBe(404);
+
+    // Another coach gets 404
+    const [otherCoachSession] = await insertSeries([dates[0]!], { coachId: TEST_EMPLOYEE_ID, startTime: '14:00', endTime: '15:00' });
+    expect((await coachApi(`/pt/sessions/${otherCoachSession!.id}/cancel`, 'POST', { following: true })).status).toBe(404);
+
+    // Manager cancels own branch 6 sessions; sibling 2 remain BOOKED and omitted from dates
+    const res = await staffApi.post(`/api/pt-sessions/${own[0]!.id}/cancel`, { reason: '分店調整', following: true });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.dates).toEqual(dates.slice(0, 6));
+
+    const siblingAfter = await db.select().from(ptSessions).where(inArray(ptSessions.id, sibling.map(s => s.id)));
+    expect(siblingAfter.every(s => s.status === 'BOOKED')).toBe(true);
+
+    const notices = await db.select().from(notifications).where(and(
+      eq(notifications.tenantId, TEST_TENANT_ID),
+      eq(notifications.notificationType, 'pt_cancelled'),
+    ));
+    const memberNotice = notices.find(n => n.targetMemberId === TEST_MEMBER_ID);
+    const coachNotice = notices.find(n => n.targetEmployeeId === TEST_COACH_EMPLOYEE_ID);
+    expect(notices.filter(n => n.targetMemberId === TEST_MEMBER_ID)).toHaveLength(1);
+    expect(notices.filter(n => n.targetEmployeeId === TEST_COACH_EMPLOYEE_ID)).toHaveLength(1);
+    expect(memberNotice!.message).toContain('共 6 堂');
+    expect(coachNotice!.message!.startsWith('Test Member')).toBe(true);
+    expect(coachNotice!.message).toContain('共 6 堂');
+  });
+
+  it('rejects following cancel when selected session has already started without cancelling anything', async () => {
+    const startedDate = addDays(today, -7);
+    const futureDate = today > startedDate ? addDays(startedDate, 14) : addDays(today, 7);
+    const [started, future] = await insertSeries([startedDate, futureDate]);
+
+    const res = await coachApi(`/pt/sessions/${started!.id}/cancel`, 'POST', { following: true });
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe('SESSION_STARTED');
+    expect(body.error).toBe('這堂課已開始，請從下一堂取消之後的同一時段');
+
+    const rows = await db.select().from(ptSessions).where(inArray(ptSessions.id, [started!.id, future!.id]));
+    expect(rows.every(r => r.status === 'BOOKED')).toBe(true);
+  });
+
+  it('preview returns matching dates and leaves pt_sessions, notifications, and audit_logs unchanged', async () => {
+    const dates = weeks(4);
+    const rows = await insertSeries(dates);
+    const countAll = async () => {
+      const [s] = await db.select({ n: sql<number>`count(*)::int` }).from(ptSessions).where(eq(ptSessions.status, 'CANCELLED'));
+      const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(notifications);
+      const [a] = await db.select({ n: sql<number>`count(*)::int` }).from(auditLogs);
+      return { cancelled: s!.n, notifications: n!.n, audits: a!.n };
+    };
+    const before = await countAll();
+    const previewRes = await coachApi(`/pt/sessions/${rows[0]!.id}/cancel`, 'POST', { following: true, preview: true });
+    expect(previewRes.status).toBe(200);
+    expect(await countAll()).toEqual(before);
+
+    const previewDates = (await previewRes.json()).data.dates;
+    const confirmRes = await coachApi(`/pt/sessions/${rows[0]!.id}/cancel`, 'POST', { following: true, preview: false });
+    expect(confirmRes.status).toBe(200);
+    expect((await confirmRes.json()).data.dates).toEqual(previewDates);
+  });
+
+  it('handles concurrent overlapping following cancellations without 500 or deadlock', async () => {
+    const dates = weeks(5);
+    const rows = await insertSeries(dates);
+    const [r1, r2] = await Promise.all([
+      coachApi(`/pt/sessions/${rows[0]!.id}/cancel`, 'POST', { following: true }),
+      coachApi(`/pt/sessions/${rows[2]!.id}/cancel`, 'POST', { following: true }),
+    ]);
+    expect(r1.status).not.toBe(500);
+    expect(r2.status).not.toBe(500);
+    expect([r1.status, r2.status]).toContain(200);
+    const stored = await db.select().from(ptSessions).where(inArray(ptSessions.id, rows.map(r => r.id)));
+    expect(stored.every(s => s.status === 'CANCELLED')).toBe(true);
   });
 });

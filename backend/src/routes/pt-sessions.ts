@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { branches, db, employees, members, PT_STATUS, ptSessions } from '../db/index.js';
 import { requireAuth, requireRole, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
-import { cancelPtSession } from '../services/personal-training.js';
+import { cancelPtSessions } from '../services/personal-training.js';
+import { runPreviewable } from '../services/preview.js';
 import { zValidator } from '../utils/member-validator.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -38,18 +39,22 @@ app.get('/', zValidator('query', filters), async c => {
   return c.json({ success: true, data: rows, pagination: { page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) } });
 });
 
+const cancelBody = z.object({
+  reason: z.string().trim().max(500).optional(),
+  following: z.boolean().default(false),
+  preview: z.boolean().default(false),
+});
+
 app.post('/:id/cancel', requireRole('admin', 'manager'), zValidator('param', z.object({ id: z.uuid() })),
-  zValidator('json', z.object({ reason: z.string().trim().max(500).optional() })), async c => {
+  zValidator('json', cancelBody), async c => {
     const { id } = c.req.valid('param');
+    const body = c.req.valid('json');
     const branchIds = await getStaffBranchIds(c);
-    const result = await db.transaction(async tx => {
-      const [row] = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(eq(ptSessions.id, id),
-        eq(ptSessions.tenantId, c.get('tenantId')!), inArray(ptSessions.branchId, branchIds)));
-      if (!row) return { ok: false, status: 404, code: 'NOT_FOUND', error: '找不到教練課預約' } as const;
-      return cancelPtSession(tx, id, { by: 'STAFF', reason: c.req.valid('json').reason, enforceDeadline: false });
-    });
+    const result = await runPreviewable(body.preview, tx => cancelPtSessions(tx, id, {
+      by: 'STAFF', tenantId: c.get('tenantId')!, branchIds, reason: body.reason, following: body.following,
+    }));
     if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
-    return c.json({ success: true, data: result.session });
+    return c.json({ success: true, data: { ...result.session, dates: result.sessions.map(s => s.sessionDate) } });
   });
 
 export default app;

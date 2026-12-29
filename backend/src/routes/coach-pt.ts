@@ -4,7 +4,7 @@ import { and, eq, gte, lte } from 'drizzle-orm';
 import { db, branches, coachAvailability, coachTimeOff, members, ptSessions } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables } from '../middleware/index.js';
 import {
-  bookPtSession, bookRecurringPt, cancelPtSession, COACH_PT_HORIZON_DAYS,
+  bookPtSession, bookRecurringPt, cancelPtSessions, COACH_PT_HORIZON_DAYS,
   markPtAttendance, notifyPtScheduleChanged, openSlots, weeklyHours,
 } from '../services/personal-training.js';
 import { runPreviewable } from '../services/preview.js';
@@ -168,13 +168,20 @@ app.post('/sessions/:id/attendance', zValidator('param', idParam), zValidator('j
   return c.json({ success: true, data: result.session });
 });
 
-app.post('/sessions/:id/cancel', zValidator('param', idParam), zValidator('json', z.object({ reason: z.string().trim().max(500).optional() })), async c => {
+const cancelBody = z.object({
+  reason: z.string().trim().max(500).optional(),
+  following: z.boolean().default(false),
+  preview: z.boolean().default(false),
+});
+
+app.post('/sessions/:id/cancel', zValidator('param', idParam), zValidator('json', cancelBody), async c => {
   const coach = c.get('coach')!;
-  const result = await db.transaction(tx => cancelPtSession(tx, c.req.valid('param').id, {
-    by: 'COACH', actorId: coach.id, reason: c.req.valid('json').reason, enforceDeadline: false,
+  const body = c.req.valid('json');
+  const result = await runPreviewable(body.preview, tx => cancelPtSessions(tx, c.req.valid('param').id, {
+    by: 'COACH', actorId: coach.id, tenantId: coach.tenantId, reason: body.reason, following: body.following,
   }));
   if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
-  return c.json({ success: true, data: result.session });
+  return c.json({ success: true, data: { ...result.session, dates: result.sessions.map(s => s.sessionDate) } });
 });
 
 app.get('/sessions/:id/qr-token', zValidator('param', idParam), async c => {

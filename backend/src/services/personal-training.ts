@@ -381,6 +381,61 @@ export async function cancelPtSession(tx: DbTransaction, sessionId: string, inpu
   return { ok: true as const, session: cancelled! };
 }
 
+export async function cancelPtSessions(tx: DbTransaction, sessionId: string, input: {
+  by: 'COACH' | 'STAFF'; actorId?: string; tenantId?: string; branchIds?: string[];
+  reason?: string; following: boolean; now?: Date;
+}): Promise<{ ok: true; session: Session; sessions: Session[] } | ReturnType<typeof failure>> {
+  const [seed] = await tx.select().from(ptSessions).where(eq(ptSessions.id, sessionId));
+  if (!seed
+    || (input.tenantId && seed.tenantId !== input.tenantId)
+    || (input.by === 'COACH' && seed.coachId !== input.actorId)
+    || (input.by === 'STAFF' && input.branchIds && !input.branchIds.includes(seed.branchId))) {
+    return missingSession();
+  }
+  await lockMemberBookings(tx, seed.memberId);
+  const now = input.now ?? new Date();
+  if (!input.following) {
+    const res = await cancelPtSession(tx, sessionId, {
+      by: input.by, actorId: input.actorId, reason: input.reason, enforceDeadline: false, now,
+    });
+    if (!res.ok) return res;
+    return { ok: true as const, session: res.session, sessions: [res.session] };
+  }
+
+  // Lock all matching sessions in id order before touching any single row so concurrent bulk cancels never deadlock.
+  const locked = await tx.select().from(ptSessions).where(and(
+    eq(ptSessions.tenantId, seed.tenantId),
+    eq(ptSessions.coachId, seed.coachId),
+    eq(ptSessions.memberId, seed.memberId),
+    eq(ptSessions.startTime, seed.startTime),
+    gte(ptSessions.sessionDate, seed.sessionDate),
+    sql`(${ptSessions.sessionDate} - ${seed.sessionDate}::date) % 7 = 0`,
+    input.by === 'STAFF' && input.branchIds ? inArray(ptSessions.branchId, input.branchIds) : undefined,
+  )).orderBy(ptSessions.id).for('no key update');
+
+  const selected = locked.find(s => s.id === sessionId);
+  if (!selected) return missingSession();
+  if (selected.status !== 'BOOKED') return failure(400, 'INVALID_STATUS', '只有已預約的教練課可以取消');
+  if (localTime(selected.sessionDate, selected.startTime) <= now.getTime()) {
+    return failure(400, 'SESSION_STARTED', '這堂課已開始，請從下一堂取消之後的同一時段');
+  }
+
+  const targets = locked
+    .filter(s => s.status === 'BOOKED' && localTime(s.sessionDate, s.startTime) > now.getTime())
+    .sort((a, b) => a.sessionDate.localeCompare(b.sessionDate));
+
+  const cancelled: Session[] = [];
+  for (const target of targets) {
+    const res = await cancelPtSession(tx, target.id, {
+      by: input.by, actorId: input.actorId, reason: input.reason, enforceDeadline: false, now, notify: false,
+    });
+    if (!res.ok) return res;
+    cancelled.push(res.session);
+  }
+  await notifyPtGroup(tx, cancelled, 'pt_cancelled', { member: true, coach: input.by === 'STAFF' }, input.reason);
+  return { ok: true as const, session: cancelled[0]!, sessions: cancelled };
+}
+
 export async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date,
   coachId?: string, method?: 'QR' | 'MANUAL') {
   const status = attended ? 'COMPLETED' : 'NO_SHOW';
