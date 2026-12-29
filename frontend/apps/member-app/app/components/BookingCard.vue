@@ -107,7 +107,7 @@ const badgeClass = computed(() => ({
     :class="{ past: !upcoming, cancelled: booking.booking_status === 'CANCELLED', nofoot: !upcoming && !canShowReview }"
     role="button"
     tabindex="0"
-    :aria-label="`${className}，${formattedDate} ${startTime} 至 ${endTime}，狀態：${getStatusLabel(booking.booking_status)}`"
+    :aria-label="`${className}，${booking.branch_name ? booking.branch_name + '，' : ''}${formattedDate} ${startTime} 至 ${endTime}，狀態：${getStatusLabel(booking.booking_status)}`"
     @click="emit('details')"
     @keydown.enter="emit('details')"
     @keydown.space.prevent="emit('details')"
@@ -134,6 +134,7 @@ const badgeClass = computed(() => ({
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
             <span class="sr-only">教練：</span>{{ instructor }}
           </span>
+          <span v-if="booking.branch_name"><span class="sr-only">上課分店：</span>{{ booking.branch_name }}</span>
           <span v-if="room">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M9 22V12h6v10" /></svg>
             <span class="sr-only">教室：</span>{{ room }}

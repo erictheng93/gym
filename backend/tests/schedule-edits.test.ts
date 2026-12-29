@@ -1,5 +1,5 @@
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { bookings, classes, classSchedules, classSessions, coachTimeOff, db, employees, members, notifications } from '../src/db/index.js';
 import { localToday, addDays } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, coachRequest, getAuthToken, getCoachToken, TEST_BRANCH_ID, TEST_TENANT_ID,
@@ -38,13 +38,13 @@ afterAll(async () => {
 const write = (path: string, data: object, method = 'POST') => authRequest(path, { token, method, body: JSON.stringify(data) });
 const weekOf = (date: string) => addDays(date, -new Date(date).getUTCDay());
 
-async function setup(dayOfWeek = 1, startTime = '07:00', endTime = '08:00') {
+async function setup(dayOfWeek = 1, startTime = '07:00', endTime = '08:00', weeks = 4) {
   const [course] = await db.insert(classes).values({ name: '排程修改', maxCapacity: 10, branchId: TEST_BRANCH_ID,
     instructorId: TEST_COACH_EMPLOYEE_ID }).returning();
   classIds.push(course.id);
   const created = await write('/api/classes/schedules', { classId: course.id, branchId: TEST_BRANCH_ID, dayOfWeek, startTime, endTime });
   const schedule = (await created.json()).data.id as string;
-  const generate = async () => (await write(`/api/classes/${course.id}/sessions`, { weeks: 4 })).json();
+  const generate = async () => (await write(`/api/classes/${course.id}/sessions`, { weeks })).json();
   const edit = async (data: object) => {
     const response = await write('/api/classes/schedules/' + schedule, data, 'PATCH');
     return { status: response.status, body: await response.json() };
@@ -54,6 +54,32 @@ async function setup(dayOfWeek = 1, startTime = '07:00', endTime = '08:00') {
   await generate();
   return { course: course.id, schedule, generate, edit, rows, live };
 }
+
+it('locks sessions before the coach when a schedule edit races a substitution', async () => {
+  const { course, edit, live } = await setup(new Date(addDays(localToday(), 2)).getUTCDay(), '07:00', '08:00', 2);
+  const [first, second] = await live();
+  let schedule!: ReturnType<typeof edit>;
+  let substitute!: Promise<Response>;
+  await db.transaction(async tx => {
+    await tx.select().from(classSessions).where(eq(classSessions.id, first.id)).for('update');
+    const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+    const waiter = async (pid: number) => (await tx.execute<{ pid: number }>(sql`
+      select pid from pg_locks where not granted and ${pid}::int = any(pg_blocking_pids(pid))`))[0];
+    schedule = edit({ instructorId: SECOND_COACH_ID });
+    const editor = await vi.waitFor(async () => {
+      const pending = await waiter(holder!.pid);
+      expect(pending).toBeDefined();
+      return pending!;
+    });
+    let done = false;
+    substitute = write(`/api/classes/${course}/sessions/${second.id}`, { instructorId: SECOND_COACH_ID }, 'PATCH')
+      .finally(() => { done = true; });
+    // Release the first row once the substitution finishes or blocks on the editor's coach lock.
+    await vi.waitFor(async () => expect(done || await waiter(editor.pid)).toBeTruthy());
+  });
+  expect((await Promise.all([schedule, substitute])).map(r => r.status)).toEqual([200, 200]);
+  expect((await live()).map(row => row.instructorId)).toEqual([SECOND_COACH_ID, SECOND_COACH_ID]);
+});
 
 function onePerWeek(rows: { sessionDate: string }[]) {
   expect(new Set(rows.map(row => weekOf(row.sessionDate))).size).toBe(rows.length);

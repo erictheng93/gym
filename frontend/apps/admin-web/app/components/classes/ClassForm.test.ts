@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import ClassForm from './ClassForm.vue'
 import FormField from '../../../../../packages/ui/components/form/FormField.vue'
 import FormInput from '../../../../../packages/ui/components/form/FormInput.vue'
@@ -16,10 +16,12 @@ import type { ApiClass } from '~/composables/useClasses'
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('useBranches', () => ({
-  branches: ref([{ id: 'b0000000-0000-4000-8000-000000000001', name: '信義店' }]),
+  branches: ref([{ id: 'b0000000-0000-4000-8000-000000000001', name: '信義店' }, { id: 'b2', name: '乙店' }]),
   fetchBranches: vi.fn().mockResolvedValue([])
 }))
-vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: vi.fn().mockResolvedValue([]) }))
+vi.stubGlobal('watch', watch)
+const fetchInstructors = vi.fn().mockResolvedValue([])
+vi.stubGlobal('useClasses', () => ({ fetchInstructors }))
 
 const initial = {
   id: 'cls-1',
@@ -79,4 +81,38 @@ describe('ClassForm category', () => {
     expect(input).toHaveProperty('name', '新課程')
     expect(input).not.toHaveProperty('category')
   })
+})
+
+it('keeps an unavailable instructor for edits without reassignment', async () => {
+  const page = mountForm({ initial: { ...initial, instructorId: 'a', instructor: { id: 'a', fullName: '林教練' } } })
+  await flushPromises()
+  expect(page.text()).toContain('林教練（已不可在本店授課）')
+  await page.get('form').trigger('submit')
+  expect(page.emitted('submit')?.[0]?.[0]).toHaveProperty('instructorId', 'a')
+})
+
+it('clears the coach on branch change and ignores a slow previous directory', async () => {
+  const slow = Promise.withResolvers<unknown[]>()
+  fetchInstructors.mockReturnValueOnce(slow.promise).mockResolvedValueOnce([{ id: 'b', fullName: '乙教練' }])
+  const page = mountForm({ initial: { ...initial, instructorId: 'a' } })
+  await flushPromises()
+  await page.get('select').setValue('b2')
+  await flushPromises()
+  slow.resolve([{ id: 'a', fullName: '甲教練' }])
+  await flushPromises()
+  expect(fetchInstructors.mock.calls.at(-1)?.[0]).toBe('b2')
+  expect(page.text()).toContain('乙教練')
+  expect(page.text()).not.toContain('甲教練')
+  await page.get('form').trigger('submit')
+  expect(page.emitted('submit')?.[0]?.[0]).toHaveProperty('instructorId', null)
+})
+
+it('does not claim a coach lost eligibility when the directory failed', async () => {
+  fetchInstructors.mockImplementationOnce(async (_id, onFailure) => { onFailure?.(); return [] })
+  const page = mountForm({ initial: { ...initial, instructorId: 'a', instructor: { id: 'a', fullName: '林教練' } } })
+  await flushPromises()
+  expect(page.text()).toContain('林教練')
+  expect(page.text()).not.toContain('已不可在本店授課')
+  await page.get('form').trigger('submit')
+  expect(page.emitted('submit')?.[0]?.[0]).toHaveProperty('instructorId', 'a')
 })

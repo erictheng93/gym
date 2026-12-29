@@ -58,6 +58,7 @@ export interface Booking {
   session_status?: string
   start_time?: string
   end_time?: string
+  branch_name?: string
   instructor_name?: string
   room?: string
   // Review status

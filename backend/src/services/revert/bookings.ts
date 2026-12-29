@@ -1,8 +1,8 @@
 import { and, eq, gt, inArray, ne, sql } from 'drizzle-orm';
-import { bookings, checkIns, classes, classSchedules, classSessions, contracts, employees, jobTitles, members, membershipPlans,
+import { bookings, checkIns, classes, classSchedules, classSessions, contracts, employees, members, membershipPlans,
   notifications, ptSessions, salaryRecords } from '../../db/index.js';
 import { staffMayAccess } from '../../middleware/staff-permissions.js';
-import { activeCoach, availableInstructor, cancelBooking, changeSessionInstructor, createBookingIn, lockBookingContracts,
+import { validInstructor, availableInstructor, cancelBooking, changeSessionInstructor, createBookingIn, lockBookingContracts,
   markBookingAttendance, refundBookingDeduction } from '../booking.js';
 import { lockMemberBookings, reservedClassCounts } from '../booking-reservations.js';
 import { bookPtSession, cancelPtSession, lockedSession, recordAttendance } from '../personal-training.js';
@@ -221,7 +221,7 @@ const undoPtCancellation: RevertFlow = { async run(ctx) {
   if (session.status !== 'CANCELLED') blocked('教練課紀錄已變更');
   await assertUnchanged(of(ctx, id), 'pt_sessions');
   const result = await bookPtSession(ctx.tx, { tenantId: ctx.tenantId, coachId: session.coachId, memberId: session.memberId,
-    sessionDate: session.sessionDate, startTime: hhmm(session.startTime), contractId: session.contractId, bookedBy: session.bookedBy });
+    sessionDate: session.sessionDate, startTime: hhmm(session.startTime), branchId: session.branchId, contractId: session.contractId, bookedBy: session.bookedBy });
   if (!result.ok) blocked(result.error);
   inBranch(ctx, result.session.branchId);
   return { effects: [`重新預約 ${label}，沿用原合約`, '會通知相關的會員與教練'] };
@@ -354,9 +354,9 @@ const undoScheduleEdit: RevertFlow = { async run(ctx) {
   const { slot, coach, course } = await scheduleRow(ctx, scheduleId);
   const instructor = slot.instructorId ?? coach;
   if (slot.status === 'active' && instructor) {
-    const [valid] = await ctx.tx.select({ id: employees.id }).from(employees).innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
-      .where(activeCoach(ctx.tenantId, slot.branchId, instructor));
-    if (!valid) blocked('原排程的教練已不在職，無法還原');
+    if (!await validInstructor(ctx.tx, ctx.tenantId, slot.branchId, instructor)) {
+      blocked('原排程的教練已不在職或不可在本店授課，無法還原');
+    }
   }
   return { effects: [`「${course}」的每週排程回到修改前`, ...ids.length ? [`${ids.length} 堂尚無人預約的場次一併恢復原狀`] : []] };
 } };

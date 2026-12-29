@@ -64,6 +64,8 @@
 - 團課與私教課設定 (`/classes`, `/classes/new`)
 - 課程詳情與編輯 (`/classes/[classId]`, `/classes/[classId]/edit`)
 - 預約管理 (`/classes/bookings`)
+- 課程和場次依上課分店列出在職教練。會員指派教練依會員所屬分店查詢，使用會員檢視權限。
+- 管理員和店長可在課程列表查看待處理課程，包含今天起教練已無該店授課資格、尚未點名的團課與教練課。團課可進入課程明細更換教練，教練課可進入教練課管理處理。
 
 ### 2.4 人力資源 (HRM)
 - **路徑:** `/hr`
@@ -71,7 +73,7 @@
 #### 員工管理 (`/hr/employees`)
 - 員工列表、新增、編輯、詳情頁 (`/hr/employees`, `/hr/employees/new`, `/hr/employees/[employeeId]`, `/hr/employees/[employeeId]/edit`)
 - 員工檔案與職位資訊
-- 管理員可編輯員工的其他分店，店長可在明細查看。資料存取範圍仍依主店決定。
+- 管理員可設定其他分店與可授課資格，在教練明細查看待處理課程。店長可在明細查看其他分店。資料存取範圍仍依主店決定。
 
 #### 職位管理 (`/hr/job-titles`)
 - 職位列表、新增、編輯 (`/hr/job-titles`, `/hr/job-titles/new`, `/hr/job-titles/[id]/edit`)

@@ -68,6 +68,7 @@ export interface StudentNote {
 export interface CoachSession {
   id: string
   class_name: string
+  branch_name?: string
   scheduled_at: string
   end_time?: string
   duration_minutes: number

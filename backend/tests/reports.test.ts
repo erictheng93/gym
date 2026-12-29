@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { eq, inArray, or } from 'drizzle-orm';
 import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
+import { createStaffSession } from '../src/auth/staff-session.js';
 import app from '../src/app.js';
-import { db, payments, members, checkIns, contracts, branches, classes, classSessions, bookings, classReviews, coachMemberAssignments } from '../src/db/index.js';
+import { db, employeeBranches, employees, users, lessonPlans, payments, members, checkIns, contracts, branches, classes, classSessions, bookings, classReviews, coachMemberAssignments } from '../src/db/index.js';
 import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import {
   createTestFixtures,
@@ -19,6 +20,7 @@ import {
   TEST_TENANT_B_ID,
   TEST_EMPLOYEE_ID,
   TEST_EMPLOYEE_B_ID,
+  TEST_JOB_TITLE_ID,
   TEST_CLASS_ID,
 } from './helpers.js';
 
@@ -279,6 +281,44 @@ describe('Reports API', () => {
           expect((await report(query)).data, query).toEqual([]);
         }
         expect((await report(`?branch_id=${TEST_BRANCH_ID}`)).data).toHaveLength(1);
+      });
+    });
+
+    it.each(['', '/export'])('counts only completed visits for a branch manager in coach-performance%s', async suffix => {
+      await withSecondBranch(async second => {
+        const tenantId = TEST_TENANT_ID;
+        const [manager] = await db.insert(employees).values({ tenantId, branchId: second, jobTitleId: TEST_JOB_TITLE_ID,
+          employeeCode: 'REP2', fullName: 'Manager', employmentType: 'FULL_TIME', hireDate: localToday() }).returning();
+        const [user] = await db.insert(users).values({ tenantId, employeeId: manager.id, role: 'manager', email: 'reports@gym.test' }).returning();
+        const [course] = await db.insert(classes).values({ branchId: second, name: 'Visit', maxCapacity: 4 }).returning();
+        const visit = { branchId: second, classId: course.id, instructorId: TEST_EMPLOYEE_ID, maxCapacity: 4,
+          startTime: '12:00', endTime: '13:00', sessionDate: localToday(), sessionStatus: 'COMPLETED' as const };
+        const [plan] = await db.insert(lessonPlans).values({ tenantId, coachId: TEST_EMPLOYEE_ID, title: 'Home' }).returning();
+        const [link] = await db.insert(employeeBranches).values({ employeeId: TEST_EMPLOYEE_ID, tenantId, otherBranchId: second, canTeach: true }).returning();
+        const get = async () => {
+          const response = await authRequest('/api/reports/coach-performance' + suffix, { token: (await createStaffSession(user))!.token });
+          expect(response.status).toBe(200);
+          return suffix ? (await response.text()).replaceAll('"', '') : (await response.json()).data;
+        };
+        try {
+          await db.insert(classSessions).values([{ ...visit, sessionDate: addMonths(localToday(), -3) },
+            { ...visit, startTime: '14:00', endTime: '15:00', sessionStatus: 'CANCELLED' }]);
+          if (suffix) expect(await get()).not.toContain('Test Admin');
+          else expect(await get()).toEqual([]);
+          await db.insert(classSessions).values(visit);
+          await db.delete(employeeBranches).where(eq(employeeBranches.id, link.id));
+          if (suffix) expect(await get()).toContain('Test Admin,EMP001,Test Branch,1,0');
+          else expect(await get()).toMatchObject([{ coach_id: TEST_EMPLOYEE_ID, metrics: { classes_taught: 1, lesson_plans_created: 0 } }]);
+          await db.update(employees).set({ branchId: TEST_BRANCH_ID }).where(eq(employees.id, manager.id));
+          if (suffix) expect(await get()).toContain('Test Admin,EMP001,Test Branch,1,1');
+          else expect(await get()).toMatchObject([{ coach_id: TEST_EMPLOYEE_ID, metrics: { classes_taught: 1, lesson_plans_created: 1 } }]);
+        } finally {
+          await db.delete(employeeBranches).where(eq(employeeBranches.id, link.id));
+          await db.delete(lessonPlans).where(eq(lessonPlans.id, plan.id));
+          await db.delete(classes).where(eq(classes.id, course.id));
+          await db.delete(users).where(eq(users.id, user.id));
+          await db.delete(employees).where(eq(employees.id, manager.id));
+        }
       });
     });
 

@@ -1,5 +1,5 @@
 import { recordExport } from '../services/audit-context.js';
-import { otherBranchError } from '../services/branch-memberships.js';
+import { instructorsAt, memberBranchIds, otherBranchError } from '../services/branch-memberships.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { cancelFutureGroupBookings, lockGroupBookingSessions } from '../services/booking.js';
 import { lockMemberBookings } from '../services/booking-reservations.js';
@@ -568,6 +568,14 @@ app.put('/:id/branches', requireRole('admin'), zValidator('param', memberBranchP
       return c.json({ success: true, data });
     });
   });
+
+app.get('/:id/instructors', zValidator('param', memberBranchParams), async c => {
+  const { id } = c.req.valid('param');
+  if (!await memberInScope(c, id)) return c.json({ success: false, error: '會員不存在' }, 404);
+  const tenantId = c.get('tenantId')!;
+  const ids = await memberBranchIds(db, tenantId, id);
+  return c.json({ success: true, data: await instructorsAt(db, tenantId, ids) });
+});
 
 app.get('/:id/coaches', async (c) => {
   const id = c.req.param('id');

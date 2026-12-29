@@ -25,6 +25,7 @@ const membersApi = {
   getMemberBranches: vi.fn().mockResolvedValue({ branches: [] }),
   deleteMember: vi.fn(),
   fetchMemberCoaches: vi.fn(),
+  fetchMemberInstructors: vi.fn(),
   assignCoach: vi.fn(),
   unassignCoach: vi.fn()
 }
@@ -49,7 +50,7 @@ describe('members/[memberId]/index.vue coach card', () => {
     membersApi.fetchMemberCoaches.mockResolvedValue([assignment])
     membersApi.assignCoach.mockResolvedValue(true)
     membersApi.unassignCoach.mockResolvedValue(true)
-    mockFetchAllEmployees.mockResolvedValue([{ id: COACH_A, fullName: '林教練' }, { id: COACH_B, fullName: '陳教練' }])
+    membersApi.fetchMemberInstructors.mockResolvedValue([{ id: COACH_A, fullName: '林教練' }, { id: COACH_B, fullName: '陳教練' }])
   })
 
   it('shows memberships to staff who can view the member', async () => {
@@ -70,6 +71,8 @@ describe('members/[memberId]/index.vue coach card', () => {
 
   it('assigns a coach who is not yet assigned, then reloads the list', async () => {
     const wrapper = await mountPage()
+    expect(membersApi.fetchMemberInstructors).toHaveBeenCalledWith(MEMBER_ID)
+    expect(mockFetchAllEmployees).not.toHaveBeenCalled()
     const card = wrapper.find('[data-test="member-coaches"]')
     const [coachSelect, roleSelect] = card.findAll('select')
     expect(coachSelect!.findAll('option').map(o => o.text())).not.toContain('林教練')

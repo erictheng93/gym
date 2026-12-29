@@ -66,8 +66,13 @@
             <p v-else-if="ptDate && !slots.length">當天沒有可預約時段。</p>
             <template v-if="slots.length">
               <label>開始時間<select v-model="ptStart" class="input" required :disabled="ptSaving">
-                <option value="">選擇時段</option><option v-for="slot in slots" :key="slot">{{ slot }}</option>
+                <option value="">選擇時段</option><option v-for="slot in slots" :key="slot.startTime" :value="slot.startTime">{{ slot.startTime }} · {{ slot.branchName }}</option>
               </select></label>
+              <label v-if="ptStart && branches.length > 1">上課分店
+                <select v-model="ptBranch" aria-label="上課分店" class="input" required :disabled="ptSaving">
+                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
+                </select>
+              </label>
               <label>扣堂合約<select v-model="ptContract" class="input" :disabled="ptSaving">
                 <option value="">自動選擇</option>
                 <option v-for="c in ptContracts" :key="c.id" :value="c.id">{{ c.plan_name }} · {{ c.contract_no }} · 剩 {{ c.remaining_counts }} 堂</option>
@@ -278,7 +283,7 @@ const STUDENT_TABS = [
 </script>
 
 <script setup lang="ts">
-import { useCoachPt } from '~/composables/useCoachPt'
+import { useCoachPt, type TeachingBranch } from '~/composables/useCoachPt'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 import { STUDENT_NOTE_TYPES, type StudentNote } from '~/types/coach'
 definePageMeta({
@@ -300,7 +305,10 @@ const ptContract = ref('')
 const ptSaving = ref(false)
 const slotsBusy = ref(false)
 const slotsError = ref(false)
-const slots = ref<string[]>([])
+const slots = ref<Awaited<ReturnType<typeof training.slots>>>([])
+const branches = ref<TeachingBranch[]>([])
+const ptBranch = ref('')
+watch(ptStart, start => { ptBranch.value = slots.value.find(slot => slot.startTime === start)?.branchId ?? '' })
 const ptContracts = computed(() => student.value?.contracts.filter(c => c.status === 'ACTIVE' && c.plan_type === 'COUNT_BASED' &&
   c.start_date <= ptDate.value && ptDate.value <= c.end_date && (c.remaining_counts ?? 0) > 0))
 let slotRequest = 0
@@ -313,8 +321,11 @@ async function loadSlots() {
   slotsError.value = false
   if (!ptDate.value) return
   try {
-    const result = await training.slots(ptDate.value)
-    if (revision === slotRequest) slots.value = result.map(s => s.startTime)
+    const [result, hours] = await Promise.all([training.slots(ptDate.value), training.availability()])
+    if (revision === slotRequest) {
+      branches.value = hours.branches
+      slots.value = result
+    }
   } catch { if (revision === slotRequest) slotsError.value = true }
   finally { if (revision === slotRequest) slotsBusy.value = false }
 }
@@ -323,7 +334,7 @@ async function bookPt() {
   if (!student.value || !ptStart.value || ptSaving.value) return
   ptSaving.value = true
   try {
-    await training.book({ memberId: student.value.id, sessionDate: ptDate.value, startTime: ptStart.value,
+    await training.book({ memberId: student.value.id, sessionDate: ptDate.value, startTime: ptStart.value, branchId: ptBranch.value,
       ...(ptContract.value && { contractId: ptContract.value }) })
     success('已安排教練課並通知學員')
   } catch (e) { showError((e as { data?: { error?: string } }).data?.error || '代訂失敗，請重試。') }

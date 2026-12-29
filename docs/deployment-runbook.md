@@ -26,6 +26,7 @@ This document provides step-by-step procedures for deploying Gym Nexus to produc
 - [ ] Backend builds successfully (`cd backend && bun run build`)
 
 ### Database
+- [ ] Before deploying the coach login change, run the [login impact query before migration 0047](#upgrading-from-an-older-version-in-order) on production. Hold deployment until the query succeeds and each affected gym confirms how to handle its accounts.
 - [ ] Database migrations reviewed and tested locally
 - [ ] Production database backup taken (within last hour)
 - [ ] Migration rollback scripts prepared (if applicable)
@@ -490,6 +491,22 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0045_query_inde
 # Other branches (decision 116). Run BEFORE the new API starts. It refuses to start with missing columns.
 # Safe to repeat. Re-run db-setup after applying this migration to install the audit triggers.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0046_branch_memberships.sql
+# Before deploying the coach login change (decisions 61 and 117), check which active
+# accounts will lose admin-web access, including existing sessions. If any rows appear,
+# confirm with each gym first. Correct the title or direct the user to the coach app.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+SELECT t.slug, u.role, count(*) FROM users u
+JOIN employees e ON e.id = u.employee_id
+JOIN job_titles j ON j.id = e.job_title_id
+JOIN tenants t ON t.id = u.tenant_id
+WHERE u.is_active AND u.role NOT IN ('admin', 'super_admin', 'coach', 'staff')
+  AND j.code IN ('COACH', 'SRCOACH')
+GROUP BY 1, 2;
+SQL
+# Teaching branches (decision 116). Run BEFORE the new API starts. Safe to repeat.
+# No new tables, so 0047 alone needs no db-setup. Rolling the API back will treat
+# hours at other branches as hours at the coach's main branch.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../drizzle/migrations/0047_teaching_branch.sql
 # Decision 53: from this release group classes are CLOSED for every gym unless switched on.
 # Members can no longer book group classes or see the timetable; existing bookings still
 # work (cancel, attendance, auto-close). A manager can reopen them under 系統設定 → 開放團課.

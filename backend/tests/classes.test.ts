@@ -145,7 +145,7 @@ describe('Classes API', () => {
       const response = await authRequest('/api/classes', { method: 'POST', token: authToken,
         body: JSON.stringify({ name: 'Foreign coach', branchId: TEST_BRANCH_ID, instructorId: TEST_EMPLOYEE_B_ID }) });
       expect(response.status).toBe(400);
-      expect((await response.json()).error).toBe('請選擇本店在職教練');
+      expect((await response.json()).error).toBe('請選擇可在本店授課的在職教練');
       expect(await db.select().from(classes).where(eq(classes.name, 'Foreign coach'))).toHaveLength(0);
     });
 

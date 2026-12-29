@@ -102,7 +102,9 @@ test('shows the persisted session rosters on the home page and weekly schedule',
     const group = page.getByRole('button', { name: new RegExp(rollCall.group.name) })
     await expect(group).toBeVisible()
     for (const member of rollCall.roster) await expect(group).toHaveAccessibleName(new RegExp(member.fullName))
-    await expect(page.getByRole('button', { name: new RegExp(`${rollCall.empty.name} 尚無學員`) })).toBeVisible()
+    const empty = page.getByRole('button', { name: new RegExp(rollCall.empty.name) })
+    await expect(empty).toBeVisible()
+    await expect(empty).toHaveAccessibleName(/尚無學員/)
   }
 })
 

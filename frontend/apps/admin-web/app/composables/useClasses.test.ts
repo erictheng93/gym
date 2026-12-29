@@ -242,3 +242,17 @@ describe('useClassBookings', () => {
     expect(bookings.value).toEqual([bookingRow])
   })
 })
+
+it('reports the server reason and returns an empty list for fetchInstructors', async () => {
+  mockFetchInstance.apiFetch.mockRejectedValueOnce(Object.assign(new Error('選單讀取失敗'), { status: 400 }))
+  let failed = false
+  expect(await useClasses().fetchInstructors('id', () => { failed = true })).toEqual([])
+  expect(failed).toBe(true)
+  expect(mockHandleError).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ customMessage: '選單讀取失敗' }))
+})
+
+it('reports the server reason and returns an empty list for fetchPendingLessons', async () => {
+  mockFetchInstance.apiFetch.mockRejectedValueOnce(Object.assign(new Error('選單讀取失敗'), { status: 400 }))
+  expect(await useClasses().fetchPendingLessons('id')).toEqual([])
+  expect(mockHandleError).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ customMessage: '選單讀取失敗' }))
+})

@@ -31,10 +31,15 @@ it('replaces weekly hours atomically, rejects overlaps and off-grid intervals, a
     expect((await req('/availability', 'PUT', { weekly: invalid })).status).toBe(400);
   }
   expect((await req('/time-off', 'POST', { date })).status).toBe(200);
-  expect((await (await req('/availability')).json()).data).toEqual({ weekly, timeOff: [date] });
+  expect((await (await req('/availability')).json()).data).toEqual({
+    weekly: [{ ...weekly[0], branchId: TEST_BRANCH_ID, branchName: 'Test Branch' }], timeOff: [date],
+    branches: [{ id: TEST_BRANCH_ID, name: 'Test Branch' }],
+  });
   expect((await (await req('/slots?from=' + date + '&to=' + date)).json()).data).toEqual([]);
   expect((await req('/time-off/' + date, 'DELETE')).status).toBe(200);
-  expect((await (await req('/slots?from=' + date + '&to=' + date)).json()).data).toContainEqual({ date, startTime: '08:00' });
+  expect((await (await req('/slots?from=' + date + '&to=' + date)).json()).data).toContainEqual({
+    date, startTime: '08:00', branchId: TEST_BRANCH_ID, branchName: 'Test Branch',
+  });
 });
 
 it('books for an assigned student with notice, charges only at attendance, and protects other coaches', async () => {

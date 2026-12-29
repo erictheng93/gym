@@ -48,12 +48,14 @@ const employee = {
   createdAt: '2026-01-05T02:00:00.000Z',
   updatedAt: '2026-01-05T02:00:00.000Z',
   tenantId: 't0000000-0000-4000-8000-000000000001',
-  jobTitle: { id: JOB_TITLE_ID, name: '教練' },
+  jobTitle: { id: JOB_TITLE_ID, name: '教練', code: 'COACH' },
   branch: { id: BRANCH_ID, name: '信義店' }
 }
 
 const getEmployeeBranches = vi.fn()
 const updateEmployeeBranches = vi.fn()
+const fetchPendingLessons = vi.fn().mockResolvedValue([])
+vi.stubGlobal('useClasses', () => ({ fetchPendingLessons }))
 const other = { branchId: 'other', name: '乙店', canTeach: true }
 const mockGetEmployee = vi.fn()
 const mockUpdateEmployee = vi.fn()
@@ -102,22 +104,24 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
     mockUpdateEmployee.mockResolvedValue(employee)
   })
 
-  it.each([true, false])('reads the former main branch before retaining it (read succeeds: %s)', async (succeeds) => {
+  it('uses the displayed teaching flags when retaining the former main branch', async () => {
     const page = await mountPage(EmployeeEdit)
     await page.get('#emp-branch').setValue('other')
     await page.get(`input[value="${BRANCH_ID}"]`).setValue(true)
-    getEmployeeBranches.mockResolvedValue(succeeds ? {
-      mainBranch: { id: 'other' }, branches: [{ branchId: BRANCH_ID, canTeach: true }]
-    } : null)
     await submit(page)
-    expect(getEmployeeBranches.mock.invocationCallOrder[1]).toBeGreaterThan(mockUpdateEmployee.mock.invocationCallOrder[0]!)
-    if (succeeds) {
-      expect(updateEmployeeBranches).toHaveBeenCalledWith(EMPLOYEE_ID, [{ branchId: BRANCH_ID, canTeach: true }])
-    } else {
-      expect(updateEmployeeBranches).not.toHaveBeenCalled()
-      expect(mockPush).not.toHaveBeenCalled()
-      expect(page.text()).toContain('基本資料已儲存，但其他分店未更新，請再試一次')
-    }
+    expect(getEmployeeBranches).toHaveBeenCalledTimes(1)
+    expect(updateEmployeeBranches).toHaveBeenCalledWith(EMPLOYEE_ID, [{ branchId: BRANCH_ID, canTeach: false }])
+  })
+
+  it('saves a teaching-only change and keeps the two checkboxes consistent', async () => {
+    const page = await mountPage(EmployeeEdit)
+    await page.get('[aria-label="乙店可授課"]').setValue(false)
+    await page.get('[aria-label="丙店可授課"]').setValue(true)
+    expect(page.get<HTMLInputElement>('input[value="new"]').element.checked).toBe(true)
+    await page.get('input[value="new"]').setValue(false)
+    expect(page.get<HTMLInputElement>('[aria-label="丙店可授課"]').element.checked).toBe(false)
+    await submit(page)
+    expect(updateEmployeeBranches).toHaveBeenCalledWith(EMPLOYEE_ID, [{ branchId: 'other', canTeach: false }])
   })
 
   it('shows the one-time salary warning after a failed PUT and stays to retry', async () => {
@@ -187,9 +191,12 @@ describe('hr/employees/[employeeId]/edit.vue', () => {
   it.each(['admin', 'manager', 'hr'])('limits branch detail for %s', async (role) => {
     mockUser.value.role = role
     const page = await mountPage(EmployeeDetail)
+    expect(fetchPendingLessons).toHaveBeenCalledTimes(role === 'admin' ? 1 : 0)
+    if (role === 'admin') expect(fetchPendingLessons).toHaveBeenCalledWith(EMPLOYEE_ID)
     expect(page.text()).toContain('主店')
     expect(getEmployeeBranches).toHaveBeenCalledTimes(role === 'hr' ? 0 : 1)
     expect(page.text().includes('其他分店乙店')).toBe(role !== 'hr')
+    page.unmount()
   })
 
   it('waits for acknowledgement of the overpaid amounts before leaving', async () => {

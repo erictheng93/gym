@@ -55,11 +55,12 @@ async function fetchSlots() {
 watch([coachId, sessionDate, () => props.availabilityRevision, () => dayContracts.value.length > 0], () => { error.value = ''; void fetchSlots() })
 
 async function confirmBooking() {
-  if (submitting.value || !startTime.value || !dayContracts.value.length) return
+  const selected = slots.value.find(slot => slot.startTime === startTime.value)
+  if (submitting.value || !selected || !dayContracts.value.length) return
   submitting.value = true
   error.value = ''
   try {
-    await pt.book({ coachId: coachId.value, sessionDate: sessionDate.value, startTime: startTime.value,
+    await pt.book({ coachId: coachId.value, sessionDate: sessionDate.value, startTime: selected.startTime, slotRevision: selected.slotRevision,
       ...(contractId.value && { contractId: contractId.value }) })
     emit('booked')
   } catch (cause) {
@@ -78,7 +79,7 @@ async function confirmBooking() {
     <p v-if="error" class="alert alert--error" role="alert">{{ error }}</p>
     <template v-if="!loading">
       <p v-if="!availableContracts.length && !error">需要有效的計次合約才能預約教練課 <NuxtLink to="/plans" class="pt-next">瀏覽方案</NuxtLink></p>
-      <p v-else-if="availableContracts.length && !coaches.length && !error">本分店目前沒有可預約的教練 <NuxtLink to="/profile/support" class="pt-next">聯絡客服</NuxtLink></p>
+      <p v-else-if="availableContracts.length && !coaches.length && !error">目前沒有可預約的教練 <NuxtLink to="/profile/support" class="pt-next">聯絡客服</NuxtLink></p>
       <form v-else-if="availableContracts.length && coaches.length" @submit.prevent="confirmBooking">
         <fieldset :disabled="submitting">
           <label>教練
@@ -93,7 +94,7 @@ async function confirmBooking() {
             <p v-else-if="!slots.length && !error">當日沒有可預約的時段</p>
             <label v-else-if="slots.length">開始時間（每堂 60 分鐘）
               <select v-model="startTime" class="input" required><option value="" disabled>選擇時段</option>
-                <option v-for="slot in slots" :key="slot.startTime" :value="slot.startTime">{{ slot.startTime }}</option>
+                <option v-for="slot in slots" :key="slot.startTime" :value="slot.startTime">{{ slot.startTime }} · {{ slot.branchName }}</option>
               </select>
             </label>
           </template>

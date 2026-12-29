@@ -4,7 +4,7 @@ import { apiErrorMessage } from '~/utils/api-error'
 
 export interface BranchMemberships {
   mainBranch: { id: string; name: string }
-  branches: { branchId: string; name: string }[]
+  branches: { branchId: string; name: string; canTeach?: boolean }[]
 }
 
 export function useBranchRequest<T extends BranchMemberships>(resource: 'employees' | 'members') {
@@ -27,6 +27,7 @@ export const BRANCH_SAVE_ERROR = '基本資料已儲存，但其他分店未更�
 
 export function useOtherBranches<T extends BranchMemberships>(load: (id: string) => Promise<T | null>) {
   const original = shallowRef<T | null>(null)
+  const teachable = ref<string[]>([])
   const selected = ref<string[]>([])
   const { user } = useAuth()
   const canEdit = computed(() => user.value?.role === 'admin')
@@ -35,6 +36,7 @@ export function useOtherBranches<T extends BranchMemberships>(load: (id: string)
     if (!canEdit.value) return
     const result = await load(id)
     original.value = result
+    teachable.value = result?.branches.filter(b => b.canTeach).map(b => b.branchId) ?? []
     selected.value = result?.branches.map(b => b.branchId) ?? []
   }
 
@@ -43,9 +45,11 @@ export function useOtherBranches<T extends BranchMemberships>(load: (id: string)
     const saved: BranchMemberships | null = original.value
     if (!canEdit.value || !saved) return null
     const ids = selected.value.filter(id => id !== mainId)
-    if (ids.length === saved.branches.length && saved.branches.every(b => ids.includes(b.branchId))) return null
+    if (ids.length === saved.branches.length && saved.branches.every(b =>
+      ids.includes(b.branchId) && !!b.canTeach === teachable.value.includes(b.branchId)
+    )) return null
     return ids
   }
 
-  return { canEdit, original, selected, loadBranches, changedIds }
+  return { canEdit, original, selected, teachable, loadBranches, changedIds }
 }

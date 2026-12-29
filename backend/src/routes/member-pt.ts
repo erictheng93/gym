@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { and, eq, gte, inArray } from 'drizzle-orm';
-import { db, coachAvailability, contracts, employees, jobTitles, members, ptSessions } from '../db/index.js';
+import { db, branches, coachAvailability, contracts, employees, jobTitles, ptSessions } from '../db/index.js';
 import { memberAuthMiddleware, requireMember, rateLimiter, type MemberVariables } from '../middleware/index.js';
 import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
-import { bookPtSession, cancelPtSession, openSlots, scanPtAttendance } from '../services/personal-training.js';
+import { canTeachAt, memberBranchIds } from '../services/branch-memberships.js';
+import { teachingBranch, bookPtSession, cancelPtSession, openSlots, slotRevision, scanPtAttendance } from '../services/personal-training.js';
 import { verifyPtQrToken } from '../services/checkin-qr.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { addDays, localToday } from '../utils/report-dates.js';
@@ -13,17 +14,21 @@ import { zValidator } from '../utils/member-validator.js';
 const app = new Hono<{ Variables: MemberVariables }>();
 app.use('*', memberAuthMiddleware, requireMember);
 
-function availableCoaches(member: { id: string; tenantId: string }, coachId?: string) {
+function availableCoaches(tenantId: string, branchIds: string[], coachId?: string) {
   return db.selectDistinct({ id: employees.id, name: employees.fullName }).from(employees)
-    .innerJoin(members, and(eq(members.id, member.id), eq(members.tenantId, employees.tenantId), eq(members.branchId, employees.branchId)))
     .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
     .innerJoin(coachAvailability, and(eq(coachAvailability.coachId, employees.id), eq(coachAvailability.tenantId, employees.tenantId)))
-    .where(and(eq(employees.status, 'ACTIVE'), eq(employees.tenantId, member.tenantId),
+    .where(and(eq(employees.status, 'ACTIVE'), eq(employees.tenantId, tenantId),
+      inArray(teachingBranch, branchIds), canTeachAt(teachingBranch),
       inArray(jobTitles.code, COACH_JOB_TITLES), coachId ? eq(employees.id, coachId) : undefined))
     .orderBy(employees.fullName, employees.id);
 }
 
-app.get('/coaches', async c => c.json({ success: true, data: await availableCoaches(c.get('member')!) }));
+app.get('/coaches', async c => {
+  const member = c.get('member')!;
+  const ids = await memberBranchIds(db, member.tenantId, member.id);
+  return c.json({ success: true, data: await availableCoaches(member.tenantId, ids) });
+});
 
 const slotRange = z.object({ from: z.iso.date(), to: z.iso.date() }).refine(
   q => q.to >= q.from && Date.parse(q.to) - Date.parse(q.from) <= 13 * 86_400_000,
@@ -32,18 +37,21 @@ const slotRange = z.object({ from: z.iso.date(), to: z.iso.date() }).refine(
 app.get('/coaches/:coachId/slots', zValidator('param', z.object({ coachId: z.uuid() })), zValidator('query', slotRange), async c => {
   const member = c.get('member')!;
   const { coachId } = c.req.valid('param');
-  if (!(await availableCoaches(member, coachId)).length) return c.json({ success: false, error: '找不到可預約的教練' }, 404);
+  const ids = await memberBranchIds(db, member.tenantId, member.id);
+  if (!(await availableCoaches(member.tenantId, ids, coachId)).length) return c.json({ success: false, error: '找不到可預約的教練' }, 404);
   const slots = await openSlots(db, { coachId, tenantId: member.tenantId, ...c.req.valid('query') });
-  return c.json({ success: true, data: slots });
+  const data = slots.filter(slot => ids.includes(slot.branchId)).map(slot => ({ ...slot, slotRevision: slotRevision(coachId, slot) }));
+  return c.json({ success: true, data });
 });
 
 app.get('/sessions', async c => {
   const member = c.get('member')!;
   const [{ bookingSettings }, sessions] = await Promise.all([
     getSystemSettings(member.tenantId),
-    db.select({ id: ptSessions.id, coachName: employees.fullName, sessionDate: ptSessions.sessionDate,
+    db.select({ id: ptSessions.id, branchName: branches.name, coachName: employees.fullName, sessionDate: ptSessions.sessionDate,
       startTime: ptSessions.startTime, endTime: ptSessions.endTime, status: ptSessions.status, createdAt: ptSessions.createdAt,
     }).from(ptSessions).innerJoin(employees, eq(employees.id, ptSessions.coachId))
+      .innerJoin(branches, and(eq(branches.id, ptSessions.branchId), eq(branches.tenantId, member.tenantId)))
       .where(and(eq(ptSessions.memberId, member.id), eq(ptSessions.tenantId, member.tenantId), gte(ptSessions.sessionDate, addDays(localToday(), -30))))
       .orderBy(ptSessions.sessionDate, ptSessions.startTime),
   ]);
@@ -52,7 +60,7 @@ app.get('/sessions', async c => {
 
 app.post('/sessions', rateLimiter({ windowMs: 60_000, max: 10, keyGenerator: c => c.get('member').id }),
   zValidator('json', z.object({ coachId: z.uuid(), sessionDate: z.iso.date(), startTime: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/),
-    contractId: z.uuid().optional() })), async c => {
+    slotRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(), contractId: z.uuid().optional() })), async c => {
     const member = c.get('member')!;
     const result = await db.transaction(tx => bookPtSession(tx, {
       ...c.req.valid('json'), tenantId: member.tenantId, memberId: member.id, bookedBy: 'MEMBER',

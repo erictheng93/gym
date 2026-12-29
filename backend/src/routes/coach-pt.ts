@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { and, eq, gte, lte } from 'drizzle-orm';
-import { db, coachAvailability, coachTimeOff, employees, members, ptSessions } from '../db/index.js';
+import { db, branches, coachAvailability, coachTimeOff, members, ptSessions } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables } from '../middleware/index.js';
-import { bookPtSession, cancelPtSession, markPtAttendance, notifyPtScheduleChanged, openSlots } from '../services/personal-training.js';
-import type { DbTransaction } from '../services/contract-payment.js';
+import { bookPtSession, cancelPtSession, markPtAttendance, notifyPtScheduleChanged, openSlots, weeklyHours } from '../services/personal-training.js';
+import { lockCoach, teachableBranches } from '../services/branch-memberships.js';
 import { CHECKIN_QR_TTL_SECONDS, signPtQrToken } from '../services/checkin-qr.js';
 import { zValidator } from '../utils/member-validator.js';
 import { addDays, localToday } from '../utils/report-dates.js';
@@ -12,7 +12,8 @@ import { addDays, localToday } from '../utils/report-dates.js';
 const app = new Hono<{ Variables: CoachVariables }>();
 app.use('*', coachAuthMiddleware, requireCoach);
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/, '開始時間須以半小時為單位');
-const weekly = z.array(z.object({ dayOfWeek: z.number().int().min(0).max(6), startTime: time,
+const branchId = z.uuid().toLowerCase().optional();
+const weekly = z.array(z.object({ branchId, dayOfWeek: z.number().int().min(0).max(6), startTime: time,
   endTime: z.union([time, z.literal('24:00')]) })).max(168).refine(rows => {
   const sorted = [...rows].sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime));
   const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
@@ -22,40 +23,55 @@ const weekly = z.array(z.object({ dayOfWeek: z.number().int().min(0).max(6), sta
 const dateRange = z.object({ from: z.iso.date(), to: z.iso.date() }).refine(q => q.from <= q.to, '結束日期不可早於開始日期');
 const dateBody = z.object({ date: z.iso.date() });
 const idParam = z.object({ id: z.uuid() });
-const lockCoach = (tx: DbTransaction, coachId: string) => tx.select({ id: employees.id })
-  .from(employees).where(eq(employees.id, coachId)).for('no key update');
 
 app.get('/availability', async c => {
   const coach = c.get('coach')!;
-  const [hours, days] = await Promise.all([
-    db.select({ dayOfWeek: coachAvailability.dayOfWeek, startTime: coachAvailability.startTime, endTime: coachAvailability.endTime })
-      .from(coachAvailability).where(and(eq(coachAvailability.tenantId, coach.tenantId), eq(coachAvailability.coachId, coach.id)))
-      .orderBy(coachAvailability.dayOfWeek, coachAvailability.startTime),
+  const [hours, options, days] = await Promise.all([
+    weeklyHours(db, coach.tenantId, coach.id),
+    teachableBranches(db, coach.tenantId, coach.id),
     db.select({ date: coachTimeOff.offDate }).from(coachTimeOff)
       .where(and(eq(coachTimeOff.tenantId, coach.tenantId), eq(coachTimeOff.coachId, coach.id))).orderBy(coachTimeOff.offDate),
   ]);
   return c.json({ success: true, data: {
     weekly: hours.map(h => ({ ...h, startTime: h.startTime.slice(0, 5), endTime: h.endTime.slice(0, 5) })),
-    timeOff: days.map(d => d.date),
+    timeOff: days.map(d => d.date), branches: options,
   } });
 });
 
 app.put('/availability', zValidator('json', z.object({ weekly })), async c => {
   const coach = c.get('coach')!;
   const rows = c.req.valid('json').weekly;
-  const affectedSessions = await db.transaction(async tx => {
+  return db.transaction(async tx => {
     await lockCoach(tx, coach.id);
-    const old = await tx.delete(coachAvailability).where(and(eq(coachAvailability.coachId, coach.id), eq(coachAvailability.tenantId, coach.tenantId)))
-      .returning();
-    if (rows.length) await tx.insert(coachAvailability).values(rows.map(r => ({ ...r, coachId: coach.id, tenantId: coach.tenantId })));
-    // Only sessions the change pushed out: ones already outside the old hours were notified before or booked deliberately.
-    const fits = (periods: typeof rows, s: typeof ptSessions.$inferSelect) => periods.some(p =>
-      p.dayOfWeek === new Date(s.sessionDate).getUTCDay() && p.startTime.slice(0, 5) <= s.startTime.slice(0, 5) && s.endTime.slice(0, 5) <= p.endTime.slice(0, 5));
+    const options = await teachableBranches(tx, coach.tenantId, coach.id);
+    const mainId = options[0]?.id;
+    if (!mainId) return c.json({ success: false, error: '教練目前不可在此分店授課' }, 400);
+    const old = await weeklyHours(tx, coach.tenantId, coach.id);
+    // A legacy client cannot distinguish main hours from retained hours at another branch.
+    if ((options.length > 1 || old.some(h => h.branchId !== mainId)) && rows.some(r => !r.branchId)) {
+      return c.json({ success: false, error: '請重新整理後再儲存' }, 400);
+    }
+    const next = rows.map(r => ({ ...r, branchId: r.branchId ?? mainId }));
+    for (const row of next) {
+      if (options.some(b => b.id === row.branchId)) continue;
+      const retained = old.some(h => h.branchId === row.branchId && h.dayOfWeek === row.dayOfWeek
+        && h.startTime.slice(0, 5) === row.startTime && h.endTime.slice(0, 5) === row.endTime);
+      if (!retained) return c.json({ success: false, error: '教練目前不可在此分店授課' }, 400);
+    }
+
+    await tx.delete(coachAvailability).where(and(eq(coachAvailability.coachId, coach.id), eq(coachAvailability.tenantId, coach.tenantId)));
+    if (next.length) await tx.insert(coachAvailability).values(next.map(({ branchId, ...r }) => ({
+      ...r, coachId: coach.id, tenantId: coach.tenantId, teachingBranchId: branchId === mainId ? null : branchId,
+    })));
+    // Only notify sessions pushed outside their original branch's hours by this edit.
+    const fits = (periods: typeof next, s: typeof ptSessions.$inferSelect) => periods.some(p =>
+      p.branchId === s.branchId && p.dayOfWeek === new Date(s.sessionDate).getUTCDay() &&
+      p.startTime.slice(0, 5) <= s.startTime.slice(0, 5) && s.endTime.slice(0, 5) <= p.endTime.slice(0, 5));
     const booked = await tx.select().from(ptSessions).where(and(eq(ptSessions.tenantId, coach.tenantId), eq(ptSessions.coachId, coach.id),
       eq(ptSessions.status, 'BOOKED'), gte(ptSessions.sessionDate, localToday())));
-    return notifyPtScheduleChanged(tx, booked.filter(s => fits(old, s) && !fits(rows, s)));
+    const affectedSessions = await notifyPtScheduleChanged(tx, booked.filter(s => fits(old, s) && !fits(next, s)));
+    return c.json({ success: true, data: { affectedSessions } });
   });
-  return c.json({ success: true, data: { affectedSessions } });
 });
 
 app.post('/time-off', zValidator('json', dateBody), async c => {
@@ -87,16 +103,17 @@ app.get('/sessions', zValidator('query', z.object({ from: z.iso.date().optional(
   const coach = c.get('coach')!;
   const { from = localToday(), to = addDays(from, 6) } = c.req.valid('query');
   if (to < from) return c.json({ success: false, error: '結束日期不可早於開始日期' }, 400);
-  const data = await db.select({ id: ptSessions.id, memberId: members.id, memberName: members.fullName,
+  const data = await db.select({ id: ptSessions.id, branchName: branches.name, memberId: members.id, memberName: members.fullName,
     sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime, endTime: ptSessions.endTime,
     status: ptSessions.status, attendanceCorrectedAt: ptSessions.attendanceCorrectedAt, attendanceMethod: ptSessions.attendanceMethod }).from(ptSessions)
+    .innerJoin(branches, and(eq(branches.id, ptSessions.branchId), eq(branches.tenantId, coach.tenantId)))
     .innerJoin(members, eq(members.id, ptSessions.memberId)).where(and(eq(ptSessions.tenantId, coach.tenantId),
       eq(ptSessions.coachId, coach.id), gte(ptSessions.sessionDate, from), lte(ptSessions.sessionDate, to)))
     .orderBy(ptSessions.sessionDate, ptSessions.startTime);
   return c.json({ success: true, data });
 });
 
-app.post('/sessions', zValidator('json', z.object({ memberId: z.uuid(), sessionDate: z.iso.date(), startTime: time, contractId: z.uuid().optional() })), async c => {
+app.post('/sessions', zValidator('json', z.object({ branchId, memberId: z.uuid(), sessionDate: z.iso.date(), startTime: time, contractId: z.uuid().optional() })), async c => {
   const coach = c.get('coach')!;
   const input = c.req.valid('json');
   const result = await db.transaction(tx => bookPtSession(tx, { ...input, coachId: coach.id, tenantId: coach.tenantId, bookedBy: 'COACH' }));

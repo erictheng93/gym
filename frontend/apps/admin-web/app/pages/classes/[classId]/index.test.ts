@@ -10,7 +10,7 @@ vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('useRoute', () => ({ params: { classId: 'c1' } }))
 vi.stubGlobal('definePageMeta', vi.fn())
 vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
-vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: vi.fn().mockResolvedValue([]) }))
+const fetchInstructors = vi.fn().mockResolvedValue([])
 vi.mock('~/composables/useStoreManager', () => ({ useStoreManager: () => ({ isStoreManager: ref(true) }) }))
 
 const slot = { id: 'sl1', status: 'active', dayOfWeek: 1, startTime: '07:00:00', endTime: '08:00:00', room: null,
@@ -19,7 +19,7 @@ const detail = { id: 'c1', name: '晨間瑜珈', branchId: 'b1', category: 'YOGA
   maxCapacity: 20, schedules: [slot] }
 const saveSchedule = vi.fn()
 const fetchSessions = vi.fn().mockResolvedValue([])
-vi.stubGlobal('useClasses', () => ({ getClass: vi.fn().mockResolvedValue(detail), fetchSessions, saveSchedule, saveSessions: vi.fn() }))
+vi.stubGlobal('useClasses', () => ({ fetchInstructors, getClass: vi.fn().mockResolvedValue(detail), fetchSessions, saveSchedule, saveSessions: vi.fn() }))
 
 describe('classes/[classId]/index.vue weekly schedule changes', () => {
   it('lists the kept sessions and skipped dates after a deactivation and reloads the sessions', async () => {
@@ -31,6 +31,7 @@ describe('classes/[classId]/index.vue weekly schedule changes', () => {
     } })
     const wrapper = mount(ClassDetailPage, { global: { stubs: { NuxtLink: true, AppBadge: true, BookSessionPanel: true } } })
     await flushPromises()
+    expect(fetchInstructors).toHaveBeenCalledWith('b1')
     const toggle = wrapper.findAll('button').find(button => button.text() === '停用')!
     await toggle.trigger('click')
     await flushPromises()

@@ -1,6 +1,47 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import { branches, employeeBranches, employees } from '../db/index.js';
+import { and, desc, eq, inArray, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { branches, employeeBranches, employees, jobTitles, memberBranches, members } from '../db/index.js';
+import { COACH_JOB_TITLES } from './coach-jwt.js';
 import type { DbTransaction } from './contract-payment.js';
+
+type Reader = Pick<DbTransaction, 'select'>;
+
+export function canTeachAt(branch: string | SQLWrapper): SQL {
+  return sql`(${employees.branchId} = ${branch} OR EXISTS (
+    SELECT 1 FROM ${employeeBranches}
+    WHERE ${employeeBranches.employeeId} = ${employees.id}
+      AND ${employeeBranches.tenantId} = ${employees.tenantId}
+      AND ${employeeBranches.otherBranchId} = ${branch}
+      AND ${employeeBranches.canTeach}
+  ))`;
+}
+
+export function instructorsAt(reader: Reader, tenantId: string, branchIds: string[]) {
+  return reader.select({ id: employees.id, fullName: employees.fullName, jobTitle: jobTitles.name }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+    .where(and(eq(employees.tenantId, tenantId), eq(employees.status, 'ACTIVE'), inArray(jobTitles.code, COACH_JOB_TITLES),
+      branchIds.length ? or(...branchIds.map(id => canTeachAt(id))) : sql`false`))
+    .orderBy(employees.fullName, employees.id);
+}
+
+export function teachableBranches(reader: Reader, tenantId: string, coachId: string) {
+  return reader.select({ id: branches.id, name: branches.name }).from(employees)
+    .innerJoin(branches, and(eq(branches.tenantId, tenantId), canTeachAt(branches.id)))
+    .where(and(eq(employees.tenantId, tenantId), eq(employees.id, coachId)))
+    .orderBy(desc(eq(branches.id, employees.branchId)), branches.name, branches.id);
+}
+
+export async function memberBranchIds(reader: Reader, tenantId: string, memberId: string) {
+  const rows = await reader.select({ id: branches.id }).from(members)
+    .leftJoin(memberBranches, and(eq(memberBranches.memberId, members.id), eq(memberBranches.tenantId, tenantId)))
+    .innerJoin(branches, and(eq(branches.tenantId, tenantId),
+      or(eq(branches.id, members.branchId), eq(branches.id, memberBranches.otherBranchId))))
+    .where(and(eq(members.id, memberId), eq(members.tenantId, tenantId))).groupBy(branches.id);
+  return rows.map(row => row.id);
+}
+
+// The next statement must see changes committed while waiting for a transfer or revocation.
+export const lockCoach = (tx: DbTransaction, coachId: string) => tx.select({ id: employees.id })
+  .from(employees).where(eq(employees.id, coachId)).for('no key update');
 
 // Serialize archiving with membership validation, then check links in a fresh statement.
 export async function lockBranchForUpdate(tx: DbTransaction, tenantId: string, id: string) {

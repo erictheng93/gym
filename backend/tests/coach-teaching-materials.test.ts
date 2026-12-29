@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { and, eq, ne } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
-import { db, teachingMaterials, files, users } from '../src/db/index.js';
+import { db, teachingMaterials, files, jobTitles, users } from '../src/db/index.js';
 import {
   createCoachIsolationFixtures,
   cleanupCoachTestFixtures,
@@ -10,6 +10,7 @@ import {
   authRequest,
   getAuthToken,
   TEST_USER_ID,
+  TEST_JOB_TITLE_ID,
   TEST_BRANCH_ID,
   TEST_MATERIAL_ID,
   TEST_TENANT_ID,
@@ -535,9 +536,11 @@ describe('Coach Teaching Materials API', () => {
     });
 
     it('shows a manager-published public material to every coach, read-only', async () => {
-      await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
-      let materialId = '';
+      // The isolation fixture also uses this employee as the second coach.
+      let materialId: string;
       try {
+        await db.update(jobTitles).set({ code: 'MANAGER' }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+        await db.update(users).set({ role: 'manager' }).where(eq(users.id, TEST_USER_ID));
         const created = await authRequest('/api/teaching-materials', {
           method: 'POST',
           token: await getAuthToken(),
@@ -545,7 +548,12 @@ describe('Coach Teaching Materials API', () => {
         });
         expect(created.status).toBe(201);
         materialId = (await created.json()).data.id;
+      } finally {
+        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+        await db.update(jobTitles).set({ code: 'COACH' }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+      }
 
+      try {
         for (const request of [makeCoachRequest, secondCoachRequest]) {
           const list = await (await request('/api/coach/teaching-materials')).json();
           expect(list.data.find((m: { id: string }) => m.id === materialId)).toMatchObject({ is_public: true });
@@ -559,8 +567,7 @@ describe('Coach Teaching Materials API', () => {
         const [row] = await db.select().from(teachingMaterials).where(eq(teachingMaterials.id, materialId));
         expect(row).toMatchObject({ name: '公用深蹲', isActive: true, isPublic: true });
       } finally {
-        await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
-        if (materialId) await db.delete(teachingMaterials).where(eq(teachingMaterials.id, materialId));
+        await db.delete(teachingMaterials).where(eq(teachingMaterials.id, materialId));
       }
     });
 

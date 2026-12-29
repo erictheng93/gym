@@ -5,10 +5,10 @@ import MemberPtBooking from './MemberPtBooking.vue'
 
 afterEach(() => vi.unstubAllGlobals())
 
-it.each([0, 1])('only shows slot selection to members with an eligible contract (%i credits)', async credits => {
+it.each([[0, true], [1, true], [1, false]] as const)('offers slots for eligible contracts (%i credits, coach %s)', async (credits, hasCoach) => {
   const api = vi.fn(async (url: string) => ({
-    data: url.endsWith('/coaches') ? [{ id: 'coach', name: '陳教練' }]
-      : url.endsWith('/slots') ? [{ date: '2027-01-01', startTime: '09:00' }] : { id: 'pt' },
+    data: url.endsWith('/coaches') ? (hasCoach ? [{ id: 'coach', name: '陳教練' }] : [])
+      : url.endsWith('/slots') ? [{ date: '2027-01-01', startTime: '09:00', branchId: 'other', branchName: '乙店', slotRevision: 'v1' }] : { id: 'pt' },
   }))
   for (const [name, value] of Object.entries({ computed, onMounted, ref, watch })) vi.stubGlobal(name, value)
   vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: '' } }))
@@ -24,17 +24,21 @@ it.each([0, 1])('only shows slot selection to members with an eligible contract 
   if (credits === 0) {
     expect(wrapper.text()).toContain('需要有效的計次合約才能預約教練課')
     expect(wrapper.find('select').exists()).toBe(false)
+  } else if (!hasCoach) {
+    expect(wrapper.text()).toContain('目前沒有可預約的教練')
+    expect(wrapper.text()).not.toContain('本分店')
   } else {
     await wrapper.get('select').setValue('coach')
     await flushPromises()
     await wrapper.get('input[type=date]').setValue('2027-01-01')
     await flushPromises()
+    expect(wrapper.text()).toContain('09:00 · 乙店')
     await wrapper.findAll('select')[1]!.setValue('09:00')
     await wrapper.findAll('select')[2]!.setValue('pack')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(api).toHaveBeenCalledWith('/api/member/pt/sessions', expect.objectContaining({ method: 'POST',
-      body: { coachId: 'coach', sessionDate: '2027-01-01', startTime: '09:00', contractId: 'pack' } }))
+      body: { coachId: 'coach', sessionDate: '2027-01-01', startTime: '09:00', slotRevision: 'v1', contractId: 'pack' } }))
     expect(wrapper.emitted('booked')).toHaveLength(1)
   }
   wrapper.unmount()

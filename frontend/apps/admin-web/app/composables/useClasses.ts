@@ -154,12 +154,38 @@ export type KeptSession = { id: string, sessionDate: string, startTime: string, 
 export type ScheduleSkip = SkippedSession & { sessionId: string, fromDate: string, fromStartTime: string }
 export type ScheduleChanges = { kept: KeptSession[], skipped: ScheduleSkip[], cancelled: Array<{ id: string, sessionDate: string, startTime: string }> }
 
+export interface Instructor { id: string; fullName: string; jobTitle: string }
+export interface PendingLesson {
+  id: string
+  type: 'GROUP' | 'PT'
+  classId: string | null
+  title: string
+  memberName: string | null
+  coachId: string
+  coachName: string
+  branchId: string
+  branchName: string
+  sessionDate: string
+  startTime: string
+  endTime: string
+}
+
 export const useClasses = () => {
   const { apiFetch } = useFetch()
   const { handleError } = useErrorHandler()
 
   const allClasses = useState<ApiClass[]>('classes_all', () => [])
   const isLoading = useState('classes_loading', () => false)
+
+  async function fetchList<T>(path: string, params: Record<string, string | undefined>, message: string, onFailure?: () => void): Promise<T[]> {
+    try {
+      return (await apiFetch<T[]>(path, { params })).data ?? []
+    } catch (error) {
+      onFailure?.()
+      handleError(error, { context: path, customMessage: apiErrorMessage(error, message) })
+      return []
+    }
+  }
 
   /** Load the tenant's classes (optionally one branch) */
   const fetchClasses = async (branchId?: string) => {
@@ -235,6 +261,9 @@ export const useClasses = () => {
     allClasses,
     isLoading,
     fetchClasses,
+    fetchInstructors: (branchId: string, onFailure?: () => void) =>
+      fetchList<Instructor>('/classes/instructors', { branchId }, '無法載入教練名單', onFailure),
+    fetchPendingLessons: (coachId?: string) => fetchList<PendingLesson>('/classes/pending-lessons', { coachId }, '無法載入待處理課程'),
     getClass,
     createClass,
     updateClass,

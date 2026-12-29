@@ -1,14 +1,14 @@
+import { canTeachAt, instructorsAt } from '../services/branch-memberships.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
 import { getSystemSettings } from '../services/system-settings.js';
-import { activeCoach, availableInstructor, cancelClassSession, CancelAttendanceError, changeSessionInstructor, RESERVED_REASON_ERROR,
+import { validInstructor, INVALID_INSTRUCTOR, availableInstructor, cancelClassSession, CancelAttendanceError, changeSessionInstructor, RESERVED_REASON_ERROR,
   SCHEDULE_CANCEL_REASONS } from '../services/booking.js';
-import type { DbTransaction } from '../services/contract-payment.js';
 import { localToday, addDays, eachDay } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, classes, classSchedules, classSessions, branches, employees, jobTitles, bookings } from '../db/index.js';
-import { eq, and, or, gte, lte, ne, inArray, sql } from 'drizzle-orm';
+import { db, classes, classSchedules, classSessions, branches, employees, bookings, ptSessions, members } from '../db/index.js';
+import { eq, and, or, gte, lte, ne, not, inArray, sql } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 
@@ -16,13 +16,6 @@ const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
 app.use('*', requireAuth);
 app.use('*', requireTenant);
-
-async function validInstructor(tenantId: string, branchId: string, coachId?: string | null, reader: Pick<DbTransaction, 'select'> = db) {
-  if (!coachId) return true;
-  const [coach] = await reader.select({ id: employees.id }).from(employees)
-    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId)).where(activeCoach(tenantId, branchId, coachId));
-  return !!coach;
-}
 
 const classFieldsSchema = z.object({
   name: z.string().min(1, '請輸入課程名稱'),
@@ -204,6 +197,43 @@ app.get('/', async (c) => {
   });
 });
 
+const manage = requireRole('admin', 'manager');
+
+app.get('/instructors', zValidator('query', z.object({ branchId: z.uuid().toLowerCase() })), async c => {
+  const { branchId } = c.req.valid('query');
+  if (!(await getStaffBranchIds(c)).includes(branchId)) return c.json({ success: false, error: '無效的分店' }, 400);
+  return c.json({ success: true, data: await instructorsAt(db, c.get('tenantId')!, [branchId]) });
+});
+
+app.get('/pending-lessons', manage, zValidator('query', z.object({ coachId: z.uuid().optional() })), async c => {
+  const { coachId } = c.req.valid('query');
+  const tenantId = c.get('tenantId')!;
+  const ids = await getStaffBranchIds(c);
+  const today = localToday();
+  const coach = { coachId: employees.id, coachName: employees.fullName, branchId: branches.id, branchName: branches.name };
+  const pending = and(eq(employees.tenantId, tenantId), eq(branches.tenantId, tenantId), inArray(branches.id, ids),
+    coachId ? eq(employees.id, coachId) : undefined, not(canTeachAt(branches.id)));
+  const [groups, personal] = await Promise.all([
+    db.select({ ...coach, id: classSessions.id, classId: classes.id, title: classes.name,
+      sessionDate: classSessions.sessionDate, startTime: classSessions.startTime, endTime: classSessions.endTime })
+      .from(classSessions).innerJoin(classes, eq(classes.id, classSessions.classId))
+      .innerJoin(branches, eq(branches.id, classSessions.branchId))
+      .innerJoin(employees, eq(employees.id, classSessions.instructorId))
+      .where(and(pending, gte(classSessions.sessionDate, today), eq(classSessions.sessionStatus, 'SCHEDULED'))),
+    db.select({ ...coach, id: ptSessions.id, memberName: members.fullName,
+      sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime, endTime: ptSessions.endTime })
+      .from(ptSessions).innerJoin(members, and(eq(members.id, ptSessions.memberId), eq(members.tenantId, tenantId)))
+      .innerJoin(branches, eq(branches.id, ptSessions.branchId))
+      .innerJoin(employees, eq(employees.id, ptSessions.coachId))
+      .where(and(pending, eq(ptSessions.tenantId, tenantId), gte(ptSessions.sessionDate, today), eq(ptSessions.status, 'BOOKED'))),
+  ]);
+  const data = [
+    ...groups.map(row => ({ ...row, type: 'GROUP', memberName: null })),
+    ...personal.map(row => ({ ...row, type: 'PT', classId: null, title: '教練課' })),
+  ].sort((a, b) => a.sessionDate.localeCompare(b.sessionDate) || a.startTime.localeCompare(b.startTime));
+  return c.json({ success: true, data });
+});
+
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
 
@@ -264,12 +294,13 @@ app.post('/', zValidator('json', createClassSchema), async (c) => {
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
 
-  if (!await validInstructor(c.get('tenantId')!, data.branchId, data.instructorId)) {
-    return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
-  }
-  const [newClass] = await db.transaction(async tx => tx.insert(classes).values(data).returning(CLASS_RETURNING));
-
-  return c.json({ success: true, data: newClass }, 201);
+  return db.transaction(async tx => {
+    if (data.instructorId && !await validInstructor(tx, c.get('tenantId')!, data.branchId, data.instructorId)) {
+      return c.json({ success: false, error: INVALID_INSTRUCTOR }, 400);
+    }
+    const [newClass] = await tx.insert(classes).values(data).returning(CLASS_RETURNING);
+    return c.json({ success: true, data: newClass }, 201);
+  });
 });
 
 app.patch('/:id', zValidator('json', updateClassSchema), async (c) => {
@@ -286,29 +317,24 @@ app.patch('/:id', zValidator('json', updateClassSchema), async (c) => {
   }
 
   const branchCondition = branchIds.length === 1 ? eq(classes.branchId, branchIds[0]) : inArray(classes.branchId, branchIds);
-  if (data.branchId || data.instructorId) {
-    const [current] = await db.select({ branchId: classes.branchId, instructorId: classes.instructorId }).from(classes)
-      .where(and(eq(classes.id, id), branchCondition));
-    if (!current) return c.json({ success: false, error: '課程不存在' }, 404);
-    const coachId = data.instructorId === undefined ? current.instructorId : data.instructorId;
-    if (!await validInstructor(c.get('tenantId')!, data.branchId ?? current.branchId, coachId)) {
-      return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
+  return db.transaction(async tx => {
+    const target = and(eq(classes.id, id), branchCondition);
+    if (data.branchId || data.instructorId) {
+      const [current] = await tx.select({ branchId: classes.branchId, instructorId: classes.instructorId }).from(classes)
+        .where(target).for('no key update');
+      if (!current) return c.json({ success: false, error: '課程不存在' }, 404);
+      const coachId = data.instructorId === undefined ? current.instructorId : data.instructorId;
+      const branchId = data.branchId ?? current.branchId;
+      if (coachId && (coachId !== current.instructorId || branchId !== current.branchId)
+        && !await validInstructor(tx, c.get('tenantId')!, branchId, coachId)) {
+        return c.json({ success: false, error: INVALID_INSTRUCTOR }, 400);
+      }
     }
-  }
-  const [updatedClass] = await db.transaction(async tx => tx
-    .update(classes)
-    .set({
-      ...data,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(classes.id, id), branchCondition))
-    .returning(CLASS_RETURNING));
-
-  if (!updatedClass) {
-    return c.json({ success: false, error: '課程不存在' }, 404);
-  }
-
-  return c.json({ success: true, data: updatedClass });
+    const [updatedClass] = await tx.update(classes).set({ ...data, updatedAt: new Date() })
+      .where(target).returning(CLASS_RETURNING);
+    if (!updatedClass) return c.json({ success: false, error: '課程不存在' }, 404);
+    return c.json({ success: true, data: updatedClass });
+  });
 });
 
 app.get('/:id/sessions', async (c) => {
@@ -358,37 +384,27 @@ app.get('/:id/sessions', async (c) => {
   });
 });
 
-const manage = requireRole('admin', 'manager');
 app.post('/schedules', manage, zValidator('json', createScheduleSchema), async (c) => {
   const data = c.req.valid('json');
 
-  const [tenantBranchIds, [classItem]] = await Promise.all([
-    getStaffBranchIds(c),
-    db
-      .select(CLASS_BRANCH_ID_SELECT)
-      .from(classes)
-      .where(eq(classes.id, data.classId))
-      .limit(1),
-  ]);
-
-  if (!tenantBranchIds.includes(data.branchId)) {
+  if (!(await getStaffBranchIds(c)).includes(data.branchId)) {
     return c.json({ success: false, error: '無效的分店' }, 400);
   }
-
-  if (!classItem || classItem.branchId !== data.branchId) {
-    return c.json({ success: false, error: '無效的課程' }, 400);
-  }
-
   if (data.startTime >= data.endTime || (data.validFrom && data.validUntil && data.validFrom > data.validUntil)) {
     return c.json({ success: false, error: '排程時間或有效期間無效' }, 400);
   }
-  if (!await validInstructor(c.get('tenantId')!, data.branchId, data.instructorId)) {
-    return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
-  }
-  const [newSchedule] = await db.transaction(async tx => tx.insert(classSchedules).values(data).onConflictDoNothing().returning(CLASS_SCHEDULE_RETURNING));
-  if (!newSchedule) return c.json({ success: false, error: '此時段已有每週排程' }, 409);
-
-  return c.json({ success: true, data: newSchedule }, 201);
+  return db.transaction(async tx => {
+    const [course] = await tx.select(CLASS_BRANCH_ID_SELECT).from(classes)
+      .where(and(eq(classes.id, data.classId), eq(classes.branchId, data.branchId))).for('no key update');
+    if (!course) return c.json({ success: false, error: '無效的課程' }, 400);
+    // A schedule may leave the coach unset. Generation validates the course default for each session.
+    if (data.instructorId && !await validInstructor(tx, c.get('tenantId')!, data.branchId, data.instructorId)) {
+      return c.json({ success: false, error: INVALID_INSTRUCTOR }, 400);
+    }
+    const [newSchedule] = await tx.insert(classSchedules).values(data).onConflictDoNothing().returning(CLASS_SCHEDULE_RETURNING);
+    if (!newSchedule) return c.json({ success: false, error: '此時段已有每週排程' }, 409);
+    return c.json({ success: true, data: newSchedule }, 201);
+  });
 });
 
 const sessionParams = z.object({ id: z.string().uuid(), sessionId: z.string().uuid() });
@@ -422,18 +438,19 @@ app.patch('/schedules/:id', manage, zValidator('param', z.object({ id: z.string(
         return c.json({ success: false, error: '排程時間或有效期間無效' }, 400);
       }
       const tenantId = c.get('tenantId')!;
+      // Match single-session substitutions: lock sessions before the instructor.
+      const future = await tx.select().from(classSessions).where(and(eq(classSessions.scheduleId, id),
+        eq(classSessions.sessionStatus, 'SCHEDULED'),
+        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) > (now() at time zone 'Asia/Taipei')`))
+        .orderBy(classSessions.sessionDate).for('no key update');
       const coach = next.instructorId ?? slot.defaultCoach;
-      if (coach && (data.instructorId || next.status === 'active') && !await validInstructor(tenantId, slot.branchId, coach, tx)) {
-        return c.json({ success: false, error: '請選擇本店在職教練' }, 400);
+      if (coach && (data.instructorId || next.status === 'active') && !await validInstructor(tx, tenantId, slot.branchId, coach)) {
+        return c.json({ success: false, error: INVALID_INSTRUCTOR }, 400);
       }
       const [updated] = await tx.update(classSchedules).set({ ...data, updatedAt: new Date() })
         .where(eq(classSchedules.id, id)).returning(CLASS_SCHEDULE_RETURNING);
 
       // Decision 87: unbooked future sessions follow the schedule, booked ones stay and are listed, conflicting dates are skipped.
-      const future = await tx.select().from(classSessions).where(and(eq(classSessions.scheduleId, id),
-        eq(classSessions.sessionStatus, 'SCHEDULED'),
-        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) > (now() at time zone 'Asia/Taipei')`))
-        .orderBy(classSessions.sessionDate).for('no key update');
       const counts = future.length ? await tx.select({ sessionId: bookings.sessionId,
         booked: sql<number>`count(*) filter (where ${bookings.bookingStatus} <> 'WAITLIST')`.mapWith(Number),
         waitlist: sql<number>`count(*) filter (where ${bookings.bookingStatus} = 'WAITLIST')`.mapWith(Number) })

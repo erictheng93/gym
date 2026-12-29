@@ -1182,6 +1182,14 @@ app.get('/branch-performance/export', async (c) => {
 });
 
 // -----------------------------------------------------------------------------
+function coachScope(tenantId: string, branchIds: string[], start: Date, end: Date, coachId?: string) {
+  const visits = db.select({ id: classSessions.instructorId }).from(classSessions)
+    .where(and(inArray(classSessions.branchId, branchIds), eq(classSessions.sessionStatus, 'COMPLETED'),
+      gte(classSessions.sessionDate, localToday(start)), lte(classSessions.sessionDate, localToday(end))));
+  return and(eq(branches.tenantId, tenantId), eq(employees.status, 'ACTIVE'), coachId ? eq(employees.id, coachId) : undefined,
+    or(buildBranchFilter(employees.branchId, branchIds), inArray(employees.id, visits)));
+}
+
 // GET /api/reports/coach-performance - Coach Performance Report
 // -----------------------------------------------------------------------------
 
@@ -1232,24 +1240,13 @@ app.get('/coach-performance', async (c) => {
     });
   }
 
-  // Get coaches (employees with coach role or instructors)
-  let coachConditions = [
-    buildBranchFilter(employees.branchId, branchIds),
-    eq(employees.status, 'ACTIVE'),
-  ];
-  if (coachId) {
-    coachConditions.push(eq(employees.id, coachId));
-  }
-
-  // Get coaches who are instructors (have taught classes)
   const coachesWithClasses = await db
     .select(REPORT_COACH_EMPLOYEES_SELECT)
     .from(employees)
     .innerJoin(branches, eq(employees.branchId, branches.id))
     .innerJoin(jobTitles, eq(employees.jobTitleId, jobTitles.id))
-    .where(and(...coachConditions));
+    .where(coachScope(c.get('tenantId')!, branchIds, startDate, endDate, coachId));
 
-  // Filter to only those who have taught classes or have coach assignments
   const coachIdList = coachesWithClasses.map(c => c.id);
 
   if (coachIdList.length === 0) {
@@ -1344,7 +1341,9 @@ app.get('/coach-performance', async (c) => {
     .from(lessonPlans)
     .leftJoin(classSessions, eq(lessonPlans.sessionId, classSessions.id))
     .where(and(
-      or(isNull(lessonPlans.sessionId), inArray(classSessions.branchId, branchIds)),
+      or(and(isNull(lessonPlans.sessionId), inArray(lessonPlans.coachId,
+        coachesWithClasses.filter(coach => branchIds.includes(coach.branchId)).map(coach => coach.id))),
+      inArray(classSessions.branchId, branchIds)),
       inArray(lessonPlans.coachId, coachIdList),
       gte(lessonPlans.createdAt, startDate),
       lte(lessonPlans.createdAt, endDate)
@@ -1526,19 +1525,11 @@ app.get('/coach-performance/export', async (c) => {
     });
   }
 
-  let coachConditions = [
-    buildBranchFilter(employees.branchId, branchIds),
-    eq(employees.status, 'ACTIVE'),
-  ];
-  if (coachId) {
-    coachConditions.push(eq(employees.id, coachId));
-  }
-
   const coachesWithClasses = await db
     .select(REPORT_COACH_EXPORT_EMPLOYEES_SELECT)
     .from(employees)
     .innerJoin(branches, eq(employees.branchId, branches.id))
-    .where(and(...coachConditions));
+    .where(coachScope(c.get('tenantId')!, branchIds, startDate, endDate, coachId));
 
   const coachIdList = coachesWithClasses.map(c => c.id);
 

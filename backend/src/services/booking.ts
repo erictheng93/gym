@@ -6,6 +6,7 @@ import type { DbTransaction } from './contract-payment.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import { db, bookings, classSessions, branches, tenants, members, membershipPlans, contracts, contractLogs, notifications, ptSessions, classes, coachTimeOff, employees, jobTitles } from '../db/index.js';
 import { COACH_JOB_TITLES } from './coach-jwt.js';
+import { canTeachAt, lockCoach } from './branch-memberships.js';
 import { eq, and, lte, gte, desc, inArray, max, or, sql } from 'drizzle-orm';
 
 // =============================================================================
@@ -727,17 +728,25 @@ export async function cancelClassSession(tx: DbTransaction, session: { id: strin
 }
 
 export function activeCoach(tenantId: string, branchId: string, coachId: string) {
-  return and(eq(employees.id, coachId), eq(employees.branchId, branchId), eq(employees.tenantId, tenantId),
+  return and(eq(employees.id, coachId), canTeachAt(branchId), eq(employees.tenantId, tenantId),
     eq(employees.status, 'ACTIVE'), inArray(jobTitles.code, COACH_JOB_TITLES));
+}
+
+export const INVALID_INSTRUCTOR = '請選擇可在本店授課的在職教練';
+
+export async function validInstructor(tx: DbTransaction, tenantId: string, branchId: string, coachId: string) {
+  const [locked] = await lockCoach(tx, coachId);
+  if (!locked) return false;
+  const [coach] = await tx.select({ id: employees.id }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
+    .where(activeCoach(tenantId, branchId, coachId));
+  return !!coach;
 }
 
 /** Why this coach cannot take a class in this slot, or null. Locks the coach. */
 export async function availableInstructor(tx: DbTransaction, tenantId: string, branchId: string, coachId: string,
   date: string, start: string, end: string, exceptSessionId?: string) {
-  const [coach] = await tx.select({ id: employees.id }).from(employees)
-    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
-    .where(activeCoach(tenantId, branchId, coachId)).for('no key update', { of: employees });
-  if (!coach) return '請選擇本店在職教練';
+  if (!await validInstructor(tx, tenantId, branchId, coachId)) return INVALID_INSTRUCTOR;
   const dates = end < start && !/^00:00(:00)?$/.test(end) ? [date, addDays(date, 1)] : [date];
   const [off] = await tx.select({ date: coachTimeOff.offDate }).from(coachTimeOff).where(and(
     eq(coachTimeOff.tenantId, tenantId), eq(coachTimeOff.coachId, coachId), inArray(coachTimeOff.offDate, dates))).limit(1);

@@ -30,10 +30,10 @@ it('posts a scanned coach QR token to the attend endpoint', async () => {
 })
 
 it('keeps coach sessions identifiable when mixed with existing booking cards', () => {
-  expect(toPtBooking({ id: 'test', coachName: 'Jess', status: 'BOOKED', sessionDate: '2027-01-05',
+  expect(toPtBooking({ id: 'test', coachName: 'Jess', branchName: '乙店', status: 'BOOKED', sessionDate: '2027-01-05',
     startTime: '10:30:00', endTime: '11:30:00', createdAt: '2026-12-01', cancelBeforeHours: 6 }, 'member'))
-    .toMatchObject({ kind: 'pt', booking_status: 'CONFIRMED', cancel_before_hours: 6, instructor_name: 'Jess', start_time: '10:30' })
-  const statusOf = (status: 'COMPLETED' | 'CANCELLED' | 'NO_SHOW') => toPtBooking({ id: 'test', coachName: 'Jess', status,
+    .toMatchObject({ kind: 'pt', branch_name: '乙店', booking_status: 'CONFIRMED', cancel_before_hours: 6, instructor_name: 'Jess', start_time: '10:30' })
+  const statusOf = (status: 'COMPLETED' | 'CANCELLED' | 'NO_SHOW') => toPtBooking({ id: 'test', coachName: 'Jess', branchName: '乙店', status,
     sessionDate: '2027-01-05', startTime: '10:30:00', endTime: '11:30:00', createdAt: '2026-12-01', cancelBeforeHours: 6 }, 'member').booking_status
   expect([statusOf('COMPLETED'), statusOf('CANCELLED'), statusOf('NO_SHOW')]).toEqual(['ATTENDED', 'CANCELLED', 'NO_SHOW'])
 })

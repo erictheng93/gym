@@ -2,6 +2,7 @@ import { localToday, addDays, periodWindow } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import {
   db,
+  branches,
   bookings,
   classSessions,
   classes,
@@ -34,6 +35,7 @@ const COACH_SCHEDULE_SESSION_SELECT = {
   classCategory: classes.category,
   classDuration: classes.durationMinutes,
   branchId: classSessions.branchId,
+  branchName: branches.name,
 };
 
 const COACH_SCHEDULE_AVAILABILITY_SELECT = {
@@ -97,6 +99,7 @@ app.get('/', async (c) => {
       .select(COACH_SCHEDULE_SESSION_SELECT)
       .from(classSessions)
       .innerJoin(classes, eq(classSessions.classId, classes.id))
+      .innerJoin(branches, and(eq(branches.id, classSessions.branchId), eq(branches.tenantId, coach.tenantId)))
       .where(
         and(
           eq(classSessions.instructorId, coach.id),
@@ -177,6 +180,7 @@ app.get('/', async (c) => {
     waitlist_count: session.waitlistCount,
     status: session.sessionStatus,
     branch_id: session.branchId,
+    branch_name: session.branchName,
     member: bookingsBySession[session.id]?.[0] ? {
       id: bookingsBySession[session.id][0].member_id,
       full_name: bookingsBySession[session.id][0].member_name,
