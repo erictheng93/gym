@@ -1,6 +1,6 @@
-import { hasGroupOverlap, hasPtOverlap, isTeachingClass, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { hasGroupOverlap, hasPtOverlap, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { cancelPtSession } from './personal-training.js';
-export { reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
+export { lockBookingContracts, reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
 import { readSystemSettings } from './system-settings.js';
 import type { DbTransaction } from './contract-payment.js';
 import { addDays, localToday } from '../utils/report-dates.js';
@@ -129,13 +129,6 @@ async function promoteWaitlist(tx: DbTransaction, session: {
     if (promoted.length === seats) break;
   }
   return { promoted, cancelled };
-}
-
-// Locks, in promotion's order, the contracts an operation is about to charge or refund one at a time.
-export async function lockBookingContracts(tx: DbTransaction, contractIds: (string | null)[]) {
-  const ids = contractIds.filter(id => id !== null);
-  if (ids.length) await tx.select({ id: contracts.id }).from(contracts).where(inArray(contracts.id, ids))
-    .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
 }
 
 // startedToo: contract cancellation and refund also reach a session in progress (decision 88);

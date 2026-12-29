@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { bookings, classSessions, contracts, ptSessions } from '../db/index.js';
 import type { DbTransaction } from './contract-payment.js';
 
@@ -32,6 +32,13 @@ export async function hasPtOverlap(tx: Pick<DbTransaction, 'select'>, memberId: 
 
 export function lockMemberBookings(tx: DbTransaction, memberId: string) {
   return tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'member-bookings:' + memberId.toLowerCase()}, 0))`);
+}
+
+// Locks, in promotion's order, the contracts an operation is about to charge or refund one at a time.
+export async function lockBookingContracts(tx: DbTransaction, contractIds: (string | null)[]) {
+  const ids = contractIds.filter(id => id !== null);
+  if (ids.length) await tx.select({ id: contracts.id }).from(contracts).where(inArray(contracts.id, ids))
+    .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
 }
 
 export function reservedClassCountsQuery(tx: Pick<DbTransaction, 'select'>, contractId: string | typeof contracts.id,

@@ -1,19 +1,23 @@
 import { createHash } from 'node:crypto';
 import { canTeachAt, lockCoach, memberBranchIds, teachableBranches } from './branch-memberships.js';
 import { recordAuditEvent } from '../services/audit-context.js';
-import { and, desc, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { branches, classSessions, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
   jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
-import { hasGroupOverlap, isTeachingClass, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { hasGroupOverlap, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { isCoachJobTitle } from './coach-jwt.js';
 import type { DbTransaction } from './contract-payment.js';
 import { readSystemSettings } from './system-settings.js';
 
+export const COACH_PT_HORIZON_DAYS = 182;
+export type PtSkip = { date: string; code: string; error: string };
 type Session = typeof ptSessions.$inferSelect;
 type Coach = { tenantId: string; coachId: string };
 type Reader = Pick<DbTransaction, 'select'>;
-type SlotRange = Coach & { from: string; to: string; now?: Date };
+type SlotRange = Coach & { from: string; to: string; now?: Date; horizonDays?: number };
+const WEEKDAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
+const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 const failure = (status: 400 | 404 | 409, code: string, error: string) => ({ ok: false as const, status, code, error });
 const missingSession = () => failure(404, 'NOT_FOUND', '教練課預約不存在');
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -33,10 +37,12 @@ export function weeklyHours(tx: Reader, tenantId: string, coachId: string, booka
     .orderBy(coachAvailability.dayOfWeek, coachAvailability.startTime);
 }
 
-async function availableStarts(tx: Reader, { coachId, tenantId, from, to, now = new Date() }: SlotRange, omitBookings: boolean) {
+async function availableStarts(tx: Reader, { coachId, tenantId, from, to, now = new Date(), horizonDays }: SlotRange, omitBookings: boolean) {
   if (!isIsoDate(from) || !isIsoDate(to)) return [];
-  const [tenant] = await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId));
-  const { advanceBookingDays } = readSystemSettings(tenant?.settings).bookingSettings;
+  const [tenant] = horizonDays === undefined
+    ? await tx.select({ settings: tenants.settings }).from(tenants).where(eq(tenants.id, tenantId))
+    : [undefined];
+  const advanceBookingDays = horizonDays ?? readSystemSettings(tenant?.settings).bookingSettings.advanceBookingDays;
   const today = localToday(now);
   const horizon = addDays(today, advanceBookingDays);
   from = from < today ? today : from;
@@ -65,7 +71,7 @@ async function availableStarts(tx: Reader, { coachId, tenantId, from, to, now = 
       for (let start = minutes(period.startTime); start + 60 <= minutes(period.endTime); start += 30) {
         const startTime = clock(start);
         const until = localTime(date, startTime) - now.getTime();
-        if (until <= 0 || until > advanceBookingDays * 86_400_000) continue;
+        if (until <= 0 || (horizonDays === undefined && until > advanceBookingDays * 86_400_000)) continue;
         if (occupied.some(b => start < minutes(b.end) && minutes(b.start) < start + 60)) continue;
         if (teaching.some(c => c.start < `${date} ${clock(start + 60)}` && `${date} ${startTime}` < c.end)) continue;
         slots.push({ date, startTime, branchId: period.branchId, branchName: period.branchName });
@@ -89,6 +95,106 @@ async function notify(tx: DbTransaction, session: Session, type: 'pt_booked' | '
   ]);
 }
 
+export async function notifyPtGroup(tx: DbTransaction, sessions: Session[],
+  type: 'pt_booked' | 'pt_cancelled' | 'pt_schedule_changed', to: { member: boolean; coach: boolean }, reason?: string): Promise<void> {
+  if (!sessions.length) return;
+  const sorted = [...sessions].sort((a, b) => a.sessionDate.localeCompare(b.sessionDate) || a.startTime.localeCompare(b.startTime));
+  const groupBy = (keyOf: (s: Session) => string) => {
+    const map = new Map<string, Session[]>();
+    for (const s of sorted) {
+      const k = keyOf(s);
+      const list = map.get(k);
+      if (list) list.push(s);
+      else map.set(k, [s]);
+    }
+    return [...map.values()];
+  };
+  const sameSlotOf = (group: Session[]) => {
+    const first = group[0]!;
+    const dow = new Date(first.sessionDate).getUTCDay();
+    const at = first.startTime.slice(0, 5);
+    return group.every(s => new Date(s.sessionDate).getUTCDay() === dow && s.startTime.slice(0, 5) === at)
+      ? `每週${WEEKDAY_NAMES[dow]} ${at}` : null;
+  };
+  const rangeOf = (group: Session[]) => `${shortDate(group[0]!.sessionDate)} 至 ${shortDate(group[group.length - 1]!.sessionDate)}`;
+
+  if (to.member) {
+    for (const group of groupBy(s => s.memberId)) {
+      const first = group[0]!;
+      if (group.length === 1) {
+        const at = first.startTime.slice(0, 5);
+        if (type === 'pt_booked') {
+          const prefix = first.bookedBy === 'COACH' ? '教練已為您安排' : '已預約';
+          await notify(tx, first, type, '教練課預約成立', `${prefix} ${first.sessionDate} ${at} 的教練課。`, true, false);
+        } else if (type === 'pt_cancelled') {
+          await notify(tx, first, type, '教練課已取消', `${first.sessionDate} ${at} 的教練課已取消。${reason ?? ''}`, true, false);
+        } else {
+          await notify(tx, first, type, '教練課時段異動',
+            `教練已調整 ${first.sessionDate} 的可約時間，您 ${at} 的教練課仍保留；如需更改請聯絡教練或取消預約。`, true, false);
+        }
+        continue;
+      }
+      const slot = sameSlotOf(group);
+      const range = rangeOf(group);
+      if (type === 'pt_booked') {
+        const msg = slot
+          ? `教練已為您安排${slot} 的教練課，共 ${group.length} 堂（${range}）。`
+          : `教練已為您安排共 ${group.length} 堂教練課（${range}）。`;
+        await notify(tx, first, type, '教練課預約成立', msg, true, false);
+      } else if (type === 'pt_cancelled') {
+        const msg = slot
+          ? `${slot} 的教練課已取消，共 ${group.length} 堂（${range}）。${reason ?? ''}`
+          : `共 ${group.length} 堂教練課已取消（${range}）。${reason ?? ''}`;
+        await notify(tx, first, type, '教練課已取消', msg, true, false);
+      } else {
+        await notify(tx, first, type, '教練課時段異動',
+          `教練已調整可約時間，您有 ${group.length} 堂教練課仍保留（${range}）。`, true, false);
+      }
+    }
+  }
+
+  if (to.coach) {
+    const memberIds = [...new Set(sorted.map(s => s.memberId))];
+    const memberRows = memberIds.length
+      ? await tx.select({ id: members.id, fullName: members.fullName }).from(members).where(inArray(members.id, memberIds))
+      : [];
+    const nameOf = new Map(memberRows.map(m => [m.id, m.fullName]));
+    for (const group of groupBy(s => s.coachId)) {
+      const first = group[0]!;
+      if (group.length === 1) {
+        const at = first.startTime.slice(0, 5);
+        if (type === 'pt_booked') {
+          await notify(tx, first, type, '教練課預約成立', `已預約 ${first.sessionDate} ${at} 的教練課。`, false, true);
+        } else if (type === 'pt_cancelled') {
+          await notify(tx, first, type, '教練課已取消', `${first.sessionDate} ${at} 的教練課已取消。${reason ?? ''}`, false, true);
+        } else {
+          await notify(tx, first, type, '教練課時段異動', `${first.sessionDate} ${at} 的教練課仍保留，如不上課請取消預約。`, false, true);
+        }
+        continue;
+      }
+      const slot = sameSlotOf(group);
+      const range = rangeOf(group);
+      const singleMember = new Set(group.map(s => s.memberId)).size === 1 ? nameOf.get(first.memberId) : undefined;
+      if (type === 'pt_booked') {
+        const prefix = singleMember ? `${singleMember} ` : '';
+        const msg = slot
+          ? `${prefix}已預約${slot} 的教練課，共 ${group.length} 堂（${range}）。`
+          : `${prefix}已預約共 ${group.length} 堂教練課（${range}）。`;
+        await notify(tx, first, type, '教練課預約成立', msg, false, true);
+      } else if (type === 'pt_cancelled') {
+        const prefix = singleMember ? `${singleMember} ` : '';
+        const msg = slot
+          ? `${prefix}${slot} 的教練課已取消，共 ${group.length} 堂（${range}）。${reason ?? ''}`
+          : `${prefix}共 ${group.length} 堂教練課已取消（${range}）。${reason ?? ''}`;
+        await notify(tx, first, type, '教練課已取消', msg, false, true);
+      } else {
+        await notify(tx, first, type, '教練課時段異動',
+          `您有 ${group.length} 堂教練課仍保留（${range}），如不上課請取消預約。`, false, true);
+      }
+    }
+  }
+}
+
 // Bookings outside changed hours are kept; both sides are told so the coach can cancel deliberately.
 export async function notifyPtScheduleChanged(tx: DbTransaction, sessions: Session[]) {
   for (const s of sessions) {
@@ -107,7 +213,7 @@ export function slotRevision(coachId: string, slot: { date: string; startTime: s
 }
 
 export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId: string; sessionDate: string; startTime: string;
-  branchId?: string; slotRevision?: string; contractId?: string; bookedBy: 'MEMBER' | 'COACH'; now?: Date }) {
+  branchId?: string; slotRevision?: string; contractId?: string; bookedBy: 'MEMBER' | 'COACH'; now?: Date; notify?: boolean }) {
   const { tenantId, coachId, memberId, sessionDate, startTime, bookedBy } = input;
   await lockMemberBookings(tx, memberId);
   // Availability edits take the same employee lock; adjacent half-hour starts can overlap.
@@ -128,7 +234,10 @@ export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId
   const [member] = await tx.select({ id: members.id }).from(members)
     .where(and(eq(members.id, memberId), eq(members.tenantId, tenantId), eq(members.status, 'ACTIVE'))).for('share');
   if (!member) return failure(400, 'MEMBER_INACTIVE', '會員不存在或狀態無效');
-  const starts = await availableStarts(tx, { tenantId, coachId, from: sessionDate, to: sessionDate, now: input.now }, true);
+  const starts = await availableStarts(tx, {
+    tenantId, coachId, from: sessionDate, to: sessionDate, now: input.now,
+    horizonDays: bookedBy === 'COACH' ? COACH_PT_HORIZON_DAYS : undefined,
+  }, true);
   const slot = starts.find(s => s.startTime === startTime);
   if (!slot) return failure(400, 'SLOT_UNAVAILABLE', '該時段無法預約');
   const branchId = input.branchId ?? slot.branchId;
@@ -159,11 +268,91 @@ export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId
     if ((candidate.remaining ?? 0) <= await reservedClassCounts(tx, candidate.id)) continue;
     const [session] = await tx.insert(ptSessions).values({ tenantId, coachId, memberId, sessionDate, startTime, endTime,
       contractId: candidate.id, branchId, bookedBy }).returning();
-    const message = bookedBy === 'COACH' ? '教練已為您安排' : '已預約';
-    await notify(tx, session!, 'pt_booked', '教練課預約成立', `${message} ${sessionDate} ${startTime} 的教練課。`, true, bookedBy === 'MEMBER');
+    if (input.notify !== false) {
+      const message = bookedBy === 'COACH' ? '教練已為您安排' : '已預約';
+      await notify(tx, session!, 'pt_booked', '教練課預約成立', `${message} ${sessionDate} ${startTime} 的教練課。`, true, bookedBy === 'MEMBER');
+    }
     return { ok: true as const, session: session! };
   }
   return failure(400, 'NO_CREDITS', '剩餘堂數不足');
+}
+
+const RECURRING_FATAL_CODES = new Set(['NOT_FOUND', 'MEMBER_INACTIVE', 'INVALID_COACH', 'INVALID_BRANCH']);
+const RECURRING_SKIP_TEXT: Record<string, string> = {
+  SLOT_UNAVAILABLE: '教練當天不開放',
+  SLOT_TAKEN: '該時段已有課',
+  ALREADY_BOOKED: '已經排好了',
+  MEMBER_OVERLAP: '學員在此時段已有課',
+  NO_VALID_CONTRACT: '當天沒有有效合約',
+  NO_CREDITS: '剩餘堂數不足',
+};
+
+export async function bookRecurringPt(tx: DbTransaction, input: {
+  tenantId: string; coachId: string; memberId: string; startTime: string; dates: string[];
+  branchId?: string; contractId?: string; now?: Date;
+}): Promise<{ ok: true; created: Session[]; skipped: PtSkip[] } | ReturnType<typeof failure>> {
+  const { tenantId, coachId, memberId, startTime, branchId, contractId, now } = input;
+  await lockMemberBookings(tx, memberId);
+  await lockCoach(tx, coachId);
+  const memberContracts = await tx.select({ id: contracts.id }).from(contracts)
+    .innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId))
+    .where(and(
+      eq(contracts.tenantId, tenantId),
+      eq(contracts.memberId, memberId),
+      eq(contracts.status, 'ACTIVE'),
+      eq(membershipPlans.planType, 'COUNT_BASED'),
+      contractId ? eq(contracts.id, contractId) : undefined,
+    ));
+  await lockBookingContracts(tx, memberContracts.map(c => c.id));
+
+  // Validate fatal preconditions up front so they abort even if dates already have bookings.
+  const [coach] = await tx.select({ title: jobTitles.code }).from(employees)
+    .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId)).where(and(eq(employees.id, coachId),
+      eq(employees.tenantId, tenantId), eq(employees.status, 'ACTIVE')));
+  if (!coach || !isCoachJobTitle(coach.title)) return failure(400, 'INVALID_COACH', '教練不存在或未在職');
+  if (branchId && !(await teachableBranches(tx, tenantId, coachId)).some(b => b.id === branchId)) {
+    return failure(400, 'INVALID_BRANCH', '教練目前不可在此分店授課');
+  }
+  const [assignment] = await tx.select({ id: coachMemberAssignments.id }).from(coachMemberAssignments).where(and(
+    eq(coachMemberAssignments.tenantId, tenantId), eq(coachMemberAssignments.memberId, memberId),
+    eq(coachMemberAssignments.coachId, coachId), isNull(coachMemberAssignments.unassignedAt))).for('share');
+  if (!assignment) return failure(404, 'NOT_FOUND', '找不到指派的學員');
+  const [member] = await tx.select({ id: members.id }).from(members)
+    .where(and(eq(members.id, memberId), eq(members.tenantId, tenantId), eq(members.status, 'ACTIVE'))).for('share');
+  if (!member) return failure(400, 'MEMBER_INACTIVE', '會員不存在或狀態無效');
+
+  const sortedDates = [...input.dates].sort();
+  const created: Session[] = [];
+  const skipped: PtSkip[] = [];
+  for (const date of sortedDates) {
+    const [existing] = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(
+      eq(ptSessions.tenantId, tenantId),
+      eq(ptSessions.coachId, coachId),
+      eq(ptSessions.memberId, memberId),
+      eq(ptSessions.sessionDate, date),
+      eq(ptSessions.startTime, startTime),
+      ne(ptSessions.status, 'CANCELLED'),
+    )).limit(1);
+    if (existing) {
+      skipped.push({ date, code: 'ALREADY_BOOKED', error: RECURRING_SKIP_TEXT.ALREADY_BOOKED! });
+      continue;
+    }
+    const result = await bookPtSession(tx, {
+      tenantId, coachId, memberId, sessionDate: date, startTime, branchId, contractId,
+      bookedBy: 'COACH', now, notify: false,
+    });
+    if (result.ok) {
+      created.push(result.session);
+    } else if (RECURRING_FATAL_CODES.has(result.code)) {
+      return result;
+    } else {
+      skipped.push({ date, code: result.code, error: RECURRING_SKIP_TEXT[result.code] ?? result.error });
+    }
+  }
+  if (created.length) {
+    await notifyPtGroup(tx, created, 'pt_booked', { member: true, coach: false });
+  }
+  return { ok: true as const, created, skipped };
 }
 
 export async function lockedSession(tx: DbTransaction, id: string) {
@@ -173,7 +362,7 @@ export async function lockedSession(tx: DbTransaction, id: string) {
 }
 
 export async function cancelPtSession(tx: DbTransaction, sessionId: string, input: {
-  by: 'MEMBER' | 'COACH' | 'STAFF' | 'SYSTEM'; actorId?: string; reason?: string; enforceDeadline: boolean; now?: Date }) {
+  by: 'MEMBER' | 'COACH' | 'STAFF' | 'SYSTEM'; actorId?: string; reason?: string; enforceDeadline: boolean; now?: Date; notify?: boolean }) {
   const row = await lockedSession(tx, sessionId);
   if (!row || (input.by === 'MEMBER' && row.session.memberId !== input.actorId)
       || (input.by === 'COACH' && row.session.coachId !== input.actorId)) return missingSession();
@@ -185,8 +374,10 @@ export async function cancelPtSession(tx: DbTransaction, sessionId: string, inpu
     return failure(400, 'CANCEL_DEADLINE', '已超過可取消的時間');
   const [cancelled] = await tx.update(ptSessions).set({ status: 'CANCELLED', cancelledAt: now, cancelledByType: input.by,
     cancelReason: input.reason, updatedAt: now }).where(eq(ptSessions.id, sessionId)).returning();
-  await notify(tx, session, 'pt_cancelled', '教練課已取消',
-    `${session.sessionDate} ${session.startTime.slice(0, 5)} 的教練課已取消。${input.reason ?? ''}`, input.by !== 'MEMBER', input.by !== 'COACH');
+  if (input.notify !== false) {
+    await notify(tx, session, 'pt_cancelled', '教練課已取消',
+      `${session.sessionDate} ${session.startTime.slice(0, 5)} 的教練課已取消。${input.reason ?? ''}`, input.by !== 'MEMBER', input.by !== 'COACH');
+  }
   return { ok: true as const, session: cancelled! };
 }
 

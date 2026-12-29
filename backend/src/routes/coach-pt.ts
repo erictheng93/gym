@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { and, eq, gte, lte } from 'drizzle-orm';
 import { db, branches, coachAvailability, coachTimeOff, members, ptSessions } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables } from '../middleware/index.js';
-import { bookPtSession, cancelPtSession, markPtAttendance, notifyPtScheduleChanged, openSlots, weeklyHours } from '../services/personal-training.js';
+import {
+  bookPtSession, bookRecurringPt, cancelPtSession, COACH_PT_HORIZON_DAYS,
+  markPtAttendance, notifyPtScheduleChanged, openSlots, weeklyHours,
+} from '../services/personal-training.js';
+import { runPreviewable } from '../services/preview.js';
 import { lockCoach, teachableBranches } from '../services/branch-memberships.js';
 import { CHECKIN_QR_TTL_SECONDS, signPtQrToken } from '../services/checkin-qr.js';
 import { zValidator } from '../utils/member-validator.js';
@@ -95,7 +99,9 @@ app.delete('/time-off/:date', zValidator('param', dateBody), async c => {
 
 app.get('/slots', zValidator('query', dateRange.refine(q => q.to <= addDays(q.from, 13), '一次最多查詢 14 天')), async c => {
   const coach = c.get('coach')!;
-  const data = await db.transaction(tx => openSlots(tx, { tenantId: coach.tenantId, coachId: coach.id, ...c.req.valid('query') }));
+  const data = await db.transaction(tx => openSlots(tx, {
+    tenantId: coach.tenantId, coachId: coach.id, ...c.req.valid('query'), horizonDays: COACH_PT_HORIZON_DAYS,
+  }));
   return c.json({ success: true, data });
 });
 
@@ -111,6 +117,40 @@ app.get('/sessions', zValidator('query', z.object({ from: z.iso.date().optional(
       eq(ptSessions.coachId, coach.id), gte(ptSessions.sessionDate, from), lte(ptSessions.sessionDate, to)))
     .orderBy(ptSessions.sessionDate, ptSessions.startTime);
   return c.json({ success: true, data });
+});
+
+const recurringBody = z.object({
+  branchId,
+  memberId: z.uuid(),
+  startTime: time,
+  dates: z.array(z.iso.date()).min(2, '一次請選擇 2 到 24 個日期').max(24, '一次請選擇 2 到 24 個日期'),
+  contractId: z.uuid().optional(),
+  preview: z.boolean().default(false),
+}).refine(d => new Set(d.dates).size === d.dates.length, '日期不可重複')
+  .refine(d => new Set(d.dates.map(day => new Date(day).getUTCDay())).size === 1, '所有日期須為同一星期幾');
+
+app.post('/sessions/recurring', zValidator('json', recurringBody), async c => {
+  const coach = c.get('coach')!;
+  const input = c.req.valid('json');
+  const today = localToday();
+  const maxDate = addDays(today, COACH_PT_HORIZON_DAYS);
+  if (input.dates.some(d => d < today || d > maxDate)) {
+    return c.json({ success: false, code: 'INVALID_DATE', error: `日期須介於今天至 ${COACH_PT_HORIZON_DAYS} 天內` }, 400);
+  }
+  const result = await runPreviewable(input.preview, tx => bookRecurringPt(tx, {
+    tenantId: coach.tenantId, coachId: coach.id, memberId: input.memberId,
+    startTime: input.startTime, dates: input.dates, branchId: input.branchId, contractId: input.contractId,
+  }));
+  if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
+  const data = {
+    created: result.created.map(s => ({ id: s.id, date: s.sessionDate })),
+    skipped: result.skipped,
+  };
+  if (input.preview) return c.json({ success: true, data }, 200);
+  if (!data.created.length) {
+    return c.json({ success: false, code: 'ALL_SKIPPED', error: '沒有可預約的日期', data }, 409);
+  }
+  return c.json({ success: true, data }, 201);
 });
 
 app.post('/sessions', zValidator('json', z.object({ branchId, memberId: z.uuid(), sessionDate: z.iso.date(), startTime: time, contractId: z.uuid().optional() })), async c => {

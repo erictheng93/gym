@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { decryptField, encryptField } from '../services/personal-data.js';
+import { reservedClassCountsQuery } from '../services/booking-reservations.js';
 import { normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
 import { createNoteSchema, updateNoteSchema, type studentRoleSchema } from '../api-contracts/coach-students.js';
 import { Hono } from 'hono';
@@ -119,6 +120,7 @@ const STUDENT_DETAIL_CONTRACT_SELECT = {
   startDate: contracts.startDate,
   endDate: contracts.endDate,
   remainingCounts: contracts.remainingCounts,
+  reservedCounts: sql<number>`(${reservedClassCountsQuery(db, contracts.id)})`.mapWith(Number),
   planName: membershipPlans.name,
   planType: membershipPlans.planType,
 };
@@ -436,6 +438,7 @@ app.get('/:id', async (c) => {
         start_date: c.startDate,
         end_date: c.endDate,
         remaining_counts: c.remainingCounts,
+        reserved_counts: c.reservedCounts,
         plan_name: c.planName,
         plan_type: c.planType,
       })),
