@@ -163,7 +163,7 @@ const handleSubmit = async () => {
 
           <FormSelect
             v-model="form.branch_id"
-            label="所屬分店"
+            label="主店"
             :options="branchOptions"
             placeholder="請選擇分店"
           />

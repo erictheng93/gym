@@ -1,3 +1,4 @@
+import { useBranchRequest, type BranchMemberships } from '~/composables/useOtherBranches'
 import { MESSAGES } from '~/constants'
 import { useErrorHandler } from '~/composables/core/useErrorHandler'
 import { useApi, CACHE_KEYS } from '~/composables/core/useApi'
@@ -88,6 +89,7 @@ const inFlightMembersMap = new Map<string, { promise: Promise<void>, owner: { se
 const inFlightMemberDetailMap = new Map<string, Promise<ApiMember | null>>()
 
 export const useMembers = () => {
+  const requestBranches = useBranchRequest<BranchMemberships>('members')
   const { handleError } = useErrorHandler()
   const { invalidateCache } = useApi()
   const { apiFetch } = useFetch()
@@ -310,6 +312,8 @@ export const useMembers = () => {
     getMember,
     createMember,
     updateMember,
+    getMemberBranches: (id: string) => requestBranches(id),
+    updateMemberBranches: (id: string, branchIds: string[]) => requestBranches(id, { branchIds }),
     updateMembersStatus,
     deleteMember,
     fetchMemberCoaches,

@@ -22,6 +22,7 @@ vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'staff' }) }))
 
 const membersApi = {
   getMember: vi.fn(),
+  getMemberBranches: vi.fn().mockResolvedValue({ branches: [] }),
   deleteMember: vi.fn(),
   fetchMemberCoaches: vi.fn(),
   assignCoach: vi.fn(),
@@ -49,6 +50,15 @@ describe('members/[memberId]/index.vue coach card', () => {
     membersApi.assignCoach.mockResolvedValue(true)
     membersApi.unassignCoach.mockResolvedValue(true)
     mockFetchAllEmployees.mockResolvedValue([{ id: COACH_A, fullName: '林教練' }, { id: COACH_B, fullName: '陳教練' }])
+  })
+
+  it('shows memberships to staff who can view the member', async () => {
+    membersApi.getMemberBranches.mockResolvedValueOnce({ mainBranch: { name: '甲店' }, branches: [{ name: '乙店' }] })
+    const page = await mountPage()
+    expect(membersApi.getMemberBranches).toHaveBeenCalledWith(MEMBER_ID)
+    expect(page.text()).toContain('主店甲店')
+    expect(page.text()).toContain('其他分店乙店')
+    expect((await mountPage()).text()).not.toContain('其他分店')
   })
 
   it('lists the active coaches with their role', async () => {
