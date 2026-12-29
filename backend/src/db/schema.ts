@@ -932,6 +932,7 @@ export const files = pgTable('files', {
 }, (table) => [
   index('idx_files_tenant').on(table.tenantId),
   index('idx_files_folder').on(table.folder),
+  check('files_local_content_encrypted', sql`${table.localContent} LIKE 'v1.%'`),
 ]);
 
 // =============================================================================

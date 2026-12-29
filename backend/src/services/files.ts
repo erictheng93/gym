@@ -3,6 +3,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { db, files } from '../db/index.js';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
+import { decryptField, encryptField } from './personal-data.js';
 
 const FILE_ID_RETURNING = {
   id: files.id,
@@ -13,6 +14,7 @@ const FILE_STORAGE_KEY_SELECT = {
 } as const;
 
 const FILE_CONTENT_SELECT = {
+  id: files.id,
   storageKey: files.storageKey,
   mimeType: files.mimeType,
   localContent: files.localContent,
@@ -71,13 +73,15 @@ class FileService {
         ContentType: file.type,
       }), { abortSignal: AbortSignal.timeout(30_000) });
 
+      const id = randomUUID();
       const [newFile] = await db.transaction(async tx => tx.insert(files).values({
+        id,
         filename: `${randomUUID()}.${ext}`,
         originalFilename: file.name,
         mimeType: file.type,
         size: file.size,
         storageKey: local ? 'db:' + key : key,
-        localContent: local ? Buffer.from(file.data).toString('base64') : null,
+        localContent: local ? encryptField(`files.local_content:${id}`, Buffer.from(file.data).toString('base64')) : null,
         folder: options.folder,
         tenantId: options.tenantId,
         branchId: options.branchId,
@@ -167,7 +171,12 @@ class FileService {
     }
 
     try {
-      if (file.localContent != null) return { data: Buffer.from(file.localContent, 'base64'), mimeType: file.mimeType };
+      if (file.localContent != null) {
+        return {
+          data: Buffer.from(decryptField(`files.local_content:${file.id}`, file.localContent), 'base64'),
+          mimeType: file.mimeType,
+        };
+      }
       if (!this.s3) return null;
       const object = await this.s3.send(new GetObjectCommand({
         Bucket: this.bucket,

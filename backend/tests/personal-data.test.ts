@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { classRecords, coachNotes, db, members } from '../src/db/index.js';
+import { classRecords, coachNotes, db, files, members } from '../src/db/index.js';
 import { assertPersonalDataKey, decryptField, encryptField } from '../src/services/personal-data.js';
 import {
   cleanupCoachTestFixtures, createCoachTestFixtures, TEST_BOOKING_ID, TEST_BRANCH_ID,
@@ -19,6 +19,7 @@ afterEach(async () => {
   vi.resetModules();
   await db.delete(coachNotes).where(eq(coachNotes.memberId, TEST_MEMBER_ID));
   await db.delete(classRecords).where(eq(classRecords.bookingId, TEST_BOOKING_ID));
+  await db.delete(files).where(eq(files.tenantId, TEST_TENANT_ID));
   await db.delete(members).where(inArray(members.id, ids));
 });
 
@@ -91,6 +92,24 @@ it('rejects plaintext in each protected coaching column', async () => {
   await expect(db.insert(classRecords).values({ ...record, coachNotes: 'plaintext' })).rejects.toMatchObject({
     cause: { constraint_name: 'class_records_coach_notes_encrypted' },
   });
+});
+
+it('rejects plaintext base64 in files.local_content and validates PNG rows on startup', async () => {
+  await expect(db.insert(files).values({
+    tenantId: TEST_TENANT_ID, filename: 'sig.png', mimeType: 'image/png',
+    storageKey: 'db:test/sig.png', localContent: 'aGVsbG8=',
+  })).rejects.toMatchObject({
+    cause: { constraint_name: 'files_local_content_encrypted' },
+  });
+  const id = randomUUID();
+  await db.insert(files).values({
+    id, tenantId: TEST_TENANT_ID, filename: 'sig.png', mimeType: 'image/png',
+    storageKey: 'db:test/sig.png', localContent: encryptField('files.local_content:' + id, 'aGVsbG8='),
+  });
+  await assertPersonalDataKey();
+  vi.stubEnv('PERSONAL_DATA_KEY', randomBytes(32).toString('hex'));
+  vi.resetModules();
+  await expect((await load()).assertPersonalDataKey()).rejects.toThrow('files.local_content');
 });
 
 it('detects a wrong key from notes alone when there are no member ID numbers', async () => {

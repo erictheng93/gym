@@ -426,7 +426,8 @@ CREATE TABLE "files" (
 	"description" text,
 	"width" integer,
 	"height" integer,
-	"metadata" jsonb DEFAULT '{}'::jsonb
+	"metadata" jsonb DEFAULT '{}'::jsonb,
+	CONSTRAINT "files_local_content_encrypted" CHECK ("files"."local_content" LIKE 'v1.%')
 );
 
 CREATE TABLE "idempotency_requests" (

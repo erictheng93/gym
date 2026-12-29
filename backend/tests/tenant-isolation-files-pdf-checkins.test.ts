@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import app from '../src/app.js';
 import { eq } from 'drizzle-orm';
-import { db, leads, members, payments } from '../src/db/index.js';
+import { db, files, leads, members, payments } from '../src/db/index.js';
 import { fileService } from '../src/services/files.js';
 import { closeBrowser, escapeHtml, isAllowedPdfRequest } from '../src/services/pdf.js';
 import {
@@ -80,6 +80,8 @@ describe('Tenant isolation: files, pdf, check-ins, member issues', () => {
       { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, folder: 'contract-signatures' });
     expect(stored).toBeTruthy();
     try {
+      const [row] = await db.select({ localContent: files.localContent }).from(files).where(eq(files.id, stored!.id));
+      expect(row?.localContent).toMatch(/^v1\./);
       expect(await fileService.getContent(stored!.id, TEST_TENANT_B_ID)).toBeNull();
       const res = await authRequest(stored!.url, { token: authToken });
       expect(res.status).toBe(200);
@@ -87,6 +89,26 @@ describe('Tenant isolation: files, pdf, check-ins, member issues', () => {
       expect(new Uint8Array(await res.arrayBuffer())).toEqual(data);
     } finally {
       await fileService.delete(stored!.id, TEST_TENANT_ID);
+    }
+  });
+
+  it('rejects ciphertext transplanted from another file row', async () => {
+    const dataA = Uint8Array.from([137, 80, 78, 71, 1, 2, 3, 4]);
+    const dataB = Uint8Array.from([137, 80, 78, 71, 5, 6, 7, 8]);
+    const fileA = await fileService.upload({ name: 'a.png', type: 'image/png', size: dataA.length, data: dataA.buffer },
+      { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, folder: 'contract-signatures' });
+    const fileB = await fileService.upload({ name: 'b.png', type: 'image/png', size: dataB.length, data: dataB.buffer },
+      { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, folder: 'contract-signatures' });
+    expect(fileA && fileB).toBeTruthy();
+    try {
+      const [rowA] = await db.select({ localContent: files.localContent }).from(files).where(eq(files.id, fileA!.id));
+      await db.update(files).set({ localContent: rowA!.localContent }).where(eq(files.id, fileB!.id));
+      expect(await fileService.getContent(fileB!.id, TEST_TENANT_ID)).toBeNull();
+      const res = await authRequest(fileB!.url, { token: authToken });
+      expect(res.status).toBe(500);
+    } finally {
+      await fileService.delete(fileA!.id, TEST_TENANT_ID);
+      await fileService.delete(fileB!.id, TEST_TENANT_ID);
     }
   });
 

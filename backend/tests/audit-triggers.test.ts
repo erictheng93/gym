@@ -147,7 +147,7 @@ it('redacts Mitake passwords on insert, rotation and delete', async () => {
 it('keeps locally stored file contents out of the audit log', async () => {
   await expect(sql.begin(async tx => {
     const id = randomUUID();
-    await tx`insert into files(id,filename,storage_key,local_content) values (${id},'sig.png','audit/sig.png','aGVsbG8=')`;
+    await tx`insert into files(id,filename,storage_key,local_content) values (${id},'sig.png','audit/sig.png',${encryptField('files.local_content:' + id, 'aGVsbG8=')})`;
     const [row] = await tx`select new_values,metadata from audit_logs where resource_id=${id} and action='create'`;
     expect(row!.new_values).not.toHaveProperty('local_content');
     expect(row!.metadata.redacted).toContain('local_content');

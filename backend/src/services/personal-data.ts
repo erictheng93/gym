@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { isNotNull } from 'drizzle-orm';
-import { classRecords, coachNotes, db, members } from '../db/index.js';
+import { and, eq, isNotNull } from 'drizzle-orm';
+import { classRecords, coachNotes, db, files, members } from '../db/index.js';
 
 const DEV_KEY = '0'.repeat(64);
 
@@ -47,14 +47,15 @@ export function decryptField(context: string, stored: string): string {
 }
 
 export async function assertPersonalDataKey(): Promise<void> {
-  for (const [field, table, column] of [
-    ['members.id_number', members, members.idNumber],
-    ['coach_notes.content', coachNotes, coachNotes.content],
-    ['class_records.member_condition', classRecords, classRecords.memberCondition],
-    ['class_records.coach_notes', classRecords, classRecords.coachNotes],
+  for (const [field, table, column, extra] of [
+    ['members.id_number', members, members.idNumber, undefined],
+    ['coach_notes.content', coachNotes, coachNotes.content, undefined],
+    ['class_records.member_condition', classRecords, classRecords.memberCondition, undefined],
+    ['class_records.coach_notes', classRecords, classRecords.coachNotes, undefined],
+    ['files.local_content', files, files.localContent, eq(files.mimeType, 'image/png')],
   ] as const) {
     const sample = await db.select({ id: table.id, stored: column }).from(table)
-      .where(isNotNull(column)).limit(5);
+      .where(extra ? and(isNotNull(column), extra) : isNotNull(column)).limit(5);
     // A damaged row is tolerable only if another value in the same column authenticates.
     if (sample.length && !sample.some(row => {
       try {
