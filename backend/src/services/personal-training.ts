@@ -197,12 +197,7 @@ export async function notifyPtGroup(tx: DbTransaction, sessions: Session[],
 
 // Bookings outside changed hours are kept; both sides are told so the coach can cancel deliberately.
 export async function notifyPtScheduleChanged(tx: DbTransaction, sessions: Session[]) {
-  for (const s of sessions) {
-    const at = s.startTime.slice(0, 5);
-    await notify(tx, s, 'pt_schedule_changed', '教練課時段異動',
-      `教練已調整 ${s.sessionDate} 的可約時間，您 ${at} 的教練課仍保留；如需更改請聯絡教練或取消預約。`, true, false);
-    await notify(tx, s, 'pt_schedule_changed', '教練課時段異動', `${s.sessionDate} ${at} 的教練課仍保留，如不上課請取消預約。`, false, true);
-  }
+  await notifyPtGroup(tx, sessions, 'pt_schedule_changed', { member: true, coach: true });
   return sessions.length;
 }
 

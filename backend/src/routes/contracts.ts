@@ -19,9 +19,10 @@ import { recalculateContractPayment, refundAmountError, releaseDraftCoupon, toCe
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { runIdempotent } from '../services/idempotency.js';
-import { cancelBooking, prepareContractBookings, cancelContractBookings } from '../services/booking.js';
+import { cancelBooking, prepareContractBookings, cancelContractBookings, cancelPausedPt } from '../services/booking.js';
 import { lockMemberBookings } from '../services/booking-reservations.js';
-import { cancelPtSession } from '../services/personal-training.js';
+import { cancelPtSession, notifyPtGroup } from '../services/personal-training.js';
+import { runPreviewable } from '../services/preview.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -143,6 +144,7 @@ const CONTRACT_STATUS_CHECK_SELECT = {
 const CONTRACT_PAUSE_CHECK_SELECT = {
   id: contracts.id,
   branchId: contracts.branchId,
+  memberId: contracts.memberId,
   status: contracts.status,
   endDate: contracts.endDate,
 };
@@ -157,6 +159,7 @@ const pauseContractSchema = z.object({
   startDate: z.iso.date(),
   endDate: z.iso.date(),
   reason: z.string().optional(),
+  preview: z.boolean().default(false),
 }).refine((d) => d.endDate > d.startDate, {
   message: '暫停結束日必須晚於開始日',
   path: ['endDate'],
@@ -619,7 +622,8 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
 
   // One transaction, and only an ACTIVE contract moves: a concurrent second pause
   // finds no row and can't extend endDate twice or leave an orphan log.
-  const outcome = await db.transaction(async (tx) => {
+  const outcome = await runPreviewable(data.preview, async (tx) => {
+    await prepareContractBookings(tx, { tenantId, memberId: contract.memberId, contractId: id });
     // Resume takes the same row lock, so its log cannot land between this check and the update.
     const [current] = await tx.select({ startDate: contracts.startDate }).from(contracts)
       .where(eq(contracts.id, id)).for('no key update');
@@ -654,7 +658,9 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
       tenantId,
     });
 
-    return updated;
+    const cancelledPtDates = await cancelPausedPt(tx, { tenantId, memberId: contract.memberId, contractId: id, before: data.endDate });
+
+    return { ...updated, cancelledPtDates };
   });
 
   if (!outcome) {
@@ -1043,11 +1049,14 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', waiveCancellationDeadline: true });
       if (!cancelled.ok) throw new Error(`Transfer could not cancel booking ${booking.id}: ${cancelled.error}`);
     }
-    // Notifies both the member and the coach.
+    // Notifies both the member and the coach once.
+    const cancelledPt = [];
     for (const pt of ptBooked) {
-      const cancelled = await cancelPtSession(tx, pt.id, { by: 'STAFF', reason: '合約已轉讓', enforceDeadline: false });
+      const cancelled = await cancelPtSession(tx, pt.id, { by: 'STAFF', reason: '合約已轉讓', enforceDeadline: false, notify: false });
       if (!cancelled.ok) throw new Error(`Transfer could not cancel PT session ${pt.id}: ${cancelled.error}`);
+      cancelledPt.push(cancelled.session);
     }
+    await notifyPtGroup(tx, cancelledPt, 'pt_cancelled', { member: true, coach: true }, '合約已轉讓');
     // Includes sessions about to start: the member must not turn up for a booking that is gone.
     if (open.length) {
       await tx.insert(notifications).values(open.map(booking => ({

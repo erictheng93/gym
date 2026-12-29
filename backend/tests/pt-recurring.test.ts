@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   auditLogs, bookings, branches, classSessions, coachAvailability, coachMemberAssignments,
-  coachTimeOff, contracts, employees, members, notifications, ptSessions, tenants, users,
+  coachTimeOff, contractLogs, contracts, employees, members, membershipPlans, notifications, ptSessions, tenants, users,
 } from '../src/db/index.js';
 import { db } from '../src/db/index.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
@@ -37,6 +37,7 @@ const SECOND_COACH_USER_ID = '00000000-0000-4000-8000-0000000000d6';
 
 describe('Task 1: recurring PT booking', () => {
   beforeEach(async () => {
+    await db.delete(contractLogs).where(eq(contractLogs.tenantId, TEST_TENANT_ID));
     await createCoachTestFixtures();
     token ??= await getCoachToken();
     await db.update(tenants).set({
@@ -491,6 +492,7 @@ describe('Task 2: cancel following PT sessions', () => {
   let staffApi: ReturnType<typeof createAuthClient>;
 
   beforeEach(async () => {
+    await db.delete(contractLogs).where(eq(contractLogs.tenantId, TEST_TENANT_ID));
     await createCoachTestFixtures();
     token ??= await getCoachToken();
     staffApi = createAuthClient(await getAuthToken());
@@ -726,5 +728,206 @@ describe('Task 2: cancel following PT sessions', () => {
 
     const later = await db.select().from(ptSessions).where(inArray(ptSessions.id, [rows[1]!.id, rows[2]!.id]));
     expect(later.every(s => s.status === 'BOOKED')).toBe(true);
+  });
+});
+
+const MEMBER_2_ID = '00000000-0000-4000-8000-0000000000d7';
+const MEMBER_3_ID = '00000000-0000-4000-8000-0000000000d8';
+
+describe('Task 3: notice consolidation and contract pause', () => {
+  let staffApi: ReturnType<typeof createAuthClient>;
+
+  beforeEach(async () => {
+    await db.delete(contractLogs).where(eq(contractLogs.tenantId, TEST_TENANT_ID));
+    await createCoachTestFixtures();
+    token ??= await getCoachToken();
+    staffApi = createAuthClient(await getAuthToken());
+    await db.update(membershipPlans).set({ allowPause: true, allowTransfer: true }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
+    await db.update(contracts).set({
+      planId: TEST_COUNT_PLAN_ID, remainingCounts: 20,
+      startDate: addDays(today, -30), endDate: addDays(today, 200), originalEndDate: addDays(today, 200),
+      status: 'ACTIVE',
+    }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    await db.delete(coachAvailability).where(eq(coachAvailability.tenantId, TEST_TENANT_ID));
+    await db.update(bookings).set({ contractId: null }).where(eq(bookings.contractId, TEST_CONTRACT_ID));
+    await db.insert(coachAvailability).values({
+      tenantId: TEST_TENANT_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      dayOfWeek: dow, startTime: '09:00', endTime: '21:00',
+    });
+  });
+
+  afterEach(async () => {
+    await db.delete(notifications).where(eq(notifications.tenantId, TEST_TENANT_ID));
+    await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
+    await db.delete(contractLogs).where(eq(contractLogs.tenantId, TEST_TENANT_ID));
+    await db.delete(contracts).where(eq(contracts.id, SECOND_CONTRACT_ID));
+    await db.delete(contracts).where(eq(contracts.memberId, MEMBER_2_ID));
+    await db.delete(members).where(inArray(members.id, [MEMBER_2_ID, MEMBER_3_ID]));
+    await cleanupCoachTestFixtures();
+  });
+
+  it('sends one schedule-change notice per member and one for the coach across 25 sessions of 3 members', async () => {
+    await db.insert(members).values([
+      { id: MEMBER_2_ID, fullName: 'M2', phone: '0911000012', memberCode: 'M002', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, status: 'ACTIVE', joinDate: today },
+      { id: MEMBER_3_ID, fullName: 'M3', phone: '0911000013', memberCode: 'M003', branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, status: 'ACTIVE', joinDate: today },
+    ]);
+    const dates = weeks(9);
+    const values = [
+      ...dates.slice(0, 9).map(d => ({ memberId: TEST_MEMBER_ID, sessionDate: d, startTime: '10:00', endTime: '11:00' })),
+      ...dates.slice(0, 8).map(d => ({ memberId: MEMBER_2_ID, sessionDate: d, startTime: '11:00', endTime: '12:00' })),
+      ...dates.slice(0, 8).map(d => ({ memberId: MEMBER_3_ID, sessionDate: d, startTime: '12:00', endTime: '13:00' })),
+    ].map(v => ({
+      ...v, tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      contractId: TEST_CONTRACT_ID, status: 'BOOKED' as const, bookedBy: 'COACH' as const,
+    }));
+    await db.insert(ptSessions).values(values);
+
+    const res = await coachApi('/pt/availability', 'PUT', { weekly: [] });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.affectedSessions).toBe(25);
+
+    const stillBooked = await db.select().from(ptSessions).where(and(eq(ptSessions.tenantId, TEST_TENANT_ID), eq(ptSessions.status, 'BOOKED')));
+    expect(stillBooked).toHaveLength(25);
+
+    const notices = await db.select().from(notifications).where(and(
+      eq(notifications.tenantId, TEST_TENANT_ID),
+      eq(notifications.notificationType, 'pt_schedule_changed'),
+    ));
+    expect(notices.filter(n => n.targetMemberId === TEST_MEMBER_ID)).toHaveLength(1);
+    expect(notices.filter(n => n.targetMemberId === MEMBER_2_ID)).toHaveLength(1);
+    expect(notices.filter(n => n.targetMemberId === MEMBER_3_ID)).toHaveLength(1);
+    expect(notices.filter(n => n.targetEmployeeId === TEST_COACH_EMPLOYEE_ID)).toHaveLength(1);
+  });
+
+  it('sends one notice per recipient when a contract with 6 PT sessions is cancelled or transferred', async () => {
+    const dates = weeks(6);
+    const seed6 = () => db.insert(ptSessions).values(dates.map(sessionDate => ({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID, sessionDate,
+      startTime: '19:00', endTime: '20:00', status: 'BOOKED' as const, bookedBy: 'COACH' as const,
+    })));
+
+    await seed6();
+    const cancelRes = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/cancel`, { reason: '終止測試' });
+    expect(cancelRes.status).toBe(200);
+    const cancelNotices = await db.select().from(notifications).where(and(
+      eq(notifications.tenantId, TEST_TENANT_ID), eq(notifications.notificationType, 'pt_cancelled'),
+    ));
+    expect(cancelNotices.filter(n => n.targetMemberId === TEST_MEMBER_ID)).toHaveLength(1);
+    expect(cancelNotices.filter(n => n.targetEmployeeId === TEST_COACH_EMPLOYEE_ID)).toHaveLength(1);
+
+    // Transfer with 6 sessions
+    await db.delete(notifications).where(eq(notifications.tenantId, TEST_TENANT_ID));
+    await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
+    await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    await db.insert(members).values({
+      id: MEMBER_2_ID, fullName: 'Recipient', phone: '0911000099', memberCode: 'REC01',
+      branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID, status: 'EXPIRED', joinDate: today,
+    });
+    await seed6();
+    const transferRes = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/transfer`, { toMemberId: MEMBER_2_ID });
+    expect(transferRes.status).toBe(201);
+    const transferNotices = await db.select().from(notifications).where(and(
+      eq(notifications.tenantId, TEST_TENANT_ID), eq(notifications.notificationType, 'pt_cancelled'),
+    ));
+    expect(transferNotices.filter(n => n.targetMemberId === TEST_MEMBER_ID)).toHaveLength(1);
+    expect(transferNotices.filter(n => n.targetEmployeeId === TEST_COACH_EMPLOYEE_ID)).toHaveLength(1);
+  });
+
+  it('cancels unstarted PT sessions before resume date on pause, keeps resume-day/later/other-contract/started sessions', async () => {
+    const pauseStart = today;
+    const pauseEnd = addDays(today, 30);
+    const inPause = [addDays(today, 2), addDays(today, 9), addDays(today, 16), addDays(today, 23)];
+    const onResume = pauseEnd;
+    const afterResume = addDays(pauseEnd, 7);
+
+    // Second contract for the same member
+    await db.insert(contracts).values({
+      id: SECOND_CONTRACT_ID, contractNo: 'PT-PAUSE-OTHER', memberId: TEST_MEMBER_ID,
+      planId: TEST_COUNT_PLAN_ID, branchId: TEST_BRANCH_ID, tenantId: TEST_TENANT_ID,
+      startDate: addDays(today, -10), endDate: addDays(today, 200), originalEndDate: addDays(today, 200),
+      status: 'ACTIVE', remainingCounts: 10, totalAmount: '10000', paidAmount: '10000', paymentStatus: 'PAID',
+    });
+
+    const mk = (sessionDate: string, startTime: string, endTime: string, contractId = TEST_CONTRACT_ID) => ({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      memberId: TEST_MEMBER_ID, contractId, sessionDate, startTime, endTime,
+      status: 'BOOKED' as const, bookedBy: 'COACH' as const,
+    });
+    const inserted = await db.insert(ptSessions).values([
+      ...inPause.map(d => mk(d, '19:00', '20:00')),
+      mk(onResume, '19:00', '20:00'),
+      mk(afterResume, '19:00', '20:00'),
+      mk(inPause[0]!, '15:00', '16:00', SECOND_CONTRACT_ID),
+      mk(today, '00:00', '01:00'), // already started today
+    ]).returning();
+
+    // Preview first: leaves DB unchanged
+    const [contractBefore] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    const previewRes = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/pause`, {
+      startDate: pauseStart, endDate: pauseEnd, reason: '出國', preview: true,
+    });
+    expect(previewRes.status).toBe(200);
+    expect((await previewRes.json()).data.cancelledPtDates).toEqual(inPause);
+    const [contractAfterPreview] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+    expect(contractAfterPreview!.status).toBe('ACTIVE');
+    expect(contractAfterPreview!.endDate).toBe(contractBefore!.endDate);
+    expect(await db.select().from(notifications).where(eq(notifications.tenantId, TEST_TENANT_ID))).toHaveLength(0);
+
+    // Real pause
+    const res = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/pause`, {
+      startDate: pauseStart, endDate: pauseEnd, reason: '出國',
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.cancelledPtDates).toEqual(inPause);
+
+    const rows = await db.select().from(ptSessions).where(inArray(ptSessions.id, inserted.map(s => s.id)));
+    const statusOf = new Map(rows.map(r => [r.id, r.status]));
+    for (const s of inserted.slice(0, 4)) expect(statusOf.get(s.id)).toBe('CANCELLED');
+    for (const s of inserted.slice(4)) expect(statusOf.get(s.id)).toBe('BOOKED');
+
+    // Notifications: 1 member + 1 coach
+    const notices = await db.select().from(notifications).where(and(
+      eq(notifications.tenantId, TEST_TENANT_ID), eq(notifications.notificationType, 'pt_cancelled'),
+    ));
+    expect(notices.filter(n => n.targetMemberId === TEST_MEMBER_ID)).toHaveLength(1);
+    expect(notices.filter(n => n.targetEmployeeId === TEST_COACH_EMPLOYEE_ID)).toHaveLength(1);
+  });
+
+  it('does not cancel future lessons for a past pause ending on or before today, and preview rejects non-pausable plans', async () => {
+    const [future] = await db.insert(ptSessions).values({
+      tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID,
+      memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID,
+      sessionDate: addDays(today, 3), startTime: '19:00', endTime: '20:00', status: 'BOOKED', bookedBy: 'COACH',
+    }).returning();
+
+    const pastRes = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/pause`, {
+      startDate: addDays(today, -5), endDate: today, reason: '補登',
+    });
+    expect(pastRes.status).toBe(200);
+    expect((await pastRes.json()).data.cancelledPtDates).toEqual([]);
+    expect((await db.select().from(ptSessions).where(eq(ptSessions.id, future!.id)))[0]!.status).toBe('BOOKED');
+
+    // Non-pausable plan preview returns 400
+    await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    await db.update(membershipPlans).set({ allowPause: false }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
+    const denied = await staffApi.post(`/api/contracts/${TEST_CONTRACT_ID}/pause`, {
+      startDate: today, endDate: addDays(today, 10), preview: true,
+    });
+    expect(denied.status).toBe(400);
+    expect((await denied.json()).error).toBe('此方案不允許暫停');
+  });
+
+  it('serializes concurrent pause and recurring PT booking without deadlock or orphan bookings', async () => {
+    const dates = weeks(3);
+    const res = await whileUncommitted(async tx => {
+      await tx.update(contracts).set({ status: 'PAUSED' }).where(eq(contracts.id, TEST_CONTRACT_ID));
+    }, () => coachApi('/pt/sessions/recurring', 'POST', {
+      memberId: TEST_MEMBER_ID, startTime: '19:00', dates, preview: false,
+    }));
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.data.skipped.every((s: { code: string }) => s.code === 'NO_VALID_CONTRACT')).toBe(true);
+    expect(await db.select().from(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID))).toHaveLength(0);
   });
 });
