@@ -73,12 +73,13 @@
                   <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
                 </select>
               </label>
-              <label>重複
+              <fieldset class="pt-repeat-group">
+                <legend>重複</legend>
                 <div class="pt-repeat-radios">
                   <label><input v-model="ptRepeat" type="radio" value="single" :disabled="ptSaving"> 只排這堂</label>
                   <label><input v-model="ptRepeat" type="radio" value="recurring" :disabled="ptSaving"> 每週同一時段</label>
                 </div>
-              </label>
+              </fieldset>
               <label>扣堂合約<select v-model="ptContract" class="input" :disabled="ptSaving">
                 <option value="">自動選擇</option>
                 <option v-for="c in ptContracts" :key="c.id" :value="c.id">{{ c.plan_name }} · {{ c.contract_no }} · 剩 {{ c.remaining_counts }} 堂{{ c.reserved_counts != null ? `，已排 ${c.reserved_counts} 堂` : '' }}</option>
@@ -546,4 +547,6 @@ onMounted(loadDetails)
 .sheet-enter-active .sheet, .sheet-leave-active .sheet { transition: transform var(--duration-normal) var(--ease-out); }
 .sheet-enter-from, .sheet-leave-to { opacity: 0; }
 .sheet-enter-from .sheet, .sheet-leave-to .sheet { transform: translateY(100%); }
+.pt-repeat-group { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+.pt-repeat-group legend { padding: 0; font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 </style>

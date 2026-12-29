@@ -42,8 +42,11 @@ export async function createCrossBranchFixture(seedEmail: string) {
   });
   const { tenantId, branch, coachId, memberId, userId, planId, contractId } = fixture;
   return {
-    coach, member, coachId, branch, dayOfWeek, tomorrow,
+    coach, member, coachId, memberId, contractId, branch, dayOfWeek, tomorrow,
     addHours: () => db.insert(coachAvailability).values({ tenantId, coachId, dayOfWeek, teachingBranchId: branch.id, startTime: '09:00', endTime: '10:00' }),
+    bookedDates: async () => (await db.select({ date: ptSessions.sessionDate, status: ptSessions.status })
+      .from(ptSessions).where(eq(ptSessions.contractId, contractId)))
+      .filter(r => r.status === 'BOOKED').map(r => r.date).sort(),
     moveToCurrentHour: () => {
       const now = new Date();
       const hour = new Intl.DateTimeFormat('en-GB', { timeZone: REPORT_TIME_ZONE, hour: '2-digit', hourCycle: 'h23' }).format(now);
