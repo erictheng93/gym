@@ -60,8 +60,35 @@ describe('member branch editing', () => {
     await page.get('input[placeholder="請輸入會員姓名"]').setValue('測試更名')
     await submit(page)
     const patch = api.updateMember.mock.calls[0]![1]
-    expect(patch).toMatchObject({ fullName: '測試更名', address: member.address, notes: member.notes })
+    expect(patch.fullName).toBe('測試更名')
+    expect(patch).not.toHaveProperty('address')
+    expect(patch).not.toHaveProperty('notes')
     expect(patch).not.toHaveProperty('idNumber')
+  })
+
+  it.each([' - ', '+./'])('allows renaming without resubmitting legacy phone %s or long text', async phone => {
+    api.getMember.mockResolvedValueOnce({ ...member, phone, address: '路'.repeat(500), notes: '註'.repeat(2001) })
+    const page = await mountPage()
+    await page.get('input[placeholder="請輸入會員姓名"]').setValue('只修改姓名')
+    await submit(page)
+    expect(api.updateMember).toHaveBeenCalledOnce()
+    const patch = api.updateMember.mock.calls[0]![1]
+    expect(patch.fullName).toBe('只修改姓名')
+    for (const key of ['phone', 'address', 'notes']) expect(patch).not.toHaveProperty(key)
+  })
+
+  it('validates changed fields and sends explicit corrections and clears', async () => {
+    api.getMember.mockResolvedValueOnce({ ...member, phone: ' - ' })
+    const page = await mountPage()
+    const address = page.get('input[aria-label="地址"]')
+    await address.setValue('路'.repeat(201))
+    await submit(page)
+    expect(api.updateMember).not.toHaveBeenCalled()
+    await address.setValue('新地址')
+    await page.get('textarea').setValue('')
+    await page.get('input[placeholder="0912-345-678"]').setValue('0912-345-678')
+    await submit(page)
+    expect(api.updateMember.mock.calls[0]![1]).toMatchObject({ address: '新地址', notes: null, phone: '0912345678' })
   })
 
   it('lets the front desk replace a masked number after correcting invalid input', async () => {

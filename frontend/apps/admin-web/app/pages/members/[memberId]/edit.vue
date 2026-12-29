@@ -21,7 +21,8 @@ import { useStoreManager } from '~/composables/useStoreManager'
 import { validateUUIDParam } from '~/utils/validation'
 import { MESSAGES, PAGES } from '~/constants'
 import { updateMemberSchema, memberFormToInput, memberToForm, type UpdateMemberInput } from '~/schemas/member.schema'
-import { useZodFormValidation } from '~/composables/core/useZodFormValidation'
+import { safeParse } from '~/schemas/common.schema'
+import type { ApiMember, MemberInput } from '~/composables/useMembers'
 import { useFormSubmit } from '~/composables/useFormSubmit'
 
 const { isStoreManager } = useStoreManager()
@@ -41,9 +42,8 @@ const isLoading = ref(true)
 
 const memberId = computed(() => route.params.memberId as string)
 
-// Form state with Zod validation
 // Use null for optional fields that have regex validation (branch_id, emergency_phone)
-const initialData: UpdateMemberInput = {
+const form = reactive<UpdateMemberInput>({
   full_name: '',
   id_number: '',
   address: '',
@@ -58,16 +58,8 @@ const initialData: UpdateMemberInput = {
   emergency_phone: null,
   tags: [],
   member_status: 'ACTIVE'
-}
-
-const {
-  formData: form,
-  errors,
-  validate,
-  setError,
-  clearErrors,
-  setFormData
-} = useZodFormValidation(updateMemberSchema, initialData)
+})
+const errors = ref<Record<string, string>>({})
 
 // Form submission helper
 const { isSubmitting, submit } = useFormSubmit()
@@ -79,10 +71,9 @@ const branchOptions = computed(() =>
   }))
 )
 
-const savedStatus = ref('')
-const loadedIdNumber = ref<string>()
-const idHint = computed(() => loadedIdNumber.value?.includes('*')
-  ? `目前為 ${loadedIdNumber.value}，留空表示不變更`
+const loaded = ref<ApiMember>()
+const idHint = computed(() => loaded.value?.idNumber?.includes('*')
+  ? `目前為 ${loaded.value.idNumber}，留空表示不變更`
   : undefined)
 
 const loadMember = async () => {
@@ -91,9 +82,8 @@ const loadMember = async () => {
     const member = await getMember(memberId.value)
     // getMember already showed the backend's reason
     if (!member) return
-    loadedIdNumber.value = member.idNumber ?? ''
-    savedStatus.value = member.status
-    setFormData(memberToForm(member))
+    loaded.value = member
+    Object.assign(form, memberToForm(member))
   } finally {
     isLoading.value = false
   }
@@ -104,21 +94,27 @@ onMounted(async () => {
 })
 
 const handleSubmit = async () => {
-  if (loadedIdNumber.value === undefined) return
-  clearErrors()
+  const member = loaded.value
+  if (!member) return
 
-  // 使用 Zod schema 驗證
-  if (!validate()) return
+  // Legacy values can exceed today's limits. Validate and PATCH only edits to these fields.
+  const input = { ...form }
+  const unchanged = (['address', 'notes', 'phone'] as const).filter(key => input[key] === (member[key] ?? ''))
+  for (const key of unchanged) input[key] = ''
+  const parsed = safeParse(updateMemberSchema, input)
+  errors.value = parsed.success ? {} : parsed.errors
+  if (!parsed.success) return
+
+  const statusChanged = isStoreManager.value && member.status !== form.member_status
+  const memberData: Partial<MemberInput> = memberFormToInput({
+    ...parsed.data, member_status: statusChanged ? form.member_status : undefined
+  }, member.idNumber ?? '')
+  for (const key of unchanged) delete memberData[key]
+  const { branchId } = memberData
+  if (!branchId) delete memberData.branchId
 
   await submit(
     async () => {
-      const statusChanged = isStoreManager.value && savedStatus.value !== form.member_status
-      const { branchId, ...rest } = memberFormToInput({
-        ...form, member_status: statusChanged ? form.member_status : undefined
-      }, loadedIdNumber.value)
-      // branchId is a required uuid on the backend; omit it rather than send ''
-      const memberData = branchId ? { ...rest, branchId } : rest
-
       const result = await updateMember(memberId.value, memberData)
       // updateMember already showed the backend's reason
       if (!result) {
@@ -134,7 +130,7 @@ const handleSubmit = async () => {
       successMessage: MESSAGES.SUCCESS.MEMBER_UPDATED,
       showErrorToast: false,
       onSuccess: async () => { await router.push(`/members/${memberId.value}`) },
-      onError: (error) => setError('submit', error.message)
+      onError: (error) => { errors.value.submit = error.message }
     }
   )
 }
@@ -148,7 +144,7 @@ const handleSubmit = async () => {
       <p class="text-secondary mt-md">載入中...</p>
     </div>
 
-    <div v-else-if="loadedIdNumber === undefined" class="empty-state" role="alert">
+    <div v-else-if="!loaded" class="empty-state" role="alert">
       <h2>無法載入會員資料</h2>
       <button type="button" class="btn btn-primary" @click="loadMember">重試</button>
     </div>
@@ -199,7 +195,7 @@ const handleSubmit = async () => {
               :options="statusOptions"
             />
 
-            <p v-if="isStoreManager && ['SUSPENDED', 'BANNED'].includes(savedStatus)" class="hint">
+            <p v-if="isStoreManager && ['SUSPENDED', 'BANNED'].includes(loaded.status)" class="hint">
               解除停權或封鎖後，有啟用中合約的會員會恢復有效，否則改為已過期。
             </p>
             <FormRadioGroup
