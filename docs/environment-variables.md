@@ -23,7 +23,9 @@ MEMBER_JWT_SECRET=your-member-jwt-secret-min-32-chars
 COACH_JWT_SECRET=your-coach-jwt-secret-min-32-chars
 CHECKIN_QR_SECRET=your-checkin-qr-secret-min-32-chars
 
-# Member ID encryption. Required in production. Generate once with openssl rand -hex 32.
+# Sensitive personal data encryption (member IDs, coach notes, class health notes,
+# PostgreSQL-stored contract signatures/PDFs, branch Mitake passwords). Required in production.
+# Generate once with openssl rand -hex 32.
 # Keep in a password manager separate from database backups. Reuse the same key on restore.
 PERSONAL_DATA_KEY=
 
@@ -70,7 +72,7 @@ Set `TENANT_SLUG` to the deployment’s `tenants.slug` for the coach and admin a
 | `MEMBER_JWT_SECRET` | **Yes** | - | Member app JWT secret (min 32 chars) |
 | `COACH_JWT_SECRET` | **Yes** | - | Coach app JWT secret (min 32 chars) |
 | `CHECKIN_QR_SECRET` | **Yes** (production) | dev fallback outside production | HMAC key for the signed 30 s member check-in QR (min 32 chars; must differ from `MEMBER_JWT_SECRET`, `COACH_JWT_SECRET`, `SESSION_SECRET`; the API refuses to start in production otherwise). Rotating it only invalidates QR codes already on screen. |
-| `PERSONAL_DATA_KEY` | **Yes** (production) | development key outside production | 64 hex digits for AES-256-GCM member ID encryption. Generate once with `openssl rand -hex 32`. Keep separate from signing secrets and backups. Losing it makes stored IDs unrecoverable. |
+| `PERSONAL_DATA_KEY` | **Yes** (production) | development key outside production | 64 hex digits for AES-256-GCM encryption of member IDs, coach notes, class health notes, PostgreSQL-stored contract signatures/PDFs, and branch Mitake passwords. Generate once with `openssl rand -hex 32`. Keep separate from signing secrets, `BACKUP_ENCRYPTION_KEY`, and backups. Losing it makes encrypted records unrecoverable. |
 
 **Generate secrets:**
 ```bash
@@ -170,6 +172,7 @@ Read by the `backup` service in `docker-compose.prod.yml`; setup is in [disaster
 | `BACKUP_S3_ENDPOINT` | Production | - | S3 endpoint URL of that bucket |
 | `BACKUP_S3_ACCESS_KEY_ID` | Production | - | Key limited to that bucket |
 | `BACKUP_S3_SECRET_ACCESS_KEY` | Production | - | Its secret |
+| `BACKUP_ENCRYPTION_KEY` | Off-site backups | - | 64 hex digits for encrypting database dumps and file copies before upload. Generate separately with `openssl rand -hex 32`. Never reuse `PERSONAL_DATA_KEY`. Save in a password manager outside the bucket and keep old keys for at least 90 days after rotation. |
 | `BACKUP_S3_PROVIDER` | No | `Cloudflare` | rclone provider name, or `Other` |
 | `BACKUP_S3_REGION` | No | `auto` | Bucket region |
 | `BACKUP_PING_URL` | Recommended | - | Monitoring URL pinged after each backup |

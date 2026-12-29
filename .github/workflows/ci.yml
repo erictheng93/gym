@@ -188,7 +188,14 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run db:push --force < /dev/null
-          bun run db:seed
+          # Exercise both entry paths. A skipped seed can still exit successfully.
+          if [ "${{ matrix.app }}" = admin-web ]; then
+            ln -s "$PWD/src" "$RUNNER_TEMP/seed-src"
+            bun run tsx "$RUNNER_TEMP/seed-src/db/seed.ts"
+          else
+            bun run db:seed
+          fi
+          test "$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM tenants WHERE slug = 'gym-nexus'")" = 1
           # The existing group-class browser scenarios run against an explicitly enabled test tenant.
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE tenants SET settings = settings || '{\"system\":{\"bookingSettings\":{\"groupClassesEnabled\":true}}}'::jsonb WHERE slug = 'gym-nexus'"
       - name: Start S3-compatible storage for contract signatures
@@ -330,4 +337,25 @@ jobs:
           docker run --rm --network host \
             -e PGHOST=localhost -e PGPORT=15432 -e PGUSER=gym_nexus -e PGDATABASE=gym_nexus \
             -e BACKUP_S3_BUCKET=ci -e RCLONE_CONFIG_BACKUP_TYPE=alias -e RCLONE_CONFIG_BACKUP_REMOTE=/tmp/offsite \
-            gym-backup:ci sh -ec 'backup.sh run; backup.sh verify; backup.sh check'
+            -e RCLONE_CONFIG_FILES_TYPE=alias -e RCLONE_CONFIG_FILES_REMOTE=/tmp/source \
+            -e RCLONE_CONFIG_FILES_ACCESS_KEY_ID=fixture -e FILES_BUCKET=files \
+            gym-backup:ci sh -ec '
+              mkdir -p /tmp/offsite /tmp/source/files
+              echo fixture > /tmp/source/files/sample
+              for key in "" abc; do
+                if BACKUP_ENCRYPTION_KEY="$key" backup.sh run; then exit 1; fi
+                test -z "$(find /tmp/offsite -type f)"
+              done
+              export BACKUP_ENCRYPTION_KEY="$(printf %064d 1)"
+              backup.sh run
+              backup.sh verify
+              backup.sh check
+              test -f /tmp/offsite/ci/files/sample.bin
+              test -f /tmp/offsite/ci/database/daily/*.dump.bin
+              for file in $(find /tmp/offsite -type f); do
+                test "$(head -c 6 "$file")" = RCLONE
+              done
+              if grep -rl PGDMP /tmp/offsite; then exit 1; fi
+              test "$(backup.sh rclone cat secure:files/sample)" = fixture
+              if BACKUP_ENCRYPTION_KEY="$(printf %064d 2)" backup.sh verify; then exit 1; fi
+            '

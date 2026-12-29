@@ -43,7 +43,7 @@ export const AUDITED_TABLES: Record<string, TablePolicy> = {
   files: { ...standard, redact: ['local_content'] },
   lead_activities: { ...standard, scope: [['lead_id', 'leads']] },
   member_credentials: { ...viaMember, redact: ['password_hash', 'password_reset_token_hash', 'password_reset_expires_at', 'last_password_change_at'] },
-  member_social_accounts: { ...viaMember, redact: ['raw_profile'] },
+  member_social_accounts: viaMember,
   class_reviews: viaSession,
   workout_logs: viaMember,
   member_goals: viaMember,

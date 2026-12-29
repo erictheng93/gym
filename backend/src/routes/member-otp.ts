@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { db, otpTokens, otpSendLogs, members, branches, tenants } from '../db/index.js';
 import { eq, ne, and, asc, inArray, sql, type SQL } from 'drizzle-orm';
 import { rateLimiter, limitMax, getClientIp, isPublicAddress } from '../middleware/index.js';
-import { memberJwtService, phoneLogIdentifier } from '../services/member-jwt.js';
+import { memberJwtService, otpCodeHash, phoneLogIdentifier } from '../services/member-jwt.js';
 import { emailService } from '../services/email.js';
 import { smsService } from '../services/sms.js';
 import {
@@ -281,6 +281,7 @@ app.post(
 
     // Generate OTP
     const code = generateOtp();
+    const codeHash = otpCodeHash(identifier, code);
     const expiresAt = new Date(Date.now() + OTP_TTL_MS);
 
     // Delete any existing OTP for this identifier (both raw and normalized)
@@ -295,7 +296,7 @@ app.post(
     await db.transaction(async tx => tx.insert(otpTokens).values({
       identifier,
       identifierType: type,
-      code,
+      code: codeHash,
       expiresAt,
       ipAddress,
       userAgent,
@@ -341,7 +342,7 @@ app.post(
       await db.transaction(async tx => tx.delete(otpTokens).where(and(
         eq(otpTokens.identifier, identifier),
         eq(otpTokens.identifierType, type),
-        eq(otpTokens.code, code),
+        eq(otpTokens.code, codeHash),
       )));
       return c.json(SEND_ACCEPTED_RESPONSE);
     }

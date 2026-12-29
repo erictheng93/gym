@@ -3,6 +3,7 @@ import { hash } from '@node-rs/argon2';
 import { eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { db, branches, branchNotificationConfig, users } from '../src/db/index.js';
+import { encryptField } from '../src/services/personal-data.js';
 import { smsService } from '../src/services/sms.js';
 import {
   createTestFixtures,
@@ -35,7 +36,8 @@ async function coverageOf(token: string) {
 
 function giveBranchSms(branchId: string) {
   return db.insert(branchNotificationConfig).values({
-    branchId, smsEnabled: true, mitakeUsername: 'user', mitakePassword: 'pass',
+    branchId, smsEnabled: true, mitakeUsername: 'user',
+    mitakePassword: encryptField(`branch_notification_config.mitake_password:${branchId}`, 'pass'),
   });
 }
 
@@ -96,9 +98,25 @@ describe('GET /api/dashboard/sms-coverage', () => {
     expect(coverage.branchesWithoutSms.map((b: { id: string }) => b.id)).toEqual([TEST_BRANCH_ID]);
 
     // Full credentials but switched off
-    await db.update(branchNotificationConfig).set({ smsEnabled: false, mitakePassword: 'pass' })
+    await db.update(branchNotificationConfig).set({
+      smsEnabled: false,
+      mitakePassword: encryptField(`branch_notification_config.mitake_password:${TEST_BRANCH_ID}`, 'pass'),
+    })
       .where(eq(branchNotificationConfig.branchId, TEST_BRANCH_ID));
     expect((await coverageOf(adminToken)).branchesWithoutSms.map((b: { id: string }) => b.id)).toEqual([TEST_BRANCH_ID]);
+  });
+
+  it('decrypts the branch Mitake password and rejects plaintext at the database boundary', async () => {
+    await giveBranchSms(SMS_BRANCH_ID);
+    const cfg = await smsService.getConfigForBranch(SMS_BRANCH_ID);
+    expect(cfg.username).toBe('user');
+    expect(cfg.password).toBe('pass');
+
+    await expect(db.insert(branchNotificationConfig).values({
+      branchId: TEST_BRANCH_ID, smsEnabled: true, mitakeUsername: 'user', mitakePassword: 'plain-password',
+    })).rejects.toMatchObject({
+      cause: { constraint_name: 'branch_notification_config_mitake_password_encrypted' },
+    });
   });
 
   it('is complete when every active branch has its own SMS account', async () => {

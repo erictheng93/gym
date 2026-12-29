@@ -640,7 +640,6 @@ app.post(
       email: userInfo.email,
       displayName: userInfo.name,
       avatarUrl: userInfo.picture,
-      rawProfile: userInfo as unknown as Record<string, unknown>,
     }).onConflictDoNothing().returning({ id: memberSocialAccounts.id }));
     if (!linked.length) return c.json({ success: false, error: '社群帳號連結已變更，請重試', code: 'LINK_CONFLICT' }, 409);
 

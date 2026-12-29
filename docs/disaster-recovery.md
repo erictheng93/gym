@@ -28,7 +28,7 @@ This document outlines procedures for recovering from various disaster scenarios
 
 ### Recovery Point Objective (RPO)
 
-The `backup` service in `docker-compose.prod.yml` makes these backups. They leave the host only once the `BACKUP_S3_*` variables are set ([setup](#setup)); until then its container is `unhealthy` and losing the server loses everything.
+The `backup` service in `docker-compose.prod.yml` needs both `BACKUP_S3_*` and `BACKUP_ENCRYPTION_KEY` for [off-site backups](#setup). Until then the container is `unhealthy` and losing the server loses all local dumps.
 
 | Data Type | RPO | Backup Frequency |
 |-----------|-----|------------------|
@@ -60,11 +60,17 @@ The database service is `database`, the API service is `api`, and the database a
 2. uploads it to `database/hourly/` (kept 3 days); the first dump of each day also goes to `database/daily/` (kept 90 days);
 3. copies new uploads from `R2_BUCKET` to `files/`. Existing copies are never overwritten or deleted, so files deleted in the app stay in the backup. Without R2, contract signatures and PDFs are inside PostgreSQL and the dump covers them.
 
-Once a week it downloads the newest off-site dump, restores it into a scratch database (`<database>_restore_test`), compares it with the live one and drops it.
+The backup service encrypts dumps and file copies with rclone crypt before upload. The bucket shows the original directory names and filenames with a `.bin` suffix. The `secure:` remote handles encryption, decryption and the suffix. Local dumps and the original R2 objects are unchanged.
+
+Once a week it downloads and decrypts the newest off-site dump, restores it into a scratch database (`<database>_restore_test`), compares it with the live one and drops it.
 
 Old copies are deleted only after a new one has been stored.
 
 ### Setup
+
+**Losing `BACKUP_ENCRYPTION_KEY` makes all off-site backups encrypted with it unrecoverable.** Generate a separate 64-digit hex key with `openssl rand -hex 32`. Never reuse `PERSONAL_DATA_KEY`. Save the key in a password manager, never in the backup bucket. Set `BACKUP_ENCRYPTION_KEY` in `backend/.env` for the backup service only.
+
+After rotation, old backups still require the old key. Keep it for at least 90 days and as long as any archived files need it. Use a fresh backup bucket for the new key so existing file copies are backed up again.
 
 1. Create a **private** bucket for backups, separate from the API's. A different Cloudflare account or another S3 provider also protects against losing the account itself.
 2. Create an access key that can read and write **only that bucket**. Do not give this key to the API.
@@ -85,7 +91,7 @@ Other commands: `docker compose exec backup backup.sh run` (back up now, for exa
 
 ### Member ID recovery
 
-Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. A lost key makes the corresponding ID numbers permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
+Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. Losing this key makes member ID numbers, coach notes and class health text encrypted with it permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
 
 ### Configuration Backups
 
@@ -178,18 +184,18 @@ docker compose logs api --tail 100
 
 ### Procedure 1: Database Recovery
 
-Everything written after the dump was taken is lost.
+Everything written after the dump was taken is lost. Use the bucket and `BACKUP_ENCRYPTION_KEY` from the date of the dump. Set `FILE` with the `.dump` name shown by `lsf`, without `.bin`.
 
 ```bash
 # 1. Stop writes, and stop new backups while the database is incomplete
 docker compose stop api backup
 
 # 2. Choose a dump (database/daily/ goes back 90 days)
-docker compose run --rm backup sh -c 'rclone lsf "backup:$BACKUP_S3_BUCKET/database/hourly/"'
+docker compose run --rm backup backup.sh rclone lsf secure:database/hourly/
 
 # 3. Download and check it, then replace the database. Stops at the first error.
 docker compose run --rm -e FILE=hourly/gym_nexus_YYYYMMDD_HHMMSS.dump backup sh -ec '
-  rclone copyto "backup:$BACKUP_S3_BUCKET/database/$FILE" /tmp/restore.dump
+  backup.sh rclone copyto "secure:database/$FILE" /tmp/restore.dump
   pg_restore -l /tmp/restore.dump > /dev/null
   dropdb --force "$PGDATABASE"
   createdb -T template0 "$PGDATABASE"
@@ -202,16 +208,19 @@ docker compose run --rm -e FILE=hourly/gym_nexus_YYYYMMDD_HHMMSS.dump backup sh 
 docker compose exec -T database psql -U gym_nexus -d gym_nexus \
   -c "SELECT COUNT(*) FROM members;"
 
-# 6. Restart (runs db-setup first: audit triggers, the API's role and its grants)
+# 6. Restore the current backup settings before restarting.
+# db-setup runs first to install audit triggers, the API's role and its grants.
 docker compose up -d
 
 # 7. Verify health
 curl https://api.example.com/health
 ```
 
-Dumps from the last two days are also on the host: replace the `rclone` line with `cp "/backups/${FILE#hourly/}" /tmp/restore.dump`.
+For a local dump from the last two days, list files in step 2 with `docker compose run --rm backup ls /backups`. In step 3, keep the `hourly/` prefix in `FILE` and replace the download line with `cp "/backups/${FILE#hourly/}" /tmp/restore.dump`.
 
 ### Procedure 2: Complete Server Recovery
+
+**Without the original `BACKUP_ENCRYPTION_KEY`, all off-site backups made with it are unrecoverable.** Retrieve it from the password manager, never from the backup bucket. After rotation, retain the previous key for at least 90 days and use it for backups made before the change.
 
 ```bash
 # 1. Provision new server
@@ -236,7 +245,7 @@ docker compose up -d database
 
 # 7. Check for pending migrations as in step 4 of Procedure 1.
 
-# 8. Start everything
+# 8. Restore the current backup settings, then start everything
 docker compose up -d --build
 
 # 9. Files: objects in R2 are unaffected by losing the server. If the bucket itself
@@ -275,7 +284,7 @@ Applies to object storage. Files kept in PostgreSQL come back with Procedure 1.
 ```bash
 # Copy missing objects back from the backup bucket (does not delete or need an API stop)
 docker compose run --rm backup sh -c \
-  'rclone copy --ignore-existing "backup:$BACKUP_S3_BUCKET/files/" "files:$FILES_BUCKET"'
+  'backup.sh rclone copy --ignore-existing secure:files/ "files:$FILES_BUCKET"'
 
 # Verify: open an affected photo or contract in the admin app
 ```
@@ -293,7 +302,9 @@ What each step ends:
 
 `SESSION_SECRET` signs nothing. Rotating it ends no session.
 
-**Keep `PERSONAL_DATA_KEY` unchanged during signing key rotation.** If it was exposed, pause writes and arrange a controlled migration. Decrypt each ID with the original key, encrypt with a fresh key bound to the same member, verify the results, and switch all hosts together. Retain the old key separately for older backups. Changing the environment variable alone makes existing IDs unreadable.
+**Keep `PERSONAL_DATA_KEY` unchanged during signing key rotation.** Changing it alone can block API startup and makes existing encrypted values unreadable.
+
+If the key was exposed, pause writes and arrange a controlled migration of `members.id_number`, `coach_notes.content`, `class_records.member_condition` and `class_records.coach_notes`. Re-encrypt each value with the new key using the same table, column and row ID. Audit history can restore ciphertext written with the old key. Before switching all hosts together, verify reads and ensure undo cannot write unreadable values back into live records. Retain the original key separately for older backups and audit history.
 
 Immediate actions (within 15 minutes), from `backend/`:
 

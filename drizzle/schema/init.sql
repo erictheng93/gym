@@ -84,12 +84,13 @@ CREATE TABLE "branch_notification_config" (
 	"branch_id" uuid NOT NULL,
 	"sms_enabled" boolean DEFAULT false,
 	"mitake_username" varchar(100),
-	"mitake_password" varchar(100),
+	"mitake_password" varchar(255),
 	"mitake_api_url" varchar(255),
 	"sms_cost_per_message" numeric(6, 2) DEFAULT '0.50',
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
-	"tenant_id" uuid
+	"tenant_id" uuid,
+	CONSTRAINT "branch_notification_config_mitake_password_encrypted" CHECK ("branch_notification_config"."mitake_password" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$')
 );
 
 CREATE TABLE "branches" (
@@ -158,7 +159,9 @@ CREATE TABLE "class_records" (
 	"coach_notes" text,
 	"next_plan" text,
 	"created_at" timestamp with time zone DEFAULT now(),
-	"updated_at" timestamp with time zone
+	"updated_at" timestamp with time zone,
+	CONSTRAINT "class_records_member_condition_encrypted" CHECK ("class_records"."member_condition" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'),
+	CONSTRAINT "class_records_coach_notes_encrypted" CHECK ("class_records"."coach_notes" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$')
 );
 
 CREATE TABLE "class_reviews" (
@@ -271,7 +274,8 @@ CREATE TABLE "coach_notes" (
 	"is_private" boolean DEFAULT false,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
-	"tenant_id" uuid
+	"tenant_id" uuid,
+	CONSTRAINT "coach_notes_content_encrypted" CHECK ("coach_notes"."content" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$')
 );
 
 CREATE TABLE "coach_time_off" (
@@ -423,7 +427,8 @@ CREATE TABLE "files" (
 	"description" text,
 	"width" integer,
 	"height" integer,
-	"metadata" jsonb DEFAULT '{}'::jsonb
+	"metadata" jsonb DEFAULT '{}'::jsonb,
+	CONSTRAINT "files_local_content_encrypted" CHECK ("files"."local_content" LIKE 'v1.%')
 );
 
 CREATE TABLE "idempotency_requests" (
@@ -710,7 +715,6 @@ CREATE TABLE "member_social_accounts" (
 	"email" varchar(255),
 	"display_name" varchar(255),
 	"avatar_url" varchar(500),
-	"raw_profile" jsonb,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone
 );
@@ -815,7 +819,7 @@ CREATE TABLE "otp_tokens" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"identifier" varchar(255) NOT NULL,
 	"identifier_type" varchar(20) NOT NULL,
-	"code" varchar(6) NOT NULL,
+	"code" varchar(64) NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"attempts" integer DEFAULT 0,
 	"max_attempts" integer DEFAULT 3,
@@ -823,7 +827,8 @@ CREATE TABLE "otp_tokens" (
 	"verified_at" timestamp with time zone,
 	"ip_address" "inet",
 	"user_agent" text,
-	"created_at" timestamp with time zone DEFAULT now()
+	"created_at" timestamp with time zone DEFAULT now(),
+	CONSTRAINT "otp_tokens_code_hashed" CHECK ("otp_tokens"."code" ~ '^[0-9a-f]{64}$')
 );
 
 CREATE TABLE "payments" (

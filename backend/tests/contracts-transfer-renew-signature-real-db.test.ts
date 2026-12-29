@@ -735,7 +735,9 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       const rejectedDelete = await authRequest(`/api/files/${contract.contractPdf}`, { method: 'DELETE', token: adminToken });
       expect(rejectedDelete.status).toBe(409);
       const [file] = await db.select().from(files).where(eq(files.id, contract.digitalSignature!));
-      expect(file).toMatchObject({ tenantId: TEST_TENANT_ID, mimeType: 'image/png', folder: 'contract-signatures', uploadedBy: STAFF_ID });
+      expect(file).toMatchObject({ tenantId: TEST_TENANT_ID, mimeType: 'image/png', folder: 'contract-signatures', uploadedBy: STAFF_ID, localContent: null });
+      const [pdfFile] = await db.select().from(files).where(eq(files.id, contract.contractPdf!));
+      expect(pdfFile?.localContent).toBeNull();
       expect(file!.storageKey.startsWith(`${TEST_TENANT_ID}/contract-signatures/`)).toBe(true);
       expect(r2.objects.get(file!.storageKey)?.toString('base64')).toBe(PNG_BASE64);
 

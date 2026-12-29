@@ -130,8 +130,8 @@ it('redacts Mitake passwords on insert, rotation and delete', async () => {
     const branch = randomUUID(), id = randomUUID();
     await tx`insert into branches(id,name,code) values (${branch},'Audit','audit')`;
     await tx`insert into branch_notification_config(id,branch_id,mitake_password)
-      values (${id},${branch},'test-password-one')`;
-    await tx`update branch_notification_config set mitake_password='test-password-two' where id=${id}`;
+      values (${id},${branch},${encryptField('branch_notification_config.mitake_password:' + branch, 'test-password-one')})`;
+    await tx`update branch_notification_config set mitake_password=${encryptField('branch_notification_config.mitake_password:' + branch, 'test-password-two')} where id=${id}`;
     await tx`delete from branches where id=${branch}`;
     const rows = await tx`select action,old_values,new_values,metadata from audit_logs where resource_id=${id}`;
     expect(rows).toHaveLength(3);
@@ -147,7 +147,7 @@ it('redacts Mitake passwords on insert, rotation and delete', async () => {
 it('keeps locally stored file contents out of the audit log', async () => {
   await expect(sql.begin(async tx => {
     const id = randomUUID();
-    await tx`insert into files(id,filename,storage_key,local_content) values (${id},'sig.png','audit/sig.png','aGVsbG8=')`;
+    await tx`insert into files(id,filename,storage_key,local_content) values (${id},'sig.png','audit/sig.png',${encryptField('files.local_content:' + id, 'aGVsbG8=')})`;
     const [row] = await tx`select new_values,metadata from audit_logs where resource_id=${id} and action='create'`;
     expect(row!.new_values).not.toHaveProperty('local_content');
     expect(row!.metadata.redacted).toContain('local_content');

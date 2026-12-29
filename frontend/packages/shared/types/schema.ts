@@ -226,7 +226,6 @@ export interface LeaveRequest extends BaseFields {
   submitted_at: string | null
   approved_at: string | null
   approval_notes: string | null
-  document_url: string | null
   is_half_day: boolean
   half_day_type: 'AM' | 'PM' | null
   // Relations
@@ -315,7 +314,6 @@ export interface MakeupRequest extends BaseFields {
   requested_check_in: string | null
   requested_check_out: string | null
   reason: string
-  document_url: string | null
   request_status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
   approver_id: string | null
   approved_at: string | null

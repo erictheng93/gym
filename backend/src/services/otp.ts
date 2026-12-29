@@ -2,6 +2,7 @@ import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gt, sql, type SQL } from 'drizzle-orm';
 import type { DbTransaction } from './contract-payment.js';
 import { otpTokens } from '../db/index.js';
+import { otpCodeHash } from './member-jwt.js';
 import { smsService } from './sms.js';
 import { escapeHtml } from '../utils/html.js';
 
@@ -80,6 +81,7 @@ export async function consumeOtp(
   const [otp] = await executor
     .select({
       id: otpTokens.id,
+      identifier: otpTokens.identifier,
       code: otpTokens.code,
       maxAttempts: otpTokens.maxAttempts,
     })
@@ -110,7 +112,7 @@ export async function consumeOtp(
     return { ok: false, failure: { code: 'MAX_ATTEMPTS', error: '驗證次數過多，請重新獲取驗證碼' } };
   }
 
-  if (!otpCodeMatches(otp.code, code)) {
+  if (!otpCodeMatches(otp.code, otpCodeHash(otp.identifier, code))) {
     return {
       ok: false,
       failure: {

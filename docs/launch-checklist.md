@@ -37,6 +37,7 @@
 ## 4. 備份（輸入真實資料之前完成）
 
 - [ ] 備份使用獨立的私有儲存空間和專用金鑰（`BACKUP_S3_*`），不和 API 共用
+- [ ] 另用 `openssl rand -hex 32` 產生 `BACKUP_ENCRYPTION_KEY`，不得與 `PERSONAL_DATA_KEY` 相同。只提供給備份服務，存進密碼管理器，不放進備份儲存空間。遺失金鑰將無法還原異地備份，換金鑰後至少保留舊金鑰 90 天。
 - [ ] 設定失敗通知 `BACKUP_PING_URL`
 - [ ] 備份紀錄同時出現「stored off-site」和「restores」
 - [ ] 把 `.env` 存進密碼管理工具，備份裡不包含它

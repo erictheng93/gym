@@ -4,18 +4,18 @@ import { beforeAll, afterAll, expect, it } from 'vitest';
 import { db, auditLogs, branches, contracts, contractLogs, classSessions, members, memberCredentials, leads, leadActivities, payments, bookings } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import {
-  authRequest, createTestFixtures, cleanupTestFixtures, getAuthToken,
+  authRequest, coachRequest, createCoachTestFixtures, cleanupCoachTestFixtures, getAuthToken,
   TEST_SESSION_ID, TEST_CONTRACT_ID as contractId, TEST_MEMBER_ID as memberId, TEST_BRANCH_ID as branchId, TEST_TENANT_ID, TEST_USER_ID
 } from './helpers.js';
 
 let token: string;
-beforeAll(async () => { await createTestFixtures(); token = await getAuthToken(); });
+beforeAll(async () => { await createCoachTestFixtures(); token = await getAuthToken(); });
 afterAll(async () => {
   await db.delete(bookings).where(eq(bookings.sessionId, TEST_SESSION_ID));
   await db.delete(payments).where(eq(payments.contractId, contractId));
   await db.delete(contractLogs).where(eq(contractLogs.contractId, contractId));
   await db.delete(leads).where(eq(leads.branchId, branchId));
-  await cleanupTestFixtures();
+  await cleanupCoachTestFixtures();
 });
 const base = '/api/audit-logs/operations/';
 const post = (path: string, body: object, marker = randomUUID()) => authRequest(path, {
@@ -76,6 +76,27 @@ it('kills a reset link sent to the member email being undone', async () => {
     .onConflictDoUpdate({ target: memberCredentials.memberId, set: { passwordResetTokenHash: 'a'.repeat(64) } });
   expect((await revert(await markedOperation(marker))).status).toBe(200);
   expect((await db.select().from(memberCredentials).where(eq(memberCredentials.memberId, memberId)))[0].passwordResetTokenHash).toBeNull();
+});
+
+it('lets an admin restore a coach note without logging either plaintext', async () => {
+  const path = `/api/coach/students/${memberId}/notes`;
+  const original = '示範筆記：左膝不適';
+  const edited = '示範筆記：右肩不適';
+  const created = await coachRequest(path, { method: 'POST', body: JSON.stringify({ note_type: 'INJURY', content: original }) });
+  expect(created.status).toBe(200);
+  const { data: { id } } = await created.json();
+  const changed = await coachRequest(`${path}/${id}`, { method: 'PATCH', body: JSON.stringify({ content: edited }) });
+  expect(changed.status).toBe(200);
+  const [log] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, 'update')));
+  expect(log).toMatchObject({
+    oldValues: { content: expect.stringMatching(/^v1\./) },
+    newValues: { content: expect.stringMatching(/^v1\./) },
+  });
+  expect((await revert(log.operationId!)).status).toBe(200);
+  const history = await db.select().from(auditLogs).where(eq(auditLogs.resourceId, id));
+  for (const text of [original, edited]) expect(JSON.stringify(history)).not.toContain(text);
+  const notes = await coachRequest(path);
+  expect((await notes.json()).data).toContainEqual(expect.objectContaining({ id, content: original }));
 });
 
 it('restores follow-up history with a deleted lead', async () => {

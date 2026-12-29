@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { decryptField, encryptField } from '../services/personal-data.js';
 import { normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
 import { createNoteSchema, updateNoteSchema, type studentRoleSchema } from '../api-contracts/coach-students.js';
 import { Hono } from 'hono';
@@ -84,6 +86,17 @@ const COACH_NOTE_SELECT = {
   updatedAt: coachNotes.updatedAt,
 };
 
+function formatNote(note: Pick<typeof coachNotes.$inferSelect, keyof typeof COACH_NOTE_SELECT>) {
+  return {
+    id: note.id,
+    note_type: note.noteType,
+    content: decryptField('coach_notes.content:' + note.id, note.content),
+    is_private: note.isPrivate,
+    created_at: note.createdAt,
+    updated_at: note.updatedAt,
+  };
+}
+
 const COUNT_SELECT = {
   count: sql<number>`count(*)`,
 };
@@ -91,7 +104,6 @@ const COUNT_SELECT = {
 const COACH_NOTE_CREATE_RETURNING = {
   id: coachNotes.id,
   noteType: coachNotes.noteType,
-  content: coachNotes.content,
   isPrivate: coachNotes.isPrivate,
   createdAt: coachNotes.createdAt,
 };
@@ -138,16 +150,8 @@ const STUDENT_DETAIL_CLASS_HISTORY_SELECT = {
   durationMinutes: sql<number>`EXTRACT(EPOCH FROM (${classSessions.endTime}::time - ${classSessions.startTime}::time)) / 60`,
 };
 
-const STUDENT_DETAIL_NOTE_SELECT = {
-  id: coachNotes.id,
-  noteType: coachNotes.noteType,
-  content: coachNotes.content,
-  isPrivate: coachNotes.isPrivate,
-  createdAt: coachNotes.createdAt,
-  updatedAt: coachNotes.updatedAt,
-};
-
 const STUDENT_DETAIL_CLASS_RECORD_SELECT = {
+  id: classRecords.id,
   bookingId: classRecords.bookingId,
   mainContent: classRecords.mainContent,
   coachNotes: classRecords.coachNotes,
@@ -372,7 +376,7 @@ app.get('/:id', async (c) => {
 
     // Get notes
     db
-      .select(STUDENT_DETAIL_NOTE_SELECT)
+      .select(COACH_NOTE_SELECT)
       .from(coachNotes)
       .where(
         and(
@@ -401,7 +405,7 @@ app.get('/:id', async (c) => {
     for (const r of records) {
       recordsMap[r.bookingId] = {
         mainContent: r.mainContent,
-        coachNotes: r.coachNotes,
+        coachNotes: r.coachNotes === null ? null : decryptField('class_records.coach_notes:' + r.id, r.coachNotes),
         nextPlan: r.nextPlan,
       };
     }
@@ -462,14 +466,7 @@ app.get('/:id', async (c) => {
         coach_notes: recordsMap[h.id]?.coachNotes,
         next_plan: recordsMap[h.id]?.nextPlan,
       })),
-      notes: notesData.map(n => ({
-        id: n.id,
-        note_type: n.noteType,
-        content: n.content,
-        is_private: n.isPrivate,
-        created_at: n.createdAt,
-        updated_at: n.updatedAt,
-      })),
+      notes: notesData.map(formatNote),
     } satisfies z.input<typeof studentRoleSchema> & Record<string, unknown>,
   });
 });
@@ -534,14 +531,7 @@ app.get('/:id/notes', async (c) => {
 
   return c.json({
     success: true,
-    data: notesData.map(n => ({
-      id: n.id,
-      note_type: n.noteType,
-      content: n.content,
-      is_private: n.isPrivate,
-      created_at: n.createdAt,
-      updated_at: n.updatedAt,
-    })),
+    data: notesData.map(formatNote),
     meta: {
       total: Number(countResult?.count || 0),
       limit: limitNum,
@@ -583,14 +573,15 @@ app.post(
       }, 403);
     }
 
-    // Create note
+    const noteId = randomUUID();
     const [note] = await db.transaction(async tx => tx
       .insert(coachNotes)
       .values({
         coachId: coach.id,
         memberId: id,
         noteType: note_type,
-        content,
+        id: noteId,
+        content: encryptField('coach_notes.content:' + noteId, content),
         isPrivate: is_private,
         tenantId: coach.tenantId || null,
       })
@@ -602,7 +593,7 @@ app.post(
       data: {
         id: note.id,
         note_type: note.noteType,
-        content: note.content,
+        content,
         is_private: note.isPrivate,
         created_at: note.createdAt,
       },
@@ -622,33 +613,23 @@ app.patch(
     const { id, noteId } = c.req.param();
     const updates = c.req.valid('json');
 
-    // Build update object
-    const updateData: Record<string, unknown> = {
-      updatedAt: new Date(),
-    };
+    const updatedNote = await db.transaction(async tx => {
+      // PostgreSQL returns a canonical UUID even when the URL used uppercase letters.
+      const [existing] = await tx.select(COACH_NOTE_ID_RETURNING).from(coachNotes).where(and(
+        eq(coachNotes.id, noteId),
+        eq(coachNotes.coachId, coach.id),
+        eq(coachNotes.memberId, id)
+      )).for('update');
+      if (!existing) return;
 
-    if (updates.note_type !== undefined) {
-      updateData.noteType = updates.note_type;
-    }
-    if (updates.content !== undefined) {
-      updateData.content = updates.content;
-    }
-    if (updates.is_private !== undefined) {
-      updateData.isPrivate = updates.is_private;
-    }
-
-    // Atomic update note scoped to coach and member
-    const [updatedNote] = await db.transaction(async tx => tx
-      .update(coachNotes)
-      .set(updateData)
-      .where(
-        and(
-          eq(coachNotes.id, noteId),
-          eq(coachNotes.coachId, coach.id),
-          eq(coachNotes.memberId, id)
-        )
-      )
-      .returning(COACH_NOTE_SELECT));
+      const [updated] = await tx.update(coachNotes).set({
+        noteType: updates.note_type,
+        content: updates.content === undefined ? undefined : encryptField('coach_notes.content:' + existing.id, updates.content),
+        isPrivate: updates.is_private,
+        updatedAt: new Date(),
+      }).where(eq(coachNotes.id, existing.id)).returning(COACH_NOTE_SELECT);
+      return formatNote(updated);
+    });
 
     if (!updatedNote) {
       return c.json({
@@ -661,14 +642,7 @@ app.patch(
     return c.json({
       success: true,
       message: '筆記已更新',
-      data: {
-        id: updatedNote.id,
-        note_type: updatedNote.noteType,
-        content: updatedNote.content,
-        is_private: updatedNote.isPrivate,
-        created_at: updatedNote.createdAt,
-        updated_at: updatedNote.updatedAt,
-      },
+      data: updatedNote,
     });
   }
 );

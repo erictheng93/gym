@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
+import { decryptField } from '../src/services/personal-data.js';
 import {
   db,
   bookings,
@@ -434,32 +435,61 @@ describe('Coach Profile, Schedule & Classes API', () => {
       expect(row.attendedAt).toBeNull();
     });
 
-    it('stores the class record sent with attendance', async () => {
-      const member = await createMember();
-      const booking = await createBooking({
-        sessionId: TEST_COACH_SESSION_ID,
-        memberId: member.id,
-      });
-
-      const response = await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
-        method: 'POST',
-        body: JSON.stringify({
-          attended: true,
-          class_record: { warmup: '慢跑 5 分鐘', coach_notes: '狀況良好', next_plan: '加重 5kg' },
-        }),
+    async function markWithRecord(classRecord: Record<string, string>) {
+      const response = await makeCoachRequest(`/api/coach/classes/${TEST_BOOKING_ID}/attendance`, {
+        method: 'POST', body: JSON.stringify({ attended: true, class_record: classRecord }),
       });
       expect(response.status).toBe(200);
+      const [record] = await db.select().from(classRecords).where(eq(classRecords.bookingId, TEST_BOOKING_ID));
+      return record;
+    }
 
-      const [record] = await db.select().from(classRecords).where(eq(classRecords.bookingId, booking.id));
+    it('encrypts attendance health text and returns readable class and student details', async () => {
+      const record = await markWithRecord({
+        warmup: '慢跑 5 分鐘', member_condition: '輕微疲勞', coach_notes: '狀況良好', next_plan: '加重 5kg',
+      });
       expect(record.warmupContent).toBe('慢跑 5 分鐘');
-      expect(record.coachNotes).toBe('狀況良好');
+      expect(record.memberCondition).toMatch(/^v1\./);
+      expect(record.coachNotes).toMatch(/^v1\./);
+      expect(decryptField('class_records.member_condition:' + record.id, record.memberCondition!)).toBe('輕微疲勞');
+      expect(decryptField('class_records.coach_notes:' + record.id, record.coachNotes!)).toBe('狀況良好');
       expect(record.nextPlan).toBe('加重 5kg');
       expect(record.coachId).toBe(TEST_COACH_EMPLOYEE_ID);
 
       // The session detail exposes the record for that booking
       const detail = await (await makeCoachRequest(`/api/coach/classes/${TEST_COACH_SESSION_ID}`)).json();
-      const detailBooking = detail.data.bookings.find((b: { id: string }) => b.id === booking.id);
-      expect(detailBooking.record.coach_notes).toBe('狀況良好');
+      const detailBooking = detail.data.bookings.find((b: { id: string }) => b.id === TEST_BOOKING_ID);
+      expect(detailBooking.record).toMatchObject({ member_condition: '輕微疲勞', coach_notes: '狀況良好' });
+      const student = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`)).json();
+      expect(student.data.class_history[0]).toMatchObject({ id: TEST_BOOKING_ID, coach_notes: '狀況良好' });
+    });
+
+    it('preserves omitted health text on repeat attendance and clears empty strings to NULL', async () => {
+      const first = await markWithRecord({ member_condition: '輕微疲勞', coach_notes: '狀況良好' });
+      expect(await markWithRecord({ next_plan: '伸展' })).toMatchObject({
+        id: first.id, nextPlan: '伸展', memberCondition: first.memberCondition, coachNotes: first.coachNotes,
+      });
+      expect(await markWithRecord({ member_condition: '', coach_notes: '' })).toMatchObject({
+        id: first.id, memberCondition: null, coachNotes: null,
+      });
+    });
+
+    it('re-encrypts updated health text on repeat attendance and returns the new values', async () => {
+      const first = await markWithRecord({ member_condition: '第一次狀況', coach_notes: '第一次備註' });
+      const second = await markWithRecord({ member_condition: '第二次狀況', coach_notes: '第二次備註' });
+      expect(second.id).toBe(first.id);
+      expect(second.memberCondition).toMatch(/^v1\./);
+      expect(second.coachNotes).toMatch(/^v1\./);
+      expect(second.memberCondition).not.toBe(first.memberCondition);
+      expect(second.coachNotes).not.toBe(first.coachNotes);
+      expect(decryptField('class_records.member_condition:' + second.id, second.memberCondition!)).toBe('第二次狀況');
+      expect(decryptField('class_records.coach_notes:' + second.id, second.coachNotes!)).toBe('第二次備註');
+
+      const detail = await (await makeCoachRequest(`/api/coach/classes/${TEST_COACH_SESSION_ID}`)).json();
+      const detailBooking = detail.data.bookings.find((b: { id: string }) => b.id === TEST_BOOKING_ID);
+      expect(detailBooking.record).toMatchObject({ member_condition: '第二次狀況', coach_notes: '第二次備註' });
+      const student = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`)).json();
+      expect(student.data.class_history[0]).toMatchObject({ id: TEST_BOOKING_ID, coach_notes: '第二次備註' });
     });
 
     it('refuses attendance on cancelled bookings and cancelled sessions without consuming credits', async () => {
@@ -767,7 +797,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
         });
         expect(mark.status).toBe(200);
         const [record] = await db.select().from(classRecords).where(eq(classRecords.bookingId, booking.id));
-        expect(record.coachNotes).toBe('點名備註');
+        expect(decryptField('class_records.coach_notes:' + record.id, record.coachNotes!)).toBe('點名備註');
         expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(4);
         const cancel = () => makeCoachRequest(`/api/coach/classes/${session.id}/cancel`, {
           method: 'POST', body: JSON.stringify({ reason: '課程取消測試' }),

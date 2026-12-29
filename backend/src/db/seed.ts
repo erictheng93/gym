@@ -1,5 +1,7 @@
-import { pathToFileURL } from 'node:url';
+import 'dotenv/config';
+import { realpathSync } from 'node:fs';
 import { runAsSystem } from '../services/audit-context.js';
+import { errorForLog } from '../utils/error-log.js';
 import { normalizeMemberPhone } from '../utils/phone.js';
 import { localToday } from '../utils/report-dates.js';
 import { db } from './index.js';
@@ -380,14 +382,14 @@ async function seed(tx: DbTransaction) {
   console.log('═'.repeat(50));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   runAsSystem('seed', () => db.transaction(seed))
     .then(() => {
       console.log('\n✅ Seed 完成');
       process.exit(0);
     })
     .catch((error) => {
-      console.error('\n❌ Seed 失敗:', error);
+      console.error('\n❌ Seed 失敗:', errorForLog(error));
       process.exit(1);
     });
 }

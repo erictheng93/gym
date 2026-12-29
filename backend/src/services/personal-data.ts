@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { isNotNull } from 'drizzle-orm';
-import { db, members } from '../db/index.js';
+import { and, eq, isNotNull } from 'drizzle-orm';
+import { classRecords, coachNotes, db, files, members } from '../db/index.js';
 
 const DEV_KEY = '0'.repeat(64);
 
@@ -47,15 +47,23 @@ export function decryptField(context: string, stored: string): string {
 }
 
 export async function assertPersonalDataKey(): Promise<void> {
-  const sample = await db.select({ id: members.id, stored: members.idNumber }).from(members)
-    .where(isNotNull(members.idNumber)).limit(5);
-  for (const row of sample) {
-    try {
-      decryptField('members.id_number:' + row.id, row.stored!);
-      return;
-    } catch {
-      // One damaged row must not prevent startup if another authenticates.
-    }
+  for (const [field, table, column, extra] of [
+    ['members.id_number', members, members.idNumber, undefined],
+    ['coach_notes.content', coachNotes, coachNotes.content, undefined],
+    ['class_records.member_condition', classRecords, classRecords.memberCondition, undefined],
+    ['class_records.coach_notes', classRecords, classRecords.coachNotes, undefined],
+    ['files.local_content', files, files.localContent, eq(files.mimeType, 'image/png')],
+  ] as const) {
+    const sample = await db.select({ id: table.id, stored: column }).from(table)
+      .where(extra ? and(isNotNull(column), extra) : isNotNull(column)).limit(5);
+    // A damaged row is tolerable only if another value in the same column authenticates.
+    if (sample.length && !sample.some(row => {
+      try {
+        decryptField(field + ':' + row.id, row.stored!);
+        return true;
+      } catch {
+        return false;
+      }
+    })) throw new Error('PERSONAL_DATA_KEY cannot decrypt sampled values in ' + field);
   }
-  if (sample.length) throw new Error('PERSONAL_DATA_KEY cannot decrypt the sampled member ID numbers');
 }

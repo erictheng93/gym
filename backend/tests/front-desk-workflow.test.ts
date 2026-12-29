@@ -66,8 +66,13 @@ it('front desk loads the form options, creates a member, signs and activates a c
   const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
   expect((await api.post(path + '/signature', { image, representativeImage: image })).status).toBe(200);
   const signed = (await (await api.get(path)).json()).data.contract;
+  const [sigFile] = await db.select().from(files).where(eq(files.id, signed.digitalSignature));
+  expect(sigFile?.storageKey).toMatch(/^db:/);
+  expect(sigFile?.localContent).toMatch(/^v1\./);
+  expect(sigFile?.localContent).not.toContain('iVBORw0KGgo');
   const [file] = await db.select().from(files).where(eq(files.id, signed.contractPdf));
   expect(file?.storageKey).toMatch(/^db:/);
+  expect(file?.localContent).toMatch(/^v1\./);
   const archive = await fileService.getContent(signed.contractPdf, TEST_TENANT_ID);
   expect(archive?.data.toString('latin1')).toMatch(/^%PDF-[\s\S]+%%EOF\s*$/);
   expect(archive?.data.toString('latin1')).toMatch(/\/Subtype\s*\/Image/);
@@ -81,6 +86,13 @@ it('front desk loads the form options, creates a member, signs and activates a c
   expect((await api.post('/api/payments', { memberId, branchId: TEST_BRANCH_ID, contractId, amount: 1000, paymentMethod: 'CASH' })).status).toBe(201);
   expect((await (await api.get(path)).json()).data.contract.paymentStatus).toBe('PAID');
   expect((await api.post(path + '/extend', {})).status).toBe(403);
+  await useRole('admin');
+  const sigDownload = await api.get(fileService.downloadPath(signed.digitalSignature));
+  expect(sigDownload.status).toBe(200);
+  expect(Buffer.from(await sigDownload.arrayBuffer()).toString('base64')).toBe(image.split(',')[1]);
+  const staffPdf = await api.get(fileService.downloadPath(signed.contractPdf));
+  expect(staffPdf.status).toBe(200);
+  expect(Buffer.from(await staffPdf.arrayBuffer())).toEqual(archive!.data);
 });
 
 it.each([['staff', 'FRONT'], ['manager', 'MGR'], ['vice_manager', 'AMGR']] as const)('%s can view classes, book and cancel', async (role, title) => {
