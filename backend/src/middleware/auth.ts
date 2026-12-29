@@ -13,7 +13,7 @@ export type AuthVariables = {
 
 export async function isCoachStaffAccount(user: Pick<User, 'role' | 'employeeId'>) {
   if (user.role === 'coach') return true;
-  if (user.role !== 'staff' || !user.employeeId) return false;
+  if (user.role === 'admin' || user.role === 'super_admin' || !user.employeeId) return false;
   const [employee] = await db.select({ code: jobTitles.code }).from(employees)
     .innerJoin(jobTitles, eq(jobTitles.id, employees.jobTitleId))
     .where(eq(employees.id, user.employeeId));

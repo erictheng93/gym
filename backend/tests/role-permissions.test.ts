@@ -254,7 +254,24 @@ describe('Role permissions', () => {
     }
   });
 
-  it.each(['coach', 'staff'] as const)('refuses admin login and prior sessions for a %s coach', async role => {
+  it('lets an admin with a coach title use both apps', async () => {
+    const [title] = await db.select({ code: jobTitles.code }).from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+    await db.update(jobTitles).set({ code: 'COACH' }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+    try {
+      const credentials = { email: TEST_USER_EMAIL, password: TEST_USER_PASSWORD };
+      const login = (path: string, body: object) => app.request(path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const staff = await login('/api/auth/login', credentials);
+      expect(staff.status).toBe(200);
+      expect((await login('/api/coach/auth/login', { ...credentials, tenantSlug: 'test-gym' })).status).toBe(200);
+      expect((await authRequest('/api/auth/me', { token: (await staff.json()).data.token })).status).toBe(200);
+    } finally {
+      await db.update(jobTitles).set({ code: title!.code }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+    }
+  });
+
+  it.each(['coach', 'staff', 'manager', 'vice_manager', 'hr', 'marketing'] as const)('refuses admin login and prior sessions for a %s coach', async role => {
     const token = await getAuthToken();
     const [title] = await db.select({ code: jobTitles.code }).from(jobTitles).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
     await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
