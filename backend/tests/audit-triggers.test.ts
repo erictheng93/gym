@@ -125,21 +125,21 @@ it('preserves the original tenant, employee and branch identifiers after their d
     .toEqual([{ tenant_id: tenant, employee_id: employee, branch_id: branch }]);
 });
 
-it('redacts VAPID private keys on insert, rotation and delete', async () => {
+it('redacts Mitake passwords on insert, rotation and delete', async () => {
   await sql.begin(async tx => {
     const branch = randomUUID(), id = randomUUID();
     await tx`insert into branches(id,name,code) values (${branch},'Audit','audit')`;
-    await tx`insert into branch_notification_config(id,branch_id,vapid_private_key)
-      values (${id},${branch},'test-key-one')`;
-    await tx`update branch_notification_config set vapid_private_key='test-key-two' where id=${id}`;
+    await tx`insert into branch_notification_config(id,branch_id,mitake_password)
+      values (${id},${branch},'test-password-one')`;
+    await tx`update branch_notification_config set mitake_password='test-password-two' where id=${id}`;
     await tx`delete from branches where id=${branch}`;
     const rows = await tx`select action,old_values,new_values,metadata from audit_logs where resource_id=${id}`;
     expect(rows).toHaveLength(3);
-    expect(rows.find(r => r.action === 'create')?.metadata.redacted).toEqual(['vapid_private_key']);
+    expect(rows.find(r => r.action === 'create')?.metadata.redacted).toEqual(['mitake_password']);
     for (const row of rows) {
-      expect(row.old_values ?? {}).not.toHaveProperty('vapid_private_key');
-      expect(row.new_values ?? {}).not.toHaveProperty('vapid_private_key');
-      expect(row.metadata.redacted).toContain('vapid_private_key');
+      expect(row.old_values ?? {}).not.toHaveProperty('mitake_password');
+      expect(row.new_values ?? {}).not.toHaveProperty('mitake_password');
+      expect(row.metadata.redacted).toContain('mitake_password');
     }
   });
 });

@@ -37,12 +37,8 @@ CREATE TABLE "audit_logs" (
 	"user_agent" text,
 	"old_values" jsonb,
 	"new_values" jsonb,
-	"diff" jsonb,
 	"request_method" varchar(10),
 	"request_path" text,
-	"request_params" jsonb,
-	"response_status" integer,
-	"response_time_ms" integer,
 	"severity" varchar(20) DEFAULT 'info',
 	"category" varchar(50),
 	"metadata" jsonb DEFAULT '{}'::jsonb
@@ -86,23 +82,11 @@ CREATE TABLE "bookings" (
 CREATE TABLE "branch_notification_config" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid NOT NULL,
-	"line_enabled" boolean DEFAULT false,
-	"line_channel_access_token" varchar(500),
-	"line_channel_secret" varchar(255),
 	"sms_enabled" boolean DEFAULT false,
 	"mitake_username" varchar(100),
 	"mitake_password" varchar(100),
 	"mitake_api_url" varchar(255),
 	"sms_cost_per_message" numeric(6, 2) DEFAULT '0.50',
-	"email_enabled" boolean DEFAULT false,
-	"smtp_host" varchar(255),
-	"smtp_port" integer,
-	"smtp_user" varchar(255),
-	"smtp_password" varchar(255),
-	"smtp_from" varchar(255),
-	"push_enabled" boolean DEFAULT false,
-	"vapid_public_key" text,
-	"vapid_private_key" text,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid
@@ -189,11 +173,8 @@ CREATE TABLE "class_reviews" (
 	"is_anonymous" boolean DEFAULT false,
 	"is_public" boolean DEFAULT true,
 	"status" varchar(20) DEFAULT 'published',
-	"moderated_at" timestamp with time zone,
-	"moderated_by" uuid,
 	"staff_response" text,
 	"staff_response_at" timestamp with time zone,
-	"staff_response_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid
@@ -532,15 +513,11 @@ CREATE TABLE "kpi_templates" (
 
 CREATE TABLE "lead_activities" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"status" varchar(20) DEFAULT 'active',
 	"created_at" timestamp with time zone DEFAULT now(),
 	"lead_id" uuid NOT NULL,
 	"activity_type" varchar(30) NOT NULL,
 	"content" text,
 	"created_by" uuid,
-	"scheduled_at" timestamp with time zone,
-	"completed_at" timestamp with time zone,
-	"outcome" text,
 	"old_value" varchar(100),
 	"new_value" varchar(100),
 	"tenant_id" uuid
@@ -584,7 +561,6 @@ CREATE TABLE "leave_balances" (
 	"status" varchar DEFAULT 'ACTIVE',
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone DEFAULT now(),
-	"expires_at" timestamp with time zone,
 	"employee_id" uuid NOT NULL,
 	"year" integer NOT NULL,
 	"leave_type" varchar NOT NULL,
@@ -662,7 +638,6 @@ CREATE TABLE "makeup_requests" (
 	"status" varchar DEFAULT 'ACTIVE',
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone DEFAULT now(),
-	"document_url" varchar,
 	"employee_id" uuid NOT NULL,
 	"branch_id" uuid NOT NULL,
 	"target_date" date NOT NULL,
@@ -735,9 +710,6 @@ CREATE TABLE "member_social_accounts" (
 	"email" varchar(255),
 	"display_name" varchar(255),
 	"avatar_url" varchar(500),
-	"access_token" text,
-	"refresh_token" text,
-	"token_expires_at" timestamp with time zone,
 	"raw_profile" jsonb,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone
@@ -886,11 +858,7 @@ CREATE TABLE "performance_reviews" (
 	"kpi_data" jsonb DEFAULT '[]'::jsonb,
 	"scores" jsonb DEFAULT '{}'::jsonb,
 	"overall_score" numeric(5, 2),
-	"strengths" text,
-	"improvements" text,
 	"improvement_plan" text,
-	"goals" jsonb,
-	"self_assessment" text,
 	"reviewer_comments" text,
 	"status" varchar(20) DEFAULT 'DRAFT',
 	"submitted_at" timestamp with time zone,
@@ -978,7 +946,6 @@ CREATE TABLE "salary_records" (
 	"branch_id" uuid NOT NULL,
 	"period" varchar(7) NOT NULL,
 	"base_salary" numeric(12, 2) NOT NULL,
-	"overtime_rate" numeric(8, 2),
 	"overtime_hours" numeric(6, 2) DEFAULT '0',
 	"overtime_pay" numeric(12, 2) DEFAULT '0',
 	"calculated_bonus" numeric(12, 2),
@@ -1049,8 +1016,6 @@ CREATE TABLE "sms_logs" (
 	"mitake_statuscode" varchar(10),
 	"delivery_status" varchar(20) DEFAULT 'pending',
 	"sent_at" timestamp with time zone,
-	"delivered_at" timestamp with time zone,
-	"failed_at" timestamp with time zone,
 	"error_message" text,
 	"total_cost" numeric(10, 2),
 	"reference_type" varchar(50),
@@ -1069,8 +1034,6 @@ CREATE TABLE "subscriptions" (
 	"billing_cycle" varchar(20) DEFAULT 'monthly' NOT NULL,
 	"current_period_start" date NOT NULL,
 	"current_period_end" date NOT NULL,
-	"cancel_at_period_end" boolean DEFAULT false,
-	"cancelled_at" timestamp with time zone,
 	"monthly_price" numeric(10, 2),
 	"yearly_price" numeric(10, 2),
 	"metadata" jsonb DEFAULT '{}'::jsonb
@@ -1109,10 +1072,6 @@ CREATE TABLE "tenants" (
 	"email" varchar(255) NOT NULL,
 	"phone" varchar(20),
 	"plan_type" varchar(50) DEFAULT 'starter',
-	"max_branches" integer DEFAULT 1,
-	"max_members" integer DEFAULT 100,
-	"max_employees" integer DEFAULT 10,
-	"max_storage_mb" integer DEFAULT 1024,
 	"tenant_status" varchar(20) DEFAULT 'trial',
 	"trial_ends_at" timestamp with time zone,
 	"billing_cycle" varchar(20) DEFAULT 'monthly',
@@ -1131,9 +1090,6 @@ CREATE TABLE "usage_records" (
 	"members_count" integer DEFAULT 0,
 	"employees_count" integer DEFAULT 0,
 	"branches_count" integer DEFAULT 0,
-	"storage_mb" integer DEFAULT 0,
-	"api_calls_count" integer DEFAULT 0,
-	"api_bandwidth_mb" integer DEFAULT 0,
 	"active_contracts_count" integer DEFAULT 0,
 	"daily_revenue" numeric(12, 2) DEFAULT '0',
 	"metadata" jsonb DEFAULT '{}'::jsonb
@@ -1192,8 +1148,6 @@ ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_class_id_classes_id_fk
 ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_session_id_class_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."class_sessions"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_booking_id_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."bookings"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE set null ON UPDATE no action;
-ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_moderated_by_employees_id_fk" FOREIGN KEY ("moderated_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
-ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_staff_response_by_employees_id_fk" FOREIGN KEY ("staff_response_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "class_schedules" ADD CONSTRAINT "class_schedules_class_id_classes_id_fk" FOREIGN KEY ("class_id") REFERENCES "public"."classes"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "class_schedules" ADD CONSTRAINT "class_schedules_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;

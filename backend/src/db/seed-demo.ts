@@ -322,7 +322,7 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     const overall = Math.min(100, kpiData.reduce((s, k) => s + Math.min(k.achievement, 120) * k.weight, 0) / 100);
     await tx.insert(performanceReviews).values({
       employeeId: r.who.id, reviewerId: r.reviewer.id, reviewPeriod: r.period, reviewType: r.type, kpiData, overallScore: overall.toFixed(2),
-      reviewerComments: r.comments, strengths: '教學專業、與學員互動良好', improvements: '加強續約追蹤', status: r.status,
+      reviewerComments: r.comments, status: r.status,
       submittedAt: r.status === 'DRAFT' ? null : at(r.period === '2026-12' ? '2026-12-02' : '2026-10-08'), reviewedAt: r.status === 'APPROVED' || r.status === 'REVIEWED' ? at(r.period === '2026-12' ? '2026-12-03' : '2026-10-12') : null,
       approvedBy: r.status === 'APPROVED' ? boss.id : null, approvedAt: r.status === 'APPROVED' ? at(r.period === '2026-12' ? '2026-12-03' : '2026-10-15') : null, tenantId,
     });
@@ -481,8 +481,7 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     await tx.insert(classReviews).values({
       memberId: m(Number(n)).id, classId: s.classId, sessionId: s.id, bookingId: bk.get(key)!.id, coachId: s.instructorId,
       rating, comment, isAnonymous: n === '10', isPublic: true, status: 'published', createdAt: reviewedAt, updatedAt: reviewedAt,
-      staffResponse: reply ?? null, staffResponseAt: reply ? new Date(reviewedAt.getTime() + 20 * 3600000) : null,
-      staffResponseBy: reply ? mgrTpe.id : null, tenantId,
+      staffResponse: reply ?? null, staffResponseAt: reply ? new Date(reviewedAt.getTime() + 20 * 3600000) : null, tenantId,
     });
   }
 
@@ -608,7 +607,7 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     const pending = mine.filter((l) => l.status === 'PENDING').reduce((a, l) => a + l.days, 0);
     return {
       employeeId: e.id, year: 2026, leaveType: t, totalDays: String(totals[t]), usedDays: String(used), pendingDays: String(pending),
-      carriedOverDays: t === 'ANNUAL' && e.employeeCode !== 'EMP007' ? '2' : '0', expiresAt: at('2026-12-31T23:59'),
+      carriedOverDays: t === 'ANNUAL' && e.employeeCode !== 'EMP007' ? '2' : '0',
     };
   })));
   for (const l of leaveSpecs) {
