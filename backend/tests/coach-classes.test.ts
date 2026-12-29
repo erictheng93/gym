@@ -474,6 +474,24 @@ describe('Coach Profile, Schedule & Classes API', () => {
       });
     });
 
+    it('re-encrypts updated health text on repeat attendance and returns the new values', async () => {
+      const first = await markWithRecord({ member_condition: '第一次狀況', coach_notes: '第一次備註' });
+      const second = await markWithRecord({ member_condition: '第二次狀況', coach_notes: '第二次備註' });
+      expect(second.id).toBe(first.id);
+      expect(second.memberCondition).toMatch(/^v1\./);
+      expect(second.coachNotes).toMatch(/^v1\./);
+      expect(second.memberCondition).not.toBe(first.memberCondition);
+      expect(second.coachNotes).not.toBe(first.coachNotes);
+      expect(decryptField('class_records.member_condition:' + second.id, second.memberCondition!)).toBe('第二次狀況');
+      expect(decryptField('class_records.coach_notes:' + second.id, second.coachNotes!)).toBe('第二次備註');
+
+      const detail = await (await makeCoachRequest(`/api/coach/classes/${TEST_COACH_SESSION_ID}`)).json();
+      const detailBooking = detail.data.bookings.find((b: { id: string }) => b.id === TEST_BOOKING_ID);
+      expect(detailBooking.record).toMatchObject({ member_condition: '第二次狀況', coach_notes: '第二次備註' });
+      const student = await (await makeCoachRequest(`/api/coach/students/${TEST_MEMBER_ID}`)).json();
+      expect(student.data.class_history[0]).toMatchObject({ id: TEST_BOOKING_ID, coach_notes: '第二次備註' });
+    });
+
     it('refuses attendance on cancelled bookings and cancelled sessions without consuming credits', async () => {
       const member = await createMember();
       const contract = await createCountContract(member.id, 'C-CLS-CANCEL');
