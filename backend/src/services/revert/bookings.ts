@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import { bookings, checkIns, classes, classSchedules, classSessions, contracts, employees, members, membershipPlans,
   notifications, ptSessions, salaryRecords } from '../../db/index.js';
 import { staffMayAccess } from '../../middleware/staff-permissions.js';
@@ -202,18 +202,47 @@ const undoPtAttendance: RevertFlow = { async run(ctx) {
   return { effects: [...summarize(lines), '教練課只能更正一次，還原後無法再改點名'] };
 } };
 
+type PtSession = typeof ptSessions.$inferSelect;
+
+async function lockPtParticipants(ctx: RevertContext, sessions: PtSession[]) {
+  for (const mid of [...new Set(sessions.map(s => s.memberId))].sort()) await lockMemberBookings(ctx.tx, mid);
+  for (const cid of [...new Set(sessions.map(s => s.coachId))].sort()) await lockCoach(ctx.tx, cid);
+}
+
+function ptSummary(rows: PtSession[]) {
+  const lessons = new Set(rows.map(s => s.groupId ?? s.id)).size;
+  const people = rows.some(s => s.groupId) ? `，影響 ${new Set(rows.map(s => s.memberId)).size} 人` : '';
+  const from = rows[0]!.sessionDate, to = rows[rows.length - 1]!.sessionDate;
+  return `${lessons} 堂教練課（${from === to ? from : `${from} 至 ${to}`}）${people}`;
+}
+
 const undoPtBooking: RevertFlow = { async run(ctx) {
   const created = netChanges(ctx.changes, 'pt_sessions').filter(row => row.created);
   if (!created.length) blocked('找不到這次預約的教練課');
   const ids = created.map(row => row.id).sort();
   await needs(ctx, `/api/pt-sessions/${ids[0]!}/cancel`);
-  const infos = new Map<string, Awaited<ReturnType<typeof ptInfo>>>();
-  for (const id of ids) infos.set(id, await ptInfo(ctx, id));
-  const memberIds = [...new Set([...infos.values()].map(i => i.session.memberId))].sort();
-  for (const mid of memberIds) await lockMemberBookings(ctx.tx, mid);
-  const liveRows = await ctx.tx.select().from(ptSessions).where(inArray(ptSessions.id, ids))
-    .orderBy(ptSessions.id).for('no key update');
-  const multi = ids.length > 1;
+  // A coach can also add seats via /sessions. Only the operation that opened the lesson owns later joins.
+  const groupIds = new Set(created.flatMap(r => typeof r.after.group_id === 'string' ? [r.after.group_id] : []));
+  if (ctx.params.length) groupIds.clear(); // POST /member/pt/groups/:id only joins an existing lesson.
+  if (groupIds.size === 1) {
+    const [first] = await ctx.tx.select({ id: ptSessions.id }).from(ptSessions)
+      .where(and(eq(ptSessions.tenantId, ctx.tenantId), inArray(ptSessions.groupId, [...groupIds])))
+      .orderBy(ptSessions.createdAt, ptSessions.id).limit(1);
+    if (!first || !ids.includes(first.id)) groupIds.clear();
+  }
+  const roster = () => ctx.tx.select().from(ptSessions).where(and(eq(ptSessions.tenantId, ctx.tenantId),
+    or(inArray(ptSessions.id, ids), and(inArray(ptSessions.groupId, [...groupIds]), ne(ptSessions.status, 'CANCELLED')))))
+    .orderBy(ptSessions.id);
+  const before = await roster();
+  if (ids.some(id => !before.some(s => s.id === id))) blocked('找不到這筆教練課');
+  for (const row of before) inBranch(ctx, row.branchId);
+  await lockPtParticipants(ctx, before);
+  const liveRows = await roster().for('no key update');
+  if (liveRows.length !== before.length || liveRows.some((s, i) => s.id !== before[i]!.id || s.memberId !== before[i]!.memberId
+    || s.coachId !== before[i]!.coachId || s.branchId !== before[i]!.branchId || s.groupId !== before[i]!.groupId)) {
+    blocked('名單剛有變動，請重新操作');
+  }
+  const multi = liveRows.length > 1;
   if (liveRows.some(r => r.status !== 'BOOKED' && r.status !== 'CANCELLED')) {
     blocked(multi ? '其中已有教練課完成點名，無法整批撤銷；請改用「取消這堂與之後的同一時段」' : '這堂教練課已點名，無法撤銷預約');
   }
@@ -224,11 +253,11 @@ const undoPtBooking: RevertFlow = { async run(ctx) {
     blocked(multi ? '其中已有教練課開始，無法整批撤銷；請改用「取消這堂與之後的同一時段」' : '這堂教練課已開始，無法撤銷預約');
   }
   const reason = `操作還原：${ctx.reason}`;
-  if (!multi) {
+  if (!multi && !toCancel[0]!.groupId) {
     const onlyId = toCancel[0]!.id;
     const result = await cancelPtSession(ctx.tx, onlyId, { by: 'STAFF', reason, enforceDeadline: false });
     if (!result.ok) blocked(result.error);
-    return { effects: [`取消 ${infos.get(onlyId)!.label}`, '會員與教練會收到取消通知，內容包含你填寫的還原原因'] };
+    return { effects: [`取消 ${(await ptInfo(ctx, onlyId)).label}`, '會員與教練會收到取消通知，內容包含你填寫的還原原因'] };
   }
   const cancelled = [];
   for (const row of toCancel) {
@@ -237,8 +266,9 @@ const undoPtBooking: RevertFlow = { async run(ctx) {
     cancelled.push(result.session);
   }
   await notifyPtGroup(ctx.tx, cancelled, 'pt_cancelled', { member: true, coach: true }, reason);
+  const action = !groupIds.size && cancelled[0]!.groupId ? '撤銷補加名額' : '取消本次建立的';
   return { effects: [
-    `取消本次建立的 ${cancelled.length} 堂教練課（${cancelled[0]!.sessionDate} 至 ${cancelled[cancelled.length - 1]!.sessionDate}）`,
+    `${action} ${ptSummary(cancelled)}`,
     '會員與教練各會收到一則取消通知，內容包含你填寫的還原原因',
   ] };
 } };
@@ -250,10 +280,13 @@ const undoPtCancellation: RevertFlow = { async run(ctx) {
   for (const { id } of rows) infos.set(id, await ptInfo(ctx, id));
   const items = [...infos.values()].sort((a, b) =>
     a.session.sessionDate.localeCompare(b.session.sessionDate) || a.session.startTime.localeCompare(b.session.startTime));
-  for (const mid of [...new Set(items.map(i => i.session.memberId))].sort()) await lockMemberBookings(ctx.tx, mid);
-  for (const cid of [...new Set(items.map(i => i.session.coachId))].sort()) await lockCoach(ctx.tx, cid);
+  await lockPtParticipants(ctx, items.map(i => i.session));
+  const groups = items.flatMap(i => i.session.groupId ? [i.session.groupId] : []);
+  if (groups.length) await ctx.tx.select({ id: ptSessions.id }).from(ptSessions)
+    .where(and(eq(ptSessions.tenantId, ctx.tenantId), inArray(ptSessions.groupId, groups)))
+    .orderBy(ptSessions.id).for('no key update');
   await lockBookingContracts(ctx.tx, items.map(i => i.session.contractId));
-  const multi = items.length > 1;
+  const multi = items.length > 1 || groups.length > 0;
   const booked = [];
   for (const { session } of items) {
     if (session.status !== 'CANCELLED') blocked('教練課紀錄已變更');
@@ -262,6 +295,7 @@ const undoPtCancellation: RevertFlow = { async run(ctx) {
       tenantId: ctx.tenantId, coachId: session.coachId, memberId: session.memberId,
       sessionDate: session.sessionDate, startTime: hhmm(session.startTime),
       branchId: session.branchId, contractId: session.contractId, bookedBy: session.bookedBy,
+      group: session.groupId ? { id: session.groupId, size: session.groupSize } : undefined,
       notify: !multi,
     });
     if (!result.ok) blocked(multi ? `${session.sessionDate} ${hhmm(session.startTime)}：${result.error}` : result.error);
@@ -271,7 +305,7 @@ const undoPtCancellation: RevertFlow = { async run(ctx) {
   if (multi) {
     await notifyPtGroup(ctx.tx, booked, 'pt_booked', { member: true, coach: true });
     return { effects: [
-      `重新預約 ${booked.length} 堂教練課（${booked[0]!.sessionDate} 至 ${booked[booked.length - 1]!.sessionDate}），沿用原合約`,
+      `重新預約 ${ptSummary(booked)}，沿用原合約`,
       '會員與教練各會收到一則通知',
     ] };
   }
@@ -422,6 +456,7 @@ export const bookingFlows: RevertFlows = {
   'POST /api/member/classes/attend': undoAttendance,
   'SYSTEM cron:class-attendance': undoAttendance,
   'POST /api/member/pt/sessions': undoPtBooking,
+  'POST /api/member/pt/groups/:id': undoPtBooking,
   'POST /api/coach/pt/sessions': undoPtBooking,
   'POST /api/coach/pt/sessions/recurring': undoPtBooking,
   'POST /api/pt-sessions/:id/cancel': undoPtCancellation,

@@ -425,6 +425,70 @@ it('denies reverting a coach completing a class', async () => {
 const slot = { sessionDate: future, startTime: '14:00' };
 const getPt = async (id: string) => (await db.select().from(ptSessions).where(eq(ptSessions.id, id)))[0]!;
 
+const assignPartner = () => db.insert(coachMemberAssignments).values({ tenantId: TEST_TENANT_ID, coachId, memberId: other }).onConflictDoNothing();
+const pair = { ...slot, memberId, partnerIds: [other], groupSize: 2 };
+const liveGroup = (id: string) => db.select().from(ptSessions).where(and(eq(ptSessions.groupId, id), eq(ptSessions.status, 'BOOKED')));
+
+it('undoes four small-group dates as four lessons for two people, refusing a marked partner', async () => {
+  await assignPartner();
+  const dates = Array.from({ length: 4 }, (_, i) => addDays(future, i * 7));
+  const booked = await coach('/api/coach/pt/sessions/recurring', { ...pair, dates });
+  const rows = (await snapshot()).pt;
+  expect(rows).toHaveLength(8);
+  const partner = rows.find(row => row.memberId === other)!;
+  await db.update(ptSessions).set({ status: 'COMPLETED' }).where(eq(ptSessions.id, partner.id));
+  await refuses(booked.id, /點名/);
+  await db.update(ptSessions).set({ status: 'BOOKED' }).where(eq(ptSessions.id, partner.id));
+  await undo(booked.id, /4 堂.*2 人/);
+  expect((await snapshot()).pt.filter(row => row.status === 'CANCELLED')).toHaveLength(8);
+});
+
+it('recreates a whole small-group lesson with the original group, capacity and contracts', async () => {
+  await assignPartner();
+  const { body: { data } } = await coach('/api/coach/pt/sessions', pair);
+  const cancelled = await staff(`/api/pt-sessions/${data.id}/cancel`, { wholeGroup: true });
+  const replacement = await coach('/api/coach/pt/sessions', { ...slot, memberId });
+  await refuses(cancelled.id, /已被預約/);
+  await undo(replacement.id, /取消/);
+  await undo(cancelled.id, /1 堂.*2 人/);
+  const rows = await liveGroup(data.groupId);
+  expect(rows).toHaveLength(2);
+  expect(rows).toContainEqual(expect.objectContaining({ memberId, contractId, groupSize: 2 }));
+  expect(rows).toContainEqual(expect.objectContaining({ memberId: other, contractId: otherContract, groupSize: 2 }));
+});
+
+it('restores a single cancelled small-group seat only if the lesson still has room', async () => {
+  await assignPartner();
+  const { body: { data } } = await coach('/api/coach/pt/sessions', pair);
+  const cancelled = await member(`/api/member/pt/sessions/${data.id}/cancel`);
+  const [third] = await db.insert(members).values({ fullName: '第三會員', phone: '0900000003', memberCode: 'RB0003',
+    branchId, status: 'ACTIVE', joinDate: today, tenantId: TEST_TENANT_ID }).returning();
+  const [base] = await db.select().from(contracts).where(eq(contracts.id, contractId));
+  await db.insert(contracts).values({ ...base!, id: randomUUID(), contractNo: 'RB00003', memberId: third!.id });
+  const thirdToken = generateMemberTokens({ id: third!.id, memberCode: 'RB0003', branchId, tenantId: TEST_TENANT_ID }).accessToken;
+  const joined = await operation(marker => memberAuthRequest('/api/member/pt/groups/' + data.groupId, { token: thirdToken, ...init(marker, {}) }));
+  await refuses(cancelled.id, /額滿/);
+  await undo(joined.id, /1 堂.*1 人/);
+  expect(await liveGroup(data.groupId)).toMatchObject([{ memberId: other }]);
+  await undo(cancelled.id, /1 堂.*1 人/);
+  expect(await liveGroup(data.groupId)).toContainEqual(expect.objectContaining({ memberId, contractId, groupSize: 2 }));
+});
+
+it('undoes an added small-group seat separately but cancels all later joins when undoing the original lesson', async () => {
+  await assignPartner();
+  const original = await coach('/api/coach/pt/sessions', { ...slot, memberId, groupSize: 2 });
+  const { groupId } = original.body.data;
+  const added = await coach('/api/coach/pt/sessions', { ...slot, memberId: other, groupId });
+  await undo(added.id, /1 堂.*1 人/);
+  expect(await liveGroup(groupId)).toMatchObject([{ memberId }]);
+  const joined = await operation(marker => memberAuthRequest('/api/member/pt/groups/' + groupId, { token: otherMemberToken(), ...init(marker, {}) }));
+  await db.update(ptSessions).set({ status: 'NO_SHOW' }).where(eq(ptSessions.id, joined.body.data.id));
+  await refuses(original.id, /點名/);
+  await db.update(ptSessions).set({ status: 'BOOKED' }).where(eq(ptSessions.id, joined.body.data.id));
+  await undo(original.id, /1 堂.*2 人/);
+  expect(await liveGroup(groupId)).toHaveLength(0);
+});
+
 it('undoes coach and member PT bookings unless marked, cancelled or started', async () => {
   const byCoach = await coach('/api/coach/pt/sessions', { ...slot, memberId });
   const id = byCoach.body.data.id;

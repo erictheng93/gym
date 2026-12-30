@@ -201,7 +201,7 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 - 還原取消：把原 `groupId`、`groupSize` 傳給 `bookPtSession`，`mustExist` 不設，組內沒有人時以同一個 `group_id` 重建。該時段已被其他課占用時，沿用現有錯誤。
 - 還原排課與取消的效果說明，堂數以 `group_id` 去重，並寫出影響人數。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -216,8 +216,8 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 | 只還原其中一人的取消，夥伴仍在 | 加回同一堂 |
 | 原名額已被別人補上 | 拒絕，說明已額滿 |
 
-- [ ] **步驟 2：確認失敗，再實作並確認通過**（現有薪資與還原測試不修改）
-- [ ] **步驟 3：提交** — `feat(pt): count a small-group lesson once in payroll and undo`
+- [x] **步驟 2：確認失敗，再實作並確認通過**（現有薪資與還原測試不修改）
+- [x] **步驟 3：提交** — `feat(pt): count a small-group lesson once in payroll and undo`
 
 ---
 

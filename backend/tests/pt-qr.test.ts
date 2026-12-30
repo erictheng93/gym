@@ -1,6 +1,7 @@
+import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { db, contractLogs, contracts, ptSessions } from '../src/db/index.js';
+import { db, contractLogs, contracts, members, ptSessions } from '../src/db/index.js';
 import { signCheckInQrToken, signPtQrToken, verifyCheckInQrToken, verifyPtQrToken } from '../src/services/checkin-qr.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { coachRequest, createCoachTestFixtures, cleanupCoachTestFixtures, getCoachToken, memberAuthRequest, TEST_BRANCH_ID,
@@ -101,4 +102,33 @@ it('marks coach attendance as MANUAL and returns the method to the coach', async
   expect((await read(id)).attendanceMethod).toBe('MANUAL');
   const list = await (await coachRequest(`/api/coach/pt/sessions?from=${now.sessionDate}&to=${now.sessionDate}`, { token })).json();
   expect(list.data).toContainEqual(expect.objectContaining({ id, attendanceMethod: 'MANUAL' }));
+});
+
+it('uses the same QR for both partners, charging only their own active seat once', async () => {
+  const group = { groupId: crypto.randomUUID(), groupSize: 2 };
+  const id = await session(group);
+  const memberId = crypto.randomUUID();
+  const contractId = crypto.randomUUID();
+  const { branchId, tenantId } = base;
+  const memberCode = 'QR2';
+  await db.insert(members).values({ id: memberId, tenantId, branchId, memberCode, fullName: '夥伴', phone: '0912120002', joinDate: now.sessionDate });
+  const endDate = addDays(now.sessionDate, 7);
+  await db.insert(contracts).values({ id: contractId, tenantId, branchId, memberId, contractNo: memberCode, status: 'ACTIVE',
+    planId: TEST_COUNT_PLAN_ID, remainingCounts: 2, soldCounts: 2, totalAmount: '900', startDate: now.sessionDate, endDate, originalEndDate: endDate });
+  const partner = generateMemberTokens({ id: memberId, memberCode, branchId, tenantId }).accessToken;
+  const shared = (await (await qr(id)).json()).data.token;
+  const attend = () => memberAuthRequest('/api/member/pt/attend', { method: 'POST', token: partner, body: JSON.stringify({ token: shared }) });
+  const before = await balance();
+  expect((await attend()).status).toBe(404);
+  await session({ ...group, memberId, contractId, status: 'CANCELLED' });
+  expect((await attend()).status).toBe(404);
+  expect(await balance()).toBe(before);
+  const other = await session({ ...group, memberId, contractId });
+  expect((await scan(shared)).status).toBe(200);
+  expect((await attend()).status).toBe(200);
+  expect((await (await attend()).json()).data).toMatchObject({ remainingCounts: 1, alreadyAttended: true });
+  expect(await balance()).toBe(before! - 1);
+  for (const seat of [id, other]) {
+    expect(await read(seat)).toMatchObject({ status: 'COMPLETED', attendanceMethod: 'QR', countDeducted: true });
+  }
 });

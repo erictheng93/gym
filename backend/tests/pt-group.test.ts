@@ -8,6 +8,7 @@ import { inSpendOrder, lockMemberBookings, reservedClassCounts } from '../src/se
 import { cancelPausedPt, prepareContractBookings } from '../src/services/booking.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
 import { lockCoach } from '../src/services/branch-memberships.js';
+import { cancelPtSession, cancelPtSessions } from '../src/services/personal-training.js';
 import { whileUncommitted } from './blocked-by.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
@@ -145,6 +146,15 @@ describe('coach small-group lessons', () => {
     expect(await sessions()).toEqual([]);
   });
 
+  it('rejects a suspended partner without booking the active lead student', async () => {
+    await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, partnerId));
+    for (const res of [await post(single), await post(recurring, '/recurring')]) {
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('MEMBER_INACTIVE');
+    }
+    expect(await sessions()).toEqual([]);
+  });
+
   it('rolls back the lead seat when a partner has no credits', async () => {
     await db.update(contracts).set({ remainingCounts: 0 }).where(eq(contracts.id, partnerContractId));
     const res = await post(single);
@@ -180,15 +190,19 @@ describe('coach small-group lessons', () => {
     }
   });
 
-  it('serializes two coaches booking a shared partner without leaving a partial lesson', async () => {
+  async function secondCoach(ids: string[]) {
     await db.update(jobTitles).set({ code: 'COACH' }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
     await db.insert(coachAvailability).values({ ...hours, coachId: TEST_EMPLOYEE_ID });
-    await db.insert(coachMemberAssignments).values([thirdId, partnerId].map(id => ({
+    await db.insert(coachMemberAssignments).values(ids.map(id => ({
       tenantId, memberId: id, coachId: TEST_EMPLOYEE_ID, role: 'SECONDARY' as const,
     })));
-    const other = generateCoachTokens({
+    return generateCoachTokens({
       id: TEST_EMPLOYEE_ID, employeeCode: 'EMP001', tenantId, branchId, jobTitle: 'COACH',
     }).accessToken;
+  }
+
+  it('serializes two coaches booking a shared partner without leaving a partial lesson', async () => {
+    const other = await secondCoach([thirdId, partnerId]);
     const results = await Promise.all([post(single), post({ ...single, memberId: thirdId }, '', other)]);
     expect(results.map(r => r.status).sort()).toEqual([201, 409]);
     const winner = results[0].status === 201 ? memberId : thirdId;
@@ -196,6 +210,21 @@ describe('coach small-group lessons', () => {
     expect(rows.map(s => s.memberId).sort()).toEqual([winner, partnerId].sort());
     expect(rows[0]!.groupId).toEqual(expect.any(String));
     expect(rows[1]).toMatchObject({ groupId: rows[0]!.groupId, coachId: rows[0]!.coachId });
+  });
+
+  it('serializes coaches booking the same three students in opposite orders', async () => {
+    const ids = [memberId, partnerId, thirdId];
+    const other = await secondCoach(ids);
+    const results = await Promise.all([
+      post({ ...single, groupSize: 3, partnerIds: [partnerId, thirdId] }),
+      post({ ...single, groupSize: 3, memberId: thirdId, partnerIds: [partnerId, memberId] }, '', other),
+    ]);
+    expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+    expect((await results.find(r => r.status === 409)!.json()).code).toBe('MEMBER_OVERLAP');
+    const { data } = await results.find(r => r.status === 201)!.json();
+    const rows = await sessions();
+    expect(rows.map(s => s.memberId).sort()).toEqual(ids.sort());
+    for (const row of rows) expect(row).toMatchObject({ groupId: data.groupId, groupSize: 3, coachId: data.coachId });
   });
 
   it('notifies the coach of each change and lets a member cancel only their own seat', async () => {
@@ -255,6 +284,46 @@ describe('coach small-group lessons', () => {
     const notices = (await takeNotices()).filter(n => n.targetMemberId);
     expect(notices.map(n => n.targetMemberId).sort()).toEqual([memberId, partnerId].sort());
     for (const notice of notices) expect(notice.notificationType).toBe('pt_cancelled');
+  });
+
+  it('does not let a coach add a seat to a cancelled group', async () => {
+    const { data } = await (await post({ ...single, partnerIds: [] })).json();
+    expect((await cancel(data.id, { wholeGroup: true })).status).toBe(200);
+    const res = await post({ ...single, memberId: partnerId, partnerIds: [], groupId: data.groupId });
+    expect(res.status).toBe(404);
+    expect((await res.json()).code).toBe('GROUP_NOT_FOUND');
+    expect(await sessions()).toMatchObject([{ id: data.id, status: 'CANCELLED' }]);
+  });
+
+  it('rechecks a group after waiting for its whole-lesson cancellation to commit', async () => {
+    const { data } = await (await post({ ...single, partnerIds: [] })).json();
+    const res = await whileUncommitted(async tx => {
+      expect(await cancelPtSessions(tx, data.id, {
+        by: 'COACH', actorId: coachId, tenantId, wholeGroup: true, following: false,
+      })).toMatchObject({ ok: true });
+    }, () => join(data.groupId));
+    expect(res.status).toBe(404);
+    expect((await res.json()).code).toBe('GROUP_NOT_FOUND');
+    expect(await sessions()).toMatchObject([{ id: data.id, status: 'CANCELLED' }]);
+  });
+
+  it('reports one remaining student then none when both members cancel concurrently', async () => {
+    expect((await post(single)).status).toBe(201);
+    await takeNotices();
+    const rows = await sessions();
+    const lead = rows.find(s => s.memberId === memberId)!;
+    const partner = rows.find(s => s.memberId === partnerId)!;
+    const res = await whileUncommitted(async tx => {
+      expect(await cancelPtSession(tx, lead.id, { by: 'MEMBER', actorId: memberId, enforceDeadline: true }))
+        .toMatchObject({ ok: true });
+    }, () => memberAuthRequest('/api/member/pt/sessions/' + partner.id + '/cancel', { method: 'POST', token: partnerToken }));
+    expect(res.status).toBe(200);
+    const updates = await db.select().from(notifications).where(eq(notifications.targetEmployeeId, coachId)).orderBy(notifications.createdAt);
+    expect(updates).toMatchObject([
+      { message: expect.stringContaining('目前 1／2 人') },
+      { message: expect.stringContaining('已無學員') },
+    ]);
+    expect((await sessions()).map(s => s.status)).toEqual(['CANCELLED', 'CANCELLED']);
   });
 
   it('counts four lessons in notices and whole-group cancellation, preserving a later private lesson', async () => {

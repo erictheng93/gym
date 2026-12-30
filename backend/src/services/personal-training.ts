@@ -621,8 +621,16 @@ export async function markPtAttendance(tx: DbTransaction, sessionId: string, inp
 }
 
 export async function scanPtAttendance(tx: DbTransaction, sessionId: string, input: { memberId: string; now?: Date }) {
-  const row = await lockedSession(tx, sessionId);
-  if (!row || row.session.memberId !== input.memberId) return failure(404, 'NOT_FOUND', '您沒有預約這堂教練課');
+  // The signed QR identifies the lesson. Only lock the scanning member's own seat.
+  const [seed] = await tx.select({ tenantId: ptSessions.tenantId, groupId: ptSessions.groupId })
+    .from(ptSessions).where(eq(ptSessions.id, sessionId));
+  const seat = seed?.groupId
+    ? (await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(
+      liveGroup(seed.tenantId, seed.groupId), eq(ptSessions.memberId, input.memberId))))[0]
+    : { id: sessionId };
+  const row = seat && await lockedSession(tx, seat.id);
+  if (!row || row.session.memberId !== input.memberId || (seed?.groupId && row.session.status === 'CANCELLED'))
+    return failure(404, 'NOT_FOUND', '您沒有預約這堂教練課');
   const { session } = row;
   if (session.status === 'CANCELLED') return failure(400, 'INVALID_STATUS', '此教練課已取消');
   if (session.status === 'COMPLETED') return { ok: true as const, session, alreadyAttended: true };
