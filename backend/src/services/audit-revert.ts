@@ -11,7 +11,7 @@ import { databaseCode, RevertError, type Change, type RevertFlow, type RevertFlo
 import { hrFlows } from './revert/hr.js';
 import { recordFlows } from './revert/records.js';
 import { restoreGeneric } from './revert/rows.js';
-import { archiveBranchError, lockBranchForUpdate, otherBranchError } from './branch-memberships.js';
+import { archiveBranchError, lockBranchForUpdate, lockMembershipOwners, otherBranchError } from './branch-memberships.js';
 
 // Records without side effects elsewhere: writing the old values back is a complete revert.
 const GENERIC_TABLES = new Set(['members', 'leads', 'lead_activities', 'membership_plans', 'classes', 'class_schedules',
@@ -92,6 +92,7 @@ export async function performRevert(tx: DbTransaction, input: RevertInput, visib
     } else {
       const generic = genericDenial(input);
       if (generic) refuse(generic);
+      await lockMembershipOwners(tx, changes);
       for (const row of changes) {
         const old = row.oldValues as { status?: string; other_branch_id?: string } | null;
         if (row.resourceType === 'branches' && old?.status === 'archived') {

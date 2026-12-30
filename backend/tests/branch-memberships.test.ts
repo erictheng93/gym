@@ -425,6 +425,38 @@ describe('Branch archive and membership revert', () => {
     expect(await db.select().from(memberBranches).where(eq(memberBranches.memberId, TEST_MEMBER_ID))).toHaveLength(0);
   });
 
+  it('refuses to undo an added membership that is edited while the revert waits', async () => {
+    const marker = crypto.randomUUID();
+    expect((await put(employeePath, { branches: [{ branchId: other, canTeach: false }] }, marker)).status).toBe(200);
+    const id = await operation(marker);
+    const response = await whileUncommitted(
+      tx => tx.update(employeeBranches).set({ canTeach: true }).where(eq(employeeBranches.employeeId, TEST_EMPLOYEE_ID)),
+      () => revert(id),
+    );
+    expect(response.status).toBe(409);
+    expect(await db.select().from(employeeBranches).where(eq(employeeBranches.employeeId, TEST_EMPLOYEE_ID)))
+      .toMatchObject([{ otherBranchId: other, canTeach: true }]);
+  });
+
+  it.each([
+    ['an added employee branch', employees, TEST_EMPLOYEE_ID, employeePath, [{ branches: [{ branchId: other, canTeach: false }] }]],
+    ['a canTeach change', employees, TEST_EMPLOYEE_ID, employeePath,
+      [{ branches: [{ branchId: other, canTeach: false }] }, { branches: [{ branchId: other, canTeach: true }] }]],
+    ['an added member branch', members, TEST_MEMBER_ID, memberPath, [{ branchIds: [other] }]],
+  ] as const)('waits for the owner lock that PUT holds before undoing %s', async (_name, owner, ownerId, path, bodies) => {
+    let marker!: ReturnType<typeof crypto.randomUUID>;
+    for (const body of bodies) {
+      marker = crypto.randomUUID();
+      expect((await put(path, body, marker)).status).toBe(200);
+    }
+    const id = await operation(marker);
+    const response = await whileUncommitted(
+      tx => tx.select({ id: owner.id }).from(owner).where(eq(owner.id, ownerId)).for('update'),
+      () => revert(id),
+    );
+    expect(response.status).toBe(200);
+  });
+
   it('cannot undo a removal by adding an employee back to a now archived branch', async () => {
     await db.insert(employeeBranches).values(membership);
     const marker = crypto.randomUUID();

@@ -43,6 +43,19 @@ export async function memberBranchIds(reader: Reader, tenantId: string, memberId
 export const lockCoach = (tx: DbTransaction, coachId: string) => tx.select({ id: employees.id })
   .from(employees).where(eq(employees.id, coachId)).for('no key update');
 
+// PUT /:id/branches holds the person while it rewrites their memberships. A revert takes the same lock, also before any branch.
+export async function lockMembershipOwners(tx: DbTransaction, changes: { id: string; resourceType: string }[]) {
+  for (const [table, owner, column] of [['employee_branches', 'employees', 'employee_id'], ['member_branches', 'members', 'member_id']] as const) {
+    const ids = changes.filter(row => row.resourceType === table).map(row => row.id);
+    if (!ids.length) continue;
+    // An update logs only the changed fields, so its owner comes from the live row.
+    await tx.execute(sql`select id from ${sql.identifier(owner)} where id in (
+      select coalesce(a.new_values->>${column}, a.old_values->>${column}, m.${sql.identifier(column)}::text)::uuid
+      from audit_logs a left join ${sql.identifier(table)} m on m.id=a.resource_id where a.id in ${ids}
+    ) order by id for no key update`);
+  }
+}
+
 // Serialize archiving with membership validation, then check links in a fresh statement.
 export async function lockBranchForUpdate(tx: DbTransaction, tenantId: string, id: string) {
   const [branch] = await tx.select({ id: branches.id, type: branches.type, status: branches.status }).from(branches)
