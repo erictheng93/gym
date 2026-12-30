@@ -141,7 +141,7 @@ onMounted(async () => {
         <tbody>
           <tr v-for="r in rows" :key="r.operationId" @click="open(r.operationId)">
             <td class="when">{{ time.format(new Date(r.at)) }}</td>
-            <td>
+            <td class="actor">
               <button v-if="r.actor.id" class="record-link" :aria-label="'篩選操作人 ' + actor(r)" @click.stop="filterActor(r)">{{ actor(r) }}</button>
               <span v-else>{{ actor(r) }}</span>
             </td>
@@ -209,6 +209,7 @@ onMounted(async () => {
 .records .table tbody tr { cursor: pointer; }
 .records .table td { height: auto; padding-block: 12px; }
 .when { font-variant-numeric: tabular-nums; }
+.actor .record-link { max-width: 11rem; white-space: normal; overflow-wrap: anywhere; }
 .records .what { width: 100%; white-space: normal; }
 .what .record-link { display: grid; gap: 2px; color: var(--color-text-primary); }
 .what .record-link span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--color-text-secondary); }
@@ -230,7 +231,9 @@ section th { color: var(--color-text-secondary); font-weight: 500; }
   .filters .btn-primary { grid-column: 1 / -1; }
   .records thead { display: none; }
   .records .table, .records .table tbody { display: block; }
-  .records .table tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 14px 16px; border-top: 1px solid var(--color-divider); }
+  .records .table tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 14px 16px; border-top: 1px solid var(--color-divider); }
+  .actor { text-align: right; }
+  .actor .record-link { max-width: 100%; }
   .records .table td { padding: 0; border: 0; }
   .records .what { grid-row: 1; grid-column: 1 / -1; }
   .records .state { grid-column: 1 / -1; }
