@@ -67,18 +67,21 @@ async function booking(contractId: string, fromMinutes: number, toMinutes: numbe
 const status = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0];
 const balance = async (id: string) => (await db.select().from(contracts).where(eq(contracts.id, id)))[0].remainingCounts;
 
-it('decision 88: cancelling a contract cancels unmarked bookings of sessions in progress without charge, attended stay charged', async () => {
+it('decision 133: a contract with an unmarked lesson in progress is cancelled only after roll call, attended stay charged', async () => {
   const cancelled = await contract();
   const running = await booking(cancelled.id, -30, 30);
   const attended = await booking(cancelled.id, -31, 30, { bookingStatus: 'ATTENDED', countDeducted: true, deductedCounts: 1 });
   const [pDate, pStart, pEnd] = span(-20, 40);
   const [pt] = await db.insert(ptSessions).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_COACH_EMPLOYEE_ID,
     memberId: TEST_MEMBER_ID, contractId: cancelled.id, sessionDate: pDate, startTime: pStart, endTime: pEnd, bookedBy: 'COACH' }).returning();
-  const response = await authRequest('/api/contracts/' + cancelled.id + '/cancel', { token, method: 'POST', body: JSON.stringify({ reason: '解約' }) });
-  expect(response.status).toBe(200);
-  expect(await status(running.id)).toMatchObject({ bookingStatus: 'CANCELLED', countDeducted: false });
+  const cancel = async () => (await authRequest('/api/contracts/' + cancelled.id + '/cancel', { token, method: 'POST', body: JSON.stringify({ reason: '解約' }) })).status;
+  expect(await cancel()).toBe(409);
+  expect(await status(running.id)).toMatchObject({ bookingStatus: 'CONFIRMED' });
+  await db.update(bookings).set({ bookingStatus: 'NO_SHOW' }).where(eq(bookings.id, running.id));
+  expect(await cancel()).toBe(409); // the personal lesson
+  await db.update(ptSessions).set({ status: 'NO_SHOW' }).where(eq(ptSessions.id, pt.id));
+  expect(await cancel()).toBe(200);
   expect(await status(attended.id)).toMatchObject({ bookingStatus: 'ATTENDED', countDeducted: true });
-  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, pt.id)))[0]).toMatchObject({ status: 'CANCELLED', countDeducted: false });
   expect(await balance(cancelled.id)).toBe(4);
   expect(await db.select().from(contractLogs).where(and(eq(contractLogs.contractId, cancelled.id), eq(contractLogs.logType, 'CLASS_USED')))).toHaveLength(0);
 });

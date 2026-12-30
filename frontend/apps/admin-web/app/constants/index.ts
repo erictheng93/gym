@@ -160,6 +160,7 @@ export const LABELS = {
     EXTENSION: '延期',
     TRANSFER: '轉讓',
     CANCEL: '終止',
+    REFUND: '例外退款',
     RENEWAL: '續約',
     REVERT: '還原操作',
     CLASS_USED: '扣堂',

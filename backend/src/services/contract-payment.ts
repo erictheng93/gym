@@ -1,6 +1,7 @@
-import { db, payments, contracts, couponUsages } from '../db/index.js';
+import { bookings, classSessions, contractLogs, contracts, couponUsages, db, membershipPlans, payments, ptSessions } from '../db/index.js';
 import type { PAYMENT_STATUS } from '../db/index.js';
 import { eq, and, sql } from 'drizzle-orm';
+import { localToday } from '../utils/report-dates.js';
 
 // =============================================================================
 // CONTRACT PAYMENT TOTALS
@@ -63,15 +64,48 @@ async function completedLedger(tx: DbTransaction, contractId: string, tenantId: 
   return { paidCents: toCents(row?.total), refundedCents: toCents(row?.refunded) };
 }
 
-/** Caller holds the contract row lock until the refund is recorded. */
-export async function refundAmountError(tx: DbTransaction, contractId: string, tenantId: string, amount: number) {
-  if (amount <= 0 || Number(amount.toFixed(2)) !== amount) return '退款金額須為正數且最多兩位小數';
+/**
+ * The rules of every refund, on its own or with a cancellation. Caller holds the contract row lock until the refund is recorded,
+ * and then passes the result to `logLateRefund`.
+ */
+export async function checkRefund(tx: DbTransaction, contractId: string, tenantId: string, amount: number, lateReason?: string | null) {
+  if (amount <= 0 || Number(amount.toFixed(2)) !== amount) return { error: '退款金額須為正數且最多兩位小數' };
   const { paidCents, refundedCents } = await completedLedger(tx, contractId, tenantId);
   const refundableCents = paidCents - refundedCents;
   if (toCents(amount) > refundableCents) {
-    return `退款金額不可超過已收金額（可退 NT$ ${(Math.max(refundableCents, 0) / 100).toFixed(2)}）`;
+    return { error: `退款金額不可超過已收金額（可退 NT$ ${(Math.max(refundableCents, 0) / 100).toFixed(2)}）` };
   }
-  return null;
+  const [contract] = await tx.select({
+    endDate: contracts.endDate, planType: membershipPlans.planType, transferredFrom: contracts.transferredFromContractId,
+  }).from(contracts).innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId)).where(eq(contracts.id, contractId));
+  // The end date of a class pack limits refunds only; months already used are not refunded by date (decision 133).
+  const late = contract?.planType === 'COUNT_BASED' && contract.endDate < localToday();
+  if (late && !lateReason) return { error: `可退費期限已於 ${contract.endDate} 屆滿，例外退款請填寫原因` };
+  // Same condition as REFUNDED below: this refund ends the contract.
+  return { full: !contract?.transferredFrom && toCents(amount) === refundableCents, lateReason: late ? lateReason! : null };
+}
+
+export async function logLateRefund(tx: DbTransaction, contract: { id: string; branchId: string }, amount: number, lateReason: string | null,
+  tenantId: string, employeeId: string | null | undefined) {
+  if (!lateReason) return;
+  const today = localToday();
+  await tx.insert(contractLogs).values({ contractId: contract.id, tenantId, branchId: contract.branchId, logType: 'REFUND',
+    startDate: today, endDate: today, daysAffected: 0, reason: `期限後例外退款 NT$ ${amount.toFixed(2)}：${lateReason}`, createdByEmployee: employeeId });
+}
+
+export const UNMARKED_LESSON_ERROR = '合約有已開課但未點名的課，請先完成點名，逾時未點名的會由系統標為未到';
+/**
+ * A lesson that has started and still waits for roll call: ending the contract now would count it as unused.
+ * The closing jobs settle whatever is left when the roll-call window ends, so this cannot hold a contract for good.
+ */
+export async function hasUnmarkedLesson(tx: DbTransaction, contractId: string) {
+  const [group] = await tx.select({ id: bookings.id }).from(bookings).innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
+    .where(and(eq(bookings.contractId, contractId), eq(bookings.bookingStatus, 'CONFIRMED'), eq(classSessions.sessionStatus, 'SCHEDULED'),
+      sql`(${classSessions.sessionDate} + ${classSessions.startTime}) at time zone 'Asia/Taipei' <= now()`)).limit(1);
+  if (group) return true;
+  const [personal] = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(eq(ptSessions.contractId, contractId), eq(ptSessions.status, 'BOOKED'),
+    sql`(${ptSessions.sessionDate} + ${ptSessions.startTime}) at time zone 'Asia/Taipei' <= now()`)).limit(1);
+  return !!personal;
 }
 
 /**

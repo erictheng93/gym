@@ -1,5 +1,5 @@
 import { CONTRACT_RETURNING, lockContract, resumeContract, utcDaysBetween } from '../services/contract-resume.js';
-import { recordExport } from '../services/audit-context.js';
+import { recordExport, withAuditReason } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { awaitsSignature, canSign, signableOn } from '../services/contract-review.js';
 import { activeTemplateId, guardianRequired } from '../services/contract-terms.js';
@@ -10,7 +10,7 @@ import { errorForLog } from '../utils/error-log.js';
 import { addDays, addMonths, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
-import { createContractSchema, paymentAmountSchema } from '../api-contracts/admin-writes.js';
+import { createContractSchema, lateReasonSchema, paymentAmountSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
 import { db, contracts, contractReceivables, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, ptSessions, coupons, couponUsages, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
 import { eq, and, or, desc, asc, sql, inArray, notInArray, ilike, gte, isNull, max } from 'drizzle-orm';
@@ -19,7 +19,7 @@ import { activateMemberForContract, expireMemberIfNoContract } from '../services
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
-import { recalculateContractPayment, refundAmountError, releaseDraftCoupon, toCents } from '../services/contract-payment.js';
+import { checkRefund, hasUnmarkedLesson, logLateRefund, recalculateContractPayment, releaseDraftCoupon, toCents, UNMARKED_LESSON_ERROR } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { instalmentsOf, isTouched, receivableStates } from '../services/contract-receivables.js';
 import { fileService } from '../services/files.js';
@@ -808,8 +808,8 @@ app.post('/:id/resume', async (c) => {
 //   1. lock the contract row (SELECT ... FOR UPDATE) BEFORE inserting the refund -
 //      the same lock order as POST /api/payments. The payment insert's FK check
 //      takes FOR KEY SHARE on the contract; locking only afterwards can deadlock;
-//   2. validate the state, and that the refund does not exceed the money still held
-//      (COMPLETED INCOME minus COMPLETED REFUND);
+//   2. validate the state, that every started lesson has its roll call, and that the refund does not
+//      exceed the money still held (COMPLETED INCOME minus COMPLETED REFUND) or miss its deadline;
 //   3. set status CANCELLED and write the CANCEL contract log;
 //   4. if a refund is given, insert it exactly like POST /api/payments does for
 //      paymentType REFUND: `amount` is POSITIVE, `type` = 'REFUND',
@@ -827,6 +827,7 @@ const cancelContractSchema = z.object({
   refund: z.object({
     amount: paymentAmountSchema,
     paymentMethod: z.enum(PAYMENT_METHOD),
+    lateReason: lateReasonSchema,
   }).optional().nullable(),
 });
 
@@ -862,7 +863,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
   const reason = data.reason || '合約終止';
   const today = localToday();
 
-  const outcome = await db.transaction(async (tx) => {
+  const end = () => db.transaction(async (tx) => {
     const [target] = await tx.select({ memberId: contracts.memberId }).from(contracts)
       .where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds))).limit(1);
     if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
@@ -876,9 +877,12 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
       return { ok: false, status: 400, error: '只有草稿、有效或暫停中的合約可以終止' } satisfies TxFailure;
     }
 
+    if (await hasUnmarkedLesson(tx, id)) return { ok: false, status: 409, error: UNMARKED_LESSON_ERROR } satisfies TxFailure;
+
     if (data.refund) {
-      const error = await refundAmountError(tx, id, tenantId, data.refund.amount);
-      if (error) return { ok: false, status: 400, error } satisfies TxFailure;
+      const checked = await checkRefund(tx, id, tenantId, data.refund.amount, data.refund.lateReason);
+      if (checked.error !== undefined) return { ok: false, status: 400, error: checked.error } satisfies TxFailure;
+      await logLateRefund(tx, contract, data.refund.amount, checked.lateReason, tenantId, employeeId);
     }
 
     await tx.insert(contractLogs).values({
@@ -921,6 +925,7 @@ app.post('/:id/cancel', zValidator('json', cancelContractSchema), async (c) => {
     if (contract.status !== 'DRAFT') await expireMemberIfNoContract(tx, contract.memberId);
     return { ok: true as const, contract: updated!, refund: refund ?? null };
   });
+  const outcome = await (data.refund?.lateReason ? withAuditReason(data.refund.lateReason, end) : end());
 
   if (!outcome.ok) {
     return c.json({ success: false, error: outcome.error }, outcome.status);

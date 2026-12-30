@@ -40,6 +40,8 @@ export interface CreatePaymentInput {
   paymentDate?: string
   /** Contracts with instalments only: the one being collected, null for the balance none of them covers */
   receivableId?: string | null
+  /** Refunds of a class pack past its deadline only */
+  lateReason?: string
   notes?: string | null
 }
 
@@ -68,7 +70,8 @@ export interface PayableContract {
   paidAmount: number
   paymentStatus: string
   displayPaymentStatus: string
-  plan: { id: string; name: string } | null
+  endDate: string
+  plan: { id: string; name: string; planType?: string } | null
 }
 
 export const EMPTY_PAYMENT_SUMMARY: PaymentSummary = Object.freeze({
@@ -186,6 +189,7 @@ export const usePayments = () => {
         paymentType: input.paymentType,
         ...(input.paymentDate ? { paymentDate: input.paymentDate } : {}),
         ...(input.receivableId !== undefined ? { receivableId: input.receivableId } : {}),
+        ...(input.lateReason ? { lateReason: input.lateReason } : {}),
         notes: input.notes || null
       }
       const { key, confirm } = await unconfirmedRequest('/payments', body)
@@ -252,6 +256,7 @@ export const usePayments = () => {
         paidAmount: toNumber(c.paidAmount),
         paymentStatus: String(c.paymentStatus ?? ''),
         displayPaymentStatus: String(c.displayPaymentStatus ?? ''),
+        endDate: String(c.endDate ?? ''),
         plan: (c.plan as PayableContract['plan']) ?? null
       }))
     } catch (error) {

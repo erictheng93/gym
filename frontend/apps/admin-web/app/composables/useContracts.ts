@@ -11,7 +11,7 @@ import { useApi, CACHE_KEYS } from '~/composables/core/useApi'
 
 export type ContractStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'CANCELLED' | 'TRANSFERRED'
 export type ContractPaymentStatus = 'UNPAID' | 'PARTIAL' | 'PAID' | 'REFUNDED'
-export type ContractLogType = 'PAUSE' | 'RESUME' | 'EXTEND' | 'TRANSFER' | 'CANCEL' | 'CLASS_USED' | 'CLASS_REFUND' | 'EXPIRE' | 'RENEWAL' | 'REVERT'
+export type ContractLogType = 'PAUSE' | 'RESUME' | 'EXTEND' | 'TRANSFER' | 'CANCEL' | 'REFUND' | 'CLASS_USED' | 'CLASS_REFUND' | 'EXPIRE' | 'RENEWAL' | 'REVERT'
 
 /** A contract row (CONTRACT_RETURNING): camelCase, decimal columns as strings ("3000.00") */
 export interface ApiContract {
@@ -167,7 +167,7 @@ export interface CreateContractInput {
 export interface CancelContractInput {
   reason?: string
   /** Positive amount actually paid back; recorded as a COMPLETED REFUND payment in the same transaction */
-  refund?: { amount: number; paymentMethod: PaymentMethod } | null
+  refund?: { amount: number; paymentMethod: PaymentMethod; lateReason?: string } | null
 }
 
 /** Body of POST /api/contracts/:id/transfer (manager and above) */

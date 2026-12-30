@@ -54,7 +54,8 @@ const contract: PayableContract = {
   paidAmount: 10000,
   paymentStatus: 'PARTIAL',
   displayPaymentStatus: 'PARTIAL',
-  plan: { id: 'plan-1', name: '年約' }
+  endDate: '2020-01-31',
+  plan: { id: 'plan-1', name: '年約', planType: 'TIME_BASED' }
 }
 
 async function mountPage() {
@@ -119,6 +120,31 @@ describe('payments/new.vue', () => {
     expect(select.value).toBe('paid-2')
     await income!.trigger('click')
     expect(select.value).toBe('')
+  })
+
+  it('asks why a class pack is refunded after its deadline', async () => {
+    mockRoute.query = { member: 'member-1', contract: 'contract-1' }
+    mockFetchMemberContracts.mockResolvedValue([{ ...contract, plan: { id: 'plan-1', name: '10 堂', planType: 'COUNT_BASED' } }])
+    const wrapper = await mountPage()
+    const reason = () => wrapper.find('#pay-late-reason')
+    expect(reason().exists()).toBe(false) // collecting money has no deadline
+    await wrapper.findAll('.seg-type button')[1]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('2020-01-31')
+    await wrapper.find('input[type="number"]').setValue(1000)
+    await wrapper.find('form').trigger('submit')
+    expect(mockCreatePayment).not.toHaveBeenCalled()
+    await reason().setValue(' 停業 ')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(mockCreatePayment).toHaveBeenCalledWith(expect.objectContaining({ paymentType: 'REFUND', amount: 1000, lateReason: '停業' }))
+  })
+
+  it('refunds a membership after its end date without asking why', async () => {
+    mockRoute.query = { member: 'member-1', contract: 'contract-1' }
+    const wrapper = await mountPage()
+    await wrapper.findAll('.seg-type button')[1]!.trigger('click')
+    expect(wrapper.find('#pay-late-reason').exists()).toBe(false)
   })
 
   it('says a contract closed by a write-off is settled when refunding it', async () => {

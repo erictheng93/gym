@@ -45,6 +45,7 @@ const LOG_TYPE_LABEL_MAP: Record<string, string> = {
   EXTENSION: LABELS.LOG_TYPE.EXTENSION,
   TRANSFER: LABELS.LOG_TYPE.TRANSFER,
   CANCEL: LABELS.LOG_TYPE.CANCEL,
+  REFUND: LABELS.LOG_TYPE.REFUND,
   RENEWAL: LABELS.LOG_TYPE.RENEWAL,
   REVERT: LABELS.LOG_TYPE.REVERT,
   CLASS_USED: LABELS.LOG_TYPE.CLASS_USED
@@ -58,6 +59,7 @@ import type { PaymentMethod } from '~/types/schema'
 import type { ContractDetail } from '~/composables/useContracts'
 import type { ApiMember } from '~/composables/useMembers'
 import type { PaymentSummary } from '~/composables/usePayments'
+import { pastRefundDeadline } from '~/utils/refund-deadline'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
 import { totalOutstanding, useReceivables, type ReceivableState } from '~/composables/useReceivables'
@@ -111,7 +113,8 @@ const pauseForm = reactive({
 const terminateForm = reactive({
   reason: '',
   refundAmount: 0,
-  refundMethod: 'CASH' as PaymentMethod
+  refundMethod: 'CASH' as PaymentMethod,
+  lateReason: ''
 })
 
 const extendForm = reactive({
@@ -384,14 +387,21 @@ const isRefundValid = computed(() =>
   terminateForm.refundAmount >= 0 && terminateForm.refundAmount <= (contract.value?.paidAmount ?? 0)
 )
 
+const refundIsLate = computed(() => isStoreManager.value && terminateForm.refundAmount > 0
+  && !!contract.value && pastRefundDeadline({ endDate: contract.value.endDate, planType: contract.value.plan?.planType }))
+const canTerminateNow = computed(() => isRefundValid.value && (!refundIsLate.value || !!terminateForm.lateReason.trim()))
+
 const handleTerminate = async () => {
-  if (!contract.value || !isRefundValid.value) return
+  if (!contract.value || !canTerminateNow.value) return
   const id = contract.value.id
   await runAction(
     () => cancelContract(id, {
       reason: terminateForm.reason.trim() || undefined,
       refund: isStoreManager.value && terminateForm.refundAmount > 0
-        ? { amount: terminateForm.refundAmount, paymentMethod: terminateForm.refundMethod }
+        ? {
+            amount: terminateForm.refundAmount, paymentMethod: terminateForm.refundMethod,
+            ...(refundIsLate.value ? { lateReason: terminateForm.lateReason.trim() } : {})
+          }
         : null
     }),
     MESSAGES.SUCCESS.CONTRACT_TERMINATED,
@@ -400,6 +410,7 @@ const handleTerminate = async () => {
       terminateForm.reason = ''
       terminateForm.refundAmount = 0
       terminateForm.refundMethod = 'CASH'
+      terminateForm.lateReason = ''
     }
   )
 }
@@ -1058,11 +1069,16 @@ const openTerminateModal = () => {
                 <option value="BANK_TRANSFER">{{ LABELS.PAYMENT_METHOD.BANK_TRANSFER }}</option>
               </select>
             </div>
+            <div v-if="refundIsLate" class="input-group">
+              <label class="input-label" for="late-reason">例外退款原因（必填）</label>
+              <textarea id="late-reason" v-model="terminateForm.lateReason" class="input" rows="2" maxlength="200" data-testid="late-reason"></textarea>
+              <span class="input-hint text-secondary" data-testid="refund-deadline">可退費期限已於 {{ contract?.endDate }} 屆滿，僅限停業、教練離職等可歸責場館的情況退款。</span>
+            </div>
           </div>
 
           <div class="modal-actions">
             <button class="btn btn-secondary" @click="showTerminateModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
-            <button class="btn btn-danger" :disabled="isProcessing || !isRefundValid" @click="handleTerminate">
+            <button class="btn btn-danger" :disabled="isProcessing || !canTerminateNow" @click="handleTerminate">
               {{ isProcessing ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.CONFIRM_TERMINATE }}
             </button>
           </div>

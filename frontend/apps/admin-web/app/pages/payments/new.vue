@@ -14,6 +14,7 @@ import { useMemberPicker } from '~/composables/useMemberPicker'
 import { MESSAGES, PAGES, LABELS, STATUS } from '~/constants'
 import type { PaymentMethod, PaymentType } from '~/types/schema'
 import type { PayableContract } from '~/composables/usePayments'
+import { pastRefundDeadline } from '~/utils/refund-deadline'
 import { currentInstalment, isScheduled, totalOutstanding, useReceivables, type ReceivableState } from '~/composables/useReceivables'
 // Validation rules are auto-imported from @gym-nexus/ui/composables/useFormValidation
 
@@ -41,7 +42,8 @@ const form = reactive({
   paymentType: 'INCOME' as PaymentType,
   paymentDate: localIsoDate(new Date()),
   branchId: '',
-  notes: ''
+  notes: '',
+  lateReason: ''
 })
 
 type MemberContract = PayableContract & { receivables: ReceivableState[] }
@@ -81,6 +83,8 @@ const instalment = computed(() => {
   const row = form.paymentType === 'INCOME' && isScheduled(states) ? currentInstalment(states) : undefined
   return row && { ...row, limit: Number(row.outstanding), label: row.id ? `第 ${states.filter(s => s.id).indexOf(row) + 1} 期・${row.dueDate} 到期` : '未排期' }
 })
+const refundIsLate = computed(() => form.paymentType === 'REFUND' && !!selectedContract.value
+  && pastRefundDeadline({ endDate: selectedContract.value.endDate, planType: selectedContract.value.plan?.planType }))
 const exactMoney = (value: number) => formatCurrency(value, { maximumFractionDigits: 2 })
 
 const loadMemberContracts = async (memberId: string) => {
@@ -161,6 +165,7 @@ const handleSubmit = async () => {
       dateNotFuture('付款日期不能是未來日期')
     ],
     branchId: [required(PAGES.PAYMENTS.ERROR_SELECT_BRANCH)],
+    lateReason: refundIsLate.value ? [required('請填寫例外退款原因')] : [],
     notes: [maxLength(500, '備註不能超過 500 個字')]
   })
 
@@ -178,6 +183,7 @@ const handleSubmit = async () => {
       paymentType: form.paymentType,
       paymentDate: form.paymentDate,
       ...(instalment.value ? { receivableId: instalment.value.id } : {}),
+      ...(refundIsLate.value ? { lateReason: form.lateReason.trim() } : {}),
       notes: form.notes || null
     })
 
@@ -308,6 +314,12 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
             >
           </div>
           <span v-if="errors.amount" class="field__error">{{ errors.amount }}</span>
+          <div v-if="refundIsLate" class="field late">
+            <label class="field__label req" for="pay-late-reason">例外退款原因</label>
+            <p class="field__hint">可退費期限已於 {{ selectedContract?.endDate }} 屆滿，僅限停業、教練離職等可歸責場館的情況退款。</p>
+            <textarea id="pay-late-reason" v-model="form.lateReason" class="textarea" :class="{ 'input--invalid': errors.lateReason }" rows="2" maxlength="200" />
+            <span v-if="errors.lateReason" class="field__error">{{ errors.lateReason }}</span>
+          </div>
 
           <div class="methods" role="radiogroup" aria-label="付款方式">
             <label
@@ -389,6 +401,7 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
 .amt .cur { padding-top: 10px; font-size: 22px; font-weight: 600; color: var(--color-text-secondary); }
 .amt input { width: 240px; height: 72px; padding: 0; box-shadow: none; border-radius: 0; border: 0; background: transparent; font: 700 64px/1 var(--font-display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--color-success-ink); text-align: left; outline: none; }
 .amt.refund input { color: var(--color-warning-ink); }
+.late { margin-bottom: 16px; }
 .methods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .method { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; border-radius: var(--radius-lg); background: var(--color-bg-tertiary); font: 500 14px var(--font-body); color: var(--color-text-primary); cursor: pointer; min-height: 84px; transition: background-color var(--duration-fast), box-shadow var(--duration-normal) var(--ease-out); }
 .method:focus-within { box-shadow: var(--ring-focus); }

@@ -1,5 +1,5 @@
 import { expireMemberIfNoContract } from '../services/member-status.js';
-import { recordExport } from '../services/audit-context.js';
+import { recordExport, withAuditReason } from '../services/audit-context.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { isIsoDate, localToday } from '../utils/report-dates.js';
@@ -11,7 +11,7 @@ import { eq, and, or, ilike, sql, desc, inArray } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
+import { checkRefund, hasUnmarkedLesson, logLateRefund, recalculateContractPayment, toCents, UNMARKED_LESSON_ERROR } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { collectibleCents, instalmentsOf, receivableStates } from '../services/contract-receivables.js';
 import { prepareContractBookings, cancelContractBookings } from '../services/booking.js';
@@ -471,6 +471,7 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
   // each hold KEY SHARE and wait for the other's FOR UPDATE -> deadlock.
   const record = async (tx: DbTransaction) => {
     let collectible = 0;
+    let lateReason: string | null = null;
     if (data.paymentType === 'REFUND') {
       const [target] = await tx.select({ id: contracts.id }).from(contracts)
         .where(and(contractCondition, eq(contracts.memberId, data.memberId), inArray(contracts.branchId, branchIds))).limit(1);
@@ -504,8 +505,10 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
       }
     } else {
       if (contract.status !== 'ACTIVE') return { error: '僅限有效合約退款' };
-      const error = await refundAmountError(tx, contractId, tenantId, data.amount);
-      if (error) return { error };
+      const refund = await checkRefund(tx, contractId, tenantId, data.amount, data.lateReason);
+      if (refund.error !== undefined) return { error: refund.error };
+      if (refund.full && await hasUnmarkedLesson(tx, contractId)) return { error: UNMARKED_LESSON_ERROR, status: 409 as const };
+      lateReason = refund.lateReason;
     }
 
     const [inserted] = await tx.insert(payments).values({
@@ -522,6 +525,7 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
       tenantId,
     }).returning(PAYMENT_RETURNING);
 
+    await logLateRefund(tx, contract, data.amount, lateReason, tenantId, user.employeeId);
     const totals = await recalculateContractPayment(tx, contractId, tenantId);
     if (data.paymentType === 'REFUND' && totals?.paymentStatus === 'REFUNDED') {
       await tx.update(contracts).set({ status: 'CANCELLED' }).where(contractCondition);
@@ -542,12 +546,13 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
 
   try {
     // Only a success is stored, so a retry after a refusal is checked again.
-    return await runIdempotent(c, `staff:${tenantId}:${user.id}`, data, async (tx) => {
+    const save = async () => runIdempotent(c, `staff:${tenantId}:${user.id}`, data, async (tx) => {
       const newPayment = await record(tx);
       if (!newPayment) return c.json({ success: false, error: '合約不存在' }, 404);
       if ('error' in newPayment) return c.json({ success: false, error: newPayment.error }, newPayment.status ?? 400);
       return c.json({ success: true, data: newPayment }, 201);
     });
+    return await (data.lateReason ? withAuditReason(data.lateReason, save) : save());
   } catch (error) {
     if (error instanceof OverpaymentError) return c.json({ success: false, error: OVERPAYMENT_MESSAGE }, 400);
     throw error;
