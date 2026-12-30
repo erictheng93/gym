@@ -45,6 +45,7 @@ const routes: Record<string, { roles: string[]; reads?: string[] }> = {
 export function canOpenStaffPage(user: Viewer, path: string, groupClassesEnabled = false): boolean {
   // Decision 22: public teaching materials are managed by store managers whether or not group classes are open.
   if (path === '/classes/materials' || path.startsWith('/classes/materials/')) return user.role === 'admin' || user.role === 'manager'
+  if (path === '/payments/ledger') return user.role === 'admin' || user.role === 'manager'
   if (!groupClassesEnabled && (path === '/classes' || path.startsWith('/classes/'))) return false
   if (path === '/admin/tenants' || path.startsWith('/admin/tenants/')) return user.role === 'super_admin'
   if (user.role === 'admin') return true
