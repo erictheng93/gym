@@ -185,6 +185,8 @@ export const contractFlows: RevertFlows = {
     if (states.some(isTouched)) blocked('已有分期收過款或沖銷，不能還原排分期');
     await restoreRows(ctx.tx, ctx.changes);
     const count = (await instalmentsOf(ctx.tx, contract.id)).length;
+    // Without instalments an ended contract is neither listed nor collectible, and cannot be scheduled again.
+    if (!count && !['ACTIVE', 'PAUSED'].includes(contract.status)) blocked('合約已結束，不能改回未排分期；不再收取的金額請改用沖銷');
     return { effects: [`合約 ${contract.contractNo} ${count ? `回到原本的 ${count} 期` : '改回未排分期'}`] };
   } },
   'PATCH /api/receivables/:id': { async run(ctx) {

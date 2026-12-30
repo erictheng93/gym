@@ -354,6 +354,20 @@ it('undoes a schedule only while nothing has been collected', async () => {
   expect((await states()).map(row => [row.dueDate, row.amount])).toEqual([[today, '10000.00']]);
 });
 
+it('keeps the schedule of an ended contract, whose balance would otherwise be collected nowhere', async () => {
+  await schedule([[today, 10000]]);
+  const first = (await lastOperation('contract_receivables')).operationId;
+  for (const status of ['EXPIRED', 'CANCELLED'] as const) {
+    await contract({ status });
+    const refused = await revert(first);
+    expect(refused.status, status).toBe(409);
+    expect((await refused.json()).error).toContain('沖銷');
+    expect((await list('state=ended')).summary.outstanding).toBe(10000);
+  }
+  await contract({ status: 'PAUSED' });
+  expect((await revert(first)).status).toBe(200);
+});
+
 it('undoes a write-off, and a moved due date unless its neighbours moved past it', async () => {
   const [first, second] = await schedule([[yesterday, 4000], [nextMonth, 6000]]);
   await writeOff(first!.id, 4000);

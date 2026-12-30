@@ -59,7 +59,7 @@ import type { ApiMember } from '~/composables/useMembers'
 import type { PaymentSummary } from '~/composables/usePayments'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
-import { isScheduled, totalOutstanding, useReceivables, type ReceivableState } from '~/composables/useReceivables'
+import { totalOutstanding, useReceivables, type ReceivableState } from '~/composables/useReceivables'
 import type { CouponValidation } from '~/composables/useCoupons'
 
 const { isStoreManager } = useStoreManager()
@@ -183,8 +183,8 @@ const paidTotal = computed(() => fullyRefunded.value ? 0 : paymentStats.value?.p
   ? paymentStats.value.netIncome
   : Number(contract.value?.paidAmount || 0))
 const receivables = ref<ReceivableState[]>([])
-// Instalments know what was written off; without them the balance is the price less the net receipts
-const owedTotal = computed(() => isScheduled(receivables.value) ? totalOutstanding(receivables.value) : fullyRefunded.value ? 0 : Math.max(0, Number(contract.value?.totalAmount || 0) - paidTotal.value))
+// The server's balance: a refund does not raise it and a write-off lowers it. Drafts, ended and settled contracts have none.
+const owedTotal = computed(() => receivables.value.length ? totalOutstanding(receivables.value) : fullyRefunded.value ? 0 : Math.max(0, Number(contract.value?.totalAmount || 0) - paidTotal.value))
 const payPct = computed(() => {
   const total = Number(contract.value?.totalAmount || 0)
   return total > 0 ? Math.min(100, Math.max(0, Math.round((paidTotal.value / total) * 100))) : 0

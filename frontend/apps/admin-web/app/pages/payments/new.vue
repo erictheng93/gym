@@ -85,14 +85,19 @@ const exactMoney = (value: number) => formatCurrency(value, { maximumFractionDig
 
 const loadMemberContracts = async (memberId: string) => {
   const contracts = memberId ? await fetchMemberContracts(memberId) : []
+  let failed = false
   const rows = await Promise.all(contracts.map(async contract => ({
     ...contract,
     receivables: contract.paidAmount < contract.totalAmount && !['DRAFT', 'TRANSFERRED'].includes(contract.status)
-      ? await ofContract(contract.id).catch(() => []) // the server still refuses a scheduled contract sent without its instalment
+      ? await ofContract(contract.id).catch(() => {
+          failed = true
+          return []
+        })
       : []
   })))
   if (form.memberId !== memberId) return
   memberContracts.value = rows
+  if (failed) useToast().error('分期資料載入失敗，請重新整理後再收款')
 }
 
 watch(availableContracts, (options) => {
@@ -262,7 +267,7 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
               </select>
               <span v-if="errors.contractId" class="field__error">{{ errors.contractId }}</span>
               <span v-else-if="!form.memberId" class="field__hint">{{ PAGES.PAYMENTS.SELECT_MEMBER_FIRST }}</span>
-              <span v-else-if="availableContracts.length === 0" class="field__hint">{{ PAGES.PAYMENTS.NO_MEMBER_CONTRACTS }}</span>
+              <span v-else-if="availableContracts.length === 0" class="field__hint">{{ memberContracts.length && form.paymentType === 'INCOME' ? PAGES.PAYMENTS.NO_COLLECTIBLE_CONTRACTS : PAGES.PAYMENTS.NO_MEMBER_CONTRACTS }}</span>
             </div>
           </div>
 

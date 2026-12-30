@@ -184,3 +184,12 @@ it('voids only with a reason, and sends the status the user saw', async () => {
   expect(calls('/ledger/done/void', 'POST')[0]![1].body).toEqual({ reason: '金額打錯', expectedStatus: 'CONFIRMED' })
   expect(w.find('[role="dialog"]').exists()).toBe(false)
 })
+
+it('clears the totals of the previous filter when the new one fails to load', async () => {
+  const { w } = await show()
+  api.mockRejectedValue(new Error('連線失敗'))
+  await w.get('[aria-label="分店"]').setValue('b2')
+  await flushPromises()
+  expect(w.get('[role="alert"]').text()).toContain('連線失敗')
+  expect(w.find('[data-testid="ledger-net"]').exists()).toBe(false)
+})

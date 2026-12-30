@@ -188,6 +188,12 @@ describe('contracts/[contractId].vue', () => {
       expect(mockOfContract).toHaveBeenCalledTimes(2)
     })
 
+    it('does not add a refund back to the balance of a contract without a schedule', async () => {
+      mockGetPaymentStats.mockResolvedValue({ totalIncome: 12000, totalRefund: 1000, netIncome: 11000, paymentCount: 2 })
+      mockOfContract.mockResolvedValue([state(null, '18000.00')])
+      expect((await mountPage()).find('.hero-c__pay').text().replace(/\s+/g, '')).toBe('已收NT$11,000尚欠NT$18,000')
+    })
+
     it('is left out when nothing is owed, and is read-only for the front desk', async () => {
       expect((await mountPage()).find('[data-testid="instalments"]').exists()).toBe(false)
       authUser.value = { role: 'staff' }

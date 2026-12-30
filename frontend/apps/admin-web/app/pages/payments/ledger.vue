@@ -52,7 +52,9 @@ async function load() {
     total.value = list.total
     summary.value = totals
   } catch (error) {
-    if (current === request) loadError.value = apiErrorMessage(error, '收支明細載入失敗')
+    if (current !== request) return
+    summary.value = null
+    loadError.value = apiErrorMessage(error, '收支明細載入失敗')
   } finally {
     if (current === request) loading.value = false
   }

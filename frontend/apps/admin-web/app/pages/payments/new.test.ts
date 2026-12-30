@@ -238,6 +238,23 @@ describe('payments/new.vue', () => {
       expect(options(await mountPage())).toEqual(['ACTIVE', 'PAUSED'])
     })
 
+    it('says a paused contract without a schedule cannot be collected, not that there is no contract', async () => {
+      mockFetchMemberContracts.mockResolvedValue([{ ...contract, status: 'PAUSED' }])
+      mockOfContract.mockResolvedValue([state(null, null, '14000.00')])
+      mockRoute.query = { member: 'member-1', contract: 'contract-1' }
+      const wrapper = await mountPage()
+      expect(options(wrapper)).toEqual([])
+      expect(wrapper.text()).not.toContain(PAGES.PAYMENTS.NO_MEMBER_CONTRACTS)
+      expect(wrapper.text()).toContain('沒有可收款的合約')
+    })
+
+    it('reports instalments that could not be loaded', async () => {
+      mockOfContract.mockRejectedValue(new Error('offline'))
+      mockRoute.query = { member: 'member-1' }
+      await mountPage()
+      expect(toast.error).toHaveBeenCalledTimes(1)
+    })
+
     it('does not offer a contract whose balance was written off', async () => {
       mockOfContract.mockResolvedValue([state('r1', '2026-12-01', '0.00')])
       mockRoute.query = { member: 'member-1' }

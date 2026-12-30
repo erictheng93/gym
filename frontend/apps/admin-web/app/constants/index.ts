@@ -689,6 +689,7 @@ export const PAGES = {
     SELECT_MEMBER_PLACEHOLDER: '請選擇會員',
     SELECT_CONTRACT_PLACEHOLDER: '請選擇合約',
     NO_MEMBER_CONTRACTS: '此會員沒有合約，請先建立合約',
+    NO_COLLECTIBLE_CONTRACTS: '此會員目前沒有可收款的合約。暫停中且未排分期的合約，須先恢復才能收款',
     REMAINING_AMOUNT: '尚未付清',
     SELECT_MEMBER_FIRST: '請先選擇會員',
     AMOUNT_METHOD: '金額與付款方式',

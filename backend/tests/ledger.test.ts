@@ -266,6 +266,26 @@ it('undoes a new entry by voiding it, and restores edits and voids', async () =>
   expect(await saved(third.id)).toMatchObject({ status: 'CONFIRMED', voidReason: null });
 });
 
+it('never undoes an edit under an entry that has since been confirmed or voided', async () => {
+  const { id } = await add({ status: 'PENDING', amount: 500 });
+  await api.patch('/api/ledger/' + id, { amount: 600 });
+  const edit = await operation(id, 'update');
+  await api.patch('/api/ledger/' + id, { status: 'CONFIRMED' });
+  const confirmation = await operation(id, 'update');
+  expect((await revert(edit)).status).toBe(409);
+  expect(await saved(id)).toMatchObject({ status: 'CONFIRMED', amount: '600.00' });
+  expect((await revert(confirmation)).status).toBe(200);
+  expect((await revert(edit)).status).toBe(200);
+  expect(await saved(id)).toMatchObject({ status: 'PENDING', amount: '500.00' });
+
+  const other = await add({ status: 'PENDING', amount: 500 });
+  await api.patch('/api/ledger/' + other.id, { amount: 600 });
+  const second = await operation(other.id, 'update');
+  await api.post(`/api/ledger/${other.id}/void`, { reason: '重複', expectedStatus: 'PENDING' });
+  expect((await revert(second)).status).toBe(409);
+  expect(await saved(other.id)).toMatchObject({ status: 'VOIDED', amount: '600.00' });
+});
+
 it('follows the payments permission of the job title, also for store managers', async () => {
   const { id } = await add({ status: 'PENDING' });
   const grant = (permissionsConfig: object) => db.update(jobTitles).set({ permissionsConfig }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
