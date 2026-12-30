@@ -149,7 +149,7 @@ describe('automatic class completion', () => {
     await db.update(contracts).set({ planId: TEST_PLAN_ID, remainingCounts: null }).where(eq(contracts.id, unlimited.contract.id));
     const override = await schedule('2020-03-09', 1);
     await db.update(bookings).set({ contractId: null }).where(eq(bookings.id, override.booking.id));
-    await closeOverdueClasses(new Date('2020-03-09T13:00:00+08:00'));
+    await closeOverdueClasses(new Date('2020-03-10T11:00:00+08:00'));
     for (const { booking, contract } of [unlimited, override]) {
       expect((await db.select().from(bookings).where(eq(bookings.id, booking.id)))[0]).toMatchObject({
         bookingStatus: 'NO_SHOW', countDeducted: false, deductedCounts: 0,
@@ -193,7 +193,7 @@ describe('automatic class completion', () => {
     try {
       await db.transaction(async tx => {
         const [holder] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid from contracts where id = ${last} for no key update`);
-        run = operation === 'close' ? closeOverdueClasses(new Date(day + 'T23:00:00+08:00'))
+        run = operation === 'close' ? closeOverdueClasses(new Date('2020-05-02T11:00:00+08:00'))
           : db.transaction(other => cancelClassSession(other, session!, TEST_TENANT_ID, null, '測試'));
         await vi.waitFor(async () => {
           const [waiter] = await db.execute(sql`select pid from pg_locks where not granted and ${holder!.pid}::int = any(pg_blocking_pids(pid))`);

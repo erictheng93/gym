@@ -85,7 +85,7 @@ it('identifies member and coach writes through their authenticated endpoints', a
 it('attributes a scheduled class closure to its system job', async () => {
   const [session] = await db.insert(classSessions).values({ classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID,
     sessionDate: '2020-01-01', startTime: '10:00', endTime: '11:00', maxCapacity: 10 }).returning();
-  await runAsSystem('cron:class-attendance', () => closeOverdueClasses(new Date('2020-01-02T00:00:00Z')));
+  await runAsSystem('cron:class-attendance', () => closeOverdueClasses(new Date('2020-01-02T03:00:00Z')));
   const [row] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, session!.id), eq(auditLogs.action, 'update')));
   expect(row).toMatchObject({ actorType: 'system', ipAddress: null, requestPath: null, metadata: { source: 'cron:class-attendance' } });
 });

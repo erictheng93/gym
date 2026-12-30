@@ -33,7 +33,7 @@ import {
   TEST_COUNT_PLAN_ID,
   TEST_CONTRACT_ID,
 } from './helpers.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Coach Profile, Schedule & Classes API Tests
@@ -760,7 +760,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
     it('completes an overdue session after all attendance is recorded', async () => {
       const [session] = await db.insert(classSessions).values({
         classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID, instructorId: TEST_COACH_EMPLOYEE_ID,
-        sessionDate: todayStr, startTime: '07:30', endTime: '08:30', maxCapacity: 2,
+        sessionDate: addDays(todayStr, -2), startTime: '07:30', endTime: '08:30', maxCapacity: 2,
       }).returning();
       const present = await createBooking({ sessionId: session.id, memberId: TEST_MEMBER_ID });
       const absent = await createBooking({ sessionId: session.id, memberId: (await createMember()).id });

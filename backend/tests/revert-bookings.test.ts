@@ -22,6 +22,7 @@ import { authRequest, coachRequest, cleanupCoachTestFixtures, createCoachTestFix
 const today = localToday();
 const future = addDays(today, 2);
 const past = addDays(today, -1);
+const overdue = addDays(today, -2); // past the default 24 hour roll call
 const hour = Number(new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }).slice(0, 2));
 const now = { sessionDate: today, startTime: String(hour).padStart(2, '0') + ':00', endTime: hour === 23 ? '23:59' : String(hour + 1).padStart(2, '0') + ':00' };
 const other = randomUUID(), otherContract = randomUUID(), secondCoach = randomUUID();
@@ -374,8 +375,8 @@ it('undoes coach attendance together with its class record, and member QR attend
 });
 
 it('corrects the no-shows the class job marked', async () => {
-  const { id } = await booked(past);
-  const other = await session({ sessionDate: past, startTime: '20:00', endTime: '21:00' });
+  const { id } = await booked(overdue);
+  const other = await session({ sessionDate: overdue, startTime: '20:00', endTime: '21:00' });
   await db.update(tenants).set({ settings: { system: { bookingSettings: { groupClassesEnabled: true, deductNoShow: true } } } })
     .where(eq(tenants.id, TEST_TENANT_ID));
   await runAsSystem('cron:class-attendance', () => closeOverdueClasses(new Date()));
@@ -393,7 +394,7 @@ it('locks the contracts latest expiry first when undoing several marks', async (
     .where(eq(tenants.id, TEST_TENANT_ID));
   const [first, last] = [contractId, otherContract].sort();
   await db.update(contracts).set({ endDate: addDays(today, 90) }).where(eq(contracts.id, last!));
-  const [session] = await db.insert(classSessions).values({ classId, branchId, sessionDate: past, startTime: '10:00', endTime: '11:00',
+  const [session] = await db.insert(classSessions).values({ classId, branchId, sessionDate: overdue, startTime: '10:00', endTime: '11:00',
     maxCapacity: 10, currentCount: 2 }).returning();
   const [seat] = await db.insert(bookings).values([{ sessionId: session!.id, memberId, contractId, bookingStatus: 'CONFIRMED' as const },
     { sessionId: session!.id, memberId: other, contractId: otherContract, bookingStatus: 'CONFIRMED' as const }]).returning();
@@ -576,7 +577,7 @@ it('corrects PT attendance from the coach and from a member scan, only once', as
 
 it('corrects the no-shows the PT job marked', async () => {
   const [row] = await db.insert(ptSessions).values({ tenantId: TEST_TENANT_ID, branchId, coachId, memberId, contractId,
-    sessionDate: past, startTime: '14:00', endTime: '15:00', bookedBy: 'COACH' }).returning();
+    sessionDate: overdue, startTime: '14:00', endTime: '15:00', bookedBy: 'COACH' }).returning();
   await runAsSystem('cron:pt-attendance', () => closeOverduePtSessions(new Date()));
   const [mark] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, row!.id), eq(auditLogs.actorType, 'system')));
   await undo(mark!.operationId!, /更正為出席，扣 1 堂/);
