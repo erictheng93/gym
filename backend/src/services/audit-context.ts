@@ -85,7 +85,7 @@ export function runAsSystem<T>(source: string, fn: () => Promise<T>, extra?: { r
 }
 
 type AuditEvent = {
-  action: 'read' | 'login' | 'logout' | 'login_failed' | 'password_change' | 'password_reset' | 'export' | 'attendance_review';
+  action: 'read' | 'login' | 'logout' | 'login_failed' | 'password_change' | 'password_reset' | 'export' | 'import' | 'attendance_review';
   resourceType: string;
   resourceId?: string;
   tenantId?: string | null;

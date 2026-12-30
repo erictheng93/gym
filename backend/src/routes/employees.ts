@@ -1,5 +1,6 @@
 import { overpaidSalaries } from '../services/payroll-base.js';
 import { otherBranchError } from '../services/branch-memberships.js';
+import { nextEmployeeCode } from '../services/employee-code.js';
 import { lastManagerError, lockTenantAccounts, outranksActor } from '../services/account-protection.js';
 import { HR_READ_ROLES, payrollScope, salaryLevelCap } from '../services/salary-visibility.js';
 import { invalidStaffBranch, getStaffBranchIds } from '../middleware/staff-scope.js';
@@ -460,13 +461,9 @@ app.post('/', requireRole('super_admin', 'admin', 'hr', 'manager', 'vice_manager
   if (resignError) return c.json({ success: false, error: resignError }, 400);
 
   const [newEmployee] = await db.transaction(async tx => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('employee-code'), hashtext(${tenantId}))`);
-    const [row] = await tx.select({
-      next: sql<string>`coalesce(max(substring(${employees.employeeCode} from '^E([0-9]+)$')::numeric), 0) + 1`,
-    }).from(employees).where(eq(employees.tenantId, tenantId));
     return tx.insert(employees).values({
       ...data,
-      employeeCode: `E${String(row.next).padStart(5, '0')}`,
+      employeeCode: await nextEmployeeCode(tx, tenantId),
       hireDate: data.hireDate || localToday(),
       basicSalary: data.basicSalary == null ? null : String(data.basicSalary),
       tenantId,

@@ -37,6 +37,23 @@ it('filters and identifies historical contract reads without offering a revert',
   expect(dialog.text()).not.toContain('還原此操作')
 })
 
+it('names an import batch and offers no revert', async () => {
+  const type = 'legacy_records'
+  const operation = { ...row, subject: null, counts: [{ type, action: 'import', count: 1 }] }
+  fetcher.mockReset().mockResolvedValueOnce({ data: [operation] }).mockResolvedValueOnce({
+    operation, changes: [{ ...change, resourceType: type, resourceId: null, action: 'import', oldValues: null, newValues: null }],
+    revert: { revertible: false, reason: '整批匯入無法從操作紀錄還原', conflicts: [] }
+  })
+  const w = await page()
+  expect(w.get('option[value=import]').text()).toBe('匯入')
+  await w.get('.what button').trigger('click')
+  await flushPromises()
+  const dialog = w.get('[role=dialog]')
+  for (const label of ['匯入舊系統資料', '整批匯入無法從操作紀錄還原']) expect(dialog.text()).toContain(label)
+  expect(dialog.text()).not.toContain('還原此操作')
+  expect(dialog.text()).not.toContain('文件編號')
+})
+
 it('pages, previews the inverse, preserves conflicts and marks the successful operation', async () => {
   const w = await page()
   const button = (label: string) => w.findAll('button').find(b=>b.text().includes(label))!

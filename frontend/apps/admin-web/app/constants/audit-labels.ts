@@ -5,13 +5,14 @@ export const actorLabels: Record<string, string> = {
 }
 export const actionLabels: Record<string, string> = {
   create: '新增', read: '查閱', update: '修改', delete: '刪除', login: '登入', login_failed: '登入失敗',
-  logout: '登出', export: '匯出', password_change: '變更密碼', password_reset: '重設密碼', attendance_review: '堂數需人工核對'
+  logout: '登出', export: '匯出', password_change: '變更密碼', password_reset: '重設密碼', attendance_review: '堂數需人工核對', import: '匯入'
 }
 export const resourceLabels: Record<string, string> = {
   members: '會員', leads: '名單', lead_activities: '跟進紀錄', membership_plans: '會籍方案', classes: '課程', class_schedules: '課表',
   class_sessions: '課堂', class_records: '上課紀錄', class_reviews: '課程評價', coupons: '優惠券', coupon_usages: '優惠券使用', campaigns: '活動',
   branches: '分店', shift_schedules: '班別', employee_shifts: '排班', revenue_targets: '營收目標', kpi_templates: '績效範本',
   legacy_contract_documents: '歷史合約',
+  legacy_records: '舊系統資料',
   branch_notification_config: '分店通知設定', contracts: '合約', contract_templates: '合約範本', contract_logs: '合約紀錄', payments: '付款', bookings: '預約',
   check_ins: '入場', pt_sessions: '教練課', users: '帳號', employees: '員工', job_titles: '職位', attendances: '出勤',
   employee_branches: '員工其他分店', member_branches: '會員其他分店',
