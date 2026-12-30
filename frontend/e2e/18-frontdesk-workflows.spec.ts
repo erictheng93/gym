@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
 import { createStaffBookingSession } from '../../backend/tests/e2e-staff-booking-fixture'
+import { backdateReview } from '../../backend/tests/e2e-contract-review-fixture'
+import { signPad } from './fixtures/signature'
 import { goto, login, TEST_USERS } from './fixtures/auth'
 import { apiData } from './fixtures/api'
 
@@ -31,6 +33,8 @@ test('front desk signs and activates a new member contract, collects payment, an
   await expect(page.getByRole('navigation').locator('a[href="/hr/employees"], a[href="/admin/users"], a[href="/admin/settings"]')).toHaveCount(0)
   await page.getByPlaceholder('請輸入會員姓名').fill(memberName)
   await page.getByPlaceholder('0912345678').fill('09' + randomInt(10_000_000, 100_000_000))
+  await page.locator('input[type="date"]').fill('1990-02-01')
+  await expect(page.locator('select').filter({ hasText: '請選擇分店' })).toHaveValue(/.+/)
   const memberCreated = posted(page, '/api/members')
   await page.locator('button[type=submit]').click()
   const memberResponse = await memberCreated
@@ -43,24 +47,22 @@ test('front desk signs and activates a new member contract, collects payment, an
     label: await page.getByRole('combobox').nth(1).locator('option').filter({ hasText: '月費會員' }).innerText(),
   })
   await page.getByRole('button', { name: '下一步' }).click()
-  await page.getByRole('button', { name: '下一步' }).click()
-  await expect(page.locator('canvas')).toHaveCount(2)
-  for (const canvas of await page.locator('canvas').all()) {
-    await canvas.scrollIntoViewIfNeeded()
-    const box = (await canvas.boundingBox())!
-    await page.mouse.move(box.x + 20, box.y + 40)
-    await page.mouse.down()
-    await page.mouse.move(box.x + 50, box.y + 20, { steps: 5 })
-    await page.mouse.move(box.x + 95, box.y + 55, { steps: 5 })
-    await page.mouse.up()
-  }
   const draftCreated = posted(page, '/api/contracts')
-  const signed = posted(page, /\/api\/contracts\/[^/]+\/signature$/)
-  await page.locator('button[type=submit]').click()
+  await page.getByRole('button', { name: '建立合約' }).click()
   const draft = await draftCreated
   expect(draft.status()).toBe(201)
   const contract = (await draft.json()).data
   expect(contract).toMatchObject({ memberId: member.id, status: 'DRAFT' })
+  await expect(page).toHaveURL('/contracts/' + contract.id)
+  await backdateReview(contract.id)
+  await goto(page, '/contracts/' + contract.id)
+  await page.getByRole('button', { name: '合約簽署' }).click()
+  await page.getByLabel('已閱讀並同意以上條款').check()
+  await expect(page.locator('canvas')).toHaveCount(2)
+  await signPad(page, 0)
+  await signPad(page, 1)
+  const signed = posted(page, '/api/contracts/' + contract.id + '/signature')
+  await page.getByRole('button', { name: '儲存簽名' }).click()
   const signedResponse = await signed
   expect(signedResponse.status(), await signedResponse.text()).toBe(200)
   expect((await signedResponse.json()).data).toMatchObject({ digitalSignature: expect.any(String), contractPdf: expect.any(String) })

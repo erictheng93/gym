@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { test, expect } from '@playwright/test'
 import { addDays, localToday } from '../../backend/src/utils/report-dates'
+import { backdateReview } from '../../backend/tests/e2e-contract-review-fixture'
 import { goto, login } from './fixtures/auth'
 import { apiData, apiOrigin, staffOrigin } from './fixtures/api'
 
@@ -21,7 +22,7 @@ test('collects payment, signs, activates, pauses, renews, transfers and checks i
   const addMember = async (label: string) => {
     const fullName = `${label} ${suffix}`
     const member = await post<{ id: string }>('/members', {
-      branchId, fullName, phone: `09${randomInt(10_000_000, 100_000_000)}`, status: 'EXPIRED',
+      branchId, fullName, birthday: '1990-02-01', phone: `09${randomInt(10_000_000, 100_000_000)}`, status: 'EXPIRED',
     }, 201)
     expect(member).toMatchObject({ fullName, branchId, status: 'EXPIRED', joinDate: today })
     return { id: member.id, fullName }
@@ -45,7 +46,11 @@ test('collects payment, signs, activates, pauses, renews, transfers and checks i
   expect(unsigned.status()).toBe(400)
   expect(await detail(draft.id)).toMatchObject({ status: 'DRAFT', digitalSignature: null })
 
-  const signed = await post<{ digitalSignature: string }>(`${path}/signature`, { image: png, representativeImage: png })
+  await backdateReview(draft.id)
+  const { terms: { digest } } = await get<{ terms: { digest: string } }>(`${path}/terms`)
+  const signed = await post<{ digitalSignature: string }>(`${path}/signature`, {
+    image: png, representativeImage: png, termsAccepted: true, termsDigest: digest,
+  })
   expect(signed).toMatchObject({ ...terms, status: 'DRAFT', termsAccepted: true, digitalSignature: expect.any(String) })
   const { signatureUrl } = await get<{ signatureUrl: string }>(path)
   expect(signatureUrl).toEqual(expect.any(String))
