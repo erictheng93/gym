@@ -145,6 +145,22 @@ it('pins current templates on renewal and transfer, with no unit price for time 
     const [row] = await db.select().from(contracts).where(eq(contracts.id, newId));
     expect(row!.templateId).toBe(templateId);
     expect((await read(newId)).terms.text).toBe('—');
+    if (row!.transferredFromContractId) {
+      await db.update(contractTemplates).set({ body: '簽約日：{{簽約日}}' }).where(eq(contractTemplates.id, templateId));
+      expect((await read(newId)).terms.text).toBe('簽約日：' + localToday());
+      expect((await generateContractPdf(newId, tenantId, [branchId])).success).toBe(true);
+      expect(setContent.mock.lastCall![0]).toContain('簽約日：—');
+    }
+  }
+});
+
+it('uses today for late signing but leaves unsigned PDF dates blank in every state', async () => {
+  await publish('簽約日：{{簽約日}}', null, 'TIME_BASED');
+  for (const status of ['ACTIVE', 'PAUSED', 'EXPIRED', 'CANCELLED', 'TRANSFERRED'] as const) {
+    await db.update(contracts).set({ status, signDate: '2020-01-01' }).where(eq(contracts.id, id));
+    if (status === 'ACTIVE' || status === 'PAUSED') expect((await read(id)).terms.text).toBe('簽約日：' + localToday());
+    expect((await generateContractPdf(id, tenantId, [branchId])).success).toBe(true);
+    expect(setContent.mock.lastCall![0]).toContain('簽約日：—');
   }
 });
 

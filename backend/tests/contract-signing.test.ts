@@ -91,11 +91,12 @@ it('keeps a pinned draft signable after publication and serves the exact signed 
   expect(Buffer.from(await download.arrayBuffer()).equals(archived!.data)).toBe(true);
 });
 
-it('preserves the original signing date when completing an active contract', async () => {
-  await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, id));
-  expect((await read()).terms.text).toContain(addDays(today, -3));
+it.each(['ACTIVE', 'PAUSED'] as const)('dates a late %s signature today without moving the contract term', async status => {
+  await db.update(contracts).set({ status }).where(eq(contracts.id, id));
+  const { startDate, endDate } = await getContract();
+  expect((await read()).terms.text).toContain(today);
   expect((await sign()).status).toBe(200);
-  expect((await getContract()).signDate).toBe(addDays(today, -3));
+  expect(await getContract()).toMatchObject({ signDate: today, startDate, endDate });
 });
 
 it('requires affirmative consent and a digest before uploading', async () => {
@@ -131,7 +132,10 @@ it.each(['member', 'contract', 'template', 'text', 'sign date'])('refuses stale 
   if (change === 'sign date') await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, id));
   const body = await signatureBody(id, token);
   if (change === 'text') await db.update(members).set({ address: '新地址' }).where(eq(members.id, memberId));
-  if (change === 'sign date') await db.update(contracts).set({ signDate: today }).where(eq(contracts.id, id));
+  if (change === 'sign date') {
+    const yesterday = await pdf.loadContractDocument(id, tenantId, [branchId], addDays(today, -1));
+    body.termsDigest = yesterday!.terms!.digest;
+  }
   if (change === 'member') await db.update(members).set({ fullName: '新名字' }).where(eq(members.id, memberId));
   if (change === 'contract') await db.update(contracts).set({ endDate: addDays(today, 99) }).where(eq(contracts.id, id));
   if (change === 'template') {
@@ -252,10 +256,15 @@ it('checks the recipient age on a transferred contract', async () => {
   expect(early.status).toBe(400);
   expect((await early.json()).error).toContain('審閱期未滿');
   await db.update(contracts).set({ reviewDeliveredOn: addDays(today, -4) }).where(eq(contracts.id, next));
-  const rejected = await api.post('/api/contracts/' + next + '/signature', await signatureBody(next, token));
+  await db.update(contracts).set({ signDate: addDays(today, -7) }).where(eq(contracts.id, next));
+  const rejected = await api.post(nextPath + '/signature', await signatureBody(next, token));
   expect(rejected.status).toBe(400);
   expect((await rejected.json()).error).toContain('法定代理人');
   expect(await saved()).toHaveLength(0);
+  const signed = await api.post(nextPath + '/signature', await signatureBody(next, token, { guardian }));
+  expect(signed.status).toBe(200);
+  expect((await signed.json()).data).toMatchObject({ signDate: today, reviewDeliveredOn: addDays(today, -4),
+    startDate: before.startDate, endDate: before.endDate });
 });
 
 it('logs the PDF failure without database parameters', async () => {

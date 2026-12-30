@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { renderTerms } from './contract-terms.js';
 import { maskIdNumber } from './member-id-number.js';
 import { decryptField } from './personal-data.js';
+import { canSign } from './contract-review.js';
 import { localToday } from '../utils/report-dates.js';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { db, contracts, contractTemplates, employees, members, membershipPlans, branches, payments } from '../db/index.js';
@@ -181,11 +182,11 @@ export function previewContract(planType: string, body: string) {
   return { data, text };
 }
 
-export async function loadContractDocument(contractId: string, tenantId: string, branchIds: string[], draftSignDate: string | null = localToday()): Promise<ContractDocument | null> {
+export async function loadContractDocument(contractId: string, tenantId: string, branchIds: string[], signingDate: string | null = localToday()): Promise<ContractDocument | null> {
   // One statement keeps the rendered terms, birthday and PDF header on the same database snapshot.
   const [row] = await db.select({
     contractNo: contracts.contractNo, startDate: contracts.startDate, endDate: contracts.endDate, createdAt: contracts.createdAt,
-    status: contracts.status, signDate: contracts.signDate, reviewDeliveredOn: contracts.reviewDeliveredOn, totalAmount: contracts.totalAmount, soldCounts: contracts.soldCounts,
+    status: contracts.status, contractPdf: contracts.contractPdf, signDate: contracts.signDate, reviewDeliveredOn: contracts.reviewDeliveredOn, totalAmount: contracts.totalAmount, soldCounts: contracts.soldCounts,
     memberId: members.id, memberName: members.fullName, memberCode: members.memberCode, memberPhone: members.phone,
     memberEmail: members.email, birthday: members.birthday, address: members.address, idNumber: members.idNumber,
     branchName: branches.name, branchAddress: branches.address, planName: membershipPlans.name, planType: membershipPlans.planType,
@@ -219,7 +220,7 @@ export async function loadContractDocument(contractId: string, tenantId: string,
       maskedId = '****';
     }
   }
-  const signDate = row.status === 'DRAFT' ? draftSignDate : row.signDate;
+  const signDate = signingDate === null || canSign(row) ? signingDate : row.signDate;
   const text = termText(template.body, data, { address: row.address, salesPerson: row.salesPerson, soldCounts: row.soldCounts, signDate, maskedId });
   const summary = contractSummary(data);
   // Consent follows the document. Row versions are checked separately at write time.
@@ -242,7 +243,7 @@ export async function generateContractPdf(contractId: string, tenantId: string, 
       return file?.mimeType === 'application/pdf' ? { success: true, buffer: file.data }
         : { success: false, error: '暫時無法讀取已簽署的合約 PDF' };
     }
-    // An unsigned draft has no signing date yet, even on the day it is downloaded.
+    // An unsigned contract has no signing date yet, even on the day it is downloaded.
     const document = await loadContractDocument(contractId, tenantId, branchIds, null);
     if (!document) return { success: false, error: 'Contract not found', notFound: true };
     return { success: true, buffer: await renderContractPdf(document) };
@@ -324,7 +325,7 @@ export function generateContractHtml(data: ContractData, terms?: { text: string;
           font-weight: bold;
           color: #10b981;
           text-align: right;
-          margin-top: 20px;
+          margin: 20px 0 16px;
           padding-top: 10px;
           border-top: 2px solid #eee;
         }

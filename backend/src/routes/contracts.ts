@@ -1,7 +1,7 @@
 import { CONTRACT_RETURNING, lockContract, resumeContract, utcDaysBetween } from '../services/contract-resume.js';
 import { recordExport } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
-import { signableOn } from '../services/contract-review.js';
+import { canSign, signableOn } from '../services/contract-review.js';
 import { activeTemplateId, guardianRequired } from '../services/contract-terms.js';
 import { contactPhoneSchema } from '../services/member-phone.js';
 import { InvalidPdfImageError, renderContractPdf, loadContractDocument } from '../services/pdf.js';
@@ -369,10 +369,6 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
     },
   });
 });
-
-function canSign(contract: Pick<typeof contracts.$inferSelect, 'status' | 'contractPdf'>) {
-  return contract.status === 'DRAFT' || (!contract.contractPdf && ['ACTIVE', 'PAUSED'].includes(contract.status));
-}
 
 app.post('/:id/review-delivery', async c => {
   const id = c.req.param('id');
@@ -1478,7 +1474,7 @@ app.post('/:id/signature', zValidator('json', z.unknown()), async (c) => {
     const { templateId } = document.terms;
     const [updated] = await db.transaction(tx => tx.update(contracts).set({
       digitalSignature, contractPdf, templateId, termsAccepted: true, updatedAt: new Date(),
-      signDate: existing.status === 'DRAFT' ? today : undefined,
+      signDate: today,
       guardianName: guardian?.name ?? null, guardianPhone: guardian?.phone ?? null, guardianSignature,
     }).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId),
       sql`xmin::text = ${existing.version}`,

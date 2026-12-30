@@ -33,7 +33,7 @@
 |---|---|
 | 新增合約頁改成先建立草稿，再到明細頁簽名 | 現在這頁是先簽名、後建立合約，簽名時還沒有條款可讀 |
 | 簽名須附上條款雜湊值 `termsDigest` | 現有的版本檢查只看合約。會員改名、改地址或管理員換範本時，仍會簽到與畫面不同的內容 |
-| 草稿簽名時，`sign_date` 改為當天 | 現在存的是草稿建立日，放幾天才簽，條款上的簽約日就是錯的 |
+| 簽名時，`sign_date` 一律改為當天 | 現在存的是草稿建立日或轉讓日，放幾天才簽，條款上的簽約日就是錯的。已生效合約補簽原定不變，4A 稽核後業主同意一併改（任務 5） |
 | 移除「只補代表簽名」的流程 | 簽名與 PDF 一直是同時存入，正式環境不會有只簽一半的合約。留著會讓舊簽名套用到新條款 |
 | 預覽分成畫面文字與下載 PDF | 後台的 CSP 不允許頁面內嵌 PDF，平板內嵌也常只顯示第一頁 |
 
@@ -244,7 +244,7 @@ export async function signatureBody(contractId: string, token: string, overrides
 | 沒有範本 | 400，提示管理員設定 |
 | 合約轉讓給 17 歲會員後補簽 | 需要代理人 |
 | 三天前建立的草稿今天簽 | `signDate` 為今天，條款上的簽約日相同 |
-| 已生效合約補簽 | `signDate` 不變 |
+| 已生效合約補簽 | `signDate` 不變（任務 5 改為當天） |
 | 三張各約 390 KB 的有效 PNG | 200，不是 413 |
 | 17 歲的草稿簽完，生日更正為成年後重簽 | 代理人三欄清空，三個舊檔案都刪除 |
 | PDF 產生失敗 | 503，檔案數不變 |
@@ -420,9 +420,32 @@ review: { deliveredOn: string | null; signableOn: string } | null
 
 ### 任務 5：交付、簽名視窗與新增合約流程
 
+**先補正後端（獨立一個 commit）**
+
+4A 稽核發現：轉讓後補簽的合約，簽約日仍是轉讓當天，會早於交付日。業主於 2026-12-30 同意簽約日一律為實際簽名當天。
+
+- `backend/src/routes/contracts.ts` 簽名路由：`signDate` 不分狀態都寫入 `today`。
+- `backend/src/services/pdf.ts` 的 `loadContractDocument`：只要合約還能簽（草稿，或沒有 `contractPdf` 的有效、暫停中合約），就用 `draftSignDate`；其他狀態才用合約的 `sign_date`。參數名稱改為 `signingDate`。這樣 `/terms` 顯示今天，下載未簽名的 PDF 印「—」。
+- PDF 的「契約審閱」與上方合約金額之間加一點間距。
+- `backend/tests/contract-signing.test.ts` 有兩處要跟著改：
+  - `preserves the original signing date when completing an active contract`：改名，條款與 `signDate` 都改為今天。
+  - `refuses stale consent after a %s change` 的 `sign date` 案例：資料庫的 `sign_date` 已不影響雜湊值，改測跨日。以 `loadContractDocument(id, tenantId, [branchId], addDays(today, -1))` 取得昨天的雜湊值，今天送出仍須回 409。`digest` 裡的簽約日不可拿掉。
+
+| 測試 | 斷言 |
+|---|---|
+| 轉讓後交付滿三日，受讓人簽名 | `signDate` 為今天，不早於 `reviewDeliveredOn`；起訖日不變 |
+| 轉讓後尚未簽名，條款含 `{{簽約日}}` | `/terms` 為今天，下載的 PDF 印「—」 |
+
+提交：`fix(contracts): date every signature on the day it is signed`
+
+**範本頁補強**（任務 4 稽核的建議，與本任務一起提交）
+
+- 發布收到 409 時，錯誤訊息旁加「載入最新版本」：只更新目前版本與歷史紀錄，編輯區的名稱與條款不變。之後再發布會以最新版本為基礎。
+- 補三個測試：載入最新版本後輸入內容仍在，且 `baseVersion` 為最新版本；範本載入失敗時顯示錯誤，按重試可恢復；PDF 下載失敗時顯示後端原因。
+
 **檔案**
 - 新增：`frontend/apps/admin-web/app/components/ContractSignDialog.vue` 與同名 `.test.ts`
-- 修改：`frontend/apps/admin-web/app/pages/contracts/[contractId].vue`、`frontend/apps/admin-web/app/pages/contracts/new.vue`、`frontend/apps/admin-web/app/composables/useContracts.ts`、`frontend/apps/admin-web/app/constants/index.ts`、`frontend/apps/admin-web/app/components/SignaturePad.vue`
+- 修改：`backend/src/routes/contracts.ts`、`backend/src/services/pdf.ts`、`backend/tests/contract-signing.test.ts`、`frontend/apps/admin-web/app/pages/admin/contract-templates.vue` 與同名 `.test.ts`、`frontend/apps/admin-web/app/pages/contracts/[contractId].vue`、`frontend/apps/admin-web/app/pages/contracts/new.vue`、`frontend/apps/admin-web/app/composables/useContracts.ts`、`frontend/apps/admin-web/app/constants/index.ts`、`frontend/apps/admin-web/app/components/SignaturePad.vue`
 - 測試：以上兩頁現有的 `.test.ts`、`frontend/apps/admin-web/app/composables/useContracts.test.ts`
 
 **產出的介面**
