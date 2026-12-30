@@ -214,4 +214,5 @@ const term = computed(() => {
 .plan--off .plan__head { background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
 .plan--off .plan__price b, .plan--off .plan__name { color: var(--color-text-secondary); }
 @media (max-width: 1024px) { .plan-layout { grid-template-columns: 1fr; } .preview { position: static; order: -1; } }
+@media (max-width: 520px) { .form-grid { grid-template-columns: 1fr; } }
 </style>

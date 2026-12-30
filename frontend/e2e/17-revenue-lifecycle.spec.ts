@@ -29,7 +29,7 @@ test('collects payment, signs, activates, pauses, renews, transfers and checks i
 
   const member = await addMember('營收會員')
   const recipient = await addMember('受讓會員')
-  const plan = await post<{ id: string }>('/membership-plans', {
+  const plan = await post<{ id: string; classCounts: number; daysPerCount: number }>('/membership-plans', {
     name: `營收驗收 ${suffix}`, code: `E2E-${suffix}`, branchId, planType: 'COUNT_BASED',
     classCounts: 10, price: 5000, allowPause: true, allowTransfer: true,
   }, 201)
@@ -72,11 +72,10 @@ test('collects payment, signs, activates, pauses, renews, transfers and checks i
   expect(await post(`${path}/resume`)).toMatchObject({ ...terms, status: 'ACTIVE', paidAmount: '5000.00' })
 
   const renewalStart = addDays(endDate, 1)
-  const renewalEnd = new Date(`${renewalStart}T00:00:00Z`)
-  renewalEnd.setUTCFullYear(renewalEnd.getUTCFullYear() + 1)
+  const renewalEnd = addDays(renewalStart, plan.classCounts * plan.daysPerCount)
   expect(await post(`${path}/renew`, undefined, 201)).toMatchObject({
     ...terms, memberId: member.id, status: 'DRAFT', startDate: renewalStart,
-    endDate: renewalEnd.toISOString().slice(0, 10), originalEndDate: renewalEnd.toISOString().slice(0, 10),
+    endDate: renewalEnd, originalEndDate: renewalEnd,
     paidAmount: '0.00', paymentStatus: 'UNPAID',
   })
   expect(await detail(draft.id)).toMatchObject({ ...terms, status: 'ACTIVE' })

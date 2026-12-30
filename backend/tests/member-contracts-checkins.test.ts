@@ -12,6 +12,7 @@ import {
   TEST_BRANCH_ID,
   TEST_TENANT_ID,
   TEST_PLAN_ID,
+  TEST_COUNT_PLAN_ID,
   TEST_SESSION_ID,
   TEST_CONTRACT_ID,
   TEST_MEMBER_B_ID,
@@ -116,6 +117,24 @@ describe('member contracts + check-in history/detail', () => {
         token: tokenFor(TEST_MEMBER_B_ID, TEST_BRANCH_B_ID, TEST_TENANT_B_ID, 'OM0001'),
       });
       expect((await tenantB.json()).data.contracts.map((c: { id: string }) => c.id)).toEqual([TEST_CONTRACT_B_ID]);
+    });
+
+    it.each([
+      { soldCounts: 10, usedCounts: 6 },
+      { soldCounts: null, usedCounts: null },
+    ])('uses the sold count ($soldCounts) even after the plan changes', async ({ soldCounts, usedCounts }) => {
+      try {
+        await db.update(contracts).set({ planId: TEST_COUNT_PLAN_ID, remainingCounts: 4, soldCounts })
+          .where(eq(contracts.id, TEST_CONTRACT_ID));
+        await db.update(membershipPlans).set({ classCounts: 20 }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
+
+        const { data } = await (await memberAuthRequest('/api/member/contracts')).json();
+        expect(data.contracts).toMatchObject([{ id: TEST_CONTRACT_ID, remainingCounts: 4, totalCounts: soldCounts, usedCounts }]);
+      } finally {
+        await db.update(contracts).set({ planId: TEST_PLAN_ID, remainingCounts: null, soldCounts: null })
+          .where(eq(contracts.id, TEST_CONTRACT_ID));
+        await db.update(membershipPlans).set({ classCounts: 10 }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
+      }
     });
 
     it('reports zero available counts when the last credit is reserved', async () => {

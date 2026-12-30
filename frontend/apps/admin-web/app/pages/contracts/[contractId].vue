@@ -737,7 +737,7 @@ const openTerminateModal = () => {
               <dt>{{ PAGES.CONTRACTS.PLAN_TYPE }}</dt>
               <dd>{{ getPlanTypeLabel(contract.plan?.planType || '') }}</dd>
             </div>
-            <div class="info-item">
+            <div v-if="contract.plan?.planType === 'TIME_BASED'" class="info-item">
               <dt>{{ PAGES.CONTRACTS.PLAN_DURATION }}</dt>
               <dd>{{ contract.plan?.durationMonths ? `${contract.plan.durationMonths} ${PAGES.CONTRACTS.MONTHS}` : '—' }}</dd>
             </div>

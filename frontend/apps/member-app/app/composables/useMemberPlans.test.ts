@@ -19,7 +19,7 @@ import { useMemberPlans, planTerm } from './useMemberPlans'
 
 const plan = {
   id: 'p1', name: '月費', planType: 'TIME_BASED', description: null,
-  durationMonths: 1, classCounts: null, includesGroupClasses: true, price: 1500,
+  durationMonths: 1, classCounts: null, daysPerCount: 7, includesGroupClasses: true, price: 1500,
 } as const
 
 describe('useMemberPlans', () => {
@@ -63,8 +63,9 @@ describe('useMemberPlans', () => {
 
   it('describes the term by months or class count', () => {
     expect(planTerm(plan)).toBe('1 個月')
-    expect(planTerm({ ...plan, planType: 'COUNT_BASED', durationMonths: 6, classCounts: 10 })).toBe('10 堂・6 個月內使用')
-    expect(planTerm({ ...plan, planType: 'COUNT_BASED', durationMonths: null, classCounts: 10 })).toBe('10 堂')
+    const pack = { ...plan, planType: 'COUNT_BASED', durationMonths: 6, classCounts: 10 } as const
+    expect(planTerm(pack)).toBe('10 堂・70 天內使用')
+    expect(planTerm({ ...pack, durationMonths: null, daysPerCount: 10 })).toBe('10 堂・100 天內使用')
     expect(planTerm({ ...plan, durationMonths: null })).toBe('')
   })
 })

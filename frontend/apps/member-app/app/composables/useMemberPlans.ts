@@ -11,14 +11,15 @@ export interface MemberPlan {
   description: string | null
   durationMonths: number | null
   classCounts: number | null
+  daysPerCount: number
   includesGroupClasses: boolean
   price: number
 }
 
 export const planTerm = (plan: MemberPlan) => {
-  const months = plan.durationMonths ? `${plan.durationMonths} 個月` : ''
-  if (plan.planType !== 'COUNT_BASED' || !plan.classCounts) return months
-  return months ? `${plan.classCounts} 堂・${months}內使用` : `${plan.classCounts} 堂`
+  if (plan.planType === 'TIME_BASED') return plan.durationMonths ? `${plan.durationMonths} 個月` : ''
+  if (!plan.classCounts) return ''
+  return `${plan.classCounts} 堂・${plan.classCounts * plan.daysPerCount} 天內使用`
 }
 
 export const useMemberPlans = () => {

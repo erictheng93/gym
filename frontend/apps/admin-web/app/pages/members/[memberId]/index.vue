@@ -955,9 +955,17 @@ const handleDelete = async () => {
 }
 
 @media (max-width: 900px) {
-  .hero-m { grid-template-columns: auto 1fr; }
+  .hero-m { grid-template-columns: auto minmax(0, 1fr); }
+  .hero-m__row { flex-wrap: wrap; overflow-wrap: anywhere; }
   .hero-m__nums { grid-column: 1 / -1; padding: 16px 0 0; border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.12); }
   .cgrid { grid-template-columns: 1fr; }
   .coach-add { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .hero-m { gap: 16px; }
+  .hero-m__av { width: 56px; height: 56px; font-size: 26px; }
+  .hero-m h1 { font-size: 24px; }
+  .hero-m__nums { gap: 16px; flex-wrap: wrap; }
+  .hero-m__nums .n { font-size: 32px; }
 }
 </style>

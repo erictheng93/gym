@@ -201,9 +201,11 @@ describe('contracts/[contractId].vue', () => {
     const detail = wire()
     detail.contract.remainingCounts = remainingCounts
     detail.contract.soldCounts = soldCounts
-    detail.plan = { id: detail.contract.planId, name: '教練課', planType: 'COUNT_BASED', classCounts: 20 }
+    detail.plan = { id: detail.contract.planId, name: '教練課', planType: 'COUNT_BASED', classCounts: 20, durationMonths: 6 }
     contractsApi.getContract.mockResolvedValueOnce(normalizeContractDetail(detail))
-    expect((await mountPage()).get('.count-remaining').text()).toBe(expected)
+    const page = await mountPage()
+    expect(page.get('.count-remaining').text()).toBe(expected)
+    expect(page.text()).not.toContain('6 個月')
   })
 
   it('shows pause / extend / terminate / transfer / renew for a paid ACTIVE contract (manager)', async () => {
