@@ -142,6 +142,23 @@ it('shows a partner scan even when the student whose token was issued has not sc
   expect(page.get('.pt-detail summary').text()).toContain('待上課')
 })
 
+it('resets whole-group cancellation to one student when opening another lesson', async () => {
+  rows.push({ ...first, id: 's3', groupId: 'other', startTime: '11:00:00', groupCount: 1 })
+  const page = await calendar()
+  await page.get('.pt-seat .btn-danger').trigger('click')
+  fetch.mockResolvedValueOnce({ data: { dates: [date], affected: 2 } })
+  await page.get('.cancel-scope input[value="true"]').setValue()
+  await flushPromises()
+  await page.get('.cancel-actions .btn-secondary').trigger('click')
+  await page.findAll('.pt-seat .btn-danger').at(-1)!.trigger('click')
+  expect(page.get<HTMLInputElement>('.cancel-scope input[value="false"]').element.checked).toBe(true)
+  fetch.mockResolvedValueOnce({ data: { dates: [date], affected: 1 } })
+  await page.get('.cancel-actions .btn-danger').trigger('click')
+  expect(fetch).toHaveBeenCalledWith('/api/coach/pt/sessions/s3/cancel', expect.objectContaining({
+    body: { reason: '', wholeGroup: false, preview: false, following: false },
+  }))
+})
+
 it('ignores a late whole-group preview when only the selected student should be cancelled', async () => {
   const page = await calendar()
   await page.findAll('.pt-seat .btn-danger')[1]!.trigger('click')

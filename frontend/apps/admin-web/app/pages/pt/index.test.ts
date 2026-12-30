@@ -186,7 +186,7 @@ it('labels how attendance was recorded', async () => {
   page.unmount()
 })
 
-async function openGroup(cancel: ReturnType<typeof vi.fn>) {
+async function openGroup(cancel: ReturnType<typeof vi.fn>, anotherLesson = false) {
   vi.stubGlobal('definePageMeta', vi.fn())
   vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
   vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
@@ -197,6 +197,7 @@ async function openGroup(cancel: ReturnType<typeof vi.fn>) {
     { ...row, id: 'a', memberName: '林同學' },
     { ...row, id: 'b', memberName: '張同學' },
     { ...row, id: 'c', memberName: '陳同學', groupId: null, groupSize: 1, groupCount: 1 },
+    ...(anotherLesson ? [{ ...row, id: 'd', memberName: '林同學', groupId: 'g2', sessionDate: '2030-02-02', groupCount: 1 }] : []),
   ]
   vi.stubGlobal('usePtSessions', () => ({ list: async () => ({ data }), cancel }))
   const page = mount(Page, mountOptions)
@@ -220,6 +221,19 @@ it('keeps a row per member, flags mismatched packs and defaults to just that mem
   expect(cancel).not.toHaveBeenCalled()
   await modal.get('button.btn-danger').trigger('click')
   expect(cancel).toHaveBeenCalledWith('a', { following: false, preview: false })
+  page.unmount()
+})
+
+it('resets whole-group cancellation to one student when opening another lesson', async () => {
+  const cancel = vi.fn().mockResolvedValue({ data: { dates: ['2030-02-01'], affected: 2 } })
+  const page = await openGroup(cancel, true)
+  await page.get('input[name="cancel-scope"][value="true"]').setValue()
+  await flushPromises()
+  await page.get('.cancel-actions .btn-secondary').trigger('click')
+  await page.findAll('tbody button').at(-1)!.trigger('click')
+  expect(page.get<HTMLInputElement>('input[name="cancel-scope"][value="false"]').element.checked).toBe(true)
+  await page.get('.cancel-actions .btn-danger').trigger('click')
+  expect(cancel).toHaveBeenLastCalledWith('d', { following: false, preview: false })
   page.unmount()
 })
 

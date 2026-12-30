@@ -1,5 +1,5 @@
 import { generateMemberTokens } from '../src/services/member-jwt.js';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, contractLogs, contracts, members, ptSessions } from '../src/db/index.js';
 import { signCheckInQrToken, signPtQrToken, verifyCheckInQrToken, verifyPtQrToken } from '../src/services/checkin-qr.js';
@@ -29,6 +29,7 @@ beforeAll(async () => {
   token = await getCoachToken();
   await db.update(contracts).set({ planId: TEST_COUNT_PLAN_ID, remainingCounts: 5 }).where(eq(contracts.id, TEST_CONTRACT_ID));
 });
+beforeEach(() => db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID)));
 afterAll(async () => {
   await db.delete(ptSessions).where(eq(ptSessions.tenantId, TEST_TENANT_ID));
   await db.delete(contractLogs).where(eq(contractLogs.contractId, TEST_CONTRACT_ID));

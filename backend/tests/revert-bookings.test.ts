@@ -9,10 +9,12 @@ import { auditLogs, bookings, branches, checkIns, classes, classRecords, classSc
 import { closeOverdueClasses } from '../src/cron/class-attendance.js';
 import { closeOverduePtSessions } from '../src/cron/pt-attendance.js';
 import { runAsSystem } from '../src/services/audit-context.js';
+import { lockCoach } from '../src/services/branch-memberships.js';
 import { recordAttendance } from '../src/services/personal-training.js';
 import { signClassQrToken, signPtQrToken } from '../src/services/checkin-qr.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
+import { whileUncommitted } from './blocked-by.js';
 import { authRequest, coachRequest, cleanupCoachTestFixtures, createCoachTestFixtures, getAuthToken, getCoachToken, memberAuthRequest,
   TEST_BRANCH_ID as branchId, TEST_CLASS_ID as classId, TEST_COACH_EMPLOYEE_ID as coachId, TEST_COACH_JOB_TITLE_ID, TEST_CONTRACT_ID as contractId,
   TEST_COUNT_PLAN_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_ID as memberId, TEST_PLAN_ID, TEST_TENANT_ID } from './helpers.js';
@@ -472,6 +474,19 @@ it('restores a single cancelled small-group seat only if the lesson still has ro
   expect(await liveGroup(data.groupId)).toMatchObject([{ memberId: other }]);
   await undo(cancelled.id, /1 堂.*1 人/);
   expect(await liveGroup(data.groupId)).toContainEqual(expect.objectContaining({ memberId, contractId, groupSize: 2 }));
+});
+
+it('refuses to undo a lesson when a member joins while waiting for the coach lock', async () => {
+  const original = await coach('/api/coach/pt/sessions', { ...slot, memberId, groupSize: 2 });
+  const { groupId } = original.body.data;
+  const response = await whileUncommitted(async tx => {
+    await lockCoach(tx, coachId);
+    await tx.insert(ptSessions).values({ ...slot, tenantId: TEST_TENANT_ID, branchId, coachId, groupId, groupSize: 2,
+      memberId: other, contractId: otherContract, endTime: '15:00', bookedBy: 'MEMBER' });
+  }, () => revert(original.id));
+  expect(response.status).toBe(409);
+  expect((await response.json()).error).toBe('名單剛有變動，請重新操作');
+  expect(await liveGroup(groupId)).toHaveLength(2);
 });
 
 it('undoes an added small-group seat separately but cancels all later joins when undoing the original lesson', async () => {
