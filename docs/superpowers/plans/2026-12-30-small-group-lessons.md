@@ -14,7 +14,7 @@
 
 - **等合約套票第 1 批（`feat/contract-sold-counts`）合併後**，才從最新的 main 建立 `feat/small-group-lessons`。兩者都改方案表單。
 - 上線前不寫遷移檔：改 `schema.ts`，再重新產生 `drizzle/schema/init.sql`。
-- 人數 1–4，預設 1。**不限制套票用途**，只調整自動選擇的順序。一般套票能上小班課是暫時決定，業主確認中；合約挑選的條件集中在現有兩處查詢，不要散到路由或畫面。
+- 人數 1–4，預設 1。**不限制套票用途**，只調整自動選擇的順序。一般套票也能上小班課（業主已核定）。合約挑選的條件集中在現有兩處查詢，不要散到路由或畫面。
 - 一對一的排課、取消、通知文字、薪資結果完全不變，現有測試的斷言不可修改。例外只有任務 1 的合約選擇順序。
 - 鎖定順序：會員預約（多人依 id 排序，一次取齊）→ 教練 → 教練課（依 id）→ 合約（一次交給 `lockBookingContracts`）。
 - 會員端任何回應都不可出現其他學員的姓名、ID 或合約。
@@ -69,7 +69,7 @@ export function inSpendOrder<T extends { id: string; endDate: string; groupSize:
 - `inSpendOrder` 取代 `bookPtSession` 與 `createBookingIn` 中的 `candidates.reverse()`。**鎖定用的查詢排序不可改**，只在鎖好之後於記憶體重排。
 - `createBookingIn` 優先使用期間制合約的規則不變；計次合約以人數 1 排序。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -84,9 +84,9 @@ export function inSpendOrder<T extends { id: string; endDate: string; groupSize:
 | 只有一對二套票，約一對一與團課 | 都成立，扣該套票 |
 | 指定合約 | 用指定的，不看人數 |
 
-- [ ] **步驟 2：確認失敗，再實作**，重新產生 `init.sql` 並執行 `bun run test:db`
-- [ ] **步驟 3：驗證** — `bunx vitest run tests/pt-schema.test.ts tests/membership-plans.test.ts tests/personal-training.test.ts tests/pt-group.test.ts tests/member-contracts-checkins.test.ts`，以及 lint 與兩個 typecheck
-- [ ] **步驟 4：提交** — `feat(pt): add group size to plans and lessons`
+- [x] **步驟 2：確認失敗，再實作**，重新產生 `init.sql` 並執行 `bun run test:db`
+- [x] **步驟 3：驗證** — `bunx vitest run tests/pt-schema.test.ts tests/membership-plans.test.ts tests/personal-training.test.ts tests/pt-group.test.ts tests/member-contracts-checkins.test.ts`，以及 lint 與兩個 typecheck
+- [x] **步驟 4：提交** — `feat(pt): add group size to plans and lessons`
 
 ---
 

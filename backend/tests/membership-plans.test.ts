@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm';
-import { db, membershipPlans, users } from '../src/db/index.js';
+import { contracts, db, membershipPlans, users } from '../src/db/index.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   createTestFixtures,
@@ -7,6 +7,7 @@ import {
   authRequest,
   getAuthToken,
   TEST_PLAN_ID,
+  TEST_CONTRACT_ID,
   TEST_BRANCH_ID,
   TEST_USER_ID,
   TEST_PLAN_B_ID,
@@ -141,6 +142,47 @@ describe('Membership Plans API', () => {
     });
   });
 
+  describe('plan group size', () => {
+    const create = (groupSize: number, planType = 'COUNT_BASED') => authRequest('/api/membership-plans', {
+      method: 'POST', token: authToken,
+      body: JSON.stringify({
+        name: '小班課', code: crypto.randomUUID().slice(0, 8), price: 500, planType, groupSize,
+        ...(planType === 'COUNT_BASED' ? { classCounts: 10 } : { durationMonths: 1 }),
+      }),
+    });
+    const patch = (id: string, body: object) => authRequest('/api/membership-plans/' + id, {
+      method: 'PATCH', token: authToken, body: JSON.stringify(body),
+    });
+
+    it('preserves a pair plan on unrelated updates and freezes its size once sold', async () => {
+      const created = await create(2);
+      expect(created.status).toBe(201);
+      const { data } = await created.json();
+      expect(data.groupSize).toBe(2);
+      expect((await (await patch(data.id, { price: 600 })).json()).data.groupSize).toBe(2);
+      try {
+        await db.update(contracts).set({ planId: data.id }).where(eq(contracts.id, TEST_CONTRACT_ID));
+        expect((await patch(data.id, { groupSize: 3 })).status).toBe(409);
+        expect((await patch(data.id, { groupSize: 2 })).status).toBe(200);
+      } finally {
+        await db.update(contracts).set({ planId: TEST_PLAN_ID }).where(eq(contracts.id, TEST_CONTRACT_ID));
+      }
+    });
+
+    it.each([0, 5, 1.5])('rejects a group size of %s', async size => {
+      expect((await create(size)).status).toBe(400);
+    });
+
+    it('only allows groups on count plans, including partial plan type changes', async () => {
+      expect((await create(2, 'TIME_BASED')).status).toBe(400);
+      const id = await createDisposablePlan();
+      expect((await patch(id, { groupSize: 2 })).status).toBe(400);
+      expect((await patch(id, { planType: 'COUNT_BASED', classCounts: 10, groupSize: 4 })).status).toBe(200);
+      expect((await patch(id, { planType: 'TIME_BASED' })).status).toBe(400);
+      expect((await patch(id, { planType: 'TIME_BASED', groupSize: 1 })).status).toBe(200);
+    });
+  });
+
   describe('count-based validity', () => {
     const create = (classCounts: number, daysPerCount?: number) => authRequest('/api/membership-plans', {
       method: 'POST', token: authToken,
@@ -261,6 +303,7 @@ describe('Membership Plans API', () => {
       expect(data.data.planType).toBe('COUNT_BASED');
       expect(data.data.classCounts).toBe(20);
       expect(data.data.daysPerCount).toBe(7);
+      expect(data.data.groupSize).toBe(1);
     });
 
     it('should reject TIME_BASED without durationMonths', async () => {

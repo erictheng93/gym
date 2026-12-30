@@ -123,6 +123,7 @@ const STUDENT_DETAIL_CONTRACT_SELECT = {
   reservedCounts: sql<number>`(${reservedClassCountsQuery(db, contracts.id)})`.mapWith(Number),
   planName: membershipPlans.name,
   planType: membershipPlans.planType,
+  groupSize: membershipPlans.groupSize,
 };
 
 const STUDENT_DETAIL_GOAL_SELECT = {
@@ -441,6 +442,7 @@ app.get('/:id', async (c) => {
         reserved_counts: c.reservedCounts,
         plan_name: c.planName,
         plan_type: c.planType,
+        group_size: c.groupSize,
       })),
       goals: goalsData.map(g => ({
         id: g.id,

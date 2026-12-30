@@ -5,7 +5,7 @@ import { and, desc, eq, getTableColumns, gt, gte, inArray, isNull, lt, lte, ne, 
 import { branches, classSessions, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
   jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
-import { hasGroupOverlap, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { hasGroupOverlap, inSpendOrder, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { isCoachJobTitle } from './coach-jwt.js';
 import type { DbTransaction } from './contract-payment.js';
 import { readSystemSettings } from './system-settings.js';
@@ -252,14 +252,15 @@ export async function bookPtSession(tx: DbTransaction, input: Coach & { memberId
   if (await hasGroupOverlap(tx, memberId, ...span)) return failure(409, 'MEMBER_OVERLAP', '學員在此時段已有團課');
   if (await isTeachingClass(tx, coachId, ...span)) return failure(409, 'SLOT_TAKEN', '教練在此時段有團課');
 
-  // Match the lock order used by waitlist promotion and refunds, then spend the earliest available expiry.
-  const candidates = await tx.select({ id: contracts.id, remaining: contracts.remainingCounts }).from(contracts)
+  // Match the lock order used by waitlist promotion and refunds.
+  const candidates = await tx.select({ id: contracts.id, remaining: contracts.remainingCounts,
+    endDate: contracts.endDate, groupSize: membershipPlans.groupSize }).from(contracts)
     .innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId)).where(and(eq(contracts.tenantId, tenantId),
       eq(contracts.memberId, memberId), eq(contracts.status, 'ACTIVE'), eq(membershipPlans.planType, 'COUNT_BASED'),
       lte(contracts.startDate, sessionDate), gte(contracts.endDate, sessionDate), input.contractId ? eq(contracts.id, input.contractId) : undefined))
     .orderBy(desc(contracts.endDate), contracts.id).for('no key update', { of: contracts });
   if (!candidates.length) return failure(400, 'NO_VALID_CONTRACT', '沒有適用於該日的有效計次合約');
-  for (const candidate of candidates.reverse()) {
+  for (const candidate of inSpendOrder(candidates, 1)) {
     if ((candidate.remaining ?? 0) <= await reservedClassCounts(tx, candidate.id)) continue;
     const [session] = await tx.insert(ptSessions).values({ tenantId, coachId, memberId, sessionDate, startTime, endTime,
       contractId: candidate.id, branchId, bookedBy }).returning();

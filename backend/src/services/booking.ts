@@ -1,4 +1,4 @@
-import { hasGroupOverlap, hasPtOverlap, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { hasGroupOverlap, hasPtOverlap, inSpendOrder, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { cancelPtSession, notifyPtGroup } from './personal-training.js';
 export { lockBookingContracts, reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
 import { readSystemSettings } from './system-settings.js';
@@ -322,7 +322,7 @@ export async function createBookingIn(tx: DbTransaction, input: BookingInput): P
   if (!input.override) {
     const today = localToday();
     const candidateQuery = tx.select({ id: contracts.id, remainingCounts: contracts.remainingCounts, planType: membershipPlans.planType,
-      includesGroupClasses: membershipPlans.includesGroupClasses })
+      includesGroupClasses: membershipPlans.includesGroupClasses, endDate: contracts.endDate, groupSize: membershipPlans.groupSize })
       .from(contracts).innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
       .where(and(eq(contracts.memberId, memberId), eq(contracts.tenantId, input.tenantId),
         eq(contracts.status, 'ACTIVE'), lte(contracts.startDate, today), gte(contracts.endDate, session.sessionDate),
@@ -337,12 +337,12 @@ export async function createBookingIn(tx: DbTransaction, input: BookingInput): P
     // Keep the common contract lock order. Prefer a covering time-based plan so
     // the member's package credits remain available for classes that need them.
     contractId = candidates.find(c => c.planType === 'TIME_BASED')?.id ?? null;
-    // Rows are locked latest-expiry first throughout the booking flows; spend the earliest expiry first.
-    for (const contract of candidates.reverse()) {
-      if (contractId) break;
-      if (!await hasBookingCredit(tx, contract)) continue;
-      contractId = contract.id;
-      break;
+    if (!contractId) {
+      for (const contract of inSpendOrder(candidates, 1)) {
+        if (!await hasBookingCredit(tx, contract)) continue;
+        contractId = contract.id;
+        break;
+      }
     }
     if (!contractId) return { ok: false, status: 400, error: '合約可預約堂數不足' } as const;
   }

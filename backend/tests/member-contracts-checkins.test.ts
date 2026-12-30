@@ -137,6 +137,18 @@ describe('member contracts + check-in history/detail', () => {
       }
     });
 
+    it('includes the purchased plan group size', async () => {
+      try {
+        await db.update(membershipPlans).set({ groupSize: 3 }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
+        await db.update(contracts).set({ planId: TEST_COUNT_PLAN_ID }).where(eq(contracts.id, TEST_CONTRACT_ID));
+        const { data } = await (await memberAuthRequest('/api/member/contracts')).json();
+        expect(data.contracts).toMatchObject([{ id: TEST_CONTRACT_ID, groupSize: 3 }]);
+      } finally {
+        await db.update(contracts).set({ planId: TEST_PLAN_ID }).where(eq(contracts.id, TEST_CONTRACT_ID));
+        await db.update(membershipPlans).set({ groupSize: 1 }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
+      }
+    });
+
     it('reports zero available counts when the last credit is reserved', async () => {
       let bookingId: string | undefined;
       try {

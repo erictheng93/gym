@@ -269,6 +269,7 @@ describe('Coach Students API', () => {
         plan_type: 'TIME_BASED',
       });
       expect(typeof data.data.contracts[0].plan_name).toBe('string');
+      expect(data.data.contracts[0].group_size).toBe(1);
     });
 
     it('includes only class history with this coach', async () => {
