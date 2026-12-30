@@ -7,7 +7,7 @@ import { addDays, localToday } from '../src/utils/report-dates.js';
 import { clearTenantCache } from '../src/utils/tenant-cache.js';
 import { whileUncommitted } from './blocked-by.js';
 import {
-  authRequest, cleanupTestFixtures, createAuthClient, createTestFixtures, getAuthToken, TEST_BRANCH_ID as branchId, TEST_CONTRACT_B_ID,
+  authRequest, cleanupTestFixtures, createAuthClient, createTestFixtures, getAuthToken, memberAuthRequest, TEST_BRANCH_ID as branchId, TEST_CONTRACT_B_ID,
   TEST_CONTRACT_ID as contractId, TEST_JOB_TITLE_ID, TEST_MEMBER_ID as memberId, TEST_TENANT_ID as tenantId, TEST_USER_ID as userId,
 } from './helpers.js';
 
@@ -366,6 +366,37 @@ it('keeps the schedule of an ended contract, whose balance would otherwise be co
   }
   await contract({ status: 'PAUSED' });
   expect((await revert(first)).status).toBe(200);
+});
+
+it('shows a contract closed by a write-off as settled everywhere, without changing its payment status', async () => {
+  const shown = async () => {
+    const read = async (path: string) => (await (await api.get(path)).json()).data;
+    const csv = await (await api.get('/api/contracts/export')).text();
+    const app = (await (await memberAuthRequest('/api/member/contracts')).json()).data.contracts;
+    const all = [
+      (await read('/api/contracts/' + contractId)).contract,
+      (await read('/api/contracts')).find((row: { contract: { id: string } }) => row.contract.id === contractId).contract,
+      (await read(`/api/members/${memberId}/contracts`)).find((row: { id: string }) => row.id === contractId),
+      app.find((row: { id: string }) => row.id === contractId),
+    ].map(row => row.displayPaymentStatus);
+    expect(new Set(all).size, all.join()).toBe(1);
+    expect(csv.includes('已結清')).toBe(all[0] === 'SETTLED');
+    const [{ paymentStatus }] = await db.select().from(contracts).where(eq(contracts.id, contractId));
+    return [paymentStatus, all[0]];
+  };
+  const [first, second] = await schedule([[today, 4000], [nextMonth, 6000]]);
+  expect(await shown()).toEqual(['UNPAID', 'UNPAID']);
+  await pay(1000);
+  await writeOff(first!.id, 3000);
+  expect(await shown()).toEqual(['PARTIAL', 'PARTIAL']); // the second instalment is still owed
+  await writeOff(second!.id, 6000);
+  expect(await shown()).toEqual(['PARTIAL', 'SETTLED']);
+  const waived = (await lastOperation('contract_receivables')).operationId;
+  expect((await revert(waived)).status).toBe(200);
+  expect(await shown()).toEqual(['PARTIAL', 'PARTIAL']);
+  await writeOff(second!.id, 6000);
+  expect((await refund(1000)).status).toBe(201);
+  expect(await shown()).toEqual(['REFUNDED', 'REFUNDED']);
 });
 
 it('undoes a write-off, and a moved due date unless its neighbours moved past it', async () => {

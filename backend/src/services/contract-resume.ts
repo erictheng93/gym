@@ -2,6 +2,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { contracts, contractLogs } from '../db/index.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import type { DbTransaction } from './contract-payment.js';
+import { displayPaymentStatus } from './contract-receivables.js';
 import { activateMemberForContract } from './member-status.js';
 
 export const CONTRACT_RETURNING = {
@@ -22,6 +23,7 @@ export const CONTRACT_RETURNING = {
   totalAmount: contracts.totalAmount,
   paidAmount: contracts.paidAmount,
   paymentStatus: contracts.paymentStatus,
+  displayPaymentStatus,
   digitalSignature: contracts.digitalSignature,
   transferredFromContractId: contracts.transferredFromContractId,
   contractPdf: contracts.contractPdf,

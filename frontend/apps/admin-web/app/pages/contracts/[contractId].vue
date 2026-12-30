@@ -22,6 +22,7 @@ const PAYMENT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }>
   UNPAID: { label: STATUS.PAYMENT.UNPAID, class: 'badge-error' },
   PARTIAL: { label: STATUS.PAYMENT.PARTIAL, class: 'badge-warning' },
   PAID: { label: STATUS.PAYMENT.PAID, class: 'badge-success' },
+  SETTLED: { label: STATUS.PAYMENT.SETTLED, class: 'badge-success' },
   REFUNDED: { label: STATUS.PAYMENT.REFUNDED, class: '' }
 }
 
@@ -631,8 +632,8 @@ const openTerminateModal = () => {
           <span class="display-number">{{ formatCurrency(contract.totalAmount) }}</span>
           <div class="bar bar--pay" role="progressbar" :aria-valuenow="payPct" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${payPct}%` }" /></div>
           <div class="hero-c__pay"><span>已收 <b>{{ formatCurrency(paidTotal) }}</b></span><span>尚欠 <b>{{ formatCurrency(owedTotal) }}</b></span></div>
-          <span :class="['badge badge--dot self-start', getPaymentStatusBadge(contract.paymentStatus).class]">
-            {{ getPaymentStatusBadge(contract.paymentStatus).label }}
+          <span :class="['badge badge--dot self-start', getPaymentStatusBadge(contract.displayPaymentStatus).class]">
+            {{ getPaymentStatusBadge(contract.displayPaymentStatus).label }}
           </span>
         </div>
       </section>

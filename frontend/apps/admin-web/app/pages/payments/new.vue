@@ -11,7 +11,7 @@ const localIsoDate = (date: Date) => {
 import { useStoreManager } from '~/composables/useStoreManager'
 import { formatCurrency } from '@gym-nexus/shared/utils'
 import { useMemberPicker } from '~/composables/useMemberPicker'
-import { MESSAGES, PAGES, LABELS } from '~/constants'
+import { MESSAGES, PAGES, LABELS, STATUS } from '~/constants'
 import type { PaymentMethod, PaymentType } from '~/types/schema'
 import type { PayableContract } from '~/composables/usePayments'
 import { currentInstalment, isScheduled, totalOutstanding, useReceivables, type ReceivableState } from '~/composables/useReceivables'
@@ -282,7 +282,7 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
             </div>
             <div v-if="selectedContract" class="hl">
               <span>{{ PAGES.PAYMENTS.REMAINING_AMOUNT }}</span>
-              <b data-testid="remaining-amount">{{ exactMoney(remainingAmount(selectedContract)) }}</b>
+              <b data-testid="remaining-amount">{{ selectedContract.displayPaymentStatus === 'SETTLED' ? STATUS.PAYMENT.SETTLED : exactMoney(remainingAmount(selectedContract)) }}</b>
             </div>
             <div v-if="instalment" class="current" data-testid="current-instalment">
               <span>這次收：{{ instalment.label }}</span>

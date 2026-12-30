@@ -67,6 +67,7 @@ export interface PayableContract {
   totalAmount: number
   paidAmount: number
   paymentStatus: string
+  displayPaymentStatus: string
   plan: { id: string; name: string } | null
 }
 
@@ -250,6 +251,7 @@ export const usePayments = () => {
         totalAmount: toNumber(c.totalAmount),
         paidAmount: toNumber(c.paidAmount),
         paymentStatus: String(c.paymentStatus ?? ''),
+        displayPaymentStatus: String(c.displayPaymentStatus ?? ''),
         plan: (c.plan as PayableContract['plan']) ?? null
       }))
     } catch (error) {

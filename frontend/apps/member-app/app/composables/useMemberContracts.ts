@@ -21,6 +21,8 @@ export interface MemberContract {
   totalAmount: number
   paidAmount: number
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID' | string
+  /** paymentStatus, or SETTLED once the rest was written off; the one to show */
+  displayPaymentStatus: string
   includesGroupClasses: boolean | null
   groupSize?: number
   planName: string | null
@@ -45,6 +47,7 @@ export const CONTRACT_PAYMENT_STATUS_LABELS: Record<string, string> = {
   UNPAID: '未付款',
   PARTIAL: '部分付款',
   PAID: '已付清',
+  SETTLED: '已結清',
   REFUNDED: '已退款'
 }
 

@@ -61,7 +61,7 @@ const offset = (c: MemberContract, len: number) => len * (1 - (ratio(c) ?? 0))
 const statusBadge = (c: MemberContract) =>
   c.status === 'ACTIVE' ? 'badge-success' : c.status === 'PAUSED' ? 'badge-warning' : ''
 const paymentBadge = (c: MemberContract) =>
-  c.paymentStatus === 'PAID' ? 'badge-success' : c.paymentStatus === 'PARTIAL' ? 'badge-warning' : 'badge-error'
+  ['PAID', 'SETTLED'].includes(c.displayPaymentStatus) ? 'badge-success' : c.displayPaymentStatus === 'PARTIAL' ? 'badge-warning' : 'badge-error'
 </script>
 
 <template>
@@ -100,7 +100,7 @@ const paymentBadge = (c: MemberContract) =>
           <dl class="kv">
             <div><dt>合約編號</dt><dd class="mono">{{ hero.contractNo }}</dd></div>
             <div><dt>有效期間</dt><dd>{{ fmtDate(hero.startDate) }} ~ {{ fmtDate(hero.endDate) }}</dd></div>
-            <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(hero)">{{ paymentLabels[hero.paymentStatus] || hero.paymentStatus }}</span></dd></div>
+            <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(hero)">{{ paymentLabels[hero.displayPaymentStatus] || hero.displayPaymentStatus }}</span></dd></div>
           </dl>
         </div>
         <button v-if="hero.hasSignedPdf" type="button" class="btn btn-secondary" @click="download(hero)">下載簽署版 PDF</button>
@@ -127,7 +127,7 @@ const paymentBadge = (c: MemberContract) =>
             <dl class="c2__grid">
               <div class="w"><dt>有效期間</dt><dd>{{ fmtDate(contract.startDate) }} ~ {{ fmtDate(contract.endDate) }}</dd></div>
               <div><dt>合約編號</dt><dd class="mono">{{ contract.contractNo }}</dd></div>
-              <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(contract)">{{ paymentLabels[contract.paymentStatus] || contract.paymentStatus }}</span></dd></div>
+              <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(contract)">{{ paymentLabels[contract.displayPaymentStatus] || contract.displayPaymentStatus }}</span></dd></div>
             </dl>
             <button v-if="contract.hasSignedPdf" type="button" class="btn btn-secondary" @click="download(contract)">下載簽署版 PDF</button>
             <p v-if="isLive(contract)" class="tip">如需暫停或恢復合約，請洽櫃檯協助。</p>

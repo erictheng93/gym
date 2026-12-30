@@ -78,6 +78,7 @@ export const STATUS = {
     PAID: '已付款',
     UNPAID: '未付款',
     PARTIAL: '部分付款',
+    SETTLED: '已結清',
     REFUNDED: '已退款',
   },
   // Payment record status (a single payment row; only COMPLETED is money received)

@@ -338,7 +338,7 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
       startDate: r.contract.startDate || '',
       endDate: r.contract.endDate || '',
       totalAmount: parseFloat(r.contract.totalAmount || '0'),
-      paymentStatus: translateStatus(r.contract.paymentStatus),
+      paymentStatus: translateStatus(r.contract.displayPaymentStatus),
     };
   }
 
@@ -1244,7 +1244,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     return {
       ok: true as const,
       original: transferred!,
-      contract: summary ? { ...created!, paidAmount: summary.paidAmount, paymentStatus: summary.paymentStatus } : created!,
+      contract: summary ? { ...created!, paidAmount: summary.paidAmount, paymentStatus: summary.paymentStatus, displayPaymentStatus: summary.paymentStatus } : created!,
       fee: fee ?? null,
     };
   });

@@ -272,8 +272,8 @@ const handleExport = async (selected = false) => {
       <template #paymentStatus="{ row }">
         <AppBadge
           class="badge--dot"
-          :label="getPaymentStatusBadge(row.paymentStatus).label"
-          :variant="getPaymentStatusBadge(row.paymentStatus).variant"
+          :label="getPaymentStatusBadge(row.displayPaymentStatus).label"
+          :variant="getPaymentStatusBadge(row.displayPaymentStatus).variant"
         />
       </template>
 

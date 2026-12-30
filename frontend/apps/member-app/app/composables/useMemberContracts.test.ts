@@ -28,6 +28,7 @@ const contract = {
   totalAmount: 1000,
   paidAmount: 1000,
   paymentStatus: 'PAID',
+  displayPaymentStatus: 'PAID',
   planName: '月費',
   planType: 'TIME_BASED',
 }

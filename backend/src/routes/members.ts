@@ -20,6 +20,7 @@ import { eq, ne, and, or, ilike, sql, desc, asc, inArray, isNull, isNotNull } fr
 import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
+import { displayPaymentStatus } from '../services/contract-receivables.js';
 import { CONTRACT_RETURNING } from '../services/contract-resume.js';
 import legacyContracts from './member-legacy-contracts.js';
 import { validSalesPerson } from './contracts.js';
@@ -80,6 +81,7 @@ const MEMBER_CONTRACT_SELECT = {
   totalAmount: contracts.totalAmount,
   paidAmount: contracts.paidAmount,
   paymentStatus: contracts.paymentStatus,
+  displayPaymentStatus,
   digitalSignature: contracts.digitalSignature,
   contractPdf: contracts.contractPdf,
   termsAccepted: contracts.termsAccepted,

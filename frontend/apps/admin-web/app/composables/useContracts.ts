@@ -34,6 +34,8 @@ export interface ApiContract {
   totalAmount: string | number
   paidAmount: string | number
   paymentStatus: ContractPaymentStatus
+  /** paymentStatus, or SETTLED once the rest was written off; the one to show */
+  displayPaymentStatus: ContractPaymentStatus | 'SETTLED'
   /** files.id of the member's signature PNG (POST /contracts/:id/signature) */
   digitalSignature: string | null
   /** Set on the recipient's contract created by a transfer */

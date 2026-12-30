@@ -67,6 +67,7 @@ vi.mock('~/composables/useReceivables', async importOriginal => ({
 /** GET /api/contracts/:id exactly as the backend sends it */
 const wire = (overrides: {
   paymentStatus?: ApiContractDetail['contract']['paymentStatus']
+  displayPaymentStatus?: ApiContractDetail['contract']['displayPaymentStatus']
   status?: string; allowPause?: boolean; allowTransfer?: boolean; paidAmount?: string
   digitalSignature?: string | null; signatureUrl?: string | null; requireContractSignature?: boolean
   renewalStartDate?: string | null
@@ -95,6 +96,7 @@ const wire = (overrides: {
     totalAmount: '30000.00',
     paidAmount: overrides.paidAmount ?? '12000.00',
     paymentStatus: overrides.paymentStatus ?? 'PARTIAL',
+    displayPaymentStatus: overrides.displayPaymentStatus ?? overrides.paymentStatus ?? 'PARTIAL',
     digitalSignature: overrides.digitalSignature ?? null,
     contractPdf: overrides.digitalSignature ? 'signed-pdf' : null,
     notes: null
@@ -192,6 +194,13 @@ describe('contracts/[contractId].vue', () => {
       mockGetPaymentStats.mockResolvedValue({ totalIncome: 12000, totalRefund: 1000, netIncome: 11000, paymentCount: 2 })
       mockOfContract.mockResolvedValue([state(null, '18000.00')])
       expect((await mountPage()).find('.hero-c__pay').text().replace(/\s+/g, '')).toBe('已收NT$11,000尚欠NT$18,000')
+    })
+
+    it('labels a contract closed by a write-off as settled', async () => {
+      loadAs({ displayPaymentStatus: 'SETTLED' })
+      const hero = (await mountPage()).find('.hero-c__r').text()
+      expect(hero).toContain('已結清')
+      expect(hero).not.toContain('部分付款')
     })
 
     it('is left out when nothing is owed, and is read-only for the front desk', async () => {

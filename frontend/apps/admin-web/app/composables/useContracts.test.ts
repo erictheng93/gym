@@ -38,6 +38,7 @@ const apiContract: ApiContract = {
   totalAmount: '30000.00',
   paidAmount: '12000.00',
   paymentStatus: 'PARTIAL',
+  displayPaymentStatus: 'PARTIAL',
   digitalSignature: null,
   notes: null,
   createdAt: '2026-11-01T02:00:00.000Z',
@@ -52,7 +53,7 @@ const listRow: ApiContractListRow = {
 }
 
 const draftRow: ApiContractListRow = {
-  contract: { ...apiContract, id: 'c0a8012e-0000-4000-8000-000000000002', contractNo: 'C2026000002', status: 'DRAFT', paidAmount: '0.00', paymentStatus: 'UNPAID' },
+  contract: { ...apiContract, id: 'c0a8012e-0000-4000-8000-000000000002', contractNo: 'C2026000002', status: 'DRAFT', paidAmount: '0.00', paymentStatus: 'UNPAID', displayPaymentStatus: 'UNPAID' },
   member: null,
   salesPerson: null,
   plan: null

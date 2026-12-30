@@ -53,6 +53,7 @@ const contract: PayableContract = {
   totalAmount: 24000,
   paidAmount: 10000,
   paymentStatus: 'PARTIAL',
+  displayPaymentStatus: 'PARTIAL',
   plan: { id: 'plan-1', name: '年約' }
 }
 
@@ -118,6 +119,15 @@ describe('payments/new.vue', () => {
     expect(select.value).toBe('paid-2')
     await income!.trigger('click')
     expect(select.value).toBe('')
+  })
+
+  it('says a contract closed by a write-off is settled when refunding it', async () => {
+    mockRoute.query = { member: 'member-1', contract: 'contract-1' }
+    mockFetchMemberContracts.mockResolvedValue([{ ...contract, displayPaymentStatus: 'SETTLED' }])
+    const wrapper = await mountPage()
+    await wrapper.findAll('.seg-type button')[1]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="remaining-amount"]').text()).toBe('已結清')
   })
 
   it('loads the member contracts and pre-fills the unpaid balance and contract branch', async () => {
