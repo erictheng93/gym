@@ -31,13 +31,13 @@ function writeLog({ tx, tenantId, user, reason }: RevertContext, contract: Pick<
     startDate: today, endDate: today, daysAffected: 0, ...dates, reason: `${what}：${reason}`, createdByEmployee: user.employeeId });
 }
 
-/** Refuses when anything was logged on the contract after the operation: pauses, extensions, lessons used, transfers. */
 /** Whether the expiry job would close the contract if it were ACTIVE. */
 async function hasLapsed(tx: RevertContext['tx'], contractId: string) {
   const [row] = await tx.select({ id: contracts.id }).from(contracts).where(and(eq(contracts.id, contractId), lapsed(localToday())));
   return !!row;
 }
 
+/** Refuses when anything was logged on the contract after the operation: pauses, extensions, lessons used, transfers. */
 async function assertLatest({ tx, changes }: RevertContext, contractId: string) {
   const latest = await latestContractLog(tx, contractId);
   if (!changes.some(row => row.resourceType === 'contract_logs' && row.resourceId === latest)) blocked('合約之後又有其他異動，請依目前狀況處理');
