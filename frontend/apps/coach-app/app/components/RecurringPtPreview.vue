@@ -143,6 +143,7 @@ async function runPreview() {
   }
   const seq = ++previewSeq
   previewLoading.value = true
+  previewResult.value = null
   previewError.value = ''
   try {
     const res = await pt.bookRecurring({ ...props.request, dates }, true)
@@ -171,6 +172,8 @@ watch(
     () => props.request.startTime,
     () => props.request.branchId,
     () => props.request.contractId,
+    () => props.request.groupSize,
+    () => props.request.partnerIds?.join(','),
     activeDates,
   ],
   () => { runPreview() },

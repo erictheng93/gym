@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, ref, watch } from 'vue'
 import RecurringPtPreview from './RecurringPtPreview.vue'
@@ -22,6 +22,7 @@ const baseProps = {
 }
 
 describe('RecurringPtPreview', () => {
+  afterEach(() => { vi.useRealTimers() })
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers()
@@ -118,5 +119,27 @@ describe('RecurringPtPreview', () => {
 
     expect(wrapper.text()).toContain('可排的日期不足 2 天，請改用「只排這堂」')
     expect((wrapper.find('button.btn-primary').element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('rechecks partners and size, ignoring a late response for the previous partner', async () => {
+    let finish!: (v: unknown) => void
+    const request = { ...baseProps.request, groupSize: 2, partnerIds: ['a'] }
+    mockBookRecurring.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ created: [], skipped: [{ date: baseProps.firstDate, code: 'NO_CREDITS', error: '小美：剩餘堂數不足' }] })
+    const wrapper = mount(RecurringPtPreview, { props: { ...baseProps, request } })
+    await wrapper.setProps({ request: { ...request, partnerIds: ['b'] } })
+    await flushPromises()
+    finish({ created: [], skipped: [] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('小美：剩餘堂數不足')
+    const larger = { ...request, partnerIds: ['b'], groupSize: 3 }
+    const result = { created: [{ id: '1', date: baseProps.firstDate }, { id: '2', date: '2027-01-12' }], skipped: [] }
+    mockBookRecurring.mockResolvedValueOnce(result).mockResolvedValueOnce(result)
+    await wrapper.setProps({ request: larger })
+    expect(wrapper.get('button.btn-primary').attributes('disabled')).toBeDefined()
+    await flushPromises()
+    expect(mockBookRecurring).toHaveBeenLastCalledWith(expect.objectContaining(larger), true)
+    await wrapper.get('button.btn-primary').trigger('click')
+    expect(mockBookRecurring).toHaveBeenLastCalledWith({ ...larger, dates: [baseProps.firstDate, '2027-01-12'] }, false)
   })
 })

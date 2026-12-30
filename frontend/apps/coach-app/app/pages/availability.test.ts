@@ -73,3 +73,33 @@ it.each([true, false])('books the slot branch, with an override only for multipl
     body: { memberId: 'm', sessionDate: '2030-01-01', startTime: '09:00', branchId: home.id },
   }))
 })
+
+it('limits partners to the remaining seats and sends only the selected students', async () => {
+  setup()
+  const lead = { id: 'm', full_name: '小安', join_date: '2026-01-01', assigned_at: '2026-01-02', contracts: [], goals: [], measurements: [] }
+  const students = ref([lead, { id: 'b', full_name: '小美' }, { id: 'c', full_name: '小華' }])
+  vi.stubGlobal('useRoute', () => ({ params: { id: 'm' } }))
+  vi.stubGlobal('useRouter', () => ({}))
+  vi.stubGlobal('useStudents', () => ({ detailError: ref(null), getStudent: async () => lead, students, fetchStudents: vi.fn() }))
+  const page = mount(Student)
+  await flushPromises()
+  await page.get('.pt-book input').setValue('2030-01-01')
+  await flushPromises()
+  await page.get('.pt-book select').setValue('09:00')
+  const size = page.get('[aria-label="上課人數"]')
+  await size.setValue('2')
+  expect(page.get('.pt-partners').text()).not.toContain('小安')
+  expect(page.get('.pt-partners').text()).toContain('目前 1／2 人')
+  const [first, second] = page.findAll<HTMLInputElement>('.pt-partners input[type="checkbox"]')
+  await first!.setValue(true)
+  expect(second!.element.disabled).toBe(true)
+  await size.setValue('3')
+  expect(second!.element.disabled).toBe(false)
+  await second!.setValue(true)
+  await size.setValue('2')
+  expect(second!.element.checked).toBe(false)
+  await page.get('.pt-book form').trigger('submit')
+  expect(fetch).toHaveBeenCalledWith('/api/coach/pt/sessions', expect.objectContaining({
+    body: { memberId: 'm', sessionDate: '2030-01-01', startTime: '09:00', branchId: home.id, groupSize: 2, partnerIds: ['b'] },
+  }))
+})
