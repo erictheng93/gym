@@ -13,6 +13,7 @@ import { requireAuth, requireRole, requireTenant } from '../middleware/index.js'
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
+import { collectibleCents, instalmentsOf } from '../services/contract-receivables.js';
 import { prepareContractBookings, cancelContractBookings } from '../services/booking.js';
 import { EXPORT_ROW_LIMIT, generateExcel, generateCsv, paymentsColumns, translatePaymentMethod, translatePaymentType } from '../services/export.js';
 
@@ -468,6 +469,7 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
   // afterwards (in recalculateContractPayment) lets two concurrent payments
   // each hold KEY SHARE and wait for the other's FOR UPDATE -> deadlock.
   const record = async (tx: DbTransaction) => {
+    let collectible = 0;
     if (data.paymentType === 'REFUND') {
       const [target] = await tx.select({ id: contracts.id }).from(contracts)
         .where(and(contractCondition, eq(contracts.memberId, data.memberId), inArray(contracts.branchId, branchIds))).limit(1);
@@ -487,7 +489,8 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
       if (contract.status !== 'ACTIVE') {
         return { error: '僅限有效合約收款' };
       }
-      if (toCents(data.amount) > toCents(contract.totalAmount) - toCents(contract.paidAmount)) {
+      collectible = collectibleCents(contract.totalAmount, await instalmentsOf(tx, contractId));
+      if (toCents(data.amount) > collectible - toCents(contract.paidAmount)) {
         return { error: OVERPAYMENT_MESSAGE };
       }
     } else {
@@ -521,7 +524,7 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
       await cancelContractBookings(tx, { tenantId, memberId: data.memberId, contractId });
       await expireMemberIfNoContract(tx, data.memberId);
     }
-    if (data.paymentType === 'INCOME' && totals && toCents(totals.paidAmount) > toCents(totals.totalAmount)) {
+    if (data.paymentType === 'INCOME' && totals && toCents(totals.paidAmount) > collectible) {
       // The stored balance can lag the ledger on older contracts. Roll back both writes.
       throw new OverpaymentError();
     }

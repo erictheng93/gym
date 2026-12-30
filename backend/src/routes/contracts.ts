@@ -12,7 +12,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { createContractSchema, paymentAmountSchema } from '../api-contracts/admin-writes.js';
 import { z } from 'zod';
-import { db, contracts, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, ptSessions, coupons, couponUsages, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
+import { db, contracts, contractReceivables, contractLogs, members, membershipPlans, payments, branches, employees, bookings, classSessions, notifications, ptSessions, coupons, couponUsages, CONTRACT_STATUS, PAYMENT_METHOD } from '../db/index.js';
 import { eq, and, or, desc, asc, sql, inArray, notInArray, ilike, gte, isNull, max } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { activateMemberForContract, expireMemberIfNoContract } from '../services/member-status.js';
@@ -21,6 +21,7 @@ import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
 import { recalculateContractPayment, refundAmountError, releaseDraftCoupon, toCents } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
+import { instalmentsOf, isTouched, receivableStates } from '../services/contract-receivables.js';
 import { fileService } from '../services/files.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { cancelBooking, prepareContractBookings, cancelContractBookings, cancelPausedPt, lockMemberPtBookings, lockGroupBookingSessions } from '../services/booking.js';
@@ -413,6 +414,45 @@ app.get('/:id/terms', async c => {
     terms: terms && { name: terms.name, version: terms.version, summary: terms.summary, text: terms.text, digest: terms.digest },
     guardianRequired: guardianRequired(birthday, today),
   } });
+});
+
+const scheduleSchema = z.object({
+  items: z.array(z.object({ dueDate: z.iso.date(), amount: paymentAmountSchema })).min(1, '至少要有一期').max(24, '最多 24 期')
+    .refine(items => items.every((item, i) => !i || item.dueDate > items[i - 1]!.dueDate), '各期到期日必須由早到晚，且不可相同'),
+  // What the schedule was computed from: a payment recorded in between changes what is left to schedule.
+  expectedPaidAmount: z.union([z.string().min(1), z.number()]).transform(Number).pipe(z.number().min(0)),
+});
+
+app.get('/:id/receivables', async c => {
+  const id = c.req.param('id');
+  const branchIds = await getStaffBranchIds(c);
+  const [contract] = UUID_SCHEMA.safeParse(id).success ? await db.select(CONTRACT_SELECT).from(contracts)
+    .where(and(eq(contracts.id, id), eq(contracts.tenantId, c.get('tenantId')!), inArray(contracts.branchId, branchIds))) : [];
+  if (!contract) return c.json({ success: false, error: '合約不存在' }, 404);
+  return c.json({ success: true, data: receivableStates(contract, await instalmentsOf(db, id), localToday()) });
+});
+
+app.put('/:id/receivables', requireRole('admin', 'manager'), zValidator('json', scheduleSchema), async c => {
+  const id = c.req.param('id'), tenantId = c.get('tenantId')!;
+  const { items, expectedPaidAmount } = c.req.valid('json');
+  if (!UUID_SCHEMA.safeParse(id).success) return c.json({ success: false, error: '合約不存在' }, 404);
+  const branchIds = await getStaffBranchIds(c);
+  return db.transaction(async tx => {
+    const contract = await lockContract(tx, id, tenantId, branchIds);
+    if (!contract) return c.json({ success: false, error: '合約不存在' }, 404);
+    if (contract.status !== 'ACTIVE') return c.json({ success: false, error: '只有有效的合約可以排分期' }, 400);
+    if (receivableStates(contract, await instalmentsOf(tx, id), localToday()).some(isTouched)) {
+      return c.json({ success: false, error: '已有分期收過款或沖銷，不能整份重排，請改個別到期日' }, 409);
+    }
+    if (toCents(contract.paidAmount) !== toCents(expectedPaidAmount)) return c.json({ success: false, error: '合約的已付金額已變更，請重新整理後再試' }, 409);
+    const unpaid = toCents(contract.totalAmount) - toCents(contract.paidAmount);
+    if (items.reduce((cents, item) => cents + toCents(item.amount), 0) !== unpaid) {
+      return c.json({ success: false, error: `各期合計必須等於未付金額 NT$ ${(unpaid / 100).toLocaleString('en-US')}` }, 400);
+    }
+    await tx.delete(contractReceivables).where(eq(contractReceivables.contractId, id));
+    await tx.insert(contractReceivables).values(items.map(item => ({ tenantId, contractId: id, dueDate: item.dueDate, amount: item.amount.toFixed(2) })));
+    return c.json({ success: true, data: receivableStates(contract, await instalmentsOf(tx, id), localToday()) });
+  });
 });
 
 app.get('/:id', async (c) => {

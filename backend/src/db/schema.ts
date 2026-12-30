@@ -359,6 +359,24 @@ export const legacyContractDocuments = pgTable('legacy_contract_documents', {
   check('legacy_contract_documents_link_reason', sql`${table.contractId} IS NULL OR ${table.linkReason} IS NOT NULL`),
 ]);
 
+export const contractReceivables = pgTable('contract_receivables', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  contractId: uuid('contract_id').notNull().references(() => contracts.id),
+  dueDate: date('due_date').notNull(),
+  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  writtenOffAmount: decimal('written_off_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  writtenOffReason: varchar('written_off_reason', { length: 500 }),
+  writtenOffAt: timestamp('written_off_at', { withTimezone: true }),
+  writtenOffBy: uuid('written_off_by').references(() => employees.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+}, (table) => [
+  check('contract_receivables_amount_positive', sql`${table.amount} > 0`),
+  check('contract_receivables_written_off_valid', sql`${table.writtenOffAmount} BETWEEN 0 AND ${table.amount}`),
+  index('idx_contract_receivables_contract_due').on(table.contractId, table.dueDate),
+]);
+
 export const contractLogs = pgTable('contract_logs', {
   id: uuid('id').primaryKey().defaultRandom(),
   status: varchar('status', { length: 20 }).default('active'),

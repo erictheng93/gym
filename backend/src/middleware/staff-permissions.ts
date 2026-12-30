@@ -7,16 +7,16 @@ import type { AuthVariables } from './auth.js';
 
 const moduleKeys: Record<string, string> = {
   'membership-plans': 'plans', 'check-ins': 'checkin', bookings: 'classes',
-  'job-titles': 'employees', performance: 'hr', payroll: 'hr', 'contract-logs': 'contracts',
+  'job-titles': 'employees', performance: 'hr', payroll: 'hr', 'contract-logs': 'contracts', receivables: 'payments',
 };
 const personal = ['attendances', 'employee_shifts', 'shift_schedules', 'leave_requests', 'makeup_requests', 'leave_approval_logs', 'makeup_approval_logs', 'leave_balances', 'notifications'];
-const frontDesk = ['pt-sessions', 'tenant', 'members', 'contracts', 'contract-logs', 'payments', 'employees', 'job-titles', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'leads', 'issue-reports', 'coupons', 'pdf'];
+const frontDesk = ['pt-sessions', 'tenant', 'members', 'contracts', 'contract-logs', 'payments', 'receivables', 'employees', 'job-titles', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'leads', 'issue-reports', 'coupons', 'pdf'];
 const scopedModules: Record<string, string[]> = {
   coach: [...personal, 'employees', 'job-titles', 'branches'],
   staff: [...personal, ...frontDesk],
   hr: [...personal, 'employees', 'job-titles', 'branches', 'payroll', 'performance', 'hr'],
   marketing: [...personal, 'members', 'leads', 'campaigns', 'coupons', 'branches'],
-  vice_manager: [...personal, 'pt-sessions', 'members', 'contracts', 'contract-logs', 'payments', 'employees', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'performance', 'leads', 'reports'],
+  vice_manager: [...personal, 'pt-sessions', 'members', 'contracts', 'contract-logs', 'payments', 'receivables', 'employees', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'performance', 'leads', 'reports'],
 };
 
 export async function staffMayAccess(user: User | null, method: string, path: string): Promise<boolean> {

@@ -303,6 +303,22 @@ CREATE TABLE "contract_logs" (
 	"tenant_id" uuid
 );
 
+CREATE TABLE "contract_receivables" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"contract_id" uuid NOT NULL,
+	"due_date" date NOT NULL,
+	"amount" numeric(12, 2) NOT NULL,
+	"written_off_amount" numeric(12, 2) DEFAULT '0' NOT NULL,
+	"written_off_reason" varchar(500),
+	"written_off_at" timestamp with time zone,
+	"written_off_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone,
+	CONSTRAINT "contract_receivables_amount_positive" CHECK ("contract_receivables"."amount" > 0),
+	CONSTRAINT "contract_receivables_written_off_valid" CHECK ("contract_receivables"."written_off_amount" BETWEEN 0 AND "contract_receivables"."amount")
+);
+
 CREATE TABLE "contract_templates" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"tenant_id" uuid NOT NULL,
@@ -1245,6 +1261,9 @@ ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_branch_id_branches_id_
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_original_member_id_members_id_fk" FOREIGN KEY ("original_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_target_member_id_members_id_fk" FOREIGN KEY ("target_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_receivables" ADD CONSTRAINT "contract_receivables_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_receivables" ADD CONSTRAINT "contract_receivables_contract_id_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."contracts"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_receivables" ADD CONSTRAINT "contract_receivables_written_off_by_employees_id_fk" FOREIGN KEY ("written_off_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_templates" ADD CONSTRAINT "contract_templates_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_templates" ADD CONSTRAINT "contract_templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_template_id_contract_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."contract_templates"("id") ON DELETE no action ON UPDATE no action;
@@ -1424,6 +1443,7 @@ CREATE INDEX "idx_coach_notes_member" ON "coach_notes" USING btree ("member_id")
 CREATE INDEX "idx_coach_notes_type" ON "coach_notes" USING btree ("note_type");
 CREATE UNIQUE INDEX "uq_coach_time_off_date" ON "coach_time_off" USING btree ("coach_id","off_date");
 CREATE INDEX "idx_contract_logs_contract" ON "contract_logs" USING btree ("contract_id");
+CREATE INDEX "idx_contract_receivables_contract_due" ON "contract_receivables" USING btree ("contract_id","due_date");
 CREATE UNIQUE INDEX "uq_contract_templates_active" ON "contract_templates" USING btree ("tenant_id","plan_type") WHERE is_active;
 CREATE UNIQUE INDEX "uq_contract_templates_version" ON "contract_templates" USING btree ("tenant_id","plan_type","version");
 CREATE INDEX "idx_contracts_contractno_trgm" ON "contracts" USING gin ("contract_no" gin_trgm_ops);
