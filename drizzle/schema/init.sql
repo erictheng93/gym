@@ -153,7 +153,8 @@ CREATE TABLE "check_ins" (
 
 CREATE TABLE "class_records" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"booking_id" uuid NOT NULL,
+	"booking_id" uuid,
+	"pt_session_id" uuid,
 	"coach_id" uuid NOT NULL,
 	"class_date" date NOT NULL,
 	"warmup_content" text,
@@ -164,6 +165,7 @@ CREATE TABLE "class_records" (
 	"next_plan" text,
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
+	CONSTRAINT "class_records_one_lesson" CHECK (num_nonnulls("class_records"."booking_id", "class_records"."pt_session_id") = 1),
 	CONSTRAINT "class_records_member_condition_encrypted" CHECK ("class_records"."member_condition" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'),
 	CONSTRAINT "class_records_coach_notes_encrypted" CHECK ("class_records"."coach_notes" ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$')
 );
@@ -1201,6 +1203,7 @@ ALTER TABLE "check_ins" ADD CONSTRAINT "check_ins_branch_id_branches_id_fk" FORE
 ALTER TABLE "check_ins" ADD CONSTRAINT "check_ins_contract_id_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."contracts"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "check_ins" ADD CONSTRAINT "check_ins_processed_by_id_employees_id_fk" FOREIGN KEY ("processed_by_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "class_records" ADD CONSTRAINT "class_records_booking_id_bookings_id_fk" FOREIGN KEY ("booking_id") REFERENCES "public"."bookings"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "class_records" ADD CONSTRAINT "class_records_pt_session_id_pt_sessions_id_fk" FOREIGN KEY ("pt_session_id") REFERENCES "public"."pt_sessions"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "class_records" ADD CONSTRAINT "class_records_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "class_reviews" ADD CONSTRAINT "class_reviews_class_id_classes_id_fk" FOREIGN KEY ("class_id") REFERENCES "public"."classes"("id") ON DELETE cascade ON UPDATE no action;
@@ -1390,6 +1393,7 @@ CREATE INDEX "idx_check_ins_branch_time" ON "check_ins" USING btree ("branch_id"
 CREATE INDEX "idx_class_records_booking" ON "class_records" USING btree ("booking_id");
 CREATE INDEX "idx_class_records_coach" ON "class_records" USING btree ("coach_id");
 CREATE UNIQUE INDEX "uq_class_record_booking" ON "class_records" USING btree ("booking_id");
+CREATE UNIQUE INDEX "uq_class_record_pt_session" ON "class_records" USING btree ("pt_session_id");
 CREATE INDEX "idx_class_reviews_member" ON "class_reviews" USING btree ("member_id");
 CREATE INDEX "idx_class_reviews_class" ON "class_reviews" USING btree ("class_id");
 CREATE INDEX "idx_class_reviews_session" ON "class_reviews" USING btree ("session_id");

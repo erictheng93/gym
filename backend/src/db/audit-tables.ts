@@ -60,7 +60,8 @@ export const AUDITED_TABLES: Record<string, TablePolicy> = {
   coach_notes: viaMember,
   lesson_plans: { ...standard, scope: [['coach_id', 'employees']] },
   teaching_materials: tenantLevel,
-  class_records: { ...standard, scope: [['booking_id', 'bookings'], ['session_id', 'class_sessions']] },
+  // A record belongs to a personal lesson or to a class booking; the trigger skips the hop whose key is empty.
+  class_records: { ...standard, scope: [['pt_session_id', 'pt_sessions'], ['booking_id', 'bookings'], ['session_id', 'class_sessions']] },
   branch_notification_config: { ...standard, redact: ['mitake_password'] },
   salary_records: standard,
   promotion_records: viaEmployee,

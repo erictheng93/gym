@@ -23,7 +23,7 @@ const failure = (status: 400 | 404 | 409, code: string, error: string) => ({ ok:
 const missingSession = () => failure(404, 'NOT_FOUND', '教練課預約不存在');
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-const localTime = (day: string, time: string) => Date.parse(`${day}T${time}+08:00`);
+export const localTime = (day: string, time: string) => Date.parse(`${day}T${time}+08:00`);
 
 export const teachingBranch = sql<string>`coalesce(${coachAvailability.teachingBranchId}, ${employees.branchId})`;
 

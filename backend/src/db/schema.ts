@@ -1562,7 +1562,8 @@ export const teachingMaterials = pgTable('teaching_materials', {
 // Class Records (detailed session attendance/notes by coach)
 export const classRecords = pgTable('class_records', {
   id: uuid('id').primaryKey().defaultRandom(),
-  bookingId: uuid('booking_id').notNull().references(() => bookings.id, { onDelete: 'cascade' }),
+  bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'cascade' }),
+  ptSessionId: uuid('pt_session_id').references(() => ptSessions.id, { onDelete: 'cascade' }),
   coachId: uuid('coach_id').notNull().references(() => employees.id),
   classDate: date('class_date').notNull(),
   warmupContent: text('warmup_content'),
@@ -1577,6 +1578,8 @@ export const classRecords = pgTable('class_records', {
   index('idx_class_records_booking').on(table.bookingId),
   index('idx_class_records_coach').on(table.coachId),
   uniqueIndex('uq_class_record_booking').on(table.bookingId),
+  uniqueIndex('uq_class_record_pt_session').on(table.ptSessionId),
+  check('class_records_one_lesson', sql`num_nonnulls(${table.bookingId}, ${table.ptSessionId}) = 1`),
   check('class_records_member_condition_encrypted', sql`${table.memberCondition} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
   check('class_records_coach_notes_encrypted', sql`${table.coachNotes} ~ '^v[0-9]+[.][A-Za-z0-9_-]{39,}$'`),
 ]);
@@ -1633,6 +1636,10 @@ export const classRecordsRelations = relations(classRecords, ({ one }) => ({
   booking: one(bookings, {
     fields: [classRecords.bookingId],
     references: [bookings.id],
+  }),
+  ptSession: one(ptSessions, {
+    fields: [classRecords.ptSessionId],
+    references: [ptSessions.id],
   }),
   coach: one(employees, {
     fields: [classRecords.coachId],

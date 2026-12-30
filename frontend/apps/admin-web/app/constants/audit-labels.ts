@@ -57,7 +57,7 @@ export const fieldLabels: Record<string, string> = {
   effective_date: '生效日期', month: '月份', target_amount: '目標金額', job_title_id: '職位編號', review_type: '考核類型', kpis: '績效指標',
   sms_enabled: '啟用簡訊', mitake_username: '三竹帳號', mitake_api_url: '三竹 API 網址', sms_cost_per_message: '每則簡訊費用',
   mitake_password: '三竹密碼',
-  session_id: '課堂編號', booking_id: '預約編號', booking_status: '預約狀態', waitlist_position: '候補順位', booked_at: '預約時間', booked_by: '預約人員編號',
+  session_id: '課堂編號', booking_id: '預約編號', pt_session_id: '教練課編號', booking_status: '預約狀態', waitlist_position: '候補順位', booked_at: '預約時間', booked_by: '預約人員編號',
   cancelled_at: '取消時間', cancel_reason: '取消原因', cancelled_reason: '取消原因', cancelled_by: '取消人員編號', cancelled_by_type: '取消人身分',
   attended_at: '出席時間', attendance_corrected_at: '點名更正時間', count_deducted: '已扣堂', deducted_counts: '扣除堂數', recognized_amount: '認列金額', attendance_correction_reason: '點名更正原因',
   override_reason: '例外原因', override_by: '例外核准人編號', schedule_id: '課表編號', session_date: '上課日期', session_status: '課堂狀態',
