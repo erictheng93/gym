@@ -34,6 +34,7 @@ const COACH_ROLE_LABEL: Record<string, string> = {
 }
 
 const memberDateFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
   year: 'numeric',
   month: 'long',
   day: 'numeric'
@@ -118,7 +119,11 @@ const loadMember = async () => {
       loadError.value = true
       return
     }
-    const [result] = await Promise.all([getMemberBranches(memberId.value), fetchContracts({ memberId: memberId.value }, true), fetchBranches(), loadCoaches(), loadCoachOptions()])
+    const [result] = await Promise.all([
+      getMemberBranches(memberId.value),
+      fetchContracts({ memberId: memberId.value, limit: 100 }, true),
+      fetchBranches(), loadCoaches(), loadCoachOptions()
+    ])
     memberships.value = result
   } finally {
     isLoading.value = false
@@ -349,7 +354,14 @@ const handleDelete = async () => {
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
             {{ formatDate(contract.endDate) }}
           </div>
-          <div class="ccard__amt mono"><small>NT$</small> {{ formatNumber(contract.totalAmount) }}</div>
+          <div class="ccard__sale mono">
+            <span>簽約日 {{ formatDate(contract.signDate) }}</span>
+            <span>銷售人員 {{ contract.salesPerson?.fullName || '—' }}</span>
+          </div>
+          <div class="ccard__summary mono">
+            <span v-if="contract.remainingCounts != null">剩 {{ contract.remainingCounts }}<template v-if="contract.soldCounts != null">／共 {{ contract.soldCounts }}</template> 堂</span>
+            <span class="ccard__amt"><small>NT$</small> {{ formatNumber(contract.totalAmount) }}</span>
+          </div>
         </NuxtLink>
       </div>
     </template>
@@ -870,8 +882,10 @@ const handleDelete = async () => {
 .ccard { display: flex; flex-direction: column; gap: 10px; text-decoration: none; color: inherit; }
 .ccard__top { display: flex; justify-content: space-between; align-items: center; }
 .ccard__plan { font-size: 19px; font-weight: 600; }
-.ccard__dates { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); }
-.ccard__amt { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-top: 6px; }
+.ccard__dates, .ccard__sale { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); }
+.ccard__sale { flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
+.ccard__summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-top: auto; padding-top: 6px; font-size: 15px; font-weight: 600; }
+.ccard__amt { margin-left: auto; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
 .ccard__amt small { font-size: 13px; font-weight: 600; color: var(--color-text-secondary); }
 .ccard--past { background: var(--color-bg-quaternary); box-shadow: none; }
 

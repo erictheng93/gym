@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed, watch, onMounted } from 'vue'
 import PlansNew from './new.vue'
+import PlansEdit from './[planId]/edit.vue'
 import { LABELS, MESSAGES, PAGES, STATUS, VALIDATION } from '~/constants'
 
 // vitest.setup.ts replaces computed/watch/onMounted with inert fakes for composable tests;
@@ -16,7 +17,17 @@ vi.stubGlobal('useRouter', () => ({ push: mockPush, back: mockBack }))
 vi.stubGlobal('definePageMeta', vi.fn())
 
 const mockCreatePlan = vi.fn()
-vi.stubGlobal('usePlans', () => ({ createPlan: mockCreatePlan }))
+const mockUpdatePlan = vi.fn()
+vi.stubGlobal('useRoute', () => ({ params: { planId: 'plan-1' } }))
+vi.stubGlobal('usePlans', () => ({
+  createPlan: mockCreatePlan,
+  updatePlan: mockUpdatePlan,
+  getPlan: async () => ({
+    id: 'plan-1', name: '十堂課', code: 'PT-10', planType: 'COUNT_BASED', price: 5000,
+    classCounts: 10, daysPerCount: 10, isActive: true, allowTransfer: true,
+    includesGroupClasses: true, allowPause: true
+  })
+}))
 
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.stubGlobal('useToast', () => toast)
@@ -42,6 +53,7 @@ describe('plans/new.vue', () => {
 
   it('creates a TIME_BASED plan in the POST /membership-plans body shape, then navigates to /plans', async () => {
     const wrapper = mount(PlansNew)
+    expect(wrapper.text()).not.toContain('每堂有效天數')
     await nameInput(wrapper).setValue('  半年方案  ')
     await codeInput(wrapper).setValue(' HALF-6 ')
     const [price, duration] = numberInputs(wrapper)
@@ -76,18 +88,44 @@ describe('plans/new.vue', () => {
 
     await nameInput(wrapper).setValue('十堂課')
     await codeInput(wrapper).setValue('PT-10')
-    const [price, counts] = numberInputs(wrapper)
+    expect(wrapper.text()).toContain('每堂有效天數')
+    expect(wrapper.text()).toContain('10 堂，有效 70 天')
+    const [price, counts, days] = numberInputs(wrapper)
     await price!.setValue(5000)
     await counts!.setValue(20)
+    expect(wrapper.text()).toContain('20 堂，有效 140 天')
+    await counts!.setValue(10)
+    await days!.setValue(10)
+    expect(wrapper.text()).toContain('10 堂，有效 100 天')
     await wrapper.get(`[aria-label="${PAGES.PLANS.ALLOW_TRANSFER}"]`).trigger('click')
     // Class packs always spend a credit, so the coverage switch is only offered for time-based plans.
     expect(wrapper.find('[aria-label="包含團課"]').exists()).toBe(false)
     await submit(wrapper)
 
     const body = mockCreatePlan.mock.calls[0]![0]
-    expect(body).toMatchObject({ planType: 'COUNT_BASED', classCounts: 20, allowTransfer: true })
+    expect(body).toMatchObject({ planType: 'COUNT_BASED', classCounts: 10, daysPerCount: 10, allowTransfer: true })
     expect(body).not.toHaveProperty('durationMonths')
     expect(Object.keys(body).some(k => k.includes('_'))).toBe(false)
+  })
+
+  it('only validates the days field while creating a count-based plan', async () => {
+    const wrapper = mount(PlansNew)
+    await nameInput(wrapper).setValue('體驗方案')
+    await codeInput(wrapper).setValue('TRIAL')
+    await numberInputs(wrapper)[0]!.setValue(500)
+    const types = wrapper.findAll('.segmented button')
+    await types.find(b => b.text() === LABELS.CONTRACT_TYPE.COUNT_BASED)!.trigger('click')
+    const days = wrapper.get('#plan-days-per-count')
+    for (const value of ['', 0, 1.5, 366]) {
+      await days.setValue(value)
+      await submit(wrapper)
+      expect(wrapper.text()).not.toContain('NaN')
+      expect(errorTexts(wrapper)).toHaveLength(1)
+      expect(mockCreatePlan).not.toHaveBeenCalled()
+    }
+    await types.find(b => b.text() === LABELS.CONTRACT_TYPE.TIME_BASED)!.trigger('click')
+    await submit(wrapper)
+    expect(mockCreatePlan.mock.calls[0]![0]).not.toHaveProperty('daysPerCount')
   })
 
   it('sends isActive=false for a plan created as disabled', async () => {
@@ -181,5 +219,54 @@ describe('plans/new.vue', () => {
     const wrapper = mount(PlansNew)
     await wrapper.find('button.btn-tinted-gray').trigger('click')
     expect(mockBack).toHaveBeenCalled()
+  })
+})
+
+describe('plans/[planId]/edit.vue', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockUpdatePlan.mockResolvedValue({ id: 'plan-1' })
+  })
+
+  it.each([['#plan-name', '教練課'], ['#plan-price', '6000']])('keeps the saved days when editing %s', async (selector, value) => {
+    const wrapper = mount(PlansEdit)
+    await flushPromises()
+    expect(wrapper.text()).toContain('10 堂，有效 100 天')
+    await wrapper.get(selector).setValue(value)
+    await submit(wrapper)
+    expect(mockUpdatePlan).toHaveBeenCalledWith('plan-1', expect.objectContaining({ daysPerCount: 10 }))
+  })
+
+  it('keeps allowing existing long descriptions and durations on edit', async () => {
+    const wrapper = mount(PlansEdit)
+    await flushPromises()
+    await wrapper.findAll('.segmented button').find(b => b.text() === LABELS.CONTRACT_TYPE.TIME_BASED)!.trigger('click')
+    await wrapper.get('#plan-duration').setValue(121)
+    await wrapper.get('#plan-desc').setValue('課'.repeat(501))
+    await submit(wrapper)
+    expect(mockUpdatePlan).toHaveBeenCalledWith('plan-1', expect.objectContaining({ durationMonths: 121, description: '課'.repeat(501) }))
+  })
+
+  it('rejects blank days and terms longer than 3,650 days', async () => {
+    const wrapper = mount(PlansEdit)
+    await flushPromises()
+    const days = wrapper.get('#plan-days-per-count')
+    await days.setValue('')
+    await submit(wrapper)
+    expect(wrapper.text()).not.toContain('NaN')
+    expect(errorTexts(wrapper)).toHaveLength(1)
+    expect(mockUpdatePlan).not.toHaveBeenCalled()
+
+    await days.setValue(365)
+    await wrapper.get('#plan-classes').setValue(11)
+    await submit(wrapper)
+    expect(errorTexts(wrapper)).toContain('堂數 × 每堂有效天數不可超過 3,650 天')
+    expect(mockUpdatePlan).not.toHaveBeenCalled()
+
+    await wrapper.get('#plan-classes').setValue(10)
+    expect(wrapper.text()).toContain('10 堂，有效 3650 天')
+    expect(errorTexts(wrapper)).toEqual([])
+    await submit(wrapper)
+    expect(mockUpdatePlan).toHaveBeenCalledWith('plan-1', expect.objectContaining({ daysPerCount: 365 }))
   })
 })

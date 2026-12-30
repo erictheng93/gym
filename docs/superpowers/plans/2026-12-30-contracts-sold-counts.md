@@ -157,7 +157,7 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 - 列表的銷售人員 join 不可改變筆數，沒有銷售人員的合約仍要列出。
 - 操作紀錄標籤：`sold_counts` 為「售出堂數」，`days_per_count` 為「每堂有效天數」。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -170,9 +170,9 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 | 會員頁的合約卡片 | 顯示簽約日、剩餘與售出堂數、銷售人員；期間制卡片不顯示堂數 |
 | 後端合約列表 | 有銷售人員時帶姓名；沒有時為 `null`，且該合約仍在列表中 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — `cd frontend && bun run test --run && bun run lint && bun run typecheck`
-- [ ] **步驟 4：提交** — `feat(admin): show sold lessons and plan validity`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — `cd frontend && bun run test --run && bun run lint && bun run typecheck`
+- [x] **步驟 4：提交** — `feat(admin): show sold lessons and plan validity`
 
 ---
 

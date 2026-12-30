@@ -4,7 +4,7 @@ import { formatCurrency } from '@gym-nexus/shared/utils'
  * PlanForm - shared create/edit plan form with live preview card (plans/new, plans/[planId]/edit)
  */
 import { LABELS, MESSAGES, PAGES, STATUS } from '~/constants'
-import type { PlanFormValues } from '~/schemas/plan.schema'
+import { countTermSchema, type PlanFormValues } from '~/schemas/plan.schema'
 
 defineProps<{
   errors: Record<string, string | undefined>
@@ -16,6 +16,11 @@ defineEmits<{ submit: [], cancel: [] }>()
 
 const form = defineModel<PlanFormValues>('form', { required: true })
 
+const term = computed(() => {
+  const result = countTermSchema.safeParse(form.value)
+  if (result.success) return { days: result.data.class_counts * result.data.days_per_count }
+  return { error: result.error.issues.find(issue => issue.path[0] === 'days_per_count')?.message }
+})
 </script>
 
 <template>
@@ -82,6 +87,23 @@ const form = defineModel<PlanFormValues>('form', { required: true })
             </div>
             <span v-if="errors.class_counts" class="field__error">{{ errors.class_counts }}</span>
           </div>
+
+          <div v-if="form.plan_type === 'COUNT_BASED'" class="field">
+            <label class="field__label req" for="plan-days-per-count">{{ PAGES.PLANS.DAYS_PER_COUNT }}</label>
+            <div class="affix affix--suf">
+              <input
+                id="plan-days-per-count" v-model.number="form.days_per_count" type="number"
+                class="input" :class="{ 'input--invalid': term.error }"
+                min="1" max="365" step="1" aria-required="true" :aria-invalid="!!term.error"
+                aria-describedby="plan-validity"
+              >
+              <span class="suf-t">天</span>
+            </div>
+            <div id="plan-validity" aria-live="polite">
+              <span v-if="term.error" class="field__error">{{ term.error }}</span>
+              <span v-else-if="term.days" class="field__hint">{{ form.class_counts }} 堂，有效 {{ term.days }} 天</span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -138,6 +160,7 @@ const form = defineModel<PlanFormValues>('form', { required: true })
         </div>
         <div class="plan__body">
           <ul class="feat">
+            <li v-if="form.plan_type === 'COUNT_BASED' && term.days">有效 {{ term.days }} 天</li>
             <li>{{ form.plan_type === 'COUNT_BASED' ? '團課每次扣一堂' : form.includes_group_classes ? '團課免扣堂' : '團課須以計次合約扣一堂' }}</li>
             <li :class="{ off: !form.allow_transfer }">
               <span :class="form.allow_transfer ? 'ok' : 'no'"><template v-if="form.allow_transfer"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></template><template v-else><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></template></span>

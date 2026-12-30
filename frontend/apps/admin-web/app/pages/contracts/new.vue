@@ -1,5 +1,6 @@
 <script lang="ts">
 const contractDateFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
   year: 'numeric',
   month: 'long',
   day: 'numeric'
@@ -49,14 +50,25 @@ const { members, query: memberQuery, loadOptions } = useMemberPicker(() => form.
 const selectedMember = computed(() => members.value.find(m => m.id === form.member_id))
 const selectedPlan = computed(() => plans.value.find(p => p.id === form.plan_id))
 
-// 計算結束日期
+const validityDays = computed(() => {
+  const plan = selectedPlan.value
+  return plan?.planType === 'COUNT_BASED' && plan.classCounts ? plan.classCounts * plan.daysPerCount : null
+})
+
 const calculatedEndDate = computed(() => {
-  if (!form.start_date || !selectedPlan.value?.durationMonths) return ''
+  const plan = selectedPlan.value
+  if (!form.start_date || !plan) return ''
+  const end = new Date(form.start_date)
+  if (plan.planType === 'COUNT_BASED') {
+    if (!validityDays.value) return ''
+    end.setUTCDate(end.getUTCDate() + validityDays.value)
+    return end.toISOString().slice(0, 10)
+  }
+  if (!plan.durationMonths) return ''
 
   // Clamp to month end like the backend (01-31 + 1 month is 02-28/29, not 03-03)
-  const end = new Date(form.start_date)
   const day = end.getUTCDate()
-  end.setUTCMonth(end.getUTCMonth() + selectedPlan.value.durationMonths, 1)
+  end.setUTCMonth(end.getUTCMonth() + plan.durationMonths, 1)
   const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate()
   end.setUTCDate(Math.min(day, lastDay))
   return end.toISOString().slice(0, 10)
@@ -302,13 +314,17 @@ const handleSubmit = async (saveDraft = false) => {
               </span>
             </div>
             <div class="preview-details">
-              <div v-if="selectedPlan.durationMonths" class="preview-item">
+              <div v-if="selectedPlan.planType === 'TIME_BASED' && selectedPlan.durationMonths" class="preview-item">
                 <span class="preview-label">{{ PAGES.CONTRACTS.DURATION_LABEL }}</span>
                 <span class="preview-value">{{ selectedPlan.durationMonths }} {{ PAGES.CONTRACTS.MONTHS }}</span>
               </div>
-              <div v-if="selectedPlan.classCounts" class="preview-item">
+              <div v-if="validityDays" class="preview-item">
                 <span class="preview-label">{{ PAGES.CONTRACTS.CLASS_COUNTS }}</span>
                 <span class="preview-value">{{ selectedPlan.classCounts }} {{ PAGES.CONTRACTS.TIMES }}</span>
+              </div>
+              <div v-if="validityDays" class="preview-item validity">
+                <span class="preview-label">{{ PAGES.CONTRACTS.VALIDITY }}</span>
+                <span class="preview-value">{{ validityDays }} 天<template v-if="calculatedEndDate">，至 {{ formatDate(calculatedEndDate) }}</template></span>
               </div>
               <div class="preview-item">
                 <span class="preview-label">{{ PAGES.CONTRACTS.ALLOW_PAUSE }}</span>
@@ -710,6 +726,12 @@ const handleSubmit = async (saveDraft = false) => {
 .preview-label {
   color: inherit;
   opacity: 0.8;
+}
+
+.validity {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
 }
 
 .preview-value {

@@ -16,9 +16,9 @@ vi.mock('~/composables/core/useApi', async (importOriginal) => {
 
 // =============================================================================
 // Fixtures in the exact wire format of backend/src/routes/contracts.ts:
-// - list items are { contract, member, plan } (CONTRACT_LIST_JOIN_SELECT), camelCase,
+// - list items are { contract, member, plan, salesPerson } (CONTRACT_LIST_JOIN_SELECT), camelCase,
 //   decimals as strings, pagination in `pagination` (and `meta`)
-// - GET /:id adds branch, salesPerson, logs and payments next to them
+// - GET /:id adds branch, logs and payments next to them
 // =============================================================================
 
 const apiContract: ApiContract = {
@@ -34,6 +34,7 @@ const apiContract: ApiContract = {
   originalEndDate: '2027-11-01',
   endDate: '2027-11-08',
   remainingCounts: null,
+  soldCounts: null,
   totalAmount: '30000.00',
   paidAmount: '12000.00',
   paymentStatus: 'PARTIAL',
@@ -45,6 +46,7 @@ const apiContract: ApiContract = {
 
 const listRow: ApiContractListRow = {
   contract: apiContract,
+  salesPerson: { id: 'e0000000-0000-4000-8000-000000000001', fullName: '林業務' },
   member: { id: apiContract.memberId, fullName: '王小明', memberCode: 'M0001' },
   plan: { id: apiContract.planId, name: '年卡', planType: 'TIME_BASED' }
 }
@@ -52,6 +54,7 @@ const listRow: ApiContractListRow = {
 const draftRow: ApiContractListRow = {
   contract: { ...apiContract, id: 'c0a8012e-0000-4000-8000-000000000002', contractNo: 'C2026000002', status: 'DRAFT', paidAmount: '0.00', paymentStatus: 'UNPAID' },
   member: null,
+  salesPerson: null,
   plan: null
 }
 
@@ -69,7 +72,7 @@ const detailResponse: { success: true; data: ApiContractDetail & { payments: unk
     member: { ...listRow.member!, phone: '0912345678', email: 'ming@example.com' },
     plan: { ...listRow.plan!, price: '30000.00', durationMonths: 12, classCounts: null, allowPause: true, allowTransfer: false },
     branch: { id: apiContract.branchId, name: '信義店' },
-    salesPerson: { id: 'e0000000-0000-4000-8000-000000000001', fullName: '林業務' },
+    salesPerson: listRow.salesPerson,
     logs: [{
       id: 'l-1',
       contractId: apiContract.id,
@@ -107,10 +110,11 @@ describe('useContracts', () => {
         status: 'ACTIVE',
         totalAmount: 30000,
         paidAmount: 12000,
+        salesPerson: { fullName: '林業務' },
         member: { fullName: '王小明', memberCode: 'M0001' },
         plan: { name: '年卡', planType: 'TIME_BASED' }
       })
-      expect(contracts.value[1]).toMatchObject({ status: 'DRAFT', member: null, plan: null })
+      expect(contracts.value[1]).toMatchObject({ status: 'DRAFT', member: null, plan: null, salesPerson: null })
       expect(totalCount.value).toBe(42)
       expect(isLoading.value).toBe(false)
     })

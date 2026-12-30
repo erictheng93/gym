@@ -639,6 +639,7 @@ export const PAGES = {
     CONTRACT_TERMS: '合約條款摘要',
     // Plan preview
     DURATION_LABEL: '期限',
+    VALIDITY: '有效期限',
     CLASS_COUNTS: '課程次數',
     // Validation
     ERROR_SELECT_MEMBER: '請選擇會員',
@@ -798,6 +799,9 @@ export const PAGES = {
     DURATION_PLACEHOLDER: '請輸入月數',
     CLASS_COUNTS: '課程堂數',
     CLASS_COUNTS_PLACEHOLDER: '請輸入堂數',
+    DAYS_PER_COUNT: '每堂有效天數',
+    ERROR_DAYS_PER_COUNT: '每堂有效天數須為 1 到 365 的整數',
+    ERROR_TERM_MAX: '堂數 × 每堂有效天數不可超過 3,650 天',
     ALLOW_TRANSFER: '允許轉讓',
     ALLOW_PAUSE: '允許暫停',
     PLAN_DESCRIPTION: '方案說明',

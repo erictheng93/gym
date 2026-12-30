@@ -30,7 +30,9 @@ const membersApi = {
   unassignCoach: vi.fn()
 }
 vi.stubGlobal('useMembers', () => membersApi)
-vi.stubGlobal('useContracts', () => ({ fetchContracts: vi.fn(), contracts: ref([]) }))
+const fetchContracts = vi.fn()
+const contracts = ref<unknown[]>([])
+vi.stubGlobal('useContracts', () => ({ fetchContracts, contracts }))
 vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
 const mockFetchAllEmployees = vi.fn()
 vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: mockFetchAllEmployees }))
@@ -38,14 +40,15 @@ vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: mockFetchAllEmployees 
 const assignment = { id: 'as-1', coachId: COACH_A, coachName: '林教練', role: 'PRIMARY', assignedAt: '2026-12-01T02:00:00Z' }
 
 async function mountPage() {
-  const wrapper = mount(MemberDetailPage, { global: { components: { FormField, FormSelect }, stubs: { NuxtLink: true, Teleport: true } } })
+  const wrapper = mount(MemberDetailPage, { global: { components: { FormField, FormSelect }, stubs: { NuxtLink: { template: '<a><slot /></a>' }, Teleport: true } } })
   await flushPromises()
   return wrapper
 }
 
-describe('members/[memberId]/index.vue coach card', () => {
+describe('members/[memberId]/index.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    contracts.value = []
     membersApi.getMember.mockResolvedValue({ id: MEMBER_ID, fullName: '王小明', memberCode: 'M001', status: 'ACTIVE', branchId: null, tags: [] })
     membersApi.fetchMemberCoaches.mockResolvedValue([assignment])
     membersApi.assignCoach.mockResolvedValue(true)
@@ -64,6 +67,25 @@ describe('members/[memberId]/index.vue coach card', () => {
 
   it('omits the notes section when empty', async () => {
     expect((await mountPage()).find('.member-notes').exists()).toBe(false)
+  })
+
+  it('shows purchase details on the existing contract cards and requests up to 100 records', async () => {
+    contracts.value = [
+      { id: 'c1', status: 'ACTIVE', plan: { name: '教練課', planType: 'COUNT_BASED', classCounts: 20 },
+        signDate: '2026-12-03', startDate: '2026-12-05', remainingCounts: 4, soldCounts: 10, salesPerson: { fullName: '張業務' } },
+      { id: 'c2', status: 'DRAFT', plan: { name: '年卡', planType: 'TIME_BASED' },
+        signDate: null, remainingCounts: null, soldCounts: null, salesPerson: null },
+      { id: 'c3', status: 'EXPIRED', plan: { name: '教練課', planType: 'COUNT_BASED' }, remainingCounts: 0, soldCounts: null }
+    ]
+    const cards = (await mountPage()).findAll('.ccard')
+    expect(cards).toHaveLength(3)
+    expect(cards[0]!.text()).toContain('簽約日 2026年12月3日')
+    expect(cards[0]!.text()).toContain('剩 4／共 10 堂')
+    expect(cards[0]!.text()).toContain('銷售人員 張業務')
+    expect(cards[1]!.text()).toContain('草稿')
+    expect(cards[1]!.text()).not.toContain('堂')
+    expect(cards[2]!.text()).toContain('剩 0 堂')
+    expect(fetchContracts).toHaveBeenCalledWith({ memberId: MEMBER_ID, limit: 100 }, true)
   })
 
   it('shows memberships to staff who can view the member', async () => {

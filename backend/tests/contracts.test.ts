@@ -21,6 +21,7 @@ import {
   TEST_TENANT_B_ID,
   TEST_TENANT_ID,
   TEST_USER_ID,
+  TEST_EMPLOYEE_ID,
   TEST_EMPLOYEE_B_ID,
 } from './helpers.js';
 import { addDays, addMonths, localToday } from '../src/utils/report-dates.js';
@@ -43,6 +44,23 @@ describe('Contracts API', () => {
   });
 
   describe('GET /api/contracts', () => {
+    it('includes the seller without dropping or duplicating contracts with no seller', async () => {
+      const res = await authRequest('/api/contracts', { method: 'POST', token: authToken,
+        body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID,
+          startDate: localToday(), totalAmount: 1000, salesPersonId: TEST_EMPLOYEE_ID }) });
+      expect(res.status).toBe(201);
+      const { data: sold } = await res.json();
+      const list = await authRequest(`/api/contracts?memberId=${TEST_MEMBER_ID}&limit=100`, { token: authToken });
+      const { data, meta } = await list.json();
+      expect(data).toHaveLength(meta.total);
+      expect(data).toContainEqual(expect.objectContaining({
+        contract: expect.objectContaining({ id: sold.id }), salesPerson: { id: TEST_EMPLOYEE_ID, fullName: 'Test Admin' },
+      }));
+      expect(data).toContainEqual(expect.objectContaining({
+        contract: expect.objectContaining({ id: TEST_CONTRACT_ID }), salesPerson: null,
+      }));
+    });
+
     it('should list contracts with pagination metadata', async () => {
       const response = await authRequest('/api/contracts?limit=100', {
         method: 'GET',

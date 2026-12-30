@@ -25,6 +25,7 @@ const form = reactive<PlanFormValues>({
   price: '',
   duration_months: 1,
   class_counts: 10,
+  days_per_count: 7,
   allow_transfer: false,
   includes_group_classes: true,
   allow_pause: true,

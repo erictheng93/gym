@@ -173,7 +173,7 @@ describe('Membership Plans API', () => {
     });
 
     it.each([0, 366, 1.5])('rejects %s days per lesson', async days => {
-      expect((await create(10, days)).status).toBe(400);
+      expect((await create(1, days)).status).toBe(400);
     });
 
     it.each([[100, 37], [522, undefined]])('limits the total term on create (%s × %s)', async (count, days) => {

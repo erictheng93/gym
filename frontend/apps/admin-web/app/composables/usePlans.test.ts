@@ -16,6 +16,7 @@ const timePlan: ApiPlan = {
   description: '一年無限次',
   durationMonths: 12,
   classCounts: null,
+  daysPerCount: 7,
   price: '30000.00',
   includesGroupClasses: true, allowPause: true,
   maxPauseDays: 30,
@@ -36,6 +37,7 @@ const countPlan: ApiPlan = {
   planType: 'COUNT_BASED',
   durationMonths: 3,
   classCounts: 10,
+  daysPerCount: 10,
   price: '5000.00',
   isActive: false
 }
@@ -76,7 +78,7 @@ describe('usePlans', () => {
 
       expect(lastCall()).toEqual(['/membership-plans', { params: {} }])
       expect(plans.value[0]).toMatchObject({ name: '年卡', planType: 'TIME_BASED', durationMonths: 12, price: 30000, isActive: true })
-      expect(plans.value[1]).toMatchObject({ planType: 'COUNT_BASED', classCounts: 10, price: 5000, isActive: false })
+      expect(plans.value[1]).toMatchObject({ planType: 'COUNT_BASED', classCounts: 10, daysPerCount: 10, price: 5000, isActive: false })
       expect(isLoading.value).toBe(false)
     })
 
@@ -120,7 +122,7 @@ describe('usePlans', () => {
       const result = await getPlan(countPlan.id)
 
       expect(lastCall()).toEqual([`/membership-plans/${countPlan.id}`])
-      expect(result).toMatchObject({ code: 'PT-10', classCounts: 10, price: 5000 })
+      expect(result).toMatchObject({ code: 'PT-10', classCounts: 10, daysPerCount: 10, price: 5000 })
     })
 
     it('returns null and shows the backend reason on 404', async () => {

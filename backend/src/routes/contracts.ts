@@ -34,6 +34,10 @@ const COUNT_SELECT = {
 
 const CONTRACT_LIST_JOIN_SELECT = {
   contract: CONTRACT_SELECT,
+  salesPerson: {
+    id: employees.id,
+    fullName: employees.fullName,
+  },
   member: {
     id: members.id,
     fullName: members.fullName,
@@ -257,6 +261,7 @@ app.get('/', async (c) => {
     db
       .select(CONTRACT_LIST_JOIN_SELECT)
       .from(contracts)
+      .leftJoin(employees, and(eq(contracts.salesPersonId, employees.id), eq(contracts.tenantId, employees.tenantId)))
       .leftJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
       .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
       .where(and(...conditions))
