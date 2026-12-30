@@ -21,15 +21,18 @@ export interface MemberContract {
   totalAmount: number
   paidAmount: number
   paymentStatus: 'UNPAID' | 'PARTIAL' | 'PAID' | string
+  /** paymentStatus, or SETTLED once the rest was written off; the one to show */
+  displayPaymentStatus: string
   includesGroupClasses: boolean | null
   groupSize?: number
   planName: string | null
   planType: 'TIME_BASED' | 'COUNT_BASED' | null
 }
 
+/** A class pack's end date only limits refunds; its remaining lessons can still be booked. */
 export function isBookableContract(contract: MemberContract, today: string, sessionDate: string) {
-  return contract.status === 'ACTIVE' && contract.startDate <= today && contract.endDate >= sessionDate
-    && (contract.planType === 'COUNT_BASED' ? (contract.availableCounts ?? 0) > 0 : contract.includesGroupClasses === true)
+  return contract.status === 'ACTIVE' && contract.startDate <= today
+    && (contract.planType === 'COUNT_BASED' ? (contract.availableCounts ?? 0) > 0 : contract.endDate >= sessionDate && contract.includesGroupClasses === true)
 }
 
 export const CONTRACT_STATUS_LABELS: Record<string, string> = {
@@ -45,6 +48,7 @@ export const CONTRACT_PAYMENT_STATUS_LABELS: Record<string, string> = {
   UNPAID: '未付款',
   PARTIAL: '部分付款',
   PAID: '已付清',
+  SETTLED: '已結清',
   REFUNDED: '已退款'
 }
 

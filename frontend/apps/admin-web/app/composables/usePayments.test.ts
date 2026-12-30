@@ -216,9 +216,9 @@ describe('usePayments', () => {
       mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: { ...completedIncome, type: 'REFUND' } })
       const { createPayment } = usePayments()
 
-      await createPayment({ ...input, paymentType: 'REFUND', paymentDate: undefined, notes: '退費' })
+      await createPayment({ ...input, paymentType: 'REFUND', paymentDate: undefined, notes: '退費', lateReason: '停業' })
 
-      expect(lastCall()[1].body).toEqual(expect.objectContaining({ paymentType: 'REFUND', notes: '退費' }))
+      expect(lastCall()[1].body).toEqual(expect.objectContaining({ paymentType: 'REFUND', notes: '退費', lateReason: '停業' }))
       expect(createPaymentSchema.parse(lastCall()[1].body)).toEqual(lastCall()[1].body)
       expect(lastCall()[1].body).not.toHaveProperty('paymentDate')
     })
@@ -338,7 +338,7 @@ describe('usePayments', () => {
         success: true,
         data: [{
           id: 'c-1', contractNo: 'CT-1', status: 'DRAFT', branchId: 'b-1',
-          totalAmount: '24000.00', paidAmount: '12000.00', paymentStatus: 'PARTIAL',
+          totalAmount: '24000.00', paidAmount: '12000.00', paymentStatus: 'PARTIAL', displayPaymentStatus: 'SETTLED', endDate: '2027-01-31',
           plan: { id: 'p-1', name: '年約', planType: 'TIME_BASED' }
         }]
       })
@@ -348,6 +348,7 @@ describe('usePayments', () => {
 
       expect(lastCall()[0]).toBe('/members/m-1/contracts')
       expect(contracts).toEqual([expect.objectContaining({
+        displayPaymentStatus: 'SETTLED', endDate: '2027-01-31',
         id: 'c-1', contractNo: 'CT-1', branchId: 'b-1', totalAmount: 24000, paidAmount: 12000
       })])
     })

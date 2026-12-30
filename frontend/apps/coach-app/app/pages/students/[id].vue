@@ -119,7 +119,7 @@
               </div>
               <span class="badge badge--dot" :class="badgeOf(getContractStatusClass(contract.status))">{{ getContractStatusText(contract.status) }}</span>
             </div>
-            <p class="item__sub">{{ formatDate(contract.start_date) }} ~ {{ formatDate(contract.end_date) }}</p>
+            <p class="item__sub">{{ contract.plan_type === 'COUNT_BASED' ? '可退費期間 ' : '' }}{{ formatDate(contract.start_date) }} ~ {{ formatDate(contract.end_date) }}</p>
             <p v-if="contract.plan_type === 'COUNT_BASED'" class="item__strong">剩餘 {{ contract.remaining_counts }} 堂</p>
           </div>
           <p v-if="student.contracts.length === 0" class="muted">沒有有效合約</p>
@@ -344,7 +344,7 @@ const ptOptions = computed(() => ({
 }))
 watch(ptStart, start => { ptBranch.value = slots.value.find(slot => slot.startTime === start)?.branchId ?? '' })
 const ptContracts = computed(() => student.value?.contracts.filter(c => c.status === 'ACTIVE' && c.plan_type === 'COUNT_BASED' &&
-  c.start_date <= ptDate.value && ptDate.value <= c.end_date && (c.remaining_counts ?? 0) > 0))
+  c.start_date <= ptDate.value && (c.remaining_counts ?? 0) > 0))
 let slotRequest = 0
 async function loadSlots() {
   const revision = ++slotRequest

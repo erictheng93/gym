@@ -67,10 +67,13 @@ vi.mock('~/composables/useReceivables', async importOriginal => ({
 /** GET /api/contracts/:id exactly as the backend sends it */
 const wire = (overrides: {
   paymentStatus?: ApiContractDetail['contract']['paymentStatus']
+  displayPaymentStatus?: ApiContractDetail['contract']['displayPaymentStatus']
   status?: string; allowPause?: boolean; allowTransfer?: boolean; paidAmount?: string
   digitalSignature?: string | null; signatureUrl?: string | null; requireContractSignature?: boolean
   renewalStartDate?: string | null
   startDate?: string
+  endDate?: string
+  planType?: 'TIME_BASED' | 'COUNT_BASED'
   review?: ApiContractDetail['review']
   coupon?: ApiContractDetail['coupon']
 } = {}): ApiContractDetail => ({
@@ -89,12 +92,13 @@ const wire = (overrides: {
     signDate: dateFromToday(-335),
     startDate: overrides.startDate ?? dateFromToday(-335),
     originalEndDate: endDate,
-    endDate,
+    endDate: overrides.endDate ?? endDate,
     remainingCounts: null,
     soldCounts: null,
     totalAmount: '30000.00',
     paidAmount: overrides.paidAmount ?? '12000.00',
     paymentStatus: overrides.paymentStatus ?? 'PARTIAL',
+    displayPaymentStatus: overrides.displayPaymentStatus ?? overrides.paymentStatus ?? 'PARTIAL',
     digitalSignature: overrides.digitalSignature ?? null,
     contractPdf: overrides.digitalSignature ? 'signed-pdf' : null,
     notes: null
@@ -103,7 +107,7 @@ const wire = (overrides: {
   plan: {
     id: 'p0000000-0000-4000-8000-000000000001',
     name: '年卡',
-    planType: 'TIME_BASED',
+    planType: overrides.planType ?? 'TIME_BASED',
     price: '30000.00',
     durationMonths: 12,
     classCounts: null,
@@ -192,6 +196,13 @@ describe('contracts/[contractId].vue', () => {
       mockGetPaymentStats.mockResolvedValue({ totalIncome: 12000, totalRefund: 1000, netIncome: 11000, paymentCount: 2 })
       mockOfContract.mockResolvedValue([state(null, '18000.00')])
       expect((await mountPage()).find('.hero-c__pay').text().replace(/\s+/g, '')).toBe('已收NT$11,000尚欠NT$18,000')
+    })
+
+    it('labels a contract closed by a write-off as settled', async () => {
+      loadAs({ displayPaymentStatus: 'SETTLED' })
+      const hero = (await mountPage()).find('.hero-c__r').text()
+      expect(hero).toContain('已結清')
+      expect(hero).not.toContain('部分付款')
     })
 
     it('is left out when nothing is owed, and is read-only for the front desk', async () => {
@@ -587,6 +598,26 @@ describe('contracts/[contractId].vue', () => {
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_RESUMED)
   })
 
+  it('offers no extension of a class pack past its refund deadline, and says a pause leaves the deadline', async () => {
+    loadAs({ planType: 'COUNT_BASED', endDate: dateFromToday(-1) })
+    const wrapper = await mountPage()
+    expect(headerButton(wrapper, PAGES.CONTRACTS.EXTEND_CONTRACT)).toBeUndefined()
+    await headerButton(wrapper, PAGES.CONTRACTS.PAUSE_CONTRACT)!.trigger('click')
+    expect(wrapper.text()).toContain('暫停不會順延')
+    await wrapper.find('[data-testid="pause-start"]').setValue(dateFromToday(-1))
+    expect(wrapper.text()).toContain(PAGES.CONTRACTS.PAUSE_HINT)
+  })
+
+  it.each([['COUNT_BASED', '可退費至'], ['TIME_BASED', PAGES.CONTRACTS.END_DATE]] as const)('labels the end date of a %s contract', async (planType, label) => {
+    loadAs({ planType })
+    expect((await mountPage()).find('.period .caption').text()).toMatch(new RegExp(`^${label}`))
+  })
+
+  it('still extends a membership past its end date', async () => {
+    loadAs({ endDate: dateFromToday(-1) })
+    expect(headerButton(await mountPage(), PAGES.CONTRACTS.EXTEND_CONTRACT)).toBeDefined()
+  })
+
   describe('terminate', () => {
     async function openTerminate(wrapper: VueWrapper) {
       await headerButton(wrapper, PAGES.CONTRACTS.TERMINATE_CONTRACT)!.trigger('click')
@@ -636,6 +667,24 @@ describe('contracts/[contractId].vue', () => {
       await modal.find('button.btn-danger').trigger('click')
       await flushPromises()
       expect(contractsApi.cancelContract).toHaveBeenCalledWith(CONTRACT_ID, { reason: undefined, refund: null })
+    })
+
+    it('asks why a class pack is refunded after its deadline, and only for a refund', async () => {
+      contractsApi.cancelContract.mockResolvedValue({ contract: { status: 'CANCELLED' }, refund: { id: 'p-1' } })
+      loadAs({ planType: 'COUNT_BASED', endDate: '2020-01-31' })
+      const modal = await openTerminate(await mountPage())
+      const confirm = () => modal.find('button.btn-danger')
+      const reason = () => modal.find('[data-testid="late-reason"]')
+      expect(reason().exists()).toBe(false)
+      await modal.find('input[type="number"]').setValue(1200)
+      expect(modal.find('[data-testid="refund-deadline"]').text()).toContain('2020-01-31')
+      expect(confirm().attributes('disabled')).toBeDefined()
+      await reason().setValue('  教練離職 ')
+      await confirm().trigger('click')
+      await flushPromises()
+      expect(contractsApi.cancelContract).toHaveBeenCalledWith(CONTRACT_ID, {
+        reason: undefined, refund: { amount: 1200, paymentMethod: 'CASH', lateReason: '教練離職' }
+      })
     })
 
     it('blocks a refund above the money received', async () => {

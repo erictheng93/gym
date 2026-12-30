@@ -43,6 +43,11 @@ async function page(role = 'admin', templates = [current, older]) {
   return { w, click, leave: guard.mock.lastCall![0] }
 }
 
+it('explains that the end date of a class pack only limits refunds', async () => {
+  const { w } = await page()
+  expect(w.text()).toContain('計次套票的「到期日」是可退費的最後一天，之後仍可上完剩餘堂數')
+})
+
 it('confirms publication against the current version and uses the newly published version next time', async () => {
   const { w, click, leave } = await page()
   await w.get('textarea').setValue('新條款')

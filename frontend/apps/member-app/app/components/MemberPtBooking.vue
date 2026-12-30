@@ -19,8 +19,8 @@ const slotsLoading = ref(false)
 const submitting = ref(false)
 const error = ref('')
 const availableContracts = computed(() => contracts.value.filter(c =>
-  c.status === 'ACTIVE' && c.planType === 'COUNT_BASED' && (c.availableCounts ?? 0) > 0 && c.endDate >= today))
-const dayContracts = computed(() => availableContracts.value.filter(c => c.startDate <= sessionDate.value && c.endDate >= sessionDate.value))
+  c.status === 'ACTIVE' && c.planType === 'COUNT_BASED' && (c.availableCounts ?? 0) > 0))
+const dayContracts = computed(() => availableContracts.value.filter(c => c.startDate <= sessionDate.value))
 
 const selectedSize = ref<number>()
 const groupSize = computed(() => {

@@ -370,7 +370,7 @@ describe('GET /api/admin/dashboard/contract-alerts', () => {
     const a = await getJson('/api/admin/dashboard/contract-alerts');
     expect(a.summary).toEqual({ total: 2, urgent: 1, soon: 1, upcoming: 0 });
     expect(a.alerts).toEqual([
-      expect.objectContaining({ contract_id: C1, days_until_expiry: 3, member_name: '王小明', member_phone: '0911000001', plan_name: '月費方案', branch_name: 'W 台北店', urgency: 'URGENT' }),
+      expect.objectContaining({ contract_id: C1, days_until_expiry: 3, member_name: '王小明', member_phone: '0911000001', plan_name: '月費方案', plan_type: 'TIME_BASED', branch_name: 'W 台北店', urgency: 'URGENT' }),
       expect.objectContaining({ contract_id: C2, days_until_expiry: 20, urgency: 'SOON' }),
     ]);
     expect(a.grouped.urgent).toHaveLength(1);

@@ -51,7 +51,7 @@ it('full refund of the last contract cancels all future group bookings, promotes
   // Decision 73: the override survives a partial refund but ends with membership.
   const waitlisted = await reserve(queued!.id, TEST_MEMBER_ID, true, 'WAITLIST');
   const [history] = await db.insert(bookings).values({ sessionId: past!.id, memberId: TEST_MEMBER_ID,
-    contractId: TEST_CONTRACT_ID, bookingStatus: 'CONFIRMED' }).returning();
+    contractId: TEST_CONTRACT_ID, bookingStatus: 'ATTENDED' }).returning();
 
   expect((await refund(100)).status).toBe(201);
   expect((await db.select().from(ptSessions).where(eq(ptSessions.id, futurePt!.id)))[0]?.status).toBe('BOOKED');
@@ -66,7 +66,7 @@ it('full refund of the last contract cancels all future group bookings, promotes
   expect(await statusOf(waitlisted)).toBe('CANCELLED');
   expect(await statusOf(promoted)).toBe('CONFIRMED');
   expect(await statusOf(otherSeat)).toBe('CONFIRMED');
-  expect(await statusOf(history!.id)).toBe('CONFIRMED');
+  expect(await statusOf(history!.id)).toBe('ATTENDED');
   for (const row of await db.select().from(classSessions).where(inArray(classSessions.id, [TEST_SESSION_ID, queued!.id]))) {
     expect(row).toMatchObject({ currentCount: 1, waitlistCount: 0 });
   }
@@ -123,6 +123,10 @@ it.each(['SUSPENDED', 'BANNED'] as const)('cancels only the ended contract until
     const ongoing = { sessionDate: localToday(), startTime: '00:00', endTime: '24:00' };
     await db.update(classSessions).set(ongoing).where(eq(classSessions.id, slots[0].id));
     await db.update(ptSessions).set(ongoing).where(eq(ptSessions.id, pts[0].id));
+    expect((await cancel(0)).status).toBe(409); // decision 133: roll call first
+    const ahead = { sessionDate: dates[0], startTime: '15:00', endTime: '16:00' };
+    await db.update(classSessions).set(ahead).where(eq(classSessions.id, slots[0].id));
+    await db.update(ptSessions).set(ahead).where(eq(ptSessions.id, pts[0].id));
     expect((await cancel(0)).status).toBe(200);
   }
   expect(await statusOf(reservations[0].id)).toBe('CANCELLED');

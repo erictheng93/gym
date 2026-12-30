@@ -52,7 +52,7 @@ export function toCurrentMember(data: MemberMeResponse['data'], today = toLocalD
   // Prefer the contract valid today: /me also lists an activated future renewal,
   // which the booking endpoint rejects. Any ACTIVE one still shows when none is current.
   const actives = data.contracts?.filter(c => c.status === 'ACTIVE') ?? []
-  const active = actives.find(c => c.startDate <= today && (!c.endDate || c.endDate >= today)) ?? actives[0]
+  const active = actives.find(c => c.startDate <= today && (!c.endDate || c.endDate >= today || c.plan?.type === 'COUNT_BASED')) ?? actives[0]
   const activeContract: ActiveContractSummary | null = active
     ? {
         id: active.id,

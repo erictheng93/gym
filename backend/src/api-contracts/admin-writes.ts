@@ -4,6 +4,9 @@ export const paymentAmountSchema = z.union([z.string(), z.number()]).transform(N
   z.number().positive().max(99_999_999.99).multipleOf(0.01),
 );
 
+/** Why a class pack is refunded after its deadline; required then, ignored before. */
+export const lateReasonSchema = z.string().trim().max(200, '例外退款原因最多 200 字').optional().nullable();
+
 export const createPaymentSchema = z.object({
   contractId: z.string().uuid().optional().nullable(),
   memberId: z.string().uuid(),
@@ -18,6 +21,7 @@ export const createPaymentSchema = z.object({
   // Required for income on a contract with instalments: the one the page showed as due, null for the
   // balance none of them covers. Only compared, never stored.
   receivableId: z.string().uuid().toLowerCase().optional().nullable(),
+  lateReason: lateReasonSchema,
 }).refine((d) => !d.paymentDate || new Date(`${d.paymentDate}T00:00:00+14:00`) <= new Date(), {
   message: '付款日期不能是未來日期',
   path: ['paymentDate'],

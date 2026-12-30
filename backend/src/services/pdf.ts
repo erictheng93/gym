@@ -154,7 +154,7 @@ export function contractSummary(data: ContractData): SummaryRow[] {
     { label: '電子郵件', value: data.memberEmail },
     { label: '方案名稱', value: data.planName },
     { label: '方案類型', value: data.planType === 'TIME_BASED' ? '期限制' : '計次制' },
-    { label: '合約期間', value: `${data.startDate} 至 ${data.endDate}` },
+    { label: data.planType === 'COUNT_BASED' ? '可退費期間' : '合約期間', value: `${data.startDate} 至 ${data.endDate}` },
     { label: '簽約分店', value: data.branchName },
     { label: '分店地址', value: data.branchAddress },
     { label: '合約金額', value: money(data.totalAmount) },

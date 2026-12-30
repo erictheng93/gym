@@ -74,6 +74,21 @@ it.each([true, false])('books the slot branch, with an override only for multipl
   }))
 })
 
+it('offers a class pack past its refund deadline', async () => {
+  setup()
+  const pack = { id: 'pack', status: 'ACTIVE', plan_type: 'COUNT_BASED', plan_name: '十堂', contract_no: 'P1', start_date: '2026-01-01', end_date: '2026-03-12', remaining_counts: 3 }
+  vi.stubGlobal('useRoute', () => ({ params: { id: 'm' } }))
+  vi.stubGlobal('useRouter', () => ({}))
+  vi.stubGlobal('useStudents', () => ({ detailError: ref(null), getStudent: async () => ({
+    id: 'm', full_name: '學員', join_date: '2026-01-01', assigned_at: '2026-01-02', contracts: [pack], goals: [], measurements: [],
+  }) }))
+  const page = mount(Student)
+  await flushPromises()
+  await page.get('.pt-book input').setValue('2030-01-01')
+  await flushPromises()
+  expect(page.get('.pt-book').text()).toContain('P1 · 剩 3 堂')
+})
+
 it('limits partners to the remaining seats and sends only the selected students', async () => {
   setup()
   const lead = { id: 'm', full_name: '小安', join_date: '2026-01-01', assigned_at: '2026-01-02', contracts: [], goals: [], measurements: [] }

@@ -38,7 +38,7 @@ let dbResults: any[] = [];
 const chainFns: Record<string, Mock<(...args: any[]) => any>> = {};
 const CHAIN_METHODS = [
   'select', 'from', 'where', 'limit', 'offset',
-  'leftJoin', 'orderBy',
+  'leftJoin', 'innerJoin', 'orderBy',
   'insert', 'values', 'returning',
   'update', 'set', 'for',
 ];
@@ -101,6 +101,7 @@ vi.mock('../src/db/index.js', () => ({
   branches: {
     id: 'id', tenantId: 'tenantId',
   },
+  membershipPlans: { id: 'membershipPlans.id', planType: 'planType' },
 }));
 
 // =============================================================================
@@ -700,7 +701,8 @@ describe('Payment Routes', () => {
       dbResults.push([{ id: MEMBER_ID }]);
       dbResults.push([{ id: CONTRACT_ID }]);
       dbResults.push([{ id: CONTRACT_ID, branchId: BRANCH_ID, status: 'ACTIVE', totalAmount: '10000' }]);
-      dbResults.push([{ total: '5000', refunded: null }]);
+      dbResults.push([{ total: '10000', refunded: null }]);
+      dbResults.push([{ planType: 'TIME_BASED' }]);
       dbResults.push([{ id: PAYMENT_ID, type: 'REFUND' }]);
       dbResults.push([{ totalAmount: '10000' }]);          // contract lock (FOR UPDATE)
       dbResults.push([{ total: '5000' }]);

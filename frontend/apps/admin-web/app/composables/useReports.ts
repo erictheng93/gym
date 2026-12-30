@@ -43,6 +43,7 @@ export interface ExpiringContract {
   paymentStatus: string
   member: { id: string; fullName: string; memberCode: string | null; phone: string | null }
   branch: { id: string; name: string }
+  planType: 'TIME_BASED' | 'COUNT_BASED'
   daysUntilExpiry: number
 }
 

@@ -486,7 +486,7 @@ describe('Reports API', () => {
       // Its own session: this clock would cut the shared one to end at 15:00, failing every later test in the afternoon
       const token = await getAuthToken();
       const list = await (await authRequest('/api/reports/contract-expiry', { token })).json();
-      expect(list.data.find((r: { id: string }) => r.id === TEST_CONTRACT_ID).daysUntilExpiry).toBe(5);
+      expect(list.data.find((r: { id: string }) => r.id === TEST_CONTRACT_ID)).toMatchObject({ daysUntilExpiry: 5, planType: 'TIME_BASED' });
       const csv = await (await authRequest('/api/reports/contract-expiry/export', { token })).text();
       expect(csv.split('\r\n').find(line => line.includes(addDays(today, 5)))).toMatch(/,"?5"?,/);
     } finally {

@@ -142,7 +142,7 @@ const loadReports = async () => {
 const EXPORTS: Array<{ type: ExportableReport; label: string }> = [
   { type: 'revenue', label: '營收報表' },
   { type: 'member-growth', label: '會員成長' },
-  { type: 'contract-expiry', label: `${EXPIRY_DAYS} 天內到期合約` },
+  { type: 'contract-expiry', label: `${EXPIRY_DAYS} 天內到期或退費期限屆滿` },
   { type: 'member-activity', label: '入場統計' }
 ]
 
@@ -283,14 +283,14 @@ onMounted(async () => {
     </header>
 
     <section v-if="route.query.tab === 'contract-expiry'" class="card card-pad expiry-card" aria-label="即將到期合約">
-      <h2 class="card__title">{{ EXPIRY_DAYS }} 天內到期合約</h2>
+      <h2 class="card__title">{{ EXPIRY_DAYS }} 天內到期或退費期限屆滿</h2>
       <p v-if="loading">載入中…</p>
       <p v-else-if="expiringContracts === null">無法載入到期合約</p>
-      <p v-else-if="!expiringContracts.length">目前沒有即將到期的合約</p>
+      <p v-else-if="!expiringContracts.length">目前沒有即將到期或退費期限將屆的合約</p>
       <ul v-else>
         <li v-for="contract in expiringContracts" :key="contract.id">
           <NuxtLink :to="'/contracts/' + contract.id">{{ contract.member.fullName }} · {{ contract.contractNo }}</NuxtLink>
-          <time :datetime="contract.endDate">{{ contract.endDate }}</time>
+          <span><template v-if="contract.planType === 'COUNT_BASED'">{{ PAGES.CONTRACTS.REFUNDABLE_UNTIL + ' ' }}</template><time :datetime="contract.endDate">{{ contract.endDate }}</time></span>
         </li>
       </ul>
     </section>
@@ -336,7 +336,7 @@ onMounted(async () => {
             </svg>
           </span>
           <div class="grow">
-            <span class="stat__label">{{ EXPIRY_DAYS }} 天內到期合約</span>
+            <span class="stat__label">{{ EXPIRY_DAYS }} 天內到期或退費期限屆滿</span>
             <div class="stat__value" style="color: var(--color-warning-ink)">{{ stats.expiringContracts }}</div>
           </div>
           <NuxtLink class="btn btn-small btn-secondary" to="/reports?tab=contract-expiry">檢視</NuxtLink>

@@ -19,7 +19,7 @@ export interface MemberPlan {
 export const planTerm = (plan: MemberPlan) => {
   if (plan.planType === 'TIME_BASED') return plan.durationMonths ? `${plan.durationMonths} 個月` : ''
   if (!plan.classCounts) return ''
-  return `${plan.classCounts} 堂・${plan.classCounts * plan.daysPerCount} 天內使用`
+  return `${plan.classCounts} 堂・${plan.classCounts * plan.daysPerCount} 天內可退費`
 }
 
 export const useMemberPlans = () => {

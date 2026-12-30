@@ -121,6 +121,7 @@ export interface ContractAlert {
   member_name: string
   member_phone: string
   plan_name: string
+  plan_type?: 'TIME_BASED' | 'COUNT_BASED'
   branch_name: string
   urgency: 'URGENT' | 'SOON' | 'UPCOMING'
 }

@@ -1,4 +1,5 @@
 import { reservedClassCountsQuery } from '../services/booking.js';
+import { displayPaymentStatus } from '../services/contract-receivables.js';
 import { fileService } from '../services/files.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -54,6 +55,7 @@ app.get('/', zValidator('query', listQuerySchema), async (c) => {
         totalAmount: contracts.totalAmount,
         paidAmount: contracts.paidAmount,
         paymentStatus: contracts.paymentStatus,
+        displayPaymentStatus,
         planName: membershipPlans.name,
         planType: membershipPlans.planType,
         groupSize: membershipPlans.groupSize,

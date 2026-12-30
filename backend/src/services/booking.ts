@@ -3,13 +3,14 @@ import { hasGroupOverlap, hasPtOverlap, inSpendOrder, isTeachingClass, lockBooki
 import { cancelPtSession, notifyPtGroup } from './personal-training.js';
 export { lockBookingContracts, reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
 import { readSystemSettings } from './system-settings.js';
+import { contractUsableOn, reopenRefundedPack, usableOn } from './contract-deadline.js';
 import type { DbTransaction } from './contract-payment.js';
 import { lessonValue } from './lesson-value.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import { db, bookings, classSessions, branches, tenants, members, membershipPlans, contracts, contractLogs, notifications, ptSessions, classes, coachTimeOff, employees, jobTitles } from '../db/index.js';
 import { COACH_JOB_TITLES } from './coach-jwt.js';
 import { canTeachAt, lockCoach } from './branch-memberships.js';
-import { eq, and, lt, lte, gte, desc, inArray, isNotNull, max, or, sql } from 'drizzle-orm';
+import { eq, and, lt, lte, desc, inArray, isNotNull, max, or, sql } from 'drizzle-orm';
 
 // =============================================================================
 // BOOKING SERVICE
@@ -94,7 +95,7 @@ async function promoteWaitlist(tx: DbTransaction, session: {
     const contract = candidate.contractId ? byId.get(candidate.contractId) : undefined;
     const usableContract = contract && contract.memberId === candidate.memberId && contract.tenantId === session.tenantId
       && (contract.includesGroupClasses || contract.planType === 'COUNT_BASED')
-      && !['EXPIRED', 'CANCELLED', 'TRANSFERRED'].includes(contract.status ?? '') && contract.endDate >= session.sessionDate;
+      && !['EXPIRED', 'CANCELLED', 'TRANSFERRED'].includes(contract.status ?? '') && contractUsableOn(contract, session.sessionDate);
     const approvedOverride = !candidate.contractId && candidate.overrideBy;
     if (candidate.memberStatus !== 'ACTIVE' || candidate.tenantId !== session.tenantId || (!approvedOverride && !usableContract)) {
       const reason = candidate.memberStatus === 'ACTIVE' ? '合約資格已失效' : '會員資格已失效';
@@ -340,7 +341,7 @@ export async function createBookingIn(tx: DbTransaction, input: BookingInput): P
       includesGroupClasses: membershipPlans.includesGroupClasses, endDate: contracts.endDate, groupSize: membershipPlans.groupSize })
       .from(contracts).innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
       .where(and(eq(contracts.memberId, memberId), eq(contracts.tenantId, input.tenantId),
-        eq(contracts.status, 'ACTIVE'), lte(contracts.startDate, today), gte(contracts.endDate, session.sessionDate),
+        eq(contracts.status, 'ACTIVE'), lte(contracts.startDate, today), usableOn(session.sessionDate),
         or(eq(membershipPlans.includesGroupClasses, true), eq(membershipPlans.planType, 'COUNT_BASED')),
         input.contractId ? eq(contracts.id, input.contractId) : undefined))
       .orderBy(desc(contracts.endDate), contracts.id);
@@ -545,6 +546,7 @@ export async function refundBookingDeduction(tx: DbTransaction, input: { booking
       .returning({ remainingCounts: contracts.remainingCounts, tenantId: contracts.tenantId });
     if (!refunded) return { ok: false, status: 409, code: 'REFUND_UNAVAILABLE', error: '原合約無法退堂，請櫃台核對' } as const;
     remainingCounts = refunded.remainingCounts;
+    await reopenRefundedPack(tx, contractId);
     await tx.insert(contractLogs).values({
       contractId, tenantId: refunded.tenantId, logType: 'CLASS_REFUND', startDate: input.sessionDate,
       endDate: input.sessionDate, daysAffected: refund, reason: `點名更正 - ${bookingId}`, createdByEmployee: input.employeeId,
@@ -634,7 +636,7 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
   }
   const charge = contract?.planType === 'COUNT_BASED';
   if (contract && !booking.deducted && (input.attended || charge)) {
-    const coveredDate = contract.startDate <= session.sessionDate && session.sessionDate <= contract.endDate;
+    const coveredDate = contract.startDate <= session.sessionDate && contractUsableOn(contract, session.sessionDate);
     const expiredAfterClass = (booking.status === 'CONFIRMED' || correction)
       && contract.status === 'EXPIRED' && session.sessionDate < today;
     // Taken, then paused before roll call: staff may still mark it. A scan may not, nor a class held during the pause.

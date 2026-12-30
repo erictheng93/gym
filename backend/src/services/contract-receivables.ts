@@ -1,5 +1,5 @@
-import { asc, eq } from 'drizzle-orm';
-import { contractReceivables, type db } from '../db/index.js';
+import { asc, eq, sql } from 'drizzle-orm';
+import { contractReceivables, type db, type PAYMENT_STATUS } from '../db/index.js';
 import { toCents, type DbTransaction } from './contract-payment.js';
 
 // Which instalment a payment settled is never stored: it follows from the contract's paid total, earliest due date first.
@@ -40,6 +40,15 @@ export function instalmentsOf(tx: DbTransaction | typeof db, contractId: string)
 /** The most the contract can ever take: its price less what was written off. */
 export const collectibleCents = (totalAmount: string | null, rows: Pick<Instalment, 'writtenOffAmount'>[]) =>
   toCents(totalAmount) - rows.reduce((cents, row) => cents + toCents(row.writtenOffAmount), 0);
+
+/**
+ * What staff and members are shown: a contract whose balance was written off is settled, though it was never paid in full.
+ * Raw names, because Drizzle drops the table from columns in single-table queries and RETURNING, where `id` would mean the instalment's.
+ */
+export const displayPaymentStatus = sql<typeof PAYMENT_STATUS[number] | 'SETTLED'>`case
+  when contracts.payment_status <> 'REFUNDED' and contracts.total_amount <= contracts.paid_amount
+    + (select nullif(sum(r.written_off_amount), 0) from contract_receivables r where r.contract_id = contracts.id)
+  then 'SETTLED' else contracts.payment_status end`;
 
 /** An instalment with money against it, received or written off: the schedule as a whole is then fixed. */
 export const isTouched = (state: ReceivableState) => state.id !== null && (toCents(state.paid) > 0 || toCents(state.writtenOff) > 0);

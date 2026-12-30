@@ -259,7 +259,7 @@ const handleExport = async (selected = false) => {
         <div class="date-range">
           <span>{{ formatDate(row.startDate) }}</span>
           <span class="date-separator" aria-hidden="true">→</span>
-          <span>{{ formatDate(row.endDate) }}</span>
+          <span><template v-if="row.plan?.planType === 'COUNT_BASED'">{{ PAGES.CONTRACTS.REFUNDABLE_UNTIL + ' ' }}</template>{{ formatDate(row.endDate) }}</span>
         </div>
       </template>
 
@@ -272,8 +272,8 @@ const handleExport = async (selected = false) => {
       <template #paymentStatus="{ row }">
         <AppBadge
           class="badge--dot"
-          :label="getPaymentStatusBadge(row.paymentStatus).label"
-          :variant="getPaymentStatusBadge(row.paymentStatus).variant"
+          :label="getPaymentStatusBadge(row.displayPaymentStatus).label"
+          :variant="getPaymentStatusBadge(row.displayPaymentStatus).variant"
         />
       </template>
 

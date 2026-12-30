@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Contract Alerts Component
- * 合約到期警示列表
+ * 合約到期與可退費期限警示列表
  */
 
 import type { ContractAlertsResponse } from '~/composables/useDashboard'
@@ -46,7 +46,9 @@ const getUrgencyLabel = (urgency: string) => {
   }
 }
 
-const formatDays = (days: number) => {
+const formatDays = ({ days_until_expiry: days, plan_type }: ContractAlertsResponse['alerts'][number]) => {
+  // 計次套票過了這一天仍能上課，只是不能退費
+  if (plan_type === 'COUNT_BASED') return days <= 0 ? '可退費至今天' : days === 1 ? '可退費至明天' : `可退費期限剩 ${days} 天`
   if (days <= 0) return '已到期'
   if (days === 1) return '明天到期'
   return `${days} 天後到期`
@@ -103,7 +105,7 @@ const formatDays = (days: number) => {
           <div class="alert-details">
             <span class="plan-name">{{ alert.plan_name }}</span>
             <span class="separator">|</span>
-            <span class="expiry-date">{{ formatDays(alert.days_until_expiry) }}</span>
+            <span class="expiry-date">{{ formatDays(alert) }}</span>
           </div>
         </div>
         <div class="alert-action">

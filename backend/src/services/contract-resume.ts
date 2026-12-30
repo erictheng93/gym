@@ -2,6 +2,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { contracts, contractLogs } from '../db/index.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import type { DbTransaction } from './contract-payment.js';
+import { displayPaymentStatus } from './contract-receivables.js';
 import { activateMemberForContract } from './member-status.js';
 
 export const CONTRACT_RETURNING = {
@@ -22,6 +23,7 @@ export const CONTRACT_RETURNING = {
   totalAmount: contracts.totalAmount,
   paidAmount: contracts.paidAmount,
   paymentStatus: contracts.paymentStatus,
+  displayPaymentStatus,
   digitalSignature: contracts.digitalSignature,
   transferredFromContractId: contracts.transferredFromContractId,
   contractPdf: contracts.contractPdf,
@@ -107,7 +109,7 @@ export async function resumeContract(tx: DbTransaction, id: string, tenantId: st
     const plannedDays = pauseLog.daysAffected ?? utcDaysBetween(pauseLog.startDate, pauseLog.endDate);
     actualDays = Math.min(Math.max(utcDaysBetween(pauseLog.startDate, today), 0), plannedDays);
     newEndDate = addDays(contract.endDate, actualDays - plannedDays);
-    reason = actualDays < plannedDays
+    reason = plannedDays === 0 ? '恢復合約：暫停時可退費期限已過，期限不變' : actualDays < plannedDays
       ? `提前恢復：實際暫停 ${actualDays} 天（原預計 ${plannedDays} 天），到期日 ${contract.endDate} → ${newEndDate}`
       : `恢復合約：暫停 ${actualDays} 天`;
   }

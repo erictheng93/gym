@@ -213,10 +213,10 @@ describe('Task 1: recurring PT booking', () => {
     }
   });
 
-  it('spans two consecutive contracts by expiry date', async () => {
+  it('uses up the earlier pack, also past its refund deadline, before the next one', async () => {
     const dates = weeks(8);
     await db.update(contracts).set({
-      endDate: dates[4]!, originalEndDate: dates[4]!, remainingCounts: 10,
+      endDate: dates[1]!, originalEndDate: dates[1]!, remainingCounts: 5,
     }).where(eq(contracts.id, TEST_CONTRACT_ID));
     await db.insert(contracts).values({
       id: SECOND_CONTRACT_ID, contractNo: 'PT-REC-2', memberId: TEST_MEMBER_ID,

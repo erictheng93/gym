@@ -69,6 +69,11 @@ describe('ContractAlerts', () => {
     expect(w.find('.expiry-date').text()).toBe(expected)
   })
 
+  it.each([[0, '可退費至今天'], [1, '可退費至明天'], [5, '可退費期限剩 5 天']])('says a class pack loses its refund, not its lessons (%i days)', (days, expected) => {
+    const w = mountAlerts({ alerts: makeResponse([makeAlert({ days_until_expiry: days, plan_type: 'COUNT_BASED' })]) })
+    expect(w.find('.expiry-date').text()).toBe(expected)
+  })
+
   it.each([-2, 0])('shows "已到期" once for %i days until expiry', (days) => {
     const w = mountAlerts({ alerts: makeResponse([makeAlert({ days_until_expiry: days })]) })
     expect(w.find('.expiry-date').text()).toBe('已到期')

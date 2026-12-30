@@ -54,6 +54,7 @@ export const PAYMENT_STATUS: Record<string, StatusConfig> = {
   UNPAID: { label: '未付款', variant: 'error' },
   PARTIAL: { label: '部分付款', variant: 'warning' },
   PAID: { label: '已付清', variant: 'success' },
+  SETTLED: { label: '已結清', variant: 'success' },
   REFUNDED: { label: '已退款', variant: 'default' }
 }
 

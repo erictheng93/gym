@@ -20,8 +20,8 @@ test('editing a plan preserves the sold lessons and end date on an existing cont
   await page.getByRole('button', { name: '計次制' }).click()
   await page.locator('#plan-price').fill('4000')
   await page.locator('#plan-classes').fill('4')
-  await page.getByLabel('每堂有效天數').fill('10')
-  await expect(page.getByText('4 堂，有效 40 天')).toBeVisible()
+  await page.getByLabel('每堂可退費天數').fill('10')
+  await expect(page.getByText('4 堂，40 天內可退費')).toBeVisible()
   await page.locator('form button[type="submit"]').click()
   await expect(page).toHaveURL(/\/plans$/)
 
@@ -44,11 +44,11 @@ test('editing a plan preserves the sold lessons and end date on an existing cont
   await checkContract()
 
   await goto(page, `/plans/${planId}/edit`)
-  await expect(page.getByLabel('每堂有效天數')).toHaveValue('10')
+  await expect(page.getByLabel('每堂可退費天數')).toHaveValue('10')
   await page.locator('#plan-classes').fill('8')
   await page.locator('form button[type="submit"]').click()
   await expect(page).toHaveURL(/\/plans$/)
-  await expect(page.locator('article').filter({ hasText: name })).toContainText('有效 80 天')
+  await expect(page.locator('article').filter({ hasText: name })).toContainText('80 天內可退費')
 
   await goto(page, contractPath)
   await checkContract()

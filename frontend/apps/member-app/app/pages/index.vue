@@ -363,7 +363,7 @@ const endDateText = computed(() => membership.value?.endDate
           </div>
           <dl class="mem__info">
             <div><dt>合約資訊</dt><dd>{{ membership.planName }}</dd></div>
-            <div><dt>到期日</dt><dd class="num">{{ endDateText }}</dd></div>
+            <div><dt>{{ member?.activeContract?.plan?.plan_type === 'COUNT_BASED' ? '可退費至' : '到期日' }}</dt><dd class="num">{{ endDateText }}</dd></div>
           </dl>
         </div>
         <p v-else class="mem__empty">無有效合約</p>

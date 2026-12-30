@@ -17,7 +17,7 @@ it.each([[0, true], [1, true], [1, false]] as const)('offers slots for eligible 
   vi.stubGlobal('useMemberContracts', () => ({
     fetchContracts: vi.fn().mockResolvedValue(true),
     contracts: ref([{ id: 'pack', status: 'ACTIVE', planType: 'COUNT_BASED', startDate: '2020-01-01',
-      endDate: '2099-12-31', remainingCounts: 2, availableCounts: credits, planName: '十堂', contractNo: 'P1' }]),
+      endDate: '2020-03-10', remainingCounts: 2, availableCounts: credits, planName: '十堂', contractNo: 'P1' }]),
   }))
   const wrapper = mount(MemberPtBooking)
   await flushPromises()

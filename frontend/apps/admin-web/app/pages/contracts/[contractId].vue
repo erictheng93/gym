@@ -22,6 +22,7 @@ const PAYMENT_STATUS_BADGE_MAP: Record<string, { label: string; class: string }>
   UNPAID: { label: STATUS.PAYMENT.UNPAID, class: 'badge-error' },
   PARTIAL: { label: STATUS.PAYMENT.PARTIAL, class: 'badge-warning' },
   PAID: { label: STATUS.PAYMENT.PAID, class: 'badge-success' },
+  SETTLED: { label: STATUS.PAYMENT.SETTLED, class: 'badge-success' },
   REFUNDED: { label: STATUS.PAYMENT.REFUNDED, class: '' }
 }
 
@@ -44,6 +45,7 @@ const LOG_TYPE_LABEL_MAP: Record<string, string> = {
   EXTENSION: LABELS.LOG_TYPE.EXTENSION,
   TRANSFER: LABELS.LOG_TYPE.TRANSFER,
   CANCEL: LABELS.LOG_TYPE.CANCEL,
+  REFUND: LABELS.LOG_TYPE.REFUND,
   RENEWAL: LABELS.LOG_TYPE.RENEWAL,
   REVERT: LABELS.LOG_TYPE.REVERT,
   CLASS_USED: LABELS.LOG_TYPE.CLASS_USED
@@ -57,6 +59,7 @@ import type { PaymentMethod } from '~/types/schema'
 import type { ContractDetail } from '~/composables/useContracts'
 import type { ApiMember } from '~/composables/useMembers'
 import type { PaymentSummary } from '~/composables/usePayments'
+import { pastRefundDeadline } from '~/utils/refund-deadline'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
 import { totalOutstanding, useReceivables, type ReceivableState } from '~/composables/useReceivables'
@@ -110,7 +113,8 @@ const pauseForm = reactive({
 const terminateForm = reactive({
   reason: '',
   refundAmount: 0,
-  refundMethod: 'CASH' as PaymentMethod
+  refundMethod: 'CASH' as PaymentMethod,
+  lateReason: ''
 })
 
 const extendForm = reactive({
@@ -362,7 +366,9 @@ const handleRedeemCoupon = async () => {
 const canTerminate = computed(() => status.value === 'DRAFT' || status.value === 'ACTIVE' || status.value === 'PAUSED')
 
 // 檢查是否可以延期
-const canExtend = computed(() => status.value === 'ACTIVE' || status.value === 'PAUSED')
+const isPastRefundDeadline = (date?: string) => !!contract.value
+  && pastRefundDeadline({ endDate: contract.value.endDate, planType: contract.value.plan?.planType }, date)
+const canExtend = computed(() => (status.value === 'ACTIVE' || status.value === 'PAUSED') && !isPastRefundDeadline())
 
 // 續約：有效或已到期的合約（docs/product-decisions.md #3）
 const canRenew = computed(() => status.value === 'ACTIVE' || status.value === 'EXPIRED')
@@ -383,14 +389,20 @@ const isRefundValid = computed(() =>
   terminateForm.refundAmount >= 0 && terminateForm.refundAmount <= (contract.value?.paidAmount ?? 0)
 )
 
+const refundIsLate = computed(() => isStoreManager.value && terminateForm.refundAmount > 0 && isPastRefundDeadline())
+const canTerminateNow = computed(() => isRefundValid.value && (!refundIsLate.value || !!terminateForm.lateReason.trim()))
+
 const handleTerminate = async () => {
-  if (!contract.value || !isRefundValid.value) return
+  if (!contract.value || !canTerminateNow.value) return
   const id = contract.value.id
   await runAction(
     () => cancelContract(id, {
       reason: terminateForm.reason.trim() || undefined,
       refund: isStoreManager.value && terminateForm.refundAmount > 0
-        ? { amount: terminateForm.refundAmount, paymentMethod: terminateForm.refundMethod }
+        ? {
+            amount: terminateForm.refundAmount, paymentMethod: terminateForm.refundMethod,
+            ...(refundIsLate.value ? { lateReason: terminateForm.lateReason.trim() } : {})
+          }
         : null
     }),
     MESSAGES.SUCCESS.CONTRACT_TERMINATED,
@@ -399,6 +411,7 @@ const handleTerminate = async () => {
       terminateForm.reason = ''
       terminateForm.refundAmount = 0
       terminateForm.refundMethod = 'CASH'
+      terminateForm.lateReason = ''
     }
   )
 }
@@ -620,7 +633,7 @@ const openTerminateModal = () => {
           <div class="period">
             <div class="period__row">
               <span class="display-number">{{ daysLeft }}<small>天</small></span>
-              <span class="caption">{{ PAGES.CONTRACTS.END_DATE }}</span>
+              <span class="caption">{{ contract.plan?.planType === 'COUNT_BASED' ? `${PAGES.CONTRACTS.REFUNDABLE_UNTIL} ${formatDate(contract.endDate)}` : PAGES.CONTRACTS.END_DATE }}</span>
             </div>
             <div class="bar" role="progressbar" :aria-valuenow="periodPct" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${periodPct}%` }" /></div>
             <div class="dates"><span>{{ formatDate(contract.startDate) }}</span><span>{{ formatDate(contract.endDate) }}</span></div>
@@ -631,8 +644,8 @@ const openTerminateModal = () => {
           <span class="display-number">{{ formatCurrency(contract.totalAmount) }}</span>
           <div class="bar bar--pay" role="progressbar" :aria-valuenow="payPct" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${payPct}%` }" /></div>
           <div class="hero-c__pay"><span>已收 <b>{{ formatCurrency(paidTotal) }}</b></span><span>尚欠 <b>{{ formatCurrency(owedTotal) }}</b></span></div>
-          <span :class="['badge badge--dot self-start', getPaymentStatusBadge(contract.paymentStatus).class]">
-            {{ getPaymentStatusBadge(contract.paymentStatus).label }}
+          <span :class="['badge badge--dot self-start', getPaymentStatusBadge(contract.displayPaymentStatus).class]">
+            {{ getPaymentStatusBadge(contract.displayPaymentStatus).label }}
           </span>
         </div>
       </section>
@@ -824,7 +837,7 @@ const openTerminateModal = () => {
             </svg>
           </div>
           <h3 class="modal-title">{{ PAGES.CONTRACTS.PAUSE_CONTRACT }}</h3>
-          <p class="modal-desc text-secondary">{{ PAGES.CONTRACTS.PAUSE_HINT }}</p>
+          <p class="modal-desc text-secondary">{{ isPastRefundDeadline(pauseForm.startDate) ? PAGES.CONTRACTS.PAUSE_HINT_LATE : PAGES.CONTRACTS.PAUSE_HINT }}</p>
 
           <div class="modal-form">
             <div class="input-group">
@@ -1057,11 +1070,16 @@ const openTerminateModal = () => {
                 <option value="BANK_TRANSFER">{{ LABELS.PAYMENT_METHOD.BANK_TRANSFER }}</option>
               </select>
             </div>
+            <div v-if="refundIsLate" class="input-group">
+              <label class="input-label" for="late-reason">例外退款原因（必填）</label>
+              <textarea id="late-reason" v-model="terminateForm.lateReason" class="input" rows="2" maxlength="200" data-testid="late-reason"></textarea>
+              <span class="input-hint text-secondary" data-testid="refund-deadline">可退費期限已於 {{ contract?.endDate }} 屆滿，僅限停業、教練離職等可歸責場館的情況退款。</span>
+            </div>
           </div>
 
           <div class="modal-actions">
             <button class="btn btn-secondary" @click="showTerminateModal = false">{{ MESSAGES.FORM.CANCEL }}</button>
-            <button class="btn btn-danger" :disabled="isProcessing || !isRefundValid" @click="handleTerminate">
+            <button class="btn btn-danger" :disabled="isProcessing || !canTerminateNow" @click="handleTerminate">
               {{ isProcessing ? MESSAGES.ACTIONS.PROCESSING : PAGES.CONTRACTS.CONFIRM_TERMINATE }}
             </button>
           </div>
