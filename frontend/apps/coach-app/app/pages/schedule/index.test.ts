@@ -229,3 +229,13 @@ it('offers a lesson record per attended student once the lesson has started', as
   await flushPromises()
   expect(fetch).toHaveBeenLastCalledWith('/api/coach/pt/sessions/s1/record', expect.anything())
 })
+
+it('reloads after a refused roll call, so a student who scanned meanwhile can be corrected', async () => {
+  const page = await calendar()
+  const seat = () => page.findAll('.pt-seat')[1]!
+  rows = [first, { ...second, status: 'COMPLETED' }]
+  fetch.mockRejectedValueOnce({ data: { error: '更正點名請填寫原因' } })
+  await seat().findAll('button').find(b => b.text() === '未到')!.trigger('click')
+  await flushPromises()
+  expect(seat().text()).toContain('更正為未到')
+})

@@ -63,7 +63,9 @@ function reset(record: LessonRecord | null) {
   confirming.value = false
 }
 
+let latest = 0
 async function load() {
+  const request = ++latest
   const id = props.session?.id
   reset(null)
   loadError.value = ''
@@ -71,11 +73,11 @@ async function load() {
   loading.value = true
   try {
     const record = await pt.record(id)
-    if (props.session?.id === id) reset(record)
+    if (request === latest) reset(record)
   } catch (error) {
-    if (props.session?.id === id) loadError.value = actionErrorMessage(error, '無法載入執課紀錄')
+    if (request === latest) loadError.value = actionErrorMessage(error, '無法載入執課紀錄')
   } finally {
-    if (props.session?.id === id) loading.value = false
+    if (request === latest) loading.value = false
   }
 }
 watch(() => props.session?.id, load, { immediate: true })

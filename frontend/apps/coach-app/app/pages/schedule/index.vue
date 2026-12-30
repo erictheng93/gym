@@ -462,8 +462,12 @@ async function updatePt(id: string, attended: boolean, reason?: string) {
     toast.success('已儲存點名')
     correction.value = null
     await loadSchedule()
-  } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error || '更新教練課失敗') }
-  finally { ptBusy.value = false }
+  } catch (e) {
+    const refused = (e as { data?: { error?: string } }).data?.error
+    toast.error(refused || '更新教練課失敗')
+    // The seat changed on the server: show its real status, so the next tap can be a correction.
+    if (refused) await loadSchedule()
+  } finally { ptBusy.value = false }
 }
 
 function started(session: CoachPtSession) {

@@ -86,3 +86,16 @@ it('offers no empty form when the saved record cannot be loaded', async () => {
   await flushPromises()
   expect(wrapper.find('form').exists()).toBe(true)
 })
+
+it('ignores a slow first answer after the same record was closed and opened again', async () => {
+  let late!: (value: unknown) => void
+  fetch.mockReturnValueOnce(new Promise(resolve => { late = resolve }))
+  const { wrapper, field } = await open()
+  await wrapper.setProps({ session: null })
+  await wrapper.setProps({ session: session as never })
+  await flushPromises()
+  await field('教練筆記').setValue('注意膝蓋')
+  late({ data: saved })
+  await flushPromises()
+  expect(field('教練筆記').element.value).toBe('注意膝蓋')
+})

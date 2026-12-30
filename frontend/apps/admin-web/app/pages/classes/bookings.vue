@@ -144,10 +144,10 @@ const saveAttendance = async (booking: ApiBooking, attended: boolean, ...reason:
     const remaining = result.data.remainingCounts
     const message = attended ? PAGES.CLASS_BOOKINGS.ATTEND_SUCCESS : '已標記未出席'
     toast.success(remaining === null ? message : `${message}，剩餘 ${remaining} 堂`)
-    await loadBookings()
   } else {
     toast.error(result.error)
   }
+  await loadBookings()
   return result.ok
 }
 

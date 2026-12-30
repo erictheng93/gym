@@ -317,6 +317,9 @@ const handleAttendance = async () => {
       else classData.value = await getClass(route.params.id as string)
     } else {
       showError(result.message || '操作失敗')
+      // Refused because the student checked in meanwhile: the fresh status brings up the reason field.
+      const latest = await getClass(route.params.id as string)
+      if (latest) classData.value = latest
     }
   } finally {
     submitting.value = false
