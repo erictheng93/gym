@@ -92,6 +92,21 @@ it('splits 1,000 over three lessons, the last one taking the remainder, whatever
   expect(await amounts([first!, ...await attend(contract, 2)])).toEqual(['333.33', '333.33', '333.34']);
 });
 
+it('rounds the unit price down, never to the nearest cent', async () => {
+  expect(await amounts(await attend(await sell('2000', 3), 3))).toEqual(['666.66', '666.66', '666.68']);
+});
+
+it('knows the remainder already went to a group class of the same contract', async () => {
+  const contract = await sell('1000', 3);
+  const ids = await attend(contract, 2);
+  const { ids: [last] } = await groupClass(seat(contract));
+  await markBooking(last!, true);
+  expect((await booking(last!)).recognizedAmount).toBe('333.34');
+  await mark(ids[0]!, false, '點錯人');
+  expect(await amounts(await attend(contract, 1))).toEqual(['333.33']);
+  expect(await left(contract.id)).toBe(0);
+});
+
 it('gives the remainder out once when an earlier lesson is corrected and taken again', async () => {
   const contract = await sell('1000', 3);
   const ids = await attend(contract, 3);
@@ -199,6 +214,18 @@ it('keeps the original unit price after a transfer and gives the remainder out o
   expect(await amounts(await attend(last, 1))).toEqual(['333.33']);
 });
 
+it('knows the remainder already went to a lesson of the received contract itself', async () => {
+  const original = await sell('1000', 3);
+  await attend(original, 1);
+  await db.update(contracts).set({ status: 'TRANSFERRED' }).where(eq(contracts.id, original.id));
+  const received = await sell('0', 2, { memberId: await person(), transferredFromContractId: original.id });
+  const ids = await attend(received, 2);
+  expect(await amounts(ids)).toEqual(['333.33', '333.34']);
+  await mark(ids[0]!, false, '點錯人');
+  expect(await amounts(await attend(received, 1))).toEqual(['333.33']);
+  expect(await left(received.id)).toBe(0);
+});
+
 it('recognises a free contract as zero, and nothing when the lessons sold are unknown', async () => {
   expect(await amounts(await attend(await sell('0', 5), 1))).toEqual(['0.00']);
   expect(await amounts(await attend(await sell('1000', null, { planId: TEST_COUNT_PLAN_ID, remainingCounts: 3 }), 1))).toEqual([null]);
@@ -215,6 +242,23 @@ it('adds up to the price when the last two lessons are marked at the same time',
     expect(results.map(result => result.ok)).toEqual([true, true]);
     expect(sum([...await amounts([...ids, id]), (await booking(group!)).recognizedAmount])).toBe(1000);
   }
+});
+
+it('gives the remainder once when two charged no-shows are corrected at the same time', async () => {
+  await chargeNoShow(true);
+  const contract = await sell('1000', 3);
+  const ids = [...await attend(contract, 1), await lesson(contract), await lesson(contract)];
+  for (const id of ids.slice(1)) await mark(id, false);
+  expect(await left(contract.id)).toBe(0);
+  let second!: ReturnType<typeof mark>;
+  // The second correction starts while the first is still uncommitted, so only the contract lock can make it wait.
+  await db.transaction(async tx => {
+    await markPtAttendance(tx, ids[1]!, { attended: true, reason: '其實有到', coachId, now: at });
+    second = mark(ids[2]!, true, '其實有到');
+    await Promise.race([second, new Promise(resolve => setTimeout(resolve, 300))]);
+  });
+  expect(await second).toMatchObject({ ok: true });
+  expect(await amounts(ids)).toEqual(['333.33', '333.34', '333.33']);
 });
 
 it('clears the amounts when the whole class is cancelled', async () => {
