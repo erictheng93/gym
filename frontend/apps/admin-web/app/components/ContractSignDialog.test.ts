@@ -99,6 +99,13 @@ it.each([true, false])('remounts the pads on changed consent (guardian change: %
   expect(pads()).toHaveLength(guardian ? 3 : 2)
   for (const p of pads()) expect(p.text()).toBe('')
   expect(save().attributes('disabled')).toBeDefined()
+  await w.get('input[type=checkbox]').setValue(true)
+  if (guardian) {
+    await w.get('input[type=text]').setValue('王小姐')
+    await w.get('input[type=tel]').setValue('0912345678')
+    await pads()[1]!.trigger('click') // A missing guardian signature must not mask reused signatures.
+  }
+  expect(save().attributes('disabled')).toBeDefined()
 })
 
 it.each([400, 409, 503, 0])('retains all ink for a retry after %i with unchanged terms', async status => {

@@ -90,7 +90,9 @@ it('previews text and PDF from fictional data without saving either', async () =
   expect(result.status).toBe(200);
   const body = await result.json();
   expect(body.success).toBe(true);
-  expect(body.data.text).toMatch(/^<script>[^{}]+<\/script>$/);
+  const { text } = body.data;
+  expect([text.slice(0, 8), text.slice(-9)]).toEqual(['<script>', '</script>']);
+  expect(text.slice(8, -9)).toMatch(/^[^{}]+$/);
   const pdf = await preview('pdf');
   expect(pdf.headers.get('content-type')).toBe('application/pdf');
   expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
