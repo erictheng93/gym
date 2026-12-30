@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { db, auditLogs, branches, contracts, contractLogs, classSessions, members, memberCredentials, leads, leadActivities, payments, bookings } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
+import { whileUncommitted } from './blocked-by.js';
 import {
   authRequest, coachRequest, createCoachTestFixtures, cleanupCoachTestFixtures, getAuthToken,
   TEST_SESSION_ID, TEST_CONTRACT_ID as contractId, TEST_MEMBER_ID as memberId, TEST_BRANCH_ID as branchId, TEST_TENANT_ID, TEST_USER_ID
@@ -22,7 +23,7 @@ const post = (path: string, body: object, marker = randomUUID()) => authRequest(
   token, method: 'POST', headers: { 'User-Agent': marker }, body: JSON.stringify(body),
 });
 const revert = (id: string, reason = '登錄錯誤') => post(base + id + '/revert', { reason });
-async function lastOperation(id: string, action: 'update' | 'delete') {
+async function lastOperation(id: string, action: 'create' | 'update' | 'delete') {
   const rows = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, id), eq(auditLogs.action, action)))
     .orderBy(auditLogs.createdAt);
   return rows.at(-1)!.operationId!;
@@ -66,6 +67,15 @@ it('rolls back all inverse writes and reports only conflicting fields', async ()
   expect((await res.json()).conflicts).toContainEqual({ resourceType: 'leads', resourceId: a.id, fields: ['notes'] });
   expect((await db.select().from(leads).where(eq(leads.id, b.id)))[0].fullName).toBe('Changed');
   expect(await db.select().from(auditLogs).where(eq(auditLogs.revertsOperationId, op))).toHaveLength(0);
+});
+
+it('keeps a new row that is edited while its creation is being undone', async () => {
+  const [lead] = await db.insert(leads).values({ branchId, fullName: '新名單' }).returning();
+  const op = await lastOperation(lead.id, 'create');
+  const res = await whileUncommitted(tx => tx.update(leads).set({ notes: '已聯繫' }).where(eq(leads.id, lead.id)), () => revert(op));
+  expect(res.status).toBe(409);
+  expect((await res.json()).conflicts).toContainEqual({ resourceType: 'leads', resourceId: lead.id, fields: ['notes'] });
+  expect((await db.select().from(leads).where(eq(leads.id, lead.id)))[0].notes).toBe('已聯繫');
 });
 
 it('kills a reset link sent to the member email being undone', async () => {

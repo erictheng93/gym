@@ -7,6 +7,8 @@ import type { DbTransaction } from '../contract-payment.js';
 import { assertUnchanged, conflict, databaseCode, RevertError, type Change } from './core.js';
 
 async function removeCreated(tx: DbTransaction, change: Change) {
+  // Lock first: an edit committed between the comparison and the delete would be lost without a conflict.
+  await tx.execute(sql`select 1 from ${sql.identifier(change.resourceType)} where id=${change.resourceId} for update`);
   await assertUnchanged({ tx, changes: [change] }, change.resourceType);
   // Deleting would also cascade to, or blank, rows that point here: any of them means the record is in use.
   const links = await tx.execute<{ table: string; column: string }>(sql`

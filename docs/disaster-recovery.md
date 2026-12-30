@@ -304,7 +304,7 @@ What each step ends:
 
 **Keep `PERSONAL_DATA_KEY` unchanged during signing key rotation.** Changing it alone can block API startup and makes existing encrypted values unreadable.
 
-If the key was exposed, pause writes and arrange a controlled migration of `members.id_number`, `coach_notes.content`, `class_records.member_condition` and `class_records.coach_notes`. Re-encrypt each value with the new key using the same table, column and row ID. Audit history can restore ciphertext written with the old key. Before switching all hosts together, verify reads and ensure undo cannot write unreadable values back into live records. Retain the original key separately for older backups and audit history.
+If the key was exposed, pause writes and arrange a controlled migration of `members.id_number`, `coach_notes.content`, `class_records.member_condition`, `class_records.coach_notes`, `files.local_content` and `branch_notification_config.mitake_password`. Re-encrypt each value with the new key using the same table, column and row ID, except `mitake_password`, which is bound to its `branch_id` instead of the row ID. Audit history can restore ciphertext written with the old key. Before switching all hosts together, verify reads in all six columns (the startup check samples only signature PNGs in `files` and never checks contract PDFs or `mitake_password`) and ensure undo cannot write unreadable values back into live records. Retain the original key separately for older backups and audit history.
 
 Immediate actions (within 15 minutes), from `backend/`:
 
