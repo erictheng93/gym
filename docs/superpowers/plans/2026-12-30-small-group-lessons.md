@@ -288,7 +288,7 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 - 未登入：`middleware/auth.ts` 在導向 `/login` 前，把有效的 `join` 存進 `sessionStorage`。登入後第一次通過驗證、且目的地是首頁 `/` 時取出，**先刪除**再導向 `/bookings?join=`。補填個人資料等中間頁面不受影響。只存 UUID，不存完整網址，避免被用來導向其他網站。社群登入會離開再回到同一分頁，這個做法仍有效。
 - `class_name` 依人數顯示「一對一教練課」或「小班課・一對二」。邀請按鈕只在未開始、未額滿且自己仍在名單時顯示。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -303,8 +303,8 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 | 未登入開連結 → 登入 | 導向 `/bookings?join=<同一 UUID>`，`sessionStorage` 已清空 |
 | `join=https://example.com` | 不儲存、不顯示邀請畫面 |
 
-- [ ] **步驟 2：確認失敗，再實作並確認通過**
-- [ ] **步驟 3：提交** — `feat(member): book small-group lessons and invite partners`
+- [x] **步驟 2：確認失敗，再實作並確認通過**
+- [x] **步驟 3：提交** — `feat(member): book small-group lessons and invite partners`
 
 ---
 

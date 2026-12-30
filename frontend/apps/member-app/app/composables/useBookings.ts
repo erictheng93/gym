@@ -34,6 +34,9 @@ const BOOKING_STATUS_COLORS: Record<string, string> = {
 
 export interface Booking {
   kind?: 'pt'
+  group_id?: string | null
+  group_size?: number
+  group_count?: number
   cancel_before_hours?: number
   non_cancellable?: boolean
   id: string

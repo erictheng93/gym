@@ -94,6 +94,8 @@ const notificationTypes: Array<{
 </script>
 
 <script setup lang="ts">
+import { ptInviteId, ptInvitePath } from '../../utils/ptInvite'
+
 definePageMeta({
   middleware: 'auth'
 })
@@ -524,6 +526,10 @@ const getStatusLabel = (status: string) => {
           </div>
           <p v-if="item.title" class="history-title">{{ item.title }}</p>
           <p v-if="item.body" class="history-text">{{ item.body }}</p>
+          <NuxtLink
+            v-if="item.notification_type === 'pt_invited' && item.reference_type === 'pt_group' && item.reference_id && ptInviteId(item.reference_id)"
+            class="btn btn-secondary" :to="ptInvitePath(item.reference_id)"
+          >查看邀請</NuxtLink>
           <div class="history-footer">
             <span v-if="item.successful_channel" class="history-channel">
               透過 {{ getChannelLabel(item.successful_channel) }}
@@ -594,6 +600,7 @@ const getStatusLabel = (status: string) => {
 
 
 .history-list { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.history-item .btn { min-height: 44px; }
 .history-item { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
 .history-header, .history-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .history-type { font-size: 13px; font-weight: 600; color: var(--color-accent); }

@@ -37,3 +37,11 @@ it('keeps coach sessions identifiable when mixed with existing booking cards', (
     sessionDate: '2027-01-05', startTime: '10:30:00', endTime: '11:30:00', createdAt: '2026-12-01', cancelBeforeHours: 6 }, 'member').booking_status
   expect([statusOf('COMPLETED'), statusOf('CANCELLED'), statusOf('NO_SHOW')]).toEqual(['ATTENDED', 'CANCELLED', 'NO_SHOW'])
 })
+
+it('keeps the group label and count when mapping PT sessions', () => {
+  const session = { id: 'p', coachName: 'Jess', branchName: '乙店', status: 'BOOKED' as const,
+    sessionDate: '2027-01-05', startTime: '10:30', endTime: '11:30', createdAt: '2026-12-01', cancelBeforeHours: 6 }
+  expect(toPtBooking(session, 'm').class_name).toBe('一對一教練課')
+  expect(toPtBooking({ ...session, groupId: 'g', groupSize: 2, groupCount: 1 }, 'm'))
+    .toMatchObject({ class_name: '小班課・一對二', group_id: 'g', group_size: 2, group_count: 1 })
+})

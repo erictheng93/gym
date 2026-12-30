@@ -11,6 +11,7 @@ const socialIcons: Record<string, string> = {
  * 會員登入頁面
  * 支援：Email/密碼登入、手機 OTP 登入、社群登入 (LINE, Google, Apple)
  */
+import { pendingPtInvite } from '../utils/ptInvite'
 import { loginSchema, otpRequestSchema, otpVerifySchema } from '../schemas/auth.schema'
 import { useFormValidation } from '../composables/useFormValidation'
 
@@ -20,6 +21,8 @@ definePageMeta({
 
 const { sendOtp: sendOtpApi, verifyOtp, login, isLoading, otpLoading } = useMemberAuth()
 const { fetchEnabledProviders, availableProviders, loadingProvider, loginWithProvider } = useSocialAuth()
+const inviteId = ref<string>()
+onMounted(() => { inviteId.value = pendingPtInvite() })
 onMounted(fetchEnabledProviders)
 
 // Form validation
@@ -220,6 +223,7 @@ onUnmounted(() => {
     </section>
 
     <section class="card sheet-card rise" style="--i: 2">
+      <PtInviteLink v-if="inviteId" :group-id="inviteId" />
       <div class="segmented sb" role="group" aria-label="登入方式">
         <button type="button" :aria-pressed="loginMethod === 'email'" @click="loginMethod = 'email'">電子郵件</button>
         <button type="button" :aria-pressed="loginMethod === 'phone'" @click="loginMethod = 'phone'">手機驗證</button>

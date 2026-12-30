@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { taipeiDate } from '@gym-nexus/shared/utils'
 import { extractErrorMessage } from '../utils/apiHelpers'
-import { useMemberPt, type PtCoach, type PtSlot } from '../composables/useMemberPt'
+import { PT_SIZES, useMemberPt, type PtCoach, type PtSlot } from '../composables/useMemberPt'
 
 const props = defineProps<{ availabilityRevision?: number }>()
 const emit = defineEmits<{ booked: [] }>()
@@ -21,6 +21,12 @@ const error = ref('')
 const availableContracts = computed(() => contracts.value.filter(c =>
   c.status === 'ACTIVE' && c.planType === 'COUNT_BASED' && (c.availableCounts ?? 0) > 0 && c.endDate >= today))
 const dayContracts = computed(() => availableContracts.value.filter(c => c.startDate <= sessionDate.value && c.endDate >= sessionDate.value))
+
+const selectedSize = ref<number>()
+const groupSize = computed(() => {
+  const size = dayContracts.value[0]?.groupSize
+  return selectedSize.value ?? (size && dayContracts.value.every(c => c.groupSize === size) ? size : 1)
+})
 
 onMounted(async () => {
   try {
@@ -61,6 +67,7 @@ async function confirmBooking() {
   error.value = ''
   try {
     await pt.book({ coachId: coachId.value, sessionDate: sessionDate.value, startTime: selected.startTime, slotRevision: selected.slotRevision,
+      ...(groupSize.value > 1 && { groupSize: groupSize.value }),
       ...(contractId.value && { contractId: contractId.value }) })
     emit('booked')
   } catch (cause) {
@@ -82,6 +89,17 @@ async function confirmBooking() {
       <p v-else-if="availableContracts.length && !coaches.length && !error">目前沒有可預約的教練 <NuxtLink to="/profile/support" class="pt-next">聯絡客服</NuxtLink></p>
       <form v-else-if="availableContracts.length && coaches.length" @submit.prevent="confirmBooking">
         <fieldset :disabled="submitting">
+          <div class="pt-size">
+            上課人數
+            <div class="segmented" role="group" aria-label="上課人數">
+              <button
+                v-for="(label, index) in PT_SIZES" :key="label" type="button"
+                :aria-pressed="groupSize === index + 1" @click="selectedSize = index + 1"
+              >
+                {{ label }}
+              </button>
+            </div>
+          </div>
           <label>教練
             <select v-model="coachId" class="input" required><option value="" disabled>選擇教練</option>
               <option v-for="coach in coaches" :key="coach.id" :value="coach.id">{{ coach.name }}</option>
@@ -100,7 +118,7 @@ async function confirmBooking() {
           </template>
           <template v-if="startTime">
             <label>扣堂合約
-              <select v-model="contractId" class="input"><option value="">自動選擇（最早到期）</option>
+              <select v-model="contractId" class="input"><option value="">自動選擇</option>
                 <option v-for="c in dayContracts" :key="c.id" :value="c.id">{{ c.planName }} · {{ c.contractNo }} · 剩 {{ c.availableCounts }} 堂</option>
               </select>
             </label>
@@ -115,7 +133,8 @@ async function confirmBooking() {
 <style scoped>
 .pt-booking { margin-bottom: 20px; padding: 20px; }
 .pt-booking h2 { font-size: 21px; margin-bottom: 12px; }
-.pt-booking fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 14px; }
-.pt-booking label { display: grid; gap: 6px; }
+.pt-booking fieldset { min-width: 0; border: 0; margin: 0; padding: 0; display: grid; gap: 14px; }
+.pt-booking label, .pt-size { min-width: 0; display: grid; gap: 6px; }
+.pt-size button { flex: 1; min-height: 44px; padding: 0 2px; }
 .pt-next { display: inline-flex; align-items: center; min-height: 44px; margin-left: 8px; color: var(--color-accent); font-weight: 600; text-decoration: none; }
 </style>

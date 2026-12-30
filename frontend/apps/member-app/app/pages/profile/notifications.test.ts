@@ -161,3 +161,13 @@ describe('profile/notifications.vue', () => {
     page.unmount()
   })
 })
+
+it('links a group invitation to the member preview', async () => {
+  const id = '00000000-0000-4000-8000-000000000100'
+  stubCommonGlobals({ history: ref([{ id: 'n', notification_type: 'pt_invited', reference_type: 'pt_group',
+    reference_id: id, overall_status: 'unread' }]) })
+  const page = mount(Notifications, { global: { stubs: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+  await page.findAll('.tabs button')[1]!.trigger('click')
+  expect(page.get('a[href="/bookings?join=' + id + '"]').text()).toContain('查看邀請')
+  page.unmount()
+})
