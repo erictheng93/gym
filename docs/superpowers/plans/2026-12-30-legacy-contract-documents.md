@@ -233,18 +233,18 @@ defineProps<{ memberId: string; contracts: ContractView[] }>()   // 直接用頁
 - 新增：`frontend/e2e/27-legacy-contracts.spec.ts`、`backend/tests/e2e-legacy-contract-fixture.ts`
 - 修改：`docs/product-decisions.md`
 
-- [ ] **步驟 1：端對端測試**，全程用真實後端：
+- [x] **步驟 1：端對端測試**，全程用真實後端：
   1. fixture 為會員建立一份 201 行的虛構歷史合約，筆跡含負座標與單點，另建兩份合約。
   2. 櫃檯登入，看得到標題，沒有「查看」，直接呼叫全文 API 回 403。
   3. 店長在 375 × 667 開啟，捲到最後一行，連結第一份合約。
   4. 重新整理後顯示「已連結」，解除，再連結第二份。
   5. 店長到操作紀錄頁，篩選查閱動作，看得到自己開啟的紀錄與會員姓名。
-- [ ] **步驟 2：新增決策 126**：歷史合約原文與筆跡加密保存、不可修改或刪除；全文只有管理員與店長可看，每次開啟都留下查閱紀錄，紀錄寫不進去就不能看；櫃檯只看標題與簽約日；連結必填理由，改連須先解除，不影響合約的堂數、金額、期限與狀態。決策 97 的不可還原清單加註「查閱」。
-- [ ] **步驟 3：完整驗證**
+- [x] **步驟 2：新增決策 126**：歷史合約原文與筆跡加密保存、不可修改或刪除；全文只有管理員與店長可看，每次開啟都留下查閱紀錄，紀錄寫不進去就不能看；櫃檯只看標題與簽約日；連結必填理由，改連須先解除，不影響合約的堂數、金額、期限與狀態。決策 97 的不可還原清單加註「查閱」。
+- [x] **步驟 3：完整驗證**
   - `cd backend && bun run lint && bun run typecheck && bun run typecheck:tests && bun run test --run`
   - `cd frontend && bun run lint && bun run typecheck && bun run test --run`
   - `bun run db:bootstrap-sql` 的輸出與 `drizzle/schema/init.sql` 相同
-- [ ] **步驟 4：提交並開 PR**，不要合併，交稽核。提交：`test(contracts): cover legacy contract viewing and linking end to end`
+- [x] **步驟 4：提交並開 PR**，不要合併，交稽核。提交：`test(contracts): cover legacy contract viewing and linking end to end`
 
 ## 稽核時會查
 
