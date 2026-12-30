@@ -50,7 +50,7 @@
 | `membership_plans` | 加 `days_per_count`（整數，不可空，預設 7） | 1–365，且堂數 × 天數不得超過 3,650。期間制方案不使用這個值 |
 | `contracts` | 加 `guardian_name`、`guardian_phone`、`guardian_signature`（皆可空） | 三欄同時有值或同時為空。簽名指向 `files`，沿用現有加密 |
 | `contracts` | 加 `review_delivered_on`（日期，可空） | 合約交付會員審閱的臺北日期，由後端填入，不接受指定日期 |
-| `legacy_contract_documents`（新） | `id`、`tenant_id`、`member_id`、`contract_id`（可空）、`coach_employee_id`（可空）、`title`、`content`、`signature`、`signed_at`、`created_at`、`updated_at`、`link_reason` | `content`、`signature` 加密，以 `CHECK (… LIKE 'v1.%')` 拒收明碼 |
+| `legacy_contract_documents`（新） | `id`、`tenant_id`、`member_id`、`contract_id`（可空）、`coach_employee_id`（可空）、`title`、`content`、`signature`、`signed_at`、`created_at`、`updated_at`、`link_reason` | `content`、`signature` 加密，以 `CHECK (… LIKE 'v1.%')` 拒收明碼。`created_at`、`updated_at` 保存舊系統的時間，連結或解除時不改動；誰在何時連結，看操作紀錄 |
 
 - 歷史合約正文含姓名、身分證號與地址，依決策 119、120 必須加密，稽核紀錄也排除 `content`、`signature`。
 - 標題含會員姓名，不放進網址、日誌或匯出檔名。
@@ -123,9 +123,12 @@
 ### 5.5 歷史合約
 
 1. 後台會員頁可看到歷史合約的標題與簽約日。**完整內容與筆跡只有管理員與店長能看**，因為正文含身分證全碼。
-2. 店長可把歷史合約連結到同一會員的一份合約，必填理由；可解除後改連。連到其他會員一律拒絕。
+2. 管理員與店長可把歷史合約連結到同一會員、自己可管理分店的一份合約，必填理由。要改連須先解除，解除也必填理由；已連結時直接改連回 409，避免兩人同時操作互相覆蓋。連到其他會員一律拒絕。
 3. 連結不改變合約的堂數、金額、期限或狀態。
-4. 歷史合約不能修改或刪除。
+4. 歷史合約不能修改或刪除。連結不提供「還原」，改用解除。
+5. 筆跡照原座標畫出，範圍依筆畫計算，不套固定畫布：舊資料有畫出框外的負座標，也有只有一點的筆畫。底色固定為白色。
+6. 完整內容只在開啟時讀取，回應不可被快取，關閉後不留在畫面狀態裡。筆跡格式損壞時仍要看得到條款原文。
+7. **每次開啟全文都留下查閱紀錄**（業主 2026-12-30 核定）：在操作紀錄記下人員、時間、文件編號與會員，不記錄標題與內容。先寫入紀錄才回傳全文，寫不進去就不給看。看清單、被拒絕的請求不算查閱。查閱紀錄不能還原。
 
 ### 5.6 現有設定與正式條款的差異
 
@@ -151,9 +154,9 @@
 | `POST /api/contract-templates/preview` | 管理員 | 用虛構資料產生條款文字或 PDF，不儲存 |
 | `GET /api/contracts/:id/terms` | 可看該合約者 | 帶入資料後的合約摘要、條款文字、雜湊值，以及是否需要法定代理人 |
 | `POST /api/contracts/:id/signature` | 不變 | 多收 `termsAccepted: true` 與 `termsDigest`，缺少時 400；未成年時另收 `guardian: { name, phone, image }` |
-| `GET /api/members/:id/legacy-contracts` | 可看該會員者 | 只有標題、簽約日、是否已連結 |
+| `GET /api/members/:id/legacy-contracts` | 可看該會員者 | 只有標題、簽約時間、是否已連結 |
 | `POST /api/contracts/:id/review-delivery` | 同簽名 | 記錄交付日，必要時順延日期 |
-| `GET /api/members/:id/legacy-contracts/:docId` | 管理員、店長 | 完整內容與筆跡 |
+| `GET /api/members/:id/legacy-contracts/:docId` | 管理員、店長 | 完整內容、筆跡、簽約教練、原建立與更新時間、目前連結的合約與理由 |
 | `PUT /api/members/:id/legacy-contracts/:docId/link` | 管理員、店長 | `{ contractId: string \| null, reason }` |
 
 合約列表、明細與會員端回傳加上 `sold_counts`；`totalCounts` 欄位名稱不變，只改來源，舊版會員端可繼續使用。
@@ -224,6 +227,9 @@
 | 會員姓名含 HTML 符號 | 畫面與 PDF 都照原字顯示 |
 | 兩位管理員同時更新範本 | 只有一個啟用中的版本，另一人收到 409 |
 | 櫃檯開啟歷史合約全文 | 403，標題仍看得到 |
+| 查閱紀錄寫入失敗 | 500，不回傳全文 |
+| 已連結的歷史合約直接改連另一份 | 409，須先解除 |
+| 連結的合約屬於店長無權查看的分店 | 顯示「已連結其他分店的合約」，不顯示編號 |
 | 同一份舊套票被兩份歷史合約連結 | 允許。補簽或改約時可能發生 |
 | 續約舊制方案 | 拒絕並提示改用新增合約（現有行為） |
 | 合約啟用前沒有簽名 | 維持現有設定 |

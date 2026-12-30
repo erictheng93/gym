@@ -333,6 +333,25 @@ export const contracts = pgTable('contracts', {
   index('idx_contracts_end_date').on(table.endDate),
 ]);
 
+export const legacyContractDocuments = pgTable('legacy_contract_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  memberId: uuid('member_id').notNull().references(() => members.id),
+  contractId: uuid('contract_id').references(() => contracts.id),
+  coachEmployeeId: uuid('coach_employee_id').references(() => employees.id),
+  title: varchar('title', { length: 255 }).notNull(),
+  content: text('content').notNull(),
+  signature: text('signature').notNull(),
+  signedAt: timestamp('signed_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  linkReason: varchar('link_reason', { length: 500 }),
+}, table => [
+  index('idx_legacy_contracts_member').on(table.memberId, table.signedAt),
+  check('legacy_contract_documents_encrypted', sql`${table.content} LIKE 'v1.%' AND ${table.signature} LIKE 'v1.%'`),
+  check('legacy_contract_documents_link_reason', sql`${table.contractId} IS NULL OR ${table.linkReason} IS NOT NULL`),
+]);
+
 export const contractLogs = pgTable('contract_logs', {
   id: uuid('id').primaryKey().defaultRandom(),
   status: varchar('status', { length: 20 }).default('active'),

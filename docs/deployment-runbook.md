@@ -165,7 +165,7 @@ still log in.
 
 ### Generate Secrets
 
-Generate a distinct value for each secret. For encrypted personal data (member IDs, coach notes, class health text, contract signatures and PDFs stored in PostgreSQL, and branch Mitake passwords), generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` in a private terminal. Save it in a password manager separate from database backups, then configure it in each API host’s `.env`. Reuse that key for upgrades and restores. Losing the key permanently loses access to those records — including signed contracts stored in the database. Never print the key in deployment logs.
+Generate a distinct value for each secret. For encrypted personal data (member IDs, coach notes, class health text, legacy contract text and signature strokes, contract signatures and PDFs stored in PostgreSQL, and branch Mitake passwords), generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` in a private terminal. Save it in a password manager separate from database backups, then configure it in each API host’s `.env`. Reuse that key for upgrades and restores. Losing the key permanently loses access to those records — including signed contracts stored in the database. Never print the key in deployment logs.
 
 Run `openssl rand -hex 32` separately for `BACKUP_ENCRYPTION_KEY`. Give it only to the backup service. Keep it in a password manager outside the backup bucket. Without this key you cannot restore any off-site backup encrypted with it.
 

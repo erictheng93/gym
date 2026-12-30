@@ -72,7 +72,7 @@ Set `TENANT_SLUG` to the deployment’s `tenants.slug` for the coach and admin a
 | `MEMBER_JWT_SECRET` | **Yes** | - | Member app JWT secret (min 32 chars) |
 | `COACH_JWT_SECRET` | **Yes** | - | Coach app JWT secret (min 32 chars) |
 | `CHECKIN_QR_SECRET` | **Yes** (production) | dev fallback outside production | HMAC key for the signed 30 s member check-in QR (min 32 chars; must differ from `MEMBER_JWT_SECRET`, `COACH_JWT_SECRET`, `SESSION_SECRET`; the API refuses to start in production otherwise). Rotating it only invalidates QR codes already on screen. |
-| `PERSONAL_DATA_KEY` | **Yes** (production) | development key outside production | 64 hex digits for AES-256-GCM encryption of member IDs, coach notes, class health notes, PostgreSQL-stored contract signatures/PDFs, and branch Mitake passwords. Generate once with `openssl rand -hex 32`. Keep separate from signing secrets, `BACKUP_ENCRYPTION_KEY`, and backups. Losing it makes encrypted records unrecoverable. |
+| `PERSONAL_DATA_KEY` | **Yes** (production) | development key outside production | 64 hex digits for AES-256-GCM encryption of member IDs, coach notes, class health notes, legacy contract text and signature strokes, PostgreSQL-stored contract signatures/PDFs, and branch Mitake passwords. Generate once with `openssl rand -hex 32`. Keep separate from signing secrets, `BACKUP_ENCRYPTION_KEY`, and backups. Losing it makes encrypted records unrecoverable. |
 
 **Generate secrets:**
 ```bash

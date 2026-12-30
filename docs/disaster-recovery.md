@@ -91,7 +91,7 @@ Other commands: `docker compose exec backup backup.sh run` (back up now, for exa
 
 ### Encrypted personal data recovery
 
-Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. Losing this key makes member ID numbers, coach notes, class health text, and signed contracts (signatures and PDFs) stored in the database permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
+Generate `PERSONAL_DATA_KEY` once with `openssl rand -hex 32` for a new installation. Keep it in a password manager separate from database backups. Restore the exact key used when the backup was made on every API host before starting the API. Losing this key makes member ID numbers, coach notes, class health text, legacy contract text and signature strokes, and signed contracts (signatures and PDFs) stored in the database permanently unrecoverable. If startup rejects a restore, verify the key and backup pairing before allowing writes.
 
 ### Configuration Backups
 
@@ -304,7 +304,7 @@ What each step ends:
 
 **Keep `PERSONAL_DATA_KEY` unchanged during signing key rotation.** Changing it alone can block API startup and makes existing encrypted values unreadable.
 
-If the key was exposed, pause writes and arrange a controlled migration of `members.id_number`, `coach_notes.content`, `class_records.member_condition`, `class_records.coach_notes`, `files.local_content` and `branch_notification_config.mitake_password`. Re-encrypt each value with the new key using the same table, column and row ID, except `mitake_password`, which is bound to its `branch_id` instead of the row ID. Audit history can restore ciphertext written with the old key. Before switching all hosts together, verify reads in all six columns (the startup check samples only signature PNGs in `files` and never checks contract PDFs or `mitake_password`) and ensure undo cannot write unreadable values back into live records. Retain the original key separately for older backups and audit history.
+If the key was exposed, pause writes and arrange a controlled migration of `members.id_number`, `coach_notes.content`, `class_records.member_condition`, `class_records.coach_notes`, `files.local_content`, `legacy_contract_documents.content`, `legacy_contract_documents.signature` and `branch_notification_config.mitake_password`. Re-encrypt each value with the new key using the same table, column and row ID, except `mitake_password`, which is bound to its `branch_id` instead of the row ID. Audit history can restore ciphertext written with the old key. Before switching all hosts together, verify reads in all eight columns (the startup check samples only signature PNGs in `files` and never checks contract PDFs or `mitake_password`) and ensure undo cannot write unreadable values back into live records. Retain the original key separately for older backups and audit history.
 
 Immediate actions (within 15 minutes), from `backend/`:
 
