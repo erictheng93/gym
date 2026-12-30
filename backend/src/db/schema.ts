@@ -272,6 +272,21 @@ export const memberBranches = pgTable('member_branches', {
   uniqueIndex('uq_member_branches').on(table.memberId, table.otherBranchId),
 ]);
 
+export const contractTemplates = pgTable('contract_templates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  name: varchar('name', { length: 100 }).notNull(),
+  planType: varchar('plan_type', { length: 20 }).notNull().$type<typeof PLAN_TYPE[number]>(),
+  version: integer('version').notNull(),
+  body: text('body').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+}, table => [
+  uniqueIndex('uq_contract_templates_active').on(table.tenantId, table.planType).where(sql`is_active`),
+  uniqueIndex('uq_contract_templates_version').on(table.tenantId, table.planType, table.version),
+]);
+
 export const contracts = pgTable('contracts', {
   id: uuid('id').primaryKey().defaultRandom(),
   contractNo: varchar('contract_no', { length: 30 }).notNull().unique(),

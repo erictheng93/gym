@@ -1,4 +1,4 @@
-import { db, users, employees, branches, tenants, members, contracts, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
+import { db, users, employees, branches, tenants, members, contracts, contractTemplates, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
 import { hash } from '@node-rs/argon2';
 import { eq, and, or } from 'drizzle-orm';
 import app from '../src/app.js';
@@ -347,6 +347,7 @@ export async function cleanupTestFixtures() {
   ));
   // Delete all contracts for the test tenant (including ones created during tests)
   await db.delete(contracts).where(eq(contracts.tenantId, TEST_TENANT_ID));
+  await db.delete(contractTemplates).where(eq(contractTemplates.tenantId, TEST_TENANT_ID));
   // Delete all members for the test tenant
   await db.delete(members).where(eq(members.tenantId, TEST_TENANT_ID));
   // Delete all membership plans for the test tenant
@@ -364,6 +365,7 @@ export async function cleanupTestFixtures() {
   await db.delete(tenants).where(eq(tenants.id, TEST_TENANT_ID));
   // Clean up Tenant B (cross-tenant isolation fixtures)
   await db.delete(contracts).where(eq(contracts.tenantId, TEST_TENANT_B_ID));
+  await db.delete(contractTemplates).where(eq(contractTemplates.tenantId, TEST_TENANT_B_ID));
   await db.delete(members).where(eq(members.tenantId, TEST_TENANT_B_ID));
   await db.delete(membershipPlans).where(eq(membershipPlans.tenantId, TEST_TENANT_B_ID));
   await db.delete(employees).where(eq(employees.tenantId, TEST_TENANT_B_ID));

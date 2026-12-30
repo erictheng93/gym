@@ -1,0 +1,67 @@
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { eq, inArray } from 'drizzle-orm';
+import { db, users, auditLogs, contractTemplates } from '../src/db/index.js';
+import { cleanupTestFixtures, createTestFixtures, createAuthClient, getAuthToken,
+  TEST_USER_ID, TEST_TENANT_ID, TEST_TENANT_B_ID } from './helpers.js';
+
+const path = '/api/contract-templates';
+const first = { name: ' 測試版 ', planType: 'COUNT_BASED', body: ' <script>{{ 會員姓名 }}</script> ', baseVersion: null };
+let api: ReturnType<typeof createAuthClient>;
+beforeAll(async () => {
+  await createTestFixtures();
+  api = createAuthClient(await getAuthToken());
+});
+afterAll(cleanupTestFixtures);
+beforeEach(async () => {
+  await db.delete(contractTemplates).where(eq(contractTemplates.tenantId, TEST_TENANT_ID));
+});
+
+it('publishes immutable versions, preserves literal markup, and audits replacement', async () => {
+  expect((await api.post(path, first)).status).toBe(201);
+  expect((await api.post(path, { ...first, body: '新版', baseVersion: 1 })).status).toBe(201);
+  const { templates, fields } = await (await api.get(path)).json();
+  expect(fields).toHaveLength(14);
+  expect(templates).toMatchObject([
+    { version: 2, isActive: true, body: '新版', createdBy: TEST_USER_ID },
+    { version: 1, isActive: false, name: '測試版', body: '<script>{{ 會員姓名 }}</script>' },
+  ]);
+  const logs = await db.select().from(auditLogs).where(inArray(auditLogs.resourceId, [templates[0].id, templates[1].id]));
+  expect(logs.filter(l => l.operationId === logs.find(row => row.resourceId === templates[0].id)?.operationId)
+    .map(l => l.action).sort()).toEqual(['create', 'update']);
+});
+
+it('keeps both plan types active and isolates templates by tenant', async () => {
+  await db.insert(contractTemplates).values({ tenantId: TEST_TENANT_B_ID, name: '別館', body: '測試', planType: 'TIME_BASED', version: 1 });
+  for (const planType of ['TIME_BASED', 'COUNT_BASED']) expect((await api.post(path, { ...first, planType })).status).toBe(201);
+  const { templates } = await (await api.get(path)).json();
+  expect(templates).toHaveLength(2);
+  for (const row of templates) expect(row).toMatchObject({ isActive: true, tenantId: TEST_TENANT_ID, version: 1 });
+});
+
+it.each(['manager', 'staff', 'hr', 'marketing'] as const)('restricts %s access at the route', async role => {
+  await db.update(users).set({ role }).where(eq(users.id, TEST_USER_ID));
+  try {
+    expect((await api.get(path)).status).toBe(role === 'manager' ? 200 : 403);
+    expect((await api.post(path, first)).status).toBe(403);
+  } finally {
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
+  }
+});
+
+it('rejects unknown fields, malformed braces, blank and oversized content without publishing', async () => {
+  for (const body of ['{{會員性名}}', '{{會員姓名', '{{會員姓名}}}', '{文字}', '   ', '甲'.repeat(20001)]) {
+    const response = await api.post(path, { ...first, body });
+    expect(response.status).toBe(400);
+    if (body === '{{會員性名}}') expect((await response.json()).error).toBe('不認得的欄位：{{會員性名}}');
+  }
+  expect((await (await api.get(path)).json()).templates).toEqual([]);
+});
+
+it.each([null, 1])('publishes exactly once when racing from base %s', async baseVersion => {
+  if (baseVersion) await api.post(path, first);
+  const responses = await Promise.all(['甲', '乙'].map(body => api.post(path, { ...first, baseVersion, body })));
+  expect(responses.map(r => r.status).sort()).toEqual([201, 409]);
+  expect((await responses.find(r => r.status === 409)!.json()).error).toBe('範本已被更新，請重新載入');
+  const { templates } = await (await api.get(path)).json();
+  expect(templates.filter((t: { isActive: boolean }) => t.isActive)).toMatchObject([{ version: (baseVersion ?? 0) + 1 }]);
+});

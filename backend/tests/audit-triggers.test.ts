@@ -245,7 +245,7 @@ it('configures valid scope paths and only the seven shared tables', async () => 
     }
   }
   expect(Object.keys(AUDITED_TABLES).filter(t => AUDITED_TABLES[t]?.tenantLevel).sort()).toEqual([
-    'campaigns', 'coupons', 'job_titles', 'kpi_templates', 'membership_plans', 'shift_schedules', 'teaching_materials',
+    'campaigns', 'contract_templates', 'coupons', 'job_titles', 'kpi_templates', 'membership_plans', 'shift_schedules', 'teaching_materials',
   ]);
 });
 

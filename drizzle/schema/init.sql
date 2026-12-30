@@ -303,6 +303,18 @@ CREATE TABLE "contract_logs" (
 	"tenant_id" uuid
 );
 
+CREATE TABLE "contract_templates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"name" varchar(100) NOT NULL,
+	"plan_type" varchar(20) NOT NULL,
+	"version" integer NOT NULL,
+	"body" text NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_by" uuid
+);
+
 CREATE TABLE "contracts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"contract_no" varchar(30) NOT NULL,
@@ -1191,6 +1203,8 @@ ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_branch_id_branches_id_
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_original_member_id_members_id_fk" FOREIGN KEY ("original_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_target_member_id_members_id_fk" FOREIGN KEY ("target_member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contract_logs" ADD CONSTRAINT "contract_logs_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_templates" ADD CONSTRAINT "contract_templates_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "contract_templates" ADD CONSTRAINT "contract_templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_plan_id_membership_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."membership_plans"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "contracts" ADD CONSTRAINT "contracts_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
@@ -1360,6 +1374,8 @@ CREATE INDEX "idx_coach_notes_member" ON "coach_notes" USING btree ("member_id")
 CREATE INDEX "idx_coach_notes_type" ON "coach_notes" USING btree ("note_type");
 CREATE UNIQUE INDEX "uq_coach_time_off_date" ON "coach_time_off" USING btree ("coach_id","off_date");
 CREATE INDEX "idx_contract_logs_contract" ON "contract_logs" USING btree ("contract_id");
+CREATE UNIQUE INDEX "uq_contract_templates_active" ON "contract_templates" USING btree ("tenant_id","plan_type") WHERE is_active;
+CREATE UNIQUE INDEX "uq_contract_templates_version" ON "contract_templates" USING btree ("tenant_id","plan_type","version");
 CREATE INDEX "idx_contracts_contractno_trgm" ON "contracts" USING gin ("contract_no" gin_trgm_ops);
 CREATE INDEX "idx_contracts_status_end" ON "contracts" USING btree ("status","end_date");
 CREATE INDEX "idx_contracts_member_status_end" ON "contracts" USING btree ("member_id","status","end_date");

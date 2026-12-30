@@ -19,6 +19,7 @@ import type { TenantVariables } from './middleware/index.js';
 
 import authRoutes from './routes/auth.js';
 import membersRoutes from './routes/members.js';
+import contractTemplatesRoutes from './routes/contract-templates.js';
 import contractsRoutes from './routes/contracts.js';
 import contractLogsRoutes from './routes/contract-logs.js';
 import branchesRoutes from './routes/branches.js';
@@ -219,6 +220,7 @@ app.use('/api/*', staffPermissions);
 // Core routes
 app.route('/api/auth', authRoutes);
 app.route('/api/members', membersRoutes);
+app.route('/api/contract-templates', contractTemplatesRoutes);
 app.route('/api/contracts', contractsRoutes);
 app.route('/api/contract-logs', contractLogsRoutes);
 app.route('/api/branches', branchesRoutes);

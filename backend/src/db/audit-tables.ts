@@ -20,6 +20,7 @@ export const AUDITED_TABLES: Record<string, TablePolicy> = {
   membership_plans: tenantLevel,
   members: { ...standard, redact: ['id_number'] },
   member_branches: viaMember,
+  contract_templates: tenantLevel,
   contracts: standard,
   contract_logs: { ...standard, scope: [['contract_id', 'contracts']] },
   payments: standard,

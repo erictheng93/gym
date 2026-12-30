@@ -88,7 +88,7 @@ export function renderTerms(body: string, values: TermValues): string
 - 不提供修改與刪除。要改回舊條款，就用舊內容發布成新版本，所以操作紀錄的「還原」不必支援這張表，現有規則會自動拒絕。
 - 稽核設定用 `contract_templates: tenantLevel`。`helpers.ts` 的清理順序要在合約之後、使用者之前刪除範本。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -105,9 +105,9 @@ export function renderTerms(body: string, values: TermValues): string
 | 兩位管理員同時發布第一版 | 同上 |
 | 發布後查稽核紀錄 | 有新增一筆與停用一筆 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — `cd backend && bun run test:db && bunx vitest run tests/contract-templates.test.ts tests/audit-triggers.test.ts && bun run lint && bun run typecheck && bun run typecheck:tests`
-- [ ] **步驟 4：提交** — `feat(contracts): add versioned contract templates`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — `cd backend && bun run test:db && bunx vitest run tests/contract-templates.test.ts tests/audit-triggers.test.ts && bun run lint && bun run typecheck && bun run typecheck:tests`
+- [x] **步驟 4：提交** — `feat(contracts): add versioned contract templates`
 
 ---
 
