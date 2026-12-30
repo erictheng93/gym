@@ -47,6 +47,8 @@ const ordered = computed(() => [...contracts.value].sort((a, b) => Number(isLive
 const hero = computed(() => ordered.value.find(c => c.status === 'ACTIVE') ?? null)
 const others = computed(() => ordered.value.filter(c => c !== hero.value))
 
+// 計次套票過了這段期間仍能上課，只是不能退費
+const periodLabel = (c: MemberContract) => c.planType === 'COUNT_BASED' ? '可退費期間' : '有效期間'
 const daysLeft = (c: MemberContract) => Math.max(0, Math.ceil((Date.parse(c.endDate) - now) / DAY_MS))
 const daysTotal = (c: MemberContract) => Math.max(0, Math.ceil((Date.parse(c.endDate) - Date.parse(c.startDate)) / DAY_MS))
 // 環形比例；無總量時回傳 null（只顯示數字）
@@ -99,7 +101,7 @@ const paymentBadge = (c: MemberContract) =>
           </div>
           <dl class="kv">
             <div><dt>合約編號</dt><dd class="mono">{{ hero.contractNo }}</dd></div>
-            <div><dt>有效期間</dt><dd>{{ fmtDate(hero.startDate) }} ~ {{ fmtDate(hero.endDate) }}</dd></div>
+            <div><dt>{{ periodLabel(hero) }}</dt><dd>{{ fmtDate(hero.startDate) }} ~ {{ fmtDate(hero.endDate) }}</dd></div>
             <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(hero)">{{ paymentLabels[hero.displayPaymentStatus] || hero.displayPaymentStatus }}</span></dd></div>
           </dl>
         </div>
@@ -125,7 +127,7 @@ const paymentBadge = (c: MemberContract) =>
               <div><b>{{ contract.remainingCounts ?? 0 }} 次</b><span>剩餘次數</span></div>
             </div>
             <dl class="c2__grid">
-              <div class="w"><dt>有效期間</dt><dd>{{ fmtDate(contract.startDate) }} ~ {{ fmtDate(contract.endDate) }}</dd></div>
+              <div class="w"><dt>{{ periodLabel(contract) }}</dt><dd>{{ fmtDate(contract.startDate) }} ~ {{ fmtDate(contract.endDate) }}</dd></div>
               <div><dt>合約編號</dt><dd class="mono">{{ contract.contractNo }}</dd></div>
               <div><dt>付款狀態</dt><dd><span class="badge" :class="paymentBadge(contract)">{{ paymentLabels[contract.displayPaymentStatus] || contract.displayPaymentStatus }}</span></dd></div>
             </dl>

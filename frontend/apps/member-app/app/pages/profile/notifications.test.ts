@@ -36,7 +36,7 @@ describe('profile/notifications.vue', () => {
   it('explains that the venue sets both reminder times', () => {
     stubCommonGlobals()
     const page = mount(Notifications, { global: { stubs: { NuxtLink: true } } })
-    expect(page.text()).toContain('會籍即將到期時提醒（提醒時間依場館設定）')
+    expect(page.text()).toContain('會籍即將到期或套票可退費期限將屆時提醒（提醒時間依場館設定）')
     expect(page.text()).toContain('課程開始前提醒（提醒時間依場館設定）')
     expect(page.text()).not.toContain('7 天、3 天、1 天')
     page.unmount()

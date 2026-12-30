@@ -149,7 +149,7 @@ function planTermError(plan: { planType: string; classCounts?: number | null; da
   }
   if (!plan.classCounts) return '計次制方案需要設定堂數';
   return plan.classCounts * (plan.daysPerCount ?? DEFAULT_DAYS_PER_COUNT) > 3650
-    ? '堂數 × 每堂有效天數不可超過 3,650 天' : undefined;
+    ? '堂數 × 每堂可退費天數不可超過 3,650 天' : undefined;
 }
 
 // Create membership plan

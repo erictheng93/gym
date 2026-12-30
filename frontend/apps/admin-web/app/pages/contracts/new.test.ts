@@ -158,7 +158,7 @@ describe('contracts/new.vue', () => {
       await fillStep1(wrapper, 'plan-count')
       const preview = wrapper.find('.plan-preview')
       expect(preview.text()).toContain('計次方案')
-      expect(preview.text()).toContain('有效期限')
+      expect(preview.text()).toContain('可退費期限')
       expect(preview.text()).toContain('100 天')
       expect(preview.text()).toContain(fmt('2025-02-23'))
       expect(preview.text()).not.toContain('6 個月')

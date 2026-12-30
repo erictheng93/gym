@@ -633,7 +633,7 @@ const openTerminateModal = () => {
           <div class="period">
             <div class="period__row">
               <span class="display-number">{{ daysLeft }}<small>天</small></span>
-              <span class="caption">{{ PAGES.CONTRACTS.END_DATE }}</span>
+              <span class="caption">{{ contract.plan?.planType === 'COUNT_BASED' ? `${PAGES.CONTRACTS.REFUNDABLE_UNTIL} ${formatDate(contract.endDate)}` : PAGES.CONTRACTS.END_DATE }}</span>
             </div>
             <div class="bar" role="progressbar" :aria-valuenow="periodPct" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${periodPct}%` }" /></div>
             <div class="dates"><span>{{ formatDate(contract.startDate) }}</span><span>{{ formatDate(contract.endDate) }}</span></div>

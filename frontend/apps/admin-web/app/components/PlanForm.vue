@@ -101,7 +101,7 @@ const term = computed(() => {
             </div>
             <div id="plan-validity" aria-live="polite">
               <span v-if="term.error" class="field__error">{{ term.error }}</span>
-              <span v-else-if="term.days" class="field__hint">{{ form.class_counts }} 堂，有效 {{ term.days }} 天</span>
+              <span v-else-if="term.days" class="field__hint">{{ form.class_counts }} 堂，{{ term.days }} 天內可退費</span>
             </div>
           </div>
 
@@ -170,7 +170,7 @@ const term = computed(() => {
         <div class="plan__body">
           <ul class="feat">
             <li v-if="form.plan_type === 'COUNT_BASED'">{{ LABELS.PT_GROUP_SIZE[form.group_size - 1] }}套票</li>
-            <li v-if="form.plan_type === 'COUNT_BASED' && term.days">有效 {{ term.days }} 天</li>
+            <li v-if="form.plan_type === 'COUNT_BASED' && term.days">{{ term.days }} 天內可退費</li>
             <li>{{ form.plan_type === 'COUNT_BASED' ? '團課每次扣一堂' : form.includes_group_classes ? '團課免扣堂' : '團課須以計次合約扣一堂' }}</li>
             <li :class="{ off: !form.allow_transfer }">
               <span :class="form.allow_transfer ? 'ok' : 'no'"><template v-if="form.allow_transfer"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></template><template v-else><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></template></span>

@@ -171,6 +171,7 @@ async function submit(action: 'publish' | 'preview' | 'download') {
                 {{ field }}
               </button>
             </div>
+            <span v-if="selected === 'COUNT_BASED'" class="field__hint">計次套票的「到期日」是可退費的最後一天，之後仍可上完剩餘堂數。</span>
           </div>
           <label class="field">
             <span class="field__label">合約條款</span>

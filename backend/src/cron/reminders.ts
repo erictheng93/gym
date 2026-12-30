@@ -22,6 +22,7 @@ type Reminder = {
   end_date: string;
   days_left: number;
   contract_no: string;
+  plan_type: string | null;
   class_name: string;
   branch_name: string;
   start_time: string;
@@ -48,9 +49,9 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
   const classSteps = sql`(SELECT value::int AS hours FROM jsonb_array_elements_text(${hours}::jsonb))`;
   await db.transaction(async tx => tx.execute(sql`
     WITH due AS (
-      SELECT c.*, m.full_name, m.notification_preferences, coalesce(c.sales_person_id, m.sales_person_id) AS salesperson,
+      SELECT c.*, m.full_name, m.notification_preferences, p.type AS plan_type, coalesce(c.sales_person_id, m.sales_person_id) AS salesperson,
         (c.end_date - (now() AT TIME ZONE 'Asia/Taipei')::date) AS days
-      FROM contracts c JOIN members m ON m.id = c.member_id AND m.tenant_id = c.tenant_id
+      FROM contracts c JOIN members m ON m.id = c.member_id AND m.tenant_id = c.tenant_id JOIN membership_plans p ON p.id = c.plan_id
       WHERE c.tenant_id = ${tenantId} AND c.status = 'ACTIVE'
         AND c.start_date < (now() AT TIME ZONE 'Asia/Taipei')::date
         AND (c.end_date - (now() AT TIME ZONE 'Asia/Taipei')::date) IN ${expirySteps}
@@ -65,8 +66,9 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
     INSERT INTO notifications (tenant_id, branch_id, target_member_id, target_employee_id, notification_type,
       reference_type, reference_id, title, message, status, expires_at)
     SELECT t.tenant_id, CASE WHEN t.target_employee IS NOT NULL THEN t.branch_id END, t.target_member, t.target_employee, 'expiring_' || t.days || 'd',
-      'contract_expiration', t.id, '會籍即將到期 - ' || t.days || ' 天',
-      t.full_name || ' 的合約 ' || t.contract_no || ' 將於 ' || t.end_date || ' 到期',
+      'contract_expiration', t.id, CASE t.plan_type WHEN 'COUNT_BASED' THEN '可退費期限將屆 - ' ELSE '會籍即將到期 - ' END || t.days || ' 天',
+      t.full_name || ' 的合約 ' || t.contract_no || CASE t.plan_type WHEN 'COUNT_BASED' THEN ' 可退費至 ' || t.end_date || '，之後仍可上完剩餘堂數'
+        ELSE ' 將於 ' || t.end_date || ' 到期' END,
       'pending',
       (t.end_date + 1)::timestamp AT TIME ZONE 'Asia/Taipei'
     FROM targets t WHERE NOT EXISTS (SELECT 1 FROM notifications n WHERE n.reference_id = t.id
@@ -131,7 +133,7 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
     SELECT n.id, n.target_member_id AS member_id, m.email, m.full_name, m.phone, m.notification_preferences,
       n.title AS subject, n.message, br.id AS branch_id, n.reference_id, n.data, br.name AS branch_name,
       CASE WHEN n.reference_type IN ('booking', 'pt_session') THEN 'booking_reminder' ELSE 'contract_expiry' END AS kind,
-      c.end_date::text, c.end_date - (now() AT TIME ZONE 'Asia/Taipei')::date AS days_left, c.contract_no,
+      c.end_date::text, c.end_date - (now() AT TIME ZONE 'Asia/Taipei')::date AS days_left, c.contract_no, mp.type AS plan_type,
       CASE WHEN p.id IS NULL THEN cl.name ELSE '教練課' END AS class_name, to_char(coalesce(s.start_time, p.start_time), 'HH24:MI') AS start_time,
       CASE WHEN n.reference_type IN ('booking', 'pt_session')
         THEN (p.status = 'BOOKED' OR (b.booking_status = 'CONFIRMED' AND s.session_status = 'SCHEDULED'))
@@ -145,6 +147,7 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
       END AND n.expires_at > now() AS current
     FROM notifications n JOIN members m ON m.id = n.target_member_id AND m.tenant_id = n.tenant_id
       LEFT JOIN contracts c ON n.reference_type = 'contract_expiration' AND c.id = n.reference_id AND c.member_id = m.id
+      LEFT JOIN membership_plans mp ON mp.id = c.plan_id
       LEFT JOIN bookings b ON n.reference_type = 'booking' AND b.id = n.reference_id AND b.member_id = m.id
       LEFT JOIN class_sessions s ON s.id = b.session_id LEFT JOIN classes cl ON cl.id = s.class_id
       LEFT JOIN pt_sessions p ON n.reference_type = 'pt_session' AND p.id = n.reference_id AND p.member_id = m.id
@@ -183,7 +186,7 @@ async function deliver(row: Reminder, settings: Settings) {
         { title: row.subject, body: row.message }));
     }
   }
-  if (settings.emailEnabled && prefs.channels.email && row.email) await channel('email', () => row.kind === 'contract_expiry'
+  if (settings.emailEnabled && prefs.channels.email && row.email) await channel('email', () => row.kind === 'contract_expiry' && row.plan_type !== 'COUNT_BASED'
     ? emailService.sendContractExpiry(row.email!, row.full_name, row.contract_no, row.end_date, row.days_left)
     : emailService.send({ to: row.email!, subject: row.subject, text: row.message }));
   if (settings.smsEnabled && (prefs.channels.sms || (failed && prefs.smsFallback)) && row.phone) {

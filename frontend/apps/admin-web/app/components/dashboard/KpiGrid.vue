@@ -56,7 +56,7 @@ const formatPercent = (value: number) => {
     <KpiCard
       title="到期警示"
       :value="kpis?.contracts.expiring_7 || 0"
-      subtitle="7天內到期"
+      subtitle="7天內到期或退費期限屆滿"
       icon="alert"
       :variant="(kpis?.contracts.expiring_7 || 0) > 5 ? 'warning' : 'default'"
       :loading="loading"

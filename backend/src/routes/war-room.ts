@@ -399,6 +399,7 @@ const CONTRACT_ALERT_SELECT = {
   memberName: members.fullName,
   memberPhone: members.phone,
   planName: membershipPlans.name,
+  planType: membershipPlans.planType,
   branchName: branches.name,
 };
 
@@ -445,6 +446,7 @@ adminDashboardRoutes.get('/contract-alerts', async (c) => {
       member_name: r.memberName,
       member_phone: r.memberPhone,
       plan_name: r.planName,
+      plan_type: r.planType,
       branch_name: r.branchName,
       urgency: urgencyOf(days),
     };
@@ -593,7 +595,7 @@ const EXPORT_COLUMNS: Record<Exclude<ExportType, 'kpis'>, ExportColumn[]> = {
     { header: '分店', key: 'branchName' },
     { header: '狀態', key: 'status' },
     { header: '開始日', key: 'startDate' },
-    { header: '到期日', key: 'endDate' },
+    { header: '到期日／可退費至', key: 'endDate' },
     { header: '總金額', key: 'totalAmount' },
     { header: '已付金額', key: 'paidAmount' },
   ],
@@ -736,8 +738,8 @@ adminDashboardRoutes.get('/export', async (c) => {
       ['流失會員', kpis.members.churned],
       ['活躍率 (%)', kpis.members.active_rate],
       ['有效合約', kpis.contracts.active],
-      ['7 天內到期', kpis.contracts.expiring_7],
-      ['30 天內到期', kpis.contracts.expiring_30],
+      ['7 天內到期或退費期限屆滿', kpis.contracts.expiring_7],
+      ['30 天內到期或退費期限屆滿', kpis.contracts.expiring_30],
       ['續約率 (%)', kpis.contracts.renewal_rate],
       ['今日入場', kpis.operations.today_checkins],
       ['期間入場', kpis.operations.period_checkins],

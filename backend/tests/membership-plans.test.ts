@@ -191,7 +191,7 @@ describe('Membership Plans API', () => {
     const patch = (id: string, body: object) => authRequest(`/api/membership-plans/${id}`, {
       method: 'PATCH', token: authToken, body: JSON.stringify(body),
     });
-    const limitError = '堂數 × 每堂有效天數不可超過 3,650 天';
+    const limitError = '堂數 × 每堂可退費天數不可超過 3,650 天';
 
     it('enforces the term limit even on direct writes to count plans', async () => {
       const { data } = await (await create(10)).json();

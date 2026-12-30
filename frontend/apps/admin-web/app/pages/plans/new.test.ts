@@ -53,7 +53,7 @@ describe('plans/new.vue', () => {
 
   it('creates a TIME_BASED plan in the POST /membership-plans body shape, then navigates to /plans', async () => {
     const wrapper = mount(PlansNew)
-    expect(wrapper.text()).not.toContain('每堂有效天數')
+    expect(wrapper.text()).not.toContain('每堂可退費天數')
     await nameInput(wrapper).setValue('  半年方案  ')
     await codeInput(wrapper).setValue(' HALF-6 ')
     const [price, duration] = numberInputs(wrapper)
@@ -88,8 +88,8 @@ describe('plans/new.vue', () => {
 
     await nameInput(wrapper).setValue('十堂課')
     await codeInput(wrapper).setValue('PT-10')
-    expect(wrapper.text()).toContain('每堂有效天數')
-    expect(wrapper.text()).toContain('10 堂，有效 70 天')
+    expect(wrapper.text()).toContain('每堂可退費天數')
+    expect(wrapper.text()).toContain('10 堂，70 天內可退費')
     expect(wrapper.get('label[for="plan-group-size"]').text()).toBe('上課人數')
     const size = wrapper.get<HTMLSelectElement>('#plan-group-size')
     expect(size.element.value).toBe('1')
@@ -99,10 +99,10 @@ describe('plans/new.vue', () => {
     const [price, counts, days] = numberInputs(wrapper)
     await price!.setValue(5000)
     await counts!.setValue(20)
-    expect(wrapper.text()).toContain('20 堂，有效 140 天')
+    expect(wrapper.text()).toContain('20 堂，140 天內可退費')
     await counts!.setValue(10)
     await days!.setValue(10)
-    expect(wrapper.text()).toContain('10 堂，有效 100 天')
+    expect(wrapper.text()).toContain('10 堂，100 天內可退費')
     await wrapper.get(`[aria-label="${PAGES.PLANS.ALLOW_TRANSFER}"]`).trigger('click')
     // Class packs always spend a credit, so the coverage switch is only offered for time-based plans.
     expect(wrapper.find('[aria-label="包含團課"]').exists()).toBe(false)
@@ -240,7 +240,7 @@ describe('plans/[planId]/edit.vue', () => {
   it.each([['#plan-name', '教練課'], ['#plan-price', '6000']])('keeps the saved days when editing %s', async (selector, value) => {
     const wrapper = mount(PlansEdit)
     await flushPromises()
-    expect(wrapper.text()).toContain('10 堂，有效 100 天')
+    expect(wrapper.text()).toContain('10 堂，100 天內可退費')
     expect(wrapper.get<HTMLSelectElement>('#plan-group-size').element.value).toBe('3')
     await wrapper.get(selector).setValue(value)
     await submit(wrapper)
@@ -273,11 +273,11 @@ describe('plans/[planId]/edit.vue', () => {
     await days.setValue(365)
     await wrapper.get('#plan-classes').setValue(11)
     await submit(wrapper)
-    expect(errorTexts(wrapper)).toContain('堂數 × 每堂有效天數不可超過 3,650 天')
+    expect(errorTexts(wrapper)).toContain('堂數 × 每堂可退費天數不可超過 3,650 天')
     expect(mockUpdatePlan).not.toHaveBeenCalled()
 
     await wrapper.get('#plan-classes').setValue(10)
-    expect(wrapper.text()).toContain('10 堂，有效 3650 天')
+    expect(wrapper.text()).toContain('10 堂，3650 天內可退費')
     expect(errorTexts(wrapper)).toEqual([])
     await submit(wrapper)
     expect(mockUpdatePlan).toHaveBeenCalledWith('plan-1', expect.objectContaining({ daysPerCount: 365 }))

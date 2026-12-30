@@ -608,6 +608,11 @@ describe('contracts/[contractId].vue', () => {
     expect(wrapper.text()).toContain(PAGES.CONTRACTS.PAUSE_HINT)
   })
 
+  it.each([['COUNT_BASED', '可退費至'], ['TIME_BASED', PAGES.CONTRACTS.END_DATE]] as const)('labels the end date of a %s contract', async (planType, label) => {
+    loadAs({ planType })
+    expect((await mountPage()).find('.period .caption').text()).toMatch(new RegExp(`^${label}`))
+  })
+
   it('still extends a membership past its end date', async () => {
     loadAs({ endDate: dateFromToday(-1) })
     expect(headerButton(await mountPage(), PAGES.CONTRACTS.EXTEND_CONTRACT)).toBeDefined()

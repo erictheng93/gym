@@ -239,7 +239,7 @@ export const contractExpiryColumns: ExportColumn[] = [
   { header: '會員編號', key: 'memberCode', width: 12 },
   { header: '聯絡電話', key: 'memberPhone', width: 15 },
   { header: '分店', key: 'branchName', width: 15 },
-  { header: '到期日', key: 'endDate', width: 12 },
+  { header: '到期日／可退費至', key: 'endDate', width: 18 },
   { header: '剩餘天數', key: 'daysUntilExpiry', width: 10 },
   { header: '合約狀態', key: 'status', width: 12 },
 ];
@@ -319,7 +319,7 @@ export const contractsColumns: ExportColumn[] = [
   { header: '方案名稱', key: 'planName', width: 20 },
   { header: '合約狀態', key: 'status', width: 12 },
   { header: '開始日期', key: 'startDate', width: 12 },
-  { header: '結束日期', key: 'endDate', width: 12 },
+  { header: '結束日期／可退費至', key: 'endDate', width: 18 },
   { header: '合約金額', key: 'totalAmount', width: 12 },
   { header: '付款狀態', key: 'paymentStatus', width: 12 },
 ];

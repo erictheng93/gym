@@ -64,8 +64,8 @@ describe('useMemberPlans', () => {
   it('describes the term by months or class count', () => {
     expect(planTerm(plan)).toBe('1 個月')
     const pack = { ...plan, planType: 'COUNT_BASED', durationMonths: 6, classCounts: 10 } as const
-    expect(planTerm(pack)).toBe('10 堂・70 天內使用')
-    expect(planTerm({ ...pack, durationMonths: null, daysPerCount: 10 })).toBe('10 堂・100 天內使用')
+    expect(planTerm(pack)).toBe('10 堂・70 天內可退費')
+    expect(planTerm({ ...pack, durationMonths: null, daysPerCount: 10 })).toBe('10 堂・100 天內可退費')
     expect(planTerm({ ...plan, durationMonths: null })).toBe('')
   })
 })

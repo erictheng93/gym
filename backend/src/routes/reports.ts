@@ -2,7 +2,7 @@ import { getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../mi
 import { addDays, addMonths, isIsoDate, localDay, localToday, rollingWindow, timestampInDays, type ReportWindow } from '../utils/report-dates.js';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { db, members, contracts, payments, branches, checkIns, classSessions, employees, jobTitles, bookings, classReviews, coachMemberAssignments, coachNotes, lessonPlans, classes } from '../db/index.js';
+import { db, members, contracts, payments, branches, checkIns, classSessions, employees, jobTitles, bookings, classReviews, coachMemberAssignments, coachNotes, lessonPlans, classes, membershipPlans } from '../db/index.js';
 import { eq, and, sql, gte, lte, count, inArray, avg, or, isNull, isNotNull } from 'drizzle-orm';
 import type { Column, SQL } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
@@ -186,6 +186,7 @@ const REPORT_MEMBER_GROWTH_BY_MONTH_SELECT = {
 };
 
 const REPORT_EXPIRING_JOIN_SELECT = {
+  planType: membershipPlans.planType,
   contract: REPORT_EXPIRING_CONTRACT_SELECT,
   member: REPORT_EXPIRING_MEMBER_SELECT,
   branch: REPORT_EXPIRING_BRANCH_SELECT,
@@ -399,6 +400,7 @@ app.get('/contract-expiry', async (c) => {
   const expiringContracts = await db
     .select(REPORT_EXPIRING_JOIN_SELECT)
     .from(contracts)
+    .innerJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
     .innerJoin(members, and(eq(contracts.memberId, members.id), inArray(members.branchId, branchIds)))
     .innerJoin(branches, eq(contracts.branchId, branches.id))
     .where(and(...conditions))
@@ -410,6 +412,7 @@ app.get('/contract-expiry', async (c) => {
       ...c.contract,
       member: c.member,
       branch: c.branch,
+      planType: c.planType,
       daysUntilExpiry: (Date.parse(c.contract.endDate!) - Date.parse(localToday(today))) / 86_400_000,
     })),
   });

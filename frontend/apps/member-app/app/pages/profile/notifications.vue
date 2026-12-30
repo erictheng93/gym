@@ -69,7 +69,7 @@ const notificationTypes: Array<{
   {
     key: 'notify_contract_expiry',
     label: '會籍到期提醒',
-    description: '會籍即將到期時提醒（提醒時間依場館設定）',
+    description: '會籍即將到期或套票可退費期限將屆時提醒（提醒時間依場館設定）',
     icon: 'alert-circle',
   },
   {

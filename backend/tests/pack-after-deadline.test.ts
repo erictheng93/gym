@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runContractExpiryCheck } from '../src/cron/contract-expiry.js';
+import { runMemberReminders } from '../src/cron/reminders.js';
 import { auditLogs, bookings, checkIns, classes, classSessions, coachAvailability, contractLogs, contracts, db, members, membershipPlans, notifications, payments,
   ptSessions, tenants, users } from '../src/db/index.js';
 import { markBookingAttendance } from '../src/services/booking.js';
+import { emailService } from '../src/services/email.js';
+import { contractSummary, loadContractDocument } from '../src/services/pdf.js';
 import { bookPtSession, markPtAttendance } from '../src/services/personal-training.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { cleanupCoachTestFixtures, createAuthClient, createCoachTestFixtures, getAuthToken, TEST_BOOKING_ID, TEST_BRANCH_ID as branchId,
@@ -241,6 +244,33 @@ it('cannot be extended after the deadline, and taking an extension back never mo
   expect((await api.post(`/api/contracts/${extended}/extend`, { days: 1 })).status).toBe(200);
   expect((await undoLast(extended)).status).toBe(200);
   expect((await one(extended)).endDate).toBe(today);
+});
+
+it('reminds about the refund deadline of a pack, not about losing the lessons', async () => {
+  const expiryMail = vi.spyOn(emailService, 'sendContractExpiry').mockResolvedValue(true);
+  const mail = vi.spyOn(emailService, 'send').mockResolvedValue(true);
+  try {
+    const endDate = addDays(today, 7);
+    const [id, membership] = [await pack({ endDate }), await pack({ ...monthly, endDate })];
+    await runMemberReminders();
+    const reminder = async (contractId: string) => (await db.select().from(notifications).where(eq(notifications.referenceId, contractId)))
+      .find(row => row.targetMemberId === memberId)!;
+    expect(await reminder(id)).toMatchObject({ title: '可退費期限將屆 - 7 天', notificationType: 'expiring_7d' });
+    expect((await reminder(id)).message).toMatch(new RegExp(`可退費至 ${endDate}，之後仍可上完剩餘堂數`));
+    expect((await reminder(membership)).title).toBe('會籍即將到期 - 7 天');
+    expect(mail.mock.calls.map(([message]) => message.subject)).toEqual(['可退費期限將屆 - 7 天']);
+    expect(expiryMail).toHaveBeenCalledTimes(1);
+  } finally {
+    expiryMail.mockRestore();
+    mail.mockRestore();
+  }
+});
+
+it('prints the refund period on the contract summary', async () => {
+  const id = await pack();
+  const summary = contractSummary((await loadContractDocument(id, tenantId, [branchId]))!.data);
+  expect(summary).toContainEqual({ label: '可退費期間', value: `${addDays(today, -71)} 至 ${yesterday}` });
+  expect(summary.map(row => row.label)).not.toContain('合約期間');
 });
 
 it('changes nothing for a membership by the month', async () => {

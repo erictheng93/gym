@@ -21,3 +21,11 @@ it('labels a contract closed by a write-off as settled', async () => {
   expect(page.findAll('.kv .badge, .c2__grid .badge').map(badge => [badge.text(), badge.classes('badge-success')]))
     .toEqual([['部分付款', false], ['已結清', true]])
 })
+
+it('calls the period of a class pack the refund period, of a membership the validity', async () => {
+  contracts.value = [contract, { ...contract, id: 'c2', planType: 'TIME_BASED' }]
+  const page = mount(ContractsPage, { global: { stubs: { NuxtLink: true } } })
+  await flushPromises()
+  expect(page.get('.kv').text()).toContain('可退費期間')
+  expect(page.get('.c2__grid').text()).toContain('有效期間')
+})
