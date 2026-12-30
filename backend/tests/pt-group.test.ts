@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   auditLogs, bookings, coachAvailability, coachMemberAssignments, contracts, db, jobTitles,
-  members, membershipPlans, notifications, ptSessions,
+  members, membershipPlans, notifications, payments, ptSessions,
 } from '../src/db/index.js';
-import { inSpendOrder, reservedClassCounts } from '../src/services/booking-reservations.js';
+import { inSpendOrder, lockMemberBookings, reservedClassCounts } from '../src/services/booking-reservations.js';
+import { cancelPausedPt, prepareContractBookings } from '../src/services/booking.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
+import { lockCoach } from '../src/services/branch-memberships.js';
+import { whileUncommitted } from './blocked-by.js';
+import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import {
-  cleanupCoachTestFixtures, coachRequest, createCoachTestFixtures, getCoachToken,
+  authRequest, cleanupCoachTestFixtures, coachRequest, createCoachTestFixtures, getCoachToken, memberAuthRequest,
   TEST_BOOKING_ID, TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID, TEST_CONTRACT_ID, TEST_COUNT_PLAN_ID,
   TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_MEMBER_ID, TEST_TENANT_ID,
 } from './helpers.js';
@@ -44,6 +48,12 @@ describe('coach small-group lessons', () => {
     token: auth, method: 'POST', body: JSON.stringify(body),
   });
   const sessions = () => db.select().from(ptSessions).where(eq(ptSessions.tenantId, tenantId));
+  const partnerToken = generateMemberTokens({ id: partnerId, memberCode: 'PTG2', branchId, tenantId }).accessToken;
+  const join = (groupId: string) => memberAuthRequest('/api/member/pt/groups/' + groupId, {
+    method: 'POST', token: partnerToken, body: '{}',
+  });
+  const takeNotices = () => db.delete(notifications).where(eq(notifications.tenantId, tenantId)).returning();
+  const cancel = (id: string, body: object) => post(body, '/' + id + '/cancel');
 
   beforeEach(async () => {
     await createCoachTestFixtures();
@@ -186,5 +196,211 @@ describe('coach small-group lessons', () => {
     expect(rows.map(s => s.memberId).sort()).toEqual([winner, partnerId].sort());
     expect(rows[0]!.groupId).toEqual(expect.any(String));
     expect(rows[1]).toMatchObject({ groupId: rows[0]!.groupId, coachId: rows[0]!.coachId });
+  });
+
+  it('notifies the coach of each change and lets a member cancel only their own seat', async () => {
+    const expectCoach = async (name: string, count: string) => {
+      const notices = await takeNotices();
+      const coach = notices.filter(n => n.targetEmployeeId === coachId);
+      expect(coach).toHaveLength(1);
+      expect(coach[0]!.message).toContain(name);
+      expect(coach[0]!.message).toContain(count);
+      return notices.filter(n => n.targetMemberId);
+    };
+    const opened = await memberAuthRequest('/api/member/pt/sessions', {
+      method: 'POST', body: JSON.stringify({ coachId, sessionDate, startTime: single.startTime, groupSize: 2 }),
+    });
+    expect(opened.status).toBe(201);
+    const { data: lead } = await opened.json();
+    await expectCoach('Test Member', '目前 1／2 人');
+    const joined = await join(lead.groupId);
+    expect(joined.status).toBe(201);
+    const { data: partner } = await joined.json();
+    const joinedNotices = await expectCoach('王小明', '目前 2／2 人');
+    const update = joinedNotices.find(n => n.targetMemberId === memberId);
+    expect(update?.message).toContain('夥伴已加入，目前 2／2 人');
+    expect(update?.message).not.toContain('王小明');
+
+    const leave = (id: string, auth?: string) =>
+      memberAuthRequest('/api/member/pt/sessions/' + id + '/cancel', { method: 'POST', token: auth });
+    expect((await leave(lead.id)).status).toBe(200);
+    expect(await sessions()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: lead.id, status: 'CANCELLED' }),
+      expect.objectContaining({ id: partner.id, status: 'BOOKED' }),
+    ]));
+    const remaining = await expectCoach('Test Member', '目前 1／2 人');
+    expect(remaining).toMatchObject([{
+      targetMemberId: partnerId, message: expect.stringContaining('同組有學員取消，目前 1／2 人，課程照常'),
+    }]);
+    expect(remaining[0]!.message).not.toContain('Test Member');
+    expect((await leave(partner.id, partnerToken)).status).toBe(200);
+    expect(await expectCoach('王小明', '已無學員')).toEqual([]);
+  });
+
+  it('defaults to a single seat and keeps the coach’s other student booked', async () => {
+    const { data } = await (await post(single)).json();
+    const res = await cancel(data.id, {});
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ dates: [sessionDate], affected: 1 });
+    expect((await sessions()).filter(s => s.status === 'BOOKED')).toMatchObject([{ memberId: partnerId }]);
+  });
+
+  it('cancels a whole lesson without sending anyone a partial cancellation notice', async () => {
+    const { data } = await (await post(single)).json();
+    await takeNotices();
+    const res = await cancel(data.id, { wholeGroup: true });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ dates: [sessionDate], affected: 2 });
+    expect((await sessions()).map(s => s.status)).toEqual(['CANCELLED', 'CANCELLED']);
+    const notices = (await takeNotices()).filter(n => n.targetMemberId);
+    expect(notices.map(n => n.targetMemberId).sort()).toEqual([memberId, partnerId].sort());
+    for (const notice of notices) expect(notice.notificationType).toBe('pt_cancelled');
+  });
+
+  it('counts four lessons in notices and whole-group cancellation, preserving a later private lesson', async () => {
+    const { data } = await (await post(recurring, '/recurring')).json();
+    const notices = await takeNotices();
+    const coach = notices.filter(n => n.targetEmployeeId === coachId);
+    expect(coach).toHaveLength(1);
+    expect(coach[0]!.message).toContain('共 4 堂');
+    for (const name of ['Test Member', '王小明']) expect(coach[0]!.message?.split(name)).toHaveLength(2);
+    for (const [id, other] of [[memberId, '王小明'], [partnerId, 'Test Member']] as const) {
+      const own = notices.filter(n => n.targetMemberId === id);
+      expect(own).toHaveLength(1);
+      expect(own[0]!.message).toContain('共 4 堂');
+      expect(own[0]!.message).not.toContain(other);
+    }
+
+    const solo = await post({ memberId: partnerId, sessionDate: addDays(sessionDate, 28), startTime: single.startTime });
+    expect(solo.status).toBe(201);
+    const res = await cancel(data.created[0].id, { wholeGroup: true, following: true });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ dates, affected: 8 });
+    const rows = await sessions();
+    expect(rows.filter(s => s.status === 'CANCELLED')).toHaveLength(8);
+    expect(rows.filter(s => s.status === 'BOOKED')).toMatchObject([{ id: (await solo.json()).data.id, groupId: null }]);
+  });
+
+  it('cancels only the selected seat across four weeks and tells the partner once', async () => {
+    const { data } = await (await post(recurring, '/recurring')).json();
+    await takeNotices();
+    const res = await cancel(data.created[0].id, { following: true });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ dates, affected: 4 });
+    const rows = await sessions();
+    expect(rows.filter(s => s.status === 'CANCELLED').map(s => s.memberId)).toEqual(Array(4).fill(memberId));
+    expect(rows.filter(s => s.status === 'BOOKED').map(s => s.memberId)).toEqual(Array(4).fill(partnerId));
+    const notices = (await takeNotices()).filter(n => n.targetMemberId === partnerId);
+    expect(notices).toMatchObject([{ message: expect.stringContaining('目前 1／2 人') }]);
+    expect(notices[0]!.message).not.toContain('Test Member');
+  });
+
+  it('leaves the coach available while a transfer reversal waits for its second member', async () => {
+    expect((await post(single)).status).toBe(201);
+    const owners = [
+      { tenantId, memberId, contractId: TEST_CONTRACT_ID },
+      { tenantId, memberId: partnerId, contractId: partnerContractId },
+    ].sort((a, b) => a.memberId.localeCompare(b.memberId));
+    await whileUncommitted(tx => lockMemberBookings(tx, owners[1]!.memberId),
+      () => db.transaction(tx => prepareContractBookings(tx, ...owners)),
+      tx => tx.execute(sql`select id from employees where id = ${coachId} for no key update nowait`));
+  });
+
+  it('reports no students left when both contracts pause concurrently', async () => {
+    expect((await post(single)).status).toBe(201);
+    await takeNotices();
+    const pause = async (tx: Parameters<typeof prepareContractBookings>[0], id: string, contractId: string) => {
+      const target = { tenantId, memberId: id, contractId };
+      await prepareContractBookings(tx, target);
+      return cancelPausedPt(tx, { ...target, before: addDays(sessionDate, 1) });
+    };
+    await whileUncommitted(tx => pause(tx, memberId, TEST_CONTRACT_ID),
+      () => db.transaction(tx => pause(tx, partnerId, partnerContractId)));
+    const updates = (await takeNotices()).filter(n => n.targetEmployeeId === coachId);
+    expect(updates).toHaveLength(2);
+    expect(updates.map(n => n.message)).toEqual(expect.arrayContaining([
+      expect.stringContaining('目前 1／2 人'), expect.stringContaining('已無學員'),
+    ]));
+  });
+
+  it('does not partially cancel a group when a partner has already checked in', async () => {
+    const { data } = await (await post(single)).json();
+    await db.update(ptSessions).set({ status: 'COMPLETED' }).where(eq(ptSessions.memberId, partnerId));
+    await takeNotices();
+    const res = await cancel(data.id, { wholeGroup: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('INVALID_STATUS');
+    expect((await sessions()).find(s => s.id === data.id)?.status).toBe('BOOKED');
+    expect(await takeNotices()).toEqual([]);
+  });
+
+  it('requires retry when the roster changed while waiting for the coach lock', async () => {
+    const { data } = await (await post({ ...single, partnerIds: [] })).json();
+    const res = await whileUncommitted(async tx => {
+      await lockCoach(tx, coachId);
+      await tx.insert(ptSessions).values({ tenantId, branchId, coachId, groupId: data.groupId, groupSize: 2,
+        memberId: partnerId, contractId: partnerContractId, sessionDate, startTime: '09:00', endTime: '10:00', bookedBy: 'MEMBER' });
+    }, () => cancel(data.id, { wholeGroup: true }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'GROUP_CHANGED', error: '名單剛有變動，請重新操作' });
+    expect((await sessions()).filter(s => s.status === 'BOOKED')).toHaveLength(2);
+  });
+
+  it('never leaves a live seat when a member races whole-group cancellation', async () => {
+    for (let round = 0; round < 8; round++) {
+      const opened = await post({ ...single, partnerIds: [] });
+      expect(opened.status).toBe(201);
+      const { data } = await opened.json();
+      const close = () => cancel(data.id, { wholeGroup: true });
+      const [joined, cancelled] = await Promise.all([join(data.groupId), close()]);
+      if (joined.status !== 201) {
+        expect(joined.status).toBe(404);
+        expect((await joined.json()).code).toBe('GROUP_NOT_FOUND');
+      }
+      if (cancelled.status === 409) {
+        expect((await cancelled.json()).code).toBe('GROUP_CHANGED');
+        expect(joined.status).toBe(201);
+        expect((await sessions()).filter(s => s.status === 'BOOKED')).toHaveLength(2);
+        expect((await close()).status).toBe(200);
+      } else {
+        expect(cancelled.status).toBe(200);
+      }
+      expect((await sessions()).filter(s => s.status === 'BOOKED')).toEqual([]);
+    }
+  });
+
+  it.each([
+    { action: 'pause', status: 200, body: { startDate: today, endDate: addDays(today, 24) } },
+    { action: 'transfer', status: 201, body: { toMemberId: thirdId } },
+    { action: 'refund', status: 201, body: {
+      memberId, branchId, contractId: TEST_CONTRACT_ID, paymentMethod: 'CASH', paymentType: 'REFUND', amount: 1000,
+    } },
+  ])('cancels only the affected seats on contract $action and notifies the partner once', async ({ action, status, body }) => {
+    await db.update(membershipPlans).set({ allowPause: true, allowTransfer: true }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
+    expect((await post(recurring, '/recurring')).status).toBe(201);
+    await takeNotices();
+
+    const refund = action === 'refund';
+    const path = refund ? '/api/payments' : `/api/contracts/${TEST_CONTRACT_ID}/${action}`;
+    try {
+      if (refund) {
+        // The fixture has a paid balance but the refund checks completed receipts.
+        await db.insert(payments).values({
+          tenantId, branchId, memberId, contractId: TEST_CONTRACT_ID, amount: '1000', paymentMethod: 'CASH', type: 'INCOME',
+        });
+      }
+      const res = await authRequest(path, { method: 'POST', body: JSON.stringify(body) });
+      expect(res.status).toBe(status);
+      const rows = await sessions();
+      expect(rows.filter(s => s.memberId === memberId && s.status === 'CANCELLED').map(s => s.sessionDate).sort()).toEqual(dates);
+      expect(rows.filter(s => s.memberId === partnerId && s.status === 'BOOKED').map(s => s.sessionDate).sort()).toEqual(dates);
+      expect(await reservedClassCounts(db, TEST_CONTRACT_ID)).toBe(0);
+      expect(await reservedClassCounts(db, partnerContractId)).toBe(4);
+      const notices = (await takeNotices()).filter(n => n.targetMemberId === partnerId);
+      expect(notices).toMatchObject([{ message: expect.stringContaining('同組有學員取消，目前 1／2 人，課程照常') }]);
+      expect(notices[0]!.message).not.toContain('Test Member');
+    } finally {
+      if (refund) await db.delete(payments).where(eq(payments.contractId, TEST_CONTRACT_ID));
+    }
   });
 });

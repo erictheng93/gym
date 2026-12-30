@@ -190,6 +190,7 @@ app.post('/sessions/:id/attendance', zValidator('param', idParam), zValidator('j
 const cancelBody = z.object({
   reason: z.string().trim().max(500).optional(),
   following: z.boolean().default(false),
+  wholeGroup: z.boolean().default(false),
   preview: z.boolean().default(false),
 });
 
@@ -197,10 +198,10 @@ app.post('/sessions/:id/cancel', zValidator('param', idParam), zValidator('json'
   const coach = c.get('coach')!;
   const body = c.req.valid('json');
   const result = await runPreviewable(body.preview, tx => cancelPtSessions(tx, c.req.valid('param').id, {
-    by: 'COACH', actorId: coach.id, tenantId: coach.tenantId, reason: body.reason, following: body.following,
+    by: 'COACH', actorId: coach.id, tenantId: coach.tenantId, reason: body.reason, following: body.following, wholeGroup: body.wholeGroup,
   }));
   if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
-  return c.json({ success: true, data: { ...result.session, dates: result.sessions.map(s => s.sessionDate) } });
+  return c.json({ success: true, data: { ...result.session, dates: [...new Set(result.sessions.map(s => s.sessionDate))], affected: result.sessions.length } });
 });
 
 app.get('/sessions/:id/qr-token', zValidator('param', idParam), async c => {

@@ -45,6 +45,7 @@ app.get('/', zValidator('query', filters), async c => {
 const cancelBody = z.object({
   reason: z.string().trim().max(500).optional(),
   following: z.boolean().default(false),
+  wholeGroup: z.boolean().default(false),
   preview: z.boolean().default(false),
 });
 
@@ -54,10 +55,10 @@ app.post('/:id/cancel', requireRole('admin', 'manager'), zValidator('param', z.o
     const body = c.req.valid('json');
     const branchIds = await getStaffBranchIds(c);
     const result = await runPreviewable(body.preview, tx => cancelPtSessions(tx, id, {
-      by: 'STAFF', tenantId: c.get('tenantId')!, branchIds, reason: body.reason, following: body.following,
+      by: 'STAFF', tenantId: c.get('tenantId')!, branchIds, reason: body.reason, following: body.following, wholeGroup: body.wholeGroup,
     }));
     if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
-    return c.json({ success: true, data: { ...result.session, dates: result.sessions.map(s => s.sessionDate) } });
+    return c.json({ success: true, data: { ...result.session, dates: [...new Set(result.sessions.map(s => s.sessionDate))], affected: result.sessions.length } });
   });
 
 export default app;

@@ -166,7 +166,7 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 - 會員取消、加入、約成小班課時，教練通知附姓名與「目前 1／2 人」。取消到 0 人時寫「已無學員」。
 - 名額取消後，仍在名單內的其他會員每次操作收到一則人數通知，文字依設計第 6.7 節。做在 `notifyPtGroup` 與 `cancelPtSession` 共用的一處，會員取消、暫停、轉讓、退款、到期才會一致；整堂取消時沒有剩餘名單，自然不會發。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -182,10 +182,10 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 | 其中一人的合約暫停、轉讓、全額退款 | 只取消這位 |
 | 其中一人暫停合約，影響 4 堂小班課 | 夥伴只收到 1 則人數通知 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — 任務 2 的測試加 `tests/pt-sessions.test.ts`，再跑 `bun run test --run`、lint、兩個 typecheck
-- [ ] **步驟 4：提交** — `feat(pt): cancel one seat or a whole small-group lesson`
-- [ ] **步驟 5：推送分支，交第一次稽核**，先不要做任務 4
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — 任務 2 的測試加 `tests/pt-sessions.test.ts`，再跑 `bun run test --run`、lint、兩個 typecheck
+- [x] **步驟 4：提交** — `feat(pt): cancel one seat or a whole small-group lesson`
+- [x] **步驟 5：推送分支，交第一次稽核**，先不要做任務 4
 
 ---
 

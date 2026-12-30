@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { branches, db, notifications, ptSessions, users } from '../src/db/index.js';
+import { branches, db, members, notifications, ptSessions, users } from '../src/db/index.js';
 import { cleanupTestFixtures, createAuthClient, createTestFixtures, getAuthToken, TEST_BRANCH_ID, TEST_BRANCH_B_ID,
   TEST_CONTRACT_ID, TEST_CONTRACT_B_ID, TEST_EMPLOYEE_ID, TEST_EMPLOYEE_B_ID, TEST_MEMBER_ID, TEST_MEMBER_B_ID,
   TEST_TENANT_ID, TEST_TENANT_B_ID, TEST_USER_ID } from './helpers.js';
@@ -30,6 +30,38 @@ afterAll(async () => {
   if (id) await db.delete(ptSessions).where(inArray(ptSessions.id, [id, other, sibling]));
   await db.delete(branches).where(eq(branches.id, SIBLING_BRANCH_ID));
   await cleanupTestFixtures();
+});
+
+it('limits whole-group cancellation and its preview to the manager’s branches', async () => {
+  await setRole('manager');
+  const [partner] = await db.insert(members).values({ tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID,
+    fullName: '同行學員', phone: '0911000999', memberCode: 'PT0999', joinDate: '2026-01-01' }).returning();
+  const rows = await db.insert(ptSessions).values([TEST_BRANCH_ID, SIBLING_BRANCH_ID].flatMap((branchId, i) => {
+    const groupId = crypto.randomUUID();
+    return [TEST_MEMBER_ID, partner!.id].map(memberId => ({
+      tenantId: TEST_TENANT_ID, branchId, contractId: TEST_CONTRACT_ID, memberId, coachId: TEST_EMPLOYEE_ID,
+      sessionDate: i ? '2030-01-10' : '2030-01-03', startTime: '15:00', endTime: '16:00',
+      bookedBy: 'COACH' as const, groupId, groupSize: 2,
+    }));
+  })).returning();
+  const ids = inArray(ptSessions.id, rows.map(s => s.id));
+  const cancel = (i: number, preview: boolean) => api.post('/api/pt-sessions/' + rows[i]!.id + '/cancel',
+    { wholeGroup: true, following: true, preview });
+  try {
+    expect((await cancel(2, false)).status).toBe(404);
+    for (const preview of [true, false]) {
+      const res = await cancel(0, preview);
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toMatchObject({ dates: ['2030-01-03'], affected: 2 });
+      for (const row of await db.select().from(ptSessions).where(ids)) {
+        expect(row.status).toBe(preview || row.branchId === SIBLING_BRANCH_ID ? 'BOOKED' : 'CANCELLED');
+      }
+    }
+  } finally {
+    await db.delete(notifications).where(inArray(notifications.referenceId, rows.map(s => s.id)));
+    await db.delete(ptSessions).where(ids);
+    await db.delete(members).where(eq(members.id, partner!.id));
+  }
 });
 
 it('scopes the filtered list and reserves cancellation for managers', async () => {

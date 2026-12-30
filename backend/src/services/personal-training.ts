@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { canTeachAt, lockCoach, memberBranchIds, teachableBranches } from './branch-memberships.js';
 import { recordAuditEvent } from '../services/audit-context.js';
-import { and, eq, getTableColumns, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { branches, classSessions, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
   jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
@@ -118,6 +118,24 @@ export async function notifyPtGroup(tx: DbTransaction, sessions: Session[],
   };
   const rangeOf = (group: Session[]) => `${shortDate(group[0]!.sessionDate)} 至 ${shortDate(group[group.length - 1]!.sessionDate)}`;
 
+  // Read the final roster once per operation. A series can affect the same partner on many dates.
+  const groupIds = [...new Set(sorted.flatMap(s => s.groupId ? [s.groupId] : []))];
+  const sizes = new Map<string, number>();
+  if (groupIds.length && type !== 'pt_schedule_changed') {
+    const live = await tx.select().from(ptSessions).where(and(inArray(ptSessions.groupId, groupIds),
+      eq(ptSessions.tenantId, sorted[0]!.tenantId), ne(ptSessions.status, 'CANCELLED'))).orderBy(ptSessions.sessionDate, ptSessions.startTime);
+    for (const row of live) sizes.set(row.groupId!, (sizes.get(row.groupId!) ?? 0) + 1);
+    const changed = new Set(sorted.map(s => s.id));
+    const told = new Set<string>();
+    for (const row of live) {
+      if (changed.has(row.id) || told.has(row.memberId)) continue;
+      told.add(row.memberId);
+      const count = `目前 ${sizes.get(row.groupId!)}／${row.groupSize} 人`;
+      const text = type === 'pt_booked' ? `夥伴已加入，${count}` : `同組有學員取消，${count}，課程照常`;
+      await notify(tx, row, 'pt_schedule_changed', '小班課人數異動', `${row.sessionDate} ${row.startTime.slice(0, 5)} ${text}。`, true, false);
+    }
+  }
+
   if (to.member) {
     for (const group of groupBy(s => s.memberId)) {
       const first = group[0]!;
@@ -153,16 +171,27 @@ export async function notifyPtGroup(tx: DbTransaction, sessions: Session[],
     }
   }
 
-  if (to.coach) {
+  if (to.coach || groupIds.length) {
     const memberIds = [...new Set(sorted.map(s => s.memberId))];
     const memberRows = memberIds.length
       ? await tx.select({ id: members.id, fullName: members.fullName }).from(members).where(inArray(members.id, memberIds))
       : [];
     const nameOf = new Map(memberRows.map(m => [m.id, m.fullName]));
-    for (const group of groupBy(s => s.coachId)) {
+    for (const affected of groupBy(s => s.coachId)) {
+      const group = [...new Map(affected.map(s => [s.groupId ?? s.id, s])).values()];
       const first = group[0]!;
+      const names = [...new Set(affected.map(s => nameOf.get(s.memberId)))].join('、');
+      const smallGroup = affected.some(s => s.groupId);
       if (group.length === 1) {
         const at = first.startTime.slice(0, 5);
+        if (first.groupId && type !== 'pt_schedule_changed') {
+          const count = sizes.get(first.groupId) ?? 0;
+          const status = count ? `目前 ${count}／${first.groupSize} 人` : '已無學員';
+          const action = type === 'pt_booked' ? '已預約' : '已取消';
+          await notify(tx, first, type, type === 'pt_booked' ? '教練課預約成立' : '教練課已取消',
+            `${names} ${action} ${first.sessionDate} ${at} 的小班課，${status}。${reason ?? ''}`, false, true);
+          continue;
+        }
         if (type === 'pt_booked') {
           await notify(tx, first, type, '教練課預約成立', `已預約 ${first.sessionDate} ${at} 的教練課。`, false, true);
         } else if (type === 'pt_cancelled') {
@@ -174,15 +203,13 @@ export async function notifyPtGroup(tx: DbTransaction, sessions: Session[],
       }
       const slot = sameSlotOf(group);
       const range = rangeOf(group);
-      const singleMember = new Set(group.map(s => s.memberId)).size === 1 ? nameOf.get(first.memberId) : undefined;
+      const prefix = smallGroup || new Set(group.map(s => s.memberId)).size === 1 ? `${names} ` : '';
       if (type === 'pt_booked') {
-        const prefix = singleMember ? `${singleMember} ` : '';
         const msg = slot
           ? `${prefix}已預約${slot} 的教練課，共 ${group.length} 堂（${range}）。`
           : `${prefix}已預約共 ${group.length} 堂教練課（${range}）。`;
         await notify(tx, first, type, '教練課預約成立', msg, false, true);
       } else if (type === 'pt_cancelled') {
-        const prefix = singleMember ? `${singleMember} ` : '';
         const msg = slot
           ? `${prefix}${slot} 的教練課已取消，共 ${group.length} 堂（${range}）。${reason ?? ''}`
           : `${prefix}共 ${group.length} 堂教練課已取消（${range}）。${reason ?? ''}`;
@@ -304,6 +331,9 @@ class SeatUnavailable extends Error {
 async function bookDate(tx: DbTransaction, input: Booking, ready: Prepared, sessionDate: string, group?: PtGroup) {
   const { tenantId, coachId, startTime, bookedBy, memberIds } = input;
   const { existing, candidates } = ready;
+  // A wait on a contract lock can span the start of the lesson.
+  if (existing && localTime(sessionDate, startTime) <= (input.now ?? new Date()).getTime())
+    return failure(400, 'GROUP_STARTED', '這堂課已開始');
   const slot = existing ?? (await availableStarts(tx, {
     tenantId, coachId, from: sessionDate, to: sessionDate, now: input.now,
     horizonDays: bookedBy === 'COACH' ? COACH_PT_HORIZON_DAYS : undefined,
@@ -449,6 +479,12 @@ export async function lockedSession(tx: DbTransaction, id: string) {
 
 export async function cancelPtSession(tx: DbTransaction, sessionId: string, input: {
   by: 'MEMBER' | 'COACH' | 'STAFF' | 'SYSTEM'; actorId?: string; reason?: string; enforceDeadline: boolean; now?: Date; notify?: boolean }) {
+  if (input.by === 'MEMBER') {
+    const [seed] = await tx.select({ memberId: ptSessions.memberId, coachId: ptSessions.coachId, groupId: ptSessions.groupId })
+      .from(ptSessions).where(eq(ptSessions.id, sessionId));
+    if (!seed || seed.memberId !== input.actorId) return missingSession();
+    if (seed.groupId) await lockParticipants(tx, [seed.memberId], seed.coachId);
+  }
   const row = await lockedSession(tx, sessionId);
   if (!row || (input.by === 'MEMBER' && row.session.memberId !== input.actorId)
       || (input.by === 'COACH' && row.session.coachId !== input.actorId)) return missingSession();
@@ -461,15 +497,16 @@ export async function cancelPtSession(tx: DbTransaction, sessionId: string, inpu
   const [cancelled] = await tx.update(ptSessions).set({ status: 'CANCELLED', cancelledAt: now, cancelledByType: input.by,
     cancelReason: input.reason, updatedAt: now }).where(eq(ptSessions.id, sessionId)).returning();
   if (input.notify !== false) {
-    await notify(tx, session, 'pt_cancelled', '教練課已取消',
-      `${session.sessionDate} ${session.startTime.slice(0, 5)} 的教練課已取消。${input.reason ?? ''}`, input.by !== 'MEMBER', input.by !== 'COACH');
+    await notifyPtGroup(tx, [cancelled!], 'pt_cancelled', {
+      member: input.by !== 'MEMBER', coach: input.by !== 'COACH',
+    }, input.reason);
   }
   return { ok: true as const, session: cancelled! };
 }
 
 export async function cancelPtSessions(tx: DbTransaction, sessionId: string, input: {
   by: 'COACH' | 'STAFF'; actorId?: string; tenantId?: string; branchIds?: string[];
-  reason?: string; following: boolean; now?: Date;
+  reason?: string; following: boolean; wholeGroup?: boolean; now?: Date;
 }): Promise<{ ok: true; session: Session; sessions: Session[] } | ReturnType<typeof failure>> {
   const [seed] = await tx.select().from(ptSessions).where(eq(ptSessions.id, sessionId));
   if (!seed
@@ -478,9 +515,21 @@ export async function cancelPtSessions(tx: DbTransaction, sessionId: string, inp
     || (input.by === 'STAFF' && input.branchIds && !input.branchIds.includes(seed.branchId))) {
     return missingSession();
   }
-  await lockMemberBookings(tx, seed.memberId);
+  const whole = input.wholeGroup && seed.groupId;
+  const roster = () => tx.select({ id: ptSessions.id, memberId: ptSessions.memberId }).from(ptSessions)
+    .where(liveGroup(seed.tenantId, seed.groupId!)).orderBy(ptSessions.id);
+  const before = whole ? await roster() : [seed];
+  const memberIds = before.map(s => s.memberId);
+  await lockParticipants(tx, memberIds, seed.coachId);
+  if (whole) {
+    const after = await roster();
+    if (after.length !== before.length || after.some((s, i) => s.id !== before[i]!.id || s.memberId !== before[i]!.memberId)) {
+      return failure(409, 'GROUP_CHANGED', '名單剛有變動，請重新操作');
+    }
+    if (!after.some(s => s.id === seed.id)) return failure(400, 'INVALID_STATUS', '只有已預約的教練課可以取消');
+  }
   const now = input.now ?? new Date();
-  if (!input.following) {
+  if (!input.following && !whole) {
     const res = await cancelPtSession(tx, sessionId, {
       by: input.by, actorId: input.actorId, reason: input.reason, enforceDeadline: false, now,
     });
@@ -492,7 +541,9 @@ export async function cancelPtSessions(tx: DbTransaction, sessionId: string, inp
   const locked = await tx.select().from(ptSessions).where(and(
     eq(ptSessions.tenantId, seed.tenantId),
     eq(ptSessions.coachId, seed.coachId),
-    eq(ptSessions.memberId, seed.memberId),
+    inArray(ptSessions.memberId, memberIds),
+    whole ? isNotNull(ptSessions.groupId) : undefined,
+    !input.following ? eq(ptSessions.groupId, seed.groupId!) : undefined,
     eq(ptSessions.startTime, seed.startTime),
     gte(ptSessions.sessionDate, seed.sessionDate),
     sql`(${ptSessions.sessionDate} - ${seed.sessionDate}::date) % 7 = 0`,
@@ -501,13 +552,16 @@ export async function cancelPtSessions(tx: DbTransaction, sessionId: string, inp
 
   const selected = locked.find(s => s.id === sessionId);
   if (!selected) return missingSession();
+  if (whole && locked.some(s => s.groupId === whole && s.status !== 'CANCELLED' && s.status !== 'BOOKED')) {
+    return failure(400, 'INVALID_STATUS', '已有學員點名，無法取消整堂課');
+  }
   if (selected.status !== 'BOOKED') return failure(400, 'INVALID_STATUS', '只有已預約的教練課可以取消');
-  if (localTime(selected.sessionDate, selected.startTime) <= now.getTime()) {
+  if (input.following && localTime(selected.sessionDate, selected.startTime) <= now.getTime()) {
     return failure(400, 'SESSION_STARTED', '這堂課已開始，請從下一堂取消之後的同一時段');
   }
 
   const targets = locked
-    .filter(s => s.status === 'BOOKED' && localTime(s.sessionDate, s.startTime) > now.getTime())
+    .filter(s => s.status === 'BOOKED' && (!input.following || localTime(s.sessionDate, s.startTime) > now.getTime()))
     .sort((a, b) => a.sessionDate.localeCompare(b.sessionDate));
 
   const cancelled: Session[] = [];
@@ -519,7 +573,7 @@ export async function cancelPtSessions(tx: DbTransaction, sessionId: string, inp
     cancelled.push(res.session);
   }
   await notifyPtGroup(tx, cancelled, 'pt_cancelled', { member: true, coach: input.by === 'STAFF' }, input.reason);
-  return { ok: true as const, session: cancelled[0]!, sessions: cancelled };
+  return { ok: true as const, session: cancelled.find(s => s.id === sessionId)!, sessions: cancelled };
 }
 
 export async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date,

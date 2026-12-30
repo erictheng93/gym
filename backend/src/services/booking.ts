@@ -7,7 +7,7 @@ import { addDays, localToday } from '../utils/report-dates.js';
 import { db, bookings, classSessions, branches, tenants, members, membershipPlans, contracts, contractLogs, notifications, ptSessions, classes, coachTimeOff, employees, jobTitles } from '../db/index.js';
 import { COACH_JOB_TITLES } from './coach-jwt.js';
 import { canTeachAt, lockCoach } from './branch-memberships.js';
-import { eq, and, lt, lte, gte, desc, inArray, max, or, sql } from 'drizzle-orm';
+import { eq, and, lt, lte, gte, desc, inArray, isNotNull, max, or, sql } from 'drizzle-orm';
 
 // =============================================================================
 // BOOKING SERVICE
@@ -147,21 +147,34 @@ function openMemberBookings(tx: DbTransaction, tenantId: string, memberId: strin
     .orderBy(classSessions.id);
 }
 
-function openContractPt(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }, startedToo = true) {
+type ContractBookingTarget = { tenantId: string; memberId: string; contractId: string };
+
+function openContractPt(tx: DbTransaction, targets: ContractBookingTarget[], startedToo = true) {
   return tx.select({ id: ptSessions.id }).from(ptSessions).where(and(
-    eq(ptSessions.tenantId, input.tenantId), eq(ptSessions.memberId, input.memberId),
-    eq(ptSessions.contractId, input.contractId), eq(ptSessions.status, 'BOOKED'),
+    or(...targets.map(t => and(eq(ptSessions.tenantId, t.tenantId), eq(ptSessions.memberId, t.memberId), eq(ptSessions.contractId, t.contractId)))),
+    eq(ptSessions.status, 'BOOKED'),
     sql`(${ptSessions.sessionDate} + ${startedToo ? ptSessions.endTime : ptSessions.startTime}) > (now() at time zone 'Asia/Taipei')`,
   )).orderBy(ptSessions.id);
 }
 
+// Contract changes can remove seats for different partners concurrently. Serialize the
+// final headcount with joins and cancellations before locking any lesson or contract.
+export async function lockMemberPtBookings(tx: DbTransaction, ...memberIds: string[]) {
+  for (const id of [...new Set(memberIds)].sort()) await lockMemberBookings(tx, id);
+  const coaches = tx.select({ id: ptSessions.coachId }).from(ptSessions).where(and(
+    inArray(ptSessions.memberId, memberIds), isNotNull(ptSessions.groupId), eq(ptSessions.status, 'BOOKED')));
+  await tx.select({ id: employees.id }).from(employees).where(inArray(employees.id, coaches))
+    .orderBy(employees.id).for('no key update');
+}
+
 // Reserve the member's booking set before the operation locks its contract. Cancellations
 // promote waitlists, which take session, contract and member locks in that order.
-export async function prepareContractBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string }) {
-  await lockMemberBookings(tx, input.memberId);
+export async function prepareContractBookings(tx: DbTransaction, ...targets: ContractBookingTarget[]) {
+  if (!targets.length) return;
+  await lockMemberPtBookings(tx, ...targets.map(t => t.memberId));
   // Attendance locks the PT session before its contract.
-  await openContractPt(tx, input).for('no key update');
-  await lockGroupBookingSessions(tx, input);
+  await openContractPt(tx, targets).for('no key update');
+  for (const target of targets) await lockGroupBookingSessions(tx, target);
 }
 
 // Caller holds lockMemberBookings. Match promotion's session → contract → member order.
@@ -179,7 +192,7 @@ export async function lockGroupBookingSessions(tx: DbTransaction, input: { tenan
 export async function cancelContractBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string },
   reason = '合約已全額退款', startedToo = true) {
   const cancelledPt = [];
-  for (const session of await openContractPt(tx, input, startedToo)) {
+  for (const session of await openContractPt(tx, [input], startedToo)) {
     const result = await cancelPtSession(tx, session.id, { by: 'SYSTEM', reason, enforceDeadline: false, notify: false });
     if (!result.ok) throw new Error(result.error);
     cancelledPt.push(result.session);
