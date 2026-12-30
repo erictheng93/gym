@@ -109,7 +109,7 @@ export async function resumeContract(tx: DbTransaction, id: string, tenantId: st
     const plannedDays = pauseLog.daysAffected ?? utcDaysBetween(pauseLog.startDate, pauseLog.endDate);
     actualDays = Math.min(Math.max(utcDaysBetween(pauseLog.startDate, today), 0), plannedDays);
     newEndDate = addDays(contract.endDate, actualDays - plannedDays);
-    reason = actualDays < plannedDays
+    reason = plannedDays === 0 ? '恢復合約：暫停時可退費期限已過，期限不變' : actualDays < plannedDays
       ? `提前恢復：實際暫停 ${actualDays} 天（原預計 ${plannedDays} 天），到期日 ${contract.endDate} → ${newEndDate}`
       : `恢復合約：暫停 ${actualDays} 天`;
   }

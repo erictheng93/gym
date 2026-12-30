@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
-import { bookings, checkIns, classSessions, contractLogs, contractReceivables, contracts, couponUsages, employees, members, payments, ptSessions } from '../../db/index.js';
+import { bookings, checkIns, classSessions, contractLogs, contractReceivables, contracts, couponUsages, employees, members, membershipPlans, payments, ptSessions } from '../../db/index.js';
 import { addDays, localToday } from '../../utils/report-dates.js';
 import { cancelContractBookings, cancelPausedPt, prepareContractBookings } from '../booking.js';
+import { lapsed, pastRefundDeadline } from '../contract-deadline.js';
 import { recalculateContractPayment, releaseDraftCoupon } from '../contract-payment.js';
 import { instalmentsOf, isTouched, receivableStates } from '../contract-receivables.js';
 import { lockContract, resumeContract } from '../contract-resume.js';
@@ -31,6 +32,12 @@ function writeLog({ tx, tenantId, user, reason }: RevertContext, contract: Pick<
 }
 
 /** Refuses when anything was logged on the contract after the operation: pauses, extensions, lessons used, transfers. */
+/** Whether the expiry job would close the contract if it were ACTIVE. */
+async function hasLapsed(tx: RevertContext['tx'], contractId: string) {
+  const [row] = await tx.select({ id: contracts.id }).from(contracts).where(and(eq(contracts.id, contractId), lapsed(localToday())));
+  return !!row;
+}
+
 async function assertLatest({ tx, changes }: RevertContext, contractId: string) {
   const latest = await latestContractLog(tx, contractId);
   if (!changes.some(row => row.resourceType === 'contract_logs' && row.resourceId === latest)) blocked('合約之後又有其他異動，請依目前狀況處理');
@@ -87,7 +94,7 @@ async function undoCancellation(ctx: RevertContext, contractId: string) {
     blocked('草稿取消時優惠券已退回，金額與已簽署的文件不符，請重新建立合約');
   }
   if (before) {
-    const status = before === 'ACTIVE' && contract.endDate < localToday() ? 'EXPIRED' : before;
+    const status = before === 'ACTIVE' && await hasLapsed(tx, contractId) ? 'EXPIRED' : before;
     await tx.update(contracts).set({ status, updatedAt: new Date() }).where(eq(contracts.id, contractId));
     if (status === 'ACTIVE' || status === 'PAUSED') await activateMemberForContract(tx, contract.memberId);
     effects.push(`合約 ${contract.contractNo} 恢復為${STATUS_TEXT[status]}，到期日維持 ${contract.endDate}`, ...await lostBookings(ctx, contractId));
@@ -231,6 +238,9 @@ export const contractFlows: RevertFlows = {
     if (!pause?.endDate || pause.endDate <= localToday()) blocked('原定的暫停期間已結束，需要時請重新暫停');
     const before = netChanges(ctx.changes, 'contracts')[0]!.before;
     const endDate = (before.end_date as string | undefined) ?? contract.endDate;
+    if (endDate >= localToday() && await pastRefundDeadline(ctx.tx, contract.id, localToday())) {
+      blocked(`可退費期限已於 ${contract.endDate} 屆滿，還原會讓期限回到 ${endDate}，需要時請重新暫停`);
+    }
     await ctx.tx.update(contracts).set({ status: 'PAUSED', endDate, updatedAt: new Date() }).where(eq(contracts.id, contract.id));
     const cancelledPt = await cancelPausedPt(ctx.tx, { tenantId: ctx.tenantId, memberId: contract.memberId, contractId: contract.id, before: pause.endDate });
     await writeLog(ctx, contract, '還原恢復');
@@ -245,13 +255,16 @@ export const contractFlows: RevertFlows = {
     const days = Number(netChanges(ctx.changes, 'contract_logs')[0]?.after.days_affected);
     if (!days || !['ACTIVE', 'PAUSED'].includes(contract.status)) blocked('合約已不是啟用中或暫停中，無法收回展延');
     const endDate = addDays(contract.endDate, -days);
-    if (endDate < localToday()) blocked(`收回 ${days} 天後到期日是 ${endDate}，已早於今天，請改用終止合約`);
-    const late = [
+    const [membership] = await ctx.tx.select({ id: membershipPlans.id }).from(contracts).innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId))
+      .where(and(eq(contracts.id, contract.id), eq(membershipPlans.planType, 'TIME_BASED')));
+    // For a class pack the date only limits refunds, so nothing booked after it is lost.
+    if (membership && endDate < localToday()) blocked(`收回 ${days} 天後到期日是 ${endDate}，已早於今天，請改用終止合約`);
+    const late = membership ? [
       ...await ctx.tx.select({ date: classSessions.sessionDate }).from(bookings).innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
         .where(and(eq(bookings.contractId, contract.id), ne(bookings.bookingStatus, 'CANCELLED'), gt(classSessions.sessionDate, endDate))),
       ...await ctx.tx.select({ date: ptSessions.sessionDate }).from(ptSessions)
         .where(and(eq(ptSessions.contractId, contract.id), ne(ptSessions.status, 'CANCELLED'), gt(ptSessions.sessionDate, endDate))),
-    ].map(row => row.date).sort();
+    ].map(row => row.date).sort() : [];
     if (late.length) blocked(`新到期日 ${endDate} 之後還有預約，請先取消：${[...new Set(late)].join('、')}`);
     await ctx.tx.update(contracts).set({ endDate, updatedAt: new Date() }).where(eq(contracts.id, contract.id));
     await writeLog(ctx, contract, `還原展延 ${days} 天`, { startDate: contract.endDate, endDate, daysAffected: -days });
@@ -281,7 +294,7 @@ export const contractFlows: RevertFlows = {
     if (fee) effects.push(`作廢轉讓手續費 ${money(await voidPayment(ctx, fee.id, 'INCOME'))}；若已收錢，請退還受讓人`);
     await tx.update(contracts).set({ status: 'CANCELLED', updatedAt: new Date() }).where(eq(contracts.id, received.id));
     if (fee) await recalculateContractPayment(tx, received.id, tenantId);
-    const status = original.endDate < localToday() ? 'EXPIRED' as const : 'ACTIVE' as const;
+    const status = await hasLapsed(tx, original.id) ? 'EXPIRED' as const : 'ACTIVE' as const;
     await tx.update(contracts).set({ status, updatedAt: new Date() }).where(eq(contracts.id, original.id));
     if (status === 'ACTIVE') await activateMemberForContract(tx, original.memberId);
     await restoreMemberStatus(ctx, received.memberId);

@@ -366,7 +366,9 @@ const handleRedeemCoupon = async () => {
 const canTerminate = computed(() => status.value === 'DRAFT' || status.value === 'ACTIVE' || status.value === 'PAUSED')
 
 // 檢查是否可以延期
-const canExtend = computed(() => status.value === 'ACTIVE' || status.value === 'PAUSED')
+const isPastRefundDeadline = (date?: string) => !!contract.value
+  && pastRefundDeadline({ endDate: contract.value.endDate, planType: contract.value.plan?.planType }, date)
+const canExtend = computed(() => (status.value === 'ACTIVE' || status.value === 'PAUSED') && !isPastRefundDeadline())
 
 // 續約：有效或已到期的合約（docs/product-decisions.md #3）
 const canRenew = computed(() => status.value === 'ACTIVE' || status.value === 'EXPIRED')
@@ -387,8 +389,7 @@ const isRefundValid = computed(() =>
   terminateForm.refundAmount >= 0 && terminateForm.refundAmount <= (contract.value?.paidAmount ?? 0)
 )
 
-const refundIsLate = computed(() => isStoreManager.value && terminateForm.refundAmount > 0
-  && !!contract.value && pastRefundDeadline({ endDate: contract.value.endDate, planType: contract.value.plan?.planType }))
+const refundIsLate = computed(() => isStoreManager.value && terminateForm.refundAmount > 0 && isPastRefundDeadline())
 const canTerminateNow = computed(() => isRefundValid.value && (!refundIsLate.value || !!terminateForm.lateReason.trim()))
 
 const handleTerminate = async () => {
@@ -836,7 +837,7 @@ const openTerminateModal = () => {
             </svg>
           </div>
           <h3 class="modal-title">{{ PAGES.CONTRACTS.PAUSE_CONTRACT }}</h3>
-          <p class="modal-desc text-secondary">{{ PAGES.CONTRACTS.PAUSE_HINT }}</p>
+          <p class="modal-desc text-secondary">{{ isPastRefundDeadline(pauseForm.startDate) ? PAGES.CONTRACTS.PAUSE_HINT_LATE : PAGES.CONTRACTS.PAUSE_HINT }}</p>
 
           <div class="modal-form">
             <div class="input-group">

@@ -29,9 +29,10 @@ export interface MemberContract {
   planType: 'TIME_BASED' | 'COUNT_BASED' | null
 }
 
+/** A class pack's end date only limits refunds; its remaining lessons can still be booked. */
 export function isBookableContract(contract: MemberContract, today: string, sessionDate: string) {
-  return contract.status === 'ACTIVE' && contract.startDate <= today && contract.endDate >= sessionDate
-    && (contract.planType === 'COUNT_BASED' ? (contract.availableCounts ?? 0) > 0 : contract.includesGroupClasses === true)
+  return contract.status === 'ACTIVE' && contract.startDate <= today
+    && (contract.planType === 'COUNT_BASED' ? (contract.availableCounts ?? 0) > 0 : contract.endDate >= sessionDate && contract.includesGroupClasses === true)
 }
 
 export const CONTRACT_STATUS_LABELS: Record<string, string> = {

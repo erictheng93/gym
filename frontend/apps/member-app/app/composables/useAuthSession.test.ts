@@ -281,6 +281,12 @@ describe('useAuthSession', () => {
       expect(result.activeContract?.id).toBe('cur')
     })
 
+    it('picks a class pack still usable after its end date over a future renewal', () => {
+      const pack = { ...apiContract('pack'), startDate: '2026-01-01', endDate: '2026-03-12', plan: { id: 'p', name: '10 堂課', type: 'COUNT_BASED' } }
+      const renewal = { ...apiContract('next'), startDate: '2027-01-01', endDate: '2027-12-31' }
+      expect(toCurrentMember(meData([renewal, pack]) as never, '2026-12-03').activeContract?.id).toBe('pack')
+    })
+
     it('should use provided token instead of stored token', async () => {
       cookieStore.set('member_access_token', { value: 'stored-token' })
 

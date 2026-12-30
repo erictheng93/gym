@@ -17,6 +17,7 @@ import {
   releaseCheckInQrJti,
 } from '../services/checkin-qr.js';
 import type { CheckInQrPayload } from '../services/checkin-qr.js';
+import { contractUsableOn, usableOn } from '../services/contract-deadline.js';
 import { lockMemberBookings } from '../services/booking-reservations.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
@@ -273,11 +274,11 @@ app.get('/member-lookup', async (c) => {
     success: true,
     data: rows.map(member => {
       const own = contractRows.filter(row => row.memberId === member.id);
-      const active = own.filter(row => row.status === 'ACTIVE' && row.startDate <= today && row.endDate >= today)
+      const active = own.filter(row => row.status === 'ACTIVE' && row.startDate <= today && contractUsableOn(row, today))
         .sort((a, b) => Number(b.usable) - Number(a.usable) || b.endDate.localeCompare(a.endDate))[0];
-      const paused = own.some(row => row.status === 'PAUSED' && row.endDate >= today);
+      const paused = own.some(row => row.status === 'PAUSED' && contractUsableOn(row, today));
       const expired = own.some(row => row.status === 'EXPIRED' ||
-        ((row.status === 'ACTIVE' || row.status === 'PAUSED') && row.endDate < today));
+        ((row.status === 'ACTIVE' || row.status === 'PAUSED') && !contractUsableOn(row, today)));
       return {
         ...member,
         contract: active ? {
@@ -369,7 +370,7 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
           eq(contracts.status, 'ACTIVE'),
           contractScope,
           lte(contracts.startDate, today),
-          gte(contracts.endDate, today),
+          usableOn(today),
           // An explicit contract must itself be ACTIVE and in date
           data.contractId ? eq(contracts.id, data.contractId) : undefined,
         )
@@ -416,8 +417,9 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
 
     if (!activeContract) {
       const inactiveContracts = await tx
-        .select({ status: contracts.status, endDate: contracts.endDate })
+        .select({ status: contracts.status, endDate: contracts.endDate, planType: membershipPlans.planType })
         .from(contracts)
+        .leftJoin(membershipPlans, eq(contracts.planId, membershipPlans.id))
         .where(and(
           eq(contracts.memberId, data.memberId),
           eq(contracts.tenantId, tenantId),
@@ -427,9 +429,9 @@ async function processCheckIn(c: CheckInContext, body: CreateCheckInBody, qr?: C
       if (data.contractId && inactiveContracts.length === 0) {
         return c.json({ success: false, error: '合約不存在' }, 404);
       }
-      const paused = inactiveContracts.some(row => row.status === 'PAUSED' && row.endDate >= today);
+      const paused = inactiveContracts.some(row => row.status === 'PAUSED' && contractUsableOn(row, today));
       const expired = inactiveContracts.some(row => row.status === 'EXPIRED' ||
-        ((row.status === 'ACTIVE' || row.status === 'PAUSED') && row.endDate < today));
+        ((row.status === 'ACTIVE' || row.status === 'PAUSED') && !contractUsableOn(row, today)));
       return c.json({
         success: false,
         error: paused ? '會員合約已暫停' : expired ? '會員合約已過期' : '會員無有效合約',

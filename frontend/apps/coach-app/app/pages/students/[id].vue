@@ -344,7 +344,7 @@ const ptOptions = computed(() => ({
 }))
 watch(ptStart, start => { ptBranch.value = slots.value.find(slot => slot.startTime === start)?.branchId ?? '' })
 const ptContracts = computed(() => student.value?.contracts.filter(c => c.status === 'ACTIVE' && c.plan_type === 'COUNT_BASED' &&
-  c.start_date <= ptDate.value && ptDate.value <= c.end_date && (c.remaining_counts ?? 0) > 0))
+  c.start_date <= ptDate.value && (c.remaining_counts ?? 0) > 0))
 let slotRequest = 0
 async function loadSlots() {
   const revision = ++slotRequest

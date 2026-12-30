@@ -20,6 +20,7 @@ import { requireAuth, requireTenant, requireRole } from '../middleware/index.js'
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, contractsColumns, translateStatus } from '../services/export.js';
 import { checkRefund, hasUnmarkedLesson, logLateRefund, recalculateContractPayment, releaseDraftCoupon, toCents, UNMARKED_LESSON_ERROR } from '../services/contract-payment.js';
+import { pastRefundDeadline } from '../services/contract-deadline.js';
 import type { DbTransaction } from '../services/contract-payment.js';
 import { instalmentsOf, isTouched, receivableStates } from '../services/contract-receivables.js';
 import { fileService } from '../services/files.js';
@@ -722,8 +723,8 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
   }
 
   // Date-only strings parse as UTC midnight; stay in UTC so the server TZ can't shift days.
-  // The schema guarantees endDate > startDate, so daysAffected >= 1.
-  const daysAffected = Math.round(
+  // The schema guarantees endDate > startDate, so pausedDays >= 1.
+  const pausedDays = Math.round(
     (Date.parse(data.endDate) - Date.parse(data.startDate)) / (1000 * 60 * 60 * 24)
   );
 
@@ -740,6 +741,8 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
       .where(and(eq(contractLogs.contractId, id), eq(contractLogs.logType, 'RESUME')));
     if (resumed?.date && data.startDate < resumed.date) return { error: `暫停起始日不可早於上次恢復日 ${resumed.date}` };
 
+    // Resuming trims by what the log says was added, so 0 here also keeps an early resume from moving the deadline.
+    const daysAffected = await pastRefundDeadline(tx, id, data.startDate) ? 0 : pausedDays;
     const [updated] = await tx
       .update(contracts)
       .set({
@@ -967,6 +970,10 @@ app.post('/:id/extend', zValidator('json', extendContractSchema), async (c) => {
       return { ok: false, status: 400, error: '只有有效或暫停中的合約可以延期' } satisfies TxFailure;
     }
 
+    if (await pastRefundDeadline(tx, id, localToday())) {
+      return { ok: false, status: 400, error: '可退費期限已過，套票仍可上課，不需展延' } satisfies TxFailure;
+    }
+
     const newEndDate = addDays(contract.endDate, data.days);
 
     const [updated] = await tx
@@ -1071,7 +1078,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     if (!target) return { ok: false, status: 404, error: '合約不存在' } satisfies TxFailure;
     // PT attendance locks its session before the contract, so take every BOOKED one before anything locks the contract.
     await lockMemberPtBookings(tx, target.memberId);
-    const ptBooked = await tx.select({ id: ptSessions.id, started: sql<boolean>`(${ptSessions.sessionDate} + ${ptSessions.startTime}) at time zone 'Asia/Taipei' <= now()` })
+    const ptBooked = await tx.select({ id: ptSessions.id })
       .from(ptSessions).where(and(eq(ptSessions.contractId, id), eq(ptSessions.status, 'BOOKED')))
       .orderBy(ptSessions.id).for('no key update');
     await lockGroupBookingSessions(tx, { tenantId, memberId: target.memberId, contractId: id });
@@ -1101,13 +1108,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     // contract: transferring now would strand that check-in and hand its class to the recipient.
     // The roll-call window can run past midnight, so the date does not matter: a session stays SCHEDULED
     // until the closing job settles whatever is left once the window ends.
-    const [unsettled] = await tx.select({ id: bookings.id }).from(bookings)
-      .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
-      .where(and(eq(bookings.contractId, id), eq(bookings.bookingStatus, 'CONFIRMED'),
-        eq(classSessions.sessionStatus, 'SCHEDULED'),
-        sql`(${classSessions.sessionDate} + ${classSessions.startTime}) at time zone 'Asia/Taipei' <= now()`))
-      .limit(1);
-    if (unsettled || ptBooked.some(pt => pt.started)) {
+    if (await hasUnmarkedLesson(tx, id)) {
       return { ok: false, status: 409, error: '合約尚有已開課但未點名的預約，請先完成點名再轉讓' } satisfies TxFailure;
     }
     const [newPt] = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(eq(ptSessions.contractId, id),

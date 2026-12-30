@@ -107,6 +107,18 @@ describe('useCheckin', () => {
     })
   })
 
+  it('admits a class pack past its refund deadline, not a membership past its end', async () => {
+    const row = (id: string, planType: string, status = 'ACTIVE') => ({ id, contractNo: id, status, startDate: '2026-01-01', endDate: '2026-03-12',
+      remainingCounts: 3, plan: { id: 'p', name: '方案', planType } })
+    const eligibility = (...rows: unknown[]) => {
+      api.mockResolvedValue({ success: true, data: rows })
+      return useCheckin().getMemberContractEligibility(MEMBER_ID)
+    }
+    expect((await eligibility(row('month', 'TIME_BASED'), row('pack', 'COUNT_BASED'))).contract?.id).toBe('pack')
+    expect(await eligibility(row('month', 'TIME_BASED'))).toEqual({ contract: null, reason: 'expired' })
+    expect(await eligibility(row('pack', 'COUNT_BASED', 'PAUSED'))).toEqual({ contract: null, reason: 'paused' })
+  })
+
   describe('verifyQrCheckin', () => {
     const TOKEN = 'eyJ2IjoxfQ.c2ln'
 

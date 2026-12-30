@@ -406,15 +406,15 @@ describe('Check-ins API', () => {
       expect(await remainingCounts(contract.id)).toBeNull();
     });
 
-    it('rejects a member whose only contract is PAUSED or expired', async () => {
+    it('rejects a member whose only contract is a PAUSED pack or an expired membership', async () => {
       const paused = await memberWithContract({ status: 'PAUSED' });
-      const expired = await memberWithContract({ endOffsetDays: -1 });
+      const expired = await memberWithContract({ planId: TEST_PLAN_ID, remainingCounts: null, endOffsetDays: -1 });
 
       for (const [code, { member, contract }] of [['CONTRACT_PAUSED', paused], ['CONTRACT_EXPIRED', expired]] as const) {
         const response = await checkIn(member.id);
         expect(response.status).toBe(400);
         expect(await response.json()).toMatchObject({ code, data: { hasActiveContract: false } });
-        expect(await remainingCounts(contract.id)).toBe(10);
+        expect(await remainingCounts(contract.id)).toBe(contract.remainingCounts);
       }
     });
 

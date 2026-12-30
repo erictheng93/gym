@@ -598,6 +598,21 @@ describe('contracts/[contractId].vue', () => {
     expect(toast.success).toHaveBeenCalledWith(MESSAGES.SUCCESS.CONTRACT_RESUMED)
   })
 
+  it('offers no extension of a class pack past its refund deadline, and says a pause leaves the deadline', async () => {
+    loadAs({ planType: 'COUNT_BASED', endDate: dateFromToday(-1) })
+    const wrapper = await mountPage()
+    expect(headerButton(wrapper, PAGES.CONTRACTS.EXTEND_CONTRACT)).toBeUndefined()
+    await headerButton(wrapper, PAGES.CONTRACTS.PAUSE_CONTRACT)!.trigger('click')
+    expect(wrapper.text()).toContain('暫停不會順延')
+    await wrapper.find('[data-testid="pause-start"]').setValue(dateFromToday(-1))
+    expect(wrapper.text()).toContain(PAGES.CONTRACTS.PAUSE_HINT)
+  })
+
+  it('still extends a membership past its end date', async () => {
+    loadAs({ endDate: dateFromToday(-1) })
+    expect(headerButton(await mountPage(), PAGES.CONTRACTS.EXTEND_CONTRACT)).toBeDefined()
+  })
+
   describe('terminate', () => {
     async function openTerminate(wrapper: VueWrapper) {
       await headerButton(wrapper, PAGES.CONTRACTS.TERMINATE_CONTRACT)!.trigger('click')

@@ -4,7 +4,7 @@ import { bookings, classes, classSessions, contractLogs, contracts, db, members,
 import { runContractExpiryCheck } from '../src/cron/contract-expiry.js';
 import { localToday, addDays } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, authRequest, coachRequest, memberAuthRequest, getAuthToken, getCoachToken, TEST_BRANCH_ID,
-  TEST_COACH_EMPLOYEE_ID, TEST_COUNT_PLAN_ID, TEST_MEMBER_ID, TEST_TENANT_ID } from './helpers.js';
+  TEST_COACH_EMPLOYEE_ID, TEST_COUNT_PLAN_ID, TEST_MEMBER_ID, TEST_PLAN_ID, TEST_TENANT_ID } from './helpers.js';
 
 let token: string;
 let coachToken: string;
@@ -88,7 +88,7 @@ it('decision 133: a contract with an unmarked lesson in progress is cancelled on
 
 it('audit F5: expiry keeps a booking whose session has already started and cancels the next one', async () => {
   const yesterday = addDays(localToday(), -1);
-  const expiring = await contract({ endDate: yesterday, originalEndDate: yesterday });
+  const expiring = await contract({ planId: TEST_PLAN_ID, remainingCounts: null, endDate: yesterday, originalEndDate: yesterday });
   const running = await booking(expiring.id, -29, 30);
   const next = await booking(expiring.id, 60 * 24, 60 * 24 + 60);
   await runContractExpiryCheck();

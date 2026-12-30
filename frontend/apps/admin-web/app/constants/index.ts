@@ -576,6 +576,7 @@ export const PAGES = {
     RENEW_CONTRACT: '續約',
     PAUSE_HINT: '暫停立即生效，會員在恢復前無法入場；開始日不可晚於今天。暫停期間將自動延長合約結束日期',
     RESUME_HINT: '提前恢復時，到期日只順延實際暫停的天數',
+    PAUSE_HINT_LATE: '暫停立即生效，會員在恢復前無法入場；開始日不可晚於今天。可退費期限已過，暫停不會順延期限',
     PAUSE_START: '暫停開始日',
     PAUSE_END: '暫停結束日',
     PAUSE_REASON_PLACEHOLDER: '請輸入暫停原因...',

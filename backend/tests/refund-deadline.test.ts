@@ -3,7 +3,9 @@ import { and, desc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { closeOverduePtSessions } from '../src/cron/pt-attendance.js';
 import { auditLogs, bookings, classSessions, contractLogs, contracts, db, payments, ptSessions, users } from '../src/db/index.js';
+import { markPtAttendance } from '../src/services/personal-training.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
+import { whileUncommitted } from './blocked-by.js';
 import {
   cleanupCoachTestFixtures, createAuthClient, createCoachTestFixtures, getAuthToken, TEST_BOOKING_ID, TEST_BRANCH_ID as branchId, TEST_COACH_EMPLOYEE_ID as coachId,
   TEST_COACH_SESSION_ID, TEST_COUNT_PLAN_ID, TEST_MEMBER_ID as memberId, TEST_PLAN_ID, TEST_TENANT_ID as tenantId, TEST_USER_ID as userId,
@@ -126,6 +128,17 @@ it.each([['class pack', {}], ['membership', { planId: TEST_PLAN_ID, remainingCou
     expect((await refund(id, 9000)).status).toBe(201);
     expect(await one(id)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
   });
+
+it('waits for a roll call in progress and keeps the lesson it recorded', async () => {
+  const id = await pack({ endDate: addDays(today, 30) });
+  const lessonId = await lesson(id, yesterday, '09:00', '10:00');
+  const mark = (tx: Parameters<Parameters<typeof whileUncommitted>[0]>[0]) =>
+    markPtAttendance(tx, lessonId, { coachId, attended: true, now: new Date(`${yesterday}T10:00+08:00`) });
+  const response = await whileUncommitted(async tx => { expect(await mark(tx)).toMatchObject({ ok: true }); }, () => refund(id, 10000));
+  expect(response.status, await response.clone().text()).toBe(201);
+  expect(await one(id)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED', remainingCounts: 2 });
+  expect((await db.select().from(ptSessions).where(eq(ptSessions.id, lessonId)))[0]).toMatchObject({ status: 'COMPLETED', countDeducted: true });
+});
 
 it('lets a manager mark a lesson the system closed as taken before cancelling', async () => {
   const id = await pack({ endDate: addDays(today, 30) });

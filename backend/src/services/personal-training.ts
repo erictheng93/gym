@@ -7,6 +7,7 @@ import { branches, classSessions, coachAvailability, coachMemberAssignments, coa
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
 import { hasGroupOverlap, inSpendOrder, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { isCoachJobTitle } from './coach-jwt.js';
+import { reopenRefundedPack } from './contract-deadline.js';
 import type { DbTransaction } from './contract-payment.js';
 import { lessonValue } from './lesson-value.js';
 import { readSystemSettings } from './system-settings.js';
@@ -365,7 +366,7 @@ async function bookDate(tx: DbTransaction, input: Booking, ready: Prepared, sess
   const groupSize = existing?.groupSize ?? group?.size ?? 1;
   const sessions: Session[] = [];
   for (const memberId of memberIds) {
-    const plans = candidates.filter(c => c.memberId === memberId && c.startDate <= sessionDate && c.endDate >= sessionDate);
+    const plans = candidates.filter(c => c.memberId === memberId && c.startDate <= sessionDate);
     if (!plans.length) throw new SeatUnavailable(failure(400, 'NO_VALID_CONTRACT', '沒有適用於該日的有效計次合約'), memberId);
     let contractId: string | undefined;
     for (const candidate of inSpendOrder(plans, groupSize)) {
@@ -588,16 +589,17 @@ export async function recordAttendance(tx: DbTransaction, session: Session, atte
   const owner = and(eq(contracts.id, session.contractId), eq(contracts.memberId, session.memberId), eq(contracts.tenantId, session.tenantId));
   if (session.countDeducted !== charge) {
     // A lesson actually taken is charged even if the contract was paused or ended after booking; a no-show charge needs a contract
-    // covering the lesson date that is still ACTIVE or expired after the lesson (decision 54, as group attendance).
+    // started by the lesson date that is still ACTIVE or expired after the lesson (decision 54, as group attendance).
     const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status,
-      start: contracts.startDate, end: contracts.endDate }).from(contracts).where(owner).for('no key update', { of: contracts });
+      start: contracts.startDate }).from(contracts).where(owner).for('no key update', { of: contracts });
     if (!contract || contract.remaining === null || contract.status === 'TRANSFERRED' || (charge && ((!attended
       && ((contract.status !== 'ACTIVE' && !(contract.status === 'EXPIRED' && session.sessionDate < localToday(now)))
-        || contract.start > session.sessionDate || contract.end < session.sessionDate))
+        || contract.start > session.sessionDate))
       || contract.remaining <= await reservedClassCounts(tx, session.contractId, undefined, session.id)))) {
       return failure(400, 'CHARGE_UNAVAILABLE', charge ? '合約已失效或剩餘堂數不足' : '原合約無法退堂');
     }
     await tx.update(contracts).set({ remainingCounts: contract.remaining + (charge ? -1 : 1), updatedAt: now }).where(owner);
+    if (!charge) await reopenRefundedPack(tx, session.contractId);
     const logReason = charge ? (attended ? '教練課點名' : '教練課未到扣堂') : '教練課點名更正';
     await tx.insert(contractLogs).values({ contractId: session.contractId, tenantId: session.tenantId, branchId: session.branchId,
       startDate: session.sessionDate, endDate: session.sessionDate, daysAffected: 1, logType: charge ? 'CLASS_USED' : 'CLASS_REFUND',

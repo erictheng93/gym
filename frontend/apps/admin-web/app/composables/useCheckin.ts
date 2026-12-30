@@ -123,13 +123,16 @@ const getTodayRange = () => {
 
 const isExhausted = (c: ApiMemberContract) => c.plan?.planType === 'COUNT_BASED' && (c.remainingCounts ?? 0) <= 0
 
+/** A class pack's end date only limits refunds, so it never ends by date. */
+const inDate = (c: ApiMemberContract, today: string) => c.plan?.planType === 'COUNT_BASED' || c.endDate >= today
+
 /**
  * Picks the contract POST /api/check-ins would use: ACTIVE, in date, usable ones first, then latest end date.
  * A COUNT_BASED one with no sessions left is still returned (flagged) when nothing else exists, so the desk can say why.
  */
 export const pickActiveContract = (rows: ApiMemberContract[], today = localDate()): ActiveContract | null => {
   const candidate = rows
-    .filter(c => c.status === 'ACTIVE' && c.startDate <= today && c.endDate >= today)
+    .filter(c => c.status === 'ACTIVE' && c.startDate <= today && inDate(c, today))
     .sort((a, b) => Number(isExhausted(a)) - Number(isExhausted(b)) || b.endDate.localeCompare(a.endDate))[0]
   if (!candidate) return null
   return {
@@ -295,9 +298,9 @@ export const useCheckin = () => {
         const today = localDate()
         const contract = pickActiveContract(rows, today)
         if (contract) return { contract, reason: null } as const
-        const paused = rows.some(row => row.status === 'PAUSED' && row.endDate >= today)
+        const paused = rows.some(row => row.status === 'PAUSED' && inDate(row, today))
         const expired = rows.some(row => row.status === 'EXPIRED' ||
-          (['ACTIVE', 'PAUSED'].includes(row.status) && row.endDate < today))
+          (['ACTIVE', 'PAUSED'].includes(row.status) && !inDate(row, today)))
         return { contract, reason: paused ? 'paused' : expired ? 'expired' : null } as const
       } catch (error) {
         handleError(error, {

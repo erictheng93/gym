@@ -91,6 +91,7 @@ describe('useMemberContracts', () => {
     expect(bookable({})).toBe(true)
     expect(bookable({ endDate: '2026-01-15' })).toBe(true)
     expect(bookable({ endDate: '2026-01-14' })).toBe(false)
+    expect(bookable({ planType: 'COUNT_BASED', availableCounts: 1, endDate: '2026-01-01' })).toBe(true) // only its refund ends then
     expect(bookable({ startDate: '2026-01-11' })).toBe(false)
     expect(bookable({ status: 'PAUSED' })).toBe(false)
     expect(bookable({ includesGroupClasses: false })).toBe(false)

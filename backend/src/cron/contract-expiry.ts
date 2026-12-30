@@ -1,12 +1,13 @@
 import { db, contracts, contractLogs } from '../db/index.js';
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { localToday } from '../utils/report-dates.js';
 import { prepareContractBookings, cancelContractBookings } from '../services/booking.js';
+import { lapsed } from '../services/contract-deadline.js';
 import { lockMemberBookings } from '../services/booking-reservations.js';
 import { expireMemberIfNoContract } from '../services/member-status.js';
 
 export async function runContractExpiryCheck() {
-  const due = and(eq(contracts.status, 'ACTIVE'), lt(contracts.endDate, localToday()));
+  const due = and(eq(contracts.status, 'ACTIVE'), lapsed(localToday()));
   const owners = await db.selectDistinct({ memberId: contracts.memberId }).from(contracts).where(due);
   for (const { memberId } of owners) {
     try {
