@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2029-12-31T10:00:00+08:00'))
   for (const [key, fn] of Object.entries({ computed, onMounted, onBeforeUnmount, ref, watch, nextTick })) vi.stubGlobal(key, fn)
   vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('onBeforeRouteLeave', vi.fn())
   vi.stubGlobal('useRoute', () => ({ query: { date, pt: second.id } }))
   vi.stubGlobal('useRouter', () => ({}))
   vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: '' } }))
@@ -215,4 +216,16 @@ it('asks for a reason before correcting a roll call and keeps it when saving fai
   expect(attendanceCalls().at(-1)).toEqual(['/api/coach/pt/sessions/s1/attendance',
     expect.objectContaining({ body: { attended: false, reason: '點錯人' } })])
   expect(page.find('form.correction').exists()).toBe(false)
+})
+
+it('offers a lesson record per attended student once the lesson has started', async () => {
+  rows = [{ ...first, status: 'COMPLETED' }, { ...second, status: 'NO_SHOW' }]
+  expect((await calendar()).text()).not.toContain('執課紀錄')
+  vi.setSystemTime(new Date(date + 'T09:30:00+08:00'))
+  const page = await calendar()
+  const buttons = page.findAll('button').filter(b => b.text() === '執課紀錄')
+  expect(buttons).toHaveLength(1)
+  await buttons[0]!.trigger('click')
+  await flushPromises()
+  expect(fetch).toHaveBeenLastCalledWith('/api/coach/pt/sessions/s1/record', expect.anything())
 })

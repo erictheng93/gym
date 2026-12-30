@@ -415,6 +415,7 @@ onMounted(async () => {
 .sheet-overlay { position: fixed; inset: 0; z-index: 210; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-end; }
 .sheet { width: 100%; max-height: 85vh; overflow-y: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .sheet-title { font-size: var(--fs-title-2); font-weight: 700; margin-bottom: 16px; }
+.field + .field { margin-top: 16px; }
 .sheet-actions { display: flex; gap: 10px; margin-top: 20px; }
 .sheet-actions .btn { flex: 1; }
 .sheet-enter-active, .sheet-leave-active { transition: opacity var(--duration-normal) var(--ease-out); }

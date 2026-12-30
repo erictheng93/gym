@@ -142,10 +142,11 @@ small { margin-inline-start: 8px; }
 .table-scroll { overflow-x: auto; }
 .amount { font-weight: 600; }
 
-@media (max-width: 768px) {
+/* Eight columns: on a tablet the amount, the point of the page, would sit off screen. */
+@media (max-width: 1200px) {
   .table, .table tbody { display: block; }
   .table thead { display: none; }
-  .table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; padding: 16px 20px; border-top: 1px solid var(--color-divider); }
+  .table tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px 8px; padding: 16px 20px; border-top: 1px solid var(--color-divider); }
   .table td { height: auto; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; text-align: start; }
   .table td:first-child { grid-column: 1 / -1; font-weight: 600; }
   .table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--fs-caption); font-weight: 400; color: var(--color-text-secondary); }

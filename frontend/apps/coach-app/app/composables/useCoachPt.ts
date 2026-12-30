@@ -6,6 +6,11 @@ export type CoachPtSession = {
   groupId: string | null; groupSize: number; groupCount: number
   attendanceMethod: 'QR' | 'MANUAL' | null
 }
+/** A field left out of a save keeps its value; an empty string clears it. */
+export type LessonRecord = {
+  warmup: string | null; main: Record<string, unknown> | null; cooldown: string | null
+  member_condition: string | null; coach_notes: string | null; next_plan: string | null
+}
 type PtBooking = {
   memberId: string; startTime: string; branchId?: string; contractId?: string
   groupSize?: number; partnerIds?: string[]
@@ -34,6 +39,8 @@ export function useCoachPt() {
       request<RecurringPtResult>('/sessions/recurring', { method: 'POST', body: { ...body, preview } }),
     attendance: (id: string, attended: boolean, reason?: string) =>
       request('/sessions/' + id + '/attendance', { method: 'POST', body: { attended, reason } }),
+    record: (id: string) => request<LessonRecord | null>('/sessions/' + id + '/record'),
+    saveRecord: (id: string, body: Partial<LessonRecord>) => request<LessonRecord>('/sessions/' + id + '/record', { method: 'PUT', body }),
     cancel: (id: string, reason: string, options?: { following?: boolean; preview?: boolean; wholeGroup?: boolean }) =>
       request<{ dates: string[]; affected: number }>('/sessions/' + id + '/cancel', {
         method: 'POST',

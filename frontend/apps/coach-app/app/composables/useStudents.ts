@@ -52,6 +52,7 @@ interface StudentDetailResponse {
     }>
     class_history: Array<{
       id: string
+      type: 'GROUP' | 'PT'
       scheduled_at: string
       status: string
       duration_minutes: number

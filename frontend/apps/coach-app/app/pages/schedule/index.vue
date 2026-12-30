@@ -112,6 +112,7 @@
                     <button v-if="seat.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="rollCall(seat, true)">{{ seat.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
                     <button v-if="seat.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="rollCall(seat, false)">{{ seat.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
                   </template>
+                  <button v-if="seat.status !== 'NO_SHOW' && started(seat)" class="btn btn-secondary" @click="recordSeat = seat">執課紀錄</button>
                   <button v-if="seat.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="openCancelModal(seat)">取消預約</button>
                 </div>
               </div>
@@ -121,6 +122,8 @@
         </div>
       </div>
     </template>
+
+    <LessonRecord :session="recordSeat" @close="recordSeat = null" />
 
     <AppModal
       :model-value="!!addTarget"
@@ -265,6 +268,7 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import LessonRecord from '~/components/LessonRecord.vue'
 import PtPartners from '~/components/PtPartners.vue'
 import { ptLessons, type PtLesson } from '~/utils/ptLessons'
 import AppModal from '@ui/components/feedback/AppModal.vue'
@@ -466,6 +470,7 @@ function started(session: CoachPtSession) {
   return Date.parse(`${session.sessionDate}T${session.startTime.slice(0, 5)}+08:00`) <= Date.now()
 }
 
+const recordSeat = ref<CoachPtSession | null>(null)
 const addTarget = ref<PtLesson | null>(null)
 const addIds = ref<string[]>([])
 
