@@ -3,7 +3,8 @@ import { getTableName, is, Table } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, expect, it } from 'vitest';
 import { encryptField } from '../src/services/personal-data.js';
-import { connectionString } from '../src/db/index.js';
+import { cleanupTestFixtures, createTestFixtures, legacyContractRow, TEST_BRANCH_ID, TEST_MEMBER_ID, TEST_TENANT_ID } from './helpers.js';
+import { connectionString, db, legacyContractDocuments } from '../src/db/index.js';
 import * as schema from '../src/db/schema.js';
 import { AUDITED_TABLES, UNAUDITED_TABLES } from '../src/db/audit-tables.js';
 
@@ -262,5 +263,18 @@ it('keeps deleted members restorable when their sensitive field was empty', asyn
   for (const row of rows) {
     expect(row.metadata.redacted ?? []).toEqual([]);
     expect({ ...row.old_values, ...row.new_values }).not.toHaveProperty('id_number');
+  }
+});
+
+it('scopes legacy documents through the member without recording their title, content or ink', async () => {
+  await createTestFixtures();
+  try {
+    const doc = legacyContractRow();
+    await db.insert(legacyContractDocuments).values(doc);
+    const [entry] = await sql`select * from audit_logs where resource_id = ${doc.id} and action = 'create'`;
+    expect(entry).toMatchObject({ tenant_id: TEST_TENANT_ID, branch_id: TEST_BRANCH_ID, new_values: { member_id: TEST_MEMBER_ID } });
+    for (const key of ['content', 'signature', 'title']) expect(entry!.new_values).not.toHaveProperty(key);
+  } finally {
+    await cleanupTestFixtures();
   }
 });

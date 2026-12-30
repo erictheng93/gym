@@ -40,7 +40,7 @@ vi.stubGlobal('useEmployees', () => ({ fetchAllEmployees: mockFetchAllEmployees 
 const assignment = { id: 'as-1', coachId: COACH_A, coachName: '林教練', role: 'PRIMARY', assignedAt: '2026-12-01T02:00:00Z' }
 
 async function mountPage() {
-  const wrapper = mount(MemberDetailPage, { global: { components: { FormField, FormSelect }, stubs: { NuxtLink: { template: '<a><slot /></a>' }, Teleport: true } } })
+  const wrapper = mount(MemberDetailPage, { global: { components: { FormField, FormSelect }, stubs: { LegacyContracts: { name: 'LegacyContracts', props: ['memberId', 'contracts'], template: '<section />' }, NuxtLink: { template: '<a><slot /></a>' }, Teleport: true } } })
   await flushPromises()
   return wrapper
 }
@@ -77,7 +77,9 @@ describe('members/[memberId]/index.vue', () => {
         signDate: null, remainingCounts: null, soldCounts: null, salesPerson: null },
       { id: 'c3', status: 'EXPIRED', plan: { name: '教練課', planType: 'COUNT_BASED' }, remainingCounts: 0, soldCounts: null }
     ]
-    const cards = (await mountPage()).findAll('.ccard')
+    const page = await mountPage()
+    expect(page.getComponent({ name: 'LegacyContracts' }).props()).toMatchObject({ memberId: MEMBER_ID, contracts: contracts.value })
+    const cards = page.findAll('.ccard')
     expect(cards).toHaveLength(3)
     expect(cards[0]!.text()).toContain('簽約日 2026年12月3日')
     expect(cards[0]!.text()).toContain('剩 4／共 10 堂')

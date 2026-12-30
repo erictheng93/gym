@@ -20,6 +20,11 @@ it('names every audited table and each of its columns', () => {
   }
 })
 
+it('shows a link reason starting with a timestamp verbatim', () => {
+  const reason = '2026-12-30T10:30 核對紙本'
+  expect(auditValue('legacy_contract_documents', 'link_reason', reason)).toBe(reason)
+})
+
 it.each([
   ['contract_templates', 'plan_type', 'TIME_BASED', '期限制'], ['contract_templates', 'plan_type', 'COUNT_BASED', '計次制'],
   ['members', 'status', 'SUSPENDED', '停權'], ['contracts', 'status', 'PAUSED', '暫停'], ['payments', 'type', 'INCOME', '收款'],

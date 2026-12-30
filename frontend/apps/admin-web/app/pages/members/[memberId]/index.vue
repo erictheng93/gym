@@ -364,6 +364,7 @@ const handleDelete = async () => {
           </div>
         </NuxtLink>
       </div>
+      <LegacyContracts :key="member.id" :member-id="member.id" :contracts="memberContracts" />
     </template>
 
     <!-- Delete Modal -->

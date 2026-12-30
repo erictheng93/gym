@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { classRecords, coachNotes, db, files, members } from '../src/db/index.js';
+import { classRecords, coachNotes, db, files, legacyContractDocuments, members } from '../src/db/index.js';
 import { assertPersonalDataKey, decryptField, encryptField } from '../src/services/personal-data.js';
 import {
-  cleanupCoachTestFixtures, createCoachTestFixtures, TEST_BOOKING_ID, TEST_BRANCH_ID,
+  cleanupCoachTestFixtures, createCoachTestFixtures, legacyContractRow, TEST_CONTRACT_ID, TEST_BOOKING_ID, TEST_BRANCH_ID,
   TEST_COACH_EMPLOYEE_ID, TEST_MEMBER_ID, TEST_TENANT_ID,
 } from './helpers.js';
 
@@ -17,6 +17,7 @@ afterAll(cleanupCoachTestFixtures);
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.resetModules();
+  await db.delete(legacyContractDocuments).where(eq(legacyContractDocuments.tenantId, TEST_TENANT_ID));
   await db.delete(coachNotes).where(eq(coachNotes.memberId, TEST_MEMBER_ID));
   await db.delete(classRecords).where(eq(classRecords.bookingId, TEST_BOOKING_ID));
   await db.delete(files).where(eq(files.tenantId, TEST_TENANT_ID));
@@ -161,4 +162,25 @@ it('refuses to listen in production when existing IDs use a different key', asyn
   } finally {
     vi.doUnmock('@hono/node-server');
   }
+});
+
+it.each(['content', 'signature'] as const)('rejects plaintext legacy %s', async column => {
+  await expect(db.insert(legacyContractDocuments).values({ ...legacyContractRow(), [column]: 'plaintext' }))
+    .rejects.toMatchObject({ cause: { constraint_name: 'legacy_contract_documents_encrypted' } });
+});
+
+it('rejects a legacy document linked without a reason', async () => {
+  await expect(db.insert(legacyContractDocuments).values({ ...legacyContractRow(), contractId: TEST_CONTRACT_ID }))
+    .rejects.toMatchObject({ cause: { constraint_name: 'legacy_contract_documents_link_reason' } });
+});
+
+it.each(['content', 'signature'] as const)('checks the legacy %s encryption key at startup', async column => {
+  const doc = legacyContractRow();
+  vi.stubEnv('PERSONAL_DATA_KEY', randomBytes(32).toString('hex'));
+  vi.resetModules();
+  const other = await load();
+  const field = 'legacy_contract_documents.' + column;
+  doc[column] = other.encryptField(field + ':' + doc.id, '測試');
+  await db.insert(legacyContractDocuments).values(doc);
+  await expect(assertPersonalDataKey()).rejects.toThrow(field);
 });

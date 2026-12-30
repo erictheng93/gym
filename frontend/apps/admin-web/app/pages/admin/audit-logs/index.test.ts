@@ -21,6 +21,22 @@ async function page() {
   await flushPromises()
   return w
 }
+it('filters and identifies historical contract reads without offering a revert', async () => {
+  const type = 'legacy_contract_documents'
+  const operation = { ...row, counts: [{ type, action: 'read', count: 1 }] }
+  fetcher.mockReset().mockResolvedValueOnce({ data: [operation] }).mockResolvedValueOnce({
+    operation, changes: [{ ...change, resourceType: type, resourceId: 'document-id', action: 'read', oldValues: null, newValues: null }],
+    revert: { revertible: false, reason: '查核用', conflicts: [] }
+  })
+  const w = await page()
+  expect(w.get('option[value=read]').text()).toBe('查閱')
+  await w.get('.what button').trigger('click')
+  await flushPromises()
+  const dialog = w.get('[role=dialog]')
+  for (const label of ['查閱歷史合約', row.subject, '文件編號：document-id']) expect(dialog.text()).toContain(label)
+  expect(dialog.text()).not.toContain('還原此操作')
+})
+
 it('pages, previews the inverse, preserves conflicts and marks the successful operation', async () => {
   const w = await page()
   const button = (label: string) => w.findAll('button').find(b=>b.text().includes(label))!

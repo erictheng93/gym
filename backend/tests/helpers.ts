@@ -1,6 +1,7 @@
-import { db, users, employees, branches, tenants, members, contracts, contractTemplates, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
+import { db, users, employees, branches, tenants, members, contracts, legacyContractDocuments, contractTemplates, membershipPlans, sessions, jobTitles, checkIns, classes, classSessions, bookings, classReviews, notifications, contractLogs, coachMemberAssignments, teachingMaterials, lessonPlans, coachNotes } from '../src/db/index.js';
 import { hash } from '@node-rs/argon2';
-import { eq, and, or, isNull } from 'drizzle-orm';
+import { makeLegacyContractRow } from './legacy-contract-row.js';
+import { eq, and, or, isNull, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
 import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { generateCoachTokens } from '../src/services/coach-jwt.js';
@@ -323,6 +324,7 @@ export async function createTestFixtures() {
  * Clean up test fixtures
  */
 export async function cleanupTestFixtures() {
+  await db.delete(legacyContractDocuments).where(inArray(legacyContractDocuments.tenantId, [TEST_TENANT_ID, TEST_TENANT_B_ID]));
   // First unlink all employees from users to avoid FK constraint issues
   await db.update(employees).set({ userId: null }).where(eq(employees.branchId, TEST_BRANCH_ID));
 
@@ -447,6 +449,10 @@ export function createAuthClient(token: string) {
     }),
     delete: (path: string) => authRequest(path, { method: 'DELETE', token }),
   };
+}
+
+export function legacyContractRow(overrides: Partial<typeof legacyContractDocuments.$inferInsert> = {}) {
+  return makeLegacyContractRow({ tenantId: TEST_TENANT_ID, memberId: TEST_MEMBER_ID, ...overrides });
 }
 
 export const SIGNATURE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
