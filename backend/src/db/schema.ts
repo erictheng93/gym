@@ -282,6 +282,7 @@ export const contracts = pgTable('contracts', {
   startDate: date('start_date').notNull(),
   originalEndDate: date('original_end_date').notNull(),
   endDate: date('end_date').notNull(),
+  soldCounts: integer('sold_counts'),
   remainingCounts: integer('remaining_counts'),
   totalAmount: decimal('total_amount', { precision: 12, scale: 2 }).notNull(),
   paidAmount: decimal('paid_amount', { precision: 12, scale: 2 }).notNull().default('0'),
@@ -297,6 +298,7 @@ export const contracts = pgTable('contracts', {
   updatedAt: timestamp('updated_at', { withTimezone: true }),
   tenantId: uuid('tenant_id').notNull(),
 }, (table) => [
+  check('contracts_sold_counts_valid', sql`${table.soldCounts} >= 0 AND ${table.remainingCounts} <= ${table.soldCounts}`),
   index('idx_contracts_contractno_trgm').using('gin', table.contractNo.op('gin_trgm_ops')),
   index('idx_contracts_status_end').on(table.status, table.endDate),
   index('idx_contracts_member_status_end').on(table.memberId, table.status, table.endDate),

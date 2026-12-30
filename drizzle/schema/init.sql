@@ -315,6 +315,7 @@ CREATE TABLE "contracts" (
 	"start_date" date NOT NULL,
 	"original_end_date" date NOT NULL,
 	"end_date" date NOT NULL,
+	"sold_counts" integer,
 	"remaining_counts" integer,
 	"total_amount" numeric(12, 2) NOT NULL,
 	"paid_amount" numeric(12, 2) DEFAULT '0' NOT NULL,
@@ -328,7 +329,8 @@ CREATE TABLE "contracts" (
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid NOT NULL,
-	CONSTRAINT "contracts_contract_no_unique" UNIQUE("contract_no")
+	CONSTRAINT "contracts_contract_no_unique" UNIQUE("contract_no"),
+	CONSTRAINT "contracts_sold_counts_valid" CHECK ("contracts"."sold_counts" >= 0 AND "contracts"."remaining_counts" <= "contracts"."sold_counts")
 );
 
 CREATE TABLE "coupon_usages" (

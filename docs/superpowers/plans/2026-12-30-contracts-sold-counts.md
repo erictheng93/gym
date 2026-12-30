@@ -113,7 +113,7 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 - **線上付款自動啟用**（`payment-webhooks.ts` 收足款項時由 `DRAFT` 改 `ACTIVE`）加上同樣條件：**款項照常入帳，只是不啟用**，由櫃檯處理。webhook 仍須回成功，否則金流會重送。現有的「activated」日誌只在真的啟用時才印。
 - **到期提醒**：`runTenantReminders` 的 `due` 加上 `c.start_date <` 臺北今天，避免購買當天就收到「7 天後到期」。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -133,11 +133,11 @@ function computeContractTerm(plan: PlanTerm, startDate: string, requestedEndDate
 | 今天起始、7 天後到期的合約跑提醒 | 0 則通知 |
 | 昨天起始、7 天後到期的合約跑提醒 | 會員收到 1 則 |
 
-- [ ] **步驟 2：確認失敗** — `bunx vitest run tests/contracts.test.ts tests/contracts-transfer-renew-signature-real-db.test.ts tests/payment-webhook-routes.test.ts tests/cron-real-db.test.ts`
-- [ ] **步驟 3：實作**，重新產生 `init.sql` 並重建測試資料庫
-- [ ] **步驟 4：驗證** — 上述測試、`bun run test --run`、lint、兩個 typecheck；在空白資料庫跑一次 `bun run db:seed`
-- [ ] **步驟 5：提交** — `feat(contracts): record sold lessons and derive the end date from the plan`
-- [ ] **步驟 6：推送分支，交第一次稽核**，先不要做任務 3
+- [x] **步驟 2：確認失敗** — `bunx vitest run tests/contracts.test.ts tests/contracts-transfer-renew-signature-real-db.test.ts tests/payment-webhook-routes.test.ts tests/cron-real-db.test.ts`
+- [x] **步驟 3：實作**，重新產生 `init.sql` 並重建測試資料庫
+- [x] **步驟 4：驗證** — 上述測試、`bun run test --run`、lint、兩個 typecheck；在空白資料庫跑一次 `bun run db:seed`
+- [x] **步驟 5：提交** — `feat(contracts): record sold lessons and derive the end date from the plan`
+- [x] **步驟 6：推送分支，交第一次稽核**，先不要做任務 3
 
 ---
 

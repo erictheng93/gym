@@ -73,6 +73,7 @@ const MEMBER_CONTRACT_SELECT = {
   startDate: contracts.startDate,
   originalEndDate: contracts.originalEndDate,
   endDate: contracts.endDate,
+  soldCounts: contracts.soldCounts,
   remainingCounts: contracts.remainingCounts,
   totalAmount: contracts.totalAmount,
   paidAmount: contracts.paidAmount,

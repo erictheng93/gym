@@ -1,7 +1,8 @@
 import { runAsSystem } from '../services/audit-context.js';
 import { Hono } from 'hono';
 import { db, payments, contracts } from '../db/index.js';
-import { eq, and, sum } from 'drizzle-orm';
+import { eq, and, gte, sum } from 'drizzle-orm';
+import { localToday } from '../utils/report-dates.js';
 import { activateMemberForContract } from '../services/member-status.js';
 import {
   isGatewayEnabled,
@@ -384,11 +385,13 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
               eq(contracts.id, payment.contractId),
               eq(contracts.tenantId, payment.tenantId),
               eq(contracts.status, 'DRAFT'),
+              gte(contracts.endDate, localToday()),
             ))
             .returning({ memberId: contracts.memberId });
-          if (activated) await activateMemberForContract(tx, activated.memberId);
-
-          console.log(`[Payment Success] Contract ${payment.contractId} activated`);
+          if (activated) {
+            await activateMemberForContract(tx, activated.memberId);
+            console.log(`[Payment Success] Contract ${payment.contractId} activated`);
+          }
         } else {
           console.warn(
             `[Payment Success] Contract ${payment.contractId} not activated: ` +

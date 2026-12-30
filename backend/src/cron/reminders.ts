@@ -51,7 +51,9 @@ async function runTenantReminders(tenantId: string, settings: Settings) {
       SELECT c.*, m.full_name, m.notification_preferences, coalesce(c.sales_person_id, m.sales_person_id) AS salesperson,
         (c.end_date - (now() AT TIME ZONE 'Asia/Taipei')::date) AS days
       FROM contracts c JOIN members m ON m.id = c.member_id AND m.tenant_id = c.tenant_id
-      WHERE c.tenant_id = ${tenantId} AND c.status = 'ACTIVE' AND (c.end_date - (now() AT TIME ZONE 'Asia/Taipei')::date) IN ${expirySteps}
+      WHERE c.tenant_id = ${tenantId} AND c.status = 'ACTIVE'
+        AND c.start_date < (now() AT TIME ZONE 'Asia/Taipei')::date
+        AND (c.end_date - (now() AT TIME ZONE 'Asia/Taipei')::date) IN ${expirySteps}
     ), targets AS (
       SELECT d.*, d.member_id AS target_member, null::uuid AS target_employee FROM due d
       WHERE (d.notification_preferences #>> '{types,contract_expiry}') IS DISTINCT FROM 'false'

@@ -1,3 +1,4 @@
+import { localToday } from '../src/utils/report-dates.js';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 // =============================================================================
@@ -103,6 +104,7 @@ vi.mock('../src/db/index.js', () => ({
   contracts: {
     id: 'contracts.id',
     status: 'contracts.status',
+    endDate: 'contracts.endDate',
     totalAmount: 'contracts.totalAmount',
     paidAmount: 'contracts.paidAmount',
     paymentStatus: 'contracts.paymentStatus',
@@ -116,6 +118,7 @@ vi.mock('../src/db/index.js', () => ({
 // =============================================================================
 
 vi.mock('drizzle-orm', () => ({
+  gte: vi.fn((a: unknown, b: unknown) => ({ _op: 'gte', a, b })),
   eq: vi.fn((a: unknown, b: unknown) => ({ _op: 'eq', a, b })),
   and: vi.fn((...args: unknown[]) => ({ _op: 'and', args })),
   sum: vi.fn((col: unknown) => ({ _op: 'sum', col })),
@@ -1011,6 +1014,7 @@ describe('Payment Webhook Routes', () => {
         { _op: 'eq', a: 'contracts.id', b: 'contract-1' },
         { _op: 'eq', a: 'contracts.tenantId', b: 'tenant-1' },
         { _op: 'eq', a: 'contracts.status', b: 'DRAFT' },
+        { _op: 'gte', a: 'contracts.endDate', b: localToday() },
       ]));
     });
 

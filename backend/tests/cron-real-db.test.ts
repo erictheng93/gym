@@ -41,6 +41,13 @@ describe('cron jobs against the real database', () => {
     const [contract] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
     const send = vi.spyOn(emailService, 'sendContractExpiry').mockResolvedValue(true);
     try {
+      const today = localToday();
+      await db.update(contracts).set({ startDate: today, endDate: addDays(today, 7) }).where(eq(contracts.id, contract.id));
+      await runMemberReminders();
+      expect(await db.select().from(notifications).where(eq(notifications.referenceId, contract.id))).toHaveLength(0);
+      expect(send).not.toHaveBeenCalled();
+
+      await db.update(contracts).set({ startDate: addDays(today, -1) }).where(eq(contracts.id, contract.id));
       for (const days of [30, 14, 8, 6, 7, 3, 1]) {
         const endDate = addDays(localToday(), days);
         const shouldNotify = [30, 14, 7].includes(days);
@@ -73,7 +80,7 @@ describe('cron jobs against the real database', () => {
       await db.update(contracts).set({ salesPersonId: contract.salesPersonId }).where(eq(contracts.id, contract.id));
       send.mockRestore();
       await db.delete(notifications).where(eq(notifications.referenceId, contract.id));
-      await db.update(contracts).set({ status: contract.status, endDate: contract.endDate }).where(eq(contracts.id, contract.id));
+      await db.update(contracts).set({ status: contract.status, startDate: contract.startDate, endDate: contract.endDate }).where(eq(contracts.id, contract.id));
     }
   });
 
@@ -127,7 +134,7 @@ describe('cron jobs against the real database', () => {
     const expiryMail = vi.spyOn(emailService, 'sendContractExpiry').mockResolvedValue(true);
     try {
       await db.update(tenants).set({ settings: { system: { notificationSettings: { contractExpiryDays: [9], classReminderHours: [4], emailEnabled: false } } } }).where(eq(tenants.id, tenant.id));
-      await db.update(contracts).set({ status: 'ACTIVE', endDate: addDays(localToday(), 9) }).where(eq(contracts.id, contract.id));
+      await db.update(contracts).set({ status: 'ACTIVE', startDate: addDays(localToday(), -1), endDate: addDays(localToday(), 9) }).where(eq(contracts.id, contract.id));
       await runMemberReminders();
       for (const [referenceId, type] of [[contract.id, 'expiring_9d'], [booking.id, 'booking_reminder_4h']]) {
         expect(await db.select().from(notifications).where(and(eq(notifications.referenceId, referenceId), eq(notifications.targetMemberId, TEST_MEMBER_ID))))
@@ -139,7 +146,7 @@ describe('cron jobs against the real database', () => {
       mail.mockRestore();
       expiryMail.mockRestore();
       await db.update(tenants).set({ settings: tenant.settings }).where(eq(tenants.id, tenant.id));
-      await db.update(contracts).set({ status: contract.status, endDate: contract.endDate }).where(eq(contracts.id, contract.id));
+      await db.update(contracts).set({ status: contract.status, startDate: contract.startDate, endDate: contract.endDate }).where(eq(contracts.id, contract.id));
       for (const id of [contract.id, booking.id]) await db.delete(notifications).where(eq(notifications.referenceId, id));
       await db.delete(bookings).where(eq(bookings.id, booking.id));
       await db.delete(classSessions).where(eq(classSessions.id, session.id));

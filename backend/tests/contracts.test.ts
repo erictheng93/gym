@@ -705,6 +705,22 @@ describe('Contracts API', () => {
   });
 
   describe('TIME_BASED endDate auto-calculation', () => {
+    it('keeps the requested date for a legacy time plan without a duration', async () => {
+      const plan = eq(membershipPlans.id, TEST_PLAN_ID);
+      await db.update(membershipPlans).set({ durationMonths: null }).where(plan);
+      try {
+        const startDate = localToday();
+        const endDate = addDays(startDate, 90);
+        const res = await authRequest('/api/contracts', { method: 'POST', token: authToken,
+          body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_PLAN_ID, branchId: TEST_BRANCH_ID,
+            startDate, endDate, totalAmount: 1000 }) });
+        expect(res.status).toBe(201);
+        expect((await res.json()).data).toMatchObject({ endDate, soldCounts: null, remainingCounts: null });
+      } finally {
+        await db.update(membershipPlans).set({ durationMonths: 1 }).where(plan);
+      }
+    });
+
     it('should auto-calculate endDate from plan durationMonths', async () => {
       const today = new Date();
       const todayStr = localToday(today);
@@ -726,35 +742,76 @@ describe('Contracts API', () => {
 
       const data = await response.json();
       expect(data.success).toBe(true);
+      expect(data.data.soldCounts).toBeNull();
       expect(data.data.endDate).toBe(addMonths(todayStr, 1));
       expect(data.data.originalEndDate).toBe(data.data.endDate);
     });
   });
 
   describe('COUNT_BASED contract creation', () => {
-    it('should set remainingCounts from plan classCounts', async () => {
-      const today = new Date();
-      const todayStr = localToday(today);
-
-      const response = await authRequest('/api/contracts', {
-        method: 'POST',
-        token: authToken,
-        body: JSON.stringify({
-          memberId: TEST_MEMBER_ID,
-          planId: TEST_COUNT_PLAN_ID, // COUNT_BASED, 10 classes
-          branchId: TEST_BRANCH_ID,
-          startDate: todayStr,
-          totalAmount: 2000,
-        }),
+    async function create(startDate = localToday(), endDate?: string) {
+      const res = await authRequest('/api/contracts', {
+        method: 'POST', token: authToken,
+        body: JSON.stringify({ memberId: TEST_MEMBER_ID, planId: TEST_COUNT_PLAN_ID,
+          branchId: TEST_BRANCH_ID, startDate, endDate, totalAmount: 2000 }),
       });
+      expect(res.status).toBe(201);
+      return (await res.json()).data;
+    }
 
-      expect(response.status).toBe(201);
+    it('stores the sold quantity and derives both dates from the plan', async () => {
+      const today = localToday();
+      const endDate = addDays(today, 70);
+      expect(await create(today)).toMatchObject({ soldCounts: 10, remainingCounts: 10, endDate, originalEndDate: endDate });
+    });
 
-      const data = await response.json();
-      expect(data.success).toBe(true);
-      expect(data.data.remainingCounts).toBe(10);
-      // COUNT_BASED without endDate should default to 1 year
-      expect(data.data.endDate).toBe(addMonths(todayStr, 12));
+    it('honours an explicit end date without losing the sold quantity', async () => {
+      const endDate = addDays(localToday(), 45);
+      expect(await create(localToday(), endDate)).toMatchObject({ soldCounts: 10, endDate, originalEndDate: endDate });
+    });
+
+    it('adds 168 days for 24 lessons starting on January 1', async () => {
+      const plan = eq(membershipPlans.id, TEST_COUNT_PLAN_ID);
+      await db.update(membershipPlans).set({ classCounts: 24 }).where(plan);
+      try {
+        expect(await create('2027-01-01')).toMatchObject({ soldCounts: 24, endDate: '2027-06-18' });
+      } finally {
+        await db.update(membershipPlans).set({ classCounts: 10 }).where(plan);
+      }
+    });
+
+    it('keeps the original quantity and dates on all reads after a plan edit', async () => {
+      const draft = await create();
+      const edit = (classCounts: number, daysPerCount: number) => authRequest('/api/membership-plans/' + TEST_COUNT_PLAN_ID, {
+        method: 'PATCH', token: authToken, body: JSON.stringify({ classCounts, daysPerCount }),
+      });
+      const get = async (path: string) => (await (await authRequest(path, { token: authToken })).json()).data;
+      try {
+        expect((await edit(20, 10)).status).toBe(200);
+        const saved = { id: draft.id, soldCounts: 10, remainingCounts: 10, endDate: draft.endDate, originalEndDate: draft.endDate };
+        expect((await get('/api/contracts/' + draft.id)).contract).toMatchObject(saved);
+        expect(await get('/api/contracts?limit=100')).toContainEqual(expect.objectContaining({ contract: expect.objectContaining(saved) }));
+        expect((await get('/api/members/' + TEST_MEMBER_ID)).contracts).toContainEqual(expect.objectContaining(saved));
+      } finally {
+        await edit(10, 7);
+      }
+    });
+
+    it('rejects a direct write exceeding the sold quantity', async () => {
+      const draft = await create();
+      await expect(db.update(contracts).set({ remainingCounts: 11 }).where(eq(contracts.id, draft.id)))
+        .rejects.toMatchObject({ cause: { constraint_name: 'contracts_sold_counts_valid' } });
+    });
+
+    it.each([-1, 0])('checks the inclusive last day when activating a signed draft (offset %i)', async offset => {
+      const today = localToday();
+      const { id } = await create(addDays(today, -8), addDays(today, offset));
+      await markSigned(id);
+      const res = await authRequest(`/api/contracts/${id}/activate`, { method: 'POST', token: authToken });
+      expect(res.status).toBe(offset < 0 ? 400 : 200);
+      if (offset < 0) expect((await res.json()).error).toBe('合約已過到期日，請取消草稿後重新建立');
+      const [row] = await db.select().from(contracts).where(eq(contracts.id, id));
+      expect(row.status).toBe(offset < 0 ? 'DRAFT' : 'ACTIVE');
     });
   });
 
