@@ -36,9 +36,6 @@ export async function nextOldContractNumber(tx: DbTransaction) {
   return row!.next;
 }
 
-/** The end date of a package still in use. A grace period after the cutover is undecided, which blocks --commit. */
-const activeEndDate = (originalEndDate: string, _cutover: string) => originalEndDate;
-
 /** Old amounts are floating point; undefined when cents cannot hold one exactly. */
 function toAmount(value: number) {
   const amount = value.toFixed(2);
@@ -68,8 +65,8 @@ async function readPackages(ctx: ImportContext, memberOf: Map<string, Member>) {
 
   const { links, terms } = await linkContracts(ctx, rows.map(row => ({ id: row.id, customerId: row.customerId, sessions: row.totalSessions, purchasedOn: taipeiDate(row.purchaseDate), category: categoryOf(row) })));
   const sales: Sale[] = [];
-  const held = { sold: 0, remaining: 0 }, orphans: string[] = [], leftOver: string[] = [], shared: string[] = [], noSeller: string[] = [];
-  let dropped = 0;
+  const held = { sold: 0, remaining: 0 }, orphans: string[] = [], leftOver: string[] = [], shared: string[] = [], noSeller: string[] = [], lapsed: string[] = [];
+  let dropped = 0, lapsedSessions = 0;
   for (const row of rows) {
     const { id, ...data } = row, key = 'Package:' + id;
     ctx.at('Package', id);
@@ -97,18 +94,23 @@ async function readPackages(ctx: ImportContext, memberOf: Map<string, Member>) {
       leftOver.push(`${key} 剩 ${remaining} 堂`);
     }
     if (active && groupSize > 1) shared.push(key);
+    // Still ACTIVE with every session: the date only ends the right to a refund (decision 133).
+    if (active && originalEndDate < ctx.cutover) {
+      lapsed.push(key);
+      lapsedSessions += remaining;
+    }
     const salesPersonId = data.salesCoachId && ctx.target('User', data.salesCoachId);
     if (data.salesCoachId && !salesPersonId) noSeller.push(key);
     sales.push({ table: 'Package', key: id, data,
       // The signed old contracts allow both.
       plan: { code: 'OLD-P' + String(categories.indexOf(category) + 1).padStart(2, '0'), name: `舊制 ${category}`.slice(0, 100), planType: 'COUNT_BASED', groupSize, allowPause: true, allowTransfer: true },
       values: { memberId: member.id, branchId: member.branchId, salesPersonId: salesPersonId || null, status, signDate: startDate, startDate, originalEndDate,
-        endDate: active ? activeEndDate(originalEndDate, ctx.cutover) : originalEndDate, soldCounts: sold, remainingCounts: active ? remaining : 0, totalAmount,
+        endDate: originalEndDate, soldCounts: sold, remainingCounts: active ? remaining : 0, totalAmount,
         createdAt: utc(data.purchaseDate) } });
   }
   if (orphans.length) refuse('套票的會員沒有匯入：' + orphans.join('、'));
-  if (sales.some(sale => sale.values.status === 'ACTIVE')) refuse('有效套票的到期日規則未定');
   note('已結束但仍有剩餘堂數，合約的剩餘記為 0', leftOver);
+  note(`使用中但期限已過的套票，剩餘共 ${lapsedSessions} 堂`, lapsed);
   note('使用中的小班套票，請店長確認夥伴', shared);
   note('套票的銷售人員沒有對應的員工，已留空', noSeller);
   return { sales, held, dropped, links };

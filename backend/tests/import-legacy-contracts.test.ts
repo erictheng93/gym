@@ -145,6 +145,21 @@ it('takes the end date of a confirmed contract, and refuses doubtful links', asy
   expect((await contractOf('p2')).originalEndDate).toBe('2026-05-24');
 });
 
+it('lets the confirmed contract decide the end date of an active package', async () => {
+  // A week per session would end p1 after the cutover and p2 before it; their contracts say the opposite.
+  await pack('p1', { status: 'Active', remainingSessions: 5, purchaseDate: '2026-12-01 03:00:00' });
+  await pack('p2', { status: 'Active', remainingSessions: 7, customerId: 'c2' });
+  await contract('k1', text(12, '2026 年 12 月 1 日', '2026 年 12 月 31 日'));
+  await contract('k2', text(12, undefined, '2027 年 1 月 1 日'), { customerId: 'c2' });
+  await run();
+  fillSheet(reviewDir, 'contract-links.csv', { 'Contract:k1': { confirmed_package: 'p1' }, 'Contract:k2': { confirmed_package: 'p2' } });
+  const report = await run(true);
+  expect(report).toMatchObject({ committed: true, reasons: [] });
+  expect(report.notes).toContain('使用中但期限已過的套票，剩餘共 5 堂（1 筆）：Package:p1');
+  expect(await contractOf('p1')).toMatchObject({ status: 'ACTIVE', remainingCounts: 5, originalEndDate: '2026-12-31', endDate: '2026-12-31' });
+  expect(await contractOf('p2')).toMatchObject({ status: 'ACTIVE', remainingCounts: 7, originalEndDate: '2027-01-01', endDate: '2027-01-01' });
+});
+
 it.each([['content', 'key'], ['content', 'text'], ['signature', 'key'], ['signature', 'text']])('imports nothing when a contract cannot be read back (%s, %s)', async (field, mode) => {
   await pack('p1');
   await contract('k1', text(12));

@@ -6,13 +6,13 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { branches, contracts, db, jobTitles, legacyRecords, members, membershipPlans, payments, tenants } from '../src/db/index.js';
 import { IMPORTERS, importLegacy } from '../src/db/legacy/run.js';
-import type { ImportContext, Importer } from '../src/db/legacy/types.js';
+import type { Importer } from '../src/db/legacy/types.js';
 import { groupSizeOf } from '../src/db/legacy/wording.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
+import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
 import { authRequest, cleanupTestFixtures, createTestFixtures, getAuthToken, TEST_BRANCH_ID, TEST_MEMBER_ID, TEST_TENANT_ID as tenantId } from './helpers.js';
 import { createLegacySource, fillSheet, sheetRows, type LegacySourceFixture } from './legacy-source-fixture.js';
 
-const UNDECIDED = '有效套票的到期日規則未定';
 const OTHER_TENANT = randomUUID();
 let source: LegacySourceFixture, reviewDir: string, seen: Awaited<ReturnType<typeof snapshot>>;
 const clean = async () => { await db.delete(payments).where(eq(payments.tenantId, tenantId)); await cleanupTestFixtures(); };
@@ -23,6 +23,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await clean();
   await createTestFixtures();
+  // The second branch gets a new id each time.
+  invalidateTenantBranchesCache(tenantId);
   await source.clear();
   reviewDir = await mkdtemp(join(tmpdir(), 'legacy-'));
   await db.insert(jobTitles).values({ name: '教練', code: 'COACH', tenantId });
@@ -41,7 +43,7 @@ afterAll(async () => {
   await db.delete(tenants).where(eq(tenants.id, OTHER_TENANT));
 });
 
-// Active packages cannot be committed yet, so the result is read inside the transaction, before it rolls back.
+// Read inside the transaction, so that dry and refused runs can be checked too.
 async function snapshot(tx: Pick<typeof db, 'select'>, target: (table: string, key: string) => string | undefined) {
   const rows = await tx.select({ contract: contracts, plan: membershipPlans }).from(contracts).innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId)).where(eq(contracts.tenantId, tenantId));
   const people = await tx.select().from(members).where(eq(members.tenantId, tenantId));
@@ -53,7 +55,7 @@ async function snapshot(tx: Pick<typeof db, 'select'>, target: (table: string, k
   };
 }
 const probe: Importer = { tables: [], targets: [], run: async ctx => { seen = await snapshot(ctx.tx, ctx.target); } };
-const run = (commit = false, importers = IMPORTERS) => importLegacy({ sourceUrl: source.url, tenantId, sourceSystem: 'old', cutover: '2027-01-01', commit, reviewDir, importers: [...importers, probe] });
+const run = (commit = false) => importLegacy({ sourceUrl: source.url, tenantId, sourceSystem: 'old', cutover: '2027-01-01', commit, reviewDir, importers: [...IMPORTERS, probe] });
 let nextPhone = 911000100;
 async function customer(id: string, values: Record<string, unknown> = {}, branch = 'b1') {
   await source.insert('Customer', { id, name: '虛構學員' + id, phoneNumber: '0' + nextPhone++, ...values });
@@ -83,8 +85,8 @@ it('turns packages into contracts that keep their own counts, money and dates', 
   await run();
   fillSheet(reviewDir, 'staff.csv', { 'User:u1': { confirmed_main_branch: 'Test Branch', confirmed_job_title: 'COACH', confirmed_role: 'coach', confirmed_employment_type: 'FULL_TIME', confirmed_hire_date: '2025-01-01' } });
   const report = await run(true);
-  expect(report).toMatchObject({ committed: false, reasons: [UNDECIDED], tables: { Package: { source: 5, IMPORTED: 5 } } });
-  expect(report.notes).toEqual(expect.arrayContaining(['已結束但仍有剩餘堂數，合約的剩餘記為 0（1 筆）：Package:p5 剩 2 堂', '舊系統的學員堂數與套票合計不一致（1 筆）：Customer:c2',
+  expect(report).toMatchObject({ committed: true, reasons: [], tables: { Package: { source: 5, IMPORTED: 5 } } });
+  expect(report.notes).toEqual(expect.arrayContaining(['已結束但仍有剩餘堂數，合約的剩餘記為 0（1 筆）：Package:p5 剩 2 堂', '使用中但期限已過的套票，剩餘共 3 堂（1 筆）：Package:p1', '舊系統的學員堂數與套票合計不一致（1 筆）：Customer:c2',
     '套票類別的上課人數：皮拉提斯小班(一對三) 3、重量訓練 1', '套票堂數：來源售出 45、剩餘 5；匯入售出 45、剩餘 3；已結束而歸零 2；暫不匯入售出 0、剩餘 0']));
 
   const [p1, p2, p3, p4, p5] = ['p1', 'p2', 'p3', 'p4', 'p5'].map(key => seen.contract('Package', key)!);
@@ -100,8 +102,6 @@ it('turns packages into contracts that keep their own counts, money and dates', 
   expect(p5).toMatchObject({ status: 'CANCELLED', soldCounts: 5, remainingCounts: 0 });
   expect(['c1', 'c2', 'c3'].map(key => seen.member(key)!.status)).toEqual(['ACTIVE', 'EXPIRED', 'INACTIVE']);
 
-  await source.sql`delete from "Package" where id = 'p1'`;
-  expect(await run(true)).toMatchObject({ committed: true, reasons: [] });
   expect((await recordOf('Package', 'p5')).data).toMatchObject({ status: 'Refunded', remainingSessions: 2 });
   // A later change of the plan must not reach contracts already sold.
   const target = (await recordOf('Package', 'p2')).targetId!;
@@ -109,6 +109,23 @@ it('turns packages into contracts that keep their own counts, money and dates', 
   await db.update(membershipPlans).set({ classCounts: 20 }).where(eq(membershipPlans.id, planId));
   const shown = await (await authRequest('/api/contracts/' + target, { token: await getAuthToken() })).json();
   expect(shown.data).toMatchObject({ contract: { soldCounts: 10, remainingCounts: 0 }, plan: { classCounts: 20 } });
+});
+
+it('imports active packages as active even after their end date, and lists those', async () => {
+  for (const id of ['c1', 'c2', 'c3']) await customer(id);
+  // Ten sessions end seventy days after the purchase: one day before the cutover, on it, and one day after.
+  await pack('p1', 'c1', { status: 'Active', remainingSessions: 4, purchaseDate: '2026-10-21 17:00:00' });
+  await pack('p2', 'c2', { status: 'Active', remainingSessions: 5, purchaseDate: '2026-10-22 17:00:00' });
+  await pack('p3', 'c2', { status: 'Active', remainingSessions: 6, purchaseDate: '2026-10-23 17:00:00' });
+  await pack('p4', 'c3', { status: 'Active', remainingSessions: 10, purchaseDate: '2024-01-01 01:00:00' });
+  await pack('p5', 'c3', { remainingSessions: 2, purchaseDate: '2024-01-01 01:00:00' });
+  const report = await run(true);
+  expect(report).toMatchObject({ committed: true, reasons: [], tables: { Package: { source: 5, IMPORTED: 5 } } });
+  expect(report.notes.filter(text => text.startsWith('使用中但期限已過'))).toEqual(['使用中但期限已過的套票，剩餘共 14 堂（2 筆）：Package:p4、Package:p1']);
+  const stored = await Promise.all(['p1', 'p2', 'p3', 'p4'].map(async key => (await db.select().from(contracts).where(eq(contracts.id, (await recordOf('Package', key)).targetId!)))[0]!));
+  expect(stored.map(c => [c.status, c.remainingCounts, c.originalEndDate, c.endDate])).toEqual([['ACTIVE', 4, '2026-12-31', '2026-12-31'], ['ACTIVE', 5, '2027-01-01', '2027-01-01'],
+    ['ACTIVE', 6, '2027-01-02', '2027-01-02'], ['ACTIVE', 10, '2024-03-11', '2024-03-11']]);
+  expect((await db.select().from(members).where(inArray(members.id, stored.map(c => c.memberId)))).map(m => m.status)).toEqual(['ACTIVE', 'ACTIVE', 'ACTIVE']);
 });
 
 it('archives every old course type', async () => {
@@ -122,9 +139,7 @@ it('lets an imported active package be paused, and transferred once it is paid',
   const today = localToday();
   await customer('c1');
   await pack('p1', 'c1', { status: 'Active', remainingSessions: 3, purchaseDate: addDays(today, -10) + ' 01:00:00' });
-  // A real commit of an active package, with only the undecided end date rule lifted.
-  const lifted = IMPORTERS.map(importer => ({ ...importer, run: (ctx: ImportContext) => importer.run({ ...ctx, refuse: reason => { if (reason !== UNDECIDED) ctx.refuse(reason); } }) }));
-  expect(await run(true, lifted)).toMatchObject({ committed: true, reasons: [] });
+  expect(await run(true)).toMatchObject({ committed: true, reasons: [] });
   const id = (await recordOf('Package', 'p1')).targetId!, memberId = seen.member('c1')!.id, end = addDays(today, 60);
   const token = await getAuthToken();
   const post = async (path: string, body: unknown) => {
@@ -148,15 +163,15 @@ it('never guesses a group size and lists small groups in use', async () => {
   await pack('p3', 'c1', { packageType: '皮拉提斯小班（一對二）', status: 'Active' });
   const unanswered = (type: string) => `package-types.csv Package:${type} confirmed_group_size：未填寫`;
   let report = await run(true);
-  expect(report).toMatchObject({ reasons: [unanswered('Personal Training'), unanswered('虛構循環'), UNDECIDED], tables: { Package: { IMPORTED: 1, REVIEW: 2 } } });
+  expect(report).toMatchObject({ reasons: [unanswered('Personal Training'), unanswered('虛構循環')], tables: { Package: { IMPORTED: 1, REVIEW: 2 } } });
   // Counted as held back, not as lost.
   expect(report.notes).toContain('套票堂數：來源售出 30、剩餘 1；匯入售出 10、剩餘 0；已結束而歸零 0；暫不匯入售出 20、剩餘 1');
   expect(report.notes).toContain('使用中的小班套票，請店長確認夥伴（1 筆）：Package:p3');
   fillSheet(reviewDir, 'package-types.csv', { 'Package:Personal Training': { confirmed_group_size: '1' }, 'Package:虛構循環': { confirmed_group_size: '5' } });
-  expect((await run(true)).reasons).toEqual(['package-types.csv Package:虛構循環 confirmed_group_size：只能填 1 到 4', UNDECIDED]);
+  expect((await run(true)).reasons).toEqual(['package-types.csv Package:虛構循環 confirmed_group_size：只能填 1 到 4']);
   fillSheet(reviewDir, 'package-types.csv', { 'Package:虛構循環': { confirmed_group_size: '4' } });
   report = await run();
-  expect(report.reasons).toEqual([UNDECIDED]);
+  expect(report.reasons).toEqual([]);
   expect(Object.fromEntries(seen.plans.filter(plan => !plan.isActive).map(plan => [plan.name, plan.groupSize]))).toEqual({ '舊制 Personal Training': 1, '舊制 虛構循環': 4, '舊制 皮拉提斯小班(一對二)': 2 });
 });
 
