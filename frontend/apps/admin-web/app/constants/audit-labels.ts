@@ -4,7 +4,7 @@ export const actorLabels: Record<string, string> = {
   staff: '員工', member: '會員', coach: '教練', system: '系統', anonymous: '未登入', direct_db: '資料庫'
 }
 export const actionLabels: Record<string, string> = {
-  create: '新增', update: '修改', delete: '刪除', login: '登入', login_failed: '登入失敗',
+  create: '新增', read: '查閱', update: '修改', delete: '刪除', login: '登入', login_failed: '登入失敗',
   logout: '登出', export: '匯出', password_change: '變更密碼', password_reset: '重設密碼', attendance_review: '堂數需人工核對'
 }
 export const resourceLabels: Record<string, string> = {

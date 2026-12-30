@@ -167,6 +167,7 @@ onMounted(async () => {
         <div v-else class="refusal"><strong>無法還原</strong><p>{{ detail.revert.reason }}</p><ul v-if="detail.revert.conflicts.length"><li v-for="(c, i) in detail.revert.conflicts" :key="i">{{ conflictText(c) }}</li></ul></div>
         <section v-for="c in detail.changes" :key="c.id">
           <h4>{{ actionLabels[c.action] ?? c.action }} · {{ resourceLabels[c.resourceType] ?? c.resourceType }}</h4>
+          <p v-if="c.action === 'read'" class="document-id">文件編號：{{ c.resourceId }}</p>
           <button v-if="c.resourceId" class="record-link" @click="filterResource(c)">查看此筆資料的所有紀錄</button>
           <table v-if="keys(c).length">
             <thead><tr><th>欄位</th><th>原本</th><th>改為</th></tr></thead><tbody>
@@ -202,6 +203,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.document-id { overflow-wrap: anywhere; }
 .filters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); align-items: end; margin-bottom: 16px; }
 .field { min-width: 0; }
 .filters .btn-primary { min-height: 44px; }

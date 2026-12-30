@@ -204,7 +204,7 @@ defineProps<{ memberId: string; contracts: ContractView[] }>()   // 直接用頁
 - 操作紀錄頁：`actionLabels` 加上 `read: '查閱'`，篩選選單會自動出現；明細中動作為 `read` 時顯示「文件編號：…」，現在的明細不顯示編號。
 - 關閉視窗時清空全文。載入中關閉再開另一份，晚到的回應要丟棄。不要把全文放進 `useState` 或 API 快取。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -220,10 +220,10 @@ defineProps<{ memberId: string; contracts: ContractView[] }>()   // 直接用頁
 | 開甲後關閉，再開乙，甲較晚回應 | 只顯示乙 |
 | 關閉視窗 | 正文從畫面移除 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：看畫面** — 320、375 × 667、820、1440，深淺色各一次。確認長正文捲得到底、按鈕固定、沒有橫向溢出
-- [ ] **步驟 4：驗證** — `cd frontend && bun run lint && bun run typecheck && bun run test --run`
-- [ ] **步驟 5：提交** — `feat(admin): show and link legacy contracts on the member page`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：看畫面** — 320、375 × 667、820、1440，深淺色各一次。確認長正文捲得到底、按鈕固定、沒有橫向溢出
+- [x] **步驟 4：驗證** — `cd frontend && bun run lint && bun run typecheck && bun run test --run`
+- [x] **步驟 5：提交** — `feat(admin): show and link legacy contracts on the member page`
 
 ---
 
