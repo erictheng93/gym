@@ -241,8 +241,8 @@ type Booking = Coach & {
   memberIds: string[]; startTime: string; bookedBy: 'MEMBER' | 'COACH'; branchId?: string;
   contractId?: string; slotRevision?: string; now?: Date; notify?: boolean;
 };
-const missingGroup = () => failure(404, 'GROUP_NOT_FOUND', '找不到這堂課，可能已取消');
-const liveGroup = (tenantId: string, groupId: string) => and(eq(ptSessions.tenantId, tenantId),
+export const missingGroup = () => failure(404, 'GROUP_NOT_FOUND', '找不到這堂課，可能已取消');
+export const liveGroup = (tenantId: string, groupId: string) => and(eq(ptSessions.tenantId, tenantId),
   eq(ptSessions.groupId, groupId), ne(ptSessions.status, 'CANCELLED'));
 
 export const ptGroupCount = sql<number>`case when ${ptSessions.groupId} is null

@@ -8,6 +8,10 @@ import { canTeachAt, memberBranchIds } from '../services/branch-memberships.js';
 import { teachingBranch, bookPtSession, cancelPtSession, getPtGroup, joinPtGroup, openSlots, ptGroupCount,
   slotRevision, scanPtAttendance } from '../services/personal-training.js';
 import { verifyPtQrToken } from '../services/checkin-qr.js';
+import { mobilePhoneSchema } from '../services/member-phone.js';
+import { invitePartner, openInvites } from '../services/pt-invites.js';
+import { pushService } from '../services/push.js';
+import { errorForLog } from '../utils/error-log.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import { zValidator } from '../utils/member-validator.js';
@@ -62,6 +66,26 @@ app.get('/sessions', async c => {
 
 const bookingLimit = rateLimiter({ windowMs: 60_000, max: 10, keyGenerator: c => c.get('member').id });
 const groupParam = zValidator('param', z.object({ groupId: z.uuid().toLowerCase() }));
+
+app.get('/invites', async c => {
+  const member = c.get('member')!;
+  return c.json({ success: true, data: await openInvites(db, { tenantId: member.tenantId, memberId: member.id }) });
+});
+
+app.post('/groups/:groupId/invite', rateLimiter({ windowMs: 3_600_000, max: 10, keyGenerator: c => c.get('member').id }),
+  groupParam, zValidator('json', z.object({ phone: mobilePhoneSchema })), async c => {
+    const member = c.get('member')!;
+    const result = await db.transaction(tx => invitePartner(tx, {
+      tenantId: member.tenantId, memberId: member.id, ...c.req.valid('param'), ...c.req.valid('json'),
+    }));
+    if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
+    if (result.notice) {
+      const { memberId, title, message, url } = result.notice;
+      void pushService.sendToMember(memberId, { title, body: message, data: { url } })
+        .catch(error => console.error('[PT] Invitation push failed', errorForLog(error)));
+    }
+    return c.json({ success: true, message: '若對方是本館會員，會收到通知' }, 202);
+  });
 
 app.post('/sessions', bookingLimit,
   zValidator('json', z.object({ coachId: z.uuid().toLowerCase(), sessionDate: z.iso.date(), startTime: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/),

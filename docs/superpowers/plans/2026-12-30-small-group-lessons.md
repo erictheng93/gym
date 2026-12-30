@@ -250,7 +250,7 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 - `joinPtGroup` 成功時，通知其他仍在名單內的會員。約課、取消等其他通知維持現在的 APP 內通知，不加推播。
 - 限流：`max: 10`、`windowMs: 3_600_000`，鍵為會員 id。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -265,8 +265,8 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 | 對方關閉推播、在勿擾時段、場館關閉推播 | 有 APP 內通知，沒有呼叫推播 |
 | 推播丟出錯誤 | 仍為 202，通知保留 |
 
-- [ ] **步驟 2：確認失敗，再實作並確認通過**，另跑 `tests/cron-real-db.test.ts` 確認提醒的勿擾時段沒有改變
-- [ ] **步驟 3：提交** — `feat(pt): notify invited partners`
+- [x] **步驟 2：確認失敗，再實作並確認通過**，另跑 `tests/cron-real-db.test.ts` 確認提醒的勿擾時段沒有改變
+- [x] **步驟 3：提交** — `feat(pt): notify invited partners`
 
 ---
 

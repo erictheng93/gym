@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db, tenants, notifications, pushSubscriptions } from '../db/index.js';
-import { memberPreferences } from '../api-contracts/member-notifications.js';
+import { inQuietHours, memberPreferences } from '../api-contracts/member-notifications.js';
 import { emailService } from '../services/email.js';
 import { pushService } from '../services/push.js';
 import { readSystemSettings } from '../services/system-settings.js';
@@ -167,9 +167,7 @@ async function deliver(row: Reminder, settings: Settings) {
     await db.transaction(async tx => tx.update(notifications).set({ status: 'suppressed' }).where(where));
     return;
   }
-  const time = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit' });
-  const { enabled, start, end } = prefs.quietHours;
-  if (enabled && (start < end ? start <= time && time < end : start > end && (time >= start || time < end))) return;
+  if (inQuietHours(prefs, new Date())) return;
   const sent = new Set<string>(row.data ? JSON.parse(row.data) : []);
   let failed = false;
   async function channel(name: string, send: () => Promise<boolean>) {
