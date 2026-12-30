@@ -8,11 +8,12 @@ import { nextMemberCode } from '../../services/member-code.js';
 import { isIsoDate } from '../../utils/report-dates.js';
 import { db, LEGACY_DISPOSITION, legacyRecords, tenants } from '../index.js';
 import { insertRows } from './insert.js';
+import { people } from './people.js';
 import { ReviewSheets } from './review.js';
 import { withLegacySource, type LegacySource } from './source.js';
 import type { Disposition, Importer, ImportContext, LegacyRow } from './types.js';
 
-export const IMPORTERS: Importer[] = [];
+export const IMPORTERS: Importer[] = [people];
 
 const parameters = z.object({
   tenantId: z.uuid(),

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { assertPersonalDataKey } from '../services/personal-data.js';
 import { closeDb } from './index.js';
 import { formatReport, importLegacy, LegacyImportError } from './legacy/run.js';
 
@@ -24,6 +25,9 @@ function readOptions() {
 
 try {
   const options = readOptions();
+  if (options.commit) {
+    await assertPersonalDataKey().catch(() => { throw new LegacyImportError('無法以 PERSONAL_DATA_KEY 讀取資料庫現有的個資'); });
+  }
   const report = await importLegacy({ ...options, reviewDir: fileURLToPath(new URL('../../../db/import-review', import.meta.url)) });
   console.log(formatReport(report));
   if (options.commit && !report.committed) process.exitCode = 1;

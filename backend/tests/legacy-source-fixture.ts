@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import postgres from 'postgres';
 import { connectionString } from '../src/db/index.js';
+import { formatCsv, parseCsv } from '../src/db/legacy/review.js';
 import { legacyTime } from '../src/db/legacy/source.js';
 
 // The old system's columns, without its foreign keys. All rows in tests are fictional.
@@ -67,3 +70,24 @@ export async function createLegacySource() {
   };
 }
 export type LegacySourceFixture = Awaited<ReturnType<typeof createLegacySource>>;
+
+const readSheet = (dir: string, file: string) => {
+  const [header, ...rows] = parseCsv(readFileSync(join(dir, file), 'utf8'));
+  return rows.map(row => Object.fromEntries(header!.map((column, i) => [column, row[i]!])));
+};
+/** The rows of a review sheet by `table:key`. */
+export const sheetRows = (dir: string, file: string): Record<string, Record<string, string>> =>
+  Object.fromEntries(readSheet(dir, file).map(row => [row.source_table + ':' + row.source_key, row]));
+
+/** Fills in a review sheet as a person would: `{ 'User:u1': { confirmed_role: 'coach' } }`. */
+export function fillSheet(dir: string, file: string, answers: Record<string, Record<string, string>>) {
+  const rows = readSheet(dir, file);
+  for (const [id, cells] of Object.entries(answers)) {
+    const row = rows.find(r => r.source_table + ':' + r.source_key === id);
+    if (!row) throw new Error(`${file} has no row ${id}`);
+    for (const column of Object.keys(cells)) if (!(column in row)) throw new Error(`${file} has no column ${column}`);
+    Object.assign(row, cells);
+  }
+  const header = Object.keys(rows[0]!);
+  writeFileSync(join(dir, file), formatCsv([header, ...rows.map(row => header.map(column => row[column]!))]));
+}

@@ -42,7 +42,7 @@ const createEmployeeSchema = z.object({
 });
 
 // Decision 89: last day employed; back-dating is fine, at most 31 days ahead (Taipei date), never before hire
-function resignDateError(date: string | null | undefined, hireDate: string | null | undefined) {
+export function resignDateError(date: string | null | undefined, hireDate: string | null | undefined) {
   if (!date) return '離職時必須填寫離職日';
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
   if (!parsed || parsed.toISOString().slice(0, 10) !== date) return '離職日格式不正確（YYYY-MM-DD）';

@@ -24,7 +24,7 @@ beforeEach(async () => {
   await source.clear();
   reviewDir = join(await mkdtemp(join(tmpdir(), 'legacy-')), 'review');
 });
-afterAll(async () => { await cleanupTestFixtures(); await source.drop(); });
+afterAll(async () => { await source.drop(); await cleanupTestFixtures(); });
 
 // Stands in for a real importer: branches become branches, users are only archived.
 const demo: Importer = {
@@ -273,7 +273,7 @@ it('never overwrites a sheet it cannot read or that changed during the run', asy
 
 it('explains itself on the command line without echoing values', () => {
   const cli = (args: string[], env: Record<string, string> = {}) => spawnSync('bun', ['run', '--silent', 'import:legacy', '--', ...args],
-    { encoding: 'utf8', env: { ...process.env, LEGACY_DATABASE_URL: '', PERSONAL_DATA_KEY: '', ...env } });
+    { encoding: 'utf8', env: { ...process.env, DATABASE_URL: connectionString, LEGACY_DATABASE_URL: '', PERSONAL_DATA_KEY: '', ...env } });
   const args = ['--tenant', tenantId, '--source-system', 'old', '--cutover', '2027-01-01'];
   const usage = cli([]);
   expect([usage.status, usage.stdout]).toEqual([1, '']);
