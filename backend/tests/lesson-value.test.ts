@@ -3,7 +3,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { bookings, classSessions, contracts, db, members, membershipPlans, ptSessions, salaryRecords, tenants } from '../src/db/index.js';
 import { cancelClassSession, markBookingAttendance } from '../src/services/booking.js';
 import { markPtAttendance, scanPtAttendance } from '../src/services/personal-training.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 import { authRequest, cleanupCoachTestFixtures, coachRequest, createCoachTestFixtures, getAuthToken, getCoachToken, TEST_BRANCH_ID as branchId,
   TEST_COACH_CLASS_ID, TEST_COACH_EMPLOYEE_ID as coachId, TEST_COUNT_PLAN_ID, TEST_MEMBER_ID as memberId, TEST_PLAN_ID,
   TEST_TENANT_ID as tenantId } from './helpers.js';
@@ -259,6 +259,48 @@ it('gives the remainder once when two charged no-shows are corrected at the same
   });
   expect(await second).toMatchObject({ ok: true });
   expect(await amounts(ids)).toEqual(['333.33', '333.34', '333.33']);
+});
+
+it.each(['coach', 'desk'] as const)('charges a class taken before the contract was paused when the %s marks it, now or as a correction', async who => {
+  const contract = await sell('1000', 3);
+  const { ids: [id] } = await groupClass(seat(contract));
+  const roll = (attended: boolean, reason?: string, now = at) => db.transaction(tx => markBookingAttendance(tx, id!, { attended, reason, now,
+    ...who === 'coach' ? { coachId } : { branchIds: [branchId] } }));
+  await db.update(contracts).set({ status: 'PAUSED' }).where(eq(contracts.id, contract.id));
+  expect(await roll(true, undefined, new Date(day + 'T09:45:00+08:00'))).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
+  expect(await roll(true, undefined, new Date(day + 'T10:00:00+08:00'))).toMatchObject({ ok: true, remainingCounts: 2 });
+  expect(await booking(id!)).toMatchObject({ bookingStatus: 'ATTENDED', countDeducted: true, recognizedAmount: '333.33' });
+  expect(await roll(false, '點錯人')).toMatchObject({ ok: true });
+  expect(await left(contract.id)).toBe(3);
+  expect(await roll(true, '其實有到')).toMatchObject({ ok: true, remainingCounts: 2 });
+  expect((await booking(id!)).recognizedAmount).toBe('333.33');
+});
+
+it('still refuses a paused contract for a QR scan, a charged no-show or a class outside its dates', async () => {
+  await chargeNoShow(true);
+  const contract = await sell('1000', 3, { status: 'PAUSED' });
+  const { ids: [id] } = await groupClass(seat(contract));
+  const scan = () => db.transaction(tx => markBookingAttendance(tx, id!, { attended: true, scanningMemberId: contract.memberId, now: at }));
+  expect(await scan()).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
+  expect(await markBooking(id!, false)).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
+  await db.update(contracts).set({ startDate: '2098-01-01' }).where(eq(contracts.id, contract.id));
+  expect(await markBooking(id!, true)).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
+  expect(await booking(id!)).toMatchObject({ bookingStatus: 'CONFIRMED', recognizedAmount: null });
+  expect(await left(contract.id)).toBe(3);
+});
+
+it('leaves the days a pause adds alone when a class is marked during it', async () => {
+  await db.update(membershipPlans).set({ allowPause: true }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
+  const [marked, untouched] = [await sell('1000', 3), await sell('1000', 3)];
+  const { ids: [id] } = await groupClass(seat(marked));
+  const send = async (contract: Contract, action: string, body = {}) => expect((await authRequest(`/api/contracts/${contract.id}/${action}`,
+    { token, method: 'POST', body: JSON.stringify(body) })).status).toBe(200);
+  const ends = async (contract: Contract) => (await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0]!.endDate;
+  for (const contract of [marked, untouched]) await send(contract, 'pause', { startDate: day, endDate: addDays(day, 7), reason: '出國' });
+  expect(await markBooking(id!, true)).toMatchObject({ ok: true });
+  expect(await ends(marked)).toBe('2099-01-08');
+  for (const contract of [marked, untouched]) await send(contract, 'resume');
+  expect(await ends(marked)).toBe(await ends(untouched));
 });
 
 it('clears the amounts when the whole class is cancelled', async () => {

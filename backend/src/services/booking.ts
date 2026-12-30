@@ -637,7 +637,10 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
     const coveredDate = contract.startDate <= session.sessionDate && session.sessionDate <= contract.endDate;
     const expiredAfterClass = (booking.status === 'CONFIRMED' || correction)
       && contract.status === 'EXPIRED' && session.sessionDate < today;
-    if (!coveredDate || (contract.status !== 'ACTIVE' && !expiredAfterClass)) {
+    // Taken, then paused before roll call: staff may still mark it. A scan may not, or a paused member could attend.
+    const pausedAfterStart = contract.status === 'PAUSED' && input.attended && !input.scanningMemberId
+      && Date.parse(`${session.sessionDate}T${session.startTime}+08:00`) <= now.getTime();
+    if (!coveredDate || (contract.status !== 'ACTIVE' && !expiredAfterClass && !pausedAfterStart)) {
       return { ok: false, status: 400, code: 'CHARGE_UNAVAILABLE', error: '合約已失效，無法扣堂' } as const;
     }
   }
