@@ -215,6 +215,7 @@ export const useCoachClasses = () => {
     bookingId: string,
     data: {
       attended: boolean
+      reason?: string
       notes?: string
       class_record?: {
         warmup?: string

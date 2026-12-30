@@ -22,7 +22,7 @@ async function confirmed() {
   return result.session.id;
 }
 const mark = (id: string, attended: boolean, time = atStart) => db.transaction(tx =>
-  markPtAttendance(tx, id, { coachId: context.coachId, attended, now: time }));
+  markPtAttendance(tx, id, { coachId: context.coachId, attended, reason: '點名更正', now: time }));
 const slots = () => db.transaction(tx => openSlots(tx, { ...context, from: day, to: day, now }));
 const remaining = async () => (await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID)))[0]!.remainingCounts;
 

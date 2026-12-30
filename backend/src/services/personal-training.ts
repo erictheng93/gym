@@ -8,6 +8,7 @@ import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.j
 import { hasGroupOverlap, inSpendOrder, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { isCoachJobTitle } from './coach-jwt.js';
 import type { DbTransaction } from './contract-payment.js';
+import { lessonValue } from './lesson-value.js';
 import { readSystemSettings } from './system-settings.js';
 
 export const COACH_PT_HORIZON_DAYS = 182;
@@ -577,13 +578,15 @@ export async function cancelPtSessions(tx: DbTransaction, sessionId: string, inp
 }
 
 export async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date,
-  coachId?: string, method?: 'QR' | 'MANUAL') {
+  coachId?: string, method?: 'QR' | 'MANUAL', reason?: string) {
   const status = attended ? 'COMPLETED' : 'NO_SHOW';
   if (session.status === status) return { ok: true as const, session };
   if (session.status === 'CANCELLED' || session.attendanceCorrectedAt) return failure(400, 'INVALID_STATUS', '此預約無法再更改點名');
+  const correction = session.status !== 'BOOKED';
+  if (correction && !reason) return failure(400, 'REASON_REQUIRED', '更正點名請填寫原因');
   const charge = attended || deductNoShow;
+  const owner = and(eq(contracts.id, session.contractId), eq(contracts.memberId, session.memberId), eq(contracts.tenantId, session.tenantId));
   if (session.countDeducted !== charge) {
-    const owner = and(eq(contracts.id, session.contractId), eq(contracts.memberId, session.memberId), eq(contracts.tenantId, session.tenantId));
     // A lesson actually taken is charged even if the contract was paused or ended after booking; a no-show charge needs a contract
     // covering the lesson date that is still ACTIVE or expired after the lesson (decision 54, as group attendance).
     const [contract] = await tx.select({ remaining: contracts.remainingCounts, status: contracts.status,
@@ -595,13 +598,18 @@ export async function recordAttendance(tx: DbTransaction, session: Session, atte
       return failure(400, 'CHARGE_UNAVAILABLE', charge ? '合約已失效或剩餘堂數不足' : '原合約無法退堂');
     }
     await tx.update(contracts).set({ remainingCounts: contract.remaining + (charge ? -1 : 1), updatedAt: now }).where(owner);
-    const reason = charge ? (attended ? '教練課點名' : '教練課未到扣堂') : '教練課點名更正';
+    const logReason = charge ? (attended ? '教練課點名' : '教練課未到扣堂') : '教練課點名更正';
     await tx.insert(contractLogs).values({ contractId: session.contractId, tenantId: session.tenantId, branchId: session.branchId,
       startDate: session.sessionDate, endDate: session.sessionDate, daysAffected: 1, logType: charge ? 'CLASS_USED' : 'CLASS_REFUND',
-      reason: `${reason} - ${session.id}`, createdByEmployee: coachId });
+      reason: `${logReason} - ${session.id}`, createdByEmployee: coachId });
+  } else if (attended) {
+    // An already charged no-show: lessonValue still needs the contract lock.
+    await tx.select({ id: contracts.id }).from(contracts).where(owner).for('no key update');
   }
+  const recognizedAmount = attended ? (await lessonValue(tx, session.contractId))?.amount ?? null : null;
   const [updated] = await tx.update(ptSessions).set({ status, countDeducted: charge, attendedAt: attended ? now : null,
-    attendanceCorrectedAt: session.status === 'BOOKED' ? null : now, attendanceMethod: method ?? null, updatedAt: now })
+    recognizedAmount, attendanceCorrectedAt: correction ? now : null, attendanceCorrectionReason: correction ? reason : null,
+    attendanceMethod: method ?? null, updatedAt: now })
     .where(eq(ptSessions.id, session.id)).returning();
   return { ok: true as const, session: updated! };
 }
@@ -612,12 +620,12 @@ function attendanceClosed({ session, settings }: { session: Session; settings: u
     now.getTime() >= localTime(session.sessionDate, session.endTime) + attendanceCloseHours * 3600_000;
 }
 
-export async function markPtAttendance(tx: DbTransaction, sessionId: string, input: { attended: boolean; coachId: string; now?: Date }) {
+export async function markPtAttendance(tx: DbTransaction, sessionId: string, input: { attended: boolean; reason?: string; coachId: string; now?: Date }) {
   const row = await lockedSession(tx, sessionId);
   if (!row || row.session.coachId !== input.coachId) return missingSession();
   const now = input.now ?? new Date();
   if (attendanceClosed(row, now)) return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
-  return recordAttendance(tx, row.session, input.attended, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, input.coachId, 'MANUAL');
+  return recordAttendance(tx, row.session, input.attended, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, input.coachId, 'MANUAL', input.reason);
 }
 
 export async function scanPtAttendance(tx: DbTransaction, sessionId: string, input: { memberId: string; now?: Date }) {
@@ -636,7 +644,7 @@ export async function scanPtAttendance(tx: DbTransaction, sessionId: string, inp
   if (session.status === 'COMPLETED') return { ok: true as const, session, alreadyAttended: true };
   const now = input.now ?? new Date();
   if (attendanceClosed(row, now)) return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
-  const result = await recordAttendance(tx, session, true, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, session.coachId, 'QR');
+  const result = await recordAttendance(tx, session, true, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, session.coachId, 'QR', '學員掃描 QR');
   return result.ok ? { ...result, alreadyAttended: false } : result;
 }
 

@@ -98,7 +98,7 @@ describe('automatic class completion', () => {
     await db.update(bookings).set({ bookingStatus: 'NO_SHOW' }).where(eq(bookings.id, booking.id));
     await db.update(classSessions).set({ sessionStatus: 'COMPLETED' }).where(eq(classSessions.id, session.id));
     await db.update(contracts).set({ status: 'EXPIRED' }).where(eq(contracts.id, contract.id));
-    const correct = () => db.transaction(tx => markBookingAttendance(tx, booking.id, { attended: true }));
+    const correct = () => db.transaction(tx => markBookingAttendance(tx, booking.id, { attended: true, reason: '點名更正' }));
     try {
       await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, TEST_MEMBER_ID));
       expect(await correct()).toMatchObject({ ok: false, status: 403 });
@@ -114,7 +114,7 @@ describe('automatic class completion', () => {
       .where(eq(tenants.id, TEST_TENANT_ID));
     const { contract, booking } = await schedule('2020-03-03', 1);
     const mark = (attended: boolean) => db.transaction(tx => markBookingAttendance(tx, booking.id, {
-      attended, now: new Date('2020-03-03T10:05:00+08:00'),
+      attended, reason: '點名更正', now: new Date('2020-03-03T10:05:00+08:00'),
     }));
     expect((await mark(false)).ok).toBe(true);
     expect((await mark(true)).ok).toBe(true);
@@ -129,7 +129,7 @@ describe('automatic class completion', () => {
     try {
       const { contract, booking } = await schedule('2020-03-05', 1);
       const mark = (attended: boolean) => db.transaction(tx => markBookingAttendance(tx, booking.id, {
-        attended, now: new Date('2020-03-05T10:15:00+08:00'),
+        attended, reason: '點名更正', now: new Date('2020-03-05T10:15:00+08:00'),
       }));
       for (const [attended, remaining] of [[true, 0], [false, 0], [true, 0]] as const) {
         expect((await mark(attended)).ok).toBe(true);

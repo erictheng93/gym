@@ -17,7 +17,7 @@ export const useOfflineSync = () => {
 
   const queueMarkAttendance = async (
     bookingId: string,
-    data: { attended: boolean; notes?: string; class_record?: Record<string, unknown> },
+    data: { attended: boolean; reason?: string; notes?: string; class_record?: Record<string, unknown> },
     key?: string
   ): Promise<string> => {
     return core.queueRequest({

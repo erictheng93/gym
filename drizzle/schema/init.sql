@@ -74,9 +74,13 @@ CREATE TABLE "bookings" (
 	"attendance_method" varchar(10),
 	"count_deducted" boolean DEFAULT false,
 	"deducted_counts" integer,
+	"recognized_amount" numeric(12, 2),
+	"attendance_correction_reason" varchar(500),
 	"non_cancellable" boolean DEFAULT false NOT NULL,
 	"override_reason" text,
-	"override_by" uuid
+	"override_by" uuid,
+	CONSTRAINT "bookings_recognized_amount_attended" CHECK ("bookings"."recognized_amount" IS NULL
+    OR ("bookings"."booking_status" IS NOT DISTINCT FROM 'ATTENDED' AND "bookings"."recognized_amount" >= 0))
 );
 
 CREATE TABLE "branch_notification_config" (
@@ -952,6 +956,8 @@ CREATE TABLE "pt_sessions" (
 	"attended_at" timestamp with time zone,
 	"attendance_corrected_at" timestamp with time zone,
 	"attendance_method" varchar(10),
+	"recognized_amount" numeric(12, 2),
+	"attendance_correction_reason" varchar(500),
 	"cancelled_at" timestamp with time zone,
 	"cancel_reason" text,
 	"cancelled_by_type" varchar(10),
@@ -959,7 +965,9 @@ CREATE TABLE "pt_sessions" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "pt_sessions_group_valid" CHECK (("pt_sessions"."group_id" IS NULL AND "pt_sessions"."group_size" = 1)
-    OR ("pt_sessions"."group_id" IS NOT NULL AND "pt_sessions"."group_size" BETWEEN 2 AND 4))
+    OR ("pt_sessions"."group_id" IS NOT NULL AND "pt_sessions"."group_size" BETWEEN 2 AND 4)),
+	CONSTRAINT "pt_sessions_recognized_amount_attended" CHECK ("pt_sessions"."recognized_amount" IS NULL
+    OR ("pt_sessions"."status" = 'COMPLETED' AND "pt_sessions"."recognized_amount" >= 0))
 );
 
 CREATE TABLE "push_subscriptions" (

@@ -7,6 +7,7 @@ import {
   bookPtGroup, bookRecurringPt, cancelPtSessions, COACH_PT_HORIZON_DAYS,
   markPtAttendance, notifyPtScheduleChanged, openSlots, ptGroupCount, weeklyHours,
 } from '../services/personal-training.js';
+import { correctionReason } from '../services/booking.js';
 import { runPreviewable } from '../services/preview.js';
 import { lockCoach, teachableBranches } from '../services/branch-memberships.js';
 import { CHECKIN_QR_TTL_SECONDS, signPtQrToken } from '../services/checkin-qr.js';
@@ -180,11 +181,13 @@ app.post('/sessions', zValidator('json', singleBody), async c => {
   });
 });
 
-app.post('/sessions/:id/attendance', zValidator('param', idParam), zValidator('json', z.object({ attended: z.boolean() })), async c => {
+app.post('/sessions/:id/attendance', zValidator('param', idParam), zValidator('json', z.object({ attended: z.boolean(), reason: correctionReason })), async c => {
   const coach = c.get('coach')!;
-  const result = await db.transaction(tx => markPtAttendance(tx, c.req.valid('param').id, { coachId: coach.id, attended: c.req.valid('json').attended }));
+  const result = await db.transaction(tx => markPtAttendance(tx, c.req.valid('param').id, { coachId: coach.id, ...c.req.valid('json') }));
   if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
-  return c.json({ success: true, data: result.session });
+  // Coaches do not see what a lesson is worth.
+  const { recognizedAmount: _, ...session } = result.session;
+  return c.json({ success: true, data: session });
 });
 
 const cancelBody = z.object({

@@ -59,7 +59,7 @@ export const fieldLabels: Record<string, string> = {
   mitake_password: '三竹密碼',
   session_id: '課堂編號', booking_id: '預約編號', booking_status: '預約狀態', waitlist_position: '候補順位', booked_at: '預約時間', booked_by: '預約人員編號',
   cancelled_at: '取消時間', cancel_reason: '取消原因', cancelled_reason: '取消原因', cancelled_by: '取消人員編號', cancelled_by_type: '取消人身分',
-  attended_at: '出席時間', attendance_corrected_at: '點名更正時間', count_deducted: '已扣堂', deducted_counts: '扣除堂數',
+  attended_at: '出席時間', attendance_corrected_at: '點名更正時間', count_deducted: '已扣堂', deducted_counts: '扣除堂數', recognized_amount: '認列金額', attendance_correction_reason: '點名更正原因',
   override_reason: '例外原因', override_by: '例外核准人編號', schedule_id: '課表編號', session_date: '上課日期', session_status: '課堂狀態',
   current_count: '預約人數', waitlist_count: '候補人數', coach_id: '教練編號', off_date: '休假日期',
   date_created: '建立時間', date_updated: '更新時間', check_in_time: '入場時間', check_in_type: '入場類型', check_in_method: '入場方式',

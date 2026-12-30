@@ -3,7 +3,7 @@ import { decryptField, encryptField } from '../services/personal-data.js';
 import type { coachSessionSchema, coachSessionDetailSchema } from '../api-contracts/coach-session.js';
 import { runIdempotent } from '../services/idempotency.js';
 import { signClassQrToken } from '../services/checkin-qr.js';
-import { CancelAttendanceError, cancelClassSession, classEndTime, completeClassSession, markBookingAttendance, RESERVED_REASON_ERROR,
+import { CancelAttendanceError, cancelClassSession, classEndTime, completeClassSession, correctionReason, markBookingAttendance, RESERVED_REASON_ERROR,
   SCHEDULE_CANCEL_REASONS } from '../services/booking.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -138,6 +138,7 @@ const SESSION_ACTION_SELECT = {
 
 const attendanceSchema = z.object({
   attended: z.boolean(),
+  reason: correctionReason,
   notes: z.string().optional(),
   class_record: z.object({
     warmup: z.string().optional(),
@@ -429,10 +430,10 @@ app.post(
   async (c) => {
     const coach = c.get('coach')!;
     const { id } = c.req.param();
-    const { attended, notes, class_record } = c.req.valid('json');
+    const { attended, reason, notes, class_record } = c.req.valid('json');
 
     return runIdempotent(c, 'coach:' + coach.id, c.req.valid('json'), async tx => {
-      const result = await markBookingAttendance(tx, id, { attended, coachId: coach.id, employeeId: coach.id });
+      const result = await markBookingAttendance(tx, id, { attended, reason, coachId: coach.id, employeeId: coach.id });
       if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
       const now = new Date();
       if (class_record || notes !== undefined) {

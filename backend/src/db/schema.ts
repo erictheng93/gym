@@ -605,6 +605,8 @@ export const bookings = pgTable('bookings', {
   attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL'>(),
   countDeducted: boolean('count_deducted').default(false),
   deductedCounts: integer('deducted_counts'),
+  recognizedAmount: decimal('recognized_amount', { precision: 12, scale: 2 }),
+  attendanceCorrectionReason: varchar('attendance_correction_reason', { length: 500 }),
   // What the member accepted when booking; later changes to the class do not reach it.
   nonCancellable: boolean('non_cancellable').notNull().default(false),
   // Set only when a manager+ booked the member without a valid contract (trial / make-up class).
@@ -615,6 +617,8 @@ export const bookings = pgTable('bookings', {
   index('idx_bookings_member').on(table.memberId, table.bookingStatus),
   index('idx_bookings_session').on(table.sessionId, table.bookingStatus),
   uniqueIndex('uq_member_session').on(table.sessionId, table.memberId),
+  check('bookings_recognized_amount_attended', sql`${table.recognizedAmount} IS NULL
+    OR (${table.bookingStatus} IS NOT DISTINCT FROM 'ATTENDED' AND ${table.recognizedAmount} >= 0)`),
 ]);
 
 // =============================================================================
@@ -1447,6 +1451,8 @@ export const ptSessions = pgTable('pt_sessions', {
   attendedAt: timestamp('attended_at', { withTimezone: true }),
   attendanceCorrectedAt: timestamp('attendance_corrected_at', { withTimezone: true }),
   attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL'>(),
+  recognizedAmount: decimal('recognized_amount', { precision: 12, scale: 2 }),
+  attendanceCorrectionReason: varchar('attendance_correction_reason', { length: 500 }),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   cancelReason: text('cancel_reason'),
   cancelledByType: varchar('cancelled_by_type', { length: 10 }).$type<'MEMBER' | 'COACH' | 'STAFF' | 'SYSTEM'>(),
@@ -1459,6 +1465,8 @@ export const ptSessions = pgTable('pt_sessions', {
   index('idx_pt_sessions_contract').on(table.contractId),
   check('pt_sessions_group_valid', sql`(${table.groupId} IS NULL AND ${table.groupSize} = 1)
     OR (${table.groupId} IS NOT NULL AND ${table.groupSize} BETWEEN 2 AND 4)`),
+  check('pt_sessions_recognized_amount_attended', sql`${table.recognizedAmount} IS NULL
+    OR (${table.status} = 'COMPLETED' AND ${table.recognizedAmount} >= 0)`),
   uniqueIndex('uq_pt_sessions_booked_start').on(table.coachId, table.sessionDate, table.startTime)
     .where(sql`${table.status} = 'BOOKED' AND ${table.groupId} IS NULL`),
   uniqueIndex('uq_pt_sessions_group_member').on(table.groupId, table.memberId)

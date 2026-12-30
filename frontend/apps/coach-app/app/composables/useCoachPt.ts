@@ -32,7 +32,8 @@ export function useCoachPt() {
     book: (body: PtBooking & { sessionDate: string; groupId?: string }) => request('/sessions', { method: 'POST', body }),
     bookRecurring: (body: RecurringPt, preview: boolean) =>
       request<RecurringPtResult>('/sessions/recurring', { method: 'POST', body: { ...body, preview } }),
-    attendance: (id: string, attended: boolean) => request('/sessions/' + id + '/attendance', { method: 'POST', body: { attended } }),
+    attendance: (id: string, attended: boolean, reason?: string) =>
+      request('/sessions/' + id + '/attendance', { method: 'POST', body: { attended, reason } }),
     cancel: (id: string, reason: string, options?: { following?: boolean; preview?: boolean; wholeGroup?: boolean }) =>
       request<{ dates: string[]; affected: number }>('/sessions/' + id + '/cancel', {
         method: 'POST',

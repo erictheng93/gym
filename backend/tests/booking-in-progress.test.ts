@@ -103,7 +103,7 @@ it('audit F4: the session coach may correct a past no-show of an expired member 
   const old = await contract({ status: 'EXPIRED', startDate: addDays(yesterday, -10), endDate: yesterday, remainingCounts: 3 });
   const noShow = await booking(old.id, 0, 0, { bookingStatus: 'NO_SHOW' }, yesterday, ['10:00', '11:00']);
   const mark = (id: string) => coachRequest('/api/coach/classes/' + id + '/attendance', {
-    token: coachToken, method: 'POST', body: JSON.stringify({ attended: true }) });
+    token: coachToken, method: 'POST', body: JSON.stringify({ attended: true, reason: '點名更正' }) });
   try {
     await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, TEST_MEMBER_ID));
     expect((await mark(noShow.id)).status).toBe(403);

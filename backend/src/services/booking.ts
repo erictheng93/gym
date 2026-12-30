@@ -1,8 +1,10 @@
+import { z } from 'zod';
 import { hasGroupOverlap, hasPtOverlap, inSpendOrder, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { cancelPtSession, notifyPtGroup } from './personal-training.js';
 export { lockBookingContracts, reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
 import { readSystemSettings } from './system-settings.js';
 import type { DbTransaction } from './contract-payment.js';
+import { lessonValue } from './lesson-value.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import { db, bookings, classSessions, branches, tenants, members, membershipPlans, contracts, contractLogs, notifications, ptSessions, classes, coachTimeOff, employees, jobTitles } from '../db/index.js';
 import { COACH_JOB_TITLES } from './coach-jwt.js';
@@ -501,6 +503,8 @@ export async function cancelBooking(tx: DbTransaction, input: {
   return { ok: true, message: '取消成功' } as const;
 }
 
+export const correctionReason = z.string().trim().min(1, '請填寫更正原因').max(500, '更正原因最多 500 字').optional();
+
 export function classEndTime(session: { sessionDate: string; startTime: string; endTime: string }) {
   const overnight = session.endTime < session.startTime ? 86_400_000 : 0;
   return Date.parse(`${session.sessionDate}T${session.endTime}+08:00`) + overnight;
@@ -551,6 +555,8 @@ export async function refundBookingDeduction(tx: DbTransaction, input: { booking
 
 export async function markBookingAttendance(tx: DbTransaction, bookingId: string, input: {
   attended: boolean;
+  /** Required when changing an attendance already recorded, unless the whole class is being cancelled. */
+  reason?: string;
   employeeId?: string | null;
   coachId?: string;
   branchIds?: string[];
@@ -615,6 +621,9 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
   if (!input.cancelSession && (now.getTime() < opens || (input.coachId && now.getTime() >= closes))) {
     return { ok: false, status: 400, error: `點名開放時間為開課前 ${attendanceOpenMinutes} 分鐘至課後 ${attendanceCloseHours} 小時，截止後課程會自動結課，如需更正請洽場館管理人員` } as const;
   }
+  if (correction && !input.reason && !input.cancelSession) {
+    return { ok: false, status: 400, code: 'REASON_REQUIRED', error: '更正點名請填寫原因' } as const;
+  }
   const [contract] = booking.contractId && evaluateCharge ? await tx.select({
     remainingCounts: contracts.remainingCounts, tenantId: contracts.tenantId, status: contracts.status,
     startDate: contracts.startDate, endDate: contracts.endDate, planType: membershipPlans.planType,
@@ -651,7 +660,10 @@ export async function markBookingAttendance(tx: DbTransaction, bookingId: string
       daysAffected: 1, reason: `${input.attended ? '課程點名' : '未到扣堂'} - ${bookingId}`, createdByEmployee: input.employeeId,
     });
   }
-  await tx.update(bookings).set({ bookingStatus: status, attendedAt: input.attended ? now : null,
+  const recognizedAmount = input.attended && charge && booking.contractId
+    ? (await lessonValue(tx, booking.contractId))?.amount ?? null : null;
+  await tx.update(bookings).set({ bookingStatus: status, attendedAt: input.attended ? now : null, recognizedAmount,
+    attendanceCorrectionReason: input.cancelSession ? undefined : correction ? input.reason : null,
     attendanceMethod: input.cancelSession ? undefined : input.scanningMemberId ? 'QR' : input.coachId || input.branchIds ? 'MANUAL' : null,
     countDeducted: alreadyCharged || (deductedCounts ?? 0) > 0, deductedCounts, updatedAt: now }).where(eq(bookings.id, bookingId));
   return { ok: true, status, sessionDate: session.sessionDate, remainingCounts } as const;
@@ -725,6 +737,7 @@ export async function cancelClassSession(tx: DbTransaction, session: { id: strin
     .update(bookings)
     .set({
       bookingStatus: 'CANCELLED',
+      recognizedAmount: null,
       waitlistPosition: null,
       cancelledAt: now,
       cancelReason: `${actor}取消: ${reason}`,

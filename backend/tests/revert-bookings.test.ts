@@ -50,7 +50,8 @@ async function reset() {
   await db.delete(contractLogs).where(inArray(contractLogs.contractId, [contractId, otherContract]));
   await db.delete(salaryRecords).where(eq(salaryRecords.branchId, branchId));
   await db.delete(coachTimeOff).where(eq(coachTimeOff.tenantId, TEST_TENANT_ID));
-  await db.update(contracts).set({ status: 'ACTIVE', planId: TEST_COUNT_PLAN_ID, remainingCounts: 6, startDate: addDays(today, -30),
+  await db.update(contracts).set({ status: 'ACTIVE', planId: TEST_COUNT_PLAN_ID, soldCounts: 100, remainingCounts: 6,
+    totalAmount: '10000', startDate: addDays(today, -30),
     endDate: addDays(today, 60) }).where(inArray(contracts.id, [contractId, otherContract]));
   await db.update(members).set({ status: 'ACTIVE' }).where(inArray(members.id, [memberId, other]));
   await db.update(coachMemberAssignments).set({ unassignedAt: null }).where(eq(coachMemberAssignments.coachId, coachId));
@@ -318,6 +319,7 @@ it('returns a mark on a scheduled class to booked and refunds the lesson', async
   const { id } = await booked(past);
   const marked = await staff(`/api/bookings/${id}/attend`, { attended: true });
   expect(await credits()).toBe(5);
+  expect(await getBooking(id)).toMatchObject({ recognizedAmount: '100.00', attendanceCorrectionReason: null });
   await refuses(marked.id, /權限不足|需由管理員/, 403, restricted);
   await approveSalary(past);
   await refuses(marked.id, /薪資單已核准/);
@@ -326,7 +328,8 @@ it('returns a mark on a scheduled class to booked and refunds the lesson', async
   await refuses(marked.id, /已轉讓/);
   await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, contractId));
   await undo(marked.id, /回到已預約，退回 1 堂/);
-  expect(await getBooking(id)).toMatchObject({ bookingStatus: 'CONFIRMED', countDeducted: false, attendedAt: null, attendanceMethod: null });
+  expect(await getBooking(id)).toMatchObject({ bookingStatus: 'CONFIRMED', countDeducted: false, attendedAt: null, attendanceMethod: null,
+    recognizedAmount: null, attendanceCorrectionReason: '由操作紀錄還原' });
   expect(await credits()).toBe(6);
   expect(await db.select().from(contractLogs).where(and(eq(contractLogs.contractId, contractId), eq(contractLogs.logType, 'CLASS_REFUND'))))
     .toMatchObject([{ daysAffected: 1 }]);
@@ -337,11 +340,13 @@ it('corrects a mark on a completed class and returns a correction to what it was
   const marked = await staff(`/api/bookings/${id}/attend`, { attended: true });
   await setSession(lesson.id, { sessionStatus: 'COMPLETED' });
   await undo(marked.id, /更正為未到/);
-  expect((await getBooking(id)).bookingStatus).toBe('NO_SHOW');
+  const reverted = { bookingStatus: 'NO_SHOW', recognizedAmount: null, attendanceCorrectionReason: '由操作紀錄還原' };
+  expect(await getBooking(id)).toMatchObject(reverted);
 
-  const corrected = await staff(`/api/bookings/${id}/attend`, { attended: true });
+  const corrected = await staff(`/api/bookings/${id}/attend`, { attended: true, reason: '有到' });
+  expect(await getBooking(id)).toMatchObject({ recognizedAmount: '100.00', attendanceCorrectionReason: '有到' });
   await undo(corrected.id, /更正為未到/);
-  expect((await getBooking(id)).bookingStatus).toBe('NO_SHOW');
+  expect(await getBooking(id)).toMatchObject(reverted);
   await setSession(lesson.id, { sessionStatus: 'CANCELLED' });
   const next = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, id), isNotNull(auditLogs.requestPath)));
   await refuses(next.find(row => row.operationId === corrected.id)!.operationId!, /已被還原/);
@@ -353,7 +358,7 @@ it('refuses to undo a mark that was changed again or whose class was cancelled',
   await setSession(lesson.id, { sessionStatus: 'CANCELLED' });
   await refuses(marked.id, /課堂已取消/);
   await setSession(lesson.id, { sessionStatus: 'SCHEDULED' });
-  await staff(`/api/bookings/${id}/attend`, { attended: true });
+  await staff(`/api/bookings/${id}/attend`, { attended: true, reason: '有到' });
   await refuses(marked.id, /資料已變更/);
 });
 
@@ -385,7 +390,7 @@ it('corrects the no-shows the class job marked', async () => {
   const [closed] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, other.id), eq(auditLogs.actorType, 'system')));
   expect(closed!.operationId).not.toBe(mark!.operationId);
   await undo(mark!.operationId!, /更正為出席/);
-  expect((await getBooking(id)).bookingStatus).toBe('ATTENDED');
+  expect(await getBooking(id)).toMatchObject({ bookingStatus: 'ATTENDED', recognizedAmount: '100.00', attendanceCorrectionReason: '由操作紀錄還原' });
   expect(await credits()).toBe(5);
 });
 
@@ -558,14 +563,15 @@ it('corrects PT attendance from the coach and from a member scan, only once', as
   await refuses(marked.id, /已轉讓/);
   await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, contractId));
   await undo(marked.id, /更正為未到，退回 1 堂/);
-  expect(await getPt(id)).toMatchObject({ status: 'NO_SHOW', countDeducted: false });
+  expect(await getPt(id)).toMatchObject({ status: 'NO_SHOW', countDeducted: false, recognizedAmount: null,
+    attendanceCorrectionReason: '由操作紀錄還原' });
   expect(await credits()).toBe(6);
 
   // The operation that corrected it cannot be corrected back.
   await db.delete(ptSessions).where(eq(ptSessions.id, id));
   const second = await make();
   await coach(`/api/coach/pt/sessions/${second}/attendance`, { attended: true });
-  const correction = await coach(`/api/coach/pt/sessions/${second}/attendance`, { attended: false });
+  const correction = await coach(`/api/coach/pt/sessions/${second}/attendance`, { attended: false, reason: '點錯人' });
   await refuses(correction.id, /只能更正一次/);
 
   await db.delete(ptSessions).where(eq(ptSessions.id, second));
@@ -581,7 +587,7 @@ it('corrects the no-shows the PT job marked', async () => {
   await runAsSystem('cron:pt-attendance', () => closeOverduePtSessions(new Date()));
   const [mark] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, row!.id), eq(auditLogs.actorType, 'system')));
   await undo(mark!.operationId!, /更正為出席，扣 1 堂/);
-  expect((await getPt(row!.id)).status).toBe('COMPLETED');
+  expect(await getPt(row!.id)).toMatchObject({ status: 'COMPLETED', recognizedAmount: '100.00', attendanceCorrectionReason: '由操作紀錄還原' });
   expect(await credits()).toBe(5);
 });
 

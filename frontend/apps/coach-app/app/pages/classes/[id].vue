@@ -119,6 +119,10 @@
         <div class="sheet" @click.stop>
           <h3 class="sheet-title">{{ attendanceType === 'attended' ? '確認出席' : '確認未到' }}</h3>
           <form @submit.prevent="handleAttendance">
+            <div v-if="isCorrection" class="field">
+              <label class="field__label" for="correction-reason">更正原因</label>
+              <input id="correction-reason" v-model="correctionReason" type="text" class="input" maxlength="500" required placeholder="例如：點錯學員">
+            </div>
             <div class="field">
               <label class="field__label" for="attendance-notes">備註（選填）</label>
               <textarea id="attendance-notes" v-model="attendanceNotes" class="textarea" rows="3" placeholder="課程記錄或備註..." />
@@ -266,6 +270,7 @@ const classCategory = computed(() => (classData.value as { class_category?: stri
 const showAttendanceModal = ref(false)
 const attendanceType = ref<'attended' | 'no_show'>('attended')
 const attendanceNotes = ref('')
+const correctionReason = ref('')
 
 const showCancelModal = ref(false)
 const cancelReason = ref('')
@@ -283,11 +288,13 @@ const getStatusText = (status: string) => {
 }
 
 const selectedBookingId = ref('')
+const isCorrection = computed(() => classData.value?.bookings.find(row => row.id === selectedBookingId.value)?.booking_status !== 'CONFIRMED')
 const openAttendance = (id: string, type: 'attended' | 'no_show') => {
   if (pendingAttendance.value.has(id) || submitting.value) return
   selectedBookingId.value = id
   attendanceType.value = type
   attendanceNotes.value = ''
+  correctionReason.value = ''
   showAttendanceModal.value = true
 }
 
@@ -297,6 +304,7 @@ const handleAttendance = async () => {
   try {
     const result = await markAttendance(selectedBookingId.value, {
       attended: attendanceType.value === 'attended',
+      reason: isCorrection.value ? correctionReason.value.trim() : undefined,
       notes: attendanceNotes.value || undefined,
     })
 
