@@ -189,11 +189,13 @@
             <div class="item__head">
               <div class="item__main">
                 <p class="item__title">{{ formatDateTime(cls.scheduled_at) }}</p>
-                <p class="item__sub">{{ cls.duration_minutes }} 分鐘</p>
+                <p class="item__sub">{{ cls.type === 'PT' ? '教練課' : '團課' }} · {{ Number(cls.duration_minutes) }} 分鐘</p>
               </div>
               <span class="badge badge--dot" :class="badgeOf(getClassStatusClass(cls.status))">{{ getClassStatusText(cls.status) }}</span>
             </div>
+            <p v-if="cls.main_content?.text" class="note-text">{{ cls.main_content.text }}</p>
             <p v-if="cls.coach_notes" class="note-text">{{ cls.coach_notes }}</p>
+            <p v-if="cls.next_plan" class="note-text">下次計畫：{{ cls.next_plan }}</p>
           </div>
           <p v-if="student.class_history.length === 0" class="muted">尚無課程記錄</p>
         </div>

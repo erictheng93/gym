@@ -318,7 +318,7 @@ describe('useCoachClasses', () => {
       })
 
       const { markAttendance } = useCoachClasses()
-      const result = await markAttendance('class-1', { attended: true })
+      const result = await markAttendance('class-1', { attended: false, reason: '點錯人' }, '王小安')
 
       // Network error triggers offline queue fallback
       expect(result.success).toBe(true)
@@ -326,7 +326,7 @@ describe('useCoachClasses', () => {
       // Same key as the failed request, so a punch that did reach the server is not counted twice
       const key = mockFetch.mock.calls[0]![1].headers['Idempotency-Key']
       expect(key).toBeTruthy()
-      expect(mockQueueMarkAttendance).toHaveBeenCalledWith('class-1', { attended: true }, key)
+      expect(mockQueueMarkAttendance).toHaveBeenCalledWith('class-1', { attended: false, reason: '點錯人' }, key, '王小安')
     })
 
     it('should return error when both network and queue fail', async () => {

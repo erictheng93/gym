@@ -5,6 +5,12 @@ import { branches, coachAvailability, coachMemberAssignments, contractLogs, cont
   memberBranches, memberCredentials, members, membershipPlans, notifications, ptSessions, users } from '../src/db/index.js';
 import { addDays, localToday, REPORT_TIME_ZONE } from '../src/utils/report-dates.js';
 
+function currentHour() {
+  const now = new Date();
+  const hour = new Intl.DateTimeFormat('en-GB', { timeZone: REPORT_TIME_ZONE, hour: '2-digit', hourCycle: 'h23' }).format(now);
+  return { sessionDate: localToday(now), startTime: hour + ':00', endTime: (Number(hour) + 1) + ':00' };
+}
+
 export async function createCrossBranchFixture(seedEmail: string, withPartner = false) {
   const key = randomUUID().slice(0, 8);
   const today = localToday();
@@ -38,18 +44,18 @@ export async function createCrossBranchFixture(seedEmail: string, withPartner = 
       await tx.insert(coachMemberAssignments).values({ tenantId, coachId, memberId });
       const [pass] = await tx.insert(contracts).values({ tenantId, branchId, planId: plan.id, memberId, contractNo: 'PT' + code,
         startDate: today, endDate, originalEndDate: endDate, status: 'ACTIVE', totalAmount: '2500', paidAmount: '2500',
-        paymentStatus: 'PAID', remainingCounts: 5 }).returning();
+        paymentStatus: 'PAID', soldCounts: 5, remainingCounts: 5 }).returning();
       return { memberId, contractId: pass!.id, phone: student!.phone, email, password, fullName };
     }
     const lead = await enroll('M' + key, '方小安', member.email);
     const partner = withPartner ? await enroll('N' + key, '林小晴', 'partner-' + key + '@example.test') : null;
-    return { tenantId, branch, coachId, memberId: lead.memberId, userId: user.id, planId: plan.id, contractId: lead.contractId, partner };
+    return { tenantId, homeBranchId: branchId, branch, coachId, memberId: lead.memberId, userId: user.id, planId: plan.id, contractId: lead.contractId, partner };
   });
-  const { tenantId, branch, coachId, memberId, userId, planId, contractId, partner } = fixture;
+  const { tenantId, homeBranchId, branch, coachId, memberId, userId, planId, contractId, partner } = fixture;
   const memberIds = partner ? [memberId, partner.memberId] : [memberId];
   const contractIds = partner ? [contractId, partner.contractId] : [contractId];
   return {
-    coach, member, partner, coachId, memberId, contractId, branch, dayOfWeek, tomorrow, endDate,
+    coach, member, partner, coachId, memberId, contractId, contractNo: 'PTM' + key, homeBranchId, branch, dayOfWeek, tomorrow, endDate,
     bookForPause: async () => {
       await db.update(membershipPlans).set({ allowPause: true }).where(eq(membershipPlans.id, planId));
       await db.insert(ptSessions).values([0, 7, 14, 21, 28].map(days => ({
@@ -61,12 +67,9 @@ export async function createCrossBranchFixture(seedEmail: string, withPartner = 
     bookedDates: async (passId = contractId) => (await db.select({ date: ptSessions.sessionDate, status: ptSessions.status })
       .from(ptSessions).where(eq(ptSessions.contractId, passId)))
       .filter(r => r.status === 'BOOKED').map(r => r.date).sort(),
-    moveToCurrentHour: () => {
-      const now = new Date();
-      const hour = new Intl.DateTimeFormat('en-GB', { timeZone: REPORT_TIME_ZONE, hour: '2-digit', hourCycle: 'h23' }).format(now);
-      return db.update(ptSessions).set({ sessionDate: localToday(now), startTime: hour + ':00', endTime: (Number(hour) + 1) + ':00' })
-        .where(eq(ptSessions.contractId, contractId));
-    },
+    moveToCurrentHour: () => db.update(ptSessions).set(currentHour()).where(eq(ptSessions.contractId, contractId)),
+    bookNow: async (branchId = branch.id) => (await db.insert(ptSessions).values({ tenantId, branchId, coachId, memberId, contractId,
+      ...currentHour(), bookedBy: 'COACH' }).returning())[0]!.id,
     result: async () => (await db.select({ branchId: ptSessions.branchId, status: ptSessions.status, remaining: contracts.remainingCounts })
       .from(ptSessions).innerJoin(contracts, eq(contracts.id, ptSessions.contractId)).where(eq(ptSessions.contractId, contractId)))[0],
     cleanup: () => db.transaction(async tx => {

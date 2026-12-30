@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { decryptHealthText } from '../services/class-record.js';
 import { decryptField, encryptField } from '../services/personal-data.js';
 import { reservedClassCountsQuery } from '../services/booking-reservations.js';
 import { normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
 import { createNoteSchema, updateNoteSchema, type studentRoleSchema } from '../api-contracts/coach-students.js';
+import { localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import type { z } from 'zod';
@@ -18,8 +20,9 @@ import {
   coachMemberAssignments,
   coachNotes,
   classRecords,
+  ptSessions,
 } from '../db/index.js';
-import { eq, and, desc, sql, inArray, like, or } from 'drizzle-orm';
+import { eq, and, desc, sql, inArray, like, lte, or } from 'drizzle-orm';
 import { coachAuthMiddleware, requireCoach } from '../middleware/index.js';
 import type { CoachVariables } from '../middleware/index.js';
 
@@ -153,9 +156,17 @@ const STUDENT_DETAIL_CLASS_HISTORY_SELECT = {
   durationMinutes: sql<number>`EXTRACT(EPOCH FROM (${classSessions.endTime}::time - ${classSessions.startTime}::time)) / 60`,
 };
 
+const STUDENT_DETAIL_PT_HISTORY_SELECT = {
+  id: ptSessions.id,
+  scheduledAt: sql<string>`${ptSessions.sessionDate}::text || 'T' || ${ptSessions.startTime}::text`,
+  status: ptSessions.status,
+  durationMinutes: sql<number>`EXTRACT(EPOCH FROM (${ptSessions.endTime}::time - ${ptSessions.startTime}::time)) / 60`,
+};
+
 const STUDENT_DETAIL_CLASS_RECORD_SELECT = {
   id: classRecords.id,
   bookingId: classRecords.bookingId,
+  ptSessionId: classRecords.ptSessionId,
   mainContent: classRecords.mainContent,
   coachNotes: classRecords.coachNotes,
   nextPlan: classRecords.nextPlan,
@@ -336,7 +347,8 @@ app.get('/:id', async (c) => {
     contractsData,
     goalsData,
     measurementsData,
-    classHistory,
+    groupHistory,
+    ptHistory,
     notesData,
   ] = await Promise.all([
     // Get contracts
@@ -377,6 +389,20 @@ app.get('/:id', async (c) => {
       .orderBy(desc(classSessions.sessionDate))
       .limit(20),
 
+    // Recurring lessons can be booked far ahead and must not push past ones out of the list.
+    db
+      .select(STUDENT_DETAIL_PT_HISTORY_SELECT)
+      .from(ptSessions)
+      .where(
+        and(
+          eq(ptSessions.memberId, id),
+          eq(ptSessions.coachId, coach.id),
+          lte(ptSessions.sessionDate, localToday())
+        )
+      )
+      .orderBy(desc(ptSessions.sessionDate), desc(ptSessions.startTime))
+      .limit(20),
+
     // Get notes
     db
       .select(COACH_NOTE_SELECT)
@@ -392,25 +418,23 @@ app.get('/:id', async (c) => {
   ]);
 
   // Get class records for these bookings
-  const bookingIds = classHistory.map(h => h.id);
+  const classHistory = [...groupHistory.map(h => ({ ...h, type: 'GROUP' })), ...ptHistory.map(h => ({ ...h, type: 'PT' }))]
+    .sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt)).slice(0, 20);
+  const historyIds = classHistory.map(h => h.id);
   const recordsMap: Record<string, {
     mainContent: unknown;
     coachNotes: string | null;
     nextPlan: string | null;
   }> = {};
 
-  if (bookingIds.length > 0) {
+  if (historyIds.length > 0) {
     const records = await db
       .select(STUDENT_DETAIL_CLASS_RECORD_SELECT)
       .from(classRecords)
-      .where(inArray(classRecords.bookingId, bookingIds));
+      .where(or(inArray(classRecords.bookingId, historyIds), inArray(classRecords.ptSessionId, historyIds)));
 
     for (const r of records) {
-      recordsMap[r.bookingId] = {
-        mainContent: r.mainContent,
-        coachNotes: r.coachNotes === null ? null : decryptField('class_records.coach_notes:' + r.id, r.coachNotes),
-        nextPlan: r.nextPlan,
-      };
+      recordsMap[(r.bookingId ?? r.ptSessionId)!] = decryptHealthText(r);
     }
   }
 
@@ -464,6 +488,7 @@ app.get('/:id', async (c) => {
       })),
       class_history: classHistory.map(h => ({
         id: h.id,
+        type: h.type,
         scheduled_at: h.scheduledAt,
         status: h.status,
         duration_minutes: Number(h.durationMinutes),

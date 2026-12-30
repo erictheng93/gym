@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2029-12-31T10:00:00+08:00'))
   for (const [key, fn] of Object.entries({ computed, onMounted, onBeforeUnmount, ref, watch, nextTick })) vi.stubGlobal(key, fn)
   vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('onBeforeRouteLeave', vi.fn())
   vi.stubGlobal('useRoute', () => ({ query: { date, pt: second.id } }))
   vi.stubGlobal('useRouter', () => ({}))
   vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: '' } }))
@@ -194,4 +195,47 @@ it('never offers extra seats after the whole group has been cancelled', async ()
   const page = await calendar()
   expect(page.get('.pt-detail').text()).toContain('已取消')
   expect(page.get('.pt-detail').find('button').exists()).toBe(false)
+})
+
+it('asks for a reason before correcting a roll call and keeps it when saving fails', async () => {
+  rows = [{ ...first, status: 'COMPLETED' }, second]
+  const page = await calendar()
+  const attendanceCalls = () => fetch.mock.calls.filter(([url]) => String(url).endsWith('/attendance'))
+  await page.findAll('button').find(b => b.text() === '更正為未到')!.trigger('click')
+  const form = page.get('form.correction')
+  expect(form.text()).toContain('小安')
+  await form.trigger('submit')
+  expect(attendanceCalls()).toHaveLength(0)
+  await form.get('input').setValue(' 點錯人 ')
+  fetch.mockRejectedValueOnce(new Error('offline'))
+  await form.trigger('submit')
+  await flushPromises()
+  expect(form.get<HTMLInputElement>('input').element.value).toBe(' 點錯人 ')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(attendanceCalls().at(-1)).toEqual(['/api/coach/pt/sessions/s1/attendance',
+    expect.objectContaining({ body: { attended: false, reason: '點錯人' } })])
+  expect(page.find('form.correction').exists()).toBe(false)
+})
+
+it('offers a lesson record per attended student once the lesson has started', async () => {
+  rows = [{ ...first, status: 'COMPLETED' }, { ...second, status: 'NO_SHOW' }]
+  expect((await calendar()).text()).not.toContain('執課紀錄')
+  vi.setSystemTime(new Date(date + 'T09:30:00+08:00'))
+  const page = await calendar()
+  const buttons = page.findAll('button').filter(b => b.text() === '執課紀錄')
+  expect(buttons).toHaveLength(1)
+  await buttons[0]!.trigger('click')
+  await flushPromises()
+  expect(fetch).toHaveBeenLastCalledWith('/api/coach/pt/sessions/s1/record', expect.anything())
+})
+
+it('reloads after a refused roll call, so a student who scanned meanwhile can be corrected', async () => {
+  const page = await calendar()
+  const seat = () => page.findAll('.pt-seat')[1]!
+  rows = [first, { ...second, status: 'COMPLETED' }]
+  fetch.mockRejectedValueOnce({ data: { error: '更正點名請填寫原因' } })
+  await seat().findAll('button').find(b => b.text() === '未到')!.trigger('click')
+  await flushPromises()
+  expect(seat().text()).toContain('更正為未到')
 })

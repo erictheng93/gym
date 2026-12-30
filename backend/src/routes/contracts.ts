@@ -1094,11 +1094,12 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
     }
     // Started sessions are left alone below, but attendance can only deduct from an ACTIVE
     // contract: transferring now would strand that check-in and hand its class to the recipient.
-    // ponytail: today only, the window the front desk can still settle; older unmarked bookings do not block.
+    // The roll-call window can run past midnight, so the date does not matter: a session stays SCHEDULED
+    // until the closing job settles whatever is left once the window ends.
     const [unsettled] = await tx.select({ id: bookings.id }).from(bookings)
       .innerJoin(classSessions, eq(classSessions.id, bookings.sessionId))
       .where(and(eq(bookings.contractId, id), eq(bookings.bookingStatus, 'CONFIRMED'),
-        eq(classSessions.sessionStatus, 'SCHEDULED'), eq(classSessions.sessionDate, today),
+        eq(classSessions.sessionStatus, 'SCHEDULED'),
         sql`(${classSessions.sessionDate} + ${classSessions.startTime}) at time zone 'Asia/Taipei' <= now()`))
       .limit(1);
     if (unsettled || ptBooked.some(pt => pt.started)) {

@@ -1003,7 +1003,7 @@ describe('Bookings API', () => {
       expect(afterRepeat.remainingCounts).toBe(9);
       const key = crypto.randomUUID();
       const correct = (attended: boolean, requestKey = key) => authRequest(`/api/bookings/${booking.id}/attend`, {
-        method: 'POST', token: attendanceToken, headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify({ attended }),
+        method: 'POST', token: attendanceToken, headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify({ attended, reason: '點名更正' }),
       });
       const refunds = await Promise.all([correct(false), correct(false)]);
       for (const response of refunds) {
@@ -1031,7 +1031,7 @@ describe('Bookings API', () => {
         bookingStatus: 'ATTENDED', countDeducted: true, deductedCounts: 2, attendedAt: new Date() }).returning();
       const key = crypto.randomUUID();
       const mark = (attended: boolean, requestKey = key) => authRequest(`/api/bookings/${booking.id}/attend`, {
-        method: 'POST', token: attendanceToken, headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify({ attended }),
+        method: 'POST', token: attendanceToken, headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify({ attended, reason: '點名更正' }),
       });
       for (const res of await Promise.all([mark(false), mark(false)])) {
         expect(res.status).toBe(200);

@@ -22,6 +22,7 @@ const statusOptions = [
 import { PAGINATION } from '~/constants'
 import { getBookingStatusBadge, formatDate } from '@gym-nexus/shared'
 import { taipeiDate } from '@gym-nexus/shared/utils'
+import AppModal from '@ui/components/feedback/AppModal.vue'
 import type { ApiBooking, BookingStatus, BookingStats } from '~/composables/useClassBookings'
 
 definePageMeta({
@@ -107,25 +108,47 @@ const canMarkAttendance = (booking: ApiBooking) => {
     || booking.bookingStatus === 'ATTENDED' || booking.bookingStatus === 'NO_SHOW'
 }
 
+const correction = ref<{ booking: ApiBooking; attended: boolean } | null>(null)
+const correctionReason = ref('')
+const isSaving = ref(false)
+
 const handleAttendClass = async (booking: ApiBooking, attended: boolean) => {
+  if (booking.bookingStatus !== 'CONFIRMED') {
+    correctionReason.value = ''
+    correction.value = { booking, attended }
+    return
+  }
   const confirmed = await confirm({
     title: attended ? PAGES.CLASS_BOOKINGS.ATTEND : '標記未出席',
-    message: attended ? PAGES.CLASS_BOOKINGS.CONFIRM_ATTEND : (booking.countDeducted
-      ? '確定更正為未出席？系統會退回這筆預約原先扣除的堂數。' : '確定將這筆預約標記為未出席？'),
+    message: attended ? PAGES.CLASS_BOOKINGS.CONFIRM_ATTEND : '確定將這筆預約標記為未出席？',
     confirmText: attended ? '確定簽到' : '確定未出席',
     confirmVariant: 'primary'
   })
-  if (!confirmed) return
+  if (confirmed) await saveAttendance(booking, attended)
+}
 
-  const result = await attendClass(booking.id, attended)
+const submitCorrection = async () => {
+  const reason = correctionReason.value.trim()
+  if (!correction.value || !reason || isSaving.value) return
+  isSaving.value = true
+  try {
+    if (await saveAttendance(correction.value.booking, correction.value.attended, reason)) correction.value = null
+  } finally {
+    isSaving.value = false
+  }
+}
+
+const saveAttendance = async (booking: ApiBooking, attended: boolean, ...reason: string[]) => {
+  const result = await attendClass(booking.id, attended, ...reason)
   if (result.ok) {
     const remaining = result.data.remainingCounts
     const message = attended ? PAGES.CLASS_BOOKINGS.ATTEND_SUCCESS : '已標記未出席'
     toast.success(remaining === null ? message : `${message}，剩餘 ${remaining} 堂`)
-    await loadBookings()
   } else {
     toast.error(result.error)
   }
+  await loadBookings()
+  return result.ok
 }
 
 const viewMember = (memberId: string | undefined) => {
@@ -313,6 +336,28 @@ const viewMember = (memberId: string | undefined) => {
         </span>
       </div>
     </section>
+
+    <AppModal
+      :model-value="!!correction"
+      title="更正點名"
+      max-width="md"
+      @update:model-value="v => { if (!v && !isSaving) correction = null }"
+    >
+      <form v-if="correction" class="correction" @submit.prevent="submitCorrection">
+        <p>
+          {{ correction.booking.member?.fullName }} 將更正為{{ correction.attended ? '已出席' : '未出席' }}。
+          <template v-if="!correction.attended && correction.booking.countDeducted">若本館未到不扣堂，系統會退回原先扣除的堂數。</template>
+        </p>
+        <label>
+          更正原因
+          <input v-model="correctionReason" type="text" class="input" maxlength="500" required :disabled="isSaving" placeholder="例如：點錯學員">
+        </label>
+        <div class="correction__actions">
+          <button type="button" class="btn btn-secondary" :disabled="isSaving" @click="correction = null">返回</button>
+          <button type="submit" class="btn btn-primary" :disabled="isSaving || !correctionReason.trim()">{{ isSaving ? '處理中…' : '確認更正' }}</button>
+        </div>
+      </form>
+    </AppModal>
   </div>
 </template>
 
@@ -350,6 +395,10 @@ const viewMember = (memberId: string | undefined) => {
 .act--ok:hover { background: var(--color-success-light); color: var(--color-success-ink); }
 .act--warn:hover { background: var(--color-warning-light); color: var(--color-warning-ink); }
 .act--bad:hover { background: var(--color-error-light); color: var(--color-error-ink); }
+
+.correction, .correction label { display: grid; gap: 6px; }
+.correction { gap: 16px; }
+.correction__actions { display: flex; justify-content: flex-end; gap: 12px; }
 
 .table-scroll { overflow-x: auto; }
 .state-block { display: flex; flex-direction: column; gap: 12px; padding: 20px; }

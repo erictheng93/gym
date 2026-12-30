@@ -238,9 +238,10 @@ it('configures valid scope paths and only the seven shared tables', async () => 
   const names = new Set(columns.map(c => c.table_name + '.' + c.column_name));
   for (const [table, policy] of Object.entries(AUDITED_TABLES)) {
     let source = table;
-    expect(policy.scope?.length ?? 0).toBeLessThanOrEqual(2);
+    expect(policy.scope?.length ?? 0).toBeLessThanOrEqual(3);
     for (const [fk, parent] of policy.scope ?? []) {
-      expect(names.has(source + '.' + fk)).toBe(true);
+      // An empty key is skipped, so a hop may also start from the audited row itself.
+      expect(names.has(source + '.' + fk) || names.has(table + '.' + fk)).toBe(true);
       expect(names.has(parent + '.id')).toBe(true);
       source = parent;
     }

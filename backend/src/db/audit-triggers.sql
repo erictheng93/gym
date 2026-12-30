@@ -34,6 +34,7 @@ BEGIN
   IF TG_ARGV[2] <> '' THEN
     FOREACH hop IN ARRAY string_to_array(TG_ARGV[2], '>') LOOP
       EXIT WHEN scope_row IS NULL OR (owner_tenant IS NOT NULL AND owner_branch IS NOT NULL);
+      CONTINUE WHEN scope_row->>split_part(hop, ':', 1) IS NULL;
       EXECUTE format('SELECT to_jsonb(p) FROM public.%I p WHERE p.id = $1', split_part(hop, ':', 2))
         INTO scope_row USING (scope_row->>split_part(hop, ':', 1))::uuid;
       owner_tenant := coalesce(owner_tenant, (scope_row->>'tenant_id')::uuid);

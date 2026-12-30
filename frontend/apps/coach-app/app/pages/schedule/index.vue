@@ -109,9 +109,10 @@
                 </div>
                 <div v-if="seat.status !== 'CANCELLED'" class="pt-actions">
                   <template v-if="!seat.attendanceCorrectedAt">
-                    <button v-if="seat.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(seat.id, true)">{{ seat.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
-                    <button v-if="seat.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="updatePt(seat.id, false)">{{ seat.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
+                    <button v-if="seat.status !== 'COMPLETED'" class="btn btn-secondary" :disabled="ptBusy" @click="rollCall(seat, true)">{{ seat.status === 'NO_SHOW' ? '更正為已到' : '已到' }}</button>
+                    <button v-if="seat.status !== 'NO_SHOW'" class="btn btn-secondary" :disabled="ptBusy" @click="rollCall(seat, false)">{{ seat.status === 'COMPLETED' ? '更正為未到' : '未到' }}</button>
                   </template>
+                  <button v-if="seat.status !== 'NO_SHOW' && started(seat)" class="btn btn-secondary" @click="recordSeat = seat">執課紀錄</button>
                   <button v-if="seat.status === 'BOOKED'" class="btn btn-danger" :disabled="ptBusy" @click="openCancelModal(seat)">取消預約</button>
                 </div>
               </div>
@@ -121,6 +122,8 @@
         </div>
       </div>
     </template>
+
+    <LessonRecord :session="recordSeat" @close="recordSeat = null" />
 
     <AppModal
       :model-value="!!addTarget"
@@ -136,6 +139,25 @@
           <button class="btn btn-primary" :disabled="ptBusy || !addIds.length" @click="addPartners">確認補加</button>
         </div>
       </div>
+    </AppModal>
+
+    <AppModal
+      :model-value="!!correction"
+      title="更正點名"
+      max-width="md"
+      @update:model-value="v => { if (!v && !ptBusy) correction = null }"
+    >
+      <form v-if="correction" class="cancel-modal-body correction" @submit.prevent="submitCorrection">
+        <p>{{ correction.seat.memberName }} 將更正為{{ correction.attended ? '已到' : '未到' }}。教練課點名只能更正一次。</p>
+        <label class="cancel-reason">
+          更正原因
+          <input v-model="correctionReason" type="text" class="input" maxlength="500" required :disabled="ptBusy" placeholder="例如：點錯學員">
+        </label>
+        <div class="cancel-actions">
+          <button type="button" class="btn btn-secondary" :disabled="ptBusy" @click="correction = null">返回</button>
+          <button type="submit" class="btn btn-primary" :disabled="ptBusy || !correctionReason.trim()">{{ ptBusy ? '處理中…' : '確認更正' }}</button>
+        </div>
+      </form>
     </AppModal>
 
     <AppModal
@@ -246,6 +268,7 @@ const STATUS_TEXTS: Record<string, string> = {
 </script>
 
 <script setup lang="ts">
+import LessonRecord from '~/components/LessonRecord.vue'
 import PtPartners from '~/components/PtPartners.vue'
 import { ptLessons, type PtLesson } from '~/utils/ptLessons'
 import AppModal from '@ui/components/feedback/AppModal.vue'
@@ -417,21 +440,41 @@ async function loadSchedule() {
   ])
 }
 
-async function updatePt(id: string, attended: boolean) {
+const correction = ref<{ seat: CoachPtSession; attended: boolean } | null>(null)
+const correctionReason = ref('')
+
+function rollCall(seat: CoachPtSession, attended: boolean) {
+  if (seat.status === 'BOOKED') return updatePt(seat.id, attended)
+  correctionReason.value = ''
+  correction.value = { seat, attended }
+}
+
+function submitCorrection() {
+  const reason = correctionReason.value.trim()
+  if (correction.value && reason) return updatePt(correction.value.seat.id, correction.value.attended, reason)
+}
+
+async function updatePt(id: string, attended: boolean, reason?: string) {
   if (ptBusy.value) return
   ptBusy.value = true
   try {
-    await pt.attendance(id, attended)
+    await pt.attendance(id, attended, reason)
     toast.success('已儲存點名')
+    correction.value = null
     await loadSchedule()
-  } catch (e) { toast.error((e as { data?: { error?: string } }).data?.error || '更新教練課失敗') }
-  finally { ptBusy.value = false }
+  } catch (e) {
+    const refused = (e as { data?: { error?: string } }).data?.error
+    toast.error(refused || '更新教練課失敗')
+    // The seat changed on the server: show its real status, so the next tap can be a correction.
+    if (refused) await loadSchedule()
+  } finally { ptBusy.value = false }
 }
 
 function started(session: CoachPtSession) {
   return Date.parse(`${session.sessionDate}T${session.startTime.slice(0, 5)}+08:00`) <= Date.now()
 }
 
+const recordSeat = ref<CoachPtSession | null>(null)
 const addTarget = ref<PtLesson | null>(null)
 const addIds = ref<string[]>([])
 

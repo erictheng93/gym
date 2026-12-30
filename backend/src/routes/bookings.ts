@@ -8,7 +8,7 @@ import { db, bookings, classSessions, classes, members, BOOKING_STATUS } from '.
 import { eq, and, sql, desc, inArray } from 'drizzle-orm';
 import { requireAuth, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
-import { liveWaitlistRank, createBooking, cancelBooking, markBookingAttendance } from '../services/booking.js';
+import { liveWaitlistRank, createBooking, cancelBooking, correctionReason, markBookingAttendance } from '../services/booking.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -296,12 +296,12 @@ app.post('/:id/attend', async (c) => {
     try { body = JSON.parse(raw); }
     catch { return c.json({ success: false, error: '點名資料格式錯誤' }, 400); }
   }
-  const parsed = z.object({ attended: z.boolean().default(true) }).strict().safeParse(body);
+  const parsed = z.object({ attended: z.boolean().default(true), reason: correctionReason }).strict().safeParse(body);
   if (!parsed.success) return c.json({ success: false, error: '點名資料格式錯誤' }, 400);
-  const { attended } = parsed.data;
+  const { attended, reason } = parsed.data;
   const branchIds = await getStaffBranchIds(c);
-  return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, attended ? null : { attended }, async tx => {
-    const result = await markBookingAttendance(tx, id, { attended, branchIds, employeeId: c.get('user')?.employeeId });
+  return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, attended && !reason ? null : { attended, reason }, async tx => {
+    const result = await markBookingAttendance(tx, id, { attended, reason, branchIds, employeeId: c.get('user')?.employeeId });
     if (!result.ok) return c.json({ success: false, error: result.error }, result.status);
     const { remainingCounts } = result;
     return c.json({ success: true, data: { remainingCounts }, message: attended ? '簽到成功！' : '已標記未出席' });

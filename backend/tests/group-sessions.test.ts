@@ -78,7 +78,7 @@ it('shares the coach roster with member scans and does not charge twice', async 
   expect(booking.attendanceMethod).toBe('QR');
   const coachToken = await getCoachToken();
   const mark = (attended: boolean) => coachRequest('/api/coach/classes/' + TEST_BOOKING_ID + '/attendance', {
-    token: coachToken, method: 'POST', body: JSON.stringify({ attended }),
+    token: coachToken, method: 'POST', body: JSON.stringify({ attended, reason: '點名更正' }),
   });
   await db.update(members).set({ status: 'SUSPENDED' }).where(eq(members.id, TEST_MEMBER_ID));
   expect((await mark(false)).status).toBe(200);
