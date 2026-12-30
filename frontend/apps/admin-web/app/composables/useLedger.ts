@@ -70,7 +70,11 @@ export function useLedger() {
       await apiFetch('/ledger', { method: 'POST', body, headers: { 'Idempotency-Key': key } })
       confirm()
     },
-    update: (id: string, body: LedgerInput | { status: 'CONFIRMED' }) => apiFetch(`/ledger/${id}`, { method: 'PATCH', body }),
+    update: (id: string, body: LedgerInput) => apiFetch(`/ledger/${id}`, { method: 'PATCH', body }),
+    /** Sends what the row showed: the server refuses when someone changed it since */
+    confirmEntry: (row: LedgerRow) => apiFetch(`/ledger/${row.id}`, {
+      method: 'PATCH', body: { status: 'CONFIRMED', expected: { amount: Number(row.amount), direction: row.direction } }
+    }),
     voidEntry: (id: string, reason: string, expectedStatus: LedgerStatus) =>
       apiFetch(`/ledger/${id}/void`, { method: 'POST', body: { reason, expectedStatus } })
   }

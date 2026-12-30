@@ -136,8 +136,15 @@ const fields = {
 const createSchema = z.object({ ...fields, branchId: z.uuid(), status: z.enum(['PENDING', 'CONFIRMED']).default('CONFIRMED') })
   .refine(entry => matches(entry.direction, entry.category), MISMATCH)
   .refine(entry => entry.status === 'PENDING' || entry.entryDate <= localToday(), { message: FUTURE_ERROR, path: ['entryDate'] });
-const updateSchema = z.object({ ...fields, status: z.literal('CONFIRMED') }).partial()
-  .refine(entry => Object.values(entry).some(value => value !== undefined), { message: '沒有要修改的內容' })
+const updateSchema = z.object({
+  ...fields,
+  status: z.literal('CONFIRMED'),
+  // What the user saw: a confirmed entry is locked, so an edit that landed in between must not be confirmed unnoticed.
+  expected: z.object({ amount: paymentAmountSchema, direction: z.enum(LEDGER_DIRECTION) }),
+}).partial()
+  .refine(({ expected: _, ...entry }) => Object.values(entry).some(value => value !== undefined), { message: '沒有要修改的內容' })
+  .refine(({ expected, status, ...edits }) => status !== 'CONFIRMED' || expected || Object.values(edits).some(value => value !== undefined),
+    { message: '請帶上畫面顯示的金額與收支方向', path: ['expected'] })
   // The direction decides which categories fit, so neither changes alone.
   .refine(entry => entry.direction && entry.category ? matches(entry.direction, entry.category) : !entry.direction && !entry.category, MISMATCH);
 const voidSchema = z.object({
@@ -166,18 +173,19 @@ async function change(c: Context<Env>, id: string, values: Partial<typeof ledger
   const [updated] = await db.transaction(tx => tx.update(ledgerEntries).set({ ...values, updatedAt: new Date() })
     .where(and(owned, condition)).returning());
   if (updated) return c.json({ success: true, data: updated });
-  const [current] = await db.select({ status: ledgerEntries.status }).from(ledgerEntries).where(owned);
+  const [current] = await db.select({ status: ledgerEntries.status, entryDate: ledgerEntries.entryDate }).from(ledgerEntries).where(owned);
   if (!current) return missing();
-  if (values.status === 'CONFIRMED' && current.status === 'PENDING') return c.json({ success: false, error: FUTURE_ERROR }, 400);
-  return c.json({ success: false, error: current.status === 'VOIDED' ? '這筆收支已作廢' : '這筆收支的狀態已變更，請重新整理後再試' }, 409);
+  if (values.status === 'CONFIRMED' && current.status === 'PENDING' && (values.entryDate ?? current.entryDate) > localToday()) return c.json({ success: false, error: FUTURE_ERROR }, 400);
+  return c.json({ success: false, error: current.status === 'VOIDED' ? '這筆收支已作廢' : '這筆收支已變更，請重新整理後再試' }, 409);
 }
 
 app.patch('/:id', zValidator('json', updateSchema), async c => {
-  const { amount, ...data } = c.req.valid('json');
+  const { amount, expected, ...data } = c.req.valid('json');
   const confirming = data.status === 'CONFIRMED';
   if (confirming && data.entryDate && data.entryDate > localToday()) return c.json({ success: false, error: FUTURE_ERROR }, 400);
   return change(c, c.req.param('id'), { ...data, ...(amount !== undefined && { amount: amount.toFixed(2) }) },
-    and(eq(ledgerEntries.status, 'PENDING'), confirming && !data.entryDate ? lte(ledgerEntries.entryDate, localToday()) : undefined)!);
+    and(eq(ledgerEntries.status, 'PENDING'), confirming && !data.entryDate ? lte(ledgerEntries.entryDate, localToday()) : undefined,
+      expected && and(eq(ledgerEntries.amount, expected.amount.toFixed(2)), eq(ledgerEntries.direction, expected.direction)))!);
 });
 
 app.post('/:id/void', zValidator('json', voidSchema), async c => {

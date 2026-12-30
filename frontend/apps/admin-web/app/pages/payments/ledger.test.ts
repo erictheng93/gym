@@ -151,20 +151,20 @@ it('keeps the form open with the reason when the server refuses the entry', asyn
   await press('wait', '編輯')
   expect(w.get('[role="dialog"]').find('[name="branchId"]').exists()).toBe(false)
   await w.get('[role="dialog"] [name="description"]').setValue('場租（更正）')
-  api.mockRejectedValueOnce(new Error('這筆收支的狀態已變更，請重新整理後再試'))
+  api.mockRejectedValueOnce(new Error('這筆收支已變更，請重新整理後再試'))
   await w.get('[role="dialog"] form').trigger('submit')
   await flushPromises()
   expect(calls('/ledger/wait', 'PATCH')[0]![1].body).toEqual({
     direction: 'INCOME', category: 'VENUE_RENTAL', amount: 800, entryDate: '2026-12-20', paymentMethod: 'CASH', description: '場租（更正）'
   })
-  expect(w.get('[role="dialog"] [role="alert"]').text()).toContain('狀態已變更')
+  expect(w.get('[role="dialog"] [role="alert"]').text()).toContain('已變更，請重新整理')
 })
 
-it('confirms a pending entry and reloads', async () => {
+it('confirms a pending entry with the amount and direction on screen, and reloads', async () => {
   const { press } = await show()
   const before = calls('/ledger').length
   await press('wait', '確認')
-  expect(calls('/ledger/wait', 'PATCH')[0]![1].body).toEqual({ status: 'CONFIRMED' })
+  expect(calls('/ledger/wait', 'PATCH')[0]![1].body).toEqual({ status: 'CONFIRMED', expected: { amount: 800, direction: 'INCOME' } })
   expect(calls('/ledger').length).toBe(before + 1)
 })
 

@@ -33,6 +33,9 @@ async function foreign(values: Partial<typeof ledgerEntries.$inferInsert> = {}) 
     amount: '999', description: '他店收入', entryDate: today, paymentMethod: 'CASH', ...values }).returning();
   return row!.id;
 }
+/** Confirms what the list showed; `add()` saves 1200 of income unless told otherwise. */
+const confirm = (id: string, expected: object = { amount: 1200, direction: 'INCOME' }) =>
+  api.patch('/api/ledger/' + id, { status: 'CONFIRMED', expected });
 const list = async (query = '') => (await (await api.get('/api/ledger' + query)).json());
 const summary = async (query = '') => (await (await api.get('/api/ledger/summary' + query)).json()).data;
 const saved = async (id: string) => (await db.select().from(ledgerEntries).where(eq(ledgerEntries.id, id)))[0]!;
@@ -117,7 +120,7 @@ it.each([['staff', 403], ['coach', 401], ['vice_manager', 403]] as const)('refus
   await role(who);
   for (const path of ['/api/ledger', '/api/ledger/summary', '/api/ledger/export']) expect((await api.get(path)).status, path).toBe(denied);
   expect((await api.post('/api/ledger', entry())).status).toBe(denied);
-  expect((await api.patch('/api/ledger/' + id, { status: 'CONFIRMED' })).status).toBe(denied);
+  expect((await confirm(id)).status).toBe(denied);
   expect((await api.post(`/api/ledger/${id}/void`, { reason: '誤登', expectedStatus: 'PENDING' })).status).toBe(denied);
   expect((await saved(id)).status).toBe('PENDING');
 });
@@ -148,16 +151,41 @@ it('edits and confirms only pending entries', async () => {
   expect((await edited.json()).data).toMatchObject({ direction: 'EXPENSE', category: 'UTILITIES', amount: '88.50', description: '改過', status: 'PENDING' });
   expect((await api.patch('/api/ledger/' + id, { category: 'SINGLE_ENTRY' })).status).toBe(400);
   expect((await api.patch('/api/ledger/' + id, {})).status).toBe(400);
-  expect((await api.patch('/api/ledger/' + id, { status: 'CONFIRMED' })).status).toBe(200);
+  expect((await confirm(id, { amount: 88.5, direction: 'EXPENSE' })).status).toBe(200);
   expect((await api.patch('/api/ledger/' + id, { amount: 1 })).status).toBe(409);
   expect(await saved(id)).toMatchObject({ status: 'CONFIRMED', amount: '88.50' });
+});
+
+it('confirms only the amount and direction the user saw', async () => {
+  const { id } = await add({ status: 'PENDING', amount: 800 });
+  const seen = { amount: 800, direction: 'INCOME' };
+  const path = '/api/ledger/' + id;
+  // Confirming locks the entry, so a caller must say what it is confirming.
+  expect((await api.patch(path, { status: 'CONFIRMED' })).status).toBe(400);
+  expect((await api.patch(path, { expected: seen })).status).toBe(400);
+
+  const raced = await whileUncommitted(
+    tx => tx.update(ledgerEntries).set({ amount: '8000' }).where(eq(ledgerEntries.id, id)), () => confirm(id, seen));
+  expect(raced.status).toBe(409);
+  expect((await raced.json()).error).toContain('重新整理');
+  expect(await saved(id)).toMatchObject({ status: 'PENDING', amount: '8000.00' });
+
+  await api.patch(path, { direction: 'EXPENSE', category: 'UTILITIES', amount: 800 });
+  expect((await confirm(id, seen)).status).toBe(409);
+  expect((await saved(id)).status).toBe('PENDING');
+  expect((await confirm(id, { ...seen, direction: 'EXPENSE' })).status).toBe(200);
+  expect(await saved(id)).toMatchObject({ status: 'CONFIRMED', amount: '800.00' });
+
+  const other = await add({ status: 'PENDING' });
+  expect((await api.patch('/api/ledger/' + other.id, { status: 'CONFIRMED', amount: 900 })).status).toBe(200);
+  expect(await saved(other.id)).toMatchObject({ status: 'CONFIRMED', amount: '900.00' });
 });
 
 it('accepts a future date only while the entry is pending', async () => {
   const tomorrow = addDays(today, 1);
   expect((await api.post('/api/ledger', entry({ entryDate: tomorrow }))).status).toBe(400);
   const { id } = await add({ entryDate: tomorrow, status: 'PENDING' });
-  const early = await api.patch('/api/ledger/' + id, { status: 'CONFIRMED' });
+  const early = await confirm(id);
   expect(early.status).toBe(400);
   expect((await early.json()).error).toContain('不可晚於今天');
   expect((await api.patch('/api/ledger/' + id, { status: 'CONFIRMED', entryDate: tomorrow })).status).toBe(400);
@@ -187,7 +215,7 @@ it('lets only one of a confirmation and a void through', async () => {
 
   const { id } = await add({ status: 'PENDING' });
   const both = await Promise.all([
-    api.patch('/api/ledger/' + id, { status: 'CONFIRMED' }),
+    confirm(id),
     api.post(`/api/ledger/${id}/void`, { reason: '取消', expectedStatus: 'PENDING' }),
   ]);
   expect(both.map(r => r.status).sort()).toEqual([200, 409]);
@@ -250,7 +278,7 @@ it('exports the filtered rows exactly as listed, without live formulas', async (
 
 it('undoes a new entry by voiding it, and restores edits and voids', async () => {
   const { id } = await add({ status: 'PENDING' });
-  expect((await api.patch('/api/ledger/' + id, { status: 'CONFIRMED' })).status).toBe(200);
+  expect((await confirm(id)).status).toBe(200);
   expect((await revert(await operation(id, 'create'))).status).toBe(409);
   expect((await revert(await operation(id, 'update'))).status).toBe(200);
   expect((await saved(id)).status).toBe('PENDING');
@@ -270,7 +298,7 @@ it('never undoes an edit under an entry that has since been confirmed or voided'
   const { id } = await add({ status: 'PENDING', amount: 500 });
   await api.patch('/api/ledger/' + id, { amount: 600 });
   const edit = await operation(id, 'update');
-  await api.patch('/api/ledger/' + id, { status: 'CONFIRMED' });
+  await confirm(id, { amount: 600, direction: 'INCOME' });
   const confirmation = await operation(id, 'update');
   expect((await revert(edit)).status).toBe(409);
   expect(await saved(id)).toMatchObject({ status: 'CONFIRMED', amount: '600.00' });
@@ -291,7 +319,7 @@ it('follows the payments permission of the job title, also for store managers', 
   const grant = (permissionsConfig: object) => db.update(jobTitles).set({ permissionsConfig }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
   const statuses = (requests: Promise<Response>[]) => Promise.all(requests).then(all => all.map(response => response.status));
   const reads = () => statuses(['', '/summary', '/export'].map(path => api.get('/api/ledger' + path)));
-  const writes = () => statuses([api.post('/api/ledger', entry()), api.patch('/api/ledger/' + id, { status: 'CONFIRMED' }),
+  const writes = () => statuses([api.post('/api/ledger', entry()), confirm(id),
     api.post(`/api/ledger/${id}/void`, { reason: '測試', expectedStatus: 'PENDING' })]);
 
   await grant({ members: { read: true }, contracts: { read: true } });

@@ -132,7 +132,7 @@ async function submitForm() {
 }
 
 async function confirmEntry(row: LedgerRow) {
-  if (!await write(() => api.update(row.id, { status: 'CONFIRMED' }), '已確認') && dialogError.value) toast.error(dialogError.value)
+  if (!await write(() => api.confirmEntry(row), '已確認') && dialogError.value) toast.error(dialogError.value)
 }
 
 const voiding = ref<LedgerRow | null>(null)
