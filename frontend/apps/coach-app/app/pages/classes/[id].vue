@@ -288,7 +288,8 @@ const getStatusText = (status: string) => {
 }
 
 const selectedBookingId = ref('')
-const isCorrection = computed(() => classData.value?.bookings.find(row => row.id === selectedBookingId.value)?.booking_status !== 'CONFIRMED')
+const selectedBooking = computed(() => classData.value?.bookings.find(row => row.id === selectedBookingId.value))
+const isCorrection = computed(() => selectedBooking.value?.booking_status !== 'CONFIRMED')
 const openAttendance = (id: string, type: 'attended' | 'no_show') => {
   if (pendingAttendance.value.has(id) || submitting.value) return
   selectedBookingId.value = id
@@ -300,13 +301,14 @@ const openAttendance = (id: string, type: 'attended' | 'no_show') => {
 
 const handleAttendance = async () => {
   if (submitting.value || pendingAttendance.value.has(selectedBookingId.value)) return
+  if (isCorrection.value && !correctionReason.value.trim()) return showError('請填寫更正原因')
   submitting.value = true
   try {
     const result = await markAttendance(selectedBookingId.value, {
       attended: attendanceType.value === 'attended',
       reason: isCorrection.value ? correctionReason.value.trim() : undefined,
       notes: attendanceNotes.value || undefined,
-    })
+    }, selectedBooking.value?.member_name)
 
     if (result.success) {
       success(result.message || '點名已儲存')

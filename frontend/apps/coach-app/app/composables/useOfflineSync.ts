@@ -18,7 +18,8 @@ export const useOfflineSync = () => {
   const queueMarkAttendance = async (
     bookingId: string,
     data: { attended: boolean; reason?: string; notes?: string; class_record?: Record<string, unknown> },
-    key?: string
+    key?: string,
+    memberName?: string
   ): Promise<string> => {
     return core.queueRequest({
       headers: key ? { 'Idempotency-Key': key } : undefined,
@@ -28,7 +29,8 @@ export const useOfflineSync = () => {
       maxRetries: 3,
       type: 'attendance',
       optimisticId: bookingId,
-      description: data.attended ? '標記出席' : '標記未到',
+      // A refused roll call is shown later by this text alone, so it must say whose it was.
+      description: (memberName ? memberName + '：' : '') + (data.attended ? '標記出席' : '標記未到'),
     }, true)
   }
 

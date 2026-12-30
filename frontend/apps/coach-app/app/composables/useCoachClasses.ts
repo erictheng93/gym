@@ -225,13 +225,14 @@ export const useCoachClasses = () => {
         coach_notes?: string
         next_plan?: string
       }
-    }
+    },
+    memberName?: string
   ): Promise<{ success: boolean; message?: string; status?: string; queued?: boolean }> => {
     const key = crypto.randomUUID()
     // Offline: queue directly
     if (!isOnline.value) {
       try {
-        await queueMarkAttendance(bookingId, data, key)
+        await queueMarkAttendance(bookingId, data, key, memberName)
         return {
           success: true,
           message: '點名已排入待同步清單，將在連線後自動處理',
@@ -259,7 +260,7 @@ export const useCoachClasses = () => {
       if (!isRetryableError(error)) return actionError(error, '點名失敗')
       // Network error while online: queue as fallback
       try {
-        await queueMarkAttendance(bookingId, data, key)
+        await queueMarkAttendance(bookingId, data, key, memberName)
         return {
           success: true,
           message: '網路異常，點名已排入待同步清單',
