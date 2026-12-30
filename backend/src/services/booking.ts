@@ -1,13 +1,13 @@
-import { hasGroupOverlap, hasPtOverlap, isTeachingClass, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
-import { cancelPtSession } from './personal-training.js';
-export { reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
+import { hasGroupOverlap, hasPtOverlap, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
+import { cancelPtSession, notifyPtGroup } from './personal-training.js';
+export { lockBookingContracts, reservedClassCounts, reservedClassCountsQuery } from './booking-reservations.js';
 import { readSystemSettings } from './system-settings.js';
 import type { DbTransaction } from './contract-payment.js';
 import { addDays, localToday } from '../utils/report-dates.js';
 import { db, bookings, classSessions, branches, tenants, members, membershipPlans, contracts, contractLogs, notifications, ptSessions, classes, coachTimeOff, employees, jobTitles } from '../db/index.js';
 import { COACH_JOB_TITLES } from './coach-jwt.js';
 import { canTeachAt, lockCoach } from './branch-memberships.js';
-import { eq, and, lte, gte, desc, inArray, max, or, sql } from 'drizzle-orm';
+import { eq, and, lt, lte, gte, desc, inArray, max, or, sql } from 'drizzle-orm';
 
 // =============================================================================
 // BOOKING SERVICE
@@ -131,13 +131,6 @@ async function promoteWaitlist(tx: DbTransaction, session: {
   return { promoted, cancelled };
 }
 
-// Locks, in promotion's order, the contracts an operation is about to charge or refund one at a time.
-export async function lockBookingContracts(tx: DbTransaction, contractIds: (string | null)[]) {
-  const ids = contractIds.filter(id => id !== null);
-  if (ids.length) await tx.select({ id: contracts.id }).from(contracts).where(inArray(contracts.id, ids))
-    .orderBy(desc(contracts.endDate), contracts.id).for('no key update');
-}
-
 // startedToo: contract cancellation and refund also reach a session in progress (decision 88);
 // expiry only reaches sessions that have not started, the contract covered the rest.
 function openMemberBookings(tx: DbTransaction, tenantId: string, memberId: string, startedToo = true) {
@@ -185,11 +178,33 @@ export async function lockGroupBookingSessions(tx: DbTransaction, input: { tenan
 
 export async function cancelContractBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string },
   reason = '合約已全額退款', startedToo = true) {
+  const cancelledPt = [];
   for (const session of await openContractPt(tx, input, startedToo)) {
-    const result = await cancelPtSession(tx, session.id, { by: 'SYSTEM', reason, enforceDeadline: false });
+    const result = await cancelPtSession(tx, session.id, { by: 'SYSTEM', reason, enforceDeadline: false, notify: false });
     if (!result.ok) throw new Error(result.error);
+    cancelledPt.push(result.session);
   }
+  await notifyPtGroup(tx, cancelledPt, 'pt_cancelled', { member: true, coach: true }, reason);
   await cancelFutureGroupBookings(tx, input, reason, startedToo);
+}
+
+export async function cancelPausedPt(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId: string; before: string }): Promise<string[]> {
+  const rows = await tx.select({ id: ptSessions.id }).from(ptSessions).where(and(
+    eq(ptSessions.tenantId, input.tenantId),
+    eq(ptSessions.memberId, input.memberId),
+    eq(ptSessions.contractId, input.contractId),
+    eq(ptSessions.status, 'BOOKED'),
+    lt(ptSessions.sessionDate, input.before),
+    sql`(${ptSessions.sessionDate} + ${ptSessions.startTime}) > (now() at time zone 'Asia/Taipei')`,
+  )).orderBy(ptSessions.sessionDate, ptSessions.startTime, ptSessions.id);
+  const cancelled = [];
+  for (const row of rows) {
+    const result = await cancelPtSession(tx, row.id, { by: 'SYSTEM', reason: '合約暫停', enforceDeadline: false, notify: false });
+    if (!result.ok) throw new Error(result.error);
+    cancelled.push(result.session);
+  }
+  await notifyPtGroup(tx, cancelled, 'pt_cancelled', { member: true, coach: true }, '合約暫停');
+  return cancelled.map(s => s.sessionDate);
 }
 
 export async function cancelFutureGroupBookings(tx: DbTransaction, input: { tenantId: string; memberId: string; contractId?: string },

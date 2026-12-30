@@ -28,6 +28,7 @@ interface StudentDetailResponse {
       start_date: string
       end_date: string
       remaining_counts?: number
+      reserved_counts?: number
       plan_name: string
       plan_type: string
     }>

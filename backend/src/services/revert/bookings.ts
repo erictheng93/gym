@@ -4,8 +4,9 @@ import { bookings, checkIns, classes, classSchedules, classSessions, contracts, 
 import { staffMayAccess } from '../../middleware/staff-permissions.js';
 import { validInstructor, availableInstructor, cancelBooking, changeSessionInstructor, createBookingIn, lockBookingContracts,
   markBookingAttendance, refundBookingDeduction } from '../booking.js';
+import { lockCoach } from '../branch-memberships.js';
 import { lockMemberBookings, reservedClassCounts } from '../booking-reservations.js';
-import { bookPtSession, cancelPtSession, lockedSession, recordAttendance } from '../personal-training.js';
+import { bookPtSession, cancelPtSession, lockedSession, notifyPtGroup, recordAttendance } from '../personal-training.js';
 import { readSystemSettings } from '../system-settings.js';
 import { assertUnchanged, blocked, netChanges, RevertError, type Change, type RevertContext, type RevertFlow, type RevertFlows } from './core.js';
 import { restoreRows } from './rows.js';
@@ -202,29 +203,79 @@ const undoPtAttendance: RevertFlow = { async run(ctx) {
 } };
 
 const undoPtBooking: RevertFlow = { async run(ctx) {
-  const { id } = only(ctx.changes, 'pt_sessions', row => row.created);
-  await needs(ctx, `/api/pt-sessions/${id}/cancel`);
-  const { session, label } = await ptInfo(ctx, id);
-  await lockMemberBookings(ctx.tx, session.memberId);
-  const live = (await lockedSession(ctx.tx, id))!.session;
-  if (live.status === 'CANCELLED') blocked('這堂教練課已取消，不需再撤銷');
-  if (live.status !== 'BOOKED') blocked('這堂教練課已點名，無法撤銷預約');
-  if (started(live.sessionDate, live.startTime)) blocked('這堂教練課已開始，無法撤銷預約');
-  const result = await cancelPtSession(ctx.tx, id, { by: 'STAFF', reason: `操作還原：${ctx.reason}`, enforceDeadline: false });
-  if (!result.ok) blocked(result.error);
-  return { effects: [`取消 ${label}`, '會員與教練會收到取消通知，內容包含你填寫的還原原因'] };
+  const created = netChanges(ctx.changes, 'pt_sessions').filter(row => row.created);
+  if (!created.length) blocked('找不到這次預約的教練課');
+  const ids = created.map(row => row.id).sort();
+  await needs(ctx, `/api/pt-sessions/${ids[0]!}/cancel`);
+  const infos = new Map<string, Awaited<ReturnType<typeof ptInfo>>>();
+  for (const id of ids) infos.set(id, await ptInfo(ctx, id));
+  const memberIds = [...new Set([...infos.values()].map(i => i.session.memberId))].sort();
+  for (const mid of memberIds) await lockMemberBookings(ctx.tx, mid);
+  const liveRows = await ctx.tx.select().from(ptSessions).where(inArray(ptSessions.id, ids))
+    .orderBy(ptSessions.id).for('no key update');
+  const multi = ids.length > 1;
+  if (liveRows.some(r => r.status !== 'BOOKED' && r.status !== 'CANCELLED')) {
+    blocked(multi ? '其中已有教練課完成點名，無法整批撤銷；請改用「取消這堂與之後的同一時段」' : '這堂教練課已點名，無法撤銷預約');
+  }
+  const toCancel = liveRows.filter(r => r.status === 'BOOKED')
+    .sort((a, b) => a.sessionDate.localeCompare(b.sessionDate) || a.startTime.localeCompare(b.startTime));
+  if (!toCancel.length) blocked(multi ? '這些教練課都已取消，不需再撤銷' : '這堂教練課已取消，不需再撤銷');
+  if (toCancel.some(r => started(r.sessionDate, r.startTime))) {
+    blocked(multi ? '其中已有教練課開始，無法整批撤銷；請改用「取消這堂與之後的同一時段」' : '這堂教練課已開始，無法撤銷預約');
+  }
+  const reason = `操作還原：${ctx.reason}`;
+  if (!multi) {
+    const onlyId = toCancel[0]!.id;
+    const result = await cancelPtSession(ctx.tx, onlyId, { by: 'STAFF', reason, enforceDeadline: false });
+    if (!result.ok) blocked(result.error);
+    return { effects: [`取消 ${infos.get(onlyId)!.label}`, '會員與教練會收到取消通知，內容包含你填寫的還原原因'] };
+  }
+  const cancelled = [];
+  for (const row of toCancel) {
+    const result = await cancelPtSession(ctx.tx, row.id, { by: 'STAFF', reason, enforceDeadline: false, notify: false });
+    if (!result.ok) blocked(result.error);
+    cancelled.push(result.session);
+  }
+  await notifyPtGroup(ctx.tx, cancelled, 'pt_cancelled', { member: true, coach: true }, reason);
+  return { effects: [
+    `取消本次建立的 ${cancelled.length} 堂教練課（${cancelled[0]!.sessionDate} 至 ${cancelled[cancelled.length - 1]!.sessionDate}）`,
+    '會員與教練各會收到一則取消通知，內容包含你填寫的還原原因',
+  ] };
 } };
 
 const undoPtCancellation: RevertFlow = { async run(ctx) {
-  const id = ctx.params[0]!;
-  const { session, label } = await ptInfo(ctx, id);
-  if (session.status !== 'CANCELLED') blocked('教練課紀錄已變更');
-  await assertUnchanged(of(ctx, id), 'pt_sessions');
-  const result = await bookPtSession(ctx.tx, { tenantId: ctx.tenantId, coachId: session.coachId, memberId: session.memberId,
-    sessionDate: session.sessionDate, startTime: hhmm(session.startTime), branchId: session.branchId, contractId: session.contractId, bookedBy: session.bookedBy });
-  if (!result.ok) blocked(result.error);
-  inBranch(ctx, result.session.branchId);
-  return { effects: [`重新預約 ${label}，沿用原合約`, '會通知相關的會員與教練'] };
+  const rows = netChanges(ctx.changes, 'pt_sessions').filter(row => row.after.status === 'CANCELLED');
+  if (!rows.length) blocked('找不到這次取消的教練課');
+  const infos = new Map<string, Awaited<ReturnType<typeof ptInfo>>>();
+  for (const { id } of rows) infos.set(id, await ptInfo(ctx, id));
+  const items = [...infos.values()].sort((a, b) =>
+    a.session.sessionDate.localeCompare(b.session.sessionDate) || a.session.startTime.localeCompare(b.session.startTime));
+  for (const mid of [...new Set(items.map(i => i.session.memberId))].sort()) await lockMemberBookings(ctx.tx, mid);
+  for (const cid of [...new Set(items.map(i => i.session.coachId))].sort()) await lockCoach(ctx.tx, cid);
+  await lockBookingContracts(ctx.tx, items.map(i => i.session.contractId));
+  const multi = items.length > 1;
+  const booked = [];
+  for (const { session } of items) {
+    if (session.status !== 'CANCELLED') blocked('教練課紀錄已變更');
+    await assertUnchanged(of(ctx, session.id), 'pt_sessions');
+    const result = await bookPtSession(ctx.tx, {
+      tenantId: ctx.tenantId, coachId: session.coachId, memberId: session.memberId,
+      sessionDate: session.sessionDate, startTime: hhmm(session.startTime),
+      branchId: session.branchId, contractId: session.contractId, bookedBy: session.bookedBy,
+      notify: !multi,
+    });
+    if (!result.ok) blocked(multi ? `${session.sessionDate} ${hhmm(session.startTime)}：${result.error}` : result.error);
+    inBranch(ctx, result.session.branchId);
+    booked.push(result.session);
+  }
+  if (multi) {
+    await notifyPtGroup(ctx.tx, booked, 'pt_booked', { member: true, coach: true });
+    return { effects: [
+      `重新預約 ${booked.length} 堂教練課（${booked[0]!.sessionDate} 至 ${booked[booked.length - 1]!.sessionDate}），沿用原合約`,
+      '會員與教練各會收到一則通知',
+    ] };
+  }
+  return { effects: [`重新預約 ${items[0]!.label}，沿用原合約`, '會通知相關的會員與教練'] };
 } };
 
 const undoCheckIn: RevertFlow = { async run(ctx) {
@@ -372,6 +423,7 @@ export const bookingFlows: RevertFlows = {
   'SYSTEM cron:class-attendance': undoAttendance,
   'POST /api/member/pt/sessions': undoPtBooking,
   'POST /api/coach/pt/sessions': undoPtBooking,
+  'POST /api/coach/pt/sessions/recurring': undoPtBooking,
   'POST /api/pt-sessions/:id/cancel': undoPtCancellation,
   'POST /api/member/pt/sessions/:id/cancel': undoPtCancellation,
   'POST /api/coach/pt/sessions/:id/cancel': undoPtCancellation,

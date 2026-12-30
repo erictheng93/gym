@@ -19,9 +19,10 @@ import { recalculateContractPayment, refundAmountError, releaseDraftCoupon, toCe
 import type { DbTransaction } from '../services/contract-payment.js';
 import { fileService } from '../services/files.js';
 import { runIdempotent } from '../services/idempotency.js';
-import { cancelBooking, prepareContractBookings, cancelContractBookings } from '../services/booking.js';
-import { lockMemberBookings } from '../services/booking-reservations.js';
-import { cancelPtSession } from '../services/personal-training.js';
+import { cancelBooking, prepareContractBookings, cancelContractBookings, cancelPausedPt } from '../services/booking.js';
+import { lastReservedDate, lockMemberBookings, reservedClassCounts } from '../services/booking-reservations.js';
+import { cancelPtSession, notifyPtGroup } from '../services/personal-training.js';
+import { runPreviewable } from '../services/preview.js';
 
 const app = new Hono<{ Variables: AuthVariables & TenantVariables }>();
 
@@ -143,6 +144,7 @@ const CONTRACT_STATUS_CHECK_SELECT = {
 const CONTRACT_PAUSE_CHECK_SELECT = {
   id: contracts.id,
   branchId: contracts.branchId,
+  memberId: contracts.memberId,
   status: contracts.status,
   endDate: contracts.endDate,
 };
@@ -157,6 +159,7 @@ const pauseContractSchema = z.object({
   startDate: z.iso.date(),
   endDate: z.iso.date(),
   reason: z.string().optional(),
+  preview: z.boolean().default(false),
 }).refine((d) => d.endDate > d.startDate, {
   message: '暫停結束日必須晚於開始日',
   path: ['endDate'],
@@ -409,11 +412,22 @@ app.get('/:id', async (c) => {
     ? await fileService.getSignedUrl(contract.contract.digitalSignature, 600, tenantId)
     : null;
 
+  const renewalStart = RENEWABLE_STATUSES.includes(contract.contract.status) && contract.plan?.planType
+    ? await renewalStartDate(db, {
+      id: contract.contract.id,
+      status: contract.contract.status,
+      endDate: contract.contract.endDate,
+      remainingCounts: contract.contract.remainingCounts,
+      planType: contract.plan.planType,
+    })
+    : null;
+
   return c.json({
     success: true,
     data: {
       ...contract,
       signatureUrl,
+      renewalStartDate: renewalStart,
       requireContractSignature: (await getSystemSettings(tenantId)).businessSettings.requireContractSignature,
       logs,
       payments: contractPayments,
@@ -619,7 +633,8 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
 
   // One transaction, and only an ACTIVE contract moves: a concurrent second pause
   // finds no row and can't extend endDate twice or leave an orphan log.
-  const outcome = await db.transaction(async (tx) => {
+  const outcome = await runPreviewable(data.preview, async (tx) => {
+    await prepareContractBookings(tx, { tenantId, memberId: contract.memberId, contractId: id });
     // Resume takes the same row lock, so its log cannot land between this check and the update.
     const [current] = await tx.select({ startDate: contracts.startDate }).from(contracts)
       .where(eq(contracts.id, id)).for('no key update');
@@ -654,7 +669,9 @@ app.post('/:id/pause', zValidator('json', pauseContractSchema), async (c) => {
       tenantId,
     });
 
-    return updated;
+    const cancelledPtDates = await cancelPausedPt(tx, { tenantId, memberId: contract.memberId, contractId: id, before: data.endDate });
+
+    return { ...updated, cancelledPtDates };
   });
 
   if (!outcome) {
@@ -1043,11 +1060,14 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       const cancelled = await cancelBooking(tx, { branchIds, bookingId: booking.id, reason: '合約已轉讓', waiveCancellationDeadline: true });
       if (!cancelled.ok) throw new Error(`Transfer could not cancel booking ${booking.id}: ${cancelled.error}`);
     }
-    // Notifies both the member and the coach.
+    // Notifies both the member and the coach once.
+    const cancelledPt = [];
     for (const pt of ptBooked) {
-      const cancelled = await cancelPtSession(tx, pt.id, { by: 'STAFF', reason: '合約已轉讓', enforceDeadline: false });
+      const cancelled = await cancelPtSession(tx, pt.id, { by: 'STAFF', reason: '合約已轉讓', enforceDeadline: false, notify: false });
       if (!cancelled.ok) throw new Error(`Transfer could not cancel PT session ${pt.id}: ${cancelled.error}`);
+      cancelledPt.push(cancelled.session);
     }
+    await notifyPtGroup(tx, cancelledPt, 'pt_cancelled', { member: true, coach: true }, '合約已轉讓');
     // Includes sessions about to start: the member must not turn up for a booking that is gone.
     if (open.length) {
       await tx.insert(notifications).values(open.map(booking => ({
@@ -1153,6 +1173,24 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
 
 const RENEWABLE_STATUSES: ReadonlyArray<typeof CONTRACT_STATUS[number]> = ['ACTIVE', 'EXPIRED'];
 
+async function renewalStartDate(
+  tx: Pick<DbTransaction, 'select'>,
+  contract: { id: string; status: string; endDate: string; remainingCounts: number | null; planType: string },
+): Promise<string> {
+  const today = localToday();
+  if (contract.status === 'EXPIRED' || contract.endDate < today) return today;
+  const dayAfterEnd = addDays(contract.endDate, 1);
+  if (contract.planType !== 'COUNT_BASED') return dayAfterEnd;
+  const remaining = contract.remainingCounts ?? 0;
+  if (remaining <= 0) return today;
+  const reserved = await reservedClassCounts(tx, contract.id);
+  if (reserved < remaining) return dayAfterEnd;
+  const last = await lastReservedDate(tx, contract.id);
+  const candidate = last ? addDays(last, 1) : today;
+  if (candidate < today) return today;
+  return candidate > dayAfterEnd ? dayAfterEnd : candidate;
+}
+
 const RENEW_PLAN_SELECT = {
   ...PLAN_CONTRACT_SELECT,
   price: membershipPlans.price,
@@ -1190,8 +1228,30 @@ app.post('/:id/renew', async (c) => {
       return { ok: false, status: 400, error: '此方案已停用，請改以新增合約選擇其他方案' } satisfies RenewFailure;
     }
 
-    const expired = old.status === 'EXPIRED' || old.endDate < today;
-    const startDate = expired ? today : addDays(old.endDate, 1);
+    const startDate = await renewalStartDate(tx, {
+      id: old.id,
+      status: old.status,
+      endDate: old.endDate,
+      remainingCounts: old.remainingCounts,
+      planType: plan.planType,
+    });
+
+    const renewalSource = `續約自合約 ${old.contractNo}`;
+    const [existingRenewal] = await tx
+      .select({ id: contracts.id })
+      .from(contractLogs)
+      .innerJoin(contracts, eq(contracts.id, contractLogs.contractId))
+      .where(and(
+        eq(contractLogs.tenantId, tenantId),
+        eq(contractLogs.logType, 'RENEWAL'),
+        eq(contractLogs.reason, renewalSource),
+        eq(contracts.memberId, old.memberId),
+        eq(contracts.status, 'DRAFT'),
+      ))
+      .limit(1);
+    if (existingRenewal) {
+      return { ok: false, status: 409, error: '此合約已有待處理的續約草稿', existingId: existingRenewal.id } satisfies RenewFailure;
+    }
 
     const [existingDraft] = await tx
       .select(CONTRACT_BRANCH_CHECK_SELECT)
@@ -1225,7 +1285,7 @@ app.post('/:id/renew', async (c) => {
       remainingCounts,
       totalAmount: plan.price,
       paymentStatus: 'UNPAID',
-      notes: `續約自合約 ${old.contractNo}`,
+      notes: renewalSource,
       createdBy: employeeId,
       tenantId,
     }).returning(CONTRACT_RETURNING);
@@ -1236,7 +1296,7 @@ app.post('/:id/renew', async (c) => {
       startDate,
       endDate,
       daysAffected: 0,
-      reason: `續約自合約 ${old.contractNo}`,
+      reason: renewalSource,
       originalMemberId: old.memberId,
       createdByEmployee: employeeId,
       branchId: old.branchId,

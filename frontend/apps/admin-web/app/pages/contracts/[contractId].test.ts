@@ -72,9 +72,11 @@ const wire = (overrides: {
   paymentStatus?: ApiContractDetail['contract']['paymentStatus']
   status?: string; allowPause?: boolean; allowTransfer?: boolean; paidAmount?: string
   digitalSignature?: string | null; signatureUrl?: string | null; requireContractSignature?: boolean
+  renewalStartDate?: string | null
   coupon?: ApiContractDetail['coupon']
 } = {}): ApiContractDetail => ({
   requireContractSignature: overrides.requireContractSignature,
+  renewalStartDate: overrides.renewalStartDate !== undefined ? overrides.renewalStartDate : dateFromToday(31),
   coupon: overrides.coupon,
   contract: {
     id: CONTRACT_ID,
@@ -274,6 +276,20 @@ describe('contracts/[contractId].vue', () => {
     expect(mockPush).toHaveBeenCalledWith('/contracts/renewal-draft')
   })
 
+  it('displays the backend-provided renewalStartDate even when earlier than endDate + 1', async () => {
+    const earlyDate = dateFromToday(5)
+    loadAs({ renewalStartDate: earlyDate })
+    mockConfirm.mockResolvedValue(false)
+    const wrapper = await mountPage()
+
+    await headerButton(wrapper, PAGES.CONTRACTS.RENEW_CONTRACT)!.trigger('click')
+    await flushPromises()
+
+    const { message } = mockConfirm.mock.calls[0]![0]
+    expect(message).toContain(displayDate(earlyDate))
+    expect(message).not.toContain(displayDate(dateFromToday(31)))
+  })
+
   it('does not renew when the confirmation is dismissed', async () => {
     mockConfirm.mockResolvedValue(false)
     const wrapper = await mountPage()
@@ -332,6 +348,55 @@ describe('contracts/[contractId].vue', () => {
     await confirm().trigger('click')
     await flushPromises()
     expect(contractsApi.pauseContract).toHaveBeenCalledWith(CONTRACT_ID, { startDate: dateFromToday(0), endDate: dateFromToday(10), reason: undefined })
+  })
+
+  it('previews affected PT sessions on pause: lists 4 dates, hides when 0, and shows error on failure', async () => {
+    const dates = [dateFromToday(1), dateFromToday(3), dateFromToday(5), dateFromToday(7)]
+    contractsApi.pauseContract
+      .mockResolvedValueOnce({ cancelledPtDates: dates })
+      .mockResolvedValueOnce({ cancelledPtDates: [] })
+      .mockRejectedValueOnce(new Error('暫停起始日不可早於上次恢復日'))
+
+    const wrapper = await mountPage()
+    await headerButton(wrapper, PAGES.CONTRACTS.PAUSE_CONTRACT)!.trigger('click')
+    const [, end] = wrapper.findAll('.modal-content input[type="date"]')
+    const confirm = () => wrapper.findAll('.modal-actions button').find(b => b.text() === PAGES.CONTRACTS.CONFIRM_PAUSE)!
+
+    await end!.setValue(dateFromToday(10))
+    await flushPromises()
+    expect(contractsApi.pauseContract).toHaveBeenCalledWith(CONTRACT_ID, {
+      startDate: dateFromToday(0), endDate: dateFromToday(10), preview: true
+    })
+    const previewList = wrapper.get('[data-testid="pause-preview-list"]')
+    expect(previewList.text()).toContain('暫停期間的 4 堂教練課會取消')
+    for (const d of dates) expect(previewList.text()).toContain(d)
+
+    await end!.setValue(dateFromToday(12))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pause-preview-list"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="pause-preview-error"]').exists()).toBe(false)
+
+    await end!.setValue(dateFromToday(14))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="pause-preview-error"]').text()).toContain('暫停起始日不可早於上次恢復日')
+    expect(confirm().attributes('disabled')).toBeDefined()
+  })
+
+  it('disables confirm pause while the PT cancellation preview is still loading', async () => {
+    let resolvePreview!: (value: { cancelledPtDates: string[] }) => void
+    contractsApi.pauseContract.mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve }))
+
+    const wrapper = await mountPage()
+    await headerButton(wrapper, PAGES.CONTRACTS.PAUSE_CONTRACT)!.trigger('click')
+    const [, end] = wrapper.findAll('.modal-content input[type="date"]')
+    const confirm = () => wrapper.findAll('.modal-actions button').find(b => b.text() === PAGES.CONTRACTS.CONFIRM_PAUSE)!
+
+    await end!.setValue(dateFromToday(10))
+    expect(confirm().attributes('disabled')).toBeDefined()
+
+    resolvePreview({ cancelledPtDates: [dateFromToday(2)] })
+    await flushPromises()
+    expect(confirm().attributes('disabled')).toBeUndefined()
   })
 
   describe('coupon', () => {

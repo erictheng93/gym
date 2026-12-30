@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { db, auditLogs, bookings, checkIns, contractLogs, contracts, coupons, couponUsages, employees, leadActivities, leads, members, membershipPlans, notifications, payments, users } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
-import { createTestFixtures, cleanupTestFixtures, getAuthToken, authRequest, TEST_BRANCH_ID, TEST_JOB_TITLE_ID, TEST_PLAN_ID, TEST_SESSION_ID, TEST_TENANT_ID } from './helpers.js';
+import { createTestFixtures, cleanupTestFixtures, getAuthToken, authRequest, TEST_BRANCH_ID, TEST_EMPLOYEE_ID, TEST_JOB_TITLE_ID, TEST_PLAN_ID, TEST_SESSION_ID, TEST_TENANT_ID } from './helpers.js';
 
 const today = localToday();
 let token: string;
@@ -352,5 +352,46 @@ it('gives a manager the rights of their own module permissions, no more', async 
   } finally {
     await db.update(users).set({ role: 'admin' }).where(eq(users.id, user!.id));
     await db.update(employees).set({ customPermissions: employee!.customPermissions }).where(eq(employees.id, employee!.id));
+  }
+});
+
+it('lists cancelled PT lessons when reverting a pause and cancels in-window PT lessons when reverting a resume', async () => {
+  const { ptSessions } = await import('../src/db/index.js');
+  const owner = await person();
+  const id = await contract(owner);
+  const pauseEnd = addDays(today, 20);
+  const [inPause] = await db.insert(ptSessions).values({
+    tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_EMPLOYEE_ID,
+    memberId: owner, contractId: id, sessionDate: addDays(today, 5),
+    startTime: '19:00', endTime: '20:00', status: 'BOOKED', bookedBy: 'COACH',
+  }).returning();
+
+  try {
+    const paused = await act('POST', `/api/contracts/${id}/pause`, { startDate: today, endDate: pauseEnd, reason: '出國' });
+    expect((await db.select().from(ptSessions).where(eq(ptSessions.id, inPause!.id)))[0]!.status).toBe('CANCELLED');
+
+    // Revert pause -> effects list the cancelled PT lesson, lesson stays CANCELLED
+    const revertPause = await revert(paused.op);
+    expect(revertPause.status).toBe(200);
+    const pauseEffects = (await revertPause.json()).effects as string[];
+    expect(pauseEffects.join('\n')).toContain('不會自動恢復');
+    expect((await db.select().from(ptSessions).where(eq(ptSessions.id, inPause!.id)))[0]!.status).toBe('CANCELLED');
+
+    // Pause again, resume, book a PT lesson inside pause window and one after, then revert resume
+    await act('POST', `/api/contracts/${id}/pause`, { startDate: today, endDate: pauseEnd, reason: '二次暫停' });
+    const resumed = await act('POST', `/api/contracts/${id}/resume`);
+    const [inside, after] = await db.insert(ptSessions).values([
+      { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_EMPLOYEE_ID, memberId: owner, contractId: id, sessionDate: addDays(today, 7), startTime: '19:00', endTime: '20:00', status: 'BOOKED', bookedBy: 'COACH' },
+      { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, coachId: TEST_EMPLOYEE_ID, memberId: owner, contractId: id, sessionDate: addDays(pauseEnd, 3), startTime: '19:00', endTime: '20:00', status: 'BOOKED', bookedBy: 'COACH' },
+    ]).returning();
+
+    const revertResume = await revert(resumed.op);
+    expect(revertResume.status).toBe(200);
+    const resumeEffects = (await revertResume.json()).effects as string[];
+    expect(resumeEffects.join('\n')).toContain('1 堂教練課');
+    expect((await db.select().from(ptSessions).where(eq(ptSessions.id, inside!.id)))[0]!.status).toBe('CANCELLED');
+    expect((await db.select().from(ptSessions).where(eq(ptSessions.id, after!.id)))[0]!.status).toBe('BOOKED');
+  } finally {
+    await db.delete(ptSessions).where(eq(ptSessions.contractId, id));
   }
 });

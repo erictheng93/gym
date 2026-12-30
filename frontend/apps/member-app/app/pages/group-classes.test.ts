@@ -112,3 +112,50 @@ it.each([
   expect(error).toHaveBeenCalledTimes(existing_review ? 0 : 1)
   page.unmount()
 })
+
+it('shows only the first 5 upcoming bookings when there are more than 5, with an expand toggle', async () => {
+  const makeBookings = (count: number) => Array.from({ length: count }, (_, i) => ({
+    id: `b-${i + 1}`,
+    session_date: `2099-01-${String(i + 1).padStart(2, '0')}`,
+    start_time: '10:00',
+    class_name: `課程 ${i + 1}`
+  }))
+
+  const mountWith = async (count: number) => {
+    for (const [name, value] of Object.entries({ computed, onBeforeUnmount, onMounted, watch, definePageMeta: vi.fn() })) vi.stubGlobal(name, value)
+    vi.stubGlobal('useMemberAuth', () => ({ member: ref({ id: 'm', group_classes_enabled: false }) }))
+    vi.stubGlobal('useClasses', () => ({ upcomingSessions: ref([]), isLoading: ref(false) }))
+    vi.stubGlobal('useBookings', () => ({
+      upcomingBookings: ref(makeBookings(count)),
+      pastBookings: ref([]), refreshBookingTimes: vi.fn(), fetchMyBookings: vi.fn(), isLoading: ref(false),
+    }))
+    vi.stubGlobal('useMemberPt', () => ({ sessions: vi.fn().mockResolvedValue([]) }))
+    vi.stubGlobal('useReviews', () => ({}))
+    vi.stubGlobal('useToast', () => ({}))
+    vi.stubGlobal('useMemberContracts', () => ({ contracts: ref([]), fetchContracts: vi.fn().mockResolvedValue(true) }))
+    vi.stubGlobal('useOfflineSync', () => ({ lastSyncAt: ref(null) }))
+    const page = mount(Bookings, { global: { stubs: { MemberPtBooking: true, WeeklySchedule: true, Teleport: true,
+      BookingCard: { props: ['booking'], template: '<div data-test="upcoming-card">{{ booking.class_name }}</div>' },
+    } } })
+    await flushPromises()
+    return page
+  }
+
+  const five = await mountWith(5)
+  expect(five.findAll('[data-test="upcoming-card"]')).toHaveLength(5)
+  expect(five.find('[data-test="toggle-upcoming"]').exists()).toBe(false)
+  five.unmount()
+
+  const six = await mountWith(6)
+  expect(six.find('.sec .footnote').text()).toBe('6 筆')
+  expect(six.findAll('[data-test="upcoming-card"]')).toHaveLength(5)
+  const toggle = six.get('[data-test="toggle-upcoming"]')
+  expect(toggle.text()).toBe('顯示全部 6 筆')
+  expect(toggle.attributes('aria-expanded')).toBe('false')
+
+  await toggle.trigger('click')
+  expect(six.findAll('[data-test="upcoming-card"]')).toHaveLength(6)
+  expect(toggle.text()).toBe('收合')
+  expect(toggle.attributes('aria-expanded')).toBe('true')
+  six.unmount()
+})

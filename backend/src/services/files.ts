@@ -4,6 +4,7 @@ import { db, files } from '../db/index.js';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
 import { decryptField, encryptField } from './personal-data.js';
+import { errorForLog } from '../utils/error-log.js';
 
 const FILE_ID_RETURNING = {
   id: files.id,
@@ -93,7 +94,7 @@ class FileService {
         url: this.downloadPath(newFile.id),
       };
     } catch (error) {
-      console.error('[Files] Upload failed:', error);
+      console.error('[Files] Upload failed:', errorForLog(error));
       return null;
     }
   }
@@ -124,7 +125,7 @@ class FileService {
 
       return true;
     } catch (error) {
-      console.error('[Files] Delete failed:', error);
+      console.error('[Files] Delete failed:', errorForLog(error));
       return false;
     }
   }
@@ -153,7 +154,7 @@ class FileService {
 
       return await getSignedUrl(this.s3, command, { expiresIn });
     } catch (error) {
-      console.error('[Files] Get signed URL failed:', error);
+      console.error('[Files] Get signed URL failed:', errorForLog(error));
       return null;
     }
   }
@@ -185,7 +186,7 @@ class FileService {
       if (!object.Body) return null;
       return { data: Buffer.from(await object.Body.transformToByteArray()), mimeType: file.mimeType };
     } catch (error) {
-      console.error('[Files] Read failed:', error);
+      console.error('[Files] Read failed:', errorForLog(error));
       return null;
     }
   }

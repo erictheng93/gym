@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { bookings, checkIns, classSessions, contractLogs, contracts, couponUsages, employees, members, payments, ptSessions } from '../../db/index.js';
 import { addDays, localToday } from '../../utils/report-dates.js';
-import { cancelContractBookings, prepareContractBookings } from '../booking.js';
+import { cancelContractBookings, cancelPausedPt, prepareContractBookings } from '../booking.js';
 import { recalculateContractPayment, releaseDraftCoupon } from '../contract-payment.js';
 import { lockContract, resumeContract } from '../contract-resume.js';
 import { activateMemberForContract } from '../member-status.js';
@@ -173,7 +173,11 @@ export const contractFlows: RevertFlows = {
     if (contract.status !== 'PAUSED' || !ctx.changes.some(row => row.resourceId === pause?.id)) throw new RevertError(400, '合約已恢復或已有新的暫停紀錄');
     const result = await resumeContract(ctx.tx, contract.id, ctx.tenantId, ctx.branchIds, ctx.user.employeeId);
     if (!result.ok) throw new RevertError(result.status, result.error);
-    return { effects: [`合約 ${contract.contractNo} 從今天起提前恢復，到期日改為 ${result.contract.endDate}`, '這不是撤銷暫停：已暫停的天數仍計入展延'] };
+    return { effects: [
+      `合約 ${contract.contractNo} 從今天起提前恢復，到期日改為 ${result.contract.endDate}`,
+      '這不是撤銷暫停：已暫停的天數仍計入展延',
+      ...await lostBookings(ctx, contract.id),
+    ] };
   } },
 
   'POST /api/contracts/:id/resume': { async run(ctx) {
@@ -190,8 +194,12 @@ export const contractFlows: RevertFlows = {
     const before = netChanges(ctx.changes, 'contracts')[0]!.before;
     const endDate = (before.end_date as string | undefined) ?? contract.endDate;
     await ctx.tx.update(contracts).set({ status: 'PAUSED', endDate, updatedAt: new Date() }).where(eq(contracts.id, contract.id));
+    const cancelledPt = await cancelPausedPt(ctx.tx, { tenantId: ctx.tenantId, memberId: contract.memberId, contractId: contract.id, before: pause.endDate });
     await writeLog(ctx, contract, '還原恢復');
-    return { effects: [`合約 ${contract.contractNo} 回到暫停中（原定至 ${pause.endDate}），到期日改為 ${endDate}`] };
+    return { effects: [
+      `合約 ${contract.contractNo} 回到暫停中（原定至 ${pause.endDate}），到期日改為 ${endDate}`,
+      ...cancelledPt.length ? [`暫停期間內的 ${cancelledPt.length} 堂教練課已取消`] : [],
+    ] };
   } },
 
   'POST /api/contracts/:id/extend': { async run(ctx) {

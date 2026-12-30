@@ -634,3 +634,123 @@ it('puts a schedule edit and its unbooked sessions back, or refuses', async () =
   expect(shape(await generated(id))).toEqual(shape(original));
   expect((await db.select().from(classSchedules).where(eq(classSchedules.id, id)))[0]!.status).toBe('active');
 });
+
+it('undoes a recurring PT booking batch and skips already-cancelled rows, or refuses when any lesson is marked or started', async () => {
+  await db.update(contracts).set({ remainingCounts: 20, endDate: addDays(today, 120) }).where(eq(contracts.id, contractId));
+  const dates = Array.from({ length: 5 }, (_, i) => addDays(future, i * 7));
+  const created = await coach('/api/coach/pt/sessions/recurring', {
+    memberId, startTime: '19:00', dates, preview: false,
+  });
+  const ids = (created.body.data.created as { id: string }[]).map(c => c.id);
+  expect(ids).toHaveLength(5);
+
+  // If one lesson was marked COMPLETED, refuse the whole batch with hint
+  await db.update(ptSessions).set({ status: 'COMPLETED' }).where(eq(ptSessions.id, ids[0]!));
+  await refuses(created.id, /取消這堂與之後的同一時段/);
+  await db.update(ptSessions).set({ status: 'BOOKED' }).where(eq(ptSessions.id, ids[0]!));
+
+  // If one lesson already started, refuse the whole batch
+  await db.update(ptSessions).set({ sessionDate: past }).where(eq(ptSessions.id, ids[0]!));
+  await refuses(created.id, /取消這堂與之後的同一時段/);
+  await db.update(ptSessions).set({ sessionDate: dates[0]! }).where(eq(ptSessions.id, ids[0]!));
+
+  // If one lesson was already cancelled individually, undo cancels the remaining 4 and sends 1 notice per recipient
+  await db.update(ptSessions).set({ status: 'CANCELLED' }).where(eq(ptSessions.id, ids[4]!));
+  await db.delete(notifications).where(eq(notifications.tenantId, TEST_TENANT_ID));
+  await undo(created.id, /取消本次建立的 4 堂教練課/);
+  const rows = await db.select().from(ptSessions).where(inArray(ptSessions.id, ids));
+  expect(rows.every(r => r.status === 'CANCELLED')).toBe(true);
+  const notices = await db.select().from(notifications).where(and(
+    eq(notifications.tenantId, TEST_TENANT_ID), eq(notifications.notificationType, 'pt_cancelled'),
+  ));
+  expect(notices.filter(n => n.targetMemberId === memberId)).toHaveLength(1);
+  expect(notices.filter(n => n.targetEmployeeId === coachId)).toHaveLength(1);
+});
+
+it('undoes a bulk PT cancellation including day-60 lessons, refuses if any slot is taken or out of branch', async () => {
+  await db.update(contracts).set({ remainingCounts: 20, endDate: addDays(today, 120) }).where(eq(contracts.id, contractId));
+  const day60 = addDays(today, 60);
+  const dates = [day60, addDays(day60, 7), addDays(day60, 14)];
+  const booked = await coach('/api/coach/pt/sessions/recurring', {
+    memberId, startTime: '19:00', dates, preview: false,
+  });
+  const ids = (booked.body.data.created as { id: string }[]).map(c => c.id);
+
+  const cancelled = await coach(`/api/coach/pt/sessions/${ids[0]}/cancel`, { following: true, reason: '誤按' });
+  expect(cancelled.body.data.dates).toEqual(dates);
+
+  // Another member takes day 2 -> refuses whole revert with that date
+  await db.insert(ptSessions).values({
+    tenantId: TEST_TENANT_ID, branchId, coachId, memberId: other, contractId: otherContract,
+    sessionDate: dates[1]!, startTime: '19:00', endTime: '20:00', status: 'BOOKED', bookedBy: 'COACH',
+  });
+  await refuses(cancelled.id, new RegExp(dates[1]!));
+  await db.delete(ptSessions).where(eq(ptSessions.memberId, other));
+
+  // Stranger manager (otherBranch) cannot revert
+  expect((await revert(cancelled.id, stranger)).status).toBe(404);
+
+  // Admin reverts -> all 3 rebooked on day 60+ with original contract, branch, bookedBy
+  await db.delete(notifications).where(eq(notifications.tenantId, TEST_TENANT_ID));
+  await undo(cancelled.id, /重新預約 3 堂教練課/);
+  const restored = await db.select().from(ptSessions).where(and(
+    eq(ptSessions.tenantId, TEST_TENANT_ID), eq(ptSessions.status, 'BOOKED'),
+  ));
+  expect(restored.map(r => r.sessionDate).sort()).toEqual(dates);
+  expect(restored.every(r => r.contractId === contractId && r.branchId === branchId && r.bookedBy === 'COACH')).toBe(true);
+  const notices = await db.select().from(notifications).where(and(
+    eq(notifications.tenantId, TEST_TENANT_ID), eq(notifications.notificationType, 'pt_booked'),
+  ));
+  expect(notices.filter(n => n.targetMemberId === memberId)).toHaveLength(1);
+  expect(notices.filter(n => n.targetEmployeeId === coachId)).toHaveLength(1);
+});
+
+it('restores bulk-cancelled PT lessons to their original contract even when a sooner-expiring contract exists', async () => {
+  const earlierContract = randomUUID();
+  await db.update(contracts).set({ remainingCounts: 20, endDate: addDays(today, 120) }).where(eq(contracts.id, contractId));
+  await db.insert(contracts).values({
+    id: earlierContract, contractNo: 'RB-EARLIER', memberId, planId: TEST_COUNT_PLAN_ID,
+    startDate: today, originalEndDate: addDays(today, 30), endDate: addDays(today, 30),
+    status: 'ACTIVE', remainingCounts: 10, totalAmount: '0', paidAmount: '0',
+    paymentStatus: 'PAID', branchId, tenantId: TEST_TENANT_ID,
+  });
+  try {
+    const dates = [addDays(future, 0), addDays(future, 7)];
+    const booked = await coach('/api/coach/pt/sessions/recurring', {
+      memberId, startTime: '19:00', dates, contractId, preview: false,
+    });
+    const ids = (booked.body.data.created as { id: string }[]).map(c => c.id);
+    const cancelled = await coach(`/api/coach/pt/sessions/${ids[0]}/cancel`, { following: true, reason: '誤按' });
+    await undo(cancelled.id, /重新預約 2 堂教練課/);
+
+    const restored = await db.select().from(ptSessions).where(and(
+      eq(ptSessions.tenantId, TEST_TENANT_ID), eq(ptSessions.status, 'BOOKED'),
+    ));
+    expect(restored).toHaveLength(2);
+    expect(restored.every(r => r.contractId === contractId)).toBe(true);
+  } finally {
+    await db.delete(ptSessions).where(eq(ptSessions.contractId, earlierContract));
+    await db.delete(contractLogs).where(eq(contractLogs.contractId, earlierContract));
+    await db.delete(contracts).where(eq(contracts.id, earlierContract));
+  }
+});
+
+it('rejects a branch manager undoing a recurring PT booking when one lesson belongs to another branch', async () => {
+  await db.update(contracts).set({ remainingCounts: 20, endDate: addDays(today, 120) }).where(eq(contracts.id, contractId));
+  const dates = [addDays(future, 0), addDays(future, 7)];
+  const created = await coach('/api/coach/pt/sessions/recurring', {
+    memberId, startTime: '19:00', dates, preview: false,
+  });
+  const ids = (created.body.data.created as { id: string }[]).map(c => c.id);
+  // Lesson[0] is in branchId (manager's branch), lesson[1] is in otherBranch
+  await db.update(ptSessions).set({ branchId: otherBranch }).where(eq(ptSessions.id, ids[1]!));
+  await db.update(employees).set({ jobTitleId: TEST_JOB_TITLE_ID }).where(eq(employees.id, restrictedEmployee));
+  try {
+    const res = await revert(created.id, restricted);
+    expect(res.status).toBe(403);
+    const rows = await db.select().from(ptSessions).where(inArray(ptSessions.id, ids));
+    expect(rows.every(r => r.status === 'BOOKED')).toBe(true);
+  } finally {
+    await db.update(employees).set({ jobTitleId: restrictedTitle }).where(eq(employees.id, restrictedEmployee));
+  }
+});
