@@ -259,7 +259,7 @@ const handleExport = async (selected = false) => {
         <div class="date-range">
           <span>{{ formatDate(row.startDate) }}</span>
           <span class="date-separator" aria-hidden="true">→</span>
-          <span><template v-if="row.plan?.planType === 'COUNT_BASED'">{{ PAGES.CONTRACTS.REFUNDABLE_UNTIL }} </template>{{ formatDate(row.endDate) }}</span>
+          <span><template v-if="row.plan?.planType === 'COUNT_BASED'">{{ PAGES.CONTRACTS.REFUNDABLE_UNTIL + ' ' }}</template>{{ formatDate(row.endDate) }}</span>
         </div>
       </template>
 

@@ -28,7 +28,7 @@ test('books 6 weekly PT lessons (5 created, 6th skipped) then cancels from the 3
 
     const rows = page.locator('.recurring-date-row')
     await expect(rows).toHaveCount(6)
-    await expect(rows.nth(5)).toContainText('當天沒有有效合約')
+    await expect(rows.nth(5)).toContainText('剩餘堂數不足')
     const submit = page.getByRole('button', { name: '安排 5 堂' })
     await expect(submit).toBeEnabled()
     await submit.click()

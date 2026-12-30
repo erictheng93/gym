@@ -290,7 +290,7 @@ onMounted(async () => {
       <ul v-else>
         <li v-for="contract in expiringContracts" :key="contract.id">
           <NuxtLink :to="'/contracts/' + contract.id">{{ contract.member.fullName }} · {{ contract.contractNo }}</NuxtLink>
-          <span><template v-if="contract.planType === 'COUNT_BASED'">{{ PAGES.CONTRACTS.REFUNDABLE_UNTIL }} </template><time :datetime="contract.endDate">{{ contract.endDate }}</time></span>
+          <span><template v-if="contract.planType === 'COUNT_BASED'">{{ PAGES.CONTRACTS.REFUNDABLE_UNTIL + ' ' }}</template><time :datetime="contract.endDate">{{ contract.endDate }}</time></span>
         </li>
       </ul>
     </section>
