@@ -319,6 +319,8 @@ it('batch approval locks one period in employee order, as generation does, so th
 });
 
 it('approves with only one pool connection free', async () => {
+  // Today's fixture class has no result yet: approval would stop before the recalculation this test is about
+  await db.update(classSessions).set({ sessionStatus: 'CANCELLED' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
   const row = await generate(month);
   let release!: () => void;
   const released = new Promise<void>(resolve => { release = resolve; });

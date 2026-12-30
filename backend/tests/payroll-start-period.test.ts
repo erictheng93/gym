@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { db, contracts, employees, payments, ptSessions, salaryRecords, tenants } from '../src/db/index.js';
+import { db, classSessions, contracts, employees, payments, ptSessions, salaryRecords, tenants } from '../src/db/index.js';
 import { addMonths, localToday } from '../src/utils/report-dates.js';
 import { createCoachTestFixtures, cleanupCoachTestFixtures, createAuthClient, getAuthToken,
-  TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_EMPLOYEE_ID } from './helpers.js';
+  TEST_TENANT_ID, TEST_MEMBER_ID, TEST_CONTRACT_ID, TEST_BRANCH_ID, TEST_COACH_SESSION_ID, TEST_COACH_EMPLOYEE_ID } from './helpers.js';
 
 const coach = TEST_COACH_EMPLOYEE_ID;
 const identity = { tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID };
@@ -17,6 +17,8 @@ let api: ReturnType<typeof createAuthClient>;
 
 beforeEach(async () => {
   await createCoachTestFixtures();
+  // Today's fixture class has no result yet and would hold back this month's slip
+  await db.update(classSessions).set({ sessionStatus: 'CANCELLED' }).where(eq(classSessions.id, TEST_COACH_SESSION_ID));
   // The fixtures hire everyone today; these tests pay earlier months
   await db.update(employees).set({ hireDate: '2020-01-01' });
   api = createAuthClient(await getAuthToken());

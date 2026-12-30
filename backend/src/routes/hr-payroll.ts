@@ -742,6 +742,16 @@ app.patch('/salary-records/:id', requireRole('admin', 'manager'), zValidator('js
 // -----------------------------------------------------------------------------
 
 const STALE_PAYROLL = '薪資單產生後收款、退款、作廢或課堂有變動，請先重新計算再核准';
+const UNMARKED_LESSONS = '尚有課程未完成點名，請完成點名後重新計算再核准';
+
+/** Started lessons of the month, in any branch, that still have no result: approving now would lose their bonus */
+function hasUnmarkedLessons(employeeId: string, tenantId: string, period: string) {
+  const due = sql`l.session_date >= ${period + '-01'}::date and l.session_date < ${period + '-01'}::date + interval '1 month'
+    and (l.session_date + l.start_time) at time zone 'Asia/Taipei' <= ${new Date().toISOString()}::timestamptz`;
+  return sql<boolean>`(exists (select 1 from pt_sessions l where l.tenant_id=${tenantId} and l.coach_id=${employeeId} and l.status='BOOKED' and ${due})
+    or exists (select 1 from class_sessions l join branches b on b.id=l.branch_id
+      where b.tenant_id=${tenantId} and l.instructor_id=${employeeId} and l.session_status='SCHEDULED' and ${due}))`;
+}
 
 const months = (from: string, to: string) => {
   const list: string[] = [];
@@ -792,6 +802,11 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
           commissionActivity(tenantId, month, rates), sql`not exists (select 1 from salary_records s where s.employee_id=employees.id
             and s.tenant_id=${tenantId} and s.period=${month} and s.status in ('APPROVED','PAID'))`));
         if (open) { reason = `請先核准 ${month} 的薪資單：該月有佣金異動，佣金需依月份順序核准`; break; }
+      }
+      if (reason === STALE_PAYROLL) {
+        // Asked before the bonus is recalculated: a lesson marked in between then shows up there as a change
+        const [lessons] = await tx.select({ unmarked: hasUnmarkedLessons(slip.employeeId, tenantId, slip.period) }).from(employees).where(eq(employees.id, slip.employeeId));
+        if (lessons?.unmarked) reason = UNMARKED_LESSONS;
       }
       const lateIncome = slip.period === first ? sql`tenant_id=${tenantId} and commission_employee_id=${slip.employeeId}
         and type='INCOME' and status='COMPLETED'
