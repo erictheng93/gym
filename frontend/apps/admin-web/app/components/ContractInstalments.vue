@@ -6,11 +6,20 @@ import type { ReceivableState } from '~/composables/useReceivables'
 const money = (value: number | string) => formatCurrency(value, { maximumFractionDigits: 2 })
 const cents = (value: number | string) => Math.round(Number(value) * 100)
 
-/** Same day next month, or that month's last day */
-function nextMonth(date: string) {
+/** Same day `count` months later, or that month's last day */
+function addMonths(date: string, count: number) {
   const [year, month, day] = date.split('-').map(Number) as [number, number, number]
-  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  return new Date(Date.UTC(year, month, Math.min(day, last))).toISOString().slice(0, 10)
+  const last = new Date(Date.UTC(year, month + count, 0)).getUTCDate()
+  return new Date(Date.UTC(year, month - 1 + count, Math.min(day, last))).toISOString().slice(0, 10)
+}
+
+/** Counts from the last date that breaks the monthly pattern, so a short month does not pull later dates forward */
+function nextDueDate(dates: string[]) {
+  let start = 0
+  dates.forEach((date, index) => {
+    if (date && (!dates[start] || date !== addMonths(dates[start]!, index - start))) start = index
+  })
+  return dates[start] ? addMonths(dates[start]!, dates.length - start) : addMonths(todayTaipei(), 1)
 }
 
 function badge(row: ReceivableState): { label: string; variant: 'default' | 'error' | 'success' | 'warning' } | null {
@@ -78,8 +87,7 @@ function openSchedule() {
   scheduleOpen.value = true
 }
 function addItem() {
-  const last = items.value.at(-1)
-  items.value.push({ dueDate: nextMonth(last?.dueDate || todayTaipei()), amount: Math.max(left.value, 0) || '' })
+  items.value.push({ dueDate: nextDueDate(items.value.map(item => item.dueDate)), amount: Math.max(left.value, 0) || '' })
 }
 async function submitSchedule() {
   if (left.value) return

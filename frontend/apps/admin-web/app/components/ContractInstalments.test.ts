@@ -70,6 +70,30 @@ it('schedules an unpaid contract, filling each new instalment with what is left'
   expect(w.emitted('changed')).toHaveLength(1)
 })
 
+it('keeps the day of the month when adding instalments, following the last date set by hand', async () => {
+  const { w, press } = show(unscheduled)
+  const input = (no: number) => w.get(`[aria-label="第 ${no} 期到期日"]`)
+  const dates = () => w.findAll('input[type="date"]').map(date => (date.element as HTMLInputElement).value)
+  await press('排分期')
+  await input(1).setValue('2026-12-30')
+  for (let i = 0; i < 4; i++) await press('新增一期')
+  expect(dates()).toEqual(['2026-12-30', '2027-01-30', '2027-02-28', '2027-03-30', '2027-04-30'])
+  await input(4).setValue('2027-03-31')
+  await input(5).setValue('2027-04-30')
+  await press('新增一期')
+  expect(dates().at(-1)).toBe('2027-05-31')
+  await input(6).setValue('2027-06-15')
+  await press('新增一期')
+  expect(dates().at(-1)).toBe('2027-07-15')
+})
+
+it('adds after the last instalment of a saved schedule with moved dates', async () => {
+  const { w, press } = show([row({}), row({ id: 'r2', dueDate: '2027-05-10' })])
+  await press('重新排期')
+  await press('新增一期')
+  expect((w.get('[aria-label="第 3 期到期日"]').element as HTMLInputElement).value).toBe('2027-06-10')
+})
+
 it('re-plans from the current schedule only while nothing has been collected', async () => {
   const fresh = [row({}), row({ id: 'r2', dueDate: '2027-02-01', amount: '6000.00', outstanding: '6000.00' })]
   const { w, press } = show(fresh)
