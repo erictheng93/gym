@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { auditLogs, branches, contracts, db, ledgerEntries, payments, users } from '../src/db/index.js';
+import { auditLogs, branches, contracts, db, jobTitles, ledgerEntries, payments, users } from '../src/db/index.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { clearTenantCache } from '../src/utils/tenant-cache.js';
 import { whileUncommitted } from './blocked-by.js';
 import {
   authRequest, cleanupTestFixtures, createAuthClient, createTestFixtures, getAuthToken,
   TEST_BRANCH_B_ID, TEST_BRANCH_ID as branchId, TEST_CONTRACT_ID as contractId, TEST_MEMBER_ID as memberId,
-  TEST_TENANT_B_ID, TEST_TENANT_ID as tenantId, TEST_USER_ID as userId,
+  TEST_JOB_TITLE_ID, TEST_TENANT_B_ID, TEST_TENANT_ID as tenantId, TEST_USER_ID as userId,
 } from './helpers.js';
 
 const today = localToday();
@@ -264,6 +264,23 @@ it('undoes a new entry by voiding it, and restores edits and voids', async () =>
   await api.post(`/api/ledger/${third.id}/void`, { reason: '誤作廢', expectedStatus: 'CONFIRMED' });
   expect((await revert(await operation(third.id, 'update'))).status).toBe(200);
   expect(await saved(third.id)).toMatchObject({ status: 'CONFIRMED', voidReason: null });
+});
+
+it('follows the payments permission of the job title, also for store managers', async () => {
+  const { id } = await add({ status: 'PENDING' });
+  const grant = (permissionsConfig: object) => db.update(jobTitles).set({ permissionsConfig }).where(eq(jobTitles.id, TEST_JOB_TITLE_ID));
+  const statuses = (requests: Promise<Response>[]) => Promise.all(requests).then(all => all.map(response => response.status));
+  const reads = () => statuses(['', '/summary', '/export'].map(path => api.get('/api/ledger' + path)));
+  const writes = () => statuses([api.post('/api/ledger', entry()), api.patch('/api/ledger/' + id, { status: 'CONFIRMED' }),
+    api.post(`/api/ledger/${id}/void`, { reason: '測試', expectedStatus: 'PENDING' })]);
+
+  await grant({ members: { read: true }, contracts: { read: true } });
+  expect(await reads()).toEqual([403, 403, 403]);
+  expect(await writes()).toEqual([403, 403, 403]);
+  await grant({ payments: { read: true } });
+  expect(await reads()).toEqual([200, 200, 200]);
+  expect(await writes()).toEqual([403, 403, 403]);
+  expect(await saved(id)).toMatchObject({ status: 'PENDING' });
 });
 
 it('refuses inconsistent rows at the database', async () => {

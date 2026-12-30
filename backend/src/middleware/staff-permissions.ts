@@ -7,7 +7,7 @@ import type { AuthVariables } from './auth.js';
 
 const moduleKeys: Record<string, string> = {
   'membership-plans': 'plans', 'check-ins': 'checkin', bookings: 'classes',
-  'job-titles': 'employees', performance: 'hr', payroll: 'hr', 'contract-logs': 'contracts', receivables: 'payments',
+  'job-titles': 'employees', performance: 'hr', payroll: 'hr', 'contract-logs': 'contracts', receivables: 'payments', ledger: 'payments',
 };
 const personal = ['attendances', 'employee_shifts', 'shift_schedules', 'leave_requests', 'makeup_requests', 'leave_approval_logs', 'makeup_approval_logs', 'leave_balances', 'notifications'];
 const frontDesk = ['pt-sessions', 'tenant', 'members', 'contracts', 'contract-logs', 'payments', 'receivables', 'employees', 'job-titles', 'branches', 'membership-plans', 'classes', 'bookings', 'check-ins', 'leads', 'issue-reports', 'coupons', 'pdf'];
