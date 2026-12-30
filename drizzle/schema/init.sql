@@ -677,6 +677,20 @@ CREATE TABLE "legacy_contract_documents" (
 	CONSTRAINT "legacy_contract_documents_link_reason" CHECK ("legacy_contract_documents"."contract_id" IS NULL OR "legacy_contract_documents"."link_reason" IS NOT NULL)
 );
 
+CREATE TABLE "legacy_records" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"source_system" varchar(50) NOT NULL,
+	"source_table" varchar(50) NOT NULL,
+	"source_key" varchar(200) NOT NULL,
+	"target_table" varchar(63),
+	"target_id" uuid,
+	"disposition" varchar(20) NOT NULL,
+	"data" jsonb NOT NULL,
+	"batch_id" uuid NOT NULL,
+	"imported_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE "lesson_plans" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"coach_id" uuid NOT NULL,
@@ -1333,6 +1347,7 @@ ALTER TABLE "legacy_contract_documents" ADD CONSTRAINT "legacy_contract_document
 ALTER TABLE "legacy_contract_documents" ADD CONSTRAINT "legacy_contract_documents_member_id_members_id_fk" FOREIGN KEY ("member_id") REFERENCES "public"."members"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "legacy_contract_documents" ADD CONSTRAINT "legacy_contract_documents_contract_id_contracts_id_fk" FOREIGN KEY ("contract_id") REFERENCES "public"."contracts"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "legacy_contract_documents" ADD CONSTRAINT "legacy_contract_documents_coach_employee_id_employees_id_fk" FOREIGN KEY ("coach_employee_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "legacy_records" ADD CONSTRAINT "legacy_records_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "lesson_plans" ADD CONSTRAINT "lesson_plans_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "lesson_plans" ADD CONSTRAINT "lesson_plans_session_id_class_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."class_sessions"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "lesson_plans" ADD CONSTRAINT "lesson_plans_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
@@ -1505,6 +1520,8 @@ CREATE UNIQUE INDEX "leave_balances_employee_year_type" ON "leave_balances" USIN
 CREATE INDEX "idx_leave_requests_employee" ON "leave_requests" USING btree ("employee_id");
 CREATE INDEX "idx_ledger_entries_branch_date" ON "ledger_entries" USING btree ("branch_id","entry_date");
 CREATE INDEX "idx_legacy_contracts_member" ON "legacy_contract_documents" USING btree ("member_id","signed_at");
+CREATE UNIQUE INDEX "uq_legacy_records_source" ON "legacy_records" USING btree ("tenant_id","source_system","source_table","source_key");
+CREATE INDEX "idx_legacy_records_target" ON "legacy_records" USING btree ("target_table","target_id");
 CREATE INDEX "idx_lesson_plans_coach" ON "lesson_plans" USING btree ("coach_id");
 CREATE INDEX "idx_lesson_plans_session" ON "lesson_plans" USING btree ("session_id");
 CREATE INDEX "idx_lesson_plans_template" ON "lesson_plans" USING btree ("is_template","template_category");

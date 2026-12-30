@@ -23,6 +23,7 @@
 - **[DEPLOYMENT.md](./DEPLOYMENT.md)** - 完整部署指南 (Cloudflare Pages + Tunnel)
 - **[deployment-runbook.md](./deployment-runbook.md)** - 部署操作手冊
 - **[disaster-recovery.md](./disaster-recovery.md)** - 災難復原
+- **[legacy-import-runbook.md](./legacy-import-runbook.md)** - 舊系統資料匯入手冊
 - `monitoring-setup.md` - 監控設定
 
 #### 功能文件 (Feature Documentation)

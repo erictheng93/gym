@@ -408,12 +408,17 @@ app.post('/:id/activities', zValidator('json', createActivitySchema), async (c) 
   if (!z.string().uuid().safeParse(id).success || branchIds.length === 0) {
     return c.json({ success: false, error: '潛在客戶不存在' }, 404);
   }
-  const [lead] = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.id, id), inArray(leads.branchId, branchIds))).limit(1);
-  if (!lead) return c.json({ success: false, error: '潛在客戶不存在' }, 404);
-
-  const [created] = await db.transaction(async tx => tx.insert(leadActivities)
-    .values(activityRows(id, tenantId, c.get('user')?.employeeId, [{ type, content }]))
-    .returning({ id: leadActivities.id }));
+  const created = await db.transaction(async tx => {
+    // Locked so a concurrent delete finishes first (404) or waits, instead of failing the foreign key
+    const [lead] = await tx.select({ id: leads.id }).from(leads)
+      .where(and(eq(leads.id, id), inArray(leads.branchId, branchIds))).for('key share');
+    if (!lead) return null;
+    const [activity] = await tx.insert(leadActivities)
+      .values(activityRows(id, tenantId, c.get('user')?.employeeId, [{ type, content }]))
+      .returning({ id: leadActivities.id });
+    return activity;
+  });
+  if (!created) return c.json({ success: false, error: '潛在客戶不存在' }, 404);
   const [row] = await db.select(ACTIVITY_SELECT).from(leadActivities)
     .leftJoin(employees, and(eq(leadActivities.createdBy, employees.id), inArray(employees.branchId, branchIds))).where(eq(leadActivities.id, created.id));
   return c.json({ success: true, data: toActivityItem(row) }, 201);
