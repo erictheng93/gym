@@ -70,6 +70,7 @@ const subject = sql`coalesce(${snapshot('full_name')}, ${snapshot('name')}, ${sn
     when 'payments' then (select p.full_name from payments t join members p on p.id=t.member_id where t.id=f.resource_id and t.tenant_id=f.tenant_id)
     when 'bookings' then (select p.full_name from bookings t join members p on p.id=t.member_id where t.id=f.resource_id)
     when 'pt_sessions' then (select p.full_name from pt_sessions t join members p on p.id=t.member_id where t.id=f.resource_id and t.tenant_id=f.tenant_id)
+    when 'pt_session_signatures' then (select p.full_name from pt_sessions t join members p on p.id=t.member_id where t.id=f.resource_id and t.tenant_id=f.tenant_id)
     when 'class_sessions' then (select k.name from class_sessions t join classes k on k.id=t.class_id where t.id=f.resource_id)
     when 'salary_records' then (select n.full_name from salary_records t join employees n on n.id=t.employee_id where t.id=f.resource_id and t.tenant_id=f.tenant_id)
     when 'leave_requests' then (select n.full_name from leave_requests t join employees n on n.id=t.employee_id where t.id=f.resource_id)

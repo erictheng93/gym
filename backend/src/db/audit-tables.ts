@@ -56,6 +56,7 @@ export const AUDITED_TABLES: Record<string, TablePolicy> = {
   coach_availability: { ...standard, scope: [['coach_id', 'employees']] },
   coach_time_off: { ...standard, scope: [['coach_id', 'employees']] },
   pt_sessions: standard,
+  pt_session_signatures: { ...standard, scope: [['id', 'pt_sessions']], redact: ['signature'] },
   coach_member_assignments: viaMember,
   coach_notes: viaMember,
   lesson_plans: { ...standard, scope: [['coach_id', 'employees']] },

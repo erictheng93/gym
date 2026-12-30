@@ -940,6 +940,15 @@ CREATE TABLE "promotion_records" (
 	"applied_at" timestamp with time zone
 );
 
+CREATE TABLE "pt_session_signatures" (
+	"id" uuid PRIMARY KEY NOT NULL,
+	"tenant_id" uuid NOT NULL,
+	"signature" text NOT NULL,
+	"signed_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "pt_session_signatures_encrypted" CHECK ("pt_session_signatures"."signature" LIKE 'v1.%')
+);
+
 CREATE TABLE "pt_sessions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"group_id" uuid,
@@ -1333,6 +1342,8 @@ ALTER TABLE "promotion_records" ADD CONSTRAINT "promotion_records_from_branch_id
 ALTER TABLE "promotion_records" ADD CONSTRAINT "promotion_records_to_branch_id_branches_id_fk" FOREIGN KEY ("to_branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "promotion_records" ADD CONSTRAINT "promotion_records_created_by_employees_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "promotion_records" ADD CONSTRAINT "promotion_records_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "pt_session_signatures" ADD CONSTRAINT "pt_session_signatures_id_pt_sessions_id_fk" FOREIGN KEY ("id") REFERENCES "public"."pt_sessions"("id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "pt_session_signatures" ADD CONSTRAINT "pt_session_signatures_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "pt_sessions" ADD CONSTRAINT "pt_sessions_tenant_id_tenants_id_fk" FOREIGN KEY ("tenant_id") REFERENCES "public"."tenants"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "pt_sessions" ADD CONSTRAINT "pt_sessions_branch_id_branches_id_fk" FOREIGN KEY ("branch_id") REFERENCES "public"."branches"("id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "pt_sessions" ADD CONSTRAINT "pt_sessions_coach_id_employees_id_fk" FOREIGN KEY ("coach_id") REFERENCES "public"."employees"("id") ON DELETE no action ON UPDATE no action;

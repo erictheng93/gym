@@ -3,12 +3,13 @@ import { canTeachAt, lockCoach, memberBranchIds, teachableBranches } from './bra
 import { recordAuditEvent } from '../services/audit-context.js';
 import { and, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { branches, classSessions, coachAvailability, coachMemberAssignments, coachTimeOff, contractLogs, contracts, employees,
-  jobTitles, members, membershipPlans, notifications, ptSessions, tenants } from '../db/index.js';
+  jobTitles, members, membershipPlans, notifications, ptSessions, ptSessionSignatures, tenants } from '../db/index.js';
 import { addDays, eachDay, isIsoDate, localToday } from '../utils/report-dates.js';
 import { hasGroupOverlap, inSpendOrder, isTeachingClass, lockBookingContracts, lockMemberBookings, reservedClassCounts } from './booking-reservations.js';
 import { isCoachJobTitle } from './coach-jwt.js';
 import type { DbTransaction } from './contract-payment.js';
 import { lessonValue } from './lesson-value.js';
+import { encryptField } from './personal-data.js';
 import { readSystemSettings } from './system-settings.js';
 
 export const COACH_PT_HORIZON_DAYS = 182;
@@ -578,7 +579,7 @@ export async function cancelPtSessions(tx: DbTransaction, sessionId: string, inp
 }
 
 export async function recordAttendance(tx: DbTransaction, session: Session, attended: boolean, deductNoShow: boolean, now: Date,
-  coachId?: string, method?: 'QR' | 'MANUAL', reason?: string) {
+  coachId?: string, method?: 'QR' | 'MANUAL' | 'SIGNATURE', reason?: string) {
   const status = attended ? 'COMPLETED' : 'NO_SHOW';
   if (session.status === status) return { ok: true as const, session };
   if (session.status === 'CANCELLED' || session.attendanceCorrectedAt) return failure(400, 'INVALID_STATUS', '此預約無法再更改點名');
@@ -628,6 +629,17 @@ export async function markPtAttendance(tx: DbTransaction, sessionId: string, inp
   return recordAttendance(tx, row.session, input.attended, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, input.coachId, 'MANUAL', input.reason);
 }
 
+/** The member proves being there, by scanning or by signing. A lesson already attended stays as it was first recorded. */
+async function memberAttends(tx: DbTransaction, row: NonNullable<Awaited<ReturnType<typeof lockedSession>>>, method: 'QR' | 'SIGNATURE',
+  reason: string, now: Date) {
+  const { session } = row;
+  if (session.status === 'CANCELLED') return failure(400, 'INVALID_STATUS', '此教練課已取消');
+  if (session.status === 'COMPLETED') return { ok: true as const, session, alreadyAttended: true };
+  if (attendanceClosed(row, now)) return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
+  const result = await recordAttendance(tx, session, true, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, session.coachId, method, reason);
+  return result.ok ? { ...result, alreadyAttended: false } : result;
+}
+
 export async function scanPtAttendance(tx: DbTransaction, sessionId: string, input: { memberId: string; now?: Date }) {
   // The signed QR identifies the lesson. Only lock the scanning member's own seat.
   const [seed] = await tx.select({ tenantId: ptSessions.tenantId, groupId: ptSessions.groupId })
@@ -639,13 +651,21 @@ export async function scanPtAttendance(tx: DbTransaction, sessionId: string, inp
   const row = seat && await lockedSession(tx, seat.id);
   if (!row || row.session.memberId !== input.memberId || (seed?.groupId && row.session.status === 'CANCELLED'))
     return failure(404, 'NOT_FOUND', '您沒有預約這堂教練課');
-  const { session } = row;
-  if (session.status === 'CANCELLED') return failure(400, 'INVALID_STATUS', '此教練課已取消');
-  if (session.status === 'COMPLETED') return { ok: true as const, session, alreadyAttended: true };
+  return memberAttends(tx, row, 'QR', '學員掃描 QR', input.now ?? new Date());
+}
+
+/** The member signs on the coach's device. The ink is saved with the attendance or not at all. */
+export async function signPtAttendance(tx: DbTransaction, sessionId: string, input: {
+  coachId: string; strokes: { x: number; y: number }[][]; now?: Date }) {
+  const row = await lockedSession(tx, sessionId);
+  if (!row || row.session.coachId !== input.coachId) return missingSession();
   const now = input.now ?? new Date();
-  if (attendanceClosed(row, now)) return failure(400, 'ATTENDANCE_CLOSED', '目前不在點名開放時間內');
-  const result = await recordAttendance(tx, session, true, readSystemSettings(row.settings).bookingSettings.deductNoShow, now, session.coachId, 'QR', '學員掃描 QR');
-  return result.ok ? { ...result, alreadyAttended: false } : result;
+  const result = await memberAttends(tx, row, 'SIGNATURE', '學員簽名', now);
+  if (result.ok && !result.alreadyAttended) {
+    await tx.insert(ptSessionSignatures).values({ id: sessionId, tenantId: row.session.tenantId, signedAt: now,
+      signature: encryptField('pt_session_signatures.signature:' + sessionId, JSON.stringify(input.strokes)) });
+  }
+  return result;
 }
 
 export async function closeOverduePtSession(tx: DbTransaction, id: string, now: Date) {

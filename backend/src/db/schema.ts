@@ -1450,7 +1450,7 @@ export const ptSessions = pgTable('pt_sessions', {
   countDeducted: boolean('count_deducted').notNull().default(false),
   attendedAt: timestamp('attended_at', { withTimezone: true }),
   attendanceCorrectedAt: timestamp('attendance_corrected_at', { withTimezone: true }),
-  attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL'>(),
+  attendanceMethod: varchar('attendance_method', { length: 10 }).$type<'QR' | 'MANUAL' | 'SIGNATURE'>(),
   recognizedAmount: decimal('recognized_amount', { precision: 12, scale: 2 }),
   attendanceCorrectionReason: varchar('attendance_correction_reason', { length: 500 }),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
@@ -1471,6 +1471,17 @@ export const ptSessions = pgTable('pt_sessions', {
     .where(sql`${table.status} = 'BOOKED' AND ${table.groupId} IS NULL`),
   uniqueIndex('uq_pt_sessions_group_member').on(table.groupId, table.memberId)
     .where(sql`${table.groupId} IS NOT NULL AND ${table.status} <> 'CANCELLED'`),
+]);
+
+// The ink a member signed a personal lesson with, encrypted: at most one per lesson and member, hence the shared key.
+export const ptSessionSignatures = pgTable('pt_session_signatures', {
+  id: uuid('id').primaryKey().references(() => ptSessions.id, { onDelete: 'cascade' }),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  signature: text('signature').notNull(),
+  signedAt: timestamp('signed_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  check('pt_session_signatures_encrypted', sql`${table.signature} LIKE 'v1.%'`),
 ]);
 
 // Coach-Member Assignments (which members are assigned to which coach)
