@@ -12,7 +12,7 @@ export const resourceLabels: Record<string, string> = {
   class_sessions: '課堂', class_records: '上課紀錄', class_reviews: '課程評價', coupons: '優惠券', coupon_usages: '優惠券使用', campaigns: '活動',
   branches: '分店', shift_schedules: '班別', employee_shifts: '排班', revenue_targets: '營收目標', kpi_templates: '績效範本',
   legacy_contract_documents: '歷史合約',
-  branch_notification_config: '分店通知設定', contracts: '合約', contract_templates: '合約範本', contract_logs: '合約紀錄', payments: '付款', bookings: '預約',
+  branch_notification_config: '分店通知設定', contracts: '合約', contract_templates: '合約範本', contract_logs: '合約紀錄', payments: '付款', lesson_revenue: '課程認列收入', bookings: '預約',
   check_ins: '入場', pt_sessions: '教練課', users: '帳號', employees: '員工', job_titles: '職位', attendances: '出勤',
   employee_branches: '員工其他分店', member_branches: '會員其他分店',
   leave_requests: '請假', leave_balances: '假別餘額', leave_approval_logs: '請假簽核', makeup_requests: '補打卡', makeup_approval_logs: '補打卡簽核',

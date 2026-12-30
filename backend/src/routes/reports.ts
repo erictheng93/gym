@@ -20,6 +20,7 @@ import {
   lessonRevenueColumns,
   translateStatus,
 } from '../services/export.js';
+import { recordExport } from '../services/audit-context.js';
 import { lessonRevenueRows, lessonRevenueTotals } from '../services/lesson-revenue.js';
 import { zValidator } from '../utils/member-validator.js';
 
@@ -1706,6 +1707,10 @@ app.get('/lesson-revenue/export', zValidator('query', lessonRevenueQuery), async
   const excel = q.format === 'xlsx';
   const result = excel ? await generateExcel(lessonRevenueColumns, rows, '課程認列收入') : generateCsv(lessonRevenueColumns, rows);
   if (!result.buffer) return c.json({ success: false, error: result.error || '匯出失敗' }, 500);
+  if (filter) {
+    const { startDate, endDate, branchId, coachId } = q;
+    await recordExport(c, 'lesson_revenue', { startDate, endDate, branchId, coachId }, rows.length, filter.branchIds);
+  }
   return new Response(result.buffer, { headers: {
     'Content-Type': excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8',
     'Content-Disposition': `attachment; filename="${encodeURIComponent(`課程認列收入_${q.startDate}_${q.endDate}`)}.${q.format}"`,

@@ -1,8 +1,8 @@
 import { hash } from '@node-rs/argon2';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import app from '../src/app.js';
-import { bookings, branches, classSessions, contracts, db, members, ptSessions, sessions, users } from '../src/db/index.js';
+import { auditLogs, bookings, branches, classSessions, contracts, db, members, ptSessions, sessions, users } from '../src/db/index.js';
 import { markBookingAttendance } from '../src/services/booking.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { invalidateTenantBranchesCache } from '../src/utils/tenant-cache.js';
@@ -117,6 +117,20 @@ it('exports the same lessons and amounts as the screen', async () => {
     .toEqual(body.data.rows.map((row: { unitPrice: number; amount: number }) => [row.unitPrice, row.amount]));
   const excel = await authRequest(`/api/reports/lesson-revenue/export?startDate=${day}&endDate=${nextDay}&format=xlsx`, { token });
   expect(excel.headers.get('content-type')).toContain('spreadsheetml');
+});
+
+it('logs who exported what, but not an export that was refused or saw nothing', async () => {
+  const logs = () => db.select().from(auditLogs).where(and(eq(auditLogs.tenantId, tenantId), eq(auditLogs.resourceType, 'lesson_revenue'),
+    eq(auditLogs.userAgent, marker)));
+  const marker = crypto.randomUUID();
+  const send = (query: string, as = token) => authRequest(`/api/reports/lesson-revenue/export?startDate=${day}&endDate=${nextDay}${query}`,
+    { token: as, headers: { 'User-Agent': marker } });
+  expect((await send('&branchId=' + otherBranch, managerToken)).status).toBe(403);
+  expect((await send('&branchId=' + TEST_BRANCH_B_ID)).status).toBe(200);
+  expect(await logs()).toEqual([]);
+  expect((await send('&format=xlsx&branchId=' + branchId, managerToken)).status).toBe(200);
+  expect(await logs()).toMatchObject([{ action: 'export', userId: managerId, branchId,
+    metadata: { count: 2, filters: { startDate: day, endDate: nextDay, branchId } } }]);
 });
 
 it('drops a lesson once its attendance is corrected', async () => {
