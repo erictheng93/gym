@@ -339,7 +339,8 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
       startDate: r.contract.startDate || '',
       endDate: r.contract.endDate || '',
       totalAmount: parseFloat(r.contract.totalAmount || '0'),
-      paymentStatus: translateStatus(r.contract.displayPaymentStatus),
+      // translateStatus reads PAID as a payroll status
+      paymentStatus: r.contract.displayPaymentStatus === 'PAID' ? '已付款' : translateStatus(r.contract.displayPaymentStatus),
     };
   }
 

@@ -368,6 +368,13 @@ it('keeps the schedule of an ended contract, whose balance would otherwise be co
   expect((await revert(first)).status).toBe(200);
 });
 
+it('exports a fully paid contract as paid, not in payroll wording', async () => {
+  await contract({ paymentStatus: 'PAID', paidAmount: '10000' });
+  const csv = await (await api.get('/api/contracts/export')).text();
+  expect(csv).toContain('已付款');
+  expect(csv).not.toContain('已發放');
+});
+
 it('shows a contract closed by a write-off as settled everywhere, without changing its payment status', async () => {
   const shown = async () => {
     const read = async (path: string) => (await (await api.get(path)).json()).data;
