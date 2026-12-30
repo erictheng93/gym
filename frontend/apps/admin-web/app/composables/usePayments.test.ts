@@ -205,6 +205,13 @@ describe('usePayments', () => {
       expect(created).toMatchObject({ id: completedIncome.id, amount: 12000 })
     })
 
+    it.each(['c0a8012e-0000-4000-8000-0000000000a1', null])('分期合約送出要收的這一期（%s）', async (receivableId) => {
+      mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: completedIncome })
+      await usePayments().createPayment({ ...input, receivableId })
+      expect(lastCall()[1].body).toHaveProperty('receivableId', receivableId)
+      expect(createPaymentSchema.parse(lastCall()[1].body)).toEqual(lastCall()[1].body)
+    })
+
     it('退款同樣走 POST /payments，paymentType 為 REFUND', async () => {
       mockFetchInstance.apiFetch.mockResolvedValueOnce({ success: true, data: { ...completedIncome, type: 'REFUND' } })
       const { createPayment } = usePayments()

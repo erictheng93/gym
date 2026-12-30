@@ -15,6 +15,9 @@ export const createPaymentSchema = z.object({
   // (a day counts as started once it has begun in the earliest timezone, UTC+14).
   paymentDate: z.iso.date().optional().nullable(),
   notes: z.string().optional().nullable(),
+  // Required for income on a contract with instalments: the one the page showed as due, null for the
+  // balance none of them covers. Only compared, never stored.
+  receivableId: z.string().uuid().toLowerCase().optional().nullable(),
 }).refine((d) => !d.paymentDate || new Date(`${d.paymentDate}T00:00:00+14:00`) <= new Date(), {
   message: '付款日期不能是未來日期',
   path: ['paymentDate'],

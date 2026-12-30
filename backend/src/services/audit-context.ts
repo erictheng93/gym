@@ -75,6 +75,13 @@ export function withRevertContext<T>(id: string, reason: string, fn: (operationI
     () => fn(parent.operationId));
 }
 
+/** Runs a write whose reason has no column of its own: the audit log keeps it with the operation. */
+export function withAuditReason<T>(reason: string, fn: () => Promise<T>): Promise<T> {
+  const state = storage.getStore();
+  if (!state) throw new Error('Missing audit context');
+  return storage.run({ ...state, context: { ...state.context, metadata: { ...state.context.metadata, reason } } }, fn);
+}
+
 export function runAsSystem<T>(source: string, fn: () => Promise<T>, extra?: { revertsOperationId?: string }): Promise<T> {
   const parent = storage.getStore()?.context;
   return storage.run({ context: {

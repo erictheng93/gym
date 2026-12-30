@@ -38,6 +38,11 @@ const menuItems: MenuItem[] = [
     icon: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>`
   },
   {
+    label: '收支明細',
+    to: '/payments/ledger',
+    icon: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></svg>`
+  },
+  {
     label: MESSAGES.NAV.PLANS,
     to: '/plans',
     icon: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></svg>`
@@ -225,10 +230,7 @@ const isMenuExpanded = (label: string) => {
   return expandedMenus.value.has(label)
 }
 
-const isActive = (path: string) => {
-  if (path === '/') return route.path === '/'
-  return route.path.startsWith(path)
-}
+const isActive = (path: string) => path === currentPage.value?.to
 
 const isSubmenuActive = (item: typeof menuItems[0]) => {
   if (!item.submenu) return isActive(item.to)
@@ -272,10 +274,12 @@ const pages = computed(() => visibleMenuItems.value.flatMap(item =>
     : [{ label: item.label, parent: '', to: item.to }]
 ))
 
+// The most specific entry wins: /payments/ledger is not also /payments
+const currentPage = computed(() => pages.value
+  .filter(p => (p.to === '/' ? route.path === '/' : route.path.startsWith(p.to)))
+  .sort((a, b) => b.to.length - a.to.length)[0])
 const breadcrumb = computed(() => {
-  const hit = pages.value
-    .filter(p => (p.to === '/' ? route.path === '/' : route.path.startsWith(p.to)))
-    .sort((a, b) => b.to.length - a.to.length)[0]
+  const hit = currentPage.value
   return hit ? [hit.parent, hit.label].filter(Boolean) : []
 })
 

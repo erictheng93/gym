@@ -75,3 +75,11 @@ it('opens system settings to front desk only when the job title may edit the com
   expect(canOpenStaffPage({ role: 'staff', permissions: { settings: { update: true } } }, '/admin/users')).toBe(false)
   expect(canOpenStaffPage({ role: 'vice_manager', permissions: { settings: { update: true } } }, '/admin/settings')).toBe(false)
 })
+
+it('opens the ledger to managers who may read payments, never to the front desk', () => {
+  const permissions = { payments: { read: true }, branches: { read: true } }
+  for (const role of ['admin', 'manager']) expect(canOpenStaffPage({ role, permissions }, '/payments/ledger')).toBe(true)
+  expect(canOpenStaffPage({ role: 'manager', permissions: { ...permissions, payments: { read: false } } }, '/payments/ledger')).toBe(false)
+  for (const role of ['vice_manager', 'staff', 'hr', 'marketing']) expect(canOpenStaffPage({ role, permissions }, '/payments/ledger')).toBe(false)
+  expect(canOpenStaffPage({ role: 'staff', permissions }, '/payments')).toBe(true)
+})

@@ -59,6 +59,7 @@ import type { ApiMember } from '~/composables/useMembers'
 import type { PaymentSummary } from '~/composables/usePayments'
 import { MESSAGES, PAGES } from '~/constants'
 import { validateUUIDParam } from '~/utils/validation'
+import { totalOutstanding, useReceivables, type ReceivableState } from '~/composables/useReceivables'
 import type { CouponValidation } from '~/composables/useCoupons'
 
 const { isStoreManager } = useStoreManager()
@@ -86,6 +87,7 @@ const { user } = useAuth()
 const { searchMembers } = useMembers()
 const { fetchPayments, payments, getPaymentStats } = usePayments()
 const { validateCoupon, redeemCoupon } = useCoupons()
+const { ofContract } = useReceivables()
 
 const contract = ref<ContractDetail | null>(null)
 const isLoading = ref(true)
@@ -134,14 +136,19 @@ const loadContract = async () => {
   isLoading.value = true
   try {
     // getContract / fetchPayments show their own error toasts
-    const [contractData, , stats] = await Promise.all([
+    const [contractData, , stats, instalments] = await Promise.all([
       getContract(contractId.value, true),
       fetchPayments({ contractId: contractId.value }, true),
       // totals over the full history; the list above is only its first page
-      getPaymentStats(undefined, undefined, undefined, contractId.value)
+      getPaymentStats(undefined, undefined, undefined, contractId.value),
+      ofContract(contractId.value).catch(() => {
+        useToast().error('分期資料載入失敗，請重新整理')
+        return []
+      })
     ])
     contract.value = contractData
     paymentStats.value = stats
+    receivables.value = instalments
   } finally {
     isLoading.value = false
   }
@@ -175,7 +182,9 @@ const fullyRefunded = computed(() => contract.value?.paymentStatus === 'REFUNDED
 const paidTotal = computed(() => fullyRefunded.value ? 0 : paymentStats.value?.paymentCount
   ? paymentStats.value.netIncome
   : Number(contract.value?.paidAmount || 0))
-const owedTotal = computed(() => fullyRefunded.value ? 0 : Math.max(0, Number(contract.value?.totalAmount || 0) - paidTotal.value))
+const receivables = ref<ReceivableState[]>([])
+// The server's balance: a refund does not raise it and a write-off lowers it. Drafts, ended and settled contracts have none.
+const owedTotal = computed(() => receivables.value.length ? totalOutstanding(receivables.value) : fullyRefunded.value ? 0 : Math.max(0, Number(contract.value?.totalAmount || 0) - paidTotal.value))
 const payPct = computed(() => {
   const total = Number(contract.value?.totalAmount || 0)
   return total > 0 ? Math.min(100, Math.max(0, Math.round((paidTotal.value / total) * 100))) : 0
@@ -670,6 +679,11 @@ const openTerminateModal = () => {
 
         <!-- Signature + change log -->
         <div class="span-5 side-stack">
+          <ContractInstalments
+            v-if="receivables.length"
+            :contract-id="contract.id" :status="contract.status" :paid-amount="contract.paidAmount"
+            :states="receivables" :can-manage="isStoreManager" @changed="loadContract"
+          />
           <section v-if="contract.digitalSignature || isSigned || review" class="card card-pad signature-card" data-testid="signature-card">
             <h3 class="card-title">{{ PAGES.CONTRACTS.E_SIGNATURE }}</h3>
             <div v-if="contract.signatureUrl" class="signature-preview">
