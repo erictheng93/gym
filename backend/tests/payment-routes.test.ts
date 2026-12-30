@@ -66,6 +66,11 @@ vi.mock('../src/services/booking.js', () => ({
   cancelContractBookings: vi.fn(),
 }));
 
+// Contracts with instalments run against Postgres in receivables.test.ts
+vi.mock('../src/services/contract-receivables.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/services/contract-receivables.js')>(), instalmentsOf: async () => [],
+}));
+
 const mockTransaction = vi.fn();
 
 vi.mock('../src/db/index.js', () => ({

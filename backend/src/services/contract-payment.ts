@@ -16,11 +16,16 @@ export interface ContractPaymentSummary {
   totalAmount: string | null;
   paidAmount: string;
   paymentStatus: ContractPaymentStatus;
+  /** From the locked row, for callers that may activate the contract */
+  digitalSignature: string | null;
+  contractPdf: string | null;
 }
 
 const CONTRACT_TOTAL_AMOUNT_SELECT = {
   totalAmount: contracts.totalAmount,
   transferredFromContractId: contracts.transferredFromContractId,
+  digitalSignature: contracts.digitalSignature,
+  contractPdf: contracts.contractPdf,
 };
 const PAYMENT_TOTAL_AMOUNT_SELECT = {
   total: sql<string>`sum(${payments.amount}) filter (where ${payments.type} = 'INCOME')`,
@@ -118,5 +123,6 @@ export async function recalculateContractPayment(
     .set({ paidAmount, paymentStatus, updatedAt: new Date() })
     .where(contractCondition);
 
-  return { totalAmount: contract.totalAmount, paidAmount, paymentStatus };
+  const { totalAmount, digitalSignature, contractPdf } = contract;
+  return { totalAmount, paidAmount, paymentStatus, digitalSignature, contractPdf };
 }

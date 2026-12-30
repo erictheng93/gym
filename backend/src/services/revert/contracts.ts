@@ -1,8 +1,9 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
-import { bookings, checkIns, classSessions, contractLogs, contracts, couponUsages, employees, members, payments, ptSessions } from '../../db/index.js';
+import { bookings, checkIns, classSessions, contractLogs, contractReceivables, contracts, couponUsages, employees, members, payments, ptSessions } from '../../db/index.js';
 import { addDays, localToday } from '../../utils/report-dates.js';
 import { cancelContractBookings, cancelPausedPt, prepareContractBookings } from '../booking.js';
 import { recalculateContractPayment, releaseDraftCoupon } from '../contract-payment.js';
+import { instalmentsOf, isTouched, receivableStates } from '../contract-receivables.js';
 import { lockContract, resumeContract } from '../contract-resume.js';
 import { activateMemberForContract } from '../member-status.js';
 import { assertUnchanged, blocked, latestContractLog, netChanges, RevertError, type RevertContext, type RevertFlows } from './core.js';
@@ -124,6 +125,17 @@ async function usage({ tx }: RevertContext, contractId: string, exceptPayment?: 
   return paid ? '收款紀錄' : null;
 }
 
+/** Locks the contract of a schedule, or of the instalment in the path, before anything reads its state. */
+async function lockSchedule({ tx, tenantId, branchIds, params }: RevertContext, contractId?: string) {
+  if (!contractId) {
+    const [row] = await tx.select({ contractId: contractReceivables.contractId }).from(contractReceivables).where(eq(contractReceivables.id, params[0]!));
+    contractId = row?.contractId ?? blocked('分期已重新排定，無法還原');
+  }
+  const contract = await lockContract(tx, contractId, tenantId, branchIds);
+  if (!contract) throw new RevertError(404, '合約不存在');
+  return { contract, states: receivableStates(contract, await instalmentsOf(tx, contractId), localToday()) };
+}
+
 export const contractFlows: RevertFlows = {
   'POST /api/contracts': { run: undoDraft },
   'POST /api/contracts/:id/renew': { run: undoDraft },
@@ -157,6 +169,8 @@ export const contractFlows: RevertFlows = {
     await assertUnchanged(ctx, 'contracts');
     const used = await usage(ctx, contract.id);
     if (used) blocked(`合約啟用後已有${used}，請改用終止合約`);
+    // A draft takes no payments, so instalments on it could never be collected.
+    if ((await instalmentsOf(ctx.tx, contract.id)).length) blocked('合約啟用後已排分期，請先還原排分期，再還原啟用');
     const [log] = await ctx.tx.select({ id: contractLogs.id }).from(contractLogs)
       .where(and(eq(contractLogs.contractId, contract.id), gt(contractLogs.dateCreated, ctx.changes[0]!.createdAt!))).limit(1);
     if (log) blocked('合約啟用後又有其他異動，請改用終止合約');
@@ -164,6 +178,29 @@ export const contractFlows: RevertFlows = {
     await restoreMemberStatus(ctx, contract.memberId);
     await writeLog(ctx, contract, '還原啟用');
     return { effects: [`合約 ${contract.contractNo} 回到草稿`, '會員若因這次啟用才生效，且沒有其他有效合約，會回到原本的狀態'] };
+  } },
+
+  'PUT /api/contracts/:id/receivables': { async run(ctx) {
+    const { contract, states } = await lockSchedule(ctx, ctx.params[0]!);
+    if (states.some(isTouched)) blocked('已有分期收過款或沖銷，不能還原排分期');
+    await restoreRows(ctx.tx, ctx.changes);
+    const count = (await instalmentsOf(ctx.tx, contract.id)).length;
+    // Without instalments an ended contract is neither listed nor collectible, and cannot be scheduled again.
+    if (!count && !['ACTIVE', 'PAUSED'].includes(contract.status)) blocked('合約已結束，不能改回未排分期；不再收取的金額請改用沖銷');
+    return { effects: [`合約 ${contract.contractNo} ${count ? `回到原本的 ${count} 期` : '改回未排分期'}`] };
+  } },
+  'PATCH /api/receivables/:id': { async run(ctx) {
+    const { contract, states } = await lockSchedule(ctx);
+    await restoreRows(ctx.tx, ctx.changes);
+    const rows = await instalmentsOf(ctx.tx, contract.id);
+    const order = states.filter(state => state.id).map(state => state.id);
+    if (rows.some((row, i) => row.id !== order[i] || row.dueDate === rows[i - 1]?.dueDate)) blocked('其他期的到期日已變更，還原後順序會改變');
+    return { effects: [`合約 ${contract.contractNo} 這期的到期日改回 ${netChanges(ctx.changes, 'contract_receivables')[0]!.before.due_date as string}`] };
+  } },
+  'POST /api/receivables/:id/write-off': { async run(ctx) {
+    const { contract } = await lockSchedule(ctx);
+    await restoreRows(ctx.tx, ctx.changes);
+    return { effects: [`合約 ${contract.contractNo} 這期的沖銷取消，金額回到未收`, '之後的收款會重新依到期日先抵較早的一期'] };
   } },
 
   'POST /api/contracts/:id/pause': { async run(ctx) {

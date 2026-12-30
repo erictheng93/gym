@@ -18,12 +18,12 @@ const GENERIC_TABLES = new Set(['members', 'leads', 'lead_activities', 'membersh
   'coupons', 'coupon_usages', 'campaigns', 'branches', 'shift_schedules', 'employee_shifts', 'revenue_targets', 'kpi_templates',
   'branch_notification_config', 'coach_member_assignments', 'coach_notes', 'lesson_plans', 'teaching_materials', 'coach_availability',
   'coach_time_off', 'class_records', 'class_reviews', 'issue_reports', 'issue_status_logs', 'member_goals', 'member_weekly_targets',
-  'body_measurements', 'workout_logs', 'tenants', 'employee_branches', 'member_branches']);
+  'body_measurements', 'workout_logs', 'tenants', 'employee_branches', 'member_branches', 'ledger_entries']);
 // What a manager may change directly through the routes; a revert of anything else, or of a row shared by all branches, is admin-only.
 const MANAGER_REVERT = new Set(['members:update', 'leads:create', 'leads:update', 'leads:delete', 'lead_activities:create', 'lead_activities:delete',
   'membership_plans:update', 'classes:update', 'coupons:update', 'campaigns:update', 'branches:update', 'shift_schedules:create',
   'shift_schedules:update', 'shift_schedules:delete', 'employee_shifts:create', 'employee_shifts:update', 'employee_shifts:delete',
-  'coach_member_assignments:create', 'coach_member_assignments:update', 'issue_reports:update', 'issue_status_logs:create']);
+  'coach_member_assignments:create', 'coach_member_assignments:update', 'issue_reports:update', 'issue_status_logs:create', 'ledger_entries:update']);
 export const ADMIN_ONLY_REVERT = '此操作需由管理員還原';
 
 const routes = Object.entries({ ...recordFlows, ...contractFlows, ...bookingFlows, ...accountFlows, ...hrFlows } satisfies RevertFlows)

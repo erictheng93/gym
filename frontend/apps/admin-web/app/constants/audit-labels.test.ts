@@ -28,6 +28,8 @@ it('shows a link reason starting with a timestamp verbatim', () => {
 it.each([
   ['contract_templates', 'plan_type', 'TIME_BASED', '期限制'], ['contract_templates', 'plan_type', 'COUNT_BASED', '計次制'],
   ['members', 'status', 'SUSPENDED', '停權'], ['contracts', 'status', 'PAUSED', '暫停'], ['payments', 'type', 'INCOME', '收款'],
+  ['ledger_entries', 'status', 'PENDING', '待確認'], ['ledger_entries', 'direction', 'EXPENSE', '支出'], ['ledger_entries', 'category', 'UTILITIES', '水電瓦斯'],
+  ['classes', 'category', 'SUPPLIES', 'SUPPLIES'],
   ['leads', 'type', 'INCOME', 'INCOME'], ['classes', 'is_active', false, '否'], ['members', 'notes', null, '—'], ['members', 'height', 0, '0'],
   ['coupons', 'applicable_plans', ['a'], '["a"]'], ['members', 'birthday', '1990-01-01', '1990-01-01']
 ])('shows %s.%s %j as %s', (table, field, value, expected) => {

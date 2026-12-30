@@ -319,6 +319,16 @@ it('goes by the latest pause of a contract resumed and paused again', async () =
   expect(await markBooking(second!, true)).toMatchObject({ code: 'CHARGE_UNAVAILABLE' });
 });
 
+it('goes by the pause, not by a later extension of the paused contract', async () => {
+  const contract = await sell('1000', 3);
+  const { ids: [id] } = await groupClass(seat(contract));
+  await pause(contract, '09:00');
+  await db.insert(contractLogs).values({ contractId: contract.id, tenantId, branchId, logType: 'EXTEND', daysAffected: 7, dateCreated: new Date(day + 'T11:30:00+08:00') });
+  expect(await markBooking(id!, true)).toMatchObject({ status: 400, code: 'CHARGE_UNAVAILABLE' });
+  expect(await booking(id!)).toMatchObject({ bookingStatus: 'CONFIRMED', countDeducted: false, recognizedAmount: null });
+  expect(await left(contract.id)).toBe(3);
+});
+
 it('leaves the days a pause adds alone when a class is marked during it', async () => {
   await db.update(membershipPlans).set({ allowPause: true }).where(eq(membershipPlans.id, TEST_COUNT_PLAN_ID));
   const [marked, untouched] = [await sell('1000', 3), await sell('1000', 3)];

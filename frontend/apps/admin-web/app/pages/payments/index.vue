@@ -63,6 +63,10 @@ definePageMeta({
   middleware: 'auth'
 })
 
+const route = useRoute()
+const router = useRouter()
+// In the address, so that going back from a contract returns to the same tab
+const showReceivables = computed(() => route.query.tab === 'receivables')
 const { payments, totalCount, isLoading, fetchPayments, getPaymentStats, exportPayments } = usePayments()
 const { branches, fetchBranches } = useBranches()
 
@@ -228,151 +232,160 @@ const columns = [
       action-icon="plus"
     />
 
-    <div class="bento stats">
-      <section class="card--ink pnet span-6">
-        <div class="stat">
-          <span class="stat__label">{{ PAGES.PAYMENTS.NET_PAYMENT }}</span>
-          <span class="display-number" data-testid="stat-net" :class="{ negative: stats.netIncome < 0 }">{{ formatCurrency(stats.netIncome) }}</span>
-        </div>
-        <div class="pnet__row">
-          <div><span class="caption">{{ PAGES.PAYMENTS.COMPLETED_ENTRIES }}</span><strong>{{ stats.paymentCount }} {{ PAGES.PAYMENTS.ENTRIES }}</strong></div>
-        </div>
-      </section>
-      <section class="card card-pad span-3">
-        <div class="stat">
-          <span class="stat__label">{{ PAGES.PAYMENTS.TOTAL_PAYMENT }}</span>
-          <span class="stat__value mono income" data-testid="stat-income">{{ formatCurrency(stats.totalIncome) }}</span>
-          <span class="caption">{{ PAGES.PAYMENTS.STATS_COMPLETED_ONLY }}</span>
-        </div>
-      </section>
-      <section class="card card-pad span-3">
-        <div class="stat">
-          <span class="stat__label">{{ PAGES.PAYMENTS.TOTAL_REFUND }}</span>
-          <span class="stat__value mono refund" data-testid="stat-refund">{{ formatCurrency(stats.totalRefund) }}</span>
-          <span class="caption">{{ PAGES.PAYMENTS.STATS_COMPLETED_ONLY }}</span>
-        </div>
-      </section>
+    <div class="segmented tabs" role="group" aria-label="收款檢視">
+      <button type="button" :aria-pressed="!showReceivables" @click="router.replace({ query: {} })">收款紀錄</button>
+      <button type="button" :aria-pressed="showReceivables" @click="router.replace({ query: { tab: 'receivables' } })">應收</button>
     </div>
 
-    <section class="card toolbar-card">
-      <div class="table-toolbar">
-        <div class="search search-wide">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
-          <input v-model="search" type="text" class="input" placeholder="搜尋會員姓名、合約編號..." aria-label="搜尋收款" @input="handleSearch">
-        </div>
-        <div class="segmented" role="group" aria-label="日期快捷">
-          <button type="button" :aria-pressed="!startDate && !endDate" @click="setDateRange('all')">{{ PAGES.PAYMENTS.DATE_RANGE_ALL }}</button>
-          <button type="button" aria-pressed="false" @click="setDateRange('today')">{{ PAGES.PAYMENTS.DATE_RANGE_TODAY }}</button>
-          <button type="button" aria-pressed="false" @click="setDateRange('week')">{{ PAGES.PAYMENTS.DATE_RANGE_WEEK }}</button>
-          <button type="button" aria-pressed="false" @click="setDateRange('month')">{{ PAGES.PAYMENTS.DATE_RANGE_MONTH }}</button>
-        </div>
-        <div class="dates">
-          <input v-model="startDate" type="date" class="input" aria-label="起始日期">
-          <span class="sep" aria-hidden="true">—</span>
-          <input v-model="endDate" type="date" class="input" aria-label="結束日期">
-        </div>
+    <ReceivablesList v-if="showReceivables" />
+    <template v-else>
+      <div class="bento stats">
+        <section class="card--ink pnet span-6">
+          <div class="stat">
+            <span class="stat__label">{{ PAGES.PAYMENTS.NET_PAYMENT }}</span>
+            <span class="display-number" data-testid="stat-net" :class="{ negative: stats.netIncome < 0 }">{{ formatCurrency(stats.netIncome) }}</span>
+          </div>
+          <div class="pnet__row">
+            <div><span class="caption">{{ PAGES.PAYMENTS.COMPLETED_ENTRIES }}</span><strong>{{ stats.paymentCount }} {{ PAGES.PAYMENTS.ENTRIES }}</strong></div>
+          </div>
+        </section>
+        <section class="card card-pad span-3">
+          <div class="stat">
+            <span class="stat__label">{{ PAGES.PAYMENTS.TOTAL_PAYMENT }}</span>
+            <span class="stat__value mono income" data-testid="stat-income">{{ formatCurrency(stats.totalIncome) }}</span>
+            <span class="caption">{{ PAGES.PAYMENTS.STATS_COMPLETED_ONLY }}</span>
+          </div>
+        </section>
+        <section class="card card-pad span-3">
+          <div class="stat">
+            <span class="stat__label">{{ PAGES.PAYMENTS.TOTAL_REFUND }}</span>
+            <span class="stat__value mono refund" data-testid="stat-refund">{{ formatCurrency(stats.totalRefund) }}</span>
+            <span class="caption">{{ PAGES.PAYMENTS.STATS_COMPLETED_ONLY }}</span>
+          </div>
+        </section>
       </div>
-      <div class="tb2">
-        <select v-model="selectedBranch" class="select sm-sel" aria-label="分店">
-          <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
-          <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
-        </select>
-        <select v-model="selectedType" class="select sm-sel" data-testid="filter-type" aria-label="類型">
-          <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-        </select>
-        <select v-model="selectedStatus" class="select sm-sel" data-testid="filter-status" aria-label="狀態">
-          <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-        </select>
-        <span class="spacer" />
-        <button
-          v-if="isStoreManager"
-          type="button"
-          class="btn btn-tinted-gray"
-          data-testid="export-payments"
-          :disabled="isExporting"
-          @click="handleExport"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" />
-          </svg>
-          {{ PAGES.PAYMENTS.EXPORT }}
-        </button>
-        <span class="footnote"><b class="mono">{{ totalCount }}</b> {{ MESSAGES.COMMON.MATCHES }}</span>
+
+      <section class="card toolbar-card">
+        <div class="table-toolbar">
+          <div class="search search-wide">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
+            <input v-model="search" type="text" class="input" placeholder="搜尋會員姓名、合約編號..." aria-label="搜尋收款" @input="handleSearch">
+          </div>
+          <div class="segmented" role="group" aria-label="日期快捷">
+            <button type="button" :aria-pressed="!startDate && !endDate" @click="setDateRange('all')">{{ PAGES.PAYMENTS.DATE_RANGE_ALL }}</button>
+            <button type="button" aria-pressed="false" @click="setDateRange('today')">{{ PAGES.PAYMENTS.DATE_RANGE_TODAY }}</button>
+            <button type="button" aria-pressed="false" @click="setDateRange('week')">{{ PAGES.PAYMENTS.DATE_RANGE_WEEK }}</button>
+            <button type="button" aria-pressed="false" @click="setDateRange('month')">{{ PAGES.PAYMENTS.DATE_RANGE_MONTH }}</button>
+          </div>
+          <div class="dates">
+            <input v-model="startDate" type="date" class="input" aria-label="起始日期">
+            <span class="sep" aria-hidden="true">—</span>
+            <input v-model="endDate" type="date" class="input" aria-label="結束日期">
+          </div>
+        </div>
+        <div class="tb2">
+          <select v-model="selectedBranch" class="select sm-sel" aria-label="分店">
+            <option value="">{{ MESSAGES.COMMON.ALL_BRANCHES }}</option>
+            <option v-for="branch in branches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
+          </select>
+          <select v-model="selectedType" class="select sm-sel" data-testid="filter-type" aria-label="類型">
+            <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+          <select v-model="selectedStatus" class="select sm-sel" data-testid="filter-status" aria-label="狀態">
+            <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+          <span class="spacer" />
+          <button
+            v-if="isStoreManager"
+            type="button"
+            class="btn btn-tinted-gray"
+            data-testid="export-payments"
+            :disabled="isExporting"
+            @click="handleExport"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" />
+            </svg>
+            {{ PAGES.PAYMENTS.EXPORT }}
+          </button>
+          <span class="footnote"><b class="mono">{{ totalCount }}</b> {{ MESSAGES.COMMON.MATCHES }}</span>
+        </div>
+      </section>
+
+      <LoadingState v-if="isLoading" :message="MESSAGES.ACTIONS.LOADING" />
+
+      <div v-else-if="payments.length === 0" class="card">
+        <EmptyState
+          :title="PAGES.PAYMENTS.NO_PAYMENTS"
+          :description="PAGES.PAYMENTS.NO_PAYMENTS_HINT"
+          icon="dollar"
+          :action-label="PAGES.PAYMENTS.ADD_PAYMENT"
+          action-to="/payments/new"
+        />
       </div>
-    </section>
 
-    <LoadingState v-if="isLoading" :message="MESSAGES.ACTIONS.LOADING" />
+      <DataTable v-else :columns="columns" :data="payments" row-key="id">
+        <template #cell-paymentDate="{ row }">
+          <span class="mono date-cell">{{ formatDate(row.paymentDate) }}</span>
+        </template>
 
-    <div v-else-if="payments.length === 0" class="card">
-      <EmptyState
-        :title="PAGES.PAYMENTS.NO_PAYMENTS"
-        :description="PAGES.PAYMENTS.NO_PAYMENTS_HINT"
-        icon="dollar"
-        :action-label="PAGES.PAYMENTS.ADD_PAYMENT"
-        action-to="/payments/new"
-      />
-    </div>
+        <template #cell-type="{ row }">
+          <AppBadge
+            :label="row.type === 'INCOME' ? LABELS.PAYMENT_TYPE.INCOME : LABELS.PAYMENT_TYPE.REFUND"
+            :variant="row.type === 'INCOME' ? 'success' : 'warning'"
+          />
+        </template>
 
-    <DataTable v-else :columns="columns" :data="payments" row-key="id">
-      <template #cell-paymentDate="{ row }">
-        <span class="mono date-cell">{{ formatDate(row.paymentDate) }}</span>
-      </template>
+        <template #cell-status="{ row }">
+          <AppBadge
+            :label="getStatusBadge(row.status).label"
+            :variant="getStatusBadge(row.status).variant"
+            data-testid="payment-status"
+          />
+        </template>
 
-      <template #cell-type="{ row }">
-        <AppBadge
-          :label="row.type === 'INCOME' ? LABELS.PAYMENT_TYPE.INCOME : LABELS.PAYMENT_TYPE.REFUND"
-          :variant="row.type === 'INCOME' ? 'success' : 'warning'"
-        />
-      </template>
+        <template #cell-member="{ row }">
+          <div class="person">
+            <AppAvatar :name="row.member?.fullName || '?'" size="sm" />
+            <span>
+              <b>{{ row.member?.fullName || '—' }}</b>
+              <small>{{ row.member?.memberCode }}</small>
+            </span>
+          </div>
+        </template>
 
-      <template #cell-status="{ row }">
-        <AppBadge
-          :label="getStatusBadge(row.status).label"
-          :variant="getStatusBadge(row.status).variant"
-          data-testid="payment-status"
-        />
-      </template>
+        <template #cell-contract="{ row }">
+          <NuxtLink v-if="row.contract?.contractNo" :to="`/contracts/${row.contract.id}`" class="code-tag">{{ row.contract.contractNo }}</NuxtLink>
+          <span v-else class="muted">—</span>
+        </template>
 
-      <template #cell-member="{ row }">
-        <div class="person">
-          <AppAvatar :name="row.member?.fullName || '?'" size="sm" />
-          <span>
-            <b>{{ row.member?.fullName || '—' }}</b>
-            <small>{{ row.member?.memberCode }}</small>
+        <template #cell-paymentMethod="{ row }">
+          <span>{{ getPaymentMethodLabel(row.paymentMethod) }}</span>
+        </template>
+
+        <template #cell-branch="{ row }">
+          <span>{{ branchNameById[row.branchId] || '—' }}</span>
+        </template>
+
+        <template #cell-amount="{ row }">
+          <span class="amount mono" :class="amountClass(row)" data-testid="payment-amount">
+            {{ row.status === 'COMPLETED' && row.type === 'REFUND' ? '-' : '' }}{{ formatCurrency(row.amount) }}
           </span>
-        </div>
-      </template>
+        </template>
+      </DataTable>
 
-      <template #cell-contract="{ row }">
-        <NuxtLink v-if="row.contract?.contractNo" :to="`/contracts/${row.contract.id}`" class="code-tag">{{ row.contract.contractNo }}</NuxtLink>
-        <span v-else class="muted">—</span>
-      </template>
-
-      <template #cell-paymentMethod="{ row }">
-        <span>{{ getPaymentMethodLabel(row.paymentMethod) }}</span>
-      </template>
-
-      <template #cell-branch="{ row }">
-        <span>{{ branchNameById[row.branchId] || '—' }}</span>
-      </template>
-
-      <template #cell-amount="{ row }">
-        <span class="amount mono" :class="amountClass(row)" data-testid="payment-amount">
-          {{ row.status === 'COMPLETED' && row.type === 'REFUND' ? '-' : '' }}{{ formatCurrency(row.amount) }}
-        </span>
-      </template>
-    </DataTable>
-
-    <DataPagination
-      v-if="totalPages > 1"
-      v-model="currentPage"
-      :total-pages="totalPages"
-      :total="totalCount"
-    />
+      <DataPagination
+        v-if="totalPages > 1"
+        v-model="currentPage"
+        :total-pages="totalPages"
+        :total="totalCount"
+      />
+    </template>
   </div>
 </template>
 
 <style scoped>
+.tabs { margin-bottom: var(--space-md); }
 .stats { margin-bottom: var(--space-md); }
 .toolbar-card { padding: 16px 0 0; margin-bottom: var(--space-md); }
 .pnet { padding: 24px; }
