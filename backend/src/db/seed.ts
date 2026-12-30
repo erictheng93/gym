@@ -298,6 +298,7 @@ async function seed(tx: DbTransaction) {
     tenantId: tenant.id, planType, version: 1, name: '示範條款，不可用於正式簽約',
     body: '示範條款，不可用於正式簽約。\n{{會員姓名}} 於 {{簽約日}} 選擇 {{分店名稱}} 的 {{方案名稱}}，金額 {{總金額}}。',
   }))).returning();
+  const templateFor = (planType: string) => templates.find(t => t.planType === planType)!.id;
   const createdContracts = [];
   for (let i = 0; i < contractData.length; i++) {
     const c = contractData[i];
@@ -307,7 +308,7 @@ async function seed(tx: DbTransaction) {
       contractNo,
       memberId: c.member.id,
       planId: c.plan.id,
-      templateId: templates.find(t => t.planType === c.plan.planType)!.id,
+      templateId: templateFor(c.plan.planType),
       branchId: c.member.branchId!,
       status: c.status,
       startDate: localToday(c.startDate),
@@ -352,7 +353,7 @@ async function seed(tx: DbTransaction) {
   }
   console.log();
 
-  await seedDemo(tx, tenant.id);
+  await seedDemo(tx, tenant.id, templateFor);
 
   // Seed inserts payments directly; derive each contract's paid amount and status the way the app does
   const allContracts = await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.tenantId, tenant.id));

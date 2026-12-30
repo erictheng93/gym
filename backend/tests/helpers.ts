@@ -164,6 +164,7 @@ export async function createTestFixtures() {
   await db.insert(members).values({
     id: TEST_MEMBER_ID,
     fullName: 'Test Member',
+    birthday: '1990-01-01',
     phone: '0912345678',
     email: 'member@test.test',
     memberCode: 'M000001',
@@ -172,6 +173,11 @@ export async function createTestFixtures() {
     joinDate: todayStr,
     tenantId: TEST_TENANT_ID,
   }).onConflictDoNothing();
+
+  await db.insert(contractTemplates).values((['TIME_BASED', 'COUNT_BASED'] as const).map(planType => ({
+    tenantId: TEST_TENANT_ID, name: '測試範本', planType, version: 1,
+    body: '虛構條款：{{會員姓名}} {{方案名稱}} {{總金額}} {{簽約日}}',
+  }))).onConflictDoNothing();
 
   // Create test contract (with all required fields)
   const endDate = new Date(today);
@@ -440,6 +446,14 @@ export function createAuthClient(token: string) {
     }),
     delete: (path: string) => authRequest(path, { method: 'DELETE', token }),
   };
+}
+
+export const SIGNATURE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+export async function signatureBody(contractId: string, token: string, overrides: object = {}) {
+  const response = await authRequest('/api/contracts/' + contractId + '/terms', { token });
+  const { terms } = await response.json();
+  return { image: SIGNATURE_PNG, representativeImage: SIGNATURE_PNG, termsAccepted: true, termsDigest: terms?.digest, ...overrides };
 }
 
 /**

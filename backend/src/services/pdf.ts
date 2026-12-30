@@ -27,6 +27,12 @@ export interface PdfGenerationResult {
   conflict?: boolean;
 }
 
+export type ContractSignatures = {
+  member: string;
+  representative: string;
+  guardian?: { name: string; phone: string; image: string };
+};
+
 export interface ContractData {
   contractNo: string;
   memberName: string;
@@ -44,6 +50,7 @@ export interface ContractData {
   /** The member's signature PNG as a data: URI */
   signatureDataUri?: string;
   representativeDataUri?: string;
+  guardian?: ContractSignatures['guardian'];
   signedAt?: string;
 }
 
@@ -123,7 +130,7 @@ const PDF_INVOICE_BRANCH_SELECT = {
 // -----------------------------------------------------------------------------
 
 export type ContractTerms = { templateId: string; name: string; version: number; text: string; digest: string };
-export type ContractDocument = { data: ContractData; birthday: string | null; terms: ContractTerms | null };
+export type ContractDocument = { memberVersion: string; data: ContractData; birthday: string | null; terms: ContractTerms | null };
 
 function termText(body: string, data: ContractData, extra: {
   address: string | null; maskedId: string | null; soldCounts: number | null; signDate: string | null; salesPerson: string | null;
@@ -149,7 +156,7 @@ export function previewContract(planType: string, body: string) {
   return { data, text };
 }
 
-export async function loadContractDocument(contractId: string, tenantId: string, branchIds: string[]): Promise<ContractDocument | null> {
+export async function loadContractDocument(contractId: string, tenantId: string, branchIds: string[], today = localToday()): Promise<ContractDocument | null> {
   // One statement keeps the rendered terms, birthday and PDF header on the same database snapshot.
   const [row] = await db.select({
     contractNo: contracts.contractNo, startDate: contracts.startDate, endDate: contracts.endDate, createdAt: contracts.createdAt,
@@ -177,8 +184,8 @@ export async function loadContractDocument(contractId: string, tenantId: string,
     endDate: row.endDate, totalAmount: Number(row.totalAmount), branchName: row.branchName, branchAddress: row.branchAddress ?? undefined,
     createdAt: row.createdAt?.toISOString() ?? row.startDate,
   };
-  const { template, birthday } = row;
-  if (!template) return { data, birthday, terms: null };
+  const { template, birthday, memberVersion } = row;
+  if (!template) return { memberVersion, data, birthday, terms: null };
   let maskedId = null;
   if (row.idNumber) {
     try {
@@ -187,36 +194,31 @@ export async function loadContractDocument(contractId: string, tenantId: string,
       maskedId = '****';
     }
   }
-  const signDate = row.status === 'DRAFT' ? localToday() : row.signDate;
+  const signDate = row.status === 'DRAFT' ? today : row.signDate;
   const text = termText(template.body, data, { address: row.address, salesPerson: row.salesPerson, soldCounts: row.soldCounts, signDate, maskedId });
   // Even a template without placeholders must be reviewed again after a change.
   const digest = createHash('sha256').update(JSON.stringify([text, template.id, data, signDate, row.contractVersion, row.memberVersion])).digest('hex');
-  return { data, birthday, terms: { templateId: template.id, name: template.name, version: template.version, text, digest } };
+  return { memberVersion, data, birthday, terms: { templateId: template.id, name: template.name, version: template.version, text, digest } };
 }
 
-export async function renderContractPdf(document: ContractDocument, signing?: { image?: string; representativeImage: string }) {
-  const data = signing ? { ...document.data, signatureDataUri: signing.image, representativeDataUri: signing.representativeImage,
-    signedAt: new Date().toISOString() } : document.data;
+export async function renderContractPdf(document: ContractDocument, signing?: ContractSignatures) {
+  const data = signing ? { ...document.data, signatureDataUri: signing.member, representativeDataUri: signing.representative,
+    guardian: signing.guardian, signedAt: new Date().toISOString() } : document.data;
   return generatePdfFromHtml(generateContractHtml(data, document.terms));
 }
 
-export async function generateContractPdf(contractId: string, tenantId: string, branchIds: string[], signing?: { image?: string; representativeImage: string }): Promise<PdfGenerationResult> {
+export async function generateContractPdf(contractId: string, tenantId: string, branchIds: string[]): Promise<PdfGenerationResult> {
   try {
-    const [contract] = await db.select({ contractPdf: contracts.contractPdf, digitalSignature: contracts.digitalSignature }).from(contracts)
+    const [contract] = await db.select({ contractPdf: contracts.contractPdf }).from(contracts)
       .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds)));
-    if (!signing && contract?.contractPdf) {
+    if (contract?.contractPdf) {
       const file = await fileService.getContent(contract.contractPdf, tenantId);
       return file?.mimeType === 'application/pdf' ? { success: true, buffer: file.data }
         : { success: false, error: '暫時無法讀取已簽署的合約 PDF' };
     }
     const document = await loadContractDocument(contractId, tenantId, branchIds);
     if (!document) return { success: false, error: 'Contract not found', notFound: true };
-    if (signing && !signing.image && contract?.digitalSignature) {
-      const signature = await fileService.getContent(contract.digitalSignature, tenantId);
-      if (signature?.mimeType !== 'image/png') return { success: false, error: '暫時無法讀取原始會員簽名' };
-      signing.image = 'data:image/png;base64,' + signature.data.toString('base64');
-    }
-    return { success: true, buffer: await renderContractPdf(document, signing) };
+    return { success: true, buffer: await renderContractPdf(document) };
   } catch {
     return { success: false, error: 'PDF 產生失敗' };
   }
@@ -303,12 +305,15 @@ export function generateContractHtml(data: ContractData, terms?: Pick<ContractTe
         }
         .signature {
           break-inside: avoid;
+          gap: 20px;
           margin-top: 60px;
           display: flex;
           justify-content: space-between;
         }
         .signature-box {
-          width: 45%;
+          flex: 1;
+          min-width: 0;
+          overflow-wrap: anywhere;
           text-align: center;
         }
         .signature-image {
@@ -404,6 +409,13 @@ export function generateContractHtml(data: ContractData, terms?: Pick<ContractTe
           ${data.signatureDataUri ? `<img class="signature-image" src="${escapeHtml(data.signatureDataUri)}" alt="會員簽名">` : ''}
           <div class="signature-line">會員簽名</div>
         </div>
+        ${data.guardian ? `
+        <div class="signature-box">
+          <img class="signature-image" src="${escapeHtml(data.guardian.image)}" alt="法定代理人簽名">
+          <div class="signature-line">法定代理人</div>
+          <div>${escapeHtml(data.guardian.name)}</div>
+          <div>${escapeHtml(data.guardian.phone)}</div>
+        </div>` : ''}
         <div class="signature-box">
           ${data.representativeDataUri ? `<img class="signature-image" src="${escapeHtml(data.representativeDataUri)}" alt="健身房代表簽名">` : ''}
           <div class="signature-line">健身房代表</div>
@@ -412,7 +424,7 @@ export function generateContractHtml(data: ContractData, terms?: Pick<ContractTe
 
       <div class="footer">
         合約建立日期：${new Date(data.createdAt).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })}
-        ${data.signedAt ? ` 雙方簽署完成日期：${new Date(data.signedAt).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })}` : ''}
+        ${data.signedAt ? ` 簽署完成日期：${new Date(data.signedAt).toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })}` : ''}
       </div>
     </body>
     </html>
@@ -726,6 +738,8 @@ export async function generatePdfFromHtml(html: string): Promise<Buffer> {
   }
 }
 
+export class InvalidPdfImageError extends Error {}
+
 async function renderPdf(html: string): Promise<Buffer> {
   const browser = await getBrowser();
   const page = await browser.newPage();
@@ -743,7 +757,11 @@ async function renderPdf(html: string): Promise<Buffer> {
     });
 
     await page.setContent(html, { waitUntil: 'load' });
-    await page.$$eval('img', images => Promise.all(images.map(image => image.decode())));
+    const invalidImage = await page.$$eval('img', async images => {
+      const results = await Promise.allSettled(images.map(image => image.decode()));
+      return results.some(result => result.status === 'rejected');
+    });
+    if (invalidImage) throw new InvalidPdfImageError();
 
     const pdfBuffer = await page.pdf({
       format: 'A4',

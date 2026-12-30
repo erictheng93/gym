@@ -2,7 +2,8 @@ import { CONTRACT_RETURNING, lockContract, resumeContract } from '../services/co
 import { recordExport } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { activeTemplateId, guardianRequired } from '../services/contract-terms.js';
-import { generateContractPdf, loadContractDocument } from '../services/pdf.js';
+import { contactPhoneSchema } from '../services/member-phone.js';
+import { InvalidPdfImageError, renderContractPdf, loadContractDocument } from '../services/pdf.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { addDays, addMonths, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
@@ -65,7 +66,7 @@ const CONTRACT_EXPORT_JOIN_SELECT = {
 };
 
 const CONTRACT_DETAIL_JOIN_SELECT = {
-  contract: CONTRACT_SELECT,
+  contract: { ...CONTRACT_SELECT, guardianName: contracts.guardianName, guardianPhone: contracts.guardianPhone },
   member: {
     id: members.id,
     fullName: members.fullName,
@@ -370,13 +371,14 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
 app.get('/:id/terms', async c => {
   const id = c.req.param('id');
   if (!UUID_SCHEMA.safeParse(id).success) return c.json({ error: '合約不存在' }, 404);
-  const document = await loadContractDocument(id, c.get('tenantId')!, await getStaffBranchIds(c));
+  const today = localToday();
+  const document = await loadContractDocument(id, c.get('tenantId')!, await getStaffBranchIds(c), today);
   if (!document) return c.json({ error: '會員不在您可管理的分店，請由管理員協助' }, 404);
   const { terms, birthday } = document;
   c.header('Cache-Control', 'private, no-store');
   return c.json({
     terms: terms && { name: terms.name, version: terms.version, text: terms.text, digest: terms.digest },
-    guardianRequired: guardianRequired(birthday, localToday()),
+    guardianRequired: guardianRequired(birthday, today),
   });
 });
 
@@ -1342,18 +1344,22 @@ app.post('/:id/renew', async (c) => {
 // -----------------------------------------------------------------------------
 // POST /api/contracts/:id/signature - Store the member's signature
 // -----------------------------------------------------------------------------
-// Decision 25 archives both signatures together. An active or paused contract can
-// retain its original member signature while the representative countersigns.
-
-const SIGNATURE_MAX_BYTES = 512 * 1024;
+const SIGNATURE_MAX_BYTES = 400 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex');
 const SIGNATURE_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
 
-const signatureImage = z.string().max(Math.ceil(SIGNATURE_MAX_BYTES / 3) * 4 + 32);
-const signatureSchema = z.object({ image: signatureImage.optional(), representativeImage: signatureImage });
+const consentSchema = z.object({
+  termsAccepted: z.literal(true), termsDigest: z.string().min(1),
+  guardian: z.unknown().optional(), image: z.unknown().optional(), representativeImage: z.unknown().optional(),
+});
+const guardianSchema = z.object({
+  name: z.string().trim().min(1).max(100), phone: contactPhoneSchema, image: z.string(),
+});
+const imageError = '請提供各方簽名，簽名須為 400KB 以內的 PNG';
 
 function signaturePng(dataUrl: string) {
+  if (dataUrl.length > Math.ceil(SIGNATURE_MAX_BYTES / 3) * 4 + 32) return null;
   const match = SIGNATURE_DATA_URL.exec(dataUrl);
   const png = match ? Buffer.from(match[1]!, 'base64') : null;
   if (!png || png.length < 45 || png.length > SIGNATURE_MAX_BYTES ||
@@ -1362,56 +1368,85 @@ function signaturePng(dataUrl: string) {
   return png;
 }
 
-app.post('/:id/signature', zValidator('json', signatureSchema), async (c) => {
+app.post('/:id/signature', zValidator('json', z.unknown()), async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
-  const { image, representativeImage } = c.req.valid('json');
   if (!UUID_SCHEMA.safeParse(id).success) return c.json({ success: false, error: '合約不存在' }, 404);
   const branchIds = await getStaffBranchIds(c);
-  const [existing] = await db.select({ ...CONTRACT_STATUS_CHECK_SELECT, version: sql<string>`xmin::text` })
+  const [existing] = await db.select({ ...CONTRACT_STATUS_CHECK_SELECT, guardianSignature: contracts.guardianSignature, version: sql<string>`xmin::text` })
     .from(contracts).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds)));
   if (!existing) return c.json({ success: false, error: '合約不存在' }, 404);
   if (existing.status !== 'DRAFT' && (!['ACTIVE', 'PAUSED'].includes(existing.status ?? '') || existing.contractPdf)) {
     return c.json({ success: false, error: '此合約已簽名或狀態不允許簽名' }, 400);
   }
 
-  // Preserve the original member signature when completing a legacy contract.
-  const keepMember = !!existing.digitalSignature && !image;
-  if (existing.status !== 'DRAFT' && existing.digitalSignature && image) {
-    return c.json({ success: false, error: '已生效合約僅可補簽健身房代表，不能覆寫會員簽名' }, 400);
+  const today = localToday();
+  const document = await loadContractDocument(id, tenantId, branchIds, today);
+  if (!document) return c.json({ success: false, error: '會員不在您可管理的分店，請由管理員協助' }, 404);
+  if (!document.terms) return c.json({ success: false, error: '尚未設定合約範本，請管理員先完成設定' }, 400);
+  const needsGuardian = guardianRequired(document.birthday, today);
+  if (needsGuardian === null) return c.json({ success: false, error: '請先補上會員生日再簽約' }, 400);
+  const parsed = consentSchema.safeParse(c.req.valid('json'));
+  if (!parsed.success) return c.json({ success: false, error: '請先閱讀並同意合約條款' }, 400);
+  const { image, representativeImage, termsDigest } = parsed.data;
+  if (termsDigest !== document.terms.digest) {
+    return c.json({ success: false, error: '條款或會員資料已變更，請重新閱讀後簽名' }, 409);
   }
-  const png = image && signaturePng(image);
-  if ((!keepMember && !png) || !signaturePng(representativeImage)) {
-    return c.json({ success: false, error: '請提供雙方簽名，簽名須為 512KB 以內的 PNG' }, 400);
+  let guardian: z.infer<typeof guardianSchema> | undefined;
+  if (needsGuardian) {
+    if (!parsed.data.guardian) return c.json({ success: false, error: '會員未滿 18 歲，須由法定代理人一起簽名' }, 400);
+    const result = guardianSchema.safeParse(parsed.data.guardian);
+    if (!result.success) return c.json({ success: false, error: '請提供法定代理人姓名、有效電話及簽名' }, 400);
+    guardian = result.data;
   }
+  if (typeof image !== 'string' || typeof representativeImage !== 'string') return c.json({ success: false, error: imageError }, 400);
+  const png = signaturePng(image);
+  const guardianPng = guardian && signaturePng(guardian.image);
+  if (!png || !signaturePng(representativeImage) || (guardian && !guardianPng)) {
+    return c.json({ success: false, error: imageError }, 400);
+  }
+
+  // Rendering also decodes every image. Do this before uploading any files.
+  let pdf: Buffer;
+  try {
+    pdf = await renderContractPdf(document, { member: image, representative: representativeImage, guardian });
+  } catch (error) {
+    if (error instanceof InvalidPdfImageError) return c.json({ success: false, error: imageError }, 400);
+    return c.json({ success: false, error: '無法產生簽署版 PDF，請稍後重試' }, 503);
+  }
+
   const staged: string[] = [];
   const storage = { tenantId, branchId: existing.branchId, uploadedBy: c.get('user')?.id };
+  async function upload(name: string, data: Buffer, type: 'image/png' | 'application/pdf') {
+    const file = await fileService.upload({ name, type, size: data.length, data: new Uint8Array(data).buffer },
+      { ...storage, folder: type === 'image/png' ? 'contract-signatures' : 'signed-contracts' });
+    if (file) staged.push(file.id);
+    return file?.id;
+  }
   try {
-    let memberFile = existing.digitalSignature;
-    if (png) {
-      const saved = await fileService.upload({ name: `signature-${id}.png`, type: 'image/png', size: png.length,
-        data: new Uint8Array(png).buffer }, { ...storage, folder: 'contract-signatures' });
-      if (!saved) return c.json({ success: false, error: '簽名上傳失敗：檔案儲存服務未設定或暫時無法使用' }, 503);
-      staged.push(saved.id);
-      memberFile = saved.id;
-    }
-    const pdf = await generateContractPdf(id, tenantId, branchIds, { image, representativeImage });
-    if (!pdf.buffer) return c.json({ success: false, error: '無法產生簽署版 PDF，請確認原始簽名及 PDF 服務後重試' }, 503);
-    const savedPdf = await fileService.upload({ name: `contract-${id}.pdf`, type: 'application/pdf', size: pdf.buffer.length,
-      data: new Uint8Array(pdf.buffer).buffer }, { ...storage, folder: 'signed-contracts' });
-    if (!savedPdf) return c.json({ success: false, error: '合約 PDF 儲存失敗，請稍後重試' }, 503);
-    staged.push(savedPdf.id);
+    const digitalSignature = await upload(`signature-${id}.png`, png, 'image/png');
+    if (!digitalSignature) return c.json({ success: false, error: '簽名上傳失敗，請稍後重試' }, 503);
+    const guardianSignature = guardianPng ? await upload(`guardian-${id}.png`, guardianPng, 'image/png') : null;
+    if (guardian && !guardianSignature) return c.json({ success: false, error: '法定代理人簽名上傳失敗，請稍後重試' }, 503);
+    const contractPdf = await upload(`contract-${id}.pdf`, pdf, 'application/pdf');
+    if (!contractPdf) return c.json({ success: false, error: '合約 PDF 儲存失敗，請稍後重試' }, 503);
 
-    // Publish both files together only if the contract still has the terms and state that were signed.
-    const [updated] = await db.transaction(async tx => tx.update(contracts).set({ digitalSignature: memberFile, contractPdf: savedPdf.id,
-      termsAccepted: true, updatedAt: new Date() }).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId),
-      sql`xmin::text = ${existing.version}`)).returning(CONTRACT_RETURNING));
-    if (!updated) return c.json({ success: false, error: '合約已變更，請重新載入並確認內容後簽署' }, 409);
+    const { templateId } = document.terms;
+    const [updated] = await db.transaction(tx => tx.update(contracts).set({
+      digitalSignature, contractPdf, templateId, termsAccepted: true, updatedAt: new Date(),
+      signDate: existing.status === 'DRAFT' ? today : undefined,
+      guardianName: guardian?.name ?? null, guardianPhone: guardian?.phone ?? null, guardianSignature,
+    }).where(and(eq(contracts.id, id), eq(contracts.tenantId, tenantId),
+      sql`xmin::text = ${existing.version}`,
+      // Only unpinned contracts depend on the current active template.
+      sql`(template_id is not null or exists (select 1 from contract_templates where id = ${templateId} and is_active))`,
+      // Compare only the version, without reloading any personal data after rendering.
+      sql`exists (select 1 from members where id = ${existing.memberId} and xmin::text = ${document.memberVersion})`,
+    )).returning(CONTRACT_RETURNING));
+    if (!updated) return c.json({ success: false, error: '條款或會員資料已變更，請重新閱讀後簽名' }, 409);
     staged.length = 0;
-    if (existing.status === 'DRAFT') {
-      for (const old of [existing.contractPdf, existing.digitalSignature !== memberFile && existing.digitalSignature]) {
-        if (old) await fileService.delete(old, tenantId);
-      }
+    for (const old of [existing.contractPdf, existing.digitalSignature, existing.guardianSignature]) {
+      if (old) await fileService.delete(old, tenantId);
     }
     return c.json({ success: true, data: updated });
   } finally {

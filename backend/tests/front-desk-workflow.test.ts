@@ -7,7 +7,7 @@ import { generateMemberTokens } from '../src/services/member-jwt.js';
 import { fileService } from '../src/services/files.js';
 import { localToday } from '../src/utils/report-dates.js';
 import {
-  createTestFixtures, cleanupTestFixtures, createAuthClient, getAuthToken, memberAuthRequest,
+  createTestFixtures, cleanupTestFixtures, signatureBody, SIGNATURE_PNG as image, createAuthClient, getAuthToken, memberAuthRequest,
   TEST_TENANT_ID, TEST_USER_ID, TEST_BRANCH_ID, TEST_MEMBER_ID, TEST_MEMBER_B_ID, TEST_EMPLOYEE_B_ID,
   TEST_JOB_TITLE_ID, TEST_PLAN_ID, TEST_SESSION_ID, TEST_CONTRACT_ID, TEST_CLASS_ID, TEST_EMPLOYEE_ID,
 } from './helpers.js';
@@ -15,11 +15,13 @@ import {
 vi.hoisted(() => { vi.stubEnv('R2_ACCESS_KEY_ID', '') });
 
 const policies = Object.fromEntries(jobTitleData.map(j => [j.code, j.permissions]));
+let token: string;
 let api: ReturnType<typeof createAuthClient>;
 
 beforeAll(async () => {
   await createTestFixtures();
-  api = createAuthClient(await getAuthToken());
+  token = await getAuthToken();
+  api = createAuthClient(token);
 });
 afterAll(async () => {
   await closeBrowser();
@@ -54,7 +56,7 @@ it('front desk loads the form options, creates a member, signs and activates a c
   expect(info.id).toBe(TEST_TENANT_ID);
   for (const field of ['settings', 'nextBillingDate', 'billingCycle']) expect(info).not.toHaveProperty(field);
   expect((await api.get('/api/employees/' + TEST_EMPLOYEE_B_ID)).status).toBe(403);
-  const member = await api.post('/api/members', { fullName: '櫃檯測試會員', phone: '0981333222', branchId: TEST_BRANCH_ID });
+  const member = await api.post('/api/members', { fullName: '櫃檯測試會員', birthday: '1990-01-01', phone: '0981333222', branchId: TEST_BRANCH_ID });
   expect(member.status).toBe(201);
   const memberId = (await member.json()).data.id;
   const contract = await api.post('/api/contracts', {
@@ -63,8 +65,7 @@ it('front desk loads the form options, creates a member, signs and activates a c
   expect(contract.status).toBe(201);
   const contractId = (await contract.json()).data.id;
   const path = '/api/contracts/' + contractId;
-  const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-  expect((await api.post(path + '/signature', { image, representativeImage: image })).status).toBe(200);
+  expect((await api.post(path + '/signature', await signatureBody(contractId, token))).status).toBe(200);
   const signed = (await (await api.get(path)).json()).data.contract;
   const [sigFile] = await db.select().from(files).where(eq(files.id, signed.digitalSignature));
   expect(sigFile?.storageKey).toMatch(/^db:/);

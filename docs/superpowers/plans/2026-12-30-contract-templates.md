@@ -128,12 +128,12 @@ export async function activeTemplateId(exec, tenantId: string, planType: string)
 
 // services/pdf.ts
 export type ContractTerms = { templateId: string; name: string; version: number; text: string; digest: string }
-export type ContractDocument = { data: ContractData; birthday: string | null; terms: ContractTerms | null }
+export type ContractDocument = { memberVersion: string; data: ContractData; birthday: string | null; terms: ContractTerms | null }
 export async function loadContractDocument(contractId, tenantId, branchIds): Promise<ContractDocument | null>
 export async function renderContractPdf(document: ContractDocument, signatures?: ContractSignatures): Promise<Buffer>
 ```
 
-`digest` 是條款文字的 SHA-256。`ContractSignatures` 在任務 3 定義，本任務先沿用現有的雙方簽名。
+`digest` 是條款文字、範本 ID、文件欄位、簽約日及合約與會員資料列版本一起計算的 SHA-256。即使範本未使用變更的欄位，簽名前也要重讀。前端原樣回傳 `digest`。`ContractSignatures` 在任務 3 定義，本任務先沿用現有的雙方簽名。
 
 | 路由 | 權限 | 內容 |
 |---|---|---|
@@ -208,6 +208,7 @@ export async function signatureBody(contractId: string, token: string, overrides
 - 先讀合約的 `xmin`，再用 `loadContractDocument` 讀一次資料。雜湊值檢查與 PDF 都用同一個 `ContractDocument`，不可再查一次會員資料。
 - 錯誤文字：沒有範本「尚未設定合約範本，請管理員先完成設定」；沒有生日「請先補上會員生日再簽約」；雜湊值不符回 409「條款或會員資料已變更，請重新閱讀後簽名」；缺代理人「會員未滿 18 歲，須由法定代理人一起簽名」。
 - 代理人電話用現有的 `contactPhoneSchema`。成年會員送來的 `guardian` 不儲存。
+- 更新時一併比對會員資料列版本，未綁定範本的合約另確認該範本仍啟用。若產生 PDF 期間資料變更，清除暫存檔並回 409。
 - 更新合約時一起寫入 `templateId`、代理人三欄，草稿另寫 `signDate: localToday()`。重簽時沒有代理人就把三欄清成 `null`，並刪除舊的代理人簽名檔。
 - **`SIGNATURE_MAX_BYTES` 改為 400 KB。** 請求上限是 2 MB，三張 512 KB 的圖編碼後剛好超過。錯誤文字一起改。
 - 移除 `keepMember` 及 `pdf.ts` 讀取舊簽名的分支。刪除「preserves a legacy member signature」測試中補簽代表的部分，保留「缺任一方簽名回 400」。
@@ -216,7 +217,7 @@ export async function signatureBody(contractId: string, token: string, overrides
 - 代理人簽名存在 `contract-signatures` 資料夾，現有的檔案刪除保護已涵蓋，不必改 `files.ts`。
 - `helpers.ts` 的測試會員加上成年生日與兩份範本。`signatureBody` 先讀 `/terms` 再組出送出內容，現有簽約測試都改用它。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -241,9 +242,9 @@ export async function signatureBody(contractId: string, token: string, overrides
 | 會員端合約列表與明細 | 沒有任何代理人欄位 |
 | 直接寫入只有代理人姓名的合約 | 資料庫拒絕 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：完整驗證** — `cd backend && bun run test:db && bun run test --run && bun run lint && bun run typecheck && bun run typecheck:tests`，並確認 `init.sql` 與 `schema.ts` 一致
-- [ ] **步驟 4：提交、推送** — `feat(contracts): require read terms and guardian signatures`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：完整驗證** — `cd backend && bun run test:db && bun run test --run && bun run lint && bun run typecheck && bun run typecheck:tests`，並確認 `init.sql` 與 `schema.ts` 一致
+- [x] **步驟 4：提交、推送** — `feat(contracts): require read terms and guardian signatures`
 
 **停在這裡，交第一次稽核。** 不用開 PR，把 commit 編號與測試結果交給 Claude。
 

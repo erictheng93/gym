@@ -305,6 +305,9 @@ export const contracts = pgTable('contracts', {
   totalAmount: decimal('total_amount', { precision: 12, scale: 2 }).notNull(),
   paidAmount: decimal('paid_amount', { precision: 12, scale: 2 }).notNull().default('0'),
   paymentStatus: varchar('payment_status', { length: 20 }).notNull().default('UNPAID').$type<typeof PAYMENT_STATUS[number]>(),
+  guardianName: varchar('guardian_name', { length: 100 }),
+  guardianPhone: varchar('guardian_phone', { length: 50 }),
+  guardianSignature: uuid('guardian_signature'), // files.id
   digitalSignature: uuid('digital_signature'), // files.id of the member's signature PNG
   contractPdf: uuid('contract_pdf'),
   // Set on the recipient's contract created by POST /api/contracts/:id/transfer
@@ -316,6 +319,7 @@ export const contracts = pgTable('contracts', {
   updatedAt: timestamp('updated_at', { withTimezone: true }),
   tenantId: uuid('tenant_id').notNull(),
 }, (table) => [
+  check('contracts_guardian_complete', sql`num_nonnulls(guardian_name, guardian_phone, guardian_signature) IN (0, 3)`),
   check('contracts_sold_counts_valid', sql`${table.soldCounts} >= 0 AND ${table.remainingCounts} <= ${table.soldCounts}`),
   index('idx_contracts_contractno_trgm').using('gin', table.contractNo.op('gin_trgm_ops')),
   index('idx_contracts_status_end').on(table.status, table.endDate),

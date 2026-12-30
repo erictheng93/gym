@@ -1,0 +1,227 @@
+import { randomUUID } from 'node:crypto';
+import { crc32 } from 'node:zlib';
+import { eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { db, contracts, contractTemplates, members, membershipPlans, files } from '../src/db/index.js';
+import * as pdf from '../src/services/pdf.js';
+import { fileService } from '../src/services/files.js';
+import { guardianRequired } from '../src/services/contract-terms.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
+import { cleanupTestFixtures, createTestFixtures, createAuthClient, getAuthToken, memberAuthRequest, signatureBody,
+  SIGNATURE_PNG as image, TEST_CONTRACT_ID as id, TEST_TENANT_ID as tenantId, TEST_MEMBER_ID as memberId,
+  TEST_BRANCH_ID as branchId, TEST_PLAN_ID } from './helpers.js';
+
+vi.hoisted(() => { vi.stubEnv('R2_ACCESS_KEY_ID', ''); });
+const path = '/api/contracts/' + id;
+const today = localToday();
+const minor = (Number(today.slice(0, 4)) - 17) + '-01-01';
+const guardian = { name: '測試家長', phone: '0912345678', image };
+let token: string, api: ReturnType<typeof createAuthClient>;
+const getContract = async () => (await db.select().from(contracts).where(eq(contracts.id, id)))[0]!;
+const saved = () => db.select({ id: files.id }).from(files).where(eq(files.tenantId, tenantId));
+const birth = (birthday: string | null) => db.update(members).set({ birthday }).where(eq(members.id, memberId));
+const read = async () => (await api.get(path + '/terms')).json();
+const sign = async (overrides?: object) => api.post(path + '/signature', await signatureBody(id, token, overrides));
+
+beforeEach(async () => {
+  await createTestFixtures();
+  token = await getAuthToken();
+  api = createAuthClient(token);
+  await db.update(contracts).set({ status: 'DRAFT', signDate: addDays(today, -3), termsAccepted: false }).where(eq(contracts.id, id));
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await db.delete(files).where(eq(files.tenantId, tenantId));
+  await cleanupTestFixtures();
+});
+afterAll(async () => { vi.unstubAllEnvs(); await pdf.closeBrowser(); });
+
+it('uses the actual draft signing date and ignores an adult guardian', async () => {
+  expect((await read()).terms.text).toContain(today);
+  expect((await sign({ guardian })).status).toBe(200);
+  expect(await getContract()).toMatchObject({ signDate: today, termsAccepted: true, templateId: expect.any(String),
+    guardianSignature: null, guardianPhone: null, guardianName: null });
+  expect(await saved()).toHaveLength(2);
+});
+
+it('keeps a pinned draft signable after publication and serves the exact signed file', async () => {
+  const draft = await api.post('/api/contracts', { memberId, branchId, planId: TEST_PLAN_ID, startDate: today, totalAmount: 1000 });
+  expect(draft.status).toBe(201);
+  const draftId = (await draft.json()).data.id;
+  const body = await signatureBody(draftId, token);
+  const publish = (baseVersion: number) => api.post('/api/contract-templates', {
+    name: '新測試版本', planType: 'TIME_BASED', baseVersion, body: '新條款 ' + baseVersion,
+  });
+  expect((await publish(1)).status).toBe(201);
+  const signed = await api.post('/api/contracts/' + draftId + '/signature', body);
+  expect(signed.status).toBe(200);
+  const archived = await fileService.getContent((await signed.json()).data.contractPdf, tenantId);
+  expect((await publish(2)).status).toBe(201);
+  const download = await api.get('/api/pdf/contracts/' + draftId + '/pdf');
+  expect(download.status).toBe(200);
+  expect(Buffer.from(await download.arrayBuffer()).equals(archived!.data)).toBe(true);
+});
+
+it('preserves the original signing date when completing an active contract', async () => {
+  await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, id));
+  expect((await read()).terms.text).toContain(addDays(today, -3));
+  expect((await sign()).status).toBe(200);
+  expect((await getContract()).signDate).toBe(addDays(today, -3));
+});
+
+it('requires affirmative consent and a digest before uploading', async () => {
+  const upload = vi.spyOn(fileService, 'upload');
+  for (const invalid of [{ termsAccepted: undefined }, { termsAccepted: false }, { termsDigest: undefined }]) {
+    expect((await sign(invalid)).status).toBe(400);
+  }
+  expect(upload).not.toHaveBeenCalled();
+});
+
+it.each(['member', 'contract', 'template'])('refuses stale consent after a %s change', async change => {
+  const body = await signatureBody(id, token);
+  if (change === 'member') await db.update(members).set({ fullName: '新名字' }).where(eq(members.id, memberId));
+  if (change === 'contract') await db.update(contracts).set({ endDate: addDays(today, 99) }).where(eq(contracts.id, id));
+  if (change === 'template') {
+    const [template] = await db.select().from(contractTemplates).where(eq(contractTemplates.tenantId, tenantId));
+    const updated = await api.post('/api/contract-templates', { name: '新版', planType: 'TIME_BASED', baseVersion: 1, body: template!.body });
+    expect(updated.status).toBe(201);
+  }
+  const result = await api.post(path + '/signature', body);
+  expect(result.status).toBe(409);
+  expect((await result.json()).error).toBe('條款或會員資料已變更，請重新閱讀後簽名');
+  expect(await getContract()).toMatchObject({ termsAccepted: false, digitalSignature: null });
+  expect(await saved()).toHaveLength(0);
+});
+
+it('requires a known birthday and a published template', async () => {
+  await birth(null);
+  expect((await read()).guardianRequired).toBeNull();
+  const missingBirthday = await sign();
+  expect(missingBirthday.status).toBe(400);
+  expect((await missingBirthday.json()).error).toBe('請先補上會員生日再簽約');
+  await db.delete(contractTemplates).where(eq(contractTemplates.tenantId, tenantId));
+  const missingTemplate = await sign();
+  expect(missingTemplate.status).toBe(400);
+  expect((await missingTemplate.json()).error).toBe('尚未設定合約範本，請管理員先完成設定');
+  expect(await saved()).toHaveLength(0);
+});
+
+it('requires a guardian until the eighteenth birthday including leap-day births', () => {
+  expect(guardianRequired('2008-06-10', '2026-06-10')).toBe(false);
+  expect(guardianRequired('2008-06-11', '2026-06-10')).toBe(true);
+  expect(guardianRequired('2008-02-29', '2026-02-28')).toBe(true);
+  expect(guardianRequired('2008-02-29', '2026-03-01')).toBe(false);
+});
+
+it('checks every guardian field and signature before the first upload', async () => {
+  await birth(minor);
+  expect((await read()).guardianRequired).toBe(true);
+  const upload = vi.spyOn(fileService, 'upload');
+  const missing = await sign();
+  expect(missing.status).toBe(400);
+  expect((await missing.json()).error).toBe('會員未滿 18 歲，須由法定代理人一起簽名');
+  const corrupt = Buffer.from(image.split(',')[1]!, 'base64');
+  corrupt.fill(0, 16, 24);
+  for (const invalid of [{ name: undefined }, { name: '  ' }, { phone: undefined }, { phone: 'abc' }, { image: undefined },
+    { image: 'data:image/png;base64,AA==' }, { image: 'data:image/png;base64,' + corrupt.toString('base64') }, { image: largePng(401) }]) {
+    expect((await sign({ guardian: { ...guardian, ...invalid } })).status).toBe(400);
+  }
+  const stale = await sign({ termsDigest: 'stale', guardian: { ...guardian, name: '' } });
+  expect(stale.status).toBe(409);
+  expect(upload).not.toHaveBeenCalled();
+  expect(await saved()).toHaveLength(0);
+});
+
+// Add a valid ancillary text chunk before IEND so the browser still decodes the PNG.
+function largePng(kib: number) {
+  const png = Buffer.from(image.split(',')[1]!, 'base64');
+  const chunk = Buffer.alloc(kib * 1024 - png.length, 65);
+  chunk.writeUInt32BE(chunk.length - 12);
+  chunk.write('tEXtTest\0', 4);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return 'data:image/png;base64,' + Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]).toString('base64');
+}
+
+it('accepts three 390 KiB PNGs in one request', async () => {
+  await birth(minor);
+  const large = largePng(390);
+  expect((await sign({ image: large, representativeImage: large, guardian: { ...guardian, image: large } })).status).toBe(200);
+  expect(await saved()).toHaveLength(3);
+});
+
+it('archives all three signatures, protects guardian details and removes old files on adult re-signing', async () => {
+  await birth(minor);
+  const render = vi.spyOn(pdf, 'renderContractPdf');
+  expect((await sign({ guardian })).status).toBe(200);
+  const contract = await getContract();
+  expect(contract).toMatchObject({ guardianName: guardian.name, guardianPhone: guardian.phone, guardianSignature: expect.any(String) });
+  expect(render).toHaveBeenCalledWith(expect.anything(), { member: image, representative: image, guardian });
+  const html = pdf.generateContractHtml({ ...render.mock.calls[0]![0].data, signatureDataUri: image, representativeDataUri: image, guardian });
+  expect(html.match(/<img class="signature-image"/g)).toHaveLength(3);
+  for (const text of ['法定代理人', guardian.name, guardian.phone]) expect(html).toContain(text);
+  expect((await api.delete('/api/files/' + contract.guardianSignature)).status).toBe(409);
+  const detail = (await (await api.get(path)).json()).data.contract;
+  expect(detail).toMatchObject({ guardianName: guardian.name, guardianPhone: guardian.phone });
+  expect(detail).not.toHaveProperty('guardianSignature');
+  for (const response of [await api.get('/api/contracts'), await api.get('/api/members/' + memberId + '/contracts'),
+    await memberAuthRequest('/api/member/contracts')]) {
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).toContain(id);
+    expect(text).not.toMatch(/guardian/i);
+    expect(text).not.toContain(guardian.name);
+  }
+  const old = await saved();
+  expect(old).toHaveLength(3);
+  await birth('1990-01-01');
+  expect((await sign()).status).toBe(200);
+  expect(await getContract()).toMatchObject({ guardianName: null, guardianPhone: null, guardianSignature: null });
+  const current = await saved();
+  expect(current).toHaveLength(2);
+  for (const file of old) expect(current).not.toContainEqual(file);
+});
+
+it('checks the recipient age on a transferred contract', async () => {
+  const recipient = randomUUID();
+  await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, id));
+  await db.update(membershipPlans).set({ allowTransfer: true }).where(eq(membershipPlans.id, TEST_PLAN_ID));
+  await db.insert(members).values({ id: recipient, fullName: '未成年受讓人', phone: '0988123456', memberCode: 'MINOR',
+    birthday: minor, status: 'ACTIVE', joinDate: today, tenantId, branchId });
+  const result = await api.post(path + '/transfer', { toMemberId: recipient });
+  expect(result.status).toBe(201);
+  const next = (await result.json()).data.contract.id;
+  const rejected = await api.post('/api/contracts/' + next + '/signature', await signatureBody(next, token));
+  expect(rejected.status).toBe(400);
+  expect((await rejected.json()).error).toContain('法定代理人');
+  expect(await saved()).toHaveLength(0);
+});
+
+it('leaves no files when rendering fails', async () => {
+  await birth(minor);
+  vi.spyOn(pdf, 'renderContractPdf').mockRejectedValueOnce(new Error('PDF unavailable'));
+  expect((await sign({ guardian })).status).toBe(503);
+  expect(await saved()).toHaveLength(0);
+});
+
+it.each(['contract', 'member', 'template'])('rolls back staged files after a concurrent %s edit during signing', async change => {
+  await birth(minor);
+  vi.spyOn(pdf, 'renderContractPdf').mockImplementationOnce(async () => {
+    await db.transaction(async tx => {
+      if (change === 'contract') await tx.update(contracts).set({ notes: '已修改' }).where(eq(contracts.id, id));
+      if (change === 'member') await tx.update(members).set({ birthday: '1990-01-01' }).where(eq(members.id, memberId));
+      if (change === 'template') {
+        await tx.update(contractTemplates).set({ isActive: false }).where(eq(contractTemplates.tenantId, tenantId));
+        await tx.insert(contractTemplates).values({ tenantId, planType: 'TIME_BASED', name: '新版', version: 2, body: '新版測試' });
+      }
+    });
+    return Buffer.from('%PDF-test');
+  });
+  expect((await sign({ guardian })).status).toBe(409);
+  expect(await saved()).toHaveLength(0);
+  expect((await getContract()).contractPdf).toBeNull();
+});
+
+it('rejects incomplete guardian data at the database boundary', async () => {
+  await expect(db.update(contracts).set({ guardianName: guardian.name }).where(eq(contracts.id, id)))
+    .rejects.toMatchObject({ cause: { code: '23514', constraint_name: 'contracts_guardian_complete' } });
+});

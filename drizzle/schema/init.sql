@@ -333,6 +333,9 @@ CREATE TABLE "contracts" (
 	"total_amount" numeric(12, 2) NOT NULL,
 	"paid_amount" numeric(12, 2) DEFAULT '0' NOT NULL,
 	"payment_status" varchar(20) DEFAULT 'UNPAID' NOT NULL,
+	"guardian_name" varchar(100),
+	"guardian_phone" varchar(50),
+	"guardian_signature" uuid,
 	"digital_signature" uuid,
 	"contract_pdf" uuid,
 	"transferred_from_contract_id" uuid,
@@ -343,6 +346,7 @@ CREATE TABLE "contracts" (
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid NOT NULL,
 	CONSTRAINT "contracts_contract_no_unique" UNIQUE("contract_no"),
+	CONSTRAINT "contracts_guardian_complete" CHECK (num_nonnulls(guardian_name, guardian_phone, guardian_signature) IN (0, 3)),
 	CONSTRAINT "contracts_sold_counts_valid" CHECK ("contracts"."sold_counts" >= 0 AND "contracts"."remaining_counts" <= "contracts"."sold_counts")
 );
 

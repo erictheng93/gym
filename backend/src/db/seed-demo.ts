@@ -14,7 +14,7 @@ import { eq, sql } from 'drizzle-orm';
 // Deterministic demo data around December 2026 (no Math.random, no "now"). Taipei local times.
 const at = (s: string) => new Date(`${s.length === 10 ? `${s}T09:00` : s}:00+08:00`);
 
-export async function seedDemo(tx: DbTransaction, tenantId: string) {
+export async function seedDemo(tx: DbTransaction, tenantId: string, templateFor: (planType: string) => string) {
   console.log('🎨 建立介面展示用資料 (2026-12)...');
   const [branchRows, empRows, memRows, planRows] = await Promise.all([
     tx.select().from(branches).where(eq(branches.tenantId, tenantId)),
@@ -81,7 +81,7 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     const end = extraValues.endDate ?? (p.planType === 'COUNT_BASED' ? '2027-06-30' : d.toISOString().slice(0, 10));
     const [c] = await tx.insert(contracts).values({
       contractNo: `CON${String(++contractSeq).padStart(6, '0')}`, memberId: member.id, planId: p.id, branchId: member.branchId!,
-      status: 'ACTIVE', signDate: signed, startDate: signed, originalEndDate: end, endDate: end, totalAmount: total, paidAmount: total,
+      templateId: templateFor(p.planType), status: 'ACTIVE', signDate: signed, startDate: signed, originalEndDate: end, endDate: end, totalAmount: total, paidAmount: total,
       soldCounts: p.planType === 'COUNT_BASED' ? p.classCounts : null,
       paymentStatus: 'PAID', remainingCounts: extraValues.remainingCounts, tenantId, createdAt: at(`${signed}T15:00`), createdBy: front.id,
     }).returning();
@@ -161,7 +161,7 @@ export async function seedDemo(tx: DbTransaction, tenantId: string) {
     const end = t.end ?? (p.planType === 'COUNT_BASED' ? addMonths(t.sign, 9) : addMonths(t.sign, (step || p.durationMonths!) * dates.length));
     const [c] = await tx.insert(contracts).values({
       contractNo: `CON${String(++contractSeq).padStart(6, '0')}`, memberId: member.id, planId: p.id, branchId: t.branch.id, status: t.cstatus ?? 'ACTIVE',
-      signDate: t.sign, startDate: t.sign, originalEndDate: end, endDate: end, totalAmount: String(total), paidAmount: String(total), paymentStatus: 'PAID',
+      templateId: templateFor(p.planType), signDate: t.sign, startDate: t.sign, originalEndDate: end, endDate: end, totalAmount: String(total), paidAmount: String(total), paymentStatus: 'PAID',
       soldCounts: p.planType === 'COUNT_BASED' ? p.classCounts : null,
       remainingCounts: p.planType === 'COUNT_BASED' ? Math.floor((p.classCounts ?? 10) * 0.6) : undefined, tenantId, createdAt: at(`${t.sign}T15:00`), createdBy: front.id,
     }).returning();
