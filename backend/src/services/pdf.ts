@@ -330,7 +330,7 @@ export function generateContractHtml(data: ContractData, terms?: { text: string;
           background: #f9f9f9;
           border-radius: 8px;
         }
-        .consent {
+        .signing-reference {
           break-after: avoid;
           font-size: 14px;
           margin-bottom: 20px;
@@ -394,8 +394,7 @@ export function generateContractHtml(data: ContractData, terms?: { text: string;
       </div>
 
       <div class="signing">
-        ${data.signatureDataUri && data.representativeDataUri
-          ? `<div class="consent">以下簽署人已閱讀並同意合約 ${escapeHtml(data.contractNo)} 的全部內容。</div>` : ''}
+        <div class="signing-reference">本頁為合約 ${escapeHtml(data.contractNo)} 的簽署頁</div>
         <div class="signature">
           <div class="signature-box">
             ${data.signatureDataUri ? `<img class="signature-image" src="${escapeHtml(data.signatureDataUri)}" alt="會員簽名">` : ''}

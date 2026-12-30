@@ -62,13 +62,16 @@ it('shows every printed summary row in order, and links the signed page to the c
     { label: '分店地址', value: '—' },
     { label: '合約金額', value: 'NT$ 1,000' },
   ]);
-  expect(generateContractHtml(document!.data, terms)).not.toContain('以下簽署人');
+  const unsigned = generateContractHtml(document!.data, terms);
   const html = generateContractHtml({ ...document!.data, signatureDataUri: SIGNATURE_PNG, representativeDataUri: SIGNATURE_PNG }, terms);
   for (const { label, value } of terms.summary) {
     expect(html).toContain(label);
     expect(html).toContain(value);
   }
-  expect(html).toContain('以下簽署人已閱讀並同意合約 C000001 的全部內容。');
+  for (const page of [unsigned, html]) {
+    expect(page).toContain('本頁為合約 C000001 的簽署頁');
+    expect(page).not.toMatch(/已閱讀|已審閱|同意/);
+  }
   expect(html).toContain('break-after: avoid');
 });
 

@@ -227,6 +227,7 @@ it('logs the PDF failure without database parameters', async () => {
   const result = await pdf.generateContractPdf(id, tenantId, [branchId]);
   expect(result.success).toBe(false);
   expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ name: 'Error' }));
+  expect(log.mock.calls[0]![1]).not.toBeInstanceOf(Error);
   expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive-parameter');
 });
 

@@ -165,6 +165,10 @@ const menuItems: MenuItem[] = [
         to: '/admin/roles'
       },
       {
+        label: '合約範本',
+        to: '/admin/contract-templates'
+      },
+      {
         label: '品牌設定',
         to: '/admin/branding'
       },
