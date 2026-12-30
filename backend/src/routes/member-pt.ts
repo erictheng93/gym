@@ -5,7 +5,8 @@ import { db, branches, coachAvailability, contracts, employees, jobTitles, ptSes
 import { memberAuthMiddleware, requireMember, rateLimiter, type MemberVariables } from '../middleware/index.js';
 import { COACH_JOB_TITLES } from '../services/coach-jwt.js';
 import { canTeachAt, memberBranchIds } from '../services/branch-memberships.js';
-import { teachingBranch, bookPtSession, cancelPtSession, openSlots, slotRevision, scanPtAttendance } from '../services/personal-training.js';
+import { teachingBranch, bookPtSession, cancelPtSession, getPtGroup, joinPtGroup, openSlots, ptGroupCount,
+  slotRevision, scanPtAttendance } from '../services/personal-training.js';
 import { verifyPtQrToken } from '../services/checkin-qr.js';
 import { getSystemSettings } from '../services/system-settings.js';
 import { addDays, localToday } from '../utils/report-dates.js';
@@ -49,6 +50,7 @@ app.get('/sessions', async c => {
   const [{ bookingSettings }, sessions] = await Promise.all([
     getSystemSettings(member.tenantId),
     db.select({ id: ptSessions.id, branchName: branches.name, coachName: employees.fullName, sessionDate: ptSessions.sessionDate,
+      groupId: ptSessions.groupId, groupSize: ptSessions.groupSize, groupCount: ptGroupCount,
       startTime: ptSessions.startTime, endTime: ptSessions.endTime, status: ptSessions.status, createdAt: ptSessions.createdAt,
     }).from(ptSessions).innerJoin(employees, eq(employees.id, ptSessions.coachId))
       .innerJoin(branches, and(eq(branches.id, ptSessions.branchId), eq(branches.tenantId, member.tenantId)))
@@ -58,12 +60,36 @@ app.get('/sessions', async c => {
   return c.json({ success: true, data: sessions.map(s => ({ ...s, cancelBeforeHours: bookingSettings.cancelBeforeHours })) });
 });
 
-app.post('/sessions', rateLimiter({ windowMs: 60_000, max: 10, keyGenerator: c => c.get('member').id }),
-  zValidator('json', z.object({ coachId: z.uuid(), sessionDate: z.iso.date(), startTime: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/),
+const bookingLimit = rateLimiter({ windowMs: 60_000, max: 10, keyGenerator: c => c.get('member').id });
+const groupParam = zValidator('param', z.object({ groupId: z.uuid().toLowerCase() }));
+
+app.post('/sessions', bookingLimit,
+  zValidator('json', z.object({ coachId: z.uuid().toLowerCase(), sessionDate: z.iso.date(), startTime: z.string().regex(/^(?:[01]\d|2[0-3]):(?:00|30)$/),
+    groupSize: z.number().int().min(1).max(4).default(1), groupId: z.never().optional(),
     slotRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(), contractId: z.uuid().optional() })), async c => {
     const member = c.get('member')!;
+    const { groupSize, ...booking } = c.req.valid('json');
     const result = await db.transaction(tx => bookPtSession(tx, {
-      ...c.req.valid('json'), tenantId: member.tenantId, memberId: member.id, bookedBy: 'MEMBER',
+      ...booking, tenantId: member.tenantId, memberId: member.id, bookedBy: 'MEMBER',
+      group: groupSize > 1 ? { id: crypto.randomUUID(), size: groupSize } : undefined,
+    }));
+    if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
+    const { id, groupId } = result.session;
+    return c.json({ success: true, data: groupId ? { id, groupId, groupSize, groupCount: 1 } : { id } }, 201);
+  });
+
+app.get('/groups/:groupId', groupParam, async c => {
+  const member = c.get('member')!;
+  const data = await getPtGroup(db, { ...c.req.valid('param'), tenantId: member.tenantId, memberId: member.id });
+  if (!data) return c.json({ success: false, code: 'GROUP_NOT_FOUND', error: '找不到這堂課，可能已取消' }, 404);
+  return c.json({ success: true, data });
+});
+
+app.post('/groups/:groupId', bookingLimit, groupParam,
+  zValidator('json', z.object({ contractId: z.uuid().optional() })), async c => {
+    const member = c.get('member')!;
+    const result = await db.transaction(tx => joinPtGroup(tx, {
+      ...c.req.valid('param'), ...c.req.valid('json'), tenantId: member.tenantId, memberId: member.id,
     }));
     if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
     return c.json({ success: true, data: { id: result.session.id } }, 201);

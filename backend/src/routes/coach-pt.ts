@@ -4,8 +4,8 @@ import { and, eq, gte, lte } from 'drizzle-orm';
 import { db, branches, coachAvailability, coachTimeOff, members, ptSessions } from '../db/index.js';
 import { coachAuthMiddleware, requireCoach, type CoachVariables } from '../middleware/index.js';
 import {
-  bookPtSession, bookRecurringPt, cancelPtSessions, COACH_PT_HORIZON_DAYS,
-  markPtAttendance, notifyPtScheduleChanged, openSlots, weeklyHours,
+  bookPtGroup, bookRecurringPt, cancelPtSessions, COACH_PT_HORIZON_DAYS,
+  markPtAttendance, notifyPtScheduleChanged, openSlots, ptGroupCount, weeklyHours,
 } from '../services/personal-training.js';
 import { runPreviewable } from '../services/preview.js';
 import { lockCoach, teachableBranches } from '../services/branch-memberships.js';
@@ -110,6 +110,7 @@ app.get('/sessions', zValidator('query', z.object({ from: z.iso.date().optional(
   const { from = localToday(), to = addDays(from, 6) } = c.req.valid('query');
   if (to < from) return c.json({ success: false, error: '結束日期不可早於開始日期' }, 400);
   const data = await db.select({ id: ptSessions.id, branchName: branches.name, memberId: members.id, memberName: members.fullName,
+    groupId: ptSessions.groupId, groupSize: ptSessions.groupSize, groupCount: ptGroupCount,
     sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime, endTime: ptSessions.endTime,
     status: ptSessions.status, attendanceCorrectedAt: ptSessions.attendanceCorrectedAt, attendanceMethod: ptSessions.attendanceMethod }).from(ptSessions)
     .innerJoin(branches, and(eq(branches.id, ptSessions.branchId), eq(branches.tenantId, coach.tenantId)))
@@ -119,14 +120,25 @@ app.get('/sessions', zValidator('query', z.object({ from: z.iso.date().optional(
   return c.json({ success: true, data });
 });
 
-const recurringBody = z.object({
+const lesson = z.object({
   branchId,
-  memberId: z.uuid(),
+  memberId: z.uuid().toLowerCase(),
+  partnerIds: z.array(z.uuid().toLowerCase()).max(3).default([]),
+  groupSize: z.number().int().min(1).max(4).optional(),
   startTime: time,
-  dates: z.array(z.iso.date()).min(2, '一次請選擇 2 到 24 個日期').max(24, '一次請選擇 2 到 24 個日期'),
   contractId: z.uuid().optional(),
+});
+const uniqueMembers = ({ memberId, partnerIds }: z.infer<typeof lesson>) =>
+  new Set([memberId, ...partnerIds]).size === 1 + partnerIds.length;
+const singleBody = lesson.extend({ sessionDate: z.iso.date(), groupId: z.uuid().toLowerCase().optional() })
+  .refine(uniqueMembers, '學員不可重複')
+  .refine(d => d.partnerIds.length < (d.groupSize ?? (d.groupId ? 4 : 1)), '學員人數超過上課人數');
+const recurringBody = lesson.extend({
+  dates: z.array(z.iso.date()).min(2, '一次請選擇 2 到 24 個日期').max(24, '一次請選擇 2 到 24 個日期'),
   preview: z.boolean().default(false),
-}).refine(d => new Set(d.dates).size === d.dates.length, '日期不可重複')
+}).refine(uniqueMembers, '學員不可重複')
+  .refine(d => d.partnerIds.length < (d.groupSize ?? 1), '學員人數超過上課人數')
+  .refine(d => new Set(d.dates).size === d.dates.length, '日期不可重複')
   .refine(d => new Set(d.dates.map(day => new Date(day).getUTCDay())).size === 1, '所有日期須為同一星期幾');
 
 app.post('/sessions/recurring', zValidator('json', recurringBody), async c => {
@@ -139,6 +151,7 @@ app.post('/sessions/recurring', zValidator('json', recurringBody), async c => {
   }
   const result = await runPreviewable(input.preview, tx => bookRecurringPt(tx, {
     tenantId: coach.tenantId, coachId: coach.id, memberId: input.memberId,
+    groupSize: input.groupSize ?? 1, partnerIds: input.partnerIds,
     startTime: input.startTime, dates: input.dates, branchId: input.branchId, contractId: input.contractId,
   }));
   if (!result.ok) return c.json({ success: false, code: result.code, error: result.error }, result.status);
@@ -153,12 +166,18 @@ app.post('/sessions/recurring', zValidator('json', recurringBody), async c => {
   return c.json({ success: true, data }, 201);
 });
 
-app.post('/sessions', zValidator('json', z.object({ branchId, memberId: z.uuid(), sessionDate: z.iso.date(), startTime: time, contractId: z.uuid().optional() })), async c => {
+app.post('/sessions', zValidator('json', singleBody), async c => {
   const coach = c.get('coach')!;
-  const input = c.req.valid('json');
-  const result = await db.transaction(tx => bookPtSession(tx, { ...input, coachId: coach.id, tenantId: coach.tenantId, bookedBy: 'COACH' }));
-  if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
-  return c.json({ success: true, data: result.session }, 201);
+  const { memberId, partnerIds, groupSize = 1, ...input } = c.req.valid('json');
+  return db.transaction(async tx => {
+    const result = await bookPtGroup(tx, {
+      ...input, coachId: coach.id, tenantId: coach.tenantId, memberIds: [memberId, ...partnerIds], groupSize,
+    });
+    if (!result.ok) return c.json({ success: false, error: result.error, code: result.code }, result.status);
+    const session = result.sessions[0]!;
+    const [row] = await tx.select({ groupCount: ptGroupCount }).from(ptSessions).where(eq(ptSessions.id, session.id));
+    return c.json({ success: true, data: { ...session, groupCount: row!.groupCount } }, 201);
+  });
 });
 
 app.post('/sessions/:id/attendance', zValidator('param', idParam), zValidator('json', z.object({ attended: z.boolean() })), async c => {

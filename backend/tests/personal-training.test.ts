@@ -184,6 +184,22 @@ it.each(['automatic', 'only pair package', 'explicit'] as const)(
     if (mode === 'automatic') expect(await book({ startTime: '11:00' })).toMatchObject({ session: { contractId: pairId } });
   });
 
+it('prefers a matching pair plan over an earlier single plan, unless explicitly selected', async () => {
+  const [pair] = await db.insert(membershipPlans).values({
+    tenantId: TEST_TENANT_ID, branchId: TEST_BRANCH_ID, code: 'PAIR', name: '一對二', groupSize: 2,
+    planType: 'COUNT_BASED', classCounts: 2, price: '1000',
+  }).returning();
+  const [original] = await db.select().from(contracts).where(eq(contracts.id, TEST_CONTRACT_ID));
+  const pairId = crypto.randomUUID();
+  const endDate = addDays(original!.endDate, 1);
+  await db.insert(contracts).values({ ...original!, id: pairId, planId: pair!.id, contractNo: 'PT-PAIR',
+    originalEndDate: endDate, endDate });
+  const group = { id: crypto.randomUUID(), size: 2 };
+  expect(await book({ group })).toMatchObject({ session: { groupId: group.id, groupSize: 2, contractId: pairId } });
+  expect(await book({ group: { id: crypto.randomUUID(), size: 2 }, contractId: TEST_CONTRACT_ID, startTime: '10:00' }))
+    .toMatchObject({ session: { contractId: TEST_CONTRACT_ID } });
+});
+
 it('prevents a member holding overlapping bookings with different coaches', async () => {
   const [coach] = await db.select().from(employees).where(eq(employees.id, context.coachId));
   const [second] = await db.insert(employees).values({ ...coach!, id: secondCoachId, employeeCode: 'PT-2',

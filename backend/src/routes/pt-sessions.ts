@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { and, count, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { z } from 'zod';
-import { branches, db, employees, members, PT_STATUS, ptSessions } from '../db/index.js';
+import { branches, contracts, db, employees, members, membershipPlans, PT_STATUS, ptSessions } from '../db/index.js';
 import { requireAuth, requireRole, requireTenant, type AuthVariables, type TenantVariables } from '../middleware/index.js';
 import { getStaffBranchIds } from '../middleware/staff-scope.js';
-import { cancelPtSessions } from '../services/personal-training.js';
+import { cancelPtSessions, ptGroupCount } from '../services/personal-training.js';
 import { runPreviewable } from '../services/preview.js';
 import { zValidator } from '../utils/member-validator.js';
 
@@ -27,9 +27,12 @@ app.get('/', zValidator('query', filters), async c => {
     q.from ? gte(ptSessions.sessionDate, q.from) : undefined, q.to ? lte(ptSessions.sessionDate, q.to) : undefined);
   const [rows, totals] = await Promise.all([
     db.select({ id: ptSessions.id, sessionDate: ptSessions.sessionDate, startTime: ptSessions.startTime,
+      groupId: ptSessions.groupId, groupSize: ptSessions.groupSize, groupCount: ptGroupCount, planGroupSize: membershipPlans.groupSize,
       endTime: ptSessions.endTime, status: ptSessions.status, coachName: employees.fullName,
       memberName: members.fullName, branchName: branches.name, cancelReason: ptSessions.cancelReason, attendanceMethod: ptSessions.attendanceMethod })
       .from(ptSessions).innerJoin(employees, eq(employees.id, ptSessions.coachId))
+      .innerJoin(contracts, eq(contracts.id, ptSessions.contractId))
+      .innerJoin(membershipPlans, eq(membershipPlans.id, contracts.planId))
       .innerJoin(members, eq(members.id, ptSessions.memberId)).innerJoin(branches, eq(branches.id, ptSessions.branchId))
       .where(scope).orderBy(desc(ptSessions.sessionDate), ptSessions.startTime, ptSessions.id)
       .limit(q.limit).offset((q.page - 1) * q.limit),

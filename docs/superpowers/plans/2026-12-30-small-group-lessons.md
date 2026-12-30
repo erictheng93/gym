@@ -123,7 +123,7 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 
 **API**：`partnerIds` 最多 3 個、不可重複、不含 `memberId`；`1 + partnerIds.length` 不得大於 `groupSize`。`POST /api/member/pt/groups/:groupId` 沿用 `/sessions` 的限流設定。GET 只回 `coachName`、`branchName`、`sessionDate`、`startTime`、`endTime`、`groupSize`、`groupCount`、`joined`。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -144,9 +144,9 @@ export function joinPtGroup(tx: DbTransaction, input: { tenantId: string; member
 | 兩位會員用 `Promise.all` 搶最後一個名額 | 一個 201、一個 `GROUP_FULL`，資料庫剛好 2 筆 |
 | 兩位教練同時排同一位夥伴同一時段 | 都正常結束，該夥伴只有一堂，且沒有留下只剩半組的課 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — `bunx vitest run tests/pt-group.test.ts tests/pt-recurring.test.ts tests/personal-training.test.ts tests/member-pt.test.ts tests/coach-pt.test.ts tests/pt-conflicts.test.ts`，並確認資料庫日誌沒有 `deadlock detected`
-- [ ] **步驟 4：提交** — `feat(pt): book, extend and join small-group lessons`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — `bunx vitest run tests/pt-group.test.ts tests/pt-recurring.test.ts tests/personal-training.test.ts tests/member-pt.test.ts tests/coach-pt.test.ts tests/pt-conflicts.test.ts`，並確認資料庫日誌沒有 `deadlock detected`
+- [x] **步驟 4：提交** — `feat(pt): book, extend and join small-group lessons`
 
 ---
 
