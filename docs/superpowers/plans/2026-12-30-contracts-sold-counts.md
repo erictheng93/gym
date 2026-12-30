@@ -60,7 +60,7 @@ check('membership_plans_days_per_count_valid', sql`${table.daysPerCount} BETWEEN
 - 3,650 天的上限在 POST 與 PATCH 都要檢查。PATCH 可能只送其中一欄，須先讀現有的列再合併計算。讀取時沿用該路由現有的 `managerBranchFilter` 範圍。
 - 錯誤文字：「堂數 × 每堂有效天數不可超過 3,650 天」。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -73,10 +73,10 @@ check('membership_plans_days_per_count_valid', sql`${table.daysPerCount} BETWEEN
 | 現有 10 堂、365 天，PATCH 只送 `classCounts: 11` | 400，資料庫仍為 10 |
 | `GET /api/member/plans` | 每個方案有 `daysPerCount` |
 
-- [ ] **步驟 2：確認失敗** — `cd backend && bunx vitest run tests/membership-plans.test.ts tests/member-plans.test.ts`
-- [ ] **步驟 3：實作並重新產生 `init.sql`** — `bun run db:bootstrap-sql > ../drizzle/schema/init.sql`，再重建測試資料庫：`bun run test:db`
-- [ ] **步驟 4：確認通過**，並執行 `bun run lint && bun run typecheck && bun run typecheck:tests`
-- [ ] **步驟 5：提交** — `feat(plans): set how many days each lesson is valid`
+- [x] **步驟 2：確認失敗** — `cd backend && bunx vitest run tests/membership-plans.test.ts tests/member-plans.test.ts`
+- [x] **步驟 3：實作並重新產生 `init.sql`** — `bun run db:bootstrap-sql > ../drizzle/schema/init.sql`，再重建測試資料庫：`bun run test:db`
+- [x] **步驟 4：確認通過**，並執行 `bun run lint && bun run typecheck && bun run typecheck:tests`
+- [x] **步驟 5：提交** — `feat(plans): set how many days each lesson is valid`
 
 ---
 

@@ -178,6 +178,8 @@ export const employees = pgTable('employees', {
   index('idx_employees_tenant').on(table.tenantId),
 ]);
 
+export const DEFAULT_DAYS_PER_COUNT = 7;
+
 export const membershipPlans = pgTable('membership_plans', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 100 }).notNull(),
@@ -186,6 +188,7 @@ export const membershipPlans = pgTable('membership_plans', {
   description: text('description'),
   durationMonths: integer('duration_months'),
   classCounts: integer('class_counts'),
+  daysPerCount: integer('days_per_count').notNull().default(DEFAULT_DAYS_PER_COUNT),
   includesGroupClasses: boolean('includes_group_classes').notNull().default(true),
   price: decimal('price', { precision: 12, scale: 2 }).notNull(),
   allowPause: boolean('allow_pause').notNull().default(false),
@@ -198,6 +201,8 @@ export const membershipPlans = pgTable('membership_plans', {
   tenantId: uuid('tenant_id').references(() => tenants.id),
   branchId: uuid('branch_id').references(() => branches.id),
 }, (table) => [
+  check('membership_plans_days_per_count_valid', sql`${table.daysPerCount} BETWEEN 1 AND 365`),
+  check('membership_plans_term_valid', sql`${table.planType} <> 'COUNT_BASED' OR ${table.classCounts}::bigint * ${table.daysPerCount} <= 3650`),
   index('idx_membership_plans_tenant').on(table.tenantId),
   index('idx_membership_plans_branch').on(table.branchId),
 ]);

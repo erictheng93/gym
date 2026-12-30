@@ -766,6 +766,7 @@ CREATE TABLE "membership_plans" (
 	"description" text,
 	"duration_months" integer,
 	"class_counts" integer,
+	"days_per_count" integer DEFAULT 7 NOT NULL,
 	"includes_group_classes" boolean DEFAULT true NOT NULL,
 	"price" numeric(12, 2) NOT NULL,
 	"allow_pause" boolean DEFAULT false NOT NULL,
@@ -776,7 +777,9 @@ CREATE TABLE "membership_plans" (
 	"created_at" timestamp with time zone DEFAULT now(),
 	"updated_at" timestamp with time zone,
 	"tenant_id" uuid,
-	"branch_id" uuid
+	"branch_id" uuid,
+	CONSTRAINT "membership_plans_days_per_count_valid" CHECK ("membership_plans"."days_per_count" BETWEEN 1 AND 365),
+	CONSTRAINT "membership_plans_term_valid" CHECK ("membership_plans"."type" <> 'COUNT_BASED' OR "membership_plans"."class_counts"::bigint * "membership_plans"."days_per_count" <= 3650)
 );
 
 CREATE TABLE "notifications" (

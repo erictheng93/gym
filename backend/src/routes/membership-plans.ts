@@ -2,7 +2,7 @@ import { getStaffBranchIds, managerBranchFilter } from '../middleware/staff-scop
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
 import { z } from 'zod';
-import { db, membershipPlans, branches, contracts, PLAN_TYPE } from '../db/index.js';
+import { db, membershipPlans, branches, contracts, DEFAULT_DAYS_PER_COUNT, PLAN_TYPE } from '../db/index.js';
 import { eq, and } from 'drizzle-orm';
 import { requireAuth, requireTenant, requireRole } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
@@ -18,6 +18,7 @@ const planFieldsSchema = z.object({
   planType: z.enum(['TIME_BASED', 'COUNT_BASED']),
   durationMonths: z.number().int().min(1).optional(),
   classCounts: z.number().int().min(1).optional(),
+  daysPerCount: z.number().int().min(1).max(365).optional(),
   price: z.union([z.string().trim().min(1), z.number()]).transform(Number).pipe(
     z.number().min(0, '價格不可為負數').max(99_999_999.99).multipleOf(0.01),
   ),
@@ -48,6 +49,7 @@ const MEMBERSHIP_PLAN_SELECT = {
   description: membershipPlans.description,
   durationMonths: membershipPlans.durationMonths,
   classCounts: membershipPlans.classCounts,
+  daysPerCount: membershipPlans.daysPerCount,
   price: membershipPlans.price,
   includesGroupClasses: membershipPlans.includesGroupClasses,
   allowPause: membershipPlans.allowPause,
@@ -139,6 +141,13 @@ app.get('/:id', async (c) => {
   });
 });
 
+function countTermError(plan: { planType: string; classCounts?: number | null; daysPerCount?: number }) {
+  if (plan.planType !== 'COUNT_BASED') return;
+  if (!plan.classCounts) return '計次制方案需要設定堂數';
+  return plan.classCounts * (plan.daysPerCount ?? DEFAULT_DAYS_PER_COUNT) > 3650
+    ? '堂數 × 每堂有效天數不可超過 3,650 天' : undefined;
+}
+
 // Create membership plan
 app.post('/', requireRole('admin', 'manager'), zValidator('json', createPlanSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
@@ -150,9 +159,8 @@ app.post('/', requireRole('admin', 'manager'), zValidator('json', createPlanSche
     return c.json({ success: false, error: '時間制方案需要設定月數' }, 400);
   }
 
-  if (data.planType === 'COUNT_BASED' && !data.classCounts) {
-    return c.json({ success: false, error: '計次制方案需要設定堂數' }, 400);
-  }
+  const error = countTermError(data);
+  if (error) return c.json({ success: false, error }, 400);
 
   const branchIds = await getStaffBranchIds(c);
   const branchId = data.branchId ?? (c.get('user')?.role === 'manager' ? branchIds[0] : undefined);
@@ -187,42 +195,31 @@ app.patch('/:id', requireRole('admin', 'manager'), zValidator('json', updatePlan
     }
   }
 
-  // Check-in reads the type from the plan row and remaining counts are set only when a
-  // contract is created, so retyping a plan in use would break every existing contract.
-  if (data.planType) {
-    const [current] = await db.select({ planType: membershipPlans.planType }).from(membershipPlans)
-      .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), await managerBranchFilter(c, membershipPlans.branchId))).limit(1);
-    if (current && current.planType !== data.planType) {
-      const [used] = await db.select({ id: contracts.id }).from(contracts).where(eq(contracts.planId, id)).limit(1);
+  const scope = and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), await managerBranchFilter(c, membershipPlans.branchId));
+  return db.transaction(async tx => {
+    // Serialize partial changes so counts and days are validated against the same version.
+    const [current] = await tx.select({
+      planType: membershipPlans.planType,
+      classCounts: membershipPlans.classCounts,
+      daysPerCount: membershipPlans.daysPerCount,
+    }).from(membershipPlans).where(scope).for('update');
+    if (!current) return c.json({ success: false, error: '方案不存在' }, 404);
+
+    // Check-in reads the type from the plan, even for existing contracts.
+    if (data.planType && current.planType !== data.planType) {
+      const [used] = await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.planId, id)).limit(1);
       if (used) {
         return c.json({ success: false, error: '此方案已有合約使用，不可變更方案類型；請另建新方案' }, 409);
       }
     }
-  }
 
-  const updateData: Record<string, unknown> = {
-    ...data,
-    updatedAt: new Date(),
-  };
-
-  if (data.price !== undefined) {
-    updateData.price = String(data.price);
-  }
-
-  const scope = await managerBranchFilter(c, membershipPlans.branchId);
-  const [updated] = await db.transaction(async tx => tx
-    .update(membershipPlans)
-    .set(updateData)
-    .where(and(eq(membershipPlans.id, id), eq(membershipPlans.tenantId, tenantId), scope))
-    .returning(MEMBERSHIP_PLAN_RETURNING));
-
-  if (!updated) {
-    return c.json({ success: false, error: '方案不存在' }, 404);
-  }
-
-  return c.json({
-    success: true,
-    data: updated,
+    const error = countTermError({ ...current, ...data });
+    if (error) return c.json({ success: false, error }, 400);
+    const [updated] = await tx.update(membershipPlans)
+      .set({ ...data, price: data.price?.toString(), updatedAt: new Date() })
+      .where(scope)
+      .returning(MEMBERSHIP_PLAN_RETURNING);
+    return c.json({ success: true, data: updated });
   });
 });
 

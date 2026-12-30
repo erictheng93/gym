@@ -141,6 +141,62 @@ describe('Membership Plans API', () => {
     });
   });
 
+  describe('count-based validity', () => {
+    const create = (classCounts: number, daysPerCount?: number) => authRequest('/api/membership-plans', {
+      method: 'POST', token: authToken,
+      body: JSON.stringify({ name: '套票', code: crypto.randomUUID().slice(0, 8), planType: 'COUNT_BASED', classCounts, daysPerCount, price: 100 }),
+    });
+    const patch = (id: string, body: object) => authRequest(`/api/membership-plans/${id}`, {
+      method: 'PATCH', token: authToken, body: JSON.stringify(body),
+    });
+    const limitError = '堂數 × 每堂有效天數不可超過 3,650 天';
+
+    it('enforces the term limit even on direct writes to count plans', async () => {
+      const { data } = await (await create(10)).json();
+      await expect(db.update(membershipPlans).set({ classCounts: 522 }).where(eq(membershipPlans.id, data.id)))
+        .rejects.toMatchObject({ cause: { constraint_name: 'membership_plans_term_valid' } });
+    });
+
+    it('requires lesson counts when switching to a count plan', async () => {
+      const id = await createDisposablePlan();
+      expect((await patch(id, { planType: 'COUNT_BASED' })).status).toBe(400);
+    });
+
+    it('preserves a custom validity on price-only updates', async () => {
+      const res = await create(10, 10);
+      expect(res.status).toBe(201);
+      const { data } = await res.json();
+      expect(data.daysPerCount).toBe(10);
+      const updated = await patch(data.id, { price: 200 });
+      expect(updated.status).toBe(200);
+      expect((await updated.json()).data.daysPerCount).toBe(10);
+    });
+
+    it.each([0, 366, 1.5])('rejects %s days per lesson', async days => {
+      expect((await create(10, days)).status).toBe(400);
+    });
+
+    it.each([[100, 37], [522, undefined]])('limits the total term on create (%s × %s)', async (count, days) => {
+      const res = await create(count, days);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(limitError);
+    });
+
+    it.each([
+      { classCounts: 100, daysPerCount: 7, change: { daysPerCount: 37 } },
+      { classCounts: 10, daysPerCount: 365, change: { classCounts: 11 } },
+    ])('checks a partial update against the saved term: $change', async ({ classCounts, daysPerCount, change }) => {
+      const created = await create(classCounts, daysPerCount);
+      expect(created.status).toBe(201);
+      const { data } = await created.json();
+      const res = await patch(data.id, change);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(limitError);
+      const [stored] = await db.select().from(membershipPlans).where(eq(membershipPlans.id, data.id));
+      expect(stored).toMatchObject({ classCounts, daysPerCount });
+    });
+  });
+
   describe('POST /api/membership-plans', () => {
     it.each([-1, '-0.01', 'abc', '', '   ', 1.234, 100_000_000])('rejects invalid price %j before insertion', async (price) => {
       const code = 'INVALID_PRICE';
@@ -204,6 +260,7 @@ describe('Membership Plans API', () => {
       expect(data.success).toBe(true);
       expect(data.data.planType).toBe('COUNT_BASED');
       expect(data.data.classCounts).toBe(20);
+      expect(data.data.daysPerCount).toBe(7);
     });
 
     it('should reject TIME_BASED without durationMonths', async () => {

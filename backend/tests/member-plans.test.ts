@@ -57,9 +57,10 @@ describe('member plan catalogue', () => {
     const plan = data.find((p: { id: string }) => p.id === TEST_PLAN_ID);
     expect(plan).toEqual({
       id: TEST_PLAN_ID, name: 'Test Monthly Plan', planType: 'TIME_BASED', description: null,
-      durationMonths: 1, classCounts: null, includesGroupClasses: true, price: 1000,
+      durationMonths: 1, classCounts: null, daysPerCount: 7, includesGroupClasses: true, price: 1000,
     });
     expect(plan).not.toHaveProperty('code');
+    for (const item of data) expect(item.daysPerCount).toEqual(expect.any(Number));
   });
 
   it('requires a member token', async () => {
