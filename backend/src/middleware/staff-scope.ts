@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { and, eq, inArray, isNull, or, type AnyColumn, type SQL } from 'drizzle-orm';
-import { db, employees, branches, jobTitles } from '../db/index.js';
+import { db, employees, branches, jobTitles, members } from '../db/index.js';
 import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { getTenantBranches, getTenantBranchIds } from '../utils/tenant-cache.js';
 import type { AuthVariables } from './auth.js';
@@ -31,6 +31,12 @@ export async function getStaffBranchIds(c: StaffContext) {
   if (!branchRoles.includes(c.get('user')?.role ?? '')) return ids;
   const branchId = await managerBranchId(c);
   return branchId && ids.includes(branchId) ? [branchId] : [];
+}
+
+export async function scopedMemberCondition(c: StaffContext, id: string, allowed?: string[]) {
+  const branchIds = allowed ?? await getStaffBranchIds(c);
+  if (!branchIds.length) return null;
+  return and(eq(members.id, id), eq(members.tenantId, c.get('tenantId')!), inArray(members.branchId, branchIds));
 }
 
 export async function getStaffBranches(c: StaffContext) {

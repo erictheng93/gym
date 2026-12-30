@@ -140,7 +140,7 @@ export function legacyContractRow(overrides?: { memberId?, tenantId?, content?: 
 - `audit-logs.ts` 的 `subject` 加上 `legacy_contract_documents`，顯示會員姓名。查閱與連結的紀錄都不含姓名，不加就看不出是誰的合約。
 - 每次開啟都記，不合併同一人的重複查閱。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -165,9 +165,9 @@ export function legacyContractRow(overrides?: { memberId?, tenantId?, content?: 
 | 已連到其他分店合約時讀全文 | `linked` 為 `true`，`contract` 為 `null` |
 | 連結後查操作紀錄並嘗試還原 | 看得到連結前後與理由；還原被拒絕 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：驗證** — `cd backend && bunx vitest run tests/legacy-contracts.test.ts tests/members.test.ts tests/audit-revert.test.ts && bun run lint && bun run typecheck && bun run typecheck:tests`
-- [ ] **步驟 4：提交** — `feat(contracts): view and link legacy contract documents`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：驗證** — `cd backend && bunx vitest run tests/legacy-contracts.test.ts tests/members.test.ts tests/audit-revert.test.ts && bun run lint && bun run typecheck && bun run typecheck:tests`
+- [x] **步驟 4：提交** — `feat(contracts): view and link legacy contract documents`
 
 ---
 

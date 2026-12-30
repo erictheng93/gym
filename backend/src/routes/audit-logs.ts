@@ -63,6 +63,8 @@ const subject = sql`coalesce(${snapshot('full_name')}, ${snapshot('name')}, ${sn
     when 'coupons' then (select name from coupons where id=f.resource_id)
     when 'campaigns' then (select name from campaigns where id=f.resource_id)
     when 'shift_schedules' then (select name from shift_schedules where id=f.resource_id)
+    when 'legacy_contract_documents' then (select p.full_name from legacy_contract_documents d
+      join members p on p.id=d.member_id and p.tenant_id=d.tenant_id where d.id=f.resource_id and d.tenant_id=f.tenant_id)
     when 'contracts' then (select p.full_name || '（' || t.contract_no || '）' from contracts t join members p on p.id=t.member_id
       where t.id=f.resource_id and t.tenant_id=f.tenant_id)
     when 'payments' then (select p.full_name from payments t join members p on p.id=t.member_id where t.id=f.resource_id and t.tenant_id=f.tenant_id)

@@ -8,7 +8,7 @@ import { cancelFutureGroupBookings, lockGroupBookingSessions } from '../services
 import { lockMemberBookings } from '../services/booking-reservations.js';
 import { NEW_MEMBER_STATUS, MANUAL_ACTIVATION_ERROR } from '../services/member-status.js';
 import { nextMemberCode } from '../services/member-code.js';
-import { invalidStaffBranch, getStaffBranchIds, getStaffBranches, requireNonCoachStaff } from '../middleware/staff-scope.js';
+import { invalidStaffBranch, getStaffBranchIds, getStaffBranches, requireNonCoachStaff, scopedMemberCondition } from '../middleware/staff-scope.js';
 import { claimMemberPhone, contactPhoneSchema, isPhoneTakenError, normalizeMemberPhone, normalizedPhoneColumn } from '../services/member-phone.js';
 import { invalidateAuthChecks } from '../services/auth-cache.js';
 import { localToday } from '../utils/report-dates.js';
@@ -21,6 +21,7 @@ import { isCoachJobTitle } from '../services/coach-jwt.js';
 import { requireAuth, requireRole, requireTenant } from '../middleware/index.js';
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { CONTRACT_RETURNING } from '../services/contract-resume.js';
+import legacyContracts from './member-legacy-contracts.js';
 import { validSalesPerson } from './contracts.js';
 import { EXPORT_ROW_LIMIT, exportIds, generateExcel, generateCsv, membersColumns, translateStatus, translateGender } from '../services/export.js';
 
@@ -125,6 +126,7 @@ const MEMBER_CONTRACT_WITH_PLAN_SELECT = {
 
 app.use('*', requireAuth);
 app.use('*', requireTenant, requireNonCoachStaff);
+app.route('/', legacyContracts);
 
 const memberParams = z.object({ id: z.uuid().toLowerCase() });
 const createMemberSchema = z.object({
@@ -529,13 +531,6 @@ const COACH_ASSIGNMENT_SELECT = {
   role: coachMemberAssignments.role,
   assignedAt: coachMemberAssignments.assignedAt,
 };
-
-/** Condition for the member `id` inside the caller's tenant and branch scope; null when the caller has no branch */
-async function scopedMemberCondition(c: Parameters<typeof getStaffBranchIds>[0], id: string) {
-  const branchIds = await getStaffBranchIds(c);
-  if (branchIds.length === 0) return null;
-  return and(eq(members.id, id), eq(members.tenantId, c.get('tenantId')!), inArray(members.branchId, branchIds));
-}
 
 async function memberInScope(c: Parameters<typeof getStaffBranchIds>[0], id: string) {
   const condition = await scopedMemberCondition(c, id);
