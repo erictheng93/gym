@@ -134,6 +134,15 @@ it('logs who exported what, but not an export that was refused or saw nothing', 
 });
 
 it('drops a lesson once its attendance is corrected', async () => {
-  await db.transaction(tx => markBookingAttendance(tx, bookingIds[1]!, { attended: false, reason: '點錯人', coachId, now: at }));
-  expect((await report('&branchId=' + branchId)).body.data).toMatchObject({ total: 300, lessons: 1 });
+  const date = addDays(day, 2), now = new Date(date + 'T12:00:00+08:00'); // its own day: the other tests share the first two
+  const contract = await sell('3000', 10);
+  const [session] = await db.insert(classSessions).values({ classId: TEST_COACH_CLASS_ID, branchId, instructorId: coachId, sessionDate: date,
+    startTime: '10:00', endTime: '11:00', maxCapacity: 10, currentCount: 1 }).returning();
+  const [booking] = await db.insert(bookings).values({ sessionId: session!.id, memberId: contract.memberId, contractId: contract.id }).returning();
+  bookingIds.push(booking!.id);
+  const total = async () => (await (await authRequest(`/api/reports/lesson-revenue?startDate=${date}&endDate=${date}`, { token })).json()).data;
+  await db.transaction(tx => markBookingAttendance(tx, booking!.id, { attended: true, coachId, now }));
+  expect(await total()).toMatchObject({ total: 300, lessons: 1 });
+  await db.transaction(tx => markBookingAttendance(tx, booking!.id, { attended: false, reason: '點錯人', coachId, now }));
+  expect(await total()).toMatchObject({ total: 0, lessons: 0 });
 });
