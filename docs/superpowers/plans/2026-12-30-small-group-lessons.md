@@ -323,7 +323,7 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 - 後台列表依設計第 9 節加標籤，`pt-sessions.ts` 的清單須回傳套票的人數。
 - 方案的「上課人數」在已有合約時停用。目前的方案資料若沒有「是否已有合約」，不要另加查詢：照常送出，顯示後端的 409 訊息即可。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -336,8 +336,8 @@ export type MemberNotice = { memberId: string; title: string; message: string; u
 | 方案選一對二 | 送出 `groupSize: 2`；期間制不送 |
 | 後台列表：一對二套票上一對一 | 顯示套票類別標示 |
 
-- [ ] **步驟 2：確認失敗，再實作並確認通過**
-- [ ] **步驟 3：提交** — 教練端 `feat(coach): plan small-group lessons`、後台 `feat(admin): sell and manage small-group lessons` 各一個
+- [x] **步驟 2：確認失敗，再實作並確認通過**
+- [x] **步驟 3：提交** — 教練端 `feat(coach): plan small-group lessons`、後台 `feat(admin): sell and manage small-group lessons` 各一個
 
 ---
 

@@ -113,6 +113,7 @@ export const LABELS = {
     TIME_BASED: '期限制',
     COUNT_BASED: '計次制',
   },
+  PT_GROUP_SIZE: ['一對一', '一對二', '一對三', '一對四'],
   // Payment Type
   PAYMENT_TYPE: {
     INCOME: '收款',

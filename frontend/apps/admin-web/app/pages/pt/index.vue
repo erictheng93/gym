@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { taipeiDate } from '@gym-nexus/shared/utils'
 import AppModal from '@ui/components/feedback/AppModal.vue'
 import type { StaffPtSession } from '~/composables/usePtSessions'
+import { LABELS } from '~/constants'
 
 definePageMeta({ middleware: 'auth' })
 const { list, cancel } = usePtSessions()
@@ -48,11 +49,16 @@ onMounted(() => { fetchBranches(); load() })
 
 const cancelTarget = ref<StaffPtSession | null>(null)
 const cancelFollowing = ref(false)
+const cancelWholeGroup = ref(false)
 const cancelReason = ref('')
 const cancelPreviewDates = ref<string[]>([])
+const cancelPreviewAffected = ref(0)
 const cancelPreviewLoading = ref(false)
 const cancelPreviewError = ref('')
 const cancelBusy = ref(false)
+const needsPreview = computed(() => cancelFollowing.value || cancelWholeGroup.value)
+const canConfirm = computed(() => !cancelBusy.value && (!needsPreview.value ||
+  (!cancelPreviewLoading.value && !cancelPreviewError.value && cancelPreviewDates.value.length > 0)))
 let cancelPreviewSeq = 0
 
 const cancelTargetStarted = computed(() => {
@@ -63,6 +69,7 @@ const cancelTargetStarted = computed(() => {
 function openCancelModal(row: StaffPtSession) {
   cancelTarget.value = row
   cancelFollowing.value = false
+  cancelWholeGroup.value = false
   cancelReason.value = ''
   cancelPreviewDates.value = []
   cancelPreviewError.value = ''
@@ -74,23 +81,30 @@ function closeCancelModal() {
   cancelTarget.value = null
 }
 
-watch(cancelFollowing, async (following) => {
+watch([cancelFollowing, cancelWholeGroup], async ([following, wholeGroup]) => {
+  const seq = ++cancelPreviewSeq
   const target = cancelTarget.value
   cancelPreviewDates.value = []
+  cancelPreviewAffected.value = 0
   cancelPreviewError.value = ''
-  if (!following || !target) {
+  if (!needsPreview.value || !target) {
     cancelPreviewLoading.value = false
     return
   }
-  const seq = ++cancelPreviewSeq
   cancelPreviewLoading.value = true
   try {
-    const res = await cancel(target.id, { following: true, preview: true })
-    if (seq === cancelPreviewSeq) cancelPreviewDates.value = res.data?.dates ?? []
+    const { data } = await cancel(target.id, { following, ...(wholeGroup && { wholeGroup }), preview: true })
+    if (seq !== cancelPreviewSeq) return
+    if (!data?.dates.length || (wholeGroup && !data.affected)) {
+      cancelPreviewError.value = '無法確認取消範圍，請重新選擇。'
+      return
+    }
+    cancelPreviewDates.value = data.dates
+    cancelPreviewAffected.value = data.affected
   } catch (e) {
     if (seq === cancelPreviewSeq) {
       cancelPreviewError.value = (e as { data?: { error?: string } }).data?.error
-        || (e instanceof Error ? e.message : '無法載入後續課程')
+        || (e instanceof Error ? e.message : '無法確認取消範圍')
     }
   } finally {
     if (seq === cancelPreviewSeq) cancelPreviewLoading.value = false
@@ -99,13 +113,15 @@ watch(cancelFollowing, async (following) => {
 
 async function confirmCancel() {
   const target = cancelTarget.value
-  if (!target || cancelBusy.value) return
+  if (!target || !canConfirm.value) return
   cancelBusy.value = true
   try {
     const reason = cancelReason.value.trim() || undefined
-    const res = await cancel(target.id, { reason, following: cancelFollowing.value, preview: false })
+    const res = await cancel(target.id, {
+      reason, following: cancelFollowing.value, ...(cancelWholeGroup.value && { wholeGroup: true }), preview: false
+    })
     const count = res?.data?.dates?.length ?? 1
-    toast.success(cancelFollowing.value ? `已取消 ${count} 堂預約` : '已取消預約')
+    toast.success(needsPreview.value ? `已取消 ${count} 堂預約` : '已取消預約')
     closeCancelModal()
     await load()
   } catch (e) {
@@ -133,7 +149,14 @@ async function confirmCancel() {
         <thead><tr><th>日期與時間</th><th>分店</th><th>教練</th><th>會員</th><th>狀態</th><th v-if="canCancel">操作</th></tr></thead>
         <tbody>
           <tr v-for="row in rows" :key="row.id">
-            <td>{{ row.sessionDate }} {{ row.startTime.slice(0, 5) }}–{{ row.endTime.slice(0, 5) }}</td>
+            <td>
+              {{ row.sessionDate }} {{ row.startTime.slice(0, 5) }}–{{ row.endTime.slice(0, 5) }}
+              <div v-if="row.groupSize > 1 || row.planGroupSize !== row.groupSize" class="lesson-labels">
+                <span v-if="row.groupSize > 1" class="badge badge-purple">{{ LABELS.PT_GROUP_SIZE[row.groupSize - 1] }}・{{ row.groupCount }}／{{ row.groupSize }} 人</span>
+                <span v-else class="badge">一對一</span>
+                <span v-if="row.planGroupSize !== row.groupSize" class="badge badge-warning">{{ LABELS.PT_GROUP_SIZE[row.planGroupSize - 1] }}套票</span>
+              </div>
+            </td>
             <td data-label="分店">{{ row.branchName }}</td>
             <td data-label="教練">{{ row.coachName }}</td>
             <td data-label="會員">{{ row.memberName }}</td>
@@ -156,22 +179,32 @@ async function confirmCancel() {
     >
       <div v-if="cancelTarget" class="cancel-modal-body">
         <p>{{ cancelTarget.memberName }} · {{ cancelTarget.sessionDate }} {{ cancelTarget.startTime.slice(0, 5) }}</p>
-        <div class="cancel-radios">
+        <div v-if="cancelTarget.groupId" class="cancel-radios" role="group" aria-label="取消對象">
           <label>
-            <input v-model="cancelFollowing" type="radio" :value="false" :disabled="cancelBusy">
+            <input v-model="cancelWholeGroup" name="cancel-scope" type="radio" :value="false" :disabled="cancelBusy">
+            只取消這位
+          </label>
+          <label>
+            <input v-model="cancelWholeGroup" name="cancel-scope" type="radio" :value="true" :disabled="cancelBusy">
+            取消整堂
+          </label>
+        </div>
+        <div class="cancel-radios" role="group" aria-label="取消日期">
+          <label>
+            <input v-model="cancelFollowing" name="cancel-dates" type="radio" :value="false" :disabled="cancelBusy">
             只取消這堂
           </label>
           <label v-if="!cancelTargetStarted">
-            <input v-model="cancelFollowing" type="radio" :value="true" :disabled="cancelBusy">
+            <input v-model="cancelFollowing" name="cancel-dates" type="radio" :value="true" :disabled="cancelBusy">
             這堂與之後的同一時段
           </label>
         </div>
 
-        <div v-if="cancelFollowing" class="cancel-preview">
+        <div v-if="needsPreview" class="cancel-preview" aria-live="polite">
           <p v-if="cancelPreviewLoading" role="status">查詢可取消的日期中…</p>
           <p v-else-if="cancelPreviewError" role="alert" class="cancel-error">{{ cancelPreviewError }}</p>
           <div v-else-if="cancelPreviewDates.length">
-            <p>將取消以下 {{ cancelPreviewDates.length }} 堂：</p>
+            <p>將取消 {{ cancelPreviewDates.length }} 堂<span v-if="cancelWholeGroup">，共 {{ cancelPreviewAffected }} {{ cancelPreviewDates.length > 1 ? '人次' : '人' }}</span></p>
             <ul>
               <li v-for="d in cancelPreviewDates" :key="d">{{ d }}</li>
             </ul>
@@ -188,10 +221,10 @@ async function confirmCancel() {
           <button
             type="button"
             class="btn btn-danger"
-            :disabled="cancelBusy || (cancelFollowing && (cancelPreviewLoading || !!cancelPreviewError || !cancelPreviewDates.length))"
+            :disabled="!canConfirm"
             @click="confirmCancel"
           >
-            {{ cancelBusy ? '處理中…' : (cancelFollowing ? `確認取消 ${cancelPreviewDates.length} 堂` : '確認取消') }}
+            {{ cancelBusy ? '處理中…' : (needsPreview && cancelPreviewDates.length ? `確認取消 ${cancelPreviewDates.length} 堂` : '確認取消') }}
           </button>
         </div>
       </div>
@@ -206,12 +239,14 @@ async function confirmCancel() {
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .75rem 1rem; text-align: start; }
 td { overflow-wrap: anywhere; }
+.lesson-labels { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .375rem; font-variant-numeric: tabular-nums; }
 .method { margin-inline-start: .5rem; }
 .cancel-modal-body { display: grid; gap: 1rem; }
-.cancel-radios { display: grid; gap: .5rem; }
-.cancel-radios label { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.cancel-radios { display: grid; }
+.cancel-radios + .cancel-radios { border-top: 1px solid var(--color-divider); padding-top: .5rem; }
+.cancel-radios label { display: flex; align-items: center; gap: .5rem; cursor: pointer; min-height: 44px; }
 .cancel-preview ul { margin: .5rem 0 0; padding-inline-start: 1.25rem; display: grid; gap: .25rem; max-height: 12rem; overflow-y: auto; }
-.cancel-error { color: var(--color-error, #dc2626); }
+.cancel-error { color: var(--color-error-ink); }
 .cancel-reason { display: grid; gap: .375rem; }
 .cancel-actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: .5rem; }
 

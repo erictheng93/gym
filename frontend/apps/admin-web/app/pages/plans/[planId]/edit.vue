@@ -56,7 +56,10 @@ const handleSubmit = async () => {
   isSubmitting.value = true
   try {
     // updatePlan shows the backend's reason itself when it fails
-    const updated = await updatePlan(planId.value, planFormToInput(result.data))
+    const patch = planFormToInput(result.data)
+    // PATCH retains omitted fields. A time-based plan cannot retain a group size above one.
+    if (patch.planType === 'TIME_BASED' && plan.value && plan.value.groupSize > 1) patch.groupSize = 1
+    const updated = await updatePlan(planId.value, patch)
     if (!updated) {
       errors.value.submit = PAGES.PLANS.ERROR_UPDATE_FAILED
       return

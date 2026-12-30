@@ -185,3 +185,92 @@ it('labels how attendance was recorded', async () => {
   expect(page.findAll('.method').map(b => b.text())).toEqual(['QR', '手動', '未記錄'])
   page.unmount()
 })
+
+async function openGroup(cancel: ReturnType<typeof vi.fn>) {
+  vi.stubGlobal('definePageMeta', vi.fn())
+  vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
+  vi.stubGlobal('useBranches', () => ({ branches: ref([]), fetchBranches: vi.fn() }))
+  vi.stubGlobal('useToast', () => ({ success: vi.fn(), error: vi.fn() }))
+  const row = { sessionDate: '2030-02-01', startTime: '12:00', endTime: '13:00', status: 'BOOKED',
+    groupId: 'g', groupSize: 2, groupCount: 2, planGroupSize: 2 }
+  const data = [
+    { ...row, id: 'a', memberName: '林同學' },
+    { ...row, id: 'b', memberName: '張同學' },
+    { ...row, id: 'c', memberName: '陳同學', groupId: null, groupSize: 1, groupCount: 1 },
+  ]
+  vi.stubGlobal('usePtSessions', () => ({ list: async () => ({ data }), cancel }))
+  const page = mount(Page, mountOptions)
+  await flushPromises()
+  await page.get('tbody button').trigger('click')
+  return page
+}
+
+it('keeps a row per member, flags mismatched packs and defaults to just that member', async () => {
+  const cancel = vi.fn().mockResolvedValue({ data: { dates: ['2030-02-01'], affected: 1 } })
+  const page = await openGroup(cancel)
+  expect(page.findAll('tbody tr').map(row => row.text())).toEqual([
+    expect.stringContaining('一對二・2／2 人'),
+    expect.stringContaining('一對二・2／2 人'),
+    expect.stringContaining('一對二套票')
+  ])
+  expect(page.get('tbody tr').text()).not.toContain('套票')
+  const modal = page.get('[data-testid="cancel-modal"]')
+  expect(modal.text()).toContain('只取消這位')
+  expect(modal.text()).toContain('取消整堂')
+  expect(cancel).not.toHaveBeenCalled()
+  await modal.get('button.btn-danger').trigger('click')
+  expect(cancel).toHaveBeenCalledWith('a', { following: false, preview: false })
+  page.unmount()
+})
+
+it('previews all members before cancelling just one group lesson', async () => {
+  const cancel = vi.fn().mockResolvedValue({ data: { dates: ['2030-02-01'], affected: 2 } })
+  const page = await openGroup(cancel)
+  const modal = page.get('[data-testid="cancel-modal"]')
+  await modal.findAll('label').find(label => label.text() === '取消整堂')!.get('input').setValue(true)
+  await flushPromises()
+  expect(modal.get('.cancel-preview').text()).toContain('1 堂，共 2 人')
+  await modal.get('button.btn-danger').trigger('click')
+  expect(cancel).toHaveBeenLastCalledWith('a', { wholeGroup: true, following: false, preview: false })
+  page.unmount()
+})
+
+it('requires the current whole-group preview before confirming and counts bookings separately from dates', async () => {
+  let resolvePreview!: (value: unknown) => void
+  const result = { data: { dates: ['2030-02-01', '2030-02-08'], affected: 4 } }
+  const cancel = vi.fn()
+    .mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve }))
+    .mockResolvedValue(result)
+  const page = await openGroup(cancel)
+  const modal = page.get('[data-testid="cancel-modal"]')
+  const choose = (text: string) => modal.findAll('label').find(label => label.text() === text)!.get('input').setValue(true)
+  const confirm = modal.get('button.btn-danger')
+  await choose('取消整堂')
+  expect(cancel).toHaveBeenCalledWith('a', { wholeGroup: true, following: false, preview: true })
+  expect(confirm.attributes('disabled')).toBeDefined()
+  await choose('這堂與之後的同一時段')
+  await flushPromises()
+  resolvePreview({ data: { dates: ['2030-02-01'], affected: 2 } })
+  await flushPromises()
+  expect(confirm.attributes('disabled')).toBeUndefined()
+  expect(modal.text()).toContain('2 堂')
+  expect(modal.text()).toContain('4 人次')
+  expect(modal.text()).toContain('2030-02-08')
+  await confirm.trigger('click')
+  expect(cancel).toHaveBeenNthCalledWith(3, 'a', { wholeGroup: true, following: true, preview: false })
+  page.unmount()
+})
+
+it('blocks failed whole-group previews and allows switching back to a single seat', async () => {
+  const page = await openGroup(vi.fn().mockRejectedValue(new Error('名單已變更')))
+  const modal = page.get('[data-testid="cancel-modal"]')
+  const choose = (text: string) => modal.findAll('label').find(label => label.text() === text)!.get('input').setValue(true)
+  await choose('取消整堂')
+  await flushPromises()
+  expect(modal.get('[role="alert"]').text()).toContain('名單已變更')
+  expect(modal.get('button.btn-danger').attributes('disabled')).toBeDefined()
+  await choose('只取消這位')
+  expect(modal.find('[role="alert"]').exists()).toBe(false)
+  expect(modal.get('button.btn-danger').attributes('disabled')).toBeUndefined()
+  page.unmount()
+})

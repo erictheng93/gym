@@ -8,6 +8,10 @@ export interface StaffPtSession {
   branchName: string
   memberName: string
   coachName: string
+  groupId: string | null
+  groupSize: number
+  groupCount: number
+  planGroupSize: number
   status: 'BOOKED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED'
   cancelReason: string | null
   attendanceMethod: 'QR' | 'MANUAL' | null
@@ -16,6 +20,7 @@ export interface StaffPtSession {
 export interface CancelPtOptions {
   reason?: string
   following?: boolean
+  wholeGroup?: boolean
   preview?: boolean
 }
 
@@ -25,11 +30,12 @@ export function usePtSessions() {
     list: (params: { from: string; to: string; branchId: string; status: string; page: number }) =>
       apiFetch<StaffPtSession[]>('/pt-sessions', { params }),
     cancel: (id: string, options?: CancelPtOptions) =>
-      apiFetch<{ dates: string[] }>(`/pt-sessions/${id}/cancel`, {
+      apiFetch<{ dates: string[]; affected: number }>(`/pt-sessions/${id}/cancel`, {
         method: 'POST',
         body: {
           ...(options?.reason ? { reason: options.reason } : {}),
           ...(options?.following ? { following: true } : {}),
+          ...(options?.wholeGroup ? { wholeGroup: true } : {}),
           ...(options?.preview ? { preview: true } : {})
         }
       })

@@ -17,6 +17,7 @@ const timePlan: ApiPlan = {
   durationMonths: 12,
   classCounts: null,
   daysPerCount: 7,
+  groupSize: 1,
   price: '30000.00',
   includesGroupClasses: true, allowPause: true,
   maxPauseDays: 30,
@@ -38,6 +39,7 @@ const countPlan: ApiPlan = {
   durationMonths: 3,
   classCounts: 10,
   daysPerCount: 10,
+  groupSize: 2,
   price: '5000.00',
   isActive: false
 }
@@ -79,6 +81,7 @@ describe('usePlans', () => {
       expect(lastCall()).toEqual(['/membership-plans', { params: {} }])
       expect(plans.value[0]).toMatchObject({ name: '年卡', planType: 'TIME_BASED', durationMonths: 12, price: 30000, isActive: true })
       expect(plans.value[1]).toMatchObject({ planType: 'COUNT_BASED', classCounts: 10, daysPerCount: 10, price: 5000, isActive: false })
+      expect(plans.value[1]?.groupSize).toBe(2)
       expect(isLoading.value).toBe(false)
     })
 
@@ -123,6 +126,7 @@ describe('usePlans', () => {
 
       expect(lastCall()).toEqual([`/membership-plans/${countPlan.id}`])
       expect(result).toMatchObject({ code: 'PT-10', classCounts: 10, daysPerCount: 10, price: 5000 })
+      expect(result?.groupSize).toBe(2)
     })
 
     it('returns null and shows the backend reason on 404', async () => {
@@ -163,6 +167,13 @@ describe('usePlans', () => {
 
       expect(await createPlan(input)).toBeNull()
       expect(mockHandleError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ customMessage: '時間制方案需要設定月數' }))
+    })
+
+    it('shows the API reason when a signed plan cannot change class size', async () => {
+      const reason = '此方案已有合約使用，不可變更上課人數；請另建新方案'
+      mockFetchInstance.apiFetch.mockRejectedValueOnce(new Error(reason))
+      expect(await usePlans().updatePlan(countPlan.id, { groupSize: 3 })).toBeNull()
+      expect(mockHandleError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ customMessage: reason }))
     })
 
     it('PATCHes only the fields given', async () => {
