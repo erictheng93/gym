@@ -586,6 +586,10 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
   const { first, last } = payrollWindow();
   if (period < first || period > last) return c.json({ success: false, error: '薪資期別限當月與前兩個月' }, 400);
   const tenantId = c.get('tenantId')!;
+  const rates = (await getSystemSettings(tenantId)).payrollSettings;
+  if (rates.payrollStartPeriod && period < rates.payrollStartPeriod) {
+    return c.json({ success: false, error: `薪資自 ${rates.payrollStartPeriod} 起由本系統計算` }, 400);
+  }
   const branchIds = await getStaffBranchIds(c);
   const salaryScope = await payrollScope(c.get('user')!, branchIds);
 
@@ -614,7 +618,6 @@ app.post('/generate', zValidator('json', generateSchema), async (c) => {
     conditions.push(inArray(employees.id, requestedIds));
   }
 
-  const rates = (await getSystemSettings(tenantId)).payrollSettings;
   conditions.push(sql`(employees.status='ACTIVE' or ${resignedOn} >= ${period + '-01'}::date
     or ${commissionActivity(tenantId, period, rates)} or ${pendingSlip})`);
   // Commission activity still needs a slip (a rehire's claw-back), or later months could not be approved
@@ -783,7 +786,8 @@ function approveSalaries(ids: string[], user: NonNullable<AuthVariables['user']>
     // Earlier periods first, so approving Oct and Nov together lets Nov see Oct approved
     for (const slip of slips) {
       let reason = STALE_PAYROLL;
-      for (const month of months(first, slip.period)) {
+      // A month before the system took over cannot be generated, so it is not waited for
+      for (const month of months(first, slip.period).filter(m => m >= (rates.payrollStartPeriod ?? m))) {
         const [open] = await tx.select(EMPLOYEE_ID_SELECT).from(employees).where(and(eq(employees.id, slip.employeeId),
           commissionActivity(tenantId, month, rates), sql`not exists (select 1 from salary_records s where s.employee_id=employees.id
             and s.tenant_id=${tenantId} and s.period=${month} and s.status in ('APPROVED','PAID'))`));

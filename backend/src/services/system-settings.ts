@@ -30,6 +30,9 @@ const payroll = z.strictObject({
   // Not after the first day of next month (Taipei): a far date would silently zero every commission
   commissionStartDate: z.iso.date().refine(date => date <= addMonths(localToday().slice(0, 7) + '-01', 1)).nullable().default(null),
   commissionPercent: z.number().min(0).max(100).multipleOf(0.01).default(0),
+  // First month payroll is calculated here; earlier months belong to the old system. Not after next month (Taipei)
+  payrollStartPeriod: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .refine(period => period <= addMonths(localToday().slice(0, 7) + '-01', 1).slice(0, 7)).nullable().default(null),
 });
 // Shown on the member app's support page; an empty value is not shown
 const support = z.strictObject({

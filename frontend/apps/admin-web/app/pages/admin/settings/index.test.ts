@@ -30,18 +30,37 @@ it('loads the effective settings and saves reminder offsets as numbers with the 
   await page.get('input[aria-label="最早可預約時間"]').setValue('21')
   await page.get('input[aria-label="銷售佣金比例"]').setValue('2.5')
   await page.get('input[aria-label="佣金起算日"]').setValue('2026-11-15')
+  const startMonth = page.get('select[aria-label="薪資起算月"]')
+  const nextMonth = startMonth.findAll('option')[1]!.element.value
+  await startMonth.setValue(nextMonth)
   await page.findAll('input[type="text"]')[0]!.setValue('21，7')
   await page.get('form').trigger('submit')
   await flushPromises()
   expect(apiFetch).toHaveBeenLastCalledWith('/tenant/settings', expect.objectContaining({
     method: 'PATCH', body: { system: expect.objectContaining({
-      payrollSettings: expect.objectContaining({ commissionPercent: 2.5, commissionStartDate: '2026-11-15' }),
+      payrollSettings: expect.objectContaining({ commissionPercent: 2.5, commissionStartDate: '2026-11-15', payrollStartPeriod: nextMonth }),
       bookingSettings: expect.objectContaining({ groupClassesEnabled: true, advanceBookingDays: 21, deductNoShow: true }),
       businessSettings: expect.objectContaining({ allowCrossBranchEntry: false }),
       notificationSettings: expect.objectContaining({ contractExpiryDays: [21, 7] })
     }) }
   }))
   expect(page.text()).not.toContain('日期格式')
+  page.unmount()
+})
+
+it('keeps an old start month selectable and saves null when cleared', async () => {
+  apiFetch.mockReset().mockResolvedValueOnce({ data: { settings: { system: { payrollSettings: { payrollStartPeriod: '2020-01' } } } } })
+    .mockResolvedValueOnce({ data: {} })
+  const page = mount(SettingsPage)
+  await flushPromises()
+  const startMonth = page.get('select[aria-label="薪資起算月"]')
+  expect(startMonth.element).toHaveProperty('value', '2020-01')
+  await startMonth.findAll('option')[0]!.setValue()
+  await page.get('form').trigger('submit')
+  await flushPromises()
+  expect(apiFetch).toHaveBeenLastCalledWith('/tenant/settings', expect.objectContaining({
+    body: { system: expect.objectContaining({ payrollSettings: expect.objectContaining({ payrollStartPeriod: null }) }) }
+  }))
   page.unmount()
 })
 
