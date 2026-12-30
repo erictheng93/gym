@@ -141,3 +141,18 @@ it('discards a late response from a previously closed document', async () => {
   await flushPromises()
   expect(w.get('article').text()).toBe('乙文件')
 })
+
+it('does not show a late error from one document on another', async () => {
+  api.mockResolvedValueOnce({ data: [row, { ...row, id: 'b', title: '乙' }] })
+  const { w, click } = await show()
+  let reject!: (error: Error) => void
+  api.mockReturnValueOnce(new Promise((_, r) => { reject = r }))
+  await click('查看')
+  await click('關閉')
+  api.mockResolvedValueOnce({ data: { ...doc, id: 'b', content: '乙文件' } })
+  await click('查看', 1)
+  reject(new Error('甲查閱失敗'))
+  await flushPromises()
+  expect(w.text()).not.toContain('甲查閱失敗')
+  expect(w.get('article').text()).toBe('乙文件')
+})

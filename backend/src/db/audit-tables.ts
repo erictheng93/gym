@@ -89,4 +89,5 @@ export const UNAUDITED_TABLES: string[] = [
   'member_revoked_sessions',
   'sms_logs',
   'login_failures',
+  'legacy_records',
 ];

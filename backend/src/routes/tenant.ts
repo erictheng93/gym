@@ -1,4 +1,4 @@
-import { readSystemSettings, validateSystemPatch } from '../services/system-settings.js';
+import { COMMISSION_BEFORE_PAYROLL, readSystemSettings, validateSystemPatch } from '../services/system-settings.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../utils/member-validator.js';
@@ -110,7 +110,8 @@ app.patch('/settings', requireRole('super_admin', 'admin', 'manager'), async (c)
       const validatedSystem = system === undefined ? undefined : validateSystemPatch(currentSettings, system);
       if (validatedSystem && !validatedSystem.success) {
         const issue = validatedSystem.error.issues[0];
-        return c.json({ success: false, error: `設定格式或範圍錯誤（${issue?.path.join('.') || 'system'}）` }, 400);
+        return c.json({ success: false, error: issue?.message === COMMISSION_BEFORE_PAYROLL ? issue.message
+          : `設定格式或範圍錯誤（${issue?.path.join('.') || 'system'}）` }, 400);
       }
 
       // Validate and merge branding if provided
