@@ -13,7 +13,7 @@ import { requireAuth, requireRole, requireTenant } from '../middleware/index.js'
 import type { AuthVariables, TenantVariables } from '../middleware/index.js';
 import { recalculateContractPayment, refundAmountError, toCents } from '../services/contract-payment.js';
 import type { DbTransaction } from '../services/contract-payment.js';
-import { collectibleCents, instalmentsOf } from '../services/contract-receivables.js';
+import { collectibleCents, instalmentsOf, receivableStates } from '../services/contract-receivables.js';
 import { prepareContractBookings, cancelContractBookings } from '../services/booking.js';
 import { EXPORT_ROW_LIMIT, generateExcel, generateCsv, paymentsColumns, translatePaymentMethod, translatePaymentType } from '../services/export.js';
 
@@ -438,7 +438,8 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
   const tenantId = c.get('tenantId')!;
   const user = c.get('user')!;
   const data = c.req.valid('json');
-  if (data.paymentType === 'REFUND' && !['admin', 'manager'].includes(user.role)) return c.json({ success: false, error: '權限不足' }, 403);
+  const isManager = ['admin', 'manager'].includes(user.role);
+  if (data.paymentType === 'REFUND' && !isManager) return c.json({ success: false, error: '權限不足' }, 403);
 
 
   const branchIds = await getStaffBranchIds(c);
@@ -486,12 +487,20 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
     if (!contract || !branchIds.includes(contract.branchId)) return null;
 
     if (data.paymentType === 'INCOME') {
-      if (contract.status !== 'ACTIVE') {
+      const instalments = await instalmentsOf(tx, contractId);
+      const ended = contract.status === 'EXPIRED' || contract.status === 'CANCELLED';
+      if (contract.status !== 'ACTIVE' && !(instalments.length && (ended || contract.status === 'PAUSED'))) {
         return { error: '僅限有效合約收款' };
       }
-      collectible = collectibleCents(contract.totalAmount, await instalmentsOf(tx, contractId));
+      if (ended && !isManager) return { error: '合約已結束，限店長以上收款', status: 403 as const };
+      collectible = collectibleCents(contract.totalAmount, instalments);
       if (toCents(data.amount) > collectible - toCents(contract.paidAmount)) {
         return { error: OVERPAYMENT_MESSAGE };
+      }
+      if (instalments.length || data.receivableId) {
+        const due = receivableStates(contract, instalments, localToday()).find(row => toCents(row.outstanding) > 0);
+        if (!due || due.id !== data.receivableId) return { error: '分期資料已變更或未指定，請重新整理後收最早未收清的一期' };
+        if (toCents(data.amount) > toCents(due.outstanding)) return { error: `收款金額不得超過這期未收的 NT$ ${due.outstanding}` };
       }
     } else {
       if (contract.status !== 'ACTIVE') return { error: '僅限有效合約退款' };
@@ -536,7 +545,7 @@ app.post('/', zValidator('json', createPaymentSchema), async (c) => {
     return await runIdempotent(c, `staff:${tenantId}:${user.id}`, data, async (tx) => {
       const newPayment = await record(tx);
       if (!newPayment) return c.json({ success: false, error: '合約不存在' }, 404);
-      if ('error' in newPayment) return c.json({ success: false, error: newPayment.error }, 400);
+      if ('error' in newPayment) return c.json({ success: false, error: newPayment.error }, newPayment.status ?? 400);
       return c.json({ success: true, data: newPayment }, 201);
     });
   } catch (error) {

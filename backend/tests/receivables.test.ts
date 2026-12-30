@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { auditLogs, branches, contractReceivables, contracts, db, jobTitles, payments, users } from '../src/db/index.js';
+import { auditLogs, branches, contractReceivables, contracts, db, employees, jobTitles, payments, users } from '../src/db/index.js';
 import { receivableStates } from '../src/services/contract-receivables.js';
 import { addDays, localToday } from '../src/utils/report-dates.js';
 import { clearTenantCache } from '../src/utils/tenant-cache.js';
@@ -18,8 +18,13 @@ let api: ReturnType<typeof createAuthClient>, token: string;
 
 const role = (value: 'admin' | 'manager' | 'staff' | 'vice_manager') => db.update(users).set({ role: value }).where(eq(users.id, userId));
 const contract = (values: Partial<typeof contracts.$inferInsert>) => db.update(contracts).set(values).where(eq(contracts.id, contractId));
+const collect = (amount: number, receivableId?: string | null, headers?: Record<string, string>) => authRequest('/api/payments', { method: 'POST', token, headers,
+  body: JSON.stringify({ contractId, memberId, branchId, amount, paymentMethod: 'CASH', paymentType: 'INCOME', receivableId }) });
+const refund = (amount: number) => api.post('/api/payments', { contractId, memberId, branchId, amount, paymentMethod: 'CASH', paymentType: 'REFUND' });
+/** Pays the instalment that is due, as the payment page does. */
 async function pay(amount: number) {
-  const response = await api.post('/api/payments', { contractId, memberId, branchId, amount, paymentMethod: 'CASH', paymentType: 'INCOME' });
+  const open = await states();
+  const response = await collect(amount, open.some(row => row.id) ? open.find(row => Number(row.outstanding) > 0)?.id : undefined);
   expect(response.status, await response.clone().text()).toBe(201);
   return (await response.json()).data.id as string;
 }
@@ -89,6 +94,9 @@ it('shows the gap as unscheduled when a receipt from before the schedule is void
   expect((await revert(log!.operationId)).status).toBe(200);
   expect(await brief()).toEqual([[null, '0.00', '0.00', '1000.00', false], [today, '0.00', '0.00', '1000.00', false], [nextMonth, '0.00', '0.00', '1000.00', false]]);
   expect((await list('state=open')).summary.outstanding).toBe(3000);
+  expect((await collect(1000, (await states())[1]!.id)).status).toBe(400);
+  await pay(1000);
+  expect((await brief())[0]).toEqual([today, '0.00', '0.00', '1000.00', false]);
 });
 
 it.each([
@@ -130,7 +138,7 @@ it('refuses to replace a schedule after a collection', async () => {
 });
 
 it('writes off what is left of an instalment and collects the next payment against the following one', async () => {
-  const [first] = await schedule([[yesterday, 4000], [nextMonth, 6000]]);
+  const [first, second] = await schedule([[yesterday, 4000], [nextMonth, 6000]]);
   await pay(1500);
   expect((await writeOff(first!.id, 4000)).status).toBe(409);
   expect((await writeOff(first!.id, 2500)).status).toBe(200);
@@ -138,20 +146,105 @@ it('writes off what is left of an instalment and collects the next payment again
   expect(await brief()).toEqual([[yesterday, '1500.00', '2500.00', '0.00', false], [nextMonth, '1000.00', '0.00', '5000.00', false]]);
   expect((await writeOff(first!.id, 0)).status).toBe(400);
   // What was written off can no longer be collected.
-  const over = await api.post('/api/payments', { contractId, memberId, branchId, amount: 5000.01, paymentMethod: 'CASH', paymentType: 'INCOME' });
-  expect(over.status).toBe(400);
+  expect((await collect(5000.01, second!.id)).status).toBe(400);
   await pay(5000);
 });
 
 it('lets only one of a write-off and a payment of the same money through', async () => {
   const [only] = await schedule([[today, 10000]]);
-  const send = { payment: () => api.post('/api/payments', { contractId, memberId, branchId, amount: 10000, paymentMethod: 'CASH', paymentType: 'INCOME' }), writeOff: () => writeOff(only!.id, 10000) };
+  const send = { payment: () => collect(10000, only!.id), writeOff: () => writeOff(only!.id, 10000) };
   const results = await whileUncommitted(tx => tx.select().from(contracts).where(eq(contracts.id, contractId)).for('update'),
     () => Promise.all([send.payment(), send.writeOff()]));
   expect(results.map(response => response.ok).filter(Boolean)).toHaveLength(1);
   const [state] = await states();
   expect(Number(state!.paid) + Number(state!.writtenOff) + Number(state!.outstanding)).toBe(10000);
   expect(state!.outstanding).toBe('0.00');
+});
+
+it('F03: takes the last 2,500 once when two desks collect it together', async () => {
+  const [{ id: seller }] = await db.select({ id: employees.id }).from(employees).where(eq(employees.tenantId, tenantId)).limit(1) as [{ id: string }];
+  await contract({ totalAmount: '4000', salesPersonId: seller });
+  await schedule([[yesterday, 4000]]);
+  await pay(1500);
+  const [only] = await states();
+  const results = await whileUncommitted(tx => tx.select().from(contracts).where(eq(contracts.id, contractId)).for('update'),
+    () => Promise.all(['desk-a', 'desk-b'].map(key => collect(2500, only!.id, { 'Idempotency-Key': key + randomUUID() }))));
+  expect(results.map(response => response.status).sort()).toEqual([201, 400]);
+  const rows = await db.select().from(payments).where(eq(payments.contractId, contractId));
+  expect(rows.map(row => [row.amount, row.commissionEmployeeId]).sort()).toEqual([['1500.00', seller], ['2500.00', seller]]);
+  expect((await db.select().from(contracts).where(eq(contracts.id, contractId)))[0]!.paidAmount).toBe('4000.00');
+});
+
+it('answers a repeated idempotency key without a second receipt, also once the instalment is settled', async () => {
+  const [first] = await schedule([[yesterday, 4000], [nextMonth, 6000]]);
+  const headers = { 'Idempotency-Key': randomUUID() };
+  const bodies = [];
+  for (let i = 0; i < 2; i++) {
+    const response = await collect(4000, first!.id, headers);
+    expect(response.status).toBe(201);
+    bodies.push(await response.json());
+  }
+  expect(bodies[1]).toEqual(bodies[0]);
+  expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toHaveLength(1);
+});
+
+it('collects only the earliest unpaid instalment, and never more than it owes', async () => {
+  expect((await collect(100, randomUUID())).status).toBe(400); // no schedule: the page is out of date
+  const [first, second] = await schedule([[yesterday, 4000], [nextMonth, 6000]]);
+  await pay(1500);
+  for (const [amount, id] of [[2501, first!.id], [2500, undefined], [2500, null], [2500, second!.id], [2500, randomUUID()]] as const) {
+    const refused = await collect(amount, id);
+    expect(refused.status, `${amount} ${id}`).toBe(400);
+  }
+  expect(await db.select().from(payments).where(eq(payments.contractId, contractId))).toHaveLength(1);
+  expect((await collect(2500, first!.id.toUpperCase())).status).toBe(201);
+});
+
+it('F06: a refund lowers the net receipts, not what is still owed', async () => {
+  await schedule([[yesterday, 4000], [nextMonth, 6000]]);
+  await pay(4000);
+  const before = await states();
+  expect((await refund(1000)).status).toBe(201);
+  expect(await states()).toEqual(before);
+  const { data } = await (await api.get('/api/ledger/summary')).json();
+  expect(data).toMatchObject({ contractIncome: 4000, contractRefund: 1000, expense: 0, net: 3000 });
+});
+
+it('owes a voided receipt again, voids it once, and leaves refunds to managers', async () => {
+  const [first] = await schedule([[yesterday, 4000], [nextMonth, 6000]]);
+  const receipt = await pay(4000);
+  await role('staff');
+  expect((await refund(1000)).status).toBe(403);
+  await role('admin');
+  const [log] = await db.select().from(auditLogs).where(and(eq(auditLogs.resourceId, receipt), eq(auditLogs.action, 'create')));
+  expect((await revert(log!.operationId)).status).toBe(200);
+  expect((await states())[0]).toMatchObject({ id: first!.id, paid: '0.00', outstanding: '4000.00', overdue: true });
+  expect((await revert(log!.operationId)).status).toBe(409);
+});
+
+it('collects on a paused contract, and on an ended one for managers only, without reviving it', async () => {
+  await schedule([[yesterday, 4000], [nextMonth, 6000]]);
+  const stored = async () => (await db.select().from(contracts).where(eq(contracts.id, contractId)))[0]!.status;
+  await contract({ status: 'PAUSED' });
+  await role('staff');
+  await pay(100);
+  expect(await stored()).toBe('PAUSED');
+  for (const status of ['EXPIRED', 'CANCELLED'] as const) {
+    await contract({ status });
+    const due = (await states())[0]!.id;
+    for (const desk of ['staff', 'vice_manager'] as const) {
+      await role(desk);
+      expect((await collect(100, due)).status, desk + status).toBe(403);
+    }
+    await role('manager');
+    await pay(100);
+    expect(await stored()).toBe(status);
+  }
+  const due = (await states())[0]!.id;
+  for (const status of ['TRANSFERRED', 'DRAFT'] as const) {
+    await contract({ status });
+    expect((await collect(100, due)).status, status).toBe(400);
+  }
 });
 
 it('moves a due date only between its neighbours, with a reason that the audit log keeps', async () => {

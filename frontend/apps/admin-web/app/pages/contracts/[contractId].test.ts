@@ -58,6 +58,12 @@ const mockGetPaymentStats = vi.fn()
 const EMPTY_STATS = { totalIncome: 0, totalRefund: 0, netIncome: 0, paymentCount: 0 }
 vi.stubGlobal('usePayments', () => ({ fetchPayments: mockFetchPayments, payments: paymentsState, createPayment: mockCreatePayment, getPaymentStats: mockGetPaymentStats }))
 
+const mockOfContract = vi.fn()
+vi.mock('~/composables/useReceivables', async importOriginal => ({
+  ...await importOriginal<typeof import('~/composables/useReceivables')>(),
+  useReceivables: () => ({ ofContract: mockOfContract })
+}))
+
 /** GET /api/contracts/:id exactly as the backend sends it */
 const wire = (overrides: {
   paymentStatus?: ApiContractDetail['contract']['paymentStatus']
@@ -125,7 +131,7 @@ const loadAs = (overrides: Parameters<typeof wire>[0] = {}) =>
 
 async function mountPage() {
   const wrapper = mount(ContractDetailPage, {
-    global: { stubs: { NuxtLink: { template: '<a><slot /></a>' }, teleport: true, ContractSignDialog: { props: ['memberId', 'contractId'], emits: ['signed'], template: '<button class="sign-stub" @click="$emit(\'signed\')">簽署</button>' } } }
+    global: { stubs: { NuxtLink: { template: '<a><slot /></a>' }, teleport: true, ContractInstalments: { name: 'ContractInstalments', props: ['states', 'status', 'paidAmount', 'canManage'], emits: ['changed'], template: '<div data-testid="instalments" />' }, ContractSignDialog: { props: ['memberId', 'contractId'], emits: ['signed'], template: '<button class="sign-stub" @click="$emit(\'signed\')">簽署</button>' } } }
   })
   await flushPromises()
   return wrapper
@@ -144,6 +150,7 @@ describe('contracts/[contractId].vue', () => {
     authUser.value = { role: 'manager' }
     mockFetchPayments.mockResolvedValue(undefined)
     mockGetPaymentStats.mockResolvedValue(EMPTY_STATS)
+    mockOfContract.mockResolvedValue([])
     loadAs()
   })
 
@@ -162,6 +169,30 @@ describe('contracts/[contractId].vue', () => {
     it("falls back to the contract's paidAmount when the summary comes back empty (request failed)", async () => {
       const text = await payText() // summary all zeros, paidAmount 12000
       expect(text).toContain('已收NT$12,000')
+    })
+  })
+
+  describe('分期', () => {
+    const state = (id: string | null, outstanding: string) =>
+      ({ id, dueDate: id && '2027-01-01', amount: '9000.00', paid: '0.00', writtenOff: '0.00', outstanding, overdue: false })
+
+    it('owes what the instalments still owe, so a write-off is not shown as debt', async () => {
+      mockOfContract.mockResolvedValue([state('r1', '0.00'), state('r2', '5000.00')])
+      const wrapper = await mountPage()
+      expect(wrapper.find('.hero-c__pay').text().replace(/\s+/g, '')).toContain('尚欠NT$5,000')
+      const block = wrapper.getComponent({ name: 'ContractInstalments' })
+      expect(block.props()).toMatchObject({ status: 'ACTIVE', paidAmount: 12000, canManage: true })
+      block.vm.$emit('changed')
+      await flushPromises()
+      expect(contractsApi.getContract).toHaveBeenCalledTimes(2)
+      expect(mockOfContract).toHaveBeenCalledTimes(2)
+    })
+
+    it('is left out when nothing is owed, and is read-only for the front desk', async () => {
+      expect((await mountPage()).find('[data-testid="instalments"]').exists()).toBe(false)
+      authUser.value = { role: 'staff' }
+      mockOfContract.mockResolvedValue([state(null, '18000.00')])
+      expect((await mountPage()).getComponent({ name: 'ContractInstalments' }).props('canManage')).toBe(false)
     })
   })
 

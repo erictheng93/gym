@@ -1,7 +1,7 @@
 import { CONTRACT_RETURNING, lockContract, resumeContract, utcDaysBetween } from '../services/contract-resume.js';
 import { recordExport } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
-import { canSign, signableOn } from '../services/contract-review.js';
+import { awaitsSignature, canSign, signableOn } from '../services/contract-review.js';
 import { activeTemplateId, guardianRequired } from '../services/contract-terms.js';
 import { contactPhoneSchema } from '../services/member-phone.js';
 import { InvalidPdfImageError, renderContractPdf, loadContractDocument } from '../services/pdf.js';
@@ -667,9 +667,7 @@ app.post('/:id/activate', async (c) => {
     return c.json({ success: false, error: '合約已過到期日，請取消草稿後重新建立' }, 400);
   }
 
-  // PRD FR-CON-004 / product decision 5: a contract takes effect only once the member has signed
-  const { businessSettings } = await getSystemSettings(c.get('tenantId')!);
-  if (businessSettings.requireContractSignature && !(contract.digitalSignature && contract.contractPdf)) {
+  if (await awaitsSignature(contract, c.get('tenantId')!)) {
     return c.json({ success: false, error: '請先完成會員與健身房代表雙方簽名再啟用合約' }, 400);
   }
 

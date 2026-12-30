@@ -14,6 +14,7 @@ import { useMemberPicker } from '~/composables/useMemberPicker'
 import { MESSAGES, PAGES, LABELS } from '~/constants'
 import type { PaymentMethod, PaymentType } from '~/types/schema'
 import type { PayableContract } from '~/composables/usePayments'
+import { currentInstalment, isScheduled, totalOutstanding, useReceivables, type ReceivableState } from '~/composables/useReceivables'
 // Validation rules are auto-imported from @gym-nexus/ui/composables/useFormValidation
 
 const { isStoreManager } = useStoreManager()
@@ -26,6 +27,7 @@ const route = useRoute()
 const presetContractId = typeof route.query.contract === 'string' ? route.query.contract : ''
 const router = useRouter()
 const { createPayment, fetchMemberContracts } = usePayments()
+const { ofContract } = useReceivables()
 const { branches, fetchBranches } = useBranches()
 
 const isLoading = ref(true)
@@ -42,7 +44,8 @@ const form = reactive({
   notes: ''
 })
 
-const memberContracts = ref<PayableContract[]>([])
+type MemberContract = PayableContract & { receivables: ReceivableState[] }
+const memberContracts = ref<MemberContract[]>([])
 
 // Form validation - 使用 composable
 const { errors, validate, setError, clearErrors } = useFormValidation<typeof form>()
@@ -62,13 +65,32 @@ const memberCode = (m?: MemberOption) => m?.memberCode ?? m?.member_code ?? ''
 
 const { members, query: memberQuery, loadOptions } = useMemberPicker(() => form.memberId)
 const selectedMember = computed(() => (members.value as MemberOption[]).find(m => m.id === form.memberId))
+// Same rules as POST /api/payments: only a contract with instalments can still be collected when it is not active
+const isCollectible = (contract: MemberContract) => isScheduled(contract.receivables)
+  ? totalOutstanding(contract.receivables) > 0 && (['ACTIVE', 'PAUSED'].includes(contract.status) || isStoreManager.value)
+  : contract.status === 'ACTIVE' && contract.paidAmount < contract.totalAmount
 const availableContracts = computed(() => memberContracts.value.filter(contract =>
-  contract.status === 'ACTIVE' && (form.paymentType === 'REFUND' || contract.paidAmount < contract.totalAmount)))
+  form.paymentType === 'REFUND' ? contract.status === 'ACTIVE' : isCollectible(contract)))
 const selectedContract = computed(() => availableContracts.value.find(c => c.id === form.contractId))
-const remainingAmount = (c: PayableContract) => Math.max(Math.round(c.totalAmount * 100) - Math.round(c.paidAmount * 100), 0) / 100
+const remainingAmount = (c: MemberContract) => isScheduled(c.receivables)
+  ? totalOutstanding(c.receivables)
+  : Math.max(Math.round(c.totalAmount * 100) - Math.round(c.paidAmount * 100), 0) / 100
+/** Money goes to the earliest unpaid instalment, one instalment per receipt */
+const instalment = computed(() => {
+  const states = selectedContract.value?.receivables ?? []
+  const row = form.paymentType === 'INCOME' && isScheduled(states) ? currentInstalment(states) : undefined
+  return row && { ...row, limit: Number(row.outstanding), label: row.id ? `第 ${states.filter(s => s.id).indexOf(row) + 1} 期・${row.dueDate} 到期` : '未排期' }
+})
+const exactMoney = (value: number) => formatCurrency(value, { maximumFractionDigits: 2 })
 
 const loadMemberContracts = async (memberId: string) => {
-  const rows = memberId ? await fetchMemberContracts(memberId) : []
+  const contracts = memberId ? await fetchMemberContracts(memberId) : []
+  const rows = await Promise.all(contracts.map(async contract => ({
+    ...contract,
+    receivables: contract.paidAmount < contract.totalAmount && !['DRAFT', 'TRANSFERRED'].includes(contract.status)
+      ? await ofContract(contract.id).catch(() => []) // the server still refuses a scheduled contract sent without its instalment
+      : []
+  })))
   if (form.memberId !== memberId) return
   memberContracts.value = rows
 }
@@ -86,7 +108,7 @@ watch(() => form.memberId, (memberId) => loadMemberContracts(memberId))
 watch([() => form.contractId, () => form.paymentType], () => {
   const contract = selectedContract.value
   if (!contract) return
-  if (form.paymentType === 'INCOME') form.amount = remainingAmount(contract)
+  if (form.paymentType === 'INCOME') form.amount = instalment.value?.limit ?? remainingAmount(contract)
   if (contract.branchId && branches.value.some(b => b.id === contract.branchId)) {
     form.branchId = contract.branchId
   }
@@ -109,7 +131,7 @@ onMounted(async () => {
       form.branchId = branches.value[0]!.id
     }
     if (selectedContract.value && form.paymentType === 'INCOME' && !form.amount) {
-      form.amount = remainingAmount(selectedContract.value)
+      form.amount = instalment.value?.limit ?? remainingAmount(selectedContract.value)
     }
   } finally {
     isLoading.value = false
@@ -126,7 +148,8 @@ const handleSubmit = async () => {
     amount: [
       positive(PAGES.PAYMENTS.ERROR_AMOUNT_POSITIVE),
       between(0.01, 99_999_999.99, '金額需介於 0.01 至 99,999,999.99 之間'),
-      value => Number(value) === Number(Number(value).toFixed(2)) ? undefined : '金額最多兩位小數'
+      value => Number(value) === Number(Number(value).toFixed(2)) ? undefined : '金額最多兩位小數',
+      value => instalment.value && Number(value) > instalment.value.limit ? `這期最多可收 ${exactMoney(instalment.value.limit)}` : undefined
     ],
     paymentDate: [
       required(PAGES.PAYMENTS.ERROR_SELECT_DATE),
@@ -149,6 +172,7 @@ const handleSubmit = async () => {
       paymentMethod: form.paymentMethod,
       paymentType: form.paymentType,
       paymentDate: form.paymentDate,
+      ...(instalment.value ? { receivableId: instalment.value.id } : {}),
       notes: form.notes || null
     })
 
@@ -253,7 +277,11 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
             </div>
             <div v-if="selectedContract" class="hl">
               <span>{{ PAGES.PAYMENTS.REMAINING_AMOUNT }}</span>
-              <b data-testid="remaining-amount">{{ formatCurrency(remainingAmount(selectedContract)) }}</b>
+              <b data-testid="remaining-amount">{{ exactMoney(remainingAmount(selectedContract)) }}</b>
+            </div>
+            <div v-if="instalment" class="current" data-testid="current-instalment">
+              <span>這次收：{{ instalment.label }}</span>
+              <b>最多 {{ exactMoney(instalment.limit) }}</b>
             </div>
           </div>
         </section>
@@ -351,6 +379,7 @@ const methodIconPaths: Partial<Record<PaymentMethod, string[]>> = {
 .rem b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rem .hl { background: var(--color-accent-light); }
 .rem .hl b { color: var(--color-accent); font-size: 20px; }
+.rem .current { grid-column: 1 / -1; }
 .amt { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 26px 0 22px; border-radius: var(--radius-lg); background: var(--color-bg-quaternary); margin-bottom: 16px; }
 .amt .cur { padding-top: 10px; font-size: 22px; font-weight: 600; color: var(--color-text-secondary); }
 .amt input { width: 240px; height: 72px; padding: 0; box-shadow: none; border-radius: 0; border: 0; background: transparent; font: 700 64px/1 var(--font-display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--color-success-ink); text-align: left; outline: none; }

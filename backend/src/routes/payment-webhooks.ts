@@ -12,6 +12,8 @@ import {
   confirmLinePayPayment,
 } from '../services/payment.js';
 import { recalculateContractPayment, toCents } from '../services/contract-payment.js';
+import { collectibleCents, instalmentsOf } from '../services/contract-receivables.js';
+import { awaitsSignature } from '../services/contract-review.js';
 
 // =============================================================================
 // PAYMENT WEBHOOK ROUTES
@@ -332,7 +334,7 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
           const [ledger] = await tx.select({ total: sum(payments.amount) }).from(payments)
             .where(and(eq(payments.contractId, payment.contractId), eq(payments.tenantId, payment.tenantId),
               eq(payments.type, 'INCOME'), eq(payments.status, 'COMPLETED')));
-          if (toCents(payment.amount) > toCents(contract.total) - toCents(ledger?.total)) return false;
+          if (toCents(payment.amount) > collectibleCents(contract.total, await instalmentsOf(tx, payment.contractId)) - toCents(ledger?.total)) return false;
         }
         const result = await confirmLinePayPayment(details.transactionId, Number(payment.amount));
         if (!result.success) throw new CaptureRejected(result.error || 'Confirm failed');
@@ -369,14 +371,16 @@ async function handlePaymentSuccess(paymentId: string, details: PaymentSuccessDe
       if (payment.contractId) {
         const summary = await recalculateContractPayment(tx, payment.contractId, payment.tenantId);
 
-        if (summary && toCents(summary.paidAmount) > toCents(summary.totalAmount)) {
+        if (summary && toCents(summary.paidAmount) > collectibleCents(summary.totalAmount, await instalmentsOf(tx, payment.contractId))) {
           throw new Error(`Payment ${paymentId} exceeds the contract balance; reconcile gateway transaction ${details.transactionId}`);
         }
 
         // Partial payments (deposits/instalments) never auto-activate; staff do that manually
         // A verified whole-TWD ECPay charge also settles its checkout's fractional face value.
         const settledCents = details.gateway === 'ecpay' ? Math.max(paidCents, toCents(payment.amount)) : paidCents;
-        if (summary && settledCents >= toCents(summary.totalAmount)) {
+        if (summary && await awaitsSignature(summary, payment.tenantId, tx)) {
+          console.warn(`[Payment Success] Contract ${payment.contractId} not activated: not signed yet`);
+        } else if (summary && settledCents >= toCents(summary.totalAmount)) {
           // Only DRAFT -> ACTIVE; never re-activate paused/expired/cancelled contracts
           const [activated] = await tx
             .update(contracts)

@@ -16,7 +16,8 @@ const mockRoute: { query: Record<string, string> } = { query: {} }
 vi.stubGlobal('useRoute', () => mockRoute)
 vi.stubGlobal('useRouter', () => ({ push: mockPush, back: vi.fn() }))
 vi.stubGlobal('definePageMeta', vi.fn())
-vi.stubGlobal('useAuth', () => ({ user: ref({ role: 'manager' }) }))
+const actor = ref({ role: 'manager' })
+vi.stubGlobal('useAuth', () => ({ user: actor }))
 
 const mockCreatePayment = vi.fn()
 const mockFetchMemberContracts = vi.fn()
@@ -34,6 +35,11 @@ const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(
 vi.stubGlobal('usePayments', () => ({
   createPayment: mockCreatePayment,
   fetchMemberContracts: mockFetchMemberContracts
+}))
+const mockOfContract = vi.fn()
+vi.mock('~/composables/useReceivables', async importOriginal => ({
+  ...await importOriginal<typeof import('~/composables/useReceivables')>(),
+  useReceivables: () => ({ ofContract: mockOfContract })
 }))
 vi.stubGlobal('useMembers', () => ({ fetchMemberOptions: async () => mockMembers.value }))
 vi.stubGlobal('useBranches', () => ({ branches: mockBranches, fetchBranches: vi.fn().mockResolvedValue(undefined) }))
@@ -69,6 +75,8 @@ describe('payments/new.vue', () => {
     mockRoute.query = {}
     mockFetchMemberContracts.mockResolvedValue([contract])
     mockCreatePayment.mockResolvedValue({ id: 'payment-1' })
+    mockOfContract.mockResolvedValue([])
+    actor.value = { role: 'manager' }
   })
 
   afterEach(() => {
@@ -182,5 +190,58 @@ describe('payments/new.vue', () => {
     expect(toast.success).not.toHaveBeenCalled()
     expect(mockPush).not.toHaveBeenCalled()
     expect(wrapper.find('.submit-error').text()).toContain(PAGES.PAYMENTS.ERROR_CREATE_FAILED)
+  })
+
+  describe('instalments', () => {
+    const state = (id: string | null, dueDate: string | null, outstanding: string) =>
+      ({ id, dueDate, amount: '7000.00', paid: '0.00', writtenOff: '0.00', outstanding, overdue: false })
+    const options = (w: VueWrapper) => selects(w).contract.findAll('option').map(option => option.element.value).filter(Boolean)
+
+    it('collects against the earliest unpaid instalment, up to what it still owes', async () => {
+      mockOfContract.mockResolvedValue([state('r1', '2026-11-01', '0.00'), state('r2', '2026-12-01', '2500.00'), state('r3', '2027-01-01', '7000.00')])
+      mockRoute.query = { member: 'member-1', contract: 'contract-1' }
+      const wrapper = await mountPage()
+
+      expect(wrapper.get('[data-testid="current-instalment"]').text()).toContain('第 2 期')
+      expect(wrapper.get('[data-testid="current-instalment"]').text()).toContain('2026-12-01')
+      expect(wrapper.get('[data-testid="remaining-amount"]').text()).toBe('NT$9,500')
+      const amount = wrapper.find('input[type="number"]')
+      expect((amount.element as HTMLInputElement).value).toBe('2500')
+
+      await amount.setValue(2501)
+      await wrapper.find('form').trigger('submit')
+      expect(mockCreatePayment).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('這期最多可收 NT$2,500')
+
+      await amount.setValue(2500)
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(mockCreatePayment).toHaveBeenCalledWith(expect.objectContaining({ amount: 2500, receivableId: 'r2' }))
+    })
+
+    it('sends null for a balance that came back after an earlier receipt was voided', async () => {
+      mockOfContract.mockResolvedValue([state(null, null, '1000.00'), state('r1', '2026-12-01', '7000.00')])
+      mockRoute.query = { member: 'member-1', contract: 'contract-1' }
+      const wrapper = await mountPage()
+      expect(wrapper.get('[data-testid="current-instalment"]').text()).toContain('未排期')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(mockCreatePayment).toHaveBeenCalledWith(expect.objectContaining({ amount: 1000, receivableId: null }))
+    })
+
+    it('offers paused contracts with a schedule, and ended ones to managers only', async () => {
+      mockFetchMemberContracts.mockResolvedValue(['ACTIVE', 'PAUSED', 'EXPIRED', 'CANCELLED', 'TRANSFERRED', 'DRAFT'].map(status => ({ ...contract, status, id: status })))
+      mockOfContract.mockResolvedValue([state('r1', '2026-12-01', '7000.00')])
+      mockRoute.query = { member: 'member-1' }
+      expect(options(await mountPage())).toEqual(['ACTIVE', 'PAUSED', 'EXPIRED', 'CANCELLED'])
+      actor.value = { role: 'staff' }
+      expect(options(await mountPage())).toEqual(['ACTIVE', 'PAUSED'])
+    })
+
+    it('does not offer a contract whose balance was written off', async () => {
+      mockOfContract.mockResolvedValue([state('r1', '2026-12-01', '0.00')])
+      mockRoute.query = { member: 'member-1' }
+      expect(options(await mountPage())).toEqual([])
+    })
   })
 })
