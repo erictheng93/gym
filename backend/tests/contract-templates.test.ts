@@ -19,9 +19,13 @@ beforeEach(async () => {
 });
 
 it('publishes immutable versions, preserves literal markup, and audits replacement', async () => {
-  expect((await api.post(path, first)).status).toBe(201);
+  const published = await api.post(path, first);
+  expect(published.status).toBe(201);
+  expect(await published.json()).toMatchObject({ success: true, data: { version: 1, name: '測試版' } });
   expect((await api.post(path, { ...first, body: '新版', baseVersion: 1 })).status).toBe(201);
-  const { templates, fields } = await (await api.get(path)).json();
+  const result = await (await api.get(path)).json();
+  expect(result.success).toBe(true);
+  const { templates, fields } = result.data;
   expect(fields).toHaveLength(14);
   expect(templates).toMatchObject([
     { version: 2, isActive: true, body: '新版', createdBy: TEST_USER_ID },
@@ -35,7 +39,7 @@ it('publishes immutable versions, preserves literal markup, and audits replaceme
 it('keeps both plan types active and isolates templates by tenant', async () => {
   await db.insert(contractTemplates).values({ tenantId: TEST_TENANT_B_ID, name: '別館', body: '測試', planType: 'TIME_BASED', version: 1 });
   for (const planType of ['TIME_BASED', 'COUNT_BASED']) expect((await api.post(path, { ...first, planType })).status).toBe(201);
-  const { templates } = await (await api.get(path)).json();
+  const { templates } = (await (await api.get(path)).json()).data;
   expect(templates).toHaveLength(2);
   for (const row of templates) expect(row).toMatchObject({ isActive: true, tenantId: TEST_TENANT_ID, version: 1 });
 });
@@ -57,7 +61,15 @@ it('rejects unknown fields, malformed braces, blank and oversized content withou
     expect(response.status).toBe(400);
     if (body === '{{會員性名}}') expect((await response.json()).error).toBe('不認得的欄位：{{會員性名}}');
   }
-  expect((await (await api.get(path)).json()).templates).toEqual([]);
+  expect((await (await api.get(path)).json()).data.templates).toEqual([]);
+});
+
+it('rejects a future base version without deactivating the current template', async () => {
+  expect((await api.post(path, first)).status).toBe(201);
+  const response = await api.post(path, { ...first, baseVersion: 2 });
+  expect(response.status).toBe(409);
+  expect(await db.select().from(contractTemplates).where(eq(contractTemplates.tenantId, TEST_TENANT_ID)))
+    .toMatchObject([{ version: 1, isActive: true }]);
 });
 
 it.each([null, 1])('publishes exactly once when racing from base %s', async baseVersion => {
@@ -65,7 +77,7 @@ it.each([null, 1])('publishes exactly once when racing from base %s', async base
   const responses = await Promise.all(['甲', '乙'].map(body => api.post(path, { ...first, baseVersion, body })));
   expect(responses.map(r => r.status).sort()).toEqual([201, 409]);
   expect((await responses.find(r => r.status === 409)!.json()).error).toBe('範本已被更新，請重新載入');
-  const { templates } = await (await api.get(path)).json();
+  const { templates } = (await (await api.get(path)).json()).data;
   expect(templates.filter((t: { isActive: boolean }) => t.isActive)).toMatchObject([{ version: (baseVersion ?? 0) + 1 }]);
 });
 
@@ -76,10 +88,12 @@ it('previews text and PDF from fictional data without saving either', async () =
   expect((await preview('text', '{{錯字}}')).status).toBe(400);
   const result = await preview('text');
   expect(result.status).toBe(200);
-  expect((await result.json()).text).toMatch(/^<script>[^{}]+<\/script>$/);
+  const body = await result.json();
+  expect(body.success).toBe(true);
+  expect(body.data.text).toMatch(/^<script>[^{}]+<\/script>$/);
   const pdf = await preview('pdf');
   expect(pdf.headers.get('content-type')).toBe('application/pdf');
   expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
   expect(await countFiles()).toEqual(before);
-  expect((await (await api.get(path)).json()).templates).toEqual([]);
+  expect((await (await api.get(path)).json()).data.templates).toEqual([]);
 });

@@ -6,7 +6,7 @@ import { renderTerms, TERM_FIELDS, type TermValues } from '../src/services/contr
 import { generateContractHtml, loadContractDocument } from '../src/services/pdf.js';
 import { encryptField } from '../src/services/personal-data.js';
 import { localToday } from '../src/utils/report-dates.js';
-import { cleanupTestFixtures, createTestFixtures, createAuthClient, getAuthToken, TEST_BRANCH_ID as branchId,
+import { SIGNATURE_PNG, cleanupTestFixtures, createTestFixtures, createAuthClient, getAuthToken, TEST_BRANCH_ID as branchId,
   TEST_TENANT_ID as tenantId, TEST_CONTRACT_ID as id, TEST_MEMBER_ID as memberId, TEST_PLAN_ID, TEST_COUNT_PLAN_ID,
   TEST_CONTRACT_B_ID, TEST_USER_ID } from './helpers.js';
 
@@ -19,11 +19,17 @@ beforeEach(async () => {
 afterEach(cleanupTestFixtures);
 
 const getTerms = (contractId: string) => api.get('/api/contracts/' + contractId + '/terms');
-const read = async (contractId: string) => (await getTerms(contractId)).json();
+const read = async (contractId: string) => {
+  const result = await (await getTerms(contractId)).json();
+  expect(result.success).toBe(true);
+  return result.data;
+};
 async function publish(body: string, baseVersion: number | null = null, planType = 'COUNT_BASED') {
   const result = await api.post('/api/contract-templates', { name: '測試', body, baseVersion, planType });
   expect(result.status).toBe(201);
-  return (await result.json()).template.id;
+  const response = await result.json();
+  expect(response.success).toBe(true);
+  return response.data.id;
 }
 async function create() {
   const result = await api.post('/api/contracts', { memberId, branchId, planId: TEST_COUNT_PLAN_ID, startDate: localToday(), totalAmount: 9999 });
@@ -37,6 +43,33 @@ it('renders all 14 fields exactly once, including literal replacements and missi
   for (const name of ['{{總金額}}', 'A$&B']) {
     expect(renderTerms('{{會員姓名}} {{地址}} {{銷售人員}}', { ...values, 會員姓名: name, 地址: null, 銷售人員: null })).toBe(name + ' — —');
   }
+});
+
+it('shows every printed summary row in order, and links the signed page to the contract', async () => {
+  await publish('虛構條款', null, 'TIME_BASED');
+  const { terms } = await read(id);
+  const document = await loadContractDocument(id, tenantId, [branchId]);
+  expect(terms.summary).toEqual([
+    { label: '合約編號', value: 'C000001' },
+    { label: '會員姓名', value: 'Test Member' },
+    { label: '會員編號', value: 'M000001' },
+    { label: '聯絡電話', value: '0912345678' },
+    { label: '電子郵件', value: 'member@test.test' },
+    { label: '方案名稱', value: 'Test Monthly Plan' },
+    { label: '方案類型', value: '期限制' },
+    { label: '合約期間', value: document!.data.startDate + ' 至 ' + document!.data.endDate },
+    { label: '簽約分店', value: 'Test Branch' },
+    { label: '分店地址', value: '—' },
+    { label: '合約金額', value: 'NT$ 1,000' },
+  ]);
+  expect(generateContractHtml(document!.data, terms)).not.toContain('以下簽署人');
+  const html = generateContractHtml({ ...document!.data, signatureDataUri: SIGNATURE_PNG, representativeDataUri: SIGNATURE_PNG }, terms);
+  for (const { label, value } of terms.summary) {
+    expect(html).toContain(label);
+    expect(html).toContain(value);
+  }
+  expect(html).toContain('以下簽署人已閱讀並同意合約 C000001 的全部內容。');
+  expect(html).toContain('break-after: avoid');
 });
 
 it('shares literal terms between API and escaped HTML, masks ID and rounds unit prices', async () => {

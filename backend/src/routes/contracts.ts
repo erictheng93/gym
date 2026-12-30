@@ -5,6 +5,7 @@ import { activeTemplateId, guardianRequired } from '../services/contract-terms.j
 import { contactPhoneSchema } from '../services/member-phone.js';
 import { InvalidPdfImageError, renderContractPdf, loadContractDocument } from '../services/pdf.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
+import { errorForLog } from '../utils/error-log.js';
 import { addDays, addMonths, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
 import { zValidator } from '../utils/member-validator.js';
@@ -370,16 +371,16 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
 
 app.get('/:id/terms', async c => {
   const id = c.req.param('id');
-  if (!UUID_SCHEMA.safeParse(id).success) return c.json({ error: '合約不存在' }, 404);
+  if (!UUID_SCHEMA.safeParse(id).success) return c.json({ success: false, error: '合約不存在' }, 404);
   const today = localToday();
   const document = await loadContractDocument(id, c.get('tenantId')!, await getStaffBranchIds(c), today);
-  if (!document) return c.json({ error: '會員不在您可管理的分店，請由管理員協助' }, 404);
+  if (!document) return c.json({ success: false, error: '會員不在您可管理的分店，請由管理員協助' }, 404);
   const { terms, birthday } = document;
   c.header('Cache-Control', 'private, no-store');
-  return c.json({
-    terms: terms && { name: terms.name, version: terms.version, text: terms.text, digest: terms.digest },
+  return c.json({ success: true, data: {
+    terms: terms && { name: terms.name, version: terms.version, summary: terms.summary, text: terms.text, digest: terms.digest },
     guardianRequired: guardianRequired(birthday, today),
-  });
+  } });
 });
 
 app.get('/:id', async (c) => {
@@ -1412,6 +1413,7 @@ app.post('/:id/signature', zValidator('json', z.unknown()), async (c) => {
     pdf = await renderContractPdf(document, { member: image, representative: representativeImage, guardian });
   } catch (error) {
     if (error instanceof InvalidPdfImageError) return c.json({ success: false, error: imageError }, 400);
+    console.error('[Contracts] Signed PDF generation failed', errorForLog(error));
     return c.json({ success: false, error: '無法產生簽署版 PDF，請稍後重試' }, 503);
   }
 

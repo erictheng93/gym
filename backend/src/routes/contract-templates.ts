@@ -23,15 +23,15 @@ app.get('/', requireRole('admin', 'manager'), async c => {
   const templates = await db.select().from(contractTemplates)
     .where(eq(contractTemplates.tenantId, c.get('tenantId')!))
     .orderBy(desc(contractTemplates.createdAt), desc(contractTemplates.version));
-  return c.json({ templates, fields: TERM_FIELDS });
+  return c.json({ success: true, data: { templates, fields: TERM_FIELDS } });
 });
 
 app.post('/', requireRole('admin'), zValidator('json', publish), async c => {
   const tenantId = c.get('tenantId')!;
   const { baseVersion, ...values } = c.req.valid('json');
   const error = templateError(values.body);
-  if (error) return c.json({ error }, 400);
-  const conflict = () => c.json({ error: '範本已被更新，請重新載入' }, 409);
+  if (error) return c.json({ success: false, error }, 400);
+  const conflict = () => c.json({ success: false, error: '範本已被更新，請重新載入' }, 409);
   try {
     const template = await db.transaction(async tx => {
       if (baseVersion !== null) {
@@ -46,7 +46,7 @@ app.post('/', requireRole('admin'), zValidator('json', publish), async c => {
       }).returning();
       return created;
     });
-    return template ? c.json({ template }, 201) : conflict();
+    return template ? c.json({ success: true, data: template }, 201) : conflict();
   } catch (err) {
     if ((err as { cause?: { code?: string } }).cause?.code === '23505') return conflict();
     throw err;
@@ -57,9 +57,9 @@ const preview = content.extend({ format: z.enum(['text', 'pdf']) });
 app.post('/preview', requireRole('admin'), zValidator('json', preview), async c => {
   const { body, planType, format } = c.req.valid('json');
   const error = templateError(body);
-  if (error) return c.json({ error }, 400);
+  if (error) return c.json({ success: false, error }, 400);
   const { data, text } = previewContract(planType, body);
-  if (format === 'text') return c.json({ text });
+  if (format === 'text') return c.json({ success: true, data: { text } });
   const pdf = await generatePdfFromHtml(generateContractHtml(data, { text }));
   return new Response(new Uint8Array(pdf), { headers: {
     'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="preview.pdf"',

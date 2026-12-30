@@ -21,6 +21,7 @@ it('names every audited table and each of its columns', () => {
 })
 
 it.each([
+  ['contract_templates', 'plan_type', 'TIME_BASED', '期限制'], ['contract_templates', 'plan_type', 'COUNT_BASED', '計次制'],
   ['members', 'status', 'SUSPENDED', '停權'], ['contracts', 'status', 'PAUSED', '暫停'], ['payments', 'type', 'INCOME', '收款'],
   ['leads', 'type', 'INCOME', 'INCOME'], ['classes', 'is_active', false, '否'], ['members', 'notes', null, '—'], ['members', 'height', 0, '0'],
   ['coupons', 'applicable_plans', ['a'], '["a"]'], ['members', 'birthday', '1990-01-01', '1990-01-01']

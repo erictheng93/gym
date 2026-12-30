@@ -20,7 +20,7 @@ let token: string, api: ReturnType<typeof createAuthClient>;
 const getContract = async () => (await db.select().from(contracts).where(eq(contracts.id, id)))[0]!;
 const saved = () => db.select({ id: files.id }).from(files).where(eq(files.tenantId, tenantId));
 const birth = (birthday: string | null) => db.update(members).set({ birthday }).where(eq(members.id, memberId));
-const read = async () => (await api.get(path + '/terms')).json();
+const read = async () => (await (await api.get(path + '/terms')).json()).data;
 const sign = async (overrides?: object) => api.post(path + '/signature', await signatureBody(id, token, overrides));
 
 beforeEach(async () => {
@@ -77,8 +77,32 @@ it('requires affirmative consent and a digest before uploading', async () => {
   expect(upload).not.toHaveBeenCalled();
 });
 
-it.each(['member', 'contract', 'template'])('refuses stale consent after a %s change', async change => {
+it('keeps consent after logout, internal notes or a payment that leaves the printed amount unchanged', async () => {
   const body = await signatureBody(id, token);
+  await db.update(members).set({ tokenVersion: 1, notes: '已聯絡' }).where(eq(members.id, memberId));
+  await db.update(contracts).set({ paidAmount: '500', notes: '內部備註' }).where(eq(contracts.id, id));
+  expect((await api.post(path + '/signature', body)).status).toBe(200);
+});
+
+it('requires fresh consent when the price changes outside the terms text', async () => {
+  await db.update(contractTemplates).set({ body: '虛構條款' }).where(eq(contractTemplates.tenantId, tenantId));
+  const body = await signatureBody(id, token);
+  await db.update(contracts).set({ totalAmount: '800' }).where(eq(contracts.id, id));
+  expect((await api.post(path + '/signature', body)).status).toBe(409);
+  const { terms } = await read();
+  expect(terms.text).toBe('虛構條款');
+  expect(terms.summary).toContainEqual({ label: '合約金額', value: 'NT$ 800' });
+  expect(await saved()).toHaveLength(0);
+});
+
+it.each(['member', 'contract', 'template', 'text', 'sign date'])('refuses stale consent after a %s change', async change => {
+  if (change === 'text' || change === 'sign date') {
+    await db.update(contractTemplates).set({ body: '聯絡地址：{{地址}}' }).where(eq(contractTemplates.tenantId, tenantId));
+  }
+  if (change === 'sign date') await db.update(contracts).set({ status: 'ACTIVE' }).where(eq(contracts.id, id));
+  const body = await signatureBody(id, token);
+  if (change === 'text') await db.update(members).set({ address: '新地址' }).where(eq(members.id, memberId));
+  if (change === 'sign date') await db.update(contracts).set({ signDate: today }).where(eq(contracts.id, id));
   if (change === 'member') await db.update(members).set({ fullName: '新名字' }).where(eq(members.id, memberId));
   if (change === 'contract') await db.update(contracts).set({ endDate: addDays(today, 99) }).where(eq(contracts.id, id));
   if (change === 'template') {
@@ -196,10 +220,22 @@ it('checks the recipient age on a transferred contract', async () => {
   expect(await saved()).toHaveLength(0);
 });
 
+it('logs the PDF failure without database parameters', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await db.update(contracts).set({ contractPdf: randomUUID() }).where(eq(contracts.id, id));
+  vi.spyOn(fileService, 'getContent').mockRejectedValueOnce(new Error('Failed query: sensitive-parameter'));
+  const result = await pdf.generateContractPdf(id, tenantId, [branchId]);
+  expect(result.success).toBe(false);
+  expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ name: 'Error' }));
+  expect(JSON.stringify(log.mock.calls)).not.toContain('sensitive-parameter');
+});
+
 it('leaves no files when rendering fails', async () => {
   await birth(minor);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(pdf, 'renderContractPdf').mockRejectedValueOnce(new Error('PDF unavailable'));
   expect((await sign({ guardian })).status).toBe(503);
+  expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: 'PDF unavailable' }));
   expect(await saved()).toHaveLength(0);
 });
 

@@ -6,6 +6,7 @@ import { localToday } from '../utils/report-dates.js';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { db, contracts, contractTemplates, employees, members, membershipPlans, branches, payments } from '../db/index.js';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { errorForLog } from '../utils/error-log.js';
 import { escapeHtml } from '../utils/html.js';
 import { fileService } from './files.js';
 export { escapeHtml };
@@ -129,13 +130,31 @@ const PDF_INVOICE_BRANCH_SELECT = {
 // Contract PDF
 // -----------------------------------------------------------------------------
 
-export type ContractTerms = { templateId: string; name: string; version: number; text: string; digest: string };
+export type SummaryRow = { label: string; value: string };
+export type ContractTerms = { templateId: string; name: string; version: number; summary: SummaryRow[]; text: string; digest: string };
 export type ContractDocument = { memberVersion: string; data: ContractData; birthday: string | null; terms: ContractTerms | null };
+
+const money = (value: number) => 'NT$ ' + value.toLocaleString('en-US');
+
+export function contractSummary(data: ContractData): SummaryRow[] {
+  return [
+    { label: '合約編號', value: data.contractNo },
+    { label: '會員姓名', value: data.memberName },
+    { label: '會員編號', value: data.memberCode },
+    { label: '聯絡電話', value: data.memberPhone },
+    { label: '電子郵件', value: data.memberEmail },
+    { label: '方案名稱', value: data.planName },
+    { label: '方案類型', value: data.planType === 'TIME_BASED' ? '期限制' : '計次制' },
+    { label: '合約期間', value: `${data.startDate} 至 ${data.endDate}` },
+    { label: '簽約分店', value: data.branchName },
+    { label: '分店地址', value: data.branchAddress },
+    { label: '合約金額', value: money(data.totalAmount) },
+  ].map(({ label, value }) => ({ label, value: value || '—' }));
+}
 
 function termText(body: string, data: ContractData, extra: {
   address: string | null; maskedId: string | null; soldCounts: number | null; signDate: string | null; salesPerson: string | null;
 }) {
-  const money = (value: number) => 'NT$ ' + value.toLocaleString('en-US');
   return renderTerms(body, {
     會員姓名: data.memberName, 電話: data.memberPhone, 地址: extra.address, 身分證末四碼: extra.maskedId,
     分店名稱: data.branchName, 分店地址: data.branchAddress ?? null, 方案名稱: data.planName,
@@ -166,7 +185,7 @@ export async function loadContractDocument(contractId: string, tenantId: string,
     branchName: branches.name, branchAddress: branches.address, planName: membershipPlans.name, planType: membershipPlans.planType,
     salesPerson: employees.fullName, template: { id: contractTemplates.id, body: contractTemplates.body,
       name: contractTemplates.name, version: contractTemplates.version },
-    contractVersion: sql<string>`contracts.xmin::text`, memberVersion: sql<string>`members.xmin::text`,
+    memberVersion: sql<string>`members.xmin::text`,
   }).from(contracts)
     .innerJoin(members, and(eq(members.id, contracts.memberId), eq(members.tenantId, tenantId), inArray(members.branchId, branchIds)))
     .innerJoin(membershipPlans, and(eq(membershipPlans.id, contracts.planId), eq(membershipPlans.tenantId, tenantId)))
@@ -196,9 +215,10 @@ export async function loadContractDocument(contractId: string, tenantId: string,
   }
   const signDate = row.status === 'DRAFT' ? today : row.signDate;
   const text = termText(template.body, data, { address: row.address, salesPerson: row.salesPerson, soldCounts: row.soldCounts, signDate, maskedId });
-  // Even a template without placeholders must be reviewed again after a change.
-  const digest = createHash('sha256').update(JSON.stringify([text, template.id, data, signDate, row.contractVersion, row.memberVersion])).digest('hex');
-  return { memberVersion, data, birthday, terms: { templateId: template.id, name: template.name, version: template.version, text, digest } };
+  const summary = contractSummary(data);
+  // Consent follows the document. Row versions are checked separately at write time.
+  const digest = createHash('sha256').update(JSON.stringify([summary, text, template.id, signDate])).digest('hex');
+  return { memberVersion, data, birthday, terms: { templateId: template.id, name: template.name, version: template.version, summary, text, digest } };
 }
 
 export async function renderContractPdf(document: ContractDocument, signing?: ContractSignatures) {
@@ -219,14 +239,20 @@ export async function generateContractPdf(contractId: string, tenantId: string, 
     const document = await loadContractDocument(contractId, tenantId, branchIds);
     if (!document) return { success: false, error: 'Contract not found', notFound: true };
     return { success: true, buffer: await renderContractPdf(document) };
-  } catch {
+  } catch (error) {
+    console.error('[PDFService] Contract PDF generation failed', errorForLog(error));
     return { success: false, error: 'PDF 產生失敗' };
   }
 }
 
-export function generateContractHtml(data: ContractData, terms?: Pick<ContractTerms, 'text'> | null): string {
-  const planTypeText = data.planType === 'TIME_BASED' ? '期限制' : '堂數制';
-
+export function generateContractHtml(data: ContractData, terms?: { text: string; summary?: SummaryRow[] } | null): string {
+  const summary = terms?.summary ?? contractSummary(data);
+  const infoRow = ({ label, value }: SummaryRow) => `
+    <div class="info-row">
+      <span class="info-label">${escapeHtml(label)}：</span>
+      <span class="info-value">${escapeHtml(value)}</span>
+    </div>`;
+  const line = ({ label, value }: SummaryRow) => `${escapeHtml(label)}：${escapeHtml(value)}`;
   return `
     <!DOCTYPE html>
     <html lang="zh-TW">
@@ -283,6 +309,7 @@ export function generateContractHtml(data: ContractData, terms?: Pick<ContractTe
           flex-shrink: 0;
         }
         .info-value {
+          overflow-wrap: anywhere;
           flex: 1;
         }
         .total-amount {
@@ -303,10 +330,17 @@ export function generateContractHtml(data: ContractData, terms?: Pick<ContractTe
           background: #f9f9f9;
           border-radius: 8px;
         }
-        .signature {
+        .consent {
+          break-after: avoid;
+          font-size: 14px;
+          margin-bottom: 20px;
+        }
+        .signing {
           break-inside: avoid;
+          margin-top: 40px;
+        }
+        .signature {
           gap: 20px;
-          margin-top: 60px;
           display: flex;
           justify-content: space-between;
         }
@@ -343,82 +377,41 @@ export function generateContractHtml(data: ContractData, terms?: Pick<ContractTe
         <div class="subtitle">Gym Nexus 健身房管理系統</div>
       </div>
 
-      <div class="contract-no">
-        合約編號：${escapeHtml(data.contractNo)}
-      </div>
-
+      <div class="contract-no">${line(summary[0]!)}</div>
       <div class="section">
         <div class="section-title">會員資料</div>
-        <div class="info-row">
-          <span class="info-label">會員姓名：</span>
-          <span class="info-value">${escapeHtml(data.memberName)}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">會員編號：</span>
-          <span class="info-value">${escapeHtml(data.memberCode)}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">聯絡電話：</span>
-          <span class="info-value">${escapeHtml(data.memberPhone)}</span>
-        </div>
-        ${data.memberEmail ? `
-        <div class="info-row">
-          <span class="info-label">電子郵件：</span>
-          <span class="info-value">${escapeHtml(data.memberEmail)}</span>
-        </div>
-        ` : ''}
+        ${summary.slice(1, 5).map(infoRow).join('')}
       </div>
-
       <div class="section">
         <div class="section-title">合約內容</div>
-        <div class="info-row">
-          <span class="info-label">方案名稱：</span>
-          <span class="info-value">${escapeHtml(data.planName)}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">方案類型：</span>
-          <span class="info-value">${escapeHtml(planTypeText)}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">合約期間：</span>
-          <span class="info-value">${escapeHtml(data.startDate)} 至 ${escapeHtml(data.endDate)}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">簽約分店：</span>
-          <span class="info-value">${escapeHtml(data.branchName)}</span>
-        </div>
-        ${data.branchAddress ? `
-        <div class="info-row">
-          <span class="info-label">分店地址：</span>
-          <span class="info-value">${escapeHtml(data.branchAddress)}</span>
-        </div>
-        ` : ''}
+        ${summary.slice(5, -1).map(infoRow).join('')}
       </div>
-
-      <div class="total-amount">
-        合約金額：NT$ ${data.totalAmount.toLocaleString()}
-      </div>
+      <div class="total-amount">${line(summary.at(-1)!)}</div>
 
       <div class="terms">
         <strong>合約條款</strong>
         <div style="white-space: pre-wrap; overflow-wrap: anywhere">${escapeHtml(terms?.text ?? '尚未設定合約條款，本文件不可用於簽約')}</div>
       </div>
 
-      <div class="signature">
-        <div class="signature-box">
-          ${data.signatureDataUri ? `<img class="signature-image" src="${escapeHtml(data.signatureDataUri)}" alt="會員簽名">` : ''}
-          <div class="signature-line">會員簽名</div>
-        </div>
-        ${data.guardian ? `
-        <div class="signature-box">
-          <img class="signature-image" src="${escapeHtml(data.guardian.image)}" alt="法定代理人簽名">
-          <div class="signature-line">法定代理人</div>
-          <div>${escapeHtml(data.guardian.name)}</div>
-          <div>${escapeHtml(data.guardian.phone)}</div>
-        </div>` : ''}
-        <div class="signature-box">
-          ${data.representativeDataUri ? `<img class="signature-image" src="${escapeHtml(data.representativeDataUri)}" alt="健身房代表簽名">` : ''}
-          <div class="signature-line">健身房代表</div>
+      <div class="signing">
+        ${data.signatureDataUri && data.representativeDataUri
+          ? `<div class="consent">以下簽署人已閱讀並同意合約 ${escapeHtml(data.contractNo)} 的全部內容。</div>` : ''}
+        <div class="signature">
+          <div class="signature-box">
+            ${data.signatureDataUri ? `<img class="signature-image" src="${escapeHtml(data.signatureDataUri)}" alt="會員簽名">` : ''}
+            <div class="signature-line">會員簽名</div>
+          </div>
+          ${data.guardian ? `
+          <div class="signature-box">
+            <img class="signature-image" src="${escapeHtml(data.guardian.image)}" alt="法定代理人簽名">
+            <div class="signature-line">法定代理人</div>
+            <div>${escapeHtml(data.guardian.name)}</div>
+            <div>${escapeHtml(data.guardian.phone)}</div>
+          </div>` : ''}
+          <div class="signature-box">
+            ${data.representativeDataUri ? `<img class="signature-image" src="${escapeHtml(data.representativeDataUri)}" alt="健身房代表簽名">` : ''}
+            <div class="signature-line">健身房代表</div>
+          </div>
         </div>
       </div>
 

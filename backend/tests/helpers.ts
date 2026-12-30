@@ -452,8 +452,8 @@ export const SIGNATURE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEA
 
 export async function signatureBody(contractId: string, token: string, overrides: object = {}) {
   const response = await authRequest('/api/contracts/' + contractId + '/terms', { token });
-  const { terms } = await response.json();
-  return { image: SIGNATURE_PNG, representativeImage: SIGNATURE_PNG, termsAccepted: true, termsDigest: terms?.digest, ...overrides };
+  const { data } = await response.json();
+  return { image: SIGNATURE_PNG, representativeImage: SIGNATURE_PNG, termsAccepted: true, termsDigest: data?.terms?.digest, ...overrides };
 }
 
 /**
