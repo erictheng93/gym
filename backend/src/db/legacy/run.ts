@@ -7,6 +7,7 @@ import { nextEmployeeCode } from '../../services/employee-code.js';
 import { nextMemberCode } from '../../services/member-code.js';
 import { isIsoDate } from '../../utils/report-dates.js';
 import { db, LEGACY_DISPOSITION, legacyRecords, tenants } from '../index.js';
+import { LegacyImportError } from './common.js';
 import { insertRows } from './insert.js';
 import { members } from './members.js';
 import { nextOldContractNumber, packages } from './packages.js';
@@ -15,6 +16,7 @@ import { ReviewSheets } from './review.js';
 import { withLegacySource, type LegacySource } from './source.js';
 import type { Disposition, Importer, ImportContext, LegacyRow } from './types.js';
 
+export { LegacyImportError };
 export const IMPORTERS: Importer[] = [people, members, packages];
 
 const parameters = z.object({
@@ -26,8 +28,6 @@ const parameters = z.object({
 type Tally = { source: number } & Record<Disposition, number>;
 export type ImportReport = { batchId: string; committed: boolean; reasons: string[]; notes: string[]; tables: Record<string, Tally> };
 
-/** The only errors that leave the importer: driver and unexpected errors carry row values, these do not. */
-export class LegacyImportError extends Error {}
 class RolledBack extends Error {}
 
 function safeError(error: unknown, at: string) {

@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DbTransaction } from '../../services/contract-payment.js';
 import { addDays } from '../../utils/report-dates.js';
 import { contracts, members, membershipPlans } from '../index.js';
+import { importContracts, linkContracts } from './contracts.js';
 import { insertRows } from './insert.js';
 import { datePart, taipeiDate, utc } from './source.js';
 import type { Importer, ImportContext } from './types.js';
@@ -63,6 +64,7 @@ async function readPackages(ctx: ImportContext, memberOf: Map<string, Member>) {
   }
   if (categories.length) note('套票類別的上課人數：' + categories.map(category => `${category} ${sizes.get(category) ?? '未定'}`).join('、'));
 
+  const { links, terms } = await linkContracts(ctx, rows.map(row => ({ id: row.id, customerId: row.customerId, sessions: row.totalSessions, purchasedOn: taipeiDate(row.purchaseDate), category: categoryOf(row) })));
   const sales: Sale[] = [];
   const held = { sold: 0, remaining: 0 }, orphans: string[] = [], leftOver: string[] = [], shared: string[] = [], noSeller: string[] = [];
   let dropped = 0;
@@ -77,7 +79,11 @@ async function readPackages(ctx: ImportContext, memberOf: Map<string, Member>) {
     if (!countable) refuse(`${key} 的堂數是負數，或剩餘大於售出`);
     if (totalAmount === undefined) refuse(`${key} 的金額是負數，或超過兩位小數`);
     if (!member) orphans.push(key);
-    if (!status || !countable || totalAmount === undefined || !member || !groupSize) {
+    const startDate = taipeiDate(data.purchaseDate);
+    // A confirmed contract decides, even where it differs from a week per session.
+    const originalEndDate = terms.get(id) ?? addDays(startDate, sold * 7);
+    if (terms.has(id) && originalEndDate < startDate) refuse(`${key} 連結的歷史合約期限早於購買日`);
+    if (!status || !countable || totalAmount === undefined || !member || !groupSize || (terms.has(id) && originalEndDate < startDate)) {
       held.sold += sold;
       held.remaining += remaining;
       ctx.record({ table: 'Package', key: id, data, disposition: 'REVIEW' });
@@ -91,8 +97,6 @@ async function readPackages(ctx: ImportContext, memberOf: Map<string, Member>) {
     if (active && groupSize > 1) shared.push(key);
     const salesPersonId = data.salesCoachId && ctx.target('User', data.salesCoachId);
     if (data.salesCoachId && !salesPersonId) noSeller.push(key);
-    const startDate = taipeiDate(data.purchaseDate);
-    const originalEndDate = addDays(startDate, sold * 7);
     sales.push({ table: 'Package', key: id, data,
       plan: { code: 'OLD-P' + String(categories.indexOf(category) + 1).padStart(2, '0'), name: `舊制 ${category}`.slice(0, 100), planType: 'COUNT_BASED', groupSize },
       values: { memberId: member.id, branchId: member.branchId, salesPersonId: salesPersonId || null, status, signDate: startDate, startDate, originalEndDate,
@@ -104,7 +108,7 @@ async function readPackages(ctx: ImportContext, memberOf: Map<string, Member>) {
   note('已結束但仍有剩餘堂數，合約的剩餘記為 0', leftOver);
   note('使用中的小班套票，請店長確認夥伴', shared);
   note('套票的銷售人員沒有對應的員工，已留空', noSeller);
-  return { sales, held, dropped };
+  return { sales, held, dropped, links };
 }
 
 /** Every session of the source must be in a contract, dropped with an ended package, or held back. */
@@ -202,14 +206,15 @@ async function run(ctx: ImportContext) {
     const member = byId.get(ctx.target('Customer', id) ?? '');
     if (member) memberOf.set(id, member);
   }
-  const { sales, ...rest } = await readPackages(ctx, memberOf);
+  const { sales, links, ...rest } = await readPackages(ctx, memberOf);
   const planIds = await insertSales(ctx, [...sales, ...await readMemberships(ctx, memberOf, all)]);
   await reconcileSessions(ctx, planIds, rest);
+  await importContracts(ctx, key => memberOf.get(key)?.id, links);
   await settleMemberStatus(ctx, planIds);
 }
 
 export const packages: Importer = {
-  tables: ['Package', 'Membership'],
-  targets: ['membership_plans', 'contracts', 'members'],
+  tables: ['Package', 'Membership', 'Contract'],
+  targets: ['membership_plans', 'contracts', 'legacy_contract_documents', 'members'],
   run,
 };

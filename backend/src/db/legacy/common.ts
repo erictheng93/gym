@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { isIsoDate } from '../../utils/report-dates.js';
 import type { ImportContext } from './types.js';
 
+/** The only errors that leave the importer: driver and unexpected errors carry row values, these do not. */
+export class LegacyImportError extends Error {}
+
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(255));
 
 /** YYYY-MM-DD, also as Excel rewrites it (2025/4/1). */
