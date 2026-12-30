@@ -9,12 +9,13 @@ import { isIsoDate } from '../../utils/report-dates.js';
 import { db, LEGACY_DISPOSITION, legacyRecords, tenants } from '../index.js';
 import { insertRows } from './insert.js';
 import { members } from './members.js';
+import { nextOldContractNumber, packages } from './packages.js';
 import { people } from './people.js';
 import { ReviewSheets } from './review.js';
 import { withLegacySource, type LegacySource } from './source.js';
 import type { Disposition, Importer, ImportContext, LegacyRow } from './types.js';
 
-export const IMPORTERS: Importer[] = [people, members];
+export const IMPORTERS: Importer[] = [people, members, packages];
 
 const parameters = z.object({
   tenantId: z.uuid(),
@@ -108,6 +109,7 @@ async function importAll({ tx, source, tenantId, sourceSystem, cutover, importer
   // The API takes these locks before writing; taking them after our table locks would deadlock with it.
   await nextEmployeeCode(tx, tenantId);
   await nextMemberCode(tx);
+  await nextOldContractNumber(tx);
   const targets = [...new Set(importers.flatMap(importer => importer.targets))].sort();
   const setAudit = async (action: 'disable' | 'enable') => {
     for (const table of targets) {

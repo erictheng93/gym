@@ -4,9 +4,9 @@ import { and, eq, isNull, ne, or } from 'drizzle-orm';
 import { resignDateError } from '../../routes/employees.js';
 import { nextEmployeeCode } from '../../services/employee-code.js';
 import { contactPhoneSchema } from '../../services/member-phone.js';
-import { addMonths, isIsoDate } from '../../utils/report-dates.js';
+import { addMonths } from '../../utils/report-dates.js';
 import { branches, employeeBranches, employees, EMPLOYMENT_TYPE, jobTitles, STAFF_ROLES, users } from '../index.js';
-import { type BranchLink, busiest, emailSchema, identify, lessonsBy, oldBranches, refuseDuplicates } from './common.js';
+import { type BranchLink, busiest, emailSchema, identify, lessonsBy, oldBranches, refuseDuplicates, sheetDate } from './common.js';
 import { insertRows } from './insert.js';
 import { taipeiDate } from './source.js';
 import type { Importer, ImportContext } from './types.js';
@@ -58,13 +58,6 @@ async function importBranches(ctx: ImportContext) {
     const targetId = mapped.get(id);
     ctx.record({ table: 'Branch', key: id, data, ...(targetId ? { disposition: 'IMPORTED', targetTable: 'branches', targetId } : { disposition: 'REVIEW' }) });
   }
-}
-
-/** YYYY-MM-DD, also as Excel rewrites it (2025/4/1). */
-function sheetDate(text: string) {
-  const [, year, month, day] = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(text) ?? [];
-  const date = year && `${year}-${month!.padStart(2, '0')}-${day!.padStart(2, '0')}`;
-  return date && isIsoDate(date) ? date : undefined;
 }
 
 async function existingStaff(ctx: ImportContext) {

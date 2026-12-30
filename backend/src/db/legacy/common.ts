@@ -1,7 +1,15 @@
 import { z } from 'zod';
+import { isIsoDate } from '../../utils/report-dates.js';
 import type { ImportContext } from './types.js';
 
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(255));
+
+/** YYYY-MM-DD, also as Excel rewrites it (2025/4/1). */
+export function sheetDate(text: string) {
+  const [, year, month, day] = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(text) ?? [];
+  const date = year && `${year}-${month!.padStart(2, '0')}-${day!.padStart(2, '0')}`;
+  return date && isIsoDate(date) ? date : undefined;
+}
 
 /** The two join tables have one row per (branch, person). */
 export type BranchLink = { A: string; B: string };
