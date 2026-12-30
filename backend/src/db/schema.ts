@@ -2055,3 +2055,22 @@ export const loginFailures = pgTable('login_failures', {
   lockedUntil: timestamp('locked_until', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 }, table => [index('login_failures_expiry').on(table.expiresAt)]);
+
+// One row per row of the old system: where it went, plus the whitelisted old values that have no column here. No API reads it.
+export const LEGACY_DISPOSITION = ['IMPORTED', 'ARCHIVED', 'REVIEW', 'EXCLUDED'] as const;
+export const legacyRecords = pgTable('legacy_records', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  sourceSystem: varchar('source_system', { length: 50 }).notNull(),
+  sourceTable: varchar('source_table', { length: 50 }).notNull(),
+  sourceKey: varchar('source_key', { length: 200 }).notNull(),
+  targetTable: varchar('target_table', { length: 63 }),
+  targetId: uuid('target_id'),
+  disposition: varchar('disposition', { length: 20 }).notNull().$type<typeof LEGACY_DISPOSITION[number]>(),
+  data: jsonb('data').notNull().$type<Record<string, unknown>>(),
+  batchId: uuid('batch_id').notNull(),
+  importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_legacy_records_source').on(table.tenantId, table.sourceSystem, table.sourceTable, table.sourceKey),
+  index('idx_legacy_records_target').on(table.targetTable, table.targetId),
+]);

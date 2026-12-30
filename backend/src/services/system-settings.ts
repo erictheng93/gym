@@ -30,6 +30,9 @@ const payroll = z.strictObject({
   // Not after the first day of next month (Taipei): a far date would silently zero every commission
   commissionStartDate: z.iso.date().refine(date => date <= addMonths(localToday().slice(0, 7) + '-01', 1)).nullable().default(null),
   commissionPercent: z.number().min(0).max(100).multipleOf(0.01).default(0),
+  // First month payroll is calculated here; earlier months belong to the old system. Not after next month (Taipei)
+  payrollStartPeriod: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .refine(period => period <= addMonths(localToday().slice(0, 7) + '-01', 1).slice(0, 7)).nullable().default(null),
 });
 // Shown on the member app's support page; an empty value is not shown
 const support = z.strictObject({
@@ -40,6 +43,7 @@ const support = z.strictObject({
 });
 const groups = { supportSettings: support, payrollSettings: payroll, securitySettings: security, bookingSettings: booking, businessSettings: business, notificationSettings: notification };
 export const systemSettingsSchema = z.strictObject(groups);
+export const COMMISSION_BEFORE_PAYROLL = '佣金起算日不可早於薪資起算月的 1 日';
 export type SystemSettings = z.infer<typeof systemSettingsSchema>;
 
 export function readSystemSettings(settings: unknown): SystemSettings {
@@ -65,9 +69,16 @@ export function validateSystemPatch(current: unknown, patch: unknown) {
   }
   const result = systemSettingsSchema.safeParse(merged);
   if (result.success) {
-    const pay = result.data.payrollSettings;
-    pay.commissionStartDate ??= stored.payrollSettings.commissionStartDate
-      ?? (pay.commissionPercent ? localToday().slice(0, 7) + '-01' : null);
+    const pay = result.data.payrollSettings, before = stored.payrollSettings;
+    const payrollStart = pay.payrollStartPeriod ? pay.payrollStartPeriod + '-01' : '';
+    const thisMonth = localToday().slice(0, 7) + '-01';
+    pay.commissionStartDate ??= before.commissionStartDate
+      ?? (pay.commissionPercent ? (payrollStart > thisMonth ? payrollStart : thisMonth) : null);
+    // Payroll never calculates the months before its start, so their commission could not be paid. An older stored pair must not block other changes.
+    if (pay.commissionStartDate && pay.commissionStartDate < payrollStart
+      && (pay.commissionStartDate !== before.commissionStartDate || pay.payrollStartPeriod !== before.payrollStartPeriod)) {
+      return { success: false as const, error: new z.ZodError([{ code: 'custom', path: ['payrollSettings', 'commissionStartDate'], message: COMMISSION_BEFORE_PAYROLL }]) };
+    }
   }
   return result;
 }

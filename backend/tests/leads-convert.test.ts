@@ -11,6 +11,7 @@ import {
   TEST_BRANCH_B_ID,
   TEST_EMPLOYEE_ID,
 } from './helpers.js';
+import { whileUncommitted } from './blocked-by.js';
 
 // The pipeline stage is the API field `status` (leads.status). The convert handler used
 // to check and set the legacy `lead_status` column instead, so a converted lead still
@@ -55,6 +56,17 @@ describe('POST /api/leads/:id/convert', () => {
     } finally {
       await db.delete(leads).where(eq(leads.id, foreign!.id));
     }
+  });
+
+  it('answers 404, not 500, when the lead is deleted while the activity is being added', async () => {
+    const [lead] = await db.insert(leads).values({ fullName: 'Deleted meanwhile', branchId: TEST_BRANCH_ID }).returning();
+    const response = await whileUncommitted(
+      tx => tx.delete(leads).where(eq(leads.id, lead!.id)),
+      () => authRequest(`/api/leads/${lead!.id}/activities`, {
+        method: 'POST', token, body: JSON.stringify({ type: 'CALL', content: '已電話聯繫' }),
+      }),
+    );
+    expect(response.status).toBe(404);
   });
 
   it('rejects a two-digit lead phone on both create and edit', async () => {

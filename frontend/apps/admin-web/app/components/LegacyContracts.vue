@@ -151,7 +151,7 @@ h3 { font-size: 16px; margin: 20px 0 8px; }
 .field { margin-top: 10px; min-width: 0; }
 textarea { height: auto; resize: vertical; }
 article { white-space: pre-wrap; overflow-wrap: anywhere; }
-[role=alert] { color: var(--color-error); }
+[role=alert] { color: var(--color-error-ink); }
 .actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
 .actions p { flex-basis: 100%; overflow-wrap: anywhere; }
 small.muted { font-size: 12px; }

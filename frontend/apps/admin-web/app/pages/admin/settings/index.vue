@@ -30,7 +30,13 @@ const notificationSettings = reactive({ emailEnabled: true, pushEnabled: true, s
 // The backend refuses a commission start date after the first day of next month (Taipei)
 const [thisYear, thisMonth] = taipeiDate.format(new Date()).split('-').map(Number) as [number, number]
 const latestCommissionStart = thisMonth === 12 ? `${thisYear + 1}-01-01` : `${thisYear}-${String(thisMonth + 1).padStart(2, '0')}-01`
-const payrollSettings = reactive({ coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0, commissionPercent: 0, commissionStartDate: null as string | null })
+const payrollSettings = reactive({ coachBonus: 0, seniorCoachBonus: 0, groupBonus: 0, commissionPercent: 0, commissionStartDate: null as string | null, payrollStartPeriod: null as string | null })
+// Next month (the latest the backend accepts) and the 12 before it; an older stored month stays listed
+const startMonths = computed(() => {
+  const options = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(thisYear, thisMonth - i, 1)).toISOString().slice(0, 7))
+  const stored = payrollSettings.payrollStartPeriod
+  return stored && !options.includes(stored) ? [...options, stored] : options
+})
 const FAQ_LIMIT = 20
 const supportSettings = reactive({ lineId: '', email: '', faq: [] as Array<{ question: string, answer: string }> })
 const moveFaqUp = (index: number) => supportSettings.faq.splice(index - 1, 0, ...supportSettings.faq.splice(index, 1))
@@ -221,15 +227,25 @@ const activeGroup = ref('security')
                 @click="row.model[row.key] = !row.model[row.key]"
               />
             </label>
-            <label v-if="g.id === 'payroll' && !limited" class="list-row">
+            <label v-if="g.id === 'payroll' && !limited" class="list-row row--text">
               <span class="list-row__main">
                 <span class="list-row__title">佣金起算日</span>
-                <span class="list-row__sub">預設為首次啟用佣金的當月 1 日。之前的收款與退款不計。</span>
+                <span class="list-row__sub rail__sum">預設為首次啟用佣金的當月 1 日。之前的收款與退款不計。</span>
               </span>
               <input
-                type="date" class="input ctl" aria-label="佣金起算日" :value="payrollSettings.commissionStartDate" :max="latestCommissionStart"
+                type="date" class="input ctl" aria-label="佣金起算日" :value="payrollSettings.commissionStartDate" :min="payrollSettings.payrollStartPeriod ? `${payrollSettings.payrollStartPeriod}-01` : undefined" :max="latestCommissionStart"
                 @input="payrollSettings.commissionStartDate = ($event.target as HTMLInputElement).value || null"
               >
+            </label>
+            <label v-if="g.id === 'payroll' && !limited" class="list-row row--text">
+              <span class="list-row__main">
+                <span class="list-row__title">薪資起算月</span>
+                <span class="list-row__sub rail__sum">更早月份的薪資不在本系統計算。</span>
+              </span>
+              <select v-model="payrollSettings.payrollStartPeriod" class="select ctl" aria-label="薪資起算月">
+                <option :value="null">不限</option>
+                <option v-for="month in startMonths" :key="month" :value="month">{{ month }}</option>
+              </select>
             </label>
           </div>
           <div v-if="g.id === 'support'" class="faq">
@@ -272,7 +288,7 @@ const activeGroup = ref('security')
 .group__desc { font-size: var(--fs-footnote); color: var(--color-text-secondary); }
 .set-layout .group .list-row { min-height: 60px; cursor: pointer; }
 .ctl { height: 36px; border-radius: 10px; font-size: 14px; }
-select.ctl, .input.ctl--text { width: 210px; }
+select.ctl, .input.ctl--text, input[type='date'].ctl { width: 210px; }
 .input.ctl--text { text-align: right; }
 .numctl { display: flex; align-items: center; gap: 8px; }
 .ctl--num { width: 88px; text-align: right; padding: 0 12px; }

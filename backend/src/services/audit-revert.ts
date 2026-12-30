@@ -53,6 +53,7 @@ function denial({ redacted, operation }: RevertInput) {
     || (row.resourceType === 'tenants' && !row.requestPath?.startsWith('/api/tenant/')))) return '平台管理員的操作無法由場館還原';
   if (redacted.some(row => row.revertsOperationId)) return '還原操作無法再次還原';
   if (redacted.some(row => ['read', 'login', 'logout', 'login_failed', 'export'].includes(row.action))) return '這是查核用的紀錄，沒有改動資料，不需要還原';
+  if (redacted.some(row => row.action === 'import')) return '整批匯入無法從操作紀錄還原';
   if (redacted.some(row => ['password_change', 'password_reset'].includes(row.action))) return '系統不保存舊密碼，無法還原；需要時請重新設定密碼';
   return;
 }

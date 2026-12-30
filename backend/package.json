@@ -12,6 +12,7 @@
     "postdb:push": "tsx src/db/install-audit-triggers.ts",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/db/seed.ts",
+    "import:legacy": "tsx src/db/import-legacy.ts",
     "test": "vitest",
     "test:db": "tsx tests/prepare-database.ts",
     "test:coverage": "vitest --coverage",
