@@ -3,6 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { contractTemplates, db, PLAN_TYPE } from '../db/index.js';
 import { requireAuth, requireTenant, requireRole, type AuthVariables, type TenantVariables } from '../middleware/index.js';
+import { generateContractHtml, generatePdfFromHtml, previewContract } from '../services/pdf.js';
 import { TERM_FIELDS, templateError } from '../services/contract-terms.js';
 import { zValidator } from '../utils/member-validator.js';
 
@@ -50,6 +51,19 @@ app.post('/', requireRole('admin'), zValidator('json', publish), async c => {
     if ((err as { cause?: { code?: string } }).cause?.code === '23505') return conflict();
     throw err;
   }
+});
+
+const preview = content.extend({ format: z.enum(['text', 'pdf']) });
+app.post('/preview', requireRole('admin'), zValidator('json', preview), async c => {
+  const { body, planType, format } = c.req.valid('json');
+  const error = templateError(body);
+  if (error) return c.json({ error }, 400);
+  const { data, text } = previewContract(planType, body);
+  if (format === 'text') return c.json({ text });
+  const pdf = await generatePdfFromHtml(generateContractHtml(data, { text }));
+  return new Response(new Uint8Array(pdf), { headers: {
+    'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="preview.pdf"',
+  } });
 });
 
 export default app;

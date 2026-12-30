@@ -152,7 +152,7 @@ export async function renderContractPdf(document: ContractDocument, signatures?:
 - 生日為空時 `guardianRequired` 為 `null`。滿 18 歲的判斷：`today < 生日年份加 18 年的同月同日` 即未成年。用 `YYYY-MM-DD` 字串比較，2 月 29 日出生者會在 3 月 1 日成年，不必另外處理。
 - `seed.ts` 為兩種方案類型各建一份範本，標題寫明「示範條款，不可用於正式簽約」。正式環境不執行 seed，所以不會帶入。
 
-- [ ] **步驟 1：寫會失敗的測試**
+- [x] **步驟 1：寫會失敗的測試**
 
 | 測試 | 斷言 |
 |---|---|
@@ -170,10 +170,10 @@ export async function renderContractPdf(document: ContractDocument, signatures?:
 | 預覽 `text` 與 `pdf` | 分別回文字與 `%PDF-`，`files` 與 `contract_templates` 筆數不變 |
 | 預覽含未知欄位 | 400 |
 
-- [ ] **步驟 2：確認失敗，再實作**
-- [ ] **步驟 3：看一份長條款 PDF** — 用約 5,000 字的虛構條款產生，確認換頁、換行、中文字型與簽名區完整
-- [ ] **步驟 4：驗證** — 同任務 1，改跑這兩個測試檔與 `tests/contracts*.test.ts`
-- [ ] **步驟 5：提交** — `feat(contracts): print contracts from the saved template version`
+- [x] **步驟 2：確認失敗，再實作**
+- [x] **步驟 3：看一份長條款 PDF** — 用約 5,000 字的虛構條款產生，確認換頁、換行、中文字型與簽名區完整
+- [x] **步驟 4：驗證** — 同任務 1，改跑這兩個測試檔與 `tests/contracts*.test.ts`
+- [x] **步驟 5：提交** — `feat(contracts): print contracts from the saved template version`
 
 ---
 

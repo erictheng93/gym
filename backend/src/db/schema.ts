@@ -289,6 +289,7 @@ export const contractTemplates = pgTable('contract_templates', {
 
 export const contracts = pgTable('contracts', {
   id: uuid('id').primaryKey().defaultRandom(),
+  templateId: uuid('template_id').references(() => contractTemplates.id),
   contractNo: varchar('contract_no', { length: 30 }).notNull().unique(),
   memberId: uuid('member_id').notNull().references(() => members.id),
   planId: uuid('plan_id').notNull().references(() => membershipPlans.id),

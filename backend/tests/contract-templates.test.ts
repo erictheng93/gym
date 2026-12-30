@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { db, users, auditLogs, contractTemplates } from '../src/db/index.js';
+import { db, files, users, auditLogs, contractTemplates } from '../src/db/index.js';
+import { closeBrowser } from '../src/services/pdf.js';
 import { cleanupTestFixtures, createTestFixtures, createAuthClient, getAuthToken,
   TEST_USER_ID, TEST_TENANT_ID, TEST_TENANT_B_ID } from './helpers.js';
 
@@ -12,6 +13,7 @@ beforeAll(async () => {
   api = createAuthClient(await getAuthToken());
 });
 afterAll(cleanupTestFixtures);
+afterAll(closeBrowser);
 beforeEach(async () => {
   await db.delete(contractTemplates).where(eq(contractTemplates.tenantId, TEST_TENANT_ID));
 });
@@ -43,6 +45,7 @@ it.each(['manager', 'staff', 'hr', 'marketing'] as const)('restricts %s access a
   try {
     expect((await api.get(path)).status).toBe(role === 'manager' ? 200 : 403);
     expect((await api.post(path, first)).status).toBe(403);
+    expect((await api.post(path + '/preview', { ...first, format: 'text' })).status).toBe(403);
   } finally {
     await db.update(users).set({ role: 'admin' }).where(eq(users.id, TEST_USER_ID));
   }
@@ -64,4 +67,19 @@ it.each([null, 1])('publishes exactly once when racing from base %s', async base
   expect((await responses.find(r => r.status === 409)!.json()).error).toBe('範本已被更新，請重新載入');
   const { templates } = await (await api.get(path)).json();
   expect(templates.filter((t: { isActive: boolean }) => t.isActive)).toMatchObject([{ version: (baseVersion ?? 0) + 1 }]);
+});
+
+it('previews text and PDF from fictional data without saving either', async () => {
+  const countFiles = () => db.select({ id: files.id }).from(files).where(eq(files.tenantId, TEST_TENANT_ID));
+  const before = await countFiles();
+  const preview = (format: string, body = first.body) => api.post(path + '/preview', { planType: first.planType, body, format });
+  expect((await preview('text', '{{錯字}}')).status).toBe(400);
+  const result = await preview('text');
+  expect(result.status).toBe(200);
+  expect((await result.json()).text).toMatch(/^<script>[^{}]+<\/script>$/);
+  const pdf = await preview('pdf');
+  expect(pdf.headers.get('content-type')).toBe('application/pdf');
+  expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
+  expect(await countFiles()).toEqual(before);
+  expect((await (await api.get(path)).json()).templates).toEqual([]);
 });

@@ -1,7 +1,8 @@
 import { CONTRACT_RETURNING, lockContract, resumeContract } from '../services/contract-resume.js';
 import { recordExport } from '../services/audit-context.js';
 import { getSystemSettings } from '../services/system-settings.js';
-import { generateContractPdf } from '../services/pdf.js';
+import { activeTemplateId, guardianRequired } from '../services/contract-terms.js';
+import { generateContractPdf, loadContractDocument } from '../services/pdf.js';
 import { invalidStaffBranch, getStaffBranchIds, requireNonCoachStaff } from '../middleware/staff-scope.js';
 import { addDays, addMonths, localToday } from '../utils/report-dates.js';
 import { Hono } from 'hono';
@@ -366,6 +367,19 @@ app.get('/export', requireRole('admin', 'manager'), async (c) => {
   });
 });
 
+app.get('/:id/terms', async c => {
+  const id = c.req.param('id');
+  if (!UUID_SCHEMA.safeParse(id).success) return c.json({ error: '合約不存在' }, 404);
+  const document = await loadContractDocument(id, c.get('tenantId')!, await getStaffBranchIds(c));
+  if (!document) return c.json({ error: '會員不在您可管理的分店，請由管理員協助' }, 404);
+  const { terms, birthday } = document;
+  c.header('Cache-Control', 'private, no-store');
+  return c.json({
+    terms: terms && { name: terms.name, version: terms.version, text: terms.text, digest: terms.digest },
+    guardianRequired: guardianRequired(birthday, localToday()),
+  });
+});
+
 app.get('/:id', async (c) => {
   const id = c.req.param('id');
   const tenantId = c.get('tenantId')!;
@@ -489,6 +503,7 @@ app.post('/', zValidator('json', createContractSchema), async (c) => {
   return runIdempotent(c, `staff:${tenantId}:${c.get('user')!.id}`, data, async tx => {
     const [newContract] = await tx.insert(contracts).values({
       contractNo: await nextContractNo(tx),
+      templateId: await activeTemplateId(tx, tenantId, plan.planType),
       memberId: data.memberId,
       planId: data.planId,
       signDate: localToday(),
@@ -943,6 +958,7 @@ const transferContractSchema = z.object({
 });
 
 const TRANSFER_PLAN_SELECT = {
+  planType: membershipPlans.planType,
   id: membershipPlans.id,
   allowTransfer: membershipPlans.allowTransfer,
 };
@@ -1091,6 +1107,7 @@ app.post('/:id/transfer', requireRole(...MANAGER_ROLES), zValidator('json', tran
       contractNo,
       memberId: recipient.id,
       planId: original.planId,
+      templateId: await activeTemplateId(tx, tenantId, plan.planType),
       branchId: original.branchId,
       status: 'ACTIVE',
       signDate: today,
@@ -1278,6 +1295,7 @@ app.post('/:id/renew', async (c) => {
       contractNo,
       memberId: old.memberId,
       planId: old.planId,
+      templateId: await activeTemplateId(tx, tenantId, plan.planType),
       branchId: old.branchId,
       salesPersonId: old.salesPersonId,
       signDate: today,

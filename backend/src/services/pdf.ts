@@ -1,7 +1,11 @@
+import { createHash } from 'node:crypto';
+import { renderTerms } from './contract-terms.js';
+import { maskIdNumber } from './member-id-number.js';
+import { decryptField } from './personal-data.js';
 import { localToday } from '../utils/report-dates.js';
 import puppeteer, { type Browser } from 'puppeteer-core';
-import { db, contracts, members, membershipPlans, branches, payments } from '../db/index.js';
-import { and, eq, inArray } from 'drizzle-orm';
+import { db, contracts, contractTemplates, employees, members, membershipPlans, branches, payments } from '../db/index.js';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { escapeHtml } from '../utils/html.js';
 import { fileService } from './files.js';
 export { escapeHtml };
@@ -91,36 +95,6 @@ export async function closeBrowser(): Promise<void> {
   await closing?.close();
 }
 
-const PDF_CONTRACT_SELECT = {
-  contractNo: contracts.contractNo,
-  startDate: contracts.startDate,
-  endDate: contracts.endDate,
-  totalAmount: contracts.totalAmount,
-  createdAt: contracts.createdAt,
-  memberId: contracts.memberId,
-  planId: contracts.planId,
-  branchId: contracts.branchId,
-  digitalSignature: contracts.digitalSignature,
-  contractPdf: contracts.contractPdf,
-};
-
-const PDF_CONTRACT_MEMBER_SELECT = {
-  fullName: members.fullName,
-  memberCode: members.memberCode,
-  phone: members.phone,
-  email: members.email,
-};
-
-const PDF_CONTRACT_PLAN_SELECT = {
-  name: membershipPlans.name,
-  planType: membershipPlans.planType,
-};
-
-const PDF_CONTRACT_BRANCH_SELECT = {
-  name: branches.name,
-  address: branches.address,
-};
-
 const PDF_PAYMENT_SELECT = {
   status: payments.status,
   id: payments.id,
@@ -148,87 +122,107 @@ const PDF_INVOICE_BRANCH_SELECT = {
 // Contract PDF
 // -----------------------------------------------------------------------------
 
-/**
- * Generate contract PDF
- */
+export type ContractTerms = { templateId: string; name: string; version: number; text: string; digest: string };
+export type ContractDocument = { data: ContractData; birthday: string | null; terms: ContractTerms | null };
+
+function termText(body: string, data: ContractData, extra: {
+  address: string | null; maskedId: string | null; soldCounts: number | null; signDate: string | null; salesPerson: string | null;
+}) {
+  const money = (value: number) => 'NT$ ' + value.toLocaleString('en-US');
+  return renderTerms(body, {
+    會員姓名: data.memberName, 電話: data.memberPhone, 地址: extra.address, 身分證末四碼: extra.maskedId,
+    分店名稱: data.branchName, 分店地址: data.branchAddress ?? null, 方案名稱: data.planName,
+    售出堂數: extra.soldCounts?.toString() ?? null, 單堂價: extra.soldCounts ? money(Math.round(data.totalAmount / extra.soldCounts)) : null,
+    總金額: money(data.totalAmount), 起始日: data.startDate, 到期日: data.endDate, 簽約日: extra.signDate, 銷售人員: extra.salesPerson,
+  });
+}
+
+export function previewContract(planType: string, body: string) {
+  const count = planType === 'COUNT_BASED';
+  const data: ContractData = {
+    contractNo: 'PREVIEW', memberName: '陳小晴', memberCode: 'DEMO001', memberPhone: '0900000000',
+    planName: count ? '示範教練課' : '示範會籍', planType, startDate: '2030-01-01', endDate: count ? '2030-03-12' : '2031-01-01',
+    totalAmount: 12000, branchName: '示範分店', branchAddress: '示範路一號', createdAt: '2030-01-01',
+  };
+  const text = termText(body, data, { address: '範例路二號', maskedId: '****0000', soldCounts: count ? 10 : null,
+    signDate: data.startDate, salesPerson: '林小明' });
+  return { data, text };
+}
+
+export async function loadContractDocument(contractId: string, tenantId: string, branchIds: string[]): Promise<ContractDocument | null> {
+  // One statement keeps the rendered terms, birthday and PDF header on the same database snapshot.
+  const [row] = await db.select({
+    contractNo: contracts.contractNo, startDate: contracts.startDate, endDate: contracts.endDate, createdAt: contracts.createdAt,
+    status: contracts.status, signDate: contracts.signDate, totalAmount: contracts.totalAmount, soldCounts: contracts.soldCounts,
+    memberId: members.id, memberName: members.fullName, memberCode: members.memberCode, memberPhone: members.phone,
+    memberEmail: members.email, birthday: members.birthday, address: members.address, idNumber: members.idNumber,
+    branchName: branches.name, branchAddress: branches.address, planName: membershipPlans.name, planType: membershipPlans.planType,
+    salesPerson: employees.fullName, template: { id: contractTemplates.id, body: contractTemplates.body,
+      name: contractTemplates.name, version: contractTemplates.version },
+    contractVersion: sql<string>`contracts.xmin::text`, memberVersion: sql<string>`members.xmin::text`,
+  }).from(contracts)
+    .innerJoin(members, and(eq(members.id, contracts.memberId), eq(members.tenantId, tenantId), inArray(members.branchId, branchIds)))
+    .innerJoin(membershipPlans, and(eq(membershipPlans.id, contracts.planId), eq(membershipPlans.tenantId, tenantId)))
+    .innerJoin(branches, and(eq(branches.id, contracts.branchId), eq(branches.tenantId, tenantId)))
+    .leftJoin(employees, and(eq(employees.id, contracts.salesPersonId), eq(employees.tenantId, tenantId)))
+    .leftJoin(contractTemplates, and(eq(contractTemplates.tenantId, tenantId), or(
+      eq(contractTemplates.id, contracts.templateId),
+      and(isNull(contracts.templateId), eq(contractTemplates.planType, membershipPlans.planType), eq(contractTemplates.isActive, true)),
+    )))
+    .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds)));
+  if (!row) return null;
+  const data: ContractData = {
+    contractNo: row.contractNo, memberName: row.memberName, memberCode: row.memberCode, memberPhone: row.memberPhone,
+    memberEmail: row.memberEmail ?? undefined, planName: row.planName, planType: row.planType, startDate: row.startDate,
+    endDate: row.endDate, totalAmount: Number(row.totalAmount), branchName: row.branchName, branchAddress: row.branchAddress ?? undefined,
+    createdAt: row.createdAt?.toISOString() ?? row.startDate,
+  };
+  const { template, birthday } = row;
+  if (!template) return { data, birthday, terms: null };
+  let maskedId = null;
+  if (row.idNumber) {
+    try {
+      maskedId = maskIdNumber(decryptField('members.id_number:' + row.memberId, row.idNumber));
+    } catch {
+      maskedId = '****';
+    }
+  }
+  const signDate = row.status === 'DRAFT' ? localToday() : row.signDate;
+  const text = termText(template.body, data, { address: row.address, salesPerson: row.salesPerson, soldCounts: row.soldCounts, signDate, maskedId });
+  // Even a template without placeholders must be reviewed again after a change.
+  const digest = createHash('sha256').update(JSON.stringify([text, template.id, data, signDate, row.contractVersion, row.memberVersion])).digest('hex');
+  return { data, birthday, terms: { templateId: template.id, name: template.name, version: template.version, text, digest } };
+}
+
+export async function renderContractPdf(document: ContractDocument, signing?: { image?: string; representativeImage: string }) {
+  const data = signing ? { ...document.data, signatureDataUri: signing.image, representativeDataUri: signing.representativeImage,
+    signedAt: new Date().toISOString() } : document.data;
+  return generatePdfFromHtml(generateContractHtml(data, document.terms));
+}
+
 export async function generateContractPdf(contractId: string, tenantId: string, branchIds: string[], signing?: { image?: string; representativeImage: string }): Promise<PdfGenerationResult> {
   try {
-    // Fetch contract data
-    const [contract] = await db
-      .select(PDF_CONTRACT_SELECT)
-      .from(contracts)
-      .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds)))
-      .limit(1);
-
-    if (!contract) {
-      return { success: false, error: 'Contract not found', notFound: true };
-    }
-
-    if (!signing && contract.contractPdf) {
+    const [contract] = await db.select({ contractPdf: contracts.contractPdf, digitalSignature: contracts.digitalSignature }).from(contracts)
+      .where(and(eq(contracts.id, contractId), eq(contracts.tenantId, tenantId), inArray(contracts.branchId, branchIds)));
+    if (!signing && contract?.contractPdf) {
       const file = await fileService.getContent(contract.contractPdf, tenantId);
       return file?.mimeType === 'application/pdf' ? { success: true, buffer: file.data }
         : { success: false, error: '暫時無法讀取已簽署的合約 PDF' };
     }
-    // Fetch related data in parallel
-    const [[member], [plan], [branch], signature] = await Promise.all([
-      db
-        .select(PDF_CONTRACT_MEMBER_SELECT)
-        .from(members)
-        .where(and(eq(members.id, contract.memberId), eq(members.tenantId, tenantId), inArray(members.branchId, branchIds)))
-        .limit(1),
-      db
-        .select(PDF_CONTRACT_PLAN_SELECT)
-        .from(membershipPlans)
-        .where(and(eq(membershipPlans.id, contract.planId), eq(membershipPlans.tenantId, tenantId)))
-        .limit(1),
-      db
-        .select(PDF_CONTRACT_BRANCH_SELECT)
-        .from(branches)
-        .where(and(eq(branches.id, contract.branchId), eq(branches.tenantId, tenantId)))
-        .limit(1),
-      !signing?.image && contract.digitalSignature ? fileService.getContent(contract.digitalSignature, tenantId) : null,
-    ]);
-
-    if (!member) return { success: false, notFound: true, error: 'Contract not found' };
-    if (contract.digitalSignature && !signing?.image && signature?.mimeType !== 'image/png') {
-      return { success: false, error: '暫時無法讀取原始會員簽名' };
+    const document = await loadContractDocument(contractId, tenantId, branchIds);
+    if (!document) return { success: false, error: 'Contract not found', notFound: true };
+    if (signing && !signing.image && contract?.digitalSignature) {
+      const signature = await fileService.getContent(contract.digitalSignature, tenantId);
+      if (signature?.mimeType !== 'image/png') return { success: false, error: '暫時無法讀取原始會員簽名' };
+      signing.image = 'data:image/png;base64,' + signature.data.toString('base64');
     }
-    const contractData: ContractData = {
-      contractNo: contract.contractNo,
-      memberName: member?.fullName || 'Unknown',
-      memberCode: member?.memberCode || '',
-      memberPhone: member?.phone || '',
-      memberEmail: member?.email || undefined,
-      planName: plan?.name || 'Unknown Plan',
-      planType: plan?.planType || 'TIME_BASED',
-      startDate: contract.startDate,
-      endDate: contract.endDate,
-      totalAmount: parseFloat(contract.totalAmount),
-      branchName: branch?.name || 'Unknown Branch',
-      branchAddress: branch?.address || undefined,
-      createdAt: contract.createdAt?.toISOString() || new Date().toISOString(),
-      representativeDataUri: signing?.representativeImage,
-      signedAt: signing ? new Date().toISOString() : undefined,
-      signatureDataUri: signing?.image ?? (signature?.mimeType === 'image/png'
-        ? `data:image/png;base64,${signature.data.toString('base64')}`
-        : undefined),
-    };
-
-    // Generate HTML
-    const html = generateContractHtml(contractData);
-
-    // Generate PDF
-    const buffer = await generatePdfFromHtml(html);
-
-    return { success: true, buffer };
-
-  } catch (error) {
-    console.error('[PDFService] Contract PDF error:', error);
+    return { success: true, buffer: await renderContractPdf(document, signing) };
+  } catch {
     return { success: false, error: 'PDF 產生失敗' };
   }
 }
 
-export function generateContractHtml(data: ContractData): string {
+export function generateContractHtml(data: ContractData, terms?: Pick<ContractTerms, 'text'> | null): string {
   const planTypeText = data.planType === 'TIME_BASED' ? '期限制' : '堂數制';
 
   return `
@@ -308,6 +302,7 @@ export function generateContractHtml(data: ContractData): string {
           border-radius: 8px;
         }
         .signature {
+          break-inside: avoid;
           margin-top: 60px;
           display: flex;
           justify-content: space-between;
@@ -400,13 +395,8 @@ export function generateContractHtml(data: ContractData): string {
       </div>
 
       <div class="terms">
-        <strong>合約條款：</strong><br><br>
-        1. 本合約自簽約日起生效，會員應遵守本健身房各項規定。<br>
-        2. 會員入場時需出示有效會員證或使用會員APP進行身份驗證。<br>
-        3. 會員應妥善保管個人物品，本健身房不負保管責任。<br>
-        4. 會員如有特殊健康狀況，應於運動前告知教練。<br>
-        5. 合約期間內，會員得依規定申請暫停或轉讓會籍。<br>
-        6. 本合約未盡事宜，依本健身房公告規定辦理。
+        <strong>合約條款</strong>
+        <div style="white-space: pre-wrap; overflow-wrap: anywhere">${escapeHtml(terms?.text ?? '尚未設定合約條款，本文件不可用於簽約')}</div>
       </div>
 
       <div class="signature">
