@@ -31,10 +31,10 @@ it('records attendance and cancellation against the chosen session', async () =>
   vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBaseUrl: '' } }))
   vi.stubGlobal('useCoachAuth', () => ({ getAuthHeader: () => ({ 'X-Coach-Token': 'coach' }) }))
   const pt = useCoachPt()
-  await pt.attendance('s1', false)
+  await pt.attendance('s1', false, '點錯人')
   await pt.cancel('s2', '學員請假')
   expect(fetch.mock.calls).toEqual([
-    ['/api/coach/pt/sessions/s1/attendance', { method: 'POST', body: { attended: false }, headers: { 'X-Coach-Token': 'coach' } }],
+    ['/api/coach/pt/sessions/s1/attendance', { method: 'POST', body: { attended: false, reason: '點錯人' }, headers: { 'X-Coach-Token': 'coach' } }],
     ['/api/coach/pt/sessions/s2/cancel', { method: 'POST', body: { reason: '學員請假' }, headers: { 'X-Coach-Token': 'coach' } }],
   ])
   vi.unstubAllGlobals()

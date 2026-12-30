@@ -439,6 +439,25 @@ describe('Contract transfer / renew / early resume / signature (real DB)', () =>
       }
     });
 
+    it("refuses while yesterday's class can still be marked, then hands over what is left", async () => {
+      const id = await createContract({ planId: TRANSFER_COUNT_PLAN_ID, remainingCounts: 10 });
+      const [started] = await db.insert(classSessions).values({ classId: TEST_CLASS_ID, branchId: TEST_BRANCH_ID,
+        sessionDate: addDays(localToday(), -1), startTime: '23:00', endTime: '23:59', maxCapacity: 5, currentCount: 1 }).returning();
+      const [booking] = await db.insert(bookings).values({ sessionId: started!.id, memberId: TEST_MEMBER_ID, contractId: id,
+        bookingStatus: 'CONFIRMED' }).returning();
+      try {
+        expect((await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken)).status).toBe(409);
+        expect((await post(`/api/bookings/${booking!.id}/attend`, { attended: true }, managerToken)).status).toBe(200);
+        const res = await post(`/api/contracts/${id}/transfer`, { toMemberId: RECIPIENT_ID }, managerToken);
+        expect(res.status).toBe(201);
+        expect((await res.json()).data.contract).toMatchObject({ soldCounts: 9, remainingCounts: 9 });
+      } finally {
+        await db.delete(notifications).where(eq(notifications.referenceId, booking!.id));
+        await db.delete(bookings).where(eq(bookings.sessionId, started!.id));
+        await db.delete(classSessions).where(eq(classSessions.id, started!.id));
+      }
+    });
+
     describe('PT sessions booked against the contract', () => {
       const addPt = async (contractId: string, sessionDate: string, startTime: string) => {
         const [coach] = await db.select().from(employees).where(eq(employees.id, TEST_EMPLOYEE_ID));

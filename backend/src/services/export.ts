@@ -280,6 +280,22 @@ export const coachPerformanceColumns: ExportColumn[] = [
 ];
 
 /**
+ * Recognised lesson revenue export columns
+ */
+export const lessonRevenueColumns: ExportColumn[] = [
+  { header: '上課日期', key: 'date', width: 12 },
+  { header: '開始時間', key: 'startTime', width: 10 },
+  { header: '會員姓名', key: 'memberName', width: 15 },
+  { header: '會員編號', key: 'memberCode', width: 12 },
+  { header: '教練', key: 'coachName', width: 15 },
+  { header: '上課分店', key: 'branchName', width: 15 },
+  { header: '課別', key: 'lessonType', width: 15 },
+  { header: '合約編號', key: 'contractNo', width: 15 },
+  { header: '單價', key: 'unitPrice', width: 12 },
+  { header: '認列金額', key: 'amount', width: 12 },
+];
+
+/**
  * Members list export columns
  */
 export const membersColumns: ExportColumn[] = [
@@ -450,6 +466,7 @@ export const exportService = {
   memberActivityColumns,
   branchPerformanceColumns,
   coachPerformanceColumns,
+  lessonRevenueColumns,
   membersColumns,
   contractsColumns,
   paymentsColumns,

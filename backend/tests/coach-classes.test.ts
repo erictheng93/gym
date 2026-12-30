@@ -33,7 +33,7 @@ import {
   TEST_COUNT_PLAN_ID,
   TEST_CONTRACT_ID,
 } from './helpers.js';
-import { localToday } from '../src/utils/report-dates.js';
+import { addDays, localToday } from '../src/utils/report-dates.js';
 
 // =============================================================================
 // Coach Profile, Schedule & Classes API Tests
@@ -559,7 +559,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
 
       await db.update(classes).set({ countDeduction: 4 }).where(eq(classes.id, TEST_COACH_CLASS_ID));
       const correction = () => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
-        method: 'POST', body: JSON.stringify({ attended: false }),
+        method: 'POST', body: JSON.stringify({ attended: false, reason: '點名更正' }),
       });
       expect((await Promise.all([correction(), correction()])).map(r => r.status)).toEqual([200, 200]);
       expect((await attend()).status).toBe(200); // Old request replays without reverting the later correction.
@@ -578,7 +578,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
       const contract = await createCountContract(member.id, 'C-CLS-DIRECT');
       const booking = await createBooking({ sessionId: TEST_COACH_SESSION_ID, memberId: member.id, contractId: contract.id });
       const mark = (attended: boolean) => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
-        method: 'POST', body: JSON.stringify({ attended }),
+        method: 'POST', body: JSON.stringify({ attended, reason: '點名更正' }),
       });
       expect((await mark(true)).status).toBe(200);
       expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(4);
@@ -597,11 +597,11 @@ describe('Coach Profile, Schedule & Classes API', () => {
       await db.update(bookings).set({ bookingStatus: 'ATTENDED', countDeducted: true, deductedCounts: null })
         .where(eq(bookings.id, booking.id));
       const correct = () => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
-        method: 'POST', body: JSON.stringify({ attended: false }),
+        method: 'POST', body: JSON.stringify({ attended: false, reason: '點名更正' }),
       });
       await db.update(bookings).set({ bookingStatus: 'NO_SHOW' }).where(eq(bookings.id, booking.id));
       const restoreAttendance = await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
-        method: 'POST', body: JSON.stringify({ attended: true }),
+        method: 'POST', body: JSON.stringify({ attended: true, reason: '點名更正' }),
       });
       expect(restoreAttendance.status).toBe(200);
       expect((await db.select().from(contracts).where(eq(contracts.id, contract.id)))[0].remainingCounts).toBe(5);
@@ -621,7 +621,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
       const booking = await createBooking({ sessionId: session.id, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID });
       await db.update(bookings).set({ bookingStatus: 'ATTENDED', countDeducted: true }).where(eq(bookings.id, booking.id));
       const mark = (attended: boolean) => makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
-        method: 'POST', body: JSON.stringify({ attended }),
+        method: 'POST', body: JSON.stringify({ attended, reason: '點名更正' }),
       });
       expect((await mark(false)).status).toBe(200);
       expect((await mark(true)).status).toBe(200);
@@ -649,7 +649,7 @@ describe('Coach Profile, Schedule & Classes API', () => {
       const booking = await createBooking({ sessionId: session.id, memberId: TEST_MEMBER_ID, contractId: TEST_CONTRACT_ID });
       for (const attended of [true, false]) {
         const res = await makeCoachRequest(`/api/coach/classes/${booking.id}/attendance`, {
-          method: 'POST', body: JSON.stringify({ attended }),
+          method: 'POST', body: JSON.stringify({ attended, reason: '點名更正' }),
         });
         expect(res.status).toBe(400);
         expect((await res.json()).error).toContain('點名開放時間');
@@ -760,18 +760,18 @@ describe('Coach Profile, Schedule & Classes API', () => {
     it('completes an overdue session after all attendance is recorded', async () => {
       const [session] = await db.insert(classSessions).values({
         classId: TEST_COACH_CLASS_ID, branchId: TEST_BRANCH_ID, instructorId: TEST_COACH_EMPLOYEE_ID,
-        sessionDate: todayStr, startTime: '07:30', endTime: '08:30', maxCapacity: 2,
+        sessionDate: addDays(todayStr, -2), startTime: '07:30', endTime: '08:30', maxCapacity: 2,
       }).returning();
       const present = await createBooking({ sessionId: session.id, memberId: TEST_MEMBER_ID });
       const absent = await createBooking({ sessionId: session.id, memberId: (await createMember()).id });
       const complete = () => makeCoachRequest(`/api/coach/classes/${session.id}/complete`, { method: 'POST' });
       expect((await complete()).status).toBe(409);
       const mark = (id: string, attended: boolean) => makeCoachRequest(`/api/coach/classes/${id}/attendance`, {
-        method: 'POST', body: JSON.stringify({ attended }),
+        method: 'POST', body: JSON.stringify({ attended, reason: '點名更正' }),
       });
       expect((await mark(present.id, true)).status).toBe(400);
       const staffMark = (id: string, attended: boolean) => authRequest(`/api/bookings/${id}/attend`, {
-        method: 'POST', body: JSON.stringify({ attended }),
+        method: 'POST', body: JSON.stringify({ attended, reason: '點名更正' }),
       });
       expect((await staffMark(present.id, true)).status).toBe(200);
       expect((await complete()).status).toBe(409);
