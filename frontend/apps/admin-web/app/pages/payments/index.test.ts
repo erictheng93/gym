@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { computed, defineComponent, h, watch, onMounted, onBeforeUnmount } from 'vue'
+import { computed, defineComponent, h, watch, onMounted, onBeforeUnmount, reactive } from 'vue'
 import PaymentsIndex from './index.vue'
 import { STATUS } from '~/constants'
 import { normalizePayment, type ApiPayment } from '~/composables/usePayments'
@@ -11,6 +11,9 @@ vi.stubGlobal('watch', watch)
 vi.stubGlobal('onMounted', onMounted)
 vi.stubGlobal('onBeforeUnmount', onBeforeUnmount)
 vi.stubGlobal('definePageMeta', vi.fn())
+const route = reactive<{ query: Record<string, string> }>({ query: {} })
+vi.stubGlobal('useRoute', () => route)
+vi.stubGlobal('useRouter', () => ({ replace: ({ query }: { query: Record<string, string> }) => { route.query = query } }))
 const actor = ref({ role: 'manager' })
 vi.stubGlobal('useAuth', () => ({ user: actor }))
 
@@ -87,6 +90,7 @@ async function mountPage() {
         LoadingState: true,
         EmptyState: true,
         DataPagination: true,
+        ReceivablesList: { template: '<div data-testid="receivables" />' },
         AppAvatar: true,
         NuxtLink: passthrough,
         DataTable: DataTableStub,
@@ -102,6 +106,7 @@ describe('payments/index.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     actor.value = { role: 'manager' }
+    route.query = {}
     payments.value = rows
     totalCount.value = rows.length
     mockFetchPayments.mockResolvedValue(undefined)
@@ -192,5 +197,14 @@ describe('payments/index.vue', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="stat-income"]').text()).toBe('NT$222')
+  })
+
+  it('keeps the receivables tab in the address, so going back from a contract returns to it', async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="receivables"]').exists()).toBe(false)
+    await wrapper.findAll('[aria-label="收款檢視"] button')[1]!.trigger('click')
+    expect(route.query).toEqual({ tab: 'receivables' })
+    expect(wrapper.find('[data-testid="receivables"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="filter-type"]').exists()).toBe(false)
   })
 })

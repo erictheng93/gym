@@ -16,6 +16,13 @@ vi.mock('../src/services/member-status.js', () => ({
   activateMemberForContract: (...args: unknown[]) => mockActivateMember(...args),
 }));
 
+// The signature rule and written-off amounts run against Postgres in payments-real-db.test.ts
+const mockAwaitsSignature = vi.fn();
+vi.mock('../src/services/contract-review.js', () => ({ awaitsSignature: (...args: unknown[]) => mockAwaitsSignature(...args) }));
+vi.mock('../src/services/contract-receivables.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/services/contract-receivables.js')>(), instalmentsOf: async () => [],
+}));
+
 vi.mock('../src/services/payment.js', () => ({
   isGatewayEnabled: (...args: unknown[]) => mockIsGatewayEnabled(...args),
   verifyStripeWebhook: (...args: unknown[]) => mockVerifyStripe(...args),
@@ -81,6 +88,7 @@ function setupMockDefaults() {
   mockUpdateWhere.mockImplementation(() => withReturning(Promise.resolve()));
   mockTransaction.mockImplementation((cb: (tx: typeof txClient) => unknown) => cb(txClient));
   mockIsGatewayEnabled.mockReturnValue(true);
+  mockAwaitsSignature.mockResolvedValue(false);
 }
 
 vi.mock('../src/db/index.js', () => ({
