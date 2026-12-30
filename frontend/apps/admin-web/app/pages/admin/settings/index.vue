@@ -233,7 +233,7 @@ const activeGroup = ref('security')
                 <span class="list-row__sub rail__sum">預設為首次啟用佣金的當月 1 日。之前的收款與退款不計。</span>
               </span>
               <input
-                type="date" class="input ctl" aria-label="佣金起算日" :value="payrollSettings.commissionStartDate" :max="latestCommissionStart"
+                type="date" class="input ctl" aria-label="佣金起算日" :value="payrollSettings.commissionStartDate" :min="payrollSettings.payrollStartPeriod ? `${payrollSettings.payrollStartPeriod}-01` : undefined" :max="latestCommissionStart"
                 @input="payrollSettings.commissionStartDate = ($event.target as HTMLInputElement).value || null"
               >
             </label>

@@ -33,6 +33,7 @@ it('loads the effective settings and saves reminder offsets as numbers with the 
   const startMonth = page.get('select[aria-label="薪資起算月"]')
   const nextMonth = startMonth.findAll('option')[1]!.element.value
   await startMonth.setValue(nextMonth)
+  expect(page.get('input[aria-label="佣金起算日"]').attributes('min')).toBe(nextMonth + '-01')
   await page.findAll('input[type="text"]')[0]!.setValue('21，7')
   await page.get('form').trigger('submit')
   await flushPromises()
