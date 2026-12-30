@@ -1,0 +1,62 @@
+import { expect, test } from '@playwright/test'
+import { createUnpaidContract } from '../../backend/tests/e2e-receivables-fixture'
+import { goto, login, TEST_USERS } from './fixtures/auth'
+
+test('店長排兩期、收部分、看到逾期、沖銷，收支明細只列一次該筆收款', async ({ page }) => {
+  const { member, contract, yesterday, nextMonth } = await createUnpaidContract(TEST_USERS.manager.email, '10000')
+  const contractPath = '/contracts/' + contract.id
+  await login(page, TEST_USERS.manager)
+
+  await page.setViewportSize({ width: 375, height: 667 })
+  await goto(page, contractPath)
+  const block = page.getByTestId('instalments')
+  await expect(block).toContainText('尚未排分期，未付 NT$10,000')
+  await block.getByRole('button', { name: '排分期' }).click()
+  const schedule = page.getByRole('dialog', { name: '排分期' })
+  await schedule.getByLabel('第 1 期到期日').fill(yesterday)
+  await schedule.getByLabel('第 1 期金額').fill('4000')
+  await expect(schedule.getByTestId('schedule-left')).toContainText('還差 NT$6,000')
+  await schedule.getByRole('button', { name: '新增一期' }).click()
+  await schedule.getByLabel('第 2 期到期日').fill(nextMonth)
+  await expect(schedule.getByLabel('第 2 期金額')).toHaveValue('6000')
+  const save = schedule.getByRole('button', { name: '儲存' })
+  await save.scrollIntoViewIfNeeded()
+  await expect(save).toBeInViewport({ ratio: 1 })
+  await save.click()
+  await expect(schedule).toBeHidden()
+  const instalments = block.getByRole('listitem')
+  await expect(instalments).toHaveCount(2)
+  await expect(instalments.first()).toContainText('逾期')
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('link', { name: '新增收款' }).click()
+  await expect(page.getByTestId('current-instalment')).toContainText('第 1 期')
+  const amount = page.getByRole('spinbutton', { name: '金額' })
+  await expect(amount).toHaveValue('4000')
+  await amount.fill('1500')
+  await page.getByRole('button', { name: '確認收款' }).click()
+  await expect(page).toHaveURL(/\/payments$/)
+
+  await page.getByRole('button', { name: '應收', exact: true }).click()
+  await page.getByRole('button', { name: '逾期', exact: true }).click()
+  const overdue = page.getByRole('listitem').filter({ hasText: member.name })
+  await expect(overdue).toHaveCount(1)
+  await expect(overdue).toContainText('已收 NT$1,500')
+  await expect(overdue).toContainText('NT$2,500')
+  await overdue.getByRole('link', { name: contract.contractNo }).click()
+
+  await instalments.first().getByRole('button', { name: '沖銷' }).click()
+  const writeOff = page.getByRole('dialog', { name: '沖銷未收金額' })
+  await writeOff.getByLabel('原因').fill('虛構協議減免')
+  await writeOff.getByRole('button', { name: '確認沖銷' }).click()
+  await expect(instalments.first()).toContainText('已沖銷')
+  await expect(instalments.first()).toContainText('沖銷 NT$2,500')
+  await expect(page.getByText('尚欠')).toContainText('NT$6,000')
+  await page.goBack()
+  await expect(page).toHaveURL(/tab=receivables/)
+
+  await goto(page, '/payments/ledger')
+  const receipt = page.getByRole('listitem').filter({ hasText: contract.contractNo })
+  await expect(receipt).toHaveCount(1)
+  await expect(receipt).toContainText('+NT$1,500')
+})
